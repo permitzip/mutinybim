@@ -145,7 +145,12 @@ evaluable and none passes.
 
 `struct.set_w_beam_section` stages initial assignment, explicit
 re-optimization, or an engineer-selected override through an ordinary
-approval-controlled edit. Initial assignment refuses an existing section or
+approval-controlled edit. The command only accepts a modeled steel beam
+and a wide-flange designation available in the Structural drawing catalogue.
+Other catalogue rows can be evaluated without assigning them to a member.
+The command sets the section and sizing record together through
+`set_element_values`, subject to the same write restrictions and section
+resolution as an edit in the inspector. Initial assignment refuses an existing section or
 sizing state. Re-optimization and manual override require the section seen in
 the preview. For proven automatic selection and re-optimization, the command
 re-evaluates the complete explicit design input against the current beam and

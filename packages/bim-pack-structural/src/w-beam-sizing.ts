@@ -1,7 +1,8 @@
-import { draftElements, finish, guard, refuse, TrackedReader, type BimElement, type ElementId, type ExecuteResult, type ModelState, type PackCommand } from "@permitzip/bim-kernel";
+import { executeCommand, guard, refuse, type BimElement, type CommandContext, type ElementId, type ExecuteResult, type ModelState, type PackCommand } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { sectionById } from "./sections";
 import { runWBeamDesign, wBeamDesignInputSchema } from "./w-beam-design";
 
 export const W_BEAM_SIZING_STATE_KEY = "struct.w_beam.sizing_state";
@@ -45,12 +46,12 @@ function currentSection(model: ModelState, beam: BimElement): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function executeSetSection(model: ModelState, command: PackCommand): ExecuteResult {
+function executeSetSection(model: ModelState, command: PackCommand, context: CommandContext): ExecuteResult {
   const parsed = setWBeamSectionCommandSchema.safeParse(command);
   if (!parsed.success) refuse("invalid_value", "The W-beam section assignment command is invalid.");
   const input: SetWBeamSectionCommand = parsed.data;
   const found = model.elements[input.beam_id];
-  if (found?.kind !== "beam") refuse("wrong_kind", `${input.beam_id} is not a modeled beam.`, [input.beam_id as ElementId]);
+  if (found?.kind !== "beam" || found.classId !== "struct.beam_steel") refuse("wrong_kind", `${input.beam_id} is not a modeled structural steel beam.`, [input.beam_id as ElementId]);
   if (input.mode !== "manual_override") {
     const checked = runWBeamDesign(input.design_input!, model);
     const result = checked.detail as import("./w-beam-design").WBeamDesignResult;
@@ -74,32 +75,29 @@ function executeSetSection(model: ModelState, command: PackCommand): ExecuteResu
     refuse("invalid_value", "A manual override must name the section seen in the preview, including null for an unassigned beam.", [found.id]);
   }
 
-  const stateValue = input.mode === "manual_override" ? "engineer_selected" : "calculation_selected";
-  const values = {
-    ...(found.values ?? {}),
-    "struct.section": input.designation,
-    [W_BEAM_SIZING_STATE_KEY]: stateValue,
-    [W_BEAM_SIZING_SECTION_KEY]: input.designation,
-    [W_BEAM_SIZING_RUN_KEY]: input.run_key,
-    [W_BEAM_SIZING_CATALOGUE_KEY]: `${input.catalogue_publication} ${input.catalogue_release}`,
-    [W_BEAM_SIZING_REASON_KEY]: input.reason,
-  };
-  const working = draftElements(model.elements);
-  working[found.id] = { ...found, values };
-  const reader = new TrackedReader(model);
-  return finish(reader, working, [found.id], [], () => [], {
-    summary: [input.mode === "manual_override"
-      ? `Recorded ${input.designation} on ${found.id} as an engineer-selected W section.`
-      : input.mode === "reoptimize"
-        ? `Applied the explicitly requested W-beam re-optimization: ${input.designation} on ${found.id}.`
-        : `Applied the initial W-beam sizing result: ${input.designation} on ${found.id}.`],
-  });
+  const section = sectionById(input.designation);
+  if (!section) refuse("invalid_value", `${input.designation} is not a wide-flange section in the Structural catalogue. Choose a section the model can draw.`, [found.id]);
+
+  // Use the same element edit as the Inspector, including its write policy and
+  // any registered section resolver. A refusal must also leave sizing metadata untouched.
+  return executeCommand(model, {
+    type: "set_element_values",
+    elementIds: [found.id],
+    values: {
+      "struct.section": section.id,
+      [W_BEAM_SIZING_STATE_KEY]: input.mode === "manual_override" ? "engineer_selected" : "calculation_selected",
+      [W_BEAM_SIZING_SECTION_KEY]: section.id,
+      [W_BEAM_SIZING_RUN_KEY]: input.run_key,
+      [W_BEAM_SIZING_CATALOGUE_KEY]: `${input.catalogue_publication} ${input.catalogue_release}`,
+      [W_BEAM_SIZING_REASON_KEY]: input.reason,
+    },
+  }, context);
 }
 
 export const SET_W_BEAM_SECTION_COMMAND_DEF: PackCommandDef = {
   type: SET_W_BEAM_SECTION_COMMAND,
   schema: setWBeamSectionCommandSchema,
-  execute(model, command) {
-    return guard(() => executeSetSection(model, command));
+  execute(model, command, context) {
+    return guard(() => executeSetSection(model, command, context));
   },
 };

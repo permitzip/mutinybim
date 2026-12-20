@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { executeCommand, type ModelState } from "@permitzip/bim-kernel";
+import { executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { PackSet, runPackCalc, withPackSet } from "@permitzip/bim-pack";
 import { convert, to } from "@permitzip/bim-units";
 import {
@@ -276,19 +276,48 @@ describe("struct.w_beam_design and explicit section application", () => {
     expect(detail.diagnostics.join(" ")).toContain("Unevaluable candidate W-SYNTH-HEAVY-UNKNOWN");
   });
 
-  it("rechecks sizing proposals, preserves engineer overrides, and rejects forged or stale edits", () => {
+  it("uses the kernel element edit and refuses unsupported sections, non-steel beams and older peers", () => {
+    const model = unassignedModel();
+    const beam = model.elements.B2;
+    if (beam?.kind !== "beam") throw new Error("Expected synthetic B2 beam");
+    const command = {
+      type: SET_W_BEAM_SECTION_COMMAND, beam_id: "B2", designation: "w12×26",
+      mode: "manual_override", expected_current_section: null, run_key: "review",
+      catalogue_publication: SOURCE.publication, catalogue_release: SOURCE.release, reason: "Synthetic override.",
+    };
+    const precast = { ...model, elements: { ...model.elements, B2: { ...beam, classId: "struct.beam_precast" } } };
+    expect(runWBeamDesign(input(), precast).detail).toMatchObject({ status: "incomplete" });
+    const denied = withUpgradePolicy(() => false, () => withPackSet(SET, () => executeCommand(model, command)));
+    expect(denied.ok).toBe(false);
+    withUpgradePolicy(() => true, () => withPackSet(SET, () => {
+      expect(executeCommand(precast, command).ok).toBe(false);
+      for (const designation of ["W-UNKNOWN", "12DT30"]) expect(executeCommand(model, { ...command, designation }).ok).toBe(false);
+      const direct = executeCommand(model, { type: "set_element_values", elementIds: [beam.id], values: { "struct.section": "W12X26" } });
+      const sized = executeCommand(model, command);
+      if (!direct.ok) throw new Error(direct.error.message);
+      if (!sized.ok) throw new Error(sized.error.message);
+      const expected = direct.model.elements.B2;
+      const actual = sized.model.elements.B2;
+      if (expected?.kind !== "beam" || actual?.kind !== "beam") throw new Error("Expected B2 after both edits");
+      expect(actual.values).toMatchObject({ mark: "B2", "struct.section": "W12X26", [W_BEAM_SIZING_SECTION_KEY]: "W12X26" });
+      expect({ ...actual, values: expected.values }).toEqual(expected);
+    }));
+    expect(beamSection(model, "B2")).toBeNull();
+  });
+
+  it("rechecks sizing proposals, preserves engineer overrides, and rejects forged or stale edits", () => withUpgradePolicy(() => true, () => {
     const model = unassignedModel();
     const table = makeCatalogue([
-      { designation: "W-SYNTH-301", properties: BASE_PROPERTIES },
-      { designation: "W-SYNTH-LARGE", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75 } },
+      { designation: "W16X26", properties: BASE_PROPERTIES },
+      { designation: "W21X44", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75 } },
     ]);
-    const design = input({ catalogue: table, candidate_designations: ["W-SYNTH-301", "W-SYNTH-LARGE"], live_limit_denominator: 300 });
+    const design = input({ catalogue: table, candidate_designations: ["W16X26", "W21X44"], live_limit_denominator: 300 });
     const proposal = runWBeamDesign(design, model).detail as { status: string; selected_designation: string | null };
-    expect(proposal).toMatchObject({ status: "selected", selected_designation: "W-SYNTH-301" });
+    expect(proposal).toMatchObject({ status: "selected", selected_designation: "W16X26" });
     const command = {
       type: SET_W_BEAM_SECTION_COMMAND,
       beam_id: "B2",
-      designation: "W-SYNTH-301",
+      designation: "W16X26",
       mode: "initial",
       run_key: "preview-run-key",
       catalogue_publication: SOURCE.publication,
@@ -302,9 +331,9 @@ describe("struct.w_beam_design and explicit section application", () => {
     const assigned = applied.model.elements.B2;
     if (assigned?.kind !== "beam") throw new Error("The W-beam command removed B2");
     expect(assigned.values).toMatchObject({
-      "struct.section": "W-SYNTH-301",
+      "struct.section": "W16X26",
       [W_BEAM_SIZING_STATE_KEY]: "calculation_selected",
-      [W_BEAM_SIZING_SECTION_KEY]: "W-SYNTH-301",
+      [W_BEAM_SIZING_SECTION_KEY]: "W16X26",
     });
 
     const forged = withPackSet(SET, () => executeCommand(model, { ...command, designation: "W-NOT-SELECTED" }));
@@ -314,22 +343,22 @@ describe("struct.w_beam_design and explicit section application", () => {
     const stale = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W-STALE" }));
     expect(stale.ok).toBe(false);
 
-    const reoptimized = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W-SYNTH-301" }));
+    const reoptimized = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W16X26" }));
     expect(reoptimized.ok).toBe(true);
     if (!reoptimized.ok) throw new Error(reoptimized.error.message);
     const { design_input: _designInput, ...manualBase } = command;
     const manual = withPackSet(SET, () => executeCommand(reoptimized.model, {
       ...manualBase,
       mode: "manual_override",
-      designation: "W-SYNTH-LARGE",
-      expected_current_section: "W-SYNTH-301",
+      designation: "W21X44",
+      expected_current_section: "W16X26",
     }));
     expect(manual.ok).toBe(true);
     if (!manual.ok) throw new Error(manual.error.message);
     const manuallyAssigned = manual.model.elements.B2;
     if (manuallyAssigned?.kind !== "beam") throw new Error("The manual override removed B2");
     expect(manuallyAssigned.values).toMatchObject({
-      "struct.section": "W-SYNTH-LARGE",
+      "struct.section": "W21X44",
       [W_BEAM_SIZING_STATE_KEY]: "engineer_selected",
     });
 
@@ -337,15 +366,15 @@ describe("struct.w_beam_design and explicit section application", () => {
     // size, but it must not replace the engineer-selected section in the model.
     const modelBeforeRecalculation = JSON.stringify(manual.model);
     const sameLoads = runWBeamDesign(design, manual.model);
-    expect((sameLoads.detail as { status: string; selected_designation: string | null }).selected_designation).toBe("W-SYNTH-301");
+    expect((sameLoads.detail as { status: string; selected_designation: string | null }).selected_designation).toBe("W16X26");
     expect(JSON.stringify(manual.model)).toBe(modelBeforeRecalculation);
-    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+    expect(beamSection(manual.model, "B2")).toBe("W21X44");
 
     // A load change that makes the manually selected section fail is reported;
     // calculation does not mutate or silently replace the engineer's choice.
     const changedLoads = input({
       catalogue: table,
-      candidate_designations: ["W-SYNTH-LARGE"],
+      candidate_designations: ["W21X44"],
       live_limit_denominator: 300,
       mu_excluding_self_weight_kip_ft: 1_000_000,
       vu_excluding_self_weight_kip: 1_000_000,
@@ -354,23 +383,23 @@ describe("struct.w_beam_design and explicit section application", () => {
     const failedManual = runWBeamDesign(changedLoads, manual.model);
     expect((failedManual.detail as { status: string; selected_designation: string | null }).status).toBe("no_solution");
     expect((failedManual.detail as { candidates: readonly { designation: string; evaluation: string; status: string }[] }).candidates).toMatchObject([
-      { designation: "W-SYNTH-LARGE", evaluation: "verified_fail", status: "fail" },
+      { designation: "W21X44", evaluation: "verified_fail", status: "fail" },
     ]);
-    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+    expect(beamSection(manual.model, "B2")).toBe("W21X44");
 
     const failedReoptimization = withPackSet(SET, () => executeCommand(manual.model, {
       ...command,
       mode: "reoptimize",
-      expected_current_section: "W-SYNTH-LARGE",
+      expected_current_section: "W21X44",
       design_input: changedLoads,
     }));
     expect(failedReoptimization.ok).toBe(false);
-    expect(beamSection(manual.model, "B2")).toBe("W-SYNTH-LARGE");
+    expect(beamSection(manual.model, "B2")).toBe("W21X44");
 
     const initialAfterOverride = withPackSet(SET, () => executeCommand(manual.model, {
       ...command,
       design_input: design,
     }));
     expect(initialAfterOverride.ok).toBe(false);
-  });
+  }));
 });

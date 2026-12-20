@@ -93,9 +93,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     const beam = Object.values(result.model.elements).find((element) => element.id === "EXAMPLE-W-BEAM-SIZING");
     if (beam?.kind !== "beam") throw new Error("The applied example did not retain its W-beam.");
     expect(beam.values).toMatchObject({
-      "struct.section": "W-SYNTH-DESIGN",
+      "struct.section": "W16X26",
       "struct.w_beam.sizing_state": "calculation_selected",
-      "struct.w_beam.sizing_section": "W-SYNTH-DESIGN",
+      "struct.w_beam.sizing_section": "W16X26",
     });
     expect(result.steps).toBeGreaterThan(0);
     expect(result.model.revision).toBeGreaterThan(0);

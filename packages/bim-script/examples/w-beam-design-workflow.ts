@@ -6,19 +6,18 @@ const BEAM_ID = "EXAMPLE-W-BEAM-SIZING";
 const DESIGN_CALC = "struct.w_beam_design";
 const SET_SECTION_COMMAND = "struct.set_w_beam_section";
 
-// This one-shape catalogue is fabricated for a runnable script example. The
-// evidence records are deliberately labeled as example-only; they are not
-// AISC values or engineering verification.
+// W16X26 is a drawable model designation. The calculation inputs and evidence
+// below are synthetic software fixtures. Never use them for engineering design.
 const SOURCE = { publication: "Synthetic W design example", release: "example-only" };
 const PROPERTIES = [
-  { key: "W", unit: "plf", kind: "line_load", metricUnit: "kg/m", metricScale: 1, customary: "25", metric: "37.2" },
-  { key: "Ix", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e6, customary: "100", metric: "41.6" },
+  { key: "W", unit: "plf", kind: "line_load", metricUnit: "kg/m", metricScale: 1, customary: "26", metric: "38.7" },
+  { key: "Ix", unit: "in4", kind: "second_moment_of_area", metricUnit: "mm4", metricScale: 1e6, customary: "301", metric: "125" },
   { key: "bf_2tf", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "7", metric: "7" },
   { key: "h_tw", unit: "1", kind: "ratio", metricUnit: "1", metricScale: 1, customary: "44", metric: "44" },
-  { key: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "70", metric: "1150" },
-  { key: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "65", metric: "1070" },
-  { key: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "24", metric: "610" },
-  { key: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "0.5", metric: "12.7" },
+  { key: "Zx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "40", metric: "655" },
+  { key: "Sx", unit: "in3", kind: "section_modulus", metricUnit: "mm3", metricScale: 1e3, customary: "38.4", metric: "629" },
+  { key: "d", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "15.7", metric: "399" },
+  { key: "tw", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "0.25", metric: "6.35" },
   { key: "ry", unit: "in", kind: "length", metricUnit: "mm", metricScale: 1, customary: "2.5", metric: "63.5" },
 ] as const;
 const CATALOGUE = {
@@ -48,10 +47,10 @@ const CATALOGUE = {
   ],
   rows: [
     ["catalogue", null, null, null, null, null, null, SOURCE.publication, SOURCE.release, "fabricated example values", null, "Not AISC data or engineering verification.", "property-level", null, ...PROPERTIES.flatMap(() => [null, null, null])],
-    ["shape", "W", "W-SYNTH-DESIGN", "W-SYNTH-DESIGN", "W-SYNTH-DESIGN-METRIC", "W-SYNTH-DESIGN-METRIC", "F", null, null, null, null, null, null, null,
+    ["shape", "W", "W16X26", "W16X26", "W16X26-METRIC", "W16X26-METRIC", "F", null, null, null, null, null, null, null,
       ...PROPERTIES.flatMap((property) => [property.customary, property.metric, JSON.stringify({
         state: "verified",
-        designation: "W-SYNTH-DESIGN",
+        designation: "W16X26",
         family: "W",
         propertyKey: property.key,
         unit: property.unit,
@@ -65,7 +64,7 @@ const CATALOGUE = {
         evidence: {
           method: "other",
           reference: "Synthetic example fixture",
-          location: `W-SYNTH-DESIGN ${property.key}`,
+          location: `W16X26 ${property.key}`,
           checkedBy: "Example fixture only",
           checkedAt: "2026-01-01T00:00:00.000Z",
           note: "Fabricated software fixture; not AISC data or engineering evidence.",
@@ -79,13 +78,13 @@ const CATALOGUE = {
 const DESIGN_INPUT = {
   beam_id: BEAM_ID,
   catalogue: CATALOGUE,
-  candidate_designations: ["W-SYNTH-DESIGN"],
+  candidate_designations: ["W16X26"],
   design_basis: "LRFD",
   fy_ksi: 50,
   e_ksi: 29000,
   unbraced_length_ft: 8,
-  mu_excluding_self_weight_kip_ft: 150,
-  vu_excluding_self_weight_kip: 100,
+  mu_excluding_self_weight_kip_ft: 80,
+  vu_excluding_self_weight_kip: 20,
   strength_self_weight_factor: 1.2,
   restraints: {
     support_rotation: "restrained",

@@ -286,6 +286,8 @@ function evaluateCandidate(input: WBeamDesignInput, designation: string, catalog
 /** Evaluate every eligible W row in the supplied catalogue (or a caller's candidate subset). */
 export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, "elements"> | null): Output {
   if (!model) return incomplete(input, "Open a model containing the modeled beam before running W-beam design.");
+  const member = model.elements[input.beam_id];
+  if (member?.kind !== "beam" || member.classId !== "struct.beam_steel") return incomplete(input, `${input.beam_id} is not a modeled structural steel beam.`);
   const beam = frameOf(model).beams.find((item) => item.id === input.beam_id);
   if (!beam) return incomplete(input, `${input.beam_id} is not a placed, level-tied structural beam in this model.`);
   const spanFt = Math.hypot(beam.end.x - beam.start.x, beam.end.y - beam.start.y) / 304.8;
@@ -408,7 +410,7 @@ export const W_BEAM_DESIGN_CALC = defineCalc({
   codeFamily: null,
   needsModel: true,
   modelKinds: ["beam", "level", "element_type"],
-  input: wBeamDesignInputSchema,
+  input: wBeamDesignInputSchema.meta({ type: "object" }),
   example: {
     beam_id: "beam-to-size", catalogue: syntheticDesignCatalogue(), candidate_designations: ["W-SYNTH-DESIGN"],
     design_basis: "LRFD", fy_ksi: 50, e_ksi: 29000, unbraced_length_ft: 8, mu_excluding_self_weight_kip_ft: 150,

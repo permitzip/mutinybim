@@ -608,7 +608,7 @@ export const W_BEAM_STRENGTH_CALC = defineCalc({
   summary: "AISC 360-22 major-axis flexure and web shear strength checks for an intact, noncomposite W-shape with explicit LRFD or ASD demands, material, restraint and property-verified section data.",
   codeFamily: null,
   needsModel: false,
-  input: wBeamStrengthInputSchema,
+  input: wBeamStrengthInputSchema.meta({ type: "object" }),
   example: {
     designation: "W-SYNTH-EXAMPLE",
     catalogue: syntheticVerifiedWExample(),
@@ -634,7 +634,7 @@ export const W_BEAM_STRENGTH_MODEL_CALC = defineCalc({
   codeFamily: null,
   needsModel: true,
   modelKinds: ["beam", "element_type"],
-  input: wBeamStrengthModelInputSchema,
+  input: wBeamStrengthModelInputSchema.meta({ type: "object" }),
   example: {
     beam_id: "B2",
     catalogue: syntheticVerifiedWExample(),
