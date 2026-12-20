@@ -4,6 +4,8 @@ import {
   displayContextOf,
   displayResolver,
   elementsOfKind,
+  estimatedTextBox,
+  PartLabelIndex,
   flatSlabTopOffsetMm,
   modelLevels,
   resolveLevelRef,
@@ -231,6 +233,8 @@ function drawHatchInRect(
   if (angle === "cross") drawDiag(true);
 }
 
+type SiteTag = Extract<Primitive, { kind: "text" }>;
+
 function drawLabeledPolyline(
   prims: Primitive[],
   ctx: ViewGraphicsContext,
@@ -242,6 +246,7 @@ function drawLabeledPolyline(
     dash?: readonly number[];
     code?: string;
     ticks?: "fence" | "dike" | "double";
+    placeTag?: (tag: SiteTag, alternatives: Vec2[]) => void;
   },
 ): void {
   if (pts.length < 2) return;
@@ -316,7 +321,7 @@ function drawLabeledPolyline(
     if (opts.code && len >= 14) {
       const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
       if (insideWindow(mid, ctx.window, 2)) {
-        prims.push({
+        const tag: SiteTag = {
           kind: "text",
           at: { x: mid.x, y: mid.y + 0.55 },
           text: opts.code,
@@ -325,7 +330,12 @@ function drawLabeledPolyline(
           bold: true,
           color: opts.color,
           mask: true,
-        });
+        };
+        if (opts.placeTag) {
+          // Slide along this segment only. Keep short runs clear of their endpoints.
+          const step = Math.min(6, len / 2 - 2);
+          opts.placeTag(tag, [step, -step].map((d) => ({ x: tag.at.x + d * dx / len, y: tag.at.y + d * dy / len })));
+        } else prims.push(tag);
       }
     }
   }
@@ -832,6 +842,20 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       }
     }
 
+    // Reserve printed boxes in the kernel index (model units) and paint tags
+    // after the linework, so a coincident fence cannot cross out a limit code.
+    const taken = new PartLabelIndex(ctx.scale);
+    const tags: SiteTag[] = [];
+    function placeTag(tag: SiteTag, alternatives: Vec2[]): void {
+      const boxAt = (at: Vec2) => {
+        const b = polyBounds(estimatedTextBox({ ...tag, at }));
+        return { min: { x: (b.minX - 0.4) * ctx.scale, y: (b.minY - 0.4) * ctx.scale }, max: { x: (b.maxX + 0.4) * ctx.scale, y: (b.maxY + 0.4) * ctx.scale } };
+      };
+      const at = [tag.at, ...alternatives].find((q) => insideWindow(q, ctx.window, 2) && !taken.overlaps(boxAt(q))) ?? tag.at;
+      taken.add(boxAt(at));
+      tags.push({ ...tag, at });
+    }
+
     // 3. Limit of Disturbance (LOD) bold red-orange dashed border
     for (const z of zones) {
       if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.escLod)) continue;
@@ -842,6 +866,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         color: CIVIL_INK.limitOfDisturbance,
         dash: [4.2, 1.8],
         code: "LOD",
+        placeTag,
       });
     }
 
@@ -850,11 +875,11 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (fl.role !== "silt_fence" && fl.role !== "super_silt_fence" && fl.role !== "diversion_dike") continue;
       const pts = resolveFeatureLinePoints(fl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
       if (fl.role === "silt_fence") {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.siltFence, code: "SF", ticks: "fence" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.siltFence, code: "SF", placeTag, ticks: "fence" });
       } else if (fl.role === "super_silt_fence") {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "wide", color: CIVIL_INK.superSiltFence, code: "SSF", ticks: "double" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "wide", color: CIVIL_INK.superSiltFence, code: "SSF", placeTag, ticks: "double" });
       } else {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.diversionDike, code: "DD", ticks: "dike" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.diversionDike, code: "DD", placeTag, ticks: "dike" });
       }
     }
 
@@ -902,7 +927,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           mask: true,
         });
       } else if (isStormMh) {
-        prims.push({
+        placeTag({
           kind: "text",
           at: { x: pos.x, y: pos.y + 3.8 },
           text: `${p.mark ?? "SMH"} STORM MH`,
@@ -911,9 +936,9 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           bold: true,
           color: "#475569",
           mask: true,
-        });
+        }, [{ x: pos.x, y: pos.y - 3.8 }]);
       } else if (isOutfall) {
-        prims.push({
+        placeTag({
           kind: "text",
           at: { x: pos.x, y: pos.y + 3.8 },
           text: `${p.mark ?? "OF"} OUTFALL / RIPRAP`,
@@ -922,7 +947,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           bold: true,
           color: "#0369a1",
           mask: true,
-        });
+        }, [{ x: pos.x, y: pos.y - 3.8 }]);
       }
     }
     for (const ip of ipParts) {
@@ -940,6 +965,8 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         mask: true,
       });
     }
+
+    for (const tag of tags) prims.push(tag);
 
     // 6. Clean building pad outline (hiding interior architectural/MEP rooms)
     if (maskBuilding) {

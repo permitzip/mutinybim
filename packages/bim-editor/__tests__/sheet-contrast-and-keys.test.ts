@@ -4,7 +4,7 @@
  * Every Showcase sheet, drawn as it prints: text reads against whatever is under it, and a key's colours
  * are the colours the drawing uses. Sheets are white in light and dark, so one pass covers both schemes.
  */
-import { TEXT_TONE_GREY, TONE_GREY, buildSheetSceneFor, fillGrey, type Primitive, type Vec2 } from "@permitzip/bim-kernel";
+import { TEXT_TONE_GREY, TONE_GREY, buildSheetSceneFor, fillGrey, sheetProof, type Primitive, type Vec2 } from "@permitzip/bim-kernel";
 import { contrastRatio } from "@permitzip/bim-ui";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 
@@ -108,6 +108,10 @@ describe("Showcase sheets", () => {
     const codes = texts.filter((p) => p.mask && Math.abs(p.at.x - title.at.x - 5.5) < 0.01 && p.at.y > title.at.y && p.at.y < title.at.y + 40).map((p) => p.text);
     expect(codes).toEqual(expect.arrayContaining(["TS-SP", "TS"]));
     expect(new Set(codes).size).toBe(codes.length);
+    expect(texts.filter((p) => p.text === "LOD").length).toBeGreaterThan(1);
+    expect(texts.filter((p) => p.text === "SF").length).toBeGreaterThan(1);
+    expect(texts.map((p) => p.text)).toEqual(expect.arrayContaining(["SMH-1 STORM MH", "OF-1 OUTFALL / RIPRAP"]));
+    expect(sheetProof(model, sheet.id).counts.collision).toBe(0);
   });
 
   it("notices weak text and an orphan key colour", () => {
