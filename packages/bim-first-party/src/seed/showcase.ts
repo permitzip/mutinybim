@@ -1228,6 +1228,8 @@ function buildShowcase(modelId: string): ModelState {
         },
         { ceilingId: "clg-l1-reception", levelId: "L1", heightMm: Math.round(9.5 * FT), form: "soffit", outline: [pt(W_WEST + 4 * IN, 13.5 * FT), pt(26.5 * FT, 13.5 * FT), pt(26.5 * FT, 19.8 * FT), pt(W_WEST + 4 * IN, 19.8 * FT)] },
         // One 5/8" gypsum board, thinner than the usual 20 mm; the Reception soffit keeps the usual thickness.
+        // A-104 marks the exposed service room. Its overhead runs stay visible in 3D.
+        { ceilingId: "clg-l1-service-open", levelId: "L1", heightMm: H1 - 4 * IN, form: "open_to_structure", outline: [pt(6 * IN, 6 * IN), pt(W_WEST - 4 * IN, 6 * IN), pt(W_WEST - 4 * IN, Y_WET - 4 * IN), pt(6 * IN, Y_WET - 4 * IN)] },
         { ceilingId: "clg-l1-restroom", levelId: "L1", heightMm: Math.round(9.0 * FT), thicknessMm: Math.round((5 / 8) * IN * 10) / 10, form: "flat", outline: [pt(6 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, D_ALL - 6 * IN), pt(6 * IN, D_ALL - 6 * IN)] },
       ],
     },
@@ -4719,6 +4721,11 @@ function buildShowcase(modelId: string): ModelState {
       props: { discipline: "electrical", formSchedule: { kind: "egress_lighting_compliance", template: builtinFormTemplate("egress_lighting_compliance") } },
     },
     { type: "create_sheet", sheetId: "sheet-e203", number: "E-203", name: "PHOTOMETRICS & EGRESS COMPLIANCE", discipline: "electrical", group: "Electrical", sortOrder: 505 },
+    // Keep the service room's open-to-structure tag clear of F2-11.
+    ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
+      type: "add_drawing_item", itemId: `tag-open-service-${ownerId}`, ownerId, shape: "tag", points: [pt(2700, 4530)],
+      tag: { elementId: "clg-l1-service-open", template: "mark", textSizeMm: 2.5, leader: false, mask: false },
+    })),
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
     ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
       type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, 8090)],

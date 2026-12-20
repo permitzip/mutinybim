@@ -132,6 +132,7 @@ describe("ceiling thickness through an IFC round trip", () => {
       ceilings: [
         { ceilingId: "tile", levelId: "L1", outline: at(0), heightMm: 2700, thicknessMm: 52 },
         { ceilingId: "upstairs", levelId: "L2", outline: at(5000), heightMm: 2600, thicknessMm: 31.8, holes: [[{ x: 6000, y: 1000 }, { x: 7000, y: 1000 }, { x: 7000, y: 2000 }, { x: 6000, y: 2000 }]] },
+        { ceilingId: "open", levelId: "L1", outline: at(15_000), heightMm: 3000, form: "open_to_structure" },
         { ceilingId: "old", levelId: "L1", outline: at(10_000), heightMm: 2400 },
       ],
     });
@@ -162,6 +163,12 @@ describe("ceiling thickness through an IFC round trip", () => {
     const c = back(model)(id);
     expect(c.heightMm).toBeCloseTo(height, 1);
     expect(ceilingThicknessMm(c)).toBeCloseTo(thick, 1);
+  });
+
+  it("writes only the three physical coverings and no product for exposed structure", () => {
+    const out = exportIfc({ model, project: PROJECT, timeStamp: "2026-12-01T00:00:00" });
+    expect(out.text.match(/IFCCOVERING\(/g)).toHaveLength(3);
+    expect(out.report.globalIds.open).toBeUndefined();
   });
 
   it("keeps the holes of a thick ceiling", () => {
