@@ -256,7 +256,8 @@ function edgeFor(elements: Elements, w: Walk, ids: readonly ElementId[], segment
   const cfm = w.load.get(end) ?? 0;
   const carried = cfm > 0 ? cfm : fallbackCfm;
   // The run into a cap or an open end carries no air: it prints its size alone, never "0 CFM".
-  const dead = carried <= 0 && (w.children.get(end)?.length ?? 0) === 0 && deadEndKind(elements, end) !== null;
+  const endKind = (w.children.get(end)?.length ?? 0) === 0 ? deadEndKind(elements, end) : null;
+  const dead = endKind === "cap" || (carried <= 0 && endKind === "open_end");
   return { linkId: null, device: "duct", label: size, elementIds: ids, ...(selects ? { selects } : {}), ...(dead ? {} : { load: cfmText(carried) }) };
 }
 
@@ -728,15 +729,26 @@ function cutBands(roots: readonly DiagramNode[], cuts: readonly number[], words:
   if (cuts.length === 0) return [roots];
   // Every station sitting exactly on a cut, in drawing order: it starts a line of the next band.
   const crossing: DiagramNode[][] = cuts.map(() => []);
+  // A sheet can itself wrap. Keep the letters that already refer to neighbouring sheets distinct.
+  const reserved = new Set<string>();
   const scan = (n: DiagramNode, depth: number) => {
-    const k = cuts.indexOf(depth);
-    if (k >= 0) crossing[k]?.push(n);
+    if (isContinuation(n)) {
+      reserved.add(n.name);
+    } else {
+      const k = cuts.indexOf(depth);
+      if (k >= 0) crossing[k]?.push(n);
+    }
     for (const c of n.children) scan(c, depth + 1);
   };
   for (const r of roots) scan(r, 0);
   const markOf = new Map<string, string>();
   let next = 0;
-  for (const list of crossing) for (const n of list) markOf.set(n.id, continuationMark(next++));
+  for (const list of crossing) {
+    for (const n of list) {
+      while (reserved.has(continuationMark(next))) next++;
+      markOf.set(n.id, continuationMark(next++));
+    }
+  }
 
   const stub = (n: DiagramNode, side: "on" | "from", band: number, children: readonly DiagramNode[]): DiagramNode => {
     const mark = markOf.get(n.id) ?? "";
@@ -758,7 +770,7 @@ function cutBands(roots: readonly DiagramNode[], cuts: readonly number[], words:
   const upTo = (n: DiagramNode, depth: number, band: number): DiagramNode => {
     const end = cuts[band];
     if (end === undefined || n.children.length === 0) return n;
-    return { ...n, children: n.children.map((c) => (depth + 1 === end ? stub(c, "on", band, []) : upTo(c, depth + 1, band))) };
+    return { ...n, children: n.children.map((c) => (depth + 1 === end && !isContinuation(c) ? stub(c, "on", band, []) : upTo(c, depth + 1, band))) };
   };
   const bands: Band[] = [roots.map((r) => upTo(r, 0, 0))];
   cuts.forEach((depth, k) => {
@@ -818,40 +830,43 @@ export function layoutAirSchematic(roots: readonly DiagramNode[], opts: AirSchem
     return { ...r, items, extent: oneLineItemsExtent(items) };
   };
 
+  let page = roots;
+  let title = opts.title;
+  let notes = opts.notes;
   if (diagramWantsSheets(opts)) {
-    // One sheet of a split drawing: the sheet count, the sheet a index names and the callout words are every paginated diagram's.
+    // One sheet of a split drawing: the sheet count, the sheet an index names and the callout words are every paginated diagram's.
     const spacing = opts.compact === true ? COMPACT : STANDARD;
     const count = diagramSheetCount(widthOf(draw([roots], spacing)), { ...(opts.sheetCount !== undefined ? { sheetCount: opts.sheetCount } : {}), ...(maxWidth !== undefined ? { maxWidthMm: maxWidth } : {}) });
     const label = (band: number) => diagramSheetLabel(band + 1, opts.sheetNumbers);
     const words: ContinuationWords = { on: (band) => diagramContinuationText("on", label(band + 1)), from: (band) => diagramContinuationText("from", label(band - 1)) };
     const bands = cutBands(roots, balancedCuts(columnsOf(roots, spacing), count), words);
     const index = diagramSheetIndex(opts.sheetIndex, bands.length);
-    const band = bands[index - 1] ?? roots;
-    let sheet = draw([band], spacing);
-    // No word on `compact`: a sheet still wider than asked tightens, as an unsplit drawing does.
-    if (opts.compact === undefined && !fits(sheet)) sheet = [SNUG, COMPACT].map((s) => draw([band], s)).find(fits) ?? draw([band], COMPACT);
-    return finish(sheet, diagramSheetTitle(opts.title, index, bands.length), diagramSheetNotes(opts.notes, index, bands.length));
+    page = bands[index - 1] ?? roots;
+    title = diagramSheetTitle(opts.title, index, bands.length);
+    notes = diagramSheetNotes(opts.notes, index, bands.length);
   }
 
+  // Sheet cuts balance column widths. Fit the selected page including its continuation labels,
+  // just as we fit an unsplit drawing, without changing which stations belong to each sheet.
   const tries: readonly Spacing[] = maxWidth === undefined ? [opts.compact === true ? COMPACT : STANDARD] : opts.compact === true ? [COMPACT] : opts.compact === false ? [STANDARD, SNUG] : [STANDARD, SNUG, COMPACT];
-  let best = draw([roots], tries[0] ?? STANDARD);
+  let best = draw([page], tries[0] ?? STANDARD);
   let tightest = tries[0] ?? STANDARD;
   for (const spacing of tries.slice(1)) {
     if (fits(best)) break;
-    best = draw([roots], spacing);
+    best = draw([page], spacing);
     tightest = spacing;
   }
   if (!fits(best)) {
     // Still too wide at the tightest spacing: wrap the line onto rows, each picking up where the row above left off.
-    const columns = columnsOf(roots, tightest);
+    const columns = columnsOf(page, tightest);
     const words: ContinuationWords = { on: () => "CONT. BELOW", from: () => "CONT. FROM ABOVE" };
     for (let rows = 2; rows <= Math.min(columns.widths.length - 1, 20); rows++) {
-      const wrapped = draw(cutBands(roots, balancedCuts(columns, rows), words), tightest);
+      const wrapped = draw(cutBands(page, balancedCuts(columns, rows), words), tightest);
       if (widthOf(wrapped) < widthOf(best)) best = wrapped;
       if (fits(best)) break;
     }
   }
-  return finish(best, opts.title, opts.notes);
+  return finish(best, title, notes);
 }
 
 /** Draw the bands one under another (one band: the whole drawing, or one sheet of it). */
@@ -911,7 +926,8 @@ function drawBands(bands: readonly Band[], spacing: Spacing, pressure: AirPressu
     });
     // Place airflow chevron cleanly in the open right zone of the horizontal run (clear of labels on the left)
     const span = to.x - from.x;
-    if (span >= 8) {
+    // A capped stub has no load, even when its line is split across rows.
+    if (span >= 8 && n.feed?.load !== undefined) {
       const arrowX = dir === 1 ? r2(to.x - Math.min(7, span * 0.18)) : r2(to.x - Math.min(10, span * 0.24));
       items.push(flowArrow(pt(arrowX, to.y), dir, pieceId));
     }

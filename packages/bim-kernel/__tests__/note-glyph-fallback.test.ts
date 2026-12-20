@@ -26,6 +26,11 @@ describe("fractions the sheet font has no glyph for", () => {
     expect(printed("a✓b")).toBe("a?b");
   });
 
+  it("keeps the separator when only the fraction is bold", () => {
+    const line = layoutNote([{ runs: [{ text: "15" }, { text: "⅞", bold: true }] }], { width: 200, height: null }).lines[0];
+    expect(line?.pieces.map((piece) => piece.text)).toEqual(["15", "-7/8"]);
+  });
+
   it("prints the label a duct or pipe size goes by, whole", () => {
     const label = sizeLabel({ shape: "round", diameter: 15.875 * IN }, "imperial");
     expect(label).toContain("⅞");

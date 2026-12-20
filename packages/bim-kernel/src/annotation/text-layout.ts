@@ -165,11 +165,12 @@ function tokenize(text: { run: number; text: string }[], styles: readonly Styled
     if (current) tokens.push(current);
     current = null;
   };
+  // A style change can split a mixed number across runs within the same word.
+  let previous = "";
   for (const part of text) {
     const style = styles[part.run];
     if (!style) continue;
     const fractions = FRACTIONS[style.face];
-    let previous = "";
     for (const raw of part.text) {
       if (raw === LINE_BREAK) {
         flush();

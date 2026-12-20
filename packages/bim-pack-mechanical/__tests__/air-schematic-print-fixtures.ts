@@ -43,6 +43,17 @@ function commit(m: ModelState, command: Command): ModelState {
   return r.model;
 }
 
+const rooftopUnit = () => ({ typeId: TYPES.unit, definition: definition("Rooftop unit", "Synthetic", "mechanical_equipment", [rectPort("supply", "Supply", [0, 0, -300], [0, 0, -1], 20, 14)], [1500, 1000, 600]) });
+
+/** A single capped stub without any terminals drawing air. */
+export function cappedStub(): ModelState {
+  const model: ModelState = { modelId: "capped-stub", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+  const level = commit(model, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+  let m = commit(level, { type: "save_part_types", label: "Rooftop unit", types: [rooftopUnit()] });
+  m = commit(m, { type: "place_part", partId: "rtu", typeId: TYPES.unit, levelId: "lvl-1", position: { x: 0, y: 0 }, offsetMm: 14 * FT, mark: "RTU-1" });
+  return commit(m, { type: "route_run", idPrefix: "stub", levelId: "lvl-1", domain: "duct", size: rect(20, 14), elevationMm: 10 * FT, system: SUPPLY, insulation: null, from: { kind: "part", partId: "rtu", connectorId: "supply" }, points: [{ x: 8 * FT, y: 0 }], capEnd: true });
+}
+
 export interface PrintSystemOptions {
   /** Steps along the main, each a smaller duct with one round tap to a diffuser. Default 4. */
   readonly steps?: number;
@@ -88,7 +99,7 @@ export function printSystem(opts: PrintSystemOptions = {}): PrintSystem {
     type: "save_part_types",
     label: "Air schematic print parts",
     types: [
-      { typeId: TYPES.unit, definition: definition("Rooftop unit", "Synthetic", "mechanical_equipment", [rectPort("supply", "Supply", [0, 0, -300], [0, 0, -1], 20, 14)], [1500, 1000, 600]) },
+      rooftopUnit(),
       {
         typeId: TYPES.splitter,
         definition: definition("Two-outlet fitting", "Synthetic", "duct_accessory", [
