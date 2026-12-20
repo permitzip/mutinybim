@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -1055,6 +1056,7 @@ describe("createShowcaseDemoModel", () => {
       "S-504",
       "S-505",
       "S-506",
+      "S-507",
       "S-601",
       "S-603",
       doorHoleSheet,
@@ -1126,7 +1128,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "M-214") {
         const drawing = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(drawing).toContain("ROOF EXHAUST FANS OVER SHAFT OPENINGS");
-        for (const mark of ["M214-1", "M214-2"]) expect(drawing).toContain(mark);
+        for (const mark of ["M214-1", "M214-2", "M214-3"]) expect(drawing).toContain(mark);
       } else if (sh.number === "M-213") {
         // Two small typical-floor HVAC schematics placed at the size they print, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1401,6 +1403,8 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Plumbing (condensate interface)");
         expect(plainSvg).toContain("A merge into Main is refused");
         expect(plainSvg).toContain("locked_on_target");
+        expect(plainSvg).toContain("the element's id, kind and name and each field");
+        expect(plainSvg).toContain("never three copies");
       }
       if (sh.number === "G-709") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -1408,6 +1412,8 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Review the merge proposal under it.");
         expect(plainSvg).toContain("Merged or closed, each with its state");
         expect(plainSvg).toContain("run the branch-proposals example");
+        expect(plainSvg).toContain("pullRequests.conflicts(ctx)");
+        expect(plainSvg).toContain("names them");
       }
       if (sh.number === "G-706") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -1650,7 +1656,7 @@ describe("createShowcaseDemoModel", () => {
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
     expect([...lp.problems].sort()).toEqual([...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS].sort());
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(52); // 48 campus columns + S-501's four PC24X24s
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(54); // 48 campus columns, four on S-501 and two on S-507
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(43); // 39 campus pads + S-501's four
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
@@ -1669,8 +1675,10 @@ describe("createShowcaseDemoModel", () => {
 
     // 4. Structural lint: zero unsupported columns (every L1 column bears on a pad footing)
     // S-506's two own-section columns stand on nothing: a section demonstration, not a frame (its beams rest on nothing too).
-    expect(footingUnsupportedAll(model).filter((f) => !f.elementIds.some((id) => id.startsWith("s506-")))).toEqual([]);
-    expect(footingUnsupportedAll(model).map((f) => f.elementIds).flat().sort()).toEqual([SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h]);
+    // S-507 likewise shows two columns without foundation pads.
+    expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
+      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"],
+    ].sort());
   });
 
   it("integrates vent trees onto sanitary risers only, never onto domestic water risers", () => {

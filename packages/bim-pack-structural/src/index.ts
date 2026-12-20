@@ -42,6 +42,7 @@ export { STRUCTURAL_LOADING_STANDARD_DOMAIN, STRUCTURAL_LOADING_STANDARD_KEY, st
 export type { StructuralLoadingStandardRead } from "./governing-loading-standard";
 export { STRUCTURAL_CATALOG_ENTRY_ROWS } from "./catalog/entry-rows";
 export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, isPrecastSection, sectionProblem, type MemberSection, type WideFlangeSection } from "./sections";
+export { STRUCT_SECTION_PARAMETER } from "./section-parameter";
 export * from "./steel-catalogue";
 export * from "./steel-catalogue/lookup-table";
 export { PRECAST_FAMILIES, PRECAST_SECTIONS, doubleTeeOfWidth, doubleTeeWidthRange, withFlangeWidth, precastSectionById, precastFamiliesText, profileProperties, sectionKey, type PrecastFamily, type PrecastSection, type ProfilePoint } from "./sections-precast";
