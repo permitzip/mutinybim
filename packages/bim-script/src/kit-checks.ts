@@ -1,3 +1,5 @@
+import { readSprinklered } from "./sprinklered";
+import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 import {
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
@@ -86,7 +88,7 @@ export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResul
  * are checked by default (`includeLinked: false` disables them).
  */
 
-export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance"] as const;
+export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings"] as const;
 export type ClashType = (typeof CLASH_TYPES)[number];
 
 /** An absent stair has no marker. */
@@ -203,6 +205,7 @@ const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   // Contributed by the Architecture add-on (coordinationGroup "door_clearance"): MEP and components in a door's swing or landing
   // (architecture.door_clearance) or an exterior door's landing (architecture.exterior_door_landing).
   door_clearance: [],
+  drawings: ["off-linked-drawing"],
 };
 
 const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1, info: 2 };
@@ -210,7 +213,7 @@ const SEVERITY_RANK: Readonly<Record<Severity, number>> = { error: 0, warning: 1
 export interface ClashCheckSpec {
   /** "coordination" (default: hard and soft clashes, clearances), "default", "documents" or "issue". */
   readonly ruleset?: Ruleset;
-  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": MEP and components in a door's swing or landing). */
+  /** Filter findings to specific clash categories ("hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure": member against member, precast bearing and beam ends on nothing; "door_clearance": MEP and components in a door's swing or landing; "drawings": walls and columns off a linked CAD or vector PDF drawing). */
   readonly types?: readonly ClashType[];
   /** Minimum severity to include ("error", "warning", or "info"). */
   readonly minSeverity?: Severity;
@@ -666,6 +669,7 @@ function evaluateScopedClashes(
     // A touched dependency can trigger a recheck without being named in its finding.
     if (involving) return f.elementIds.some(id => involving.has(id));
     const readers = affected.get(f.rule);
+    if (touched && f.dependencyIds?.some(id => touched.has(id))) return true;
     if (idSet && (touched || readers) && !f.elementIds.some(id => idSet.has(id) || readers?.has(id))) {
       return f.rule === STAIR_ARRIVAL_RULE && !!previous && f.elementIds.some(id => previous.has(id));
     }
@@ -1080,6 +1084,10 @@ const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: tru
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
 
 export const checks = {
+  /** Attach the current sprinkler evidence tag to every dependent code note. */
+  sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
+    return readSprinklered(ctx, notes);
+  },
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {
     if (!Array.isArray(triangles) || triangles.length > MAX_REFERENCE_TRIANGLES) {

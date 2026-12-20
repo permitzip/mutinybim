@@ -1,3 +1,4 @@
+import { vertex } from "../drawing/mesh-projection";
 import { viewSolid3d, type ElementSolid } from "../drawing/solids";
 import { drawingHull, outlineRim } from "../view-mapping/outline";
 import { view3dDimensionProblem, type Anchor3d } from "./anchor3d";
@@ -74,8 +75,11 @@ function yawOf(el: BimElement): number {
 function solidPoints(solid: ElementSolid): Point3[] {
   const points: Point3[] = [];
   for (const piece of solid.pieces) points.push(...piece.r0, ...piece.r1);
-  const positions = solid.mesh?.positions;
-  if (positions) for (let i = 0; i + 2 < positions.length; i += 3) points.push({ x: positions[i]!, y: positions[i + 1]!, z: positions[i + 2]! });
+  const mesh = solid.mesh;
+  if (mesh) {
+    const count = Math.floor(mesh.positions.length / 3);
+    for (let i = 0; i < count; i++) points.push(vertex(mesh, i));
+  }
   if (points.length === 0) for (const [a, b] of solid.centerline ?? []) points.push(a, b);
   return points;
 }
@@ -101,17 +105,20 @@ export function elementBodyBox(model: ModelState, elementId: string, solids: Sol
   const ux: Point3 = { x: Math.cos(yaw), y: Math.sin(yaw), z: 0 };
   const uy: Point3 = { x: -Math.sin(yaw), y: Math.cos(yaw), z: 0 };
   const uz: Point3 = { x: 0, y: 0, z: 1 };
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
+  const lo = { x: Infinity, y: Infinity, z: Infinity };
+  const hi = { x: -Infinity, y: -Infinity, z: -Infinity };
   for (const q of points) {
-    const local = [dot3(q, ux), dot3(q, uy), q.z];
-    for (let i = 0; i < 3; i++) {
-      lo[i] = Math.min(lo[i]!, local[i]!);
-      hi[i] = Math.max(hi[i]!, local[i]!);
-    }
+    const x = dot3(q, ux);
+    const y = dot3(q, uy);
+    lo.x = Math.min(lo.x, x);
+    lo.y = Math.min(lo.y, y);
+    lo.z = Math.min(lo.z, q.z);
+    hi.x = Math.max(hi.x, x);
+    hi.y = Math.max(hi.y, y);
+    hi.z = Math.max(hi.z, q.z);
   }
-  const origin = add3(add3(scale3(ux, lo[0]!), scale3(uy, lo[1]!)), scale3(uz, lo[2]!));
-  return { origin, ax: scale3(ux, hi[0]! - lo[0]!), ay: scale3(uy, hi[1]! - lo[1]!), az: scale3(uz, hi[2]! - lo[2]!) };
+  const origin = add3(add3(scale3(ux, lo.x), scale3(uy, lo.y)), scale3(uz, lo.z));
+  return { origin, ax: scale3(ux, hi.x - lo.x), ay: scale3(uy, hi.y - lo.y), az: scale3(uz, hi.z - lo.z) };
 }
 
 const inBox = (box: BodyBox3d, f: Point3): Point3 => add3(add3(add3(box.origin, scale3(box.ax, f.x)), scale3(box.ay, f.y)), scale3(box.az, f.z));
@@ -252,6 +259,13 @@ export function bodySeenAt(view: ViewElement, body: BodyInView, at: Vec2, others
   return true;
 }
 
+/** Vary t along the edge, with the two transverse coordinates in x/y/z order. */
+const BODY_AXES = {
+  length: { axis: "ax", point: (t: number, y: number, z: number): Point3 => ({ x: t, y, z }) },
+  width: { axis: "ay", point: (t: number, x: number, z: number): Point3 => ({ x, y: t, z }) },
+  height: { axis: "az", point: (t: number, x: number, y: number): Point3 => ({ x, y, z: t }) },
+} as const;
+
 const FACE_SAMPLES = [0.5, 0.25, 0.75] as const;
 
 /**
@@ -265,15 +279,14 @@ export function seenBodyPoints(view: ViewElement, body: BodyInView, others: read
   const frame = view3dFrame(view);
   if (!frame) return [];
   const out: { point: Point3; at: Vec2 }[] = [];
-  const axes = [body.box.ax, body.box.ay, body.box.az];
-  const keys = ["x", "y", "z"] as const;
-  for (let k = 0; k < 3; k++) {
-    const toward = dot3(axes[k]!, frame.toViewer);
-    if (Math.abs(toward) < 1e-6 * (len3(axes[k]!) || 1)) continue;
-    const [i, j] = [0, 1, 2].filter((n) => n !== k) as [number, number];
+  for (const edge of BODY_EDGES) {
+    const { axis, point: onFace } = BODY_AXES[edge];
+    const vector = body.box[axis];
+    const toward = dot3(vector, frame.toViewer);
+    if (Math.abs(toward) < 1e-6 * (len3(vector) || 1)) continue;
     for (const a of FACE_SAMPLES) {
       for (const b of FACE_SAMPLES) {
-        const point = { x: 0, y: 0, z: 0, [keys[k]!]: toward > 0 ? 1 : 0, [keys[i]!]: a, [keys[j]!]: b } as Point3;
+        const point = onFace(toward > 0 ? 1 : 0, a, b);
         const q = frame.project(inBox(body.box, point));
         const at = { x: q.u, y: q.v };
         if (bodySeenAt(view, body, at, others)) out.push({ point, at });
@@ -282,8 +295,6 @@ export function seenBodyPoints(view: ViewElement, body: BodyInView, others: read
   }
   return out;
 }
-
-const EDGE_AXIS: Readonly<Record<BodyEdge, "x" | "y" | "z">> = { length: "x", width: "y", height: "z" };
 
 /**
  * One edge of an element's body box to dimension along, as two anchors on the
@@ -296,20 +307,20 @@ export function bodyEdgeAnchors(model: ModelState, view: ViewElement, elementId:
   const frame = view3dFrame(view);
   const box = elementBodyBox(model, elementId);
   if (!frame || !box) return null;
-  const axis = EDGE_AXIS[edge];
-  const others = (["x", "y", "z"] as const).filter((k) => k !== axis);
+  const { point } = BODY_AXES[edge];
   const centre = pointInView3d(view, inBox(box, { x: 0.5, y: 0.5, z: 0.5 }));
   if (!centre) return null;
   let best: { from: Anchor3d; to: Anchor3d; mid: Vec2; score: number } | null = null;
   for (const p of [0, 1]) {
     for (const q of [0, 1]) {
-      const at = (t: number): Point3 => ({ x: 0, y: 0, z: 0, [others[0]!]: p, [others[1]!]: q, [axis]: t }) as Point3;
-      const a = pointInView3d(view, inBox(box, at(0)));
-      const b = pointInView3d(view, inBox(box, at(1)));
+      const from = point(0, p, q);
+      const to = point(1, p, q);
+      const a = pointInView3d(view, inBox(box, from));
+      const b = pointInView3d(view, inBox(box, to));
       if (!a || !b) continue;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const score = axis === "z" ? mid.x : mid.y;
-      if (!best || score < best.score - 1e-6) best = { from: { elementId, point: at(0) }, to: { elementId, point: at(1) }, mid, score };
+      const score = edge === "height" ? mid.x : mid.y;
+      if (!best || score < best.score - 1e-6) best = { from: { elementId, point: from }, to: { elementId, point: to }, mid, score };
     }
   }
   if (!best) return null;

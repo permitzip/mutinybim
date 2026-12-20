@@ -105,12 +105,13 @@ export function flexPlanPoints(seg: Pick<RunSegment, "start" | "end" | "flex">):
 /** Plan linework of a flex segment: both edges of the curve, with ticks across it every few inches (how flex is drawn). */
 export function flexPlanLines(seg: Pick<RunSegment, "start" | "end" | "flex" | "size">): Array<[Vec2, Vec2, "edge" | "tick"]> {
   const pts = flexPlanPoints(seg);
-  if (pts.length < 2) return [];
+  const first = pts[0];
+  if (!first || pts.length < 2) return [];
   const half = (seg.size.shape === "round" ? seg.size.diameter : 200) / 2;
   const out: Array<[Vec2, Vec2, "edge" | "tick"]> = [];
   let lastN: Vec2 = { x: 0, y: 1 };
   const side = (i: number): Vec2 => {
-    const a = pts[Math.max(0, i - 1)] ?? pts[0]!;
+    const a = pts[Math.max(0, i - 1)] ?? first;
     const b = pts[Math.min(pts.length - 1, i + 1)] ?? a;
     const dx = b.x - a.x;
     const dy = b.y - a.y;
