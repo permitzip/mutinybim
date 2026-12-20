@@ -292,6 +292,12 @@ describe("struct.w_beam_design and explicit section application", () => {
     withUpgradePolicy(() => true, () => withPackSet(SET, () => {
       expect(executeCommand(precast, command).ok).toBe(false);
       for (const designation of ["W-UNKNOWN", "12DT30"]) expect(executeCommand(model, { ...command, designation }).ok).toBe(false);
+      // A legacy catalogue name still drives the drawn section, even without a type or an explicit value.
+      const legacy = { ...model, elements: { ...model.elements, B2: { ...beam, sectionName: "W16X26" } } };
+      expect(executeCommand(legacy, command).ok).toBe(false);
+      const override = executeCommand(legacy, { ...command, expected_current_section: "W16X26" });
+      if (!override.ok) throw new Error(override.error.message);
+      expect(override.model.elements.B2).toMatchObject({ sectionName: "W12X26", widthMm: 164.8, depthMm: 309.9 });
       const direct = executeCommand(model, { type: "set_element_values", elementIds: [beam.id], values: { "struct.section": "W12X26" } });
       const sized = executeCommand(model, command);
       if (!direct.ok) throw new Error(direct.error.message);
@@ -325,6 +331,16 @@ describe("struct.w_beam_design and explicit section application", () => {
       reason: "Lightest evaluated synthetic candidate passes the explicit checks.",
       design_input: design,
     };
+    const original = model.elements.B2;
+    if (original?.kind !== "beam" || original.placement?.kind !== "line") throw new Error("Missing B2 placement");
+    for (const change of [{ endOffsetMm: 3048 }, { rollDeg: 90 }, { topLevelId: original.placement.levelId }]) {
+      const moved = { ...original, placement: { ...original.placement, ...change } };
+      const changed = { ...model, elements: { ...model.elements, B2: moved } };
+      expect(runWBeamDesign(design, changed).detail).toMatchObject({ status: "incomplete", selected_designation: null });
+      expect(withPackSet(SET, () => executeCommand(changed, command)).ok).toBe(false);
+    }
+    const legacy = { ...model, elements: { ...model.elements, B2: { ...original, sectionName: "W12X26" } } };
+    expect(withPackSet(SET, () => executeCommand(legacy, command)).ok).toBe(false);
     const applied = withPackSet(SET, () => executeCommand(model, command));
     expect(applied.ok).toBe(true);
     if (!applied.ok) throw new Error(applied.error.message);
@@ -343,6 +359,11 @@ describe("struct.w_beam_design and explicit section application", () => {
     const stale = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W-STALE" }));
     expect(stale.ok).toBe(false);
 
+    const rolled = { ...assigned, placement: { ...original.placement, rollDeg: 90 } };
+    const changedAfterPreview = { ...applied.model, elements: { ...applied.model.elements, B2: rolled } };
+    expect(withPackSet(SET, () => executeCommand(changedAfterPreview, {
+      ...command, mode: "reoptimize", expected_current_section: "W16X26",
+    })).ok).toBe(false);
     const reoptimized = withPackSet(SET, () => executeCommand(applied.model, { ...command, mode: "reoptimize", expected_current_section: "W16X26" }));
     expect(reoptimized.ok).toBe(true);
     if (!reoptimized.ok) throw new Error(reoptimized.error.message);

@@ -290,6 +290,15 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   if (member?.kind !== "beam" || member.classId !== "struct.beam_steel") return incomplete(input, `${input.beam_id} is not a modeled structural steel beam.`);
   const beam = frameOf(model).beams.find((item) => item.id === input.beam_id);
   if (!beam) return incomplete(input, `${input.beam_id} is not a placed, level-tied structural beam in this model.`);
+  // Plan length and major-axis stiffness describe only a horizontal, unrolled member.
+  // Automatic application calls this same check again on the current placement.
+  const line = member.placement?.kind === "line" ? member.placement : undefined;
+  if (beam.startZMm !== beam.endZMm || line?.topLevelId || line?.topSurface || line?.baseSurface) {
+    return incomplete(input, `${input.beam_id} needs a horizontal span at a fixed elevation. Sloped and surface-bound beams require a separate check.`);
+  }
+  if ((line?.rollDeg ?? 0) !== 0) {
+    return incomplete(input, `${input.beam_id} is rolled about its axis. This sizing check requires the web to be vertical with no section roll.`);
+  }
   const spanFt = Math.hypot(beam.end.x - beam.start.x, beam.end.y - beam.start.y) / 304.8;
   if (!(Number.isFinite(spanFt) && spanFt > 0)) return incomplete(input, `${input.beam_id} has no finite positive span.`);
   if (input.unbraced_length_ft > spanFt) return incomplete(input, "The stated unbraced length exceeds the modeled beam span.", spanFt);

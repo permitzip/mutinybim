@@ -100,6 +100,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await run("w-beam-design-workflow");
     const beam = Object.values(result.model.elements).find((element) => element.id === "EXAMPLE-W-BEAM-SIZING");
     if (beam?.kind !== "beam") throw new Error("The applied example did not retain its W-beam.");
+    // W16X26 is 5.50 in wide and 15.70 in deep. The same approved edit must redraw it.
+    expect(beam).toMatchObject({ sectionName: "W16X26", widthMm: 139.7, depthMm: 398.8 });
     expect(beam.values).toMatchObject({
       "struct.section": "W16X26",
       "struct.w_beam.sizing_state": "calculation_selected",

@@ -2,6 +2,7 @@ import { executeCommand, guard, refuse, type BimElement, type CommandContext, ty
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
+import { sectionNameOf } from "./frame";
 import { sectionById } from "./sections";
 import { runWBeamDesign, wBeamDesignInputSchema } from "./w-beam-design";
 
@@ -43,7 +44,11 @@ type SetWBeamSectionCommand = z.output<typeof setWBeamSectionCommandSchema>;
 
 function currentSection(model: ModelState, beam: BimElement): string | null {
   const value = elementTypeValue(model.elements, beam, "struct.section");
-  return typeof value === "string" && value.trim() ? value.trim() : null;
+  if (typeof value === "string" && value.trim()) return value.trim();
+  // A legacy beam can already draw a catalogue section from its name. The
+  // default "Beam" and other free-form labels carry no section assignment.
+  const name = sectionNameOf(model.elements, beam);
+  return name && sectionById(name) ? name : null;
 }
 
 function executeSetSection(model: ModelState, command: PackCommand, context: CommandContext): ExecuteResult {

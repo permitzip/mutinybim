@@ -119,8 +119,11 @@ The synthetic script's evidence is illustrative only.
 ## Model-linked candidate design and section application
 
 `struct.w_beam_design` combines the standalone strength checks with explicit
-live and total elastic deflection checks for the beam's placed model span. It
-requires an explicit lookup-table payload, verified section weight and
+live and total elastic deflection checks for the beam's placed model span.
+The calculation uses plan length and major-axis stiffness. It requires a
+horizontal beam at fixed elevation with no section roll. A slope, surface
+binding, top-level tie or roll prevents automatic selection and application.
+It requires an explicit lookup-table payload, verified section weight and
 strong-axis inertia, `Fy`, `E`, unbraced length, restraint declarations,
 LRFD/ASD required strengths, a self-weight factor, all service load cases, and
 caller-selected live and total `L/Δ` limits. It does not infer load
@@ -151,7 +154,8 @@ Other catalogue rows can be evaluated without assigning them to a member.
 The command sets the section and sizing record together through
 `set_element_values`, subject to the same write restrictions and section
 resolution as an edit in the inspector. Initial assignment refuses an existing section or
-sizing state. Re-optimization and manual override require the section seen in
+sizing state. A legacy beam name that resolves to a catalogue W section counts
+as an existing section. Re-optimization and manual override require the section seen in
 the preview. For proven automatic selection and re-optimization, the command
 re-evaluates the complete explicit design input against the current beam and
 requires that the requested designation is still selected. Provisional
