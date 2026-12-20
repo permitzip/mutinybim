@@ -17,8 +17,8 @@ import { STRUCTURAL_FRAME_PARTS_CLASHES, STRUCTURAL_FRAME_PARTS_CLASS, STRUCTURA
 
 const model = createShowcaseDemoModel("showcase-s604");
 const ids = STRUCTURAL_FRAME_PARTS_IDS;
-const marked: readonly (readonly [string, string])[] = [...Object.entries(ids.frame), ...Object.entries(ids.unclassed), ...Object.entries(ids.walls), ...Object.entries(ids.ducts), ["S-1", ids.slab]];
-const mark = new Map<string, string>(marked.map(([m, id]) => [id, m]));
+const marks = { ...ids.frame, ...ids.unclassed, ...ids.walls, ...ids.ducts, "S-1": ids.slab };
+const mark = new Map<string, string>(Object.entries(marks).map(([name, id]) => [id, name] as const));
 
 function bayFindings(m: ModelState) {
   return withModelStatePacks(m, () => {
