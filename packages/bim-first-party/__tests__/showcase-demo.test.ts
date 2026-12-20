@@ -17,7 +17,7 @@ import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPi
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
-import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec } from "@permitzip/bim-pack-electrical";
+import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, ELECTRICAL_SCRIPT_READS, evaluateEgressPhotometrics, evaluateNormalPhotometrics, modelCodeOutsideNec, outageFrom, standbyReport } from "@permitzip/bim-pack-electrical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
@@ -281,6 +281,9 @@ describe("createShowcaseDemoModel", () => {
     expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("SHOWCASE: SANITARY FITTING RULES");
+    expect(svg).toContain("Drop 62.5 mm over 3000 mm horizontal");
+    expect(svg).toContain("Model against design");
+    expect(svg).toContain("Exercise criterion B");
     // The sanitary riser and isometric on P-102 select systems by service: this one is hidden from both.
     for (const id of ["view-plumb-riser-dwv", "view-plumb-iso"]) {
       const diagram = model.elements[id];
@@ -869,6 +872,29 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
+  it("E-201 prints live outage and emergency supply results from the electrical reads", () => {
+    const check = (m: typeof model) => {
+      const link = m.elements["fdr-hp1"];
+      if (link?.kind !== "service_link") throw new Error("Missing HP-1 feeder");
+      const outage = outageFrom(m.elements, { linkId: link.id });
+      if (!outage) throw new Error("No outage result");
+      const { lifeSafety } = standbyReport(m.elements, null);
+      const text = buildSheetSceneFor(m, "sheet-e201", { projectName: "Showcase" }).primitives
+        .flatMap((p) => p.kind === "text" ? [p.text] : []).join(" ").replace(/\u00a0/g, " ");
+      expect(text).toContain(`${outage.lost.length} loads lost, ${outage.rooms.length} rooms affected, ${outage.held.length} held`);
+      expect(text).toContain("2 generators, 4 UPS");
+      expect(text).toContain(`${lifeSafety.traced} traced, ${lifeSafety.onOwnBattery} on battery, ${lifeSafety.findings.length} untraced`);
+      return { outage, lifeSafety };
+    };
+    const before = check(model);
+    const fixture = before.outage.lost.find((p) => p.category === "lighting_fixture");
+    const lamp = fixture && model.elements[fixture.id];
+    if (lamp?.kind !== "part") throw new Error("No ordinary fixture on HP-1");
+    const after = check({ ...model, elements: { ...model.elements, [lamp.id]: { ...lamp, values: { ...lamp.values, "electrical.emergency_mode": "battery_pack" } } } });
+    expect(after.outage.lost).toHaveLength(before.outage.lost.length - 1);
+    expect(after.lifeSafety.onOwnBattery).toBe(before.lifeSafety.onOwnBattery + 1);
+  });
+
   it("E-204 shows panel HP-1 under two registered demand rule sets: same connected load, different demand (#1098)", () => {
     const rulesOf = (viewId: string) => {
       const view = model.elements[viewId];
@@ -1037,6 +1063,7 @@ describe("createShowcaseDemoModel", () => {
       "M-215",
       "M-216",
       "M-217",
+      "M-218",
       "M-219",
       "M-220",
       "M-301",
@@ -1246,6 +1273,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("ROOF EQUIPMENT | A ORIGINAL (LEFT) AND B LOWERED (RIGHT)");
       } else if (sh.number === "M-216") {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DIRECT MOUNTS ON EXPOSED DUCT");
+      } else if (sh.number === "M-218") {
+        // One small plan of three units over their boxes and a section through the drops, plus the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("RECTANGULAR DROP OUT OF A UNIT");
       } else if (sh.number === "M-219") {
         // One small locked isometric of RTU-1 with its own dimensions, note and tags, plus the sheet's explanation.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1354,6 +1385,9 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("Section drawing: candidate");
         expect(plainSvg).toContain("Supplier reactions: missing");
         expect(plainSvg).toContain("Unseen instructions were not reviewed.");
+        expect(plainSvg).toContain("0 of 6 ready. Ask for the pad height. It blocks 6 of 6 options.");
+        expect(plainSvg).toContain("4 of 6 ready. Ask for the breaker rating. It blocks 2 of 6 options.");
+        expect(plainSvg).toContain("Run the blocking-input script.");
       }
       if (sh.number === "G-704") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -1585,6 +1619,9 @@ describe("createShowcaseDemoModel", () => {
       }
       if (sh.number === "E-201") {
         expect(svg.replace(/\u00a0/g, " ")).toContain("AFC 42 KA");
+        // The live schedule points to both read-only examples for load details.
+        expect(svg.replace(/\u00a0/g, " ")).toContain("electrical-outage");
+        expect(svg.replace(/\u00a0/g, " ")).toContain("standby-sources");
         expect(svg).toMatch(/\d+(?:\.\d+)?\s*kVA/i);
       }
       if (sh.number === "M-501") {
