@@ -14469,11 +14469,12 @@ export default defineScript({
   reads: { all: true, linked: true },
   parameters: {},
   run(ctx) {
-    const hosts = ctx.model.ofKind("part").filter(p => p.host?.kind === "linked" || p.host?.kind === "slab");
+    const hosts = ctx.model.ofKind("part").map(p => ({ id: p.id, kind: (p.host as { kind?: string } | undefined)?.kind }))
+      .filter(p => p.kind === "linked" || p.kind === "slab");
     const linked = ctx.model.linkedModels().filter(m => m.source === "host" && m.elementCount > 0);
     ctx.report("Support review", {
       scope: linked.length ? "Check bounds-only links in section." : "No linked geometry loaded. Linked seats remain unverified.",
-      hosts: hosts.slice(0, 20).map(p => [p.id, p.host?.kind]),
+      hosts: hosts.slice(0, 20).map(p => [p.id, p.kind]),
       totalHosts: hosts.length,
     });
     if (!hosts.length) return;
