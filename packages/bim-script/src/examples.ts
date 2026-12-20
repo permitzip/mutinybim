@@ -1074,6 +1074,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
   },
   {
+    name: "rooftop-drop-through-curb",
+    title: "A rectangular drop out of a rooftop unit through its framed opening",
+    builds: "Two cap slabs, a curb-mounted rooftop unit on each, and a 600 x 300 mm supply drop straight down out of each unit's base through the framed opening under it (`routes.along` from `routes.atConnector`, capped). The clash check tests a plumb rectangular or flat-oval duct in the section it is drawn with: the drop with 100 mm round it has no finding, and the same drop through the opening turned a quarter turn is a `clash-hard` with the slab.",
+    topics: ["rooftop unit", "RTU", "supply drop", "duct drop", "riser", "plumb duct", "vertical duct", "rectangular duct", "flat oval", "roof curb", "curb", "framed opening", "slab opening", "clash", "clash-hard", "false clash", "section turned", "width axis"],
+  },
+  {
     name: "window-trim-on-wall-face",
     title: "Window trim on a facade's outside face",
     builds: "A stone surround standing proud of a facade's outside face round a window, and an install kit (sill pan, sealant joint, frame anchors) seated in its rough opening, both mounted with `equipment.place` and `onWall`. The coordination check finds neither outside the building nor a clash: a part on a wall face is held up by that wall, and a window cuts its opening through the wall for a part mounted on it. A kit 100 mm too wide for its window is still a hard clash that says the window is too small, and a bench in mid-air outside is still outside the building.",
