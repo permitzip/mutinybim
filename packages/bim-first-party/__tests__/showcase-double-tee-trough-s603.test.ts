@@ -71,6 +71,8 @@ describe("Showcase S-603: jet fans in double tee troughs", () => {
     expect(svg).toContain("HARD CLASH");
     expect(svg).toContain("PRECASTER");
     expect(svg).toContain("BLOCKED OUT 20");
+    expect(svg).toContain("PC-6 JOINT BLOCKOUT PLAN");
+    expect(svg).toContain("ENLARGED PLAN 3");
     const proof = sheetProof(model, DOUBLE_TEE_TROUGH_SHEET, { projectName: "Showcase" });
     expect(proof.counts).toMatchObject({ unit_leak: 0 });
   });

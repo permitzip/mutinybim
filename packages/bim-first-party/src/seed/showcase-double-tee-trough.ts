@@ -95,6 +95,7 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
   });
   const planId = "view-s603-plan";
   const sectionId = "view-s603-section";
+  const detailId = "view-s603-blockout";
   const sheetId = DOUBLE_TEE_TROUGH_SHEET;
   const groupId = DOUBLE_TEE_TROUGH_GROUP;
   // The tees' ends sit on the walls' tops, flush with their outer faces.
@@ -131,6 +132,13 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
       crop: { min: at(-84, -3), max: at(228, SPAN_FT + 3) },
       props: { level: "Level 2", scale: 48, discipline: "structure", groupDisplay: { [groupId]: "show" } },
     },
+    // At framing-plan scale the two pens use up the 1 in. gap. A closer
+    // view of the same joint shows the clearance on all four sides.
+    {
+      type: "create_view", viewId: detailId, name: "PC-6 Joint Blockout Plan", viewType: "floor_plan",
+      crop: { min: at(STEMS - 46, col.alongFt - 3), max: at(STEMS + 46, col.alongFt + 3) },
+      props: { level: "Level 2", scale: 8, discipline: "structure", groupDisplay: { [groupId]: "show" } },
+    },
     // Across the tees at mid-span, looking north: the flanges, the four stems and the fans.
     {
       type: "create_view", viewId: sectionId, name: "Section Across DT-A and DT-B at Mid-Span", viewType: "section",
@@ -143,6 +151,7 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
     { type: "create_sheet", sheetId, number: "S-603", name: "DOUBLE TEE TROUGHS: CLASH BY SECTION", discipline: "structure", group: "Structural", sortOrder: 362 },
     { type: "place_viewport", viewportId: "vp-s603-section", sheetId, viewId: sectionId, center: { x: 250, y: 170 } },
     { type: "place_viewport", viewportId: "vp-s603-plan", sheetId, viewId: planId, center: { x: 250, y: 420 } },
+    { type: "place_viewport", viewportId: "vp-s603-blockout", sheetId, viewId: detailId, center: { x: 600, y: 385 } },
     {
       type: "create_text_note", itemId: "note-s603-troughs", ownerId: sheetId, at: { x: 450, y: 80 }, width: 300, textSize: 2.4,
       paragraphs: [
@@ -155,7 +164,7 @@ export function showcaseDoubleTeeTroughs(): readonly Command[] {
         { runs: [{ text: "JF-3, ACROSS DT-A'S EAST STEM: HARD CLASH." }] },
         { runs: [{ text: "JF-4, UNDER DT-A'S EAST STEM 3\" BELOW IT: CLEAR." }] },
         { runs: [{ text: "FRAMING PLAN 2 SHOWS THE TEES FROM LEVEL 2 WITH THEIR STEMS DASHED; THE FANS HANG BELOW AND ARE SHOWN IN SECTION 1." }] },
-        { runs: [{ text: "PC-6: A CONTINUOUS 18\" PRECAST COLUMN THROUGH THE JOINT BETWEEN DT-A AND DT-B, 30'-0\" ALONG, TO THE ROOF. EACH TEE'S FLANGE IS BLOCKED OUT 20\" x 10\" ROUND IT (1\" CLEAR), DRAWN NOTCHED IN PLAN 2.", bold: true }] },
+        { runs: [{ text: "PC-6: A CONTINUOUS 18\" PRECAST COLUMN THROUGH THE JOINT BETWEEN DT-A AND DT-B, 30'-0\" ALONG, TO THE ROOF. EACH TEE'S FLANGE IS BLOCKED OUT 20\" x 10\" ROUND IT (1\" CLEAR), SEE FRAMING PLAN 2 AND ENLARGED PLAN 3.", bold: true }] },
         { runs: [{ text: "STRUCTURE CHECK (struct.member_clash): NO CLASH, THE BLOCKED-OUT TEES NO LONGER OVERLAP THE COLUMN. THROUGH WHOLE TEES IT WOULD CLASH WITH EACH. THE double-tee-column-blockout SCRIPT EXAMPLE (building.setBeamBlockouts) RUNS THE SAME CHECK." }] },
         { runs: [{ text: "THE double-tee-trough-clashes SCRIPT EXAMPLE RUNS THE SAME CHECK. A PLAIN RECTANGULAR BEAM IS STILL TESTED AS ITS BOX. 3\" IS PAST THE CHECK'S 2\" STRUCTURE CLEARANCE, SO NO CLEARANCE WARNING EITHER." }] },
       ],
