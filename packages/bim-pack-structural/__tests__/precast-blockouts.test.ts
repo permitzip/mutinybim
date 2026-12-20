@@ -234,3 +234,20 @@ describe("precast beam blockouts", () => {
     }
   });
 });
+
+it("keeps cuts flush with both ends when stored and read back", () => {
+  const list: Blockout[] = [50.004, 19949.996].map(alongMm => ({
+    alongMm, side: "right", lengthMm: 100.008, depthMm: 150.001,
+  }));
+  expect(blockoutsProblem(dt, 20000, list)).toBeNull();
+  expect(readBlockouts(encodeBlockouts(list), dt, 20000)).toEqual(list);
+  expect(blockoutsProblem(dt, 19999, list)).toMatch(/falls outside/);
+});
+
+it("refuses overlong text before the model loses any blockouts", () => {
+  const list: Blockout[] = Array.from({ length: 6 }, (_, i) => ({
+    alongMm: 10001.453 + 1100 * i, side: "right", lengthMm: 1000.581, depthMm: 100.473,
+  }));
+  expect(blockoutsProblem(dt, 20000, list)).toMatch(/400 characters/);
+  expect(blockoutsProblem(dt, 20000, list.slice(1))).toBeNull();
+});

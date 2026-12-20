@@ -197,17 +197,19 @@ export function blockoutsProblem(sec: PrecastSection, lengthMm: number, blockout
       return `Blockouts ${right + 1} and ${left + 1} together cut ${name} through ${len(a.s1)} from its start: overlap them along the member or make one shallower.`;
     }
   }
+  if (encodeBlockouts(blockouts).length > BLOCKOUTS_MAX_LENGTH) {
+    return `The blockouts on ${name} exceed ${BLOCKOUTS_MAX_LENGTH} characters. Give fewer cuts or use shorter decimal lengths.`;
+  }
   return null;
 }
 
-/** Hundredths of a millimetre: short text, and finer than BIMScript lengths. */
-const r2 = (mm: number) => Math.round(mm * 100) / 100;
-
 /** The stored text: compact JSON in mm, ordered along the member. */
 export function encodeBlockouts(blockouts: readonly Blockout[]): string {
+  // Preserve the checked coordinates. Rounding a centre and length independently
+  // can put an end cut outside the beam, making every reader ignore the cuts.
   const rows = [...blockouts]
     .sort((a, b) => a.alongMm - b.alongMm || a.side.localeCompare(b.side))
-    .map((b) => ({ along: r2(b.alongMm), side: b.side, length: r2(b.lengthMm), depth: r2(b.depthMm) }));
+    .map((b) => ({ along: b.alongMm, side: b.side, length: b.lengthMm, depth: b.depthMm }));
   return JSON.stringify(rows);
 }
 
