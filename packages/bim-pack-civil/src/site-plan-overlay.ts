@@ -375,7 +375,7 @@ function drawParkingBayStriping(prims: Primitive[], ctx: ViewGraphicsContext, zo
           { x: b.maxX, y: b.minY + adaSpan },
           { x: b.minX, y: b.minY + adaSpan },
         ];
-    drawClosedPoly(prims, ctx, adaPoly, { pen: "medium", color: "#1d4ed8", fill: "#dbeafe", grey: 0.88 });
+    drawClosedPoly(prims, ctx, adaPoly, { pen: "medium", color: CIVIL_INK.accessible, fill: "#dbeafe", grey: 0.88 });
     const ab = polyBounds(adaPoly);
     const ac = ctx.toPaper({ x: ab.cx, y: ab.cy });
     if (insideWindow(ac, ctx.window, 2)) {
@@ -511,11 +511,31 @@ function drawElevationDatumNote(prims: Primitive[], ctx: ViewGraphicsContext, fr
   });
 }
 
+/** One ink per item, read by both the plan and its key, so a colour can't change in one and not the other. */
+const CIVIL_INK = {
+  parcel: "#0f172a",
+  setback: "#0369a1",
+  easement: "#7c3aed",
+  accessible: "#1d4ed8",
+  fireLane: "#dc2626",
+  limitOfDisturbance: "#b91c1c",
+  siltFence: "#c2410c",
+  superSiltFence: "#9a3412",
+  diversionDike: "#0369a1",
+  constructionEntrance: "#334155",
+  inletProtection: "#0f766e",
+  stockpile: "#b45309",
+  shadeTree: "#166534",
+  evergreenTree: "#14532d",
+  shrub: "#15803d",
+  plantingBed: "#166534",
+} as const;
+
 function drawCompactLegend(
   prims: Primitive[],
   ctx: ViewGraphicsContext,
   title: string,
-  items: readonly { readonly code: string; readonly label: string; readonly color: string; readonly dash?: readonly number[] }[],
+  items: readonly { readonly code: string; readonly label: string; readonly color?: string; readonly tone?: "halftone"; readonly dash?: readonly number[] }[],
 ): void {
   const rowH = 3.2;
   const boxW = 48;
@@ -547,7 +567,8 @@ function drawCompactLegend(
       a: { x: x + 2, y: ry - 0.5 },
       b: { x: x + 13, y: ry - 0.5 },
       pen: "medium",
-      color: it.color,
+      ...(it.color ? { color: it.color } : {}),
+      ...(it.tone ? { tone: it.tone } : {}),
       ...(it.dash ? { dash: it.dash } : {}),
     });
     if (it.code) {
@@ -558,7 +579,8 @@ function drawCompactLegend(
         size: 1.2,
         anchor: "middle",
         bold: true,
-        color: it.color,
+        ...(it.color ? { color: it.color } : {}),
+        ...(it.tone ? { tone: it.tone } : {}),
         mask: true,
       });
     }
@@ -618,7 +640,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement)) continue;
       const outline = zoneOutlineOf(z);
       if (!outline) continue;
-      drawClosedPoly(prims, ctx, outline, { pen: "medium", color: "#7c3aed", dash: [2.4, 1.2] });
+      drawClosedPoly(prims, ctx, outline, { pen: "medium", color: CIVIL_INK.easement, dash: [2.4, 1.2] });
       drawHatchInRect(prims, ctx, outline, 2200, "#c4b5fd", "diag45");
       const b = polyBounds(outline);
       const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -641,7 +663,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.setback)) continue;
       const outline = zoneOutlineOf(z);
       if (!outline) continue;
-      drawClosedPoly(prims, ctx, outline, { pen: "medium", color: "#0369a1", dash: [3.0, 1.6] });
+      drawClosedPoly(prims, ctx, outline, { pen: "medium", color: CIVIL_INK.setback, dash: [3.0, 1.6] });
       const b = polyBounds(outline);
       const topMid = ctx.toPaper({ x: b.cx, y: b.maxY });
       if (insideWindow(topMid, ctx.window, 2)) {
@@ -663,7 +685,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (!isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.parcel)) continue;
       const outline = zoneOutlineOf(z);
       if (!outline) continue;
-      drawClosedPoly(prims, ctx, outline, { pen: "heavy", color: "#0f172a", dash: [5.0, 1.4, 1.0, 1.4] });
+      drawClosedPoly(prims, ctx, outline, { pen: "heavy", color: CIVIL_INK.parcel, dash: [5.0, 1.4, 1.0, 1.4] });
       if (hints.showMetesAndBounds !== false && stats) {
         const pb = polyBounds(outline);
         for (let idx = 0; idx < stats.metesAndBounds.length && idx < outline.length; idx++) {
@@ -726,7 +748,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         const pts = resolveFeatureLinePoints(spFl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
         drawLabeledPolyline(prims, ctx, pts, false, {
           pen: "thin",
-          color: "#dc2626",
+          color: CIVIL_INK.fireLane,
           dash: [3.2, 1.4],
         });
         const spBounds = polyBounds(sp.bodyEnvelopeMm);
@@ -757,11 +779,11 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     // 8. Compact Site Plan Legend
     if (hints.showLegend !== false) {
       drawCompactLegend(prims, ctx, "SITE PLAN LEGEND", [
-        { code: "PL", label: "Property / Parcel Boundary", color: "#0f172a", dash: [4.0, 1.2, 0.8, 1.2] },
-        { code: "SB", label: "Building Setback Line", color: "#0369a1", dash: [2.6, 1.4] },
-        { code: "UE", label: "Public Utility Easement", color: "#7c3aed", dash: [2.0, 1.0] },
-        { code: "ADA", label: "Accessible Parking / Aisle", color: "#1d4ed8" },
-        { code: "FL", label: "Fire Apparatus Swept Path", color: "#dc2626", dash: [2.8, 1.2] },
+        { code: "PL", label: "Property / Parcel Boundary", color: CIVIL_INK.parcel, dash: [4.0, 1.2, 0.8, 1.2] },
+        { code: "SB", label: "Building Setback Line", color: CIVIL_INK.setback, dash: [2.6, 1.4] },
+        { code: "UE", label: "Public Utility Easement", color: CIVIL_INK.easement, dash: [2.0, 1.0] },
+        { code: "ADA", label: "Accessible Parking / Aisle", color: CIVIL_INK.accessible },
+        { code: "FL", label: "Fire Apparatus Swept Path", color: CIVIL_INK.fireLane, dash: [2.8, 1.2] },
       ]);
     }
     return;
@@ -778,12 +800,21 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     }
 
     // 2. Seeding & stockpile zones
+    const seeding = new Map<string, string>();
     for (const z of zones) {
       const outline = zoneOutlineOf(z);
       if (!outline) continue;
       if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.escSeedingZone)) {
         const vals = (z.values ?? {}) as Record<string, unknown>;
-        const code = String(vals[SITE_LAYOUT_PARAM.escMeasureCode] ?? "TS");
+        const kind = vals[SITE_LAYOUT_PARAM.seedingType];
+        const [usual, label] =
+          kind === "permanent_seeding"
+            ? ["PS", `Permanent Seeding (${esc.permanentSeedingAcres.toFixed(2)} ac)`]
+            : kind === "mulching" || kind === "erosion_matting"
+              ? ["MU", `Mulching / Matting (${esc.mulchingAcres.toFixed(2)} ac)`]
+              : ["TS", `Temporary Seeding (${esc.temporarySeedingAcres.toFixed(2)} ac)`];
+        const code = String(vals[SITE_LAYOUT_PARAM.escMeasureCode] ?? usual);
+        seeding.set(code, label!);
         drawClosedPoly(prims, ctx, outline, { pen: "thin", color: "#15803d", dash: [1.5, 1.0], fill: "#dcfce7", grey: 0.94 });
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -791,12 +822,12 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           prims.push({ kind: "text", at: c, text: `${code} — ${z.name}`, size: 1.45, anchor: "middle", bold: true, color: "#166534", mask: true });
         }
       } else if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.escStockpile)) {
-        drawClosedPoly(prims, ctx, outline, { pen: "medium", color: "#b45309", fill: "#fef3c7", grey: 0.92 });
+        drawClosedPoly(prims, ctx, outline, { pen: "medium", color: CIVIL_INK.stockpile, fill: "#fef3c7", grey: 0.92 });
         drawHatchInRect(prims, ctx, outline, 1200, "#d97706", "cross");
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
         if (insideWindow(c, ctx.window, 2)) {
-          prims.push({ kind: "text", at: c, text: `TS — TOPSOIL (${esc.stockpileVolumeCy.toFixed(1)} CY)`, size: 1.45, anchor: "middle", bold: true, color: "#92400e", mask: true });
+          prims.push({ kind: "text", at: c, text: `TS-SP — TOPSOIL (${esc.stockpileVolumeCy.toFixed(1)} CY)`, size: 1.45, anchor: "middle", bold: true, color: "#92400e", mask: true });
         }
       }
     }
@@ -808,7 +839,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (!outline) continue;
       drawLabeledPolyline(prims, ctx, outline, true, {
         pen: "heavy",
-        color: "#b91c1c",
+        color: CIVIL_INK.limitOfDisturbance,
         dash: [4.2, 1.8],
         code: "LOD",
       });
@@ -819,11 +850,11 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       if (fl.role !== "silt_fence" && fl.role !== "super_silt_fence" && fl.role !== "diversion_dike") continue;
       const pts = resolveFeatureLinePoints(fl, ctx.model.elements).map((p) => ({ x: p.xMm, y: p.yMm }));
       if (fl.role === "silt_fence") {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: "#ea580c", code: "SF", ticks: "fence" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.siltFence, code: "SF", ticks: "fence" });
       } else if (fl.role === "super_silt_fence") {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "wide", color: "#9a3412", code: "SSF", ticks: "double" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "wide", color: CIVIL_INK.superSiltFence, code: "SSF", ticks: "double" });
       } else {
-        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: "#0284c7", code: "DD", ticks: "dike" });
+        drawLabeledPolyline(prims, ctx, pts, fl.closed, { pen: "medium", color: CIVIL_INK.diversionDike, code: "DD", ticks: "dike" });
       }
     }
 
@@ -849,7 +880,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           size: 1.45,
           anchor: "middle",
           bold: true,
-          color: "#334155",
+          color: CIVIL_INK.constructionEntrance,
           mask: true,
         });
       } else if (isInlet) {
@@ -867,7 +898,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
           size: 1.45,
           anchor: "middle",
           bold: true,
-          color: "#0f766e",
+          color: CIVIL_INK.inletProtection,
           mask: true,
         });
       } else if (isStormMh) {
@@ -905,7 +936,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         size: 1.4,
         anchor: "middle",
         bold: true,
-        color: "#0f766e",
+        color: CIVIL_INK.inletProtection,
         mask: true,
       });
     }
@@ -921,13 +952,14 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     // 6. E&SC Symbol & Line Legend
     if (hints.showLegend !== false) {
       drawCompactLegend(prims, ctx, "E&SC BMP LEGEND", [
-        { code: "LOD", label: `Limit of Disturbance (${esc.lodAreaAcres.toFixed(2)} ac)`, color: "#b91c1c", dash: [3.6, 1.4] },
-        { code: "SF", label: `Silt Fence (${Math.round(esc.siltFenceLf)} LF)`, color: "#ea580c" },
-        { code: "SSF", label: `Super Silt Fence (${Math.round(esc.superSiltFenceLf)} LF)`, color: "#9a3412" },
-        { code: "DD", label: `Diversion Dike (${Math.round(esc.diversionDikeLf)} LF)`, color: "#0284c7" },
-        { code: "CE", label: `Construction Entrance (${esc.constructionEntrancesEa} EA)`, color: "#475569" },
-        { code: "IP", label: `Inlet Protection (${esc.inletProtectionsEa} EA)`, color: "#0f766e" },
-        { code: "TS", label: `Topsoil Stockpile (${esc.stockpileVolumeCy.toFixed(1)} CY)`, color: "#b45309" },
+        { code: "LOD", label: `Limit of Disturbance (${esc.lodAreaAcres.toFixed(2)} ac)`, color: CIVIL_INK.limitOfDisturbance, dash: [3.6, 1.4] },
+        { code: "SF", label: `Silt Fence (${Math.round(esc.siltFenceLf)} LF)`, color: CIVIL_INK.siltFence },
+        { code: "SSF", label: `Super Silt Fence (${Math.round(esc.superSiltFenceLf)} LF)`, color: CIVIL_INK.superSiltFence },
+        { code: "DD", label: `Diversion Dike (${Math.round(esc.diversionDikeLf)} LF)`, color: CIVIL_INK.diversionDike },
+        { code: "CE", label: `Construction Entrance (${esc.constructionEntrancesEa} EA)`, color: CIVIL_INK.constructionEntrance },
+        { code: "IP", label: `Inlet Protection (${esc.inletProtectionsEa} EA)`, color: CIVIL_INK.inletProtection },
+        { code: "TS-SP", label: `Topsoil Stockpile (${esc.stockpileVolumeCy.toFixed(1)} CY)`, color: CIVIL_INK.stockpile },
+        ...[...seeding].map(([code, label]) => ({ code, label, color: "#15803d", dash: [1.5, 1.0] })),
       ]);
     }
     return;
@@ -943,7 +975,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       } else if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.parkingBay) || isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.pavementArea)) {
         drawClosedPoly(prims, ctx, outline, { pen: "thin", color: "#94a3b8", fill: "#f1f5f9", grey: 0.95 });
       } else if (isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.landscapeBed)) {
-        drawClosedPoly(prims, ctx, outline, { pen: "medium", color: "#166534", fill: "#dcfce7", grey: 0.92 });
+        drawClosedPoly(prims, ctx, outline, { pen: "medium", color: CIVIL_INK.plantingBed, fill: "#dcfce7", grey: 0.92 });
         drawHatchInRect(prims, ctx, outline, 1100, "#86efac", "diag45");
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -988,7 +1020,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       }
       drawClosedPoly(prims, ctx, poly, {
         pen: isShrub ? "thin" : "medium",
-        color: isEvergreen ? "#14532d" : "#15803d",
+        color: isEvergreen ? CIVIL_INK.evergreenTree : isShrub ? CIVIL_INK.shrub : CIVIL_INK.shadeTree,
         fill: isEvergreen ? "#bbf7d0" : isShrub ? "#dcfce7" : "#ecfdf5",
         grey: isEvergreen ? 0.88 : 0.93,
       });
@@ -1013,10 +1045,10 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
 
     if (hints.showLegend !== false) {
       drawCompactLegend(prims, ctx, "LANDSCAPE LEGEND", [
-        { code: "QR", label: "Deciduous Shade Tree (2.5\" caliper)", color: "#166534" },
-        { code: "TO", label: "Evergreen Buffer Tree (8' Ht.)", color: "#14532d" },
-        { code: "IG", label: "Foundation / Island Shrubs (#3)", color: "#15803d" },
-        { code: "BED", label: "Mulched Planting Bed (3\" Bark)", color: "#166534", dash: [1.5, 1.0] },
+        { code: "QR", label: "Deciduous Shade Tree (2.5\" caliper)", color: CIVIL_INK.shadeTree },
+        { code: "TO", label: "Evergreen Buffer Tree (8' Ht.)", color: CIVIL_INK.evergreenTree },
+        { code: "IG", label: "Foundation / Island Shrubs (#3)", color: CIVIL_INK.shrub },
+        { code: "BED", label: "Mulched Planting Bed (3\" Bark)", color: CIVIL_INK.plantingBed },
       ]);
     }
     return;
@@ -1097,16 +1129,16 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
       drawBuildingFootprintMask(prims, ctx, "COMMERCIAL BUILDING — 5' UTILITY POCs");
     }
 
-    // 3. Site Utility Pipe & Symbol Legend
+    // 3. Site utility key. The pipes print black (storm halftone) with their line codes, so the samples do too.
     if (hints.showLegend !== false) {
       drawCompactLegend(prims, ctx, "SITE UTILITY LEGEND", [
-        { code: "W", label: "Domestic Water Main (DI, Cl. 52)", color: "#0284c7" },
-        { code: "FP", label: "Fire Protection Main (6\" DI, NFPA 24)", color: "#dc2626" },
-        { code: "SS", label: "Sanitary Sewer (PVC SDR-35)", color: "#15803d" },
-        { code: "SD", label: "Storm Drainage (RCP, Halftone Ref.)", color: "#94a3b8", dash: [2.2, 1.4] },
-        { code: "WMV", label: "Water Meter Vault / 5' Bldg POC", color: "#0369a1" },
-        { code: "FH", label: "Fire Hydrant / PIV / FDC Assembly", color: "#b91c1c" },
-        { code: "SAN", label: "Sanitary Manhole (48\" Precast) / CO", color: "#166534" },
+        { code: "W", label: "Domestic Water Main (DI, Cl. 52)" },
+        { code: "FP", label: "Fire Protection Main (6\" DI, NFPA 24)" },
+        { code: "SS", label: "Sanitary Sewer (PVC SDR-35)" },
+        { code: "SD", label: "Storm Drainage (RCP, Halftone Ref.)", tone: "halftone" },
+        { code: "WMV", label: "Water Meter Vault / 5' Bldg POC" },
+        { code: "FH", label: "Fire Hydrant / PIV / FDC Assembly" },
+        { code: "SAN", label: "Sanitary Manhole (48\" Precast) / CO" },
       ]);
     }
     return;

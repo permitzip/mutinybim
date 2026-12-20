@@ -45,4 +45,35 @@ describe('PlanScalarHeatmapLayer (#354 2D floor-plan overlays)', () => {
     const redOutlined = c2.querySelectorAll('[data-testid="plan-scalar-heatmap-layer"] polygon[stroke="#b91c1c"]')
     expect(redOutlined.length).toBeGreaterThan(0)
   })
+
+  const frame: ViewFrame = { center: { x: 200, y: 150 }, size: { x: 400, y: 300 }, scale: 100, modelCenter: { x: 10000, y: 5000 } }
+  const planOf = (model: ReturnType<typeof createShowcaseDemoModel>) =>
+    elementsOfKind(model.elements, 'view').find((v) => v.viewType === 'floor_plan' && (v.props?.level === 'L1' || v.props?.level === 'Level 1'))!
+  const paint = (el: Element) => `${el.getAttribute('fill')} @${el.getAttribute('fill-opacity')}`
+
+  it('keys the duct critical path with the paint its runs have, opacity included', () => {
+    const model = createShowcaseDemoModel('showcase-heatmap-key')
+    const { overlay } = buildHvacHeatmap(model, 'duct_critical_path', null)
+    const { container } = render(<svg><PlanScalarHeatmapLayer model={model} overlay={overlay!} viewports={[{ view: planOf(model), frame }]} /></svg>)
+    const runs = new Set([...container.querySelectorAll('[data-testid="plan-scalar-heatmap-layer"] polygon')].map(paint))
+    const key = [...container.querySelectorAll('[data-testid="plan-heatmap-legend"] g > rect')].map(paint)
+    expect(key).toHaveLength(2)
+    expect(new Set(key)).toEqual(runs)
+  })
+
+  it('keys a pass/fail scale with the jump at its threshold and the cells\' opacity', () => {
+    const model = createShowcaseDemoModel('showcase-heatmap-threshold')
+    const view = planOf(model)
+    const cell = (value: number, fail: boolean) => ({ xMm: 10000, yMm: 5000, zMm: 0, levelId: 'L1', widthMm: 500, depthMm: 500, value, fail })
+    const { container } = render(
+      <svg><PlanScalarHeatmapLayer model={model} viewports={[{ view, frame }]} overlay={{ cells: [cell(1, true), cell(5, false)], minValue: 0, maxValue: 10, threshold: 4, palette: 'pass_fail', legend: { title: 'Egress', unit: 'fc' } }} /></svg>,
+    )
+    const stops = [...container.querySelectorAll('linearGradient stop')].map((s) => [s.getAttribute('offset'), s.getAttribute('stop-color')])
+    const red = 'rgb(219, 38, 38)'
+    expect(stops.filter(([, color]) => color === red).map(([offset]) => offset)).toEqual(['0.00%', '25.00%', '39.99%'])
+    expect(stops.find(([offset]) => offset === '40.00%')?.[1]).not.toBe(red)
+    const bar = container.querySelector('[data-testid="plan-heatmap-legend"] rect[fill^="url"]')!
+    const opacities = new Set([...container.querySelectorAll('polygon')].map((p) => p.getAttribute('fill-opacity')))
+    expect([...opacities]).toEqual([bar.getAttribute('fill-opacity')])
+  })
 })
