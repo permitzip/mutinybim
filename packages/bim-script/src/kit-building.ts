@@ -4020,6 +4020,7 @@ export const equipment = {
    * draws under Structure, lists under that class, and `checks.clashes` reads
    * it as an obstacle like a column or beam (a duct through it is still a hard
    * clash; standing in a wall or bolting to the next frame piece is not).
+   * Include "part" and "part_type" in reads.kinds to class every part of a type.
    * Returns the ids of the parts it classed.
    */
   setClass(ctx: ScriptContext, spec: SetPartClassSpec): readonly string[] {
@@ -4036,6 +4037,13 @@ export const equipment = {
         }
       }
       if (spec.type === undefined) return;
+      const slice = sliceOf(ctx);
+      if (slice && !sliceHoldsAll(slice, "part")) {
+        throw new ScriptReadError('To class every part of a type, include "part" in reads.kinds or set reads.all to true. To class only selected parts, pass their IDs in parts.');
+      }
+      if (slice && !model.elements[spec.type] && !sliceHoldsAll(slice, "part_type")) {
+        throw new ScriptReadError('The part type is outside this read or missing. Include "part_type" in reads.kinds or its ID in reads.ids.');
+      }
       if (model.elements[spec.type]?.kind !== "part_type") throw new ScriptRunError(`equipment.setClass: part type "${spec.type}" isn't in this model. Place a part of it first; the class is each placed part's own.`);
       let found = false;
       for (const el of elementsOfKind(model.elements, "part")) {

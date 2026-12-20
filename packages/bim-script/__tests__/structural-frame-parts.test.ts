@@ -150,6 +150,31 @@ describe("equipment.setClass", () => {
     expect(Object.values(model.elements).filter((el) => el.kind === "part" && el.classId === CLASS)).toHaveLength(3);
   });
 
+  it("refuses a type-wide edit on a partial set, while named parts can still be classed", async () => {
+    const seed = defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        savePost(ctx);
+        for (const x of [0, 10]) equipment.place(ctx, { level, type: "test.post", id: `post-${x}`, at: { x: ft(x), y: ft(0) } });
+      },
+    });
+    const { model } = await exec(empty(), seed);
+    const selected = (byType: boolean, reads: { ids?: string[]; kinds?: string[] } = { ids: ["test.post", "post-0"] }) => defineScript({
+      kind: "layout", parameters: {}, reads: { levels: true, ...reads },
+      run(ctx) {
+        const ids = equipment.setClass(ctx, { ...(byType ? { type: "test.post" } : { parts: "post-0" }), classId: CLASS });
+        ctx.report("classed", ids);
+      },
+    });
+    await expect(exec(model, selected(true))).rejects.toThrow(/part.*reads.kinds/);
+    // Reading all parts also brings the type referenced by each one.
+    const all = await exec(model, selected(true, { kinds: ["part"] }));
+    expect([...report<string[]>(all.output, "classed")].sort()).toEqual(["post-0", "post-10"]);
+    const { output } = await exec(model, selected(false));
+    expect(report(output, "classed")).toEqual(["post-0"]);
+  });
+
   it("says in plain words what it can't class", async () => {
     expect(await failure((ctx) => equipment.setClass(ctx, { classId: CLASS }))).toContain("equipment.setClass needs `parts` (placed part ids) or `type`");
     expect(await failure((ctx) => equipment.setClass(ctx, { parts: "nothing-here", classId: CLASS }))).toContain("\"nothing-here\" isn't in the model");
