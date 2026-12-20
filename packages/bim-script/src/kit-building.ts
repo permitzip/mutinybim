@@ -1,5 +1,5 @@
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
@@ -138,7 +138,7 @@ import {
   DOOR_OPERATION_KEY, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   encodeGlazingDividers, readGlazingDividers, resolveDoorOperation, type GlazingDividers,
 } from "@permitzip/bim-pack-architecture";
-import { doubleTeeOfWidth, isPrecastSection, memberSectionById, sectionProblem, STRUCTURAL_MATERIAL, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
+import { BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
@@ -289,6 +289,54 @@ function checkPrecastSize(ctx: ScriptContext, section: MemberSection | null, spe
     }
   }
   return sized;
+}
+
+/**
+ * A blockout in a precast beam: a rectangular cut down through its whole
+ * section from one side face, `along` the member from its start to the
+ * blockout's centre, `length` along it and `depth` in from that side's
+ * outermost face (a double tee's flange edge). `side` is the member's left
+ * or right looking from its start to its end.
+ */
+export interface BeamBlockout {
+  readonly along: Measure;
+  readonly side: "left" | "right";
+  readonly length: Measure;
+  readonly depth: Measure;
+}
+
+const BLOCKOUT_KEYS = new Set(["along", "side", "length", "depth"]);
+
+/** Script blockouts as stored ones (mm), refusing a misspelt or missing key in words. */
+function blockoutsMm(fn: string, list: readonly BeamBlockout[]): Blockout[] {
+  if (!Array.isArray(list)) throw new ScriptRunError(`${fn}: give blockouts as a list of { along, side, length, depth }.`);
+  return list.map((b, i) => {
+    if (!b || typeof b !== "object") throw new ScriptRunError(`${fn}: blockout ${i + 1} must be { along, side, length, depth }.`);
+    const unknown = Object.keys(b).filter((k) => !BLOCKOUT_KEYS.has(k));
+    if (unknown.length > 0) throw new ScriptRunError(`${fn}: blockout ${i + 1} has no option ${unknown.map((k) => `"${k}"`).join(", ")}. Use along, side, length and depth.`);
+    if (b.side !== "left" && b.side !== "right") throw new ScriptRunError(`${fn}: blockout ${i + 1}'s side must be "left" or "right" (looking from the beam's start to its end).`);
+    for (const key of ["along", "length", "depth"] as const) if (b[key] === undefined) throw new ScriptRunError(`${fn}: blockout ${i + 1} needs ${key}.`);
+    return { alongMm: mm(b.along, `Blockout ${i + 1} along`), side: b.side, lengthMm: mm(b.length, `Blockout ${i + 1} length`), depthMm: mm(b.depth, `Blockout ${i + 1} depth`) };
+  });
+}
+
+/** The blockouts as stored text for a precast beam of section `sec` and plan length `lengthMm`, or a refusal in words. */
+function encodedBlockouts(ctx: ScriptContext, fn: string, sec: PrecastSection | null, lengthMm: number, list: readonly BeamBlockout[], name: string): string {
+  const mmList = blockoutsMm(fn, list);
+  if (!sec || sec.member !== "beam") throw new ScriptRunError(`${fn}: only a precast beam takes blockouts. Give it a precast section such as "12DT34", "IT32/20" or "SP72/8".`);
+  const problem = blockoutsProblem(sec, lengthMm, mmList, onWorkingIfAny(ctx, unitSystemOf), name);
+  if (problem) throw new ScriptRunError(`${fn}: ${problem}`);
+  return encodeBlockouts(mmList);
+}
+
+/** A precast beam by id with its section and plan length, or a refusal in words. */
+function precastBeam(ctx: ScriptContext, fn: string, beamId: string) {
+  const el = ctx.model.get(beamId);
+  if (el.kind !== "beam" || el.classId !== "struct.beam_precast") throw new ScriptRunError(`${fn}: ${beamId} isn't a precast beam (class struct.beam_precast).`);
+  if (memberSectionOutline(el)) throw new ScriptRunError(`${fn}: ${beamId} has its own section outline. Only a catalogue precast beam takes blockouts.`);
+  const sec = onWorking(ctx, fn, ({ elements }) => precastSectionOf(elements, el));
+  const name = typeof el.values?.["mark"] === "string" && el.values["mark"].trim() ? el.values["mark"].trim() : beamId;
+  return { el, sec, lengthMm: Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y), name };
 }
 
 /** A floor's slope as the kernel stores it (`rise` per unit run toward `directionDeg`), or an error in words. A zero pitch is a flat floor. */
@@ -2206,6 +2254,8 @@ export const building = {
       readonly startOffset?: Measure;
       /** A sloped beam: its end's top above the level. Absent: level with the start. */
       readonly endOffset?: Measure;
+      /** A precast beam's blockouts (a double tee's flange cut round a column at a tee joint); see `building.setBeamBlockouts`. */
+      readonly blockouts?: readonly BeamBlockout[];
       readonly typeId?: string;
       readonly classId?: string;
       readonly material?: string;
@@ -2223,6 +2273,7 @@ export const building = {
   ): string {
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.beam: an outline sets the beam's width and depth; leave width and depth out.");
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
+    if (spec.values?.[BLOCKOUTS_KEY] !== undefined) throw new ScriptRunError("building.beam: give a precast beam's blockouts as blockouts so they can be checked against it.");
     const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
     const precast = checkPrecastSize(ctx, sec, spec);
     // A double tee at other than its nominal width keeps the width as its flange width.
@@ -2232,6 +2283,13 @@ export const building = {
     const startOffset = spec.startOffset ?? spec.baseOffset;
     const startOffsetMm = startOffset !== undefined ? mm(startOffset, "Beam start offset") : undefined;
     const endOffsetMm = spec.endOffset !== undefined ? mm(spec.endOffset, "Beam end offset") : undefined;
+    let blockouts: string | undefined;
+    if (spec.blockouts !== undefined && spec.blockouts.length > 0) {
+      if (spec.outline) throw new ScriptRunError("building.beam: only a catalogue precast beam takes blockouts. Leave outline out.");
+      const from = planMm(spec.from, "Beam start");
+      const to = planMm(spec.to, "Beam end");
+      blockouts = encodedBlockouts(ctx, "building.beam", precast, Math.hypot(to.x - from.x, to.y - from.y), spec.blockouts, spec.mark?.trim() || "the beam");
+    }
     const mergedValues =
       material || spec.values || sec || spec.grade || spec.elasticModulus || spec.camber || spec.mark
         ? {
@@ -2243,6 +2301,7 @@ export const building = {
             ...(spec.elasticModulus ? { "struct.elastic_modulus": ksi(spec.elasticModulus, "Elastic modulus (E)") } : {}),
             ...(spec.camber ? { "struct.camber": mm(spec.camber, "Beam camber") } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
+            ...(blockouts !== undefined ? { [BLOCKOUTS_KEY]: blockouts } : {}),
           }
         : undefined;
     // A precast member's rectangle is its overall section, for readers that only know width × depth.
@@ -2272,6 +2331,37 @@ export const building = {
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /**
+   * A precast beam's blockouts, as `building.beam` and `building.setBeamBlockouts`
+   * take them; `[]` when it has none. Include the beam in reads.
+   * A stored list that no longer fits the beam (it was shortened past one) is
+   * refused in words: set them again.
+   */
+  beamBlockouts(ctx: ScriptContext, beamId: string): BeamBlockout[] {
+    const { el, sec, lengthMm, name } = precastBeam(ctx, "building.beamBlockouts", beamId);
+    const value = el.values?.[BLOCKOUTS_KEY];
+    if (value === undefined) return [];
+    const list = parseBlockouts(value);
+    const problem = !list ? "its stored blockouts aren't a list of blockouts" : sec ? blockoutsProblem(sec, lengthMm, list, onWorkingIfAny(ctx, unitSystemOf), name) : "it has no precast section";
+    if (!list || problem) throw new ScriptRunError(`building.beamBlockouts: ${name}'s blockouts no longer fit it (${problem}), so it is drawn whole. Set them again with building.setBeamBlockouts.`);
+    return list.map((b) => ({ along: measure("length", b.alongMm, "mm"), side: b.side, length: measure("length", b.lengthMm, "mm"), depth: measure("length", b.depthMm, "mm") }));
+  },
+  /**
+   * Replace a precast beam's blockouts, or clear them with `[]` or null.
+   * Each is a rectangular cut down through the whole section from one side
+   * face: `along` the beam from its start to the blockout's centre, `length`
+   * along it, `depth` in from that side's outermost face (a double tee's
+   * flange edge), `side` "left" or "right" looking from its start to its end.
+   * A column rising through the joint between two double tees: block out each
+   * tee's flange round it and the structure check reads no clash. Refused in
+   * words: one that falls outside the beam, cuts a stem (or the web) away
+   * entirely or cuts the beam through, two overlapping on one side, more than 6.
+   */
+  setBeamBlockouts(ctx: ScriptContext, beamId: string, blockouts: readonly BeamBlockout[] | null): void {
+    const { sec, lengthMm, name } = precastBeam(ctx, "building.setBeamBlockouts", beamId);
+    const value = blockouts === null || (Array.isArray(blockouts) && blockouts.length === 0) ? null : encodedBlockouts(ctx, "building.setBeamBlockouts", sec, lengthMm, blockouts, name);
+    ctx.edit({ type: "set_element_values", elementIds: [beamId], values: { [BLOCKOUTS_KEY]: value } });
   },
   /**
    * Re-section columns or beams in place (`section`: `PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from
