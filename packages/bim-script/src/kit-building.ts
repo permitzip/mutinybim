@@ -2270,15 +2270,15 @@ export const building = {
   setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
+    const sec = typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);
       if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
-      const named = typeof section === "string" ? memberSectionById(section) : null;
-      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(named) ? named.member : "column";
+      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(sec) ? sec.member : "column";
       const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
       if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
     }
-    const sec = memberSectionById(section)!;
+    if (!sec) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
     const tee = isPrecastSection(sec) && sec.family === "double_tee";
     if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
     editElementValues(ctx, ids, {

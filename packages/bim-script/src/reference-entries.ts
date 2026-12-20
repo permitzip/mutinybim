@@ -1566,7 +1566,7 @@ export default defineScript({
     name: "building.setSection",
     summary: "Re-section existing columns or beams in place (`PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from the catalogue in the same edit (a precast member's box, a steel member's flange width by depth, a beam's section name) and keeps its id, mark, placement, phase and construction stage — no delete and redraw. An unknown section, a beam section on a column, or steel on a precast member (precast on a steel one) is refused in words listing what it can take. A double tee keeps its flange width when given another tee, or takes `width`. `set_element_values` on `struct.section` does the same.",
     signature: "setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts?: { readonly width?: Measure }): void",
-    example: KIT_EXAMPLE_SOURCES["column-resection"]!,
+    example: KIT_EXAMPLE_SOURCES["column-resection"] ?? "",
     topics: ["re-section", "resection", "change section", "change column size", "resize column", "column section", "beam section", "struct.section", "upsize", "PC24X36", "precast column", "inverted tee", "steel column", "wide flange"],
   },
   {
