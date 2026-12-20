@@ -1,6 +1,6 @@
 'use client'
 
-import { elementValueSource, type ElementTypeElement, type FieldDef, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
+import { displayProfileOf, elementValueSource, MAX_EDIT_BATCH_STEPS, MAX_ELEMENT_IDS_PER_EDIT, unitSystemOf, type EditBatchCommand, type ElementTypeElement, type FieldDef, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
 import { convert, displayUnit, type UnitCode } from '@permitzip/bim-units'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Alert, AlertDescription } from '../../ui/alert'
@@ -10,7 +10,6 @@ import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet } from '../..
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Separator } from '../../ui/separator'
-import { displayProfileOf, unitSystemOf } from '@permitzip/bim-kernel'
 import { EditTypeDialog } from '../architecture/EditTypeDialog'
 import type { SubmitCommand } from '../views-sheets/types'
 import {
@@ -269,12 +268,13 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
   const { members, fields, excluded, hasStructuralSelection } = useMemo(() => structuralMembersOf(model, selectedIds), [model, selectedIds])
   const selectionCount = new Set(selectedIds).size
   const signature = useMemo(() => JSON.stringify({
+    units: unitSystemOf(model),
     ids: [...new Set(selectedIds)].sort(),
     values: fields.flatMap(({ key, applicable }) => applicable.map(({ element }) => {
       const source = elementValueSource(model.elements, element, key)
       return [element.id, key, source.value, source.from, source.overridesType]
     })),
-  }), [fields, model.elements, selectedIds])
+  }), [fields, model, selectedIds])
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({})
   const [problem, setProblem] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
@@ -317,10 +317,26 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
       return
     }
     const ids = field.applicable.map(({ element }) => element.id)
-    const result = onSubmit({ type: 'set_element_values', elementIds: ids, values: { [field.key]: value } as Record<string, ParamValue | null> }, `Set ${field.def.label} for ${ids.length} structural member${ids.length === 1 ? '' : 's'}`)
+    const label = `Set ${field.def.label} for ${ids.length} structural member${ids.length === 1 ? '' : 's'}`
+    const values: Record<string, ParamValue | null> = { [field.key]: value }
+    const limit = MAX_EDIT_BATCH_STEPS * MAX_ELEMENT_IDS_PER_EDIT
+    if (ids.length > limit) {
+      setProblem(`Select at most ${limit} applicable members for one edit.`)
+      setDone(null)
+      return
+    }
+    // One history entry, even when the selection exceeds a single command's id limit.
+    const commands: EditBatchCommand['commands'] = []
+    for (let i = 0; i < ids.length; i += MAX_ELEMENT_IDS_PER_EDIT) {
+      commands.push({ type: 'set_element_values', elementIds: ids.slice(i, i + MAX_ELEMENT_IDS_PER_EDIT), values })
+    }
+    const result = onSubmit(commands.length === 1 && commands[0] ? commands[0] : { type: 'batch_edits', label, commands }, label)
     setProblem(result)
     setDone(result ? null : `${field.def.label} ${clear ? 'cleared to the type default' : 'applied'} for ${ids.length} member${ids.length === 1 ? '' : 's'}.`)
-    if (!result) setDrafts((old) => ({ ...old, [field.key]: '' }))
+    if (!result) setDrafts((old) => {
+      const { [field.key]: _saved, ...remaining } = old
+      return remaining
+    })
   }
 
   const openType = editingTypeId ? model.elements[editingTypeId] : undefined
@@ -392,6 +408,7 @@ export function StructuralMemberDesignSettings({ model, selectedIds, canEdit, on
           submit={onSubmit}
           editBlocked={canEdit ? null : INSPECTOR_BLOCKED}
           allowedKeys={allowedKeys}
+          allowUnsetBooleans
           validateValues={validateTypeValues}
           onClose={() => setEditingTypeId(null)}
         />

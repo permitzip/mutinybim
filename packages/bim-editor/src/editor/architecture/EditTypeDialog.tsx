@@ -35,6 +35,8 @@ interface Props {
   readonly submit: SubmitCommand
   /** Restrict the existing type editor to a caller's fields, preserving its save and user-impact warning behavior. */
   readonly allowedKeys?: readonly string[]
+  /** Offer an explicit unset state where unknown and false have different meanings. */
+  readonly allowUnsetBooleans?: boolean
   /** Optional caller-owned validation for an intentionally limited type-edit surface. */
   readonly validateValues?: (values: Readonly<Record<string, ParamValue | null>>) => string | null
   /** Null when editing is allowed; otherwise why not, in the operator's words. */
@@ -59,13 +61,14 @@ function newTypeValues(from: ElementTypeElement | null, changes: Readonly<Record
  * use the same fields to make a type in this model, named, and give it to the
  * selected element. Save writes one undo step; Cancel or Esc writes nothing.
  */
-export function EditTypeDialog({ model, type, create, submit, editBlocked, allowedKeys, validateValues, onClose }: Props): ReactNode {
+export function EditTypeDialog({ model, type, create, submit, editBlocked, allowedKeys, allowUnsetBooleans, validateValues, onClose }: Props): ReactNode {
   const from = create?.from ?? null
   const base = type ?? from
   const fields: TypeField[] = useMemo(() => {
     const all = type ? typeFields(model, type) : create ? newTypeFields(model, create.kind, create.from) : []
-    return allowedKeys ? all.filter((field) => allowedKeys.includes(field.key)) : all
-  }, [model, type, create, allowedKeys])
+    const visible = allowedKeys ? all.filter((field) => allowedKeys.includes(field.key)) : all
+    return allowUnsetBooleans ? visible.map((field): TypeField => field.control === 'boolean' ? { ...field, control: 'optional-boolean' } : field) : visible
+  }, [model, type, create, allowedKeys, allowUnsetBooleans])
   const users = useMemo(() => (type ? typeUsers(model, type) : []), [model, type])
   const [draft, setDraft] = useState<Readonly<Record<string, DraftValue>>>(() => Object.fromEntries(fields.map((f) => [f.key, draftOf(base ?? {}, f)])))
   const [name, setName] = useState(() => (from ? `${from.name} copy` : ''))

@@ -115,19 +115,17 @@ export function structuralMembersOf(model: ModelState, selectedIds: readonly str
   for (const key of STRUCTURAL_MEMBER_SETTING_KEYS) {
     const def = registeredDefs.get(key)
     if (!def) continue
-    const applicable = members.filter((member) => {
-      const field = registry.field(member.classId, key)
-      return field !== undefined && EDITABLE_VALUE_WRITER(field)
-    })
-    const fieldExclusions = members.filter((member) => !applicable.includes(member)).map((member): StructuralFieldExclusion => {
+    const applicable: StructuralMember[] = []
+    const fieldExclusions: StructuralFieldExclusion[] = []
+    for (const member of members) {
       const registered = registry.field(member.classId, key)
-      return {
-        member,
-        reason: !registered
-          ? `class ${member.classId} does not define ${def.label}`
-          : `${def.label} is not editable for class ${member.classId}`,
+      if (registered && EDITABLE_VALUE_WRITER(registered)) {
+        applicable.push(member)
+      } else {
+        const reason = registered ? `${def.label} is not editable for class ${member.classId}` : `class ${member.classId} does not define ${def.label}`
+        fieldExclusions.push({ member, reason })
       }
-    })
+    }
     fields.push({ key, def, applicable, excluded: fieldExclusions })
   }
   return { members, fields, excluded, hasStructuralSelection }

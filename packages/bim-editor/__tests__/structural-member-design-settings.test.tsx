@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { DEFAULT_SETTINGS, applyChangeset, asElementId, asRevision, canonicalJson, commandSchema, elementTypeValue, planCommit, withUpgradePolicy, type BimElement, type Changeset, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, MAX_ELEMENT_IDS_PER_EDIT, applyChangeset, asElementId, asRevision, canonicalJson, commandSchema, elementTypeValue, planCommit, withUpgradePolicy, type BimElement, type Changeset, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
 import { PackSet, withPackSet } from '@permitzip/bim-kernel/packs'
 import { executeCommand } from '@permitzip/bim-kernel/commands'
 import { FIRST_PARTY_ADDONS } from '@permitzip/bim-first-party'
@@ -134,6 +134,56 @@ describe('StructuralMemberDesignSettings', () => {
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
       type: 'set_element_values', elementIds: ['type-steel-beam'], values: { 'struct.unbraced_length': 6000 },
     }), 'Edit the type W16×26 type')
+  })
+
+  it('can explicitly set and clear a previously unknown type restraint', () => {
+    const editor = commandSession(modelOf())
+    const view = renderSettings(editor.head(), ['beam-1'], editor.submit)
+    const key = 'struct.bottom_flange_continuously_restrained'
+    const update = (before: string, after: string) => {
+      inPacks(() => {
+        fireEvent.click(screen.getByRole('button', { name: 'Edit W16×26 type defaults' }))
+        const dialog = within(screen.getByRole('dialog'))
+        const field = dialog.getByLabelText('Bottom flange continuously restrained')
+        expect(field).toHaveTextContent(before)
+        fireEvent.keyDown(field, { key: 'Enter' })
+        fireEvent.keyDown(screen.getByRole('option', { name: after }), { key: 'Enter' })
+        fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+        view.rerender(<StructuralMemberDesignSettings model={editor.head()} selectedIds={['beam-1']} canEdit onSubmit={editor.submit} />)
+      })
+      const beam = editor.head().elements['beam-1']
+      if (!beam) throw new Error('Missing beam')
+      return elementTypeValue(editor.head().elements, beam, key)
+    }
+    expect(update('Not set', 'No')).toBe(false)
+    expect(update('No', 'Not set')).toBeUndefined()
+  })
+
+  it('does not reinterpret an unfinished length in a new unit system', () => {
+    const view = renderSettings(modelOf(), ['beam-1'])
+    inPacks(() => {
+      fireEvent.change(screen.getByLabelText('Unbraced length (Lb) (ft)'), { target: { value: '16' } })
+      view.rerender(<StructuralMemberDesignSettings model={modelOf({ unitSystem: 'metric' })} selectedIds={['beam-1']} canEdit onSubmit={jest.fn(() => null)} />)
+    })
+    expect(screen.getByLabelText('Unbraced length (Lb) (mm)')).toHaveValue('3048')
+  })
+
+  it('edits more than one command limit of beams as a single undoable batch', () => {
+    const count = MAX_ELEMENT_IDS_PER_EDIT + 1
+    const model = modelOf({ count })
+    const ids = Array.from({ length: count }, (_, i) => `beam-${i + 1}`)
+    const editor = commandSession(model)
+    renderSettings(model, ids, editor.submit)
+    inPacks(() => {
+      fireEvent.change(screen.getByLabelText('Moment gradient factor (Cb)'), { target: { value: '1.4' } })
+      fireEvent.click(within(screen.getByTestId('structural-setting-struct-moment-gradient-factor')).getByRole('button', { name: `Apply to ${count} members` }))
+    })
+    expect(editor.head().revision).toBe(model.revision + 1)
+    for (const id of ids) {
+      const beam = editor.head().elements[id]
+      if (beam?.kind !== 'beam') throw new Error('Missing beam')
+      expect(beam.values?.['struct.moment_gradient_factor']).toBe(1.4)
+    }
   })
 
   it('shows Unset for an absent choice value and separates common effective values from mixed sources', () => {
