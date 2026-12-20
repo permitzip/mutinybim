@@ -10,6 +10,7 @@ import {
   buildSiteImageryDrapeFromGeoBounds,
   commandIssueMessage,
   commandSchema,
+  compareRegisters,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   detailAssemblyById,
@@ -55,9 +56,10 @@ import {
   flythroughSchema,
   viewCamera3d,
 } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -179,6 +181,7 @@ import { showcaseTechnicalRoomPlate } from "./showcase-technical-room";
 import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
+import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
@@ -225,6 +228,7 @@ import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYS
 import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showcaseChangeHeightRuns, showcaseChangeHeightSheet } from "./showcase-change-height";
 import { showcaseConnectorFrameReceptor, showcaseConnectorFrameRuns, showcaseConnectorFrameSheet, showcaseConnectorFrameUnits } from "./showcase-connector-frame";
 import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipment, showcasePartLevelMove, showcasePartLevelSheet } from "./showcase-part-level";
+import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } from "./showcase-unit-drop";
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
@@ -317,6 +321,7 @@ const STANDALONE_AIR_SYSTEMS = [
   SHORT_LEG_SA_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
+  ...UNIT_DROP_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
@@ -1226,8 +1231,18 @@ function buildShowcase(modelId: string): ModelState {
           outline: [pt(36.0 * FT, 2.0 * FT), pt(54.0 * FT, 2.0 * FT), pt(54.0 * FT, 20.0 * FT), pt(36.0 * FT, 20.0 * FT)],
           grid: { spacingXMm: TILE_4FT_MM, spacingYMm: TILE_2FT_MM, origin: pt(36.0 * FT, 2.0 * FT), rotationDeg: 0 },
         },
-        { ceilingId: "clg-l1-reception", levelId: "L1", heightMm: Math.round(9.5 * FT), form: "soffit", outline: [pt(W_WEST + 4 * IN, 13.5 * FT), pt(26.5 * FT, 13.5 * FT), pt(26.5 * FT, 19.8 * FT), pt(W_WEST + 4 * IN, 19.8 * FT)] },
+        {
+          ceilingId: "clg-l1-reception", levelId: "L1", heightMm: Math.round(9.5 * FT), form: "soffit",
+          outline: [pt(W_WEST + 4 * IN, 13.5 * FT), pt(26.5 * FT, 13.5 * FT), pt(26.5 * FT, 19.8 * FT), pt(W_WEST + 4 * IN, 19.8 * FT)],
+          // A-104, F1-6 and F1-7. The 7⅛ in openings fit inside the 7½ in downlight trim.
+          holes: [20.5, 26].map((x) => Array.from({ length: 32 }, (_, i) => {
+            const angle = i * Math.PI / 16, radius = 7.125 * IN / 2;
+            return pt(x * FT + radius * Math.cos(angle), 17.5 * FT + radius * Math.sin(angle));
+          })),
+        },
         // One 5/8" gypsum board, thinner than the usual 20 mm; the Reception soffit keeps the usual thickness.
+        // A-104 marks the exposed service room. Its overhead runs stay visible in 3D.
+        { ceilingId: "clg-l1-service-open", levelId: "L1", heightMm: H1 - 4 * IN, form: "open_to_structure", outline: [pt(6 * IN, 6 * IN), pt(W_WEST - 4 * IN, 6 * IN), pt(W_WEST - 4 * IN, Y_WET - 4 * IN), pt(6 * IN, Y_WET - 4 * IN)] },
         { ceilingId: "clg-l1-restroom", levelId: "L1", heightMm: Math.round(9.0 * FT), thicknessMm: Math.round((5 / 8) * IN * 10) / 10, form: "flat", outline: [pt(6 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, Y_WET + 4 * IN), pt(W_WEST - 4 * IN, D_ALL - 6 * IN), pt(6 * IN, D_ALL - 6 * IN)] },
       ],
     },
@@ -4054,7 +4069,7 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 63 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
-        { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Check linked bounds in section." }] },
+        { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Linked depths measure bounds overlap. Verify in section." }] },
       ],
     },
 
@@ -4601,6 +4616,30 @@ function buildShowcase(modelId: string): ModelState {
 
     { type: "create_sheet", sheetId: "sheet-e201", number: "E-201", name: "ELECTRICAL ONE-LINE DIAGRAM", discipline: "electrical", group: "Electrical", sortOrder: 503 },
     { type: "place_viewport", viewportId: "vp-oneline", sheetId: "sheet-e201", viewId: "view-oneline", center: { x: 420, y: 295 } },
+    {
+      type: "create_view",
+      viewId: "view-e201-outage",
+      name: "Breaker outage and project standby supply",
+      viewType: "schedule",
+      props: {
+        discipline: "electrical",
+        scheduleV2: {
+          name: "OUTAGE AND STANDBY CHECK",
+          source: { kind: "classes", classes: ["mep.service_link"], includeSubclasses: true },
+          filters: [{ path: "name", op: "equals", value: "MDP-1,3,5" }],
+          columns: [
+            { id: "name", kind: "field", path: "name", heading: "BREAKER OPEN", widthMm: 32 },
+            { id: "outage.summary", kind: "field", path: "outage.summary", heading: "OUTAGE IMPACT", widthMm: 100 },
+            { id: "standby.summary", kind: "field", path: "standby.summary", heading: "PROJECT STANDBY INVENTORY AND EMERGENCY LOADS", widthMm: 162 },
+          ],
+          sort: [], groups: [], itemize: true, grandTotals: false,
+          presentation: { kind: "list" },
+          display: { textSizeMm: 2.3, emptyText: "—" },
+          footerNotes: ["Connectivity only. For individual loads, run electrical-outage and standby-sources with showcase = true."],
+        },
+      },
+    },
+    { type: "place_viewport", viewportId: "vp-e201-outage", sheetId: "sheet-e201", viewId: "view-e201-outage", center: { x: 190, y: 546 } },
 
     // ---- Sheet E-204: one panel under two registered demand rule sets (#1098) ----
     // The same panel, the same connected loads, two sets of rules a schedule can store by id. Each schedule prints the rules it used.
@@ -4742,6 +4781,11 @@ function buildShowcase(modelId: string): ModelState {
       props: { discipline: "electrical", formSchedule: { kind: "egress_lighting_compliance", template: builtinFormTemplate("egress_lighting_compliance") } },
     },
     { type: "create_sheet", sheetId: "sheet-e203", number: "E-203", name: "PHOTOMETRICS & EGRESS COMPLIANCE", discipline: "electrical", group: "Electrical", sortOrder: 505 },
+    // Keep the service room's open-to-structure tag clear of F2-11.
+    ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
+      type: "add_drawing_item", itemId: `tag-open-service-${ownerId}`, ownerId, shape: "tag", points: [pt(2700, 4530)],
+      tag: { elementId: "clg-l1-service-open", template: "mark", textSizeMm: 2.5, leader: false, mask: false },
+    })),
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
     ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
       type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, 8090)],
@@ -5225,6 +5269,30 @@ function buildShowcase(modelId: string): ModelState {
     // Seeded human review markups (non-printing on permit PDFs; vivid colour on screen & agent renders)
     ...SHOWCASE_SHEET_MARKUPS,
   ]);
+
+  // A-103 captures a second reading against the door schedule at seed time.
+  // The register-crosswalk script repeats this check against the current model.
+  const doorRegister = withModelStatePacks(m, () => {
+    const view = m.elements["view-sched-doors"];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing Showcase door schedule");
+    const rows = openScheduleWithFallback(m, view.props.scheduleV2, { viewId: view.id, revision: m.revision }).rows();
+    const marks = rows.values.get("mark")?.values;
+    const handing = rows.values.get("handing")?.values;
+    const doors = rows.rowKeys.map((_, i) => ({ mark: marks?.[i], handing: handing?.[i] }))
+      .filter((row) => ["D101", "D102", "D103"].includes(String(row.mark)));
+    const second = [{ mark: "D102", handing: "LHR" }, { mark: "D101", handing: "RHR" }, { mark: "D999", handing: "RH" }];
+    return compareRegisters({ a: { rows: doors }, b: { rows: second }, key: "mark", fields: ["handing"] });
+  });
+  const handingDiffs = doorRegister.differences.map((d) => `${d.key} (${d.a ?? "blank"} vs ${d.b ?? "blank"})`);
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-a103-registers", ownerId: "sheet-a103",
+    at: { x: 125, y: 335 }, width: 215, textSize: 2.5,
+    paragraphs: [
+      { runs: [{ text: "DOOR HANDING CHECK  /  SAMPLE SECOND READING AT SETUP", bold: true }] },
+      { runs: [{ text: `Agrees ${doorRegister.agree.join(", ")}. Differs ${handingDiffs.join(", ")}. Schedule only ${doorRegister.onlyA.join(", ")}. Second reading only ${doorRegister.onlyB.join(", ")}.` }] },
+      { runs: [{ text: "Recheck the current schedule with register-crosswalk (showcase=true)." }] },
+    ],
+  }]);
 
   // Append CAD-standard Mechanical & Plumbing Drafting Details sheets (M-501 & P-501 + live P-001 Plumbing Legend)
   // P-501 details include the projected indirect discharge gap at RPZ-1.
@@ -7944,6 +8012,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortLegSheet(m));
   m = runCmds(m, showcaseRegisterRuns());
   m = runCmds(m, showcaseRegisterSheet(m));
+  // M-218: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.
+  m = runCmds(m, showcaseUnitDrops());
+  m = runCmds(m, showcaseUnitDropSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
@@ -8031,6 +8102,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentHeaderSheet(m, ventHeaderAsDrawn));
   m = runCmds(m, showcaseAcoustics());
   m = runCmds(m, showcaseReceivingHall(m));
+  // M-306: a classroom (ages 5 to 8), an art room that must be exhausted and a gym, each on its IMC Table 403.3.1.1 space use.
+  // The rooms are drawn in a copy that is not saved; the sheet prints what the ventilation engine says of them.
+  m = runCmds(m, showcaseSchoolVentilationSheet(m, runCmds));
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
   m = runCmds(m, [
@@ -8636,6 +8710,24 @@ function buildShowcase(modelId: string): ModelState {
   // G-029: path-traced stills a script asked the server for (rendering.renderStill), placed as sheet pictures:
   // the campus hero in sun, and the A-1102 amenity deck at dusk lit by its glowing lights.
   m = runCmds(m, showcasePresentationRenderSheet());
+  // Read the finished campus so all placed fixtures participate, including later studies.
+  const check = requiredFixturesOf(m, {
+    occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",
+    table: { source: "Synthetic fixture table A", rows: [
+      { fromOccupants: 0, required: { wc: 1, lavatory: 1 } },
+      { fromOccupants: 16, required: { wc: 2, lavatory: 1 } },
+    ] },
+  });
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-p001-fixture-count", ownerId: "sheet-p001",
+    at: { x: 45, y: 108 }, width: 340,
+    paragraphs: [
+      { runs: [{ text: "SHOWCASE EXERCISE / FIXTURE COUNTS", bold: true }] },
+      { runs: [{ text: `${check.occupantLoadSource}, ${check.occupantLoad} occupants. ${check.tableSource}, row from ${check.row}. Campus at ${check.phaseId} — ${check.status}.` }] },
+      ...check.groups.map(g => ({ runs: [{ text: `${g.group.toUpperCase()} (${g.designators.join(", ")}). ${g.required} required, ${g.modelled ?? "unknown"} modelled — ${g.status}.` }] })),
+      { runs: [{ text: "For the shortfall case, run fixture-count-review on a new model. Verify the adopted table and fixture eligibility with a licensed reviewer." }] },
+    ],
+  }]);
   return m;
 }
 
