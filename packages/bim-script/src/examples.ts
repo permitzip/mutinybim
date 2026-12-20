@@ -745,6 +745,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "column-resection",
+    title: "Re-section a column and a beam in place",
+    builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",
+    topics: ["re-section", "resection", "change section", "column section", "beam section", "struct.section", "resize column", "PC24X36", "IT42/24", "precast column", "building.setSection"],
+  },
+  {
     name: "column-head-contact",
     title: "Column head contact",
     builds: "A flat post head meets a sloping underside at its centre. Separate markers show the gap and overlap at opposite edges.",
@@ -1066,6 +1072,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Roof exhaust fans over shaft openings",
     builds: "Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).",
     topics: ["exhaust fan", "roof curb", "curb", "shaft", "shaft opening", "slab opening", "slab hole", "hole", "host", "onSlab", "floating-equipment", "placement", "has nothing under it", "roof hatch"],
+  },
+  {
+    name: "rooftop-drop-through-curb",
+    title: "A rectangular drop out of a rooftop unit through its framed opening",
+    builds: "Two cap slabs, a curb-mounted rooftop unit on each, and a 600 x 300 mm supply drop straight down out of each unit's base through the framed opening under it (`routes.along` from `routes.atConnector`, capped). The clash check tests a plumb rectangular or flat-oval duct in the section it is drawn with: the drop with 100 mm round it has no finding, and the same drop through the opening turned a quarter turn is a `clash-hard` with the slab.",
+    topics: ["rooftop unit", "RTU", "supply drop", "duct drop", "riser", "plumb duct", "vertical duct", "rectangular duct", "flat oval", "roof curb", "curb", "framed opening", "slab opening", "clash", "clash-hard", "false clash", "section turned", "width axis"],
   },
   {
     name: "window-trim-on-wall-face",
