@@ -219,6 +219,20 @@ describe("matchShellSpaces", () => {
     expect(got.unmatched).toEqual([]);
   });
 
+  it("keeps a concave footprint and excludes holes from both overlap and area", () => {
+    const polygon = [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 6000 }, { x: 0, y: 6000 }];
+    const shaft = [{ x: 500, y: 500 }, { x: 1500, y: 500 }, { x: 1500, y: 1500 }, { x: 500, y: 1500 }];
+    const notch = [{ x: 3000, y: 3000 }, { x: 6000, y: 3000 }, { x: 3000, y: 6000 }];
+    const space = { globalId: "linked", polygon, holes: [shaft] };
+    expect(matchShellSpaces([{ key: "room", outline: polygon }], [space]).matched).toEqual([{ space: "linked", room: "room", areaRatio: 1.038 }]);
+    // Even a taken room inside the cutout or notch cannot count as shared.
+    for (const outline of [shaft, notch]) {
+      const got = matchShellSpaces([{ key: "other", outline }], [space, { globalId: "owner", polygon: outline }]);
+      expect(got.shared).toEqual([]);
+      expect(got.unmatched[0]?.space).toBe("linked");
+    }
+  });
+
   it("says which linked rooms share one closed room, and which none is at", () => {
     const got = matchShellSpaces(rooms, [
       { globalId: "a-large", box: [100, 100, 0, 4950, 3600, 3000] },

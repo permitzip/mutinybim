@@ -1,5 +1,7 @@
-import { convexHullCcw, round } from "../geometry";
-import { regionsOf } from "../spaces/boundaries/face-walk";
+import { round, segmentSpansInOutline } from "../geometry";
+import { areaRingsProblem } from "../placement/area-holes";
+import { polygonOverlapAreaMm2 } from "../spaces/analytical-boundaries";
+import { pointInside, regionsOf } from "../spaces/boundaries/face-walk";
 import { boxOf, containsPoint, outlineAreaMm2, MM2_PER_M2, type Box } from "../spaces/space-geometry";
 import type { ElementId, Vec2 } from "../types";
 
@@ -48,6 +50,8 @@ export interface ShellOpeningSource {
 export interface ShellSpaceSource {
   readonly globalId: string;
   readonly polygon?: readonly Vec2[];
+  /** Interior voids in the linked room footprint, excluded from overlap and area. */
+  readonly holes?: readonly (readonly Vec2[])[];
   readonly box?: readonly number[];
   readonly at?: Vec2;
 }
@@ -775,55 +779,9 @@ const SAME_ROOM_SHARE = 0.2;
 /** A linked room this far inside a taken room shares it. */
 const SHARED_ROOM_SHARE = 0.5;
 
-/** `subject` cut down to what lies inside the convex, counter-clockwise `clip`. */
-function clipTo(subject: readonly Vec2[], clip: readonly Vec2[]): Vec2[] {
-  let out = [...subject];
-  for (let i = 0; i < clip.length && out.length > 0; i++) {
-    const a = clip[i] as Vec2;
-    const b = clip[(i + 1) % clip.length] as Vec2;
-    const e = sub(b, a);
-    const side = (p: Vec2): number => cross(e, sub(p, a));
-    const input = out;
-    out = [];
-    for (let k = 0; k < input.length; k++) {
-      const p = input[k] as Vec2;
-      const q = input[(k + 1) % input.length] as Vec2;
-      const sp = side(p);
-      const sq = side(q);
-      if (sp >= 0) out.push(p);
-      if ((sp >= 0) !== (sq >= 0)) {
-        const t = sp / (sp - sq);
-        out.push({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
-      }
-    }
-  }
-  return out;
-}
-
-function centroidOf(points: readonly Vec2[]): Vec2 {
-  const a = signedArea(points);
-  if (Math.abs(a) < 1e-9) {
-    const n = Math.max(1, points.length);
-    return { x: points.reduce((s, p) => s + p.x, 0) / n, y: points.reduce((s, p) => s + p.y, 0) / n };
-  }
-  let cx = 0;
-  let cy = 0;
-  for (let i = 0; i < points.length; i++) {
-    const p = points[i] as Vec2;
-    const q = points[(i + 1) % points.length] as Vec2;
-    const c = p.x * q.y - q.x * p.y;
-    cx += (p.x + q.x) * c;
-    cy += (p.y + q.y) * c;
-  }
-  return { x: cx / (6 * a), y: cy / (6 * a) };
-}
-
-function footprintOf(s: ShellSpaceSource): Vec2[] | null {
-  const pts = (s.polygon ?? []).filter((p) => finite(p?.x, p?.y));
-  if (pts.length >= 3) {
-    const hull = convexHullCcw(pts);
-    if (hull.length >= 3 && signedArea(hull) > 0) return hull;
-  }
+/** Keep a linked room's re-entrant corners. A convex hull can include an adjoining room. */
+function footprintOf(s: ShellSpaceSource): readonly Vec2[] | null {
+  if (s.polygon?.length) return s.polygon;
   const b = s.box;
   if (b && b.length >= 5 && finite(b[0] as number, b[1] as number, b[3] as number, b[4] as number)) {
     const [x0, y0, , x1, y1] = b as [number, number, number, number, number];
@@ -832,10 +790,18 @@ function footprintOf(s: ShellSpaceSource): Vec2[] | null {
   return null;
 }
 
+/** A centroid inside a shaft cannot identify the room surrounding it. */
+function footprintPoint(foot: readonly Vec2[], holes: readonly (readonly Vec2[])[], box: Box): Vec2 | null {
+  const p = pointInside(foot);
+  if (!p || !holes.some((h) => containsPoint(h, p))) return p;
+  const spans = segmentSpansInOutline(foot, { x: box.minX, y: p.y }, { x: box.maxX, y: p.y }, holes);
+  const first = spans[0];
+  return first ? { x: box.minX + (first[0] + first[1]) / 2, y: p.y } : null;
+}
+
 /**
  * Pair a linked model's rooms with the rooms the drawn walls close, one to
- * one, best fit first. A linked room's footprint is its convex outline or its
- * box, so it can reach past the room: the fit is the area the two share over
+ * one, best fit first. The fit is the net area the two share, excluding holes, over
  * the larger of the two. Deterministic for any input order.
  */
 export function matchShellSpaces(rooms: readonly ShellRoomRef[], spaces: readonly ShellSpaceSource[]): ShellSpaceMatching {
@@ -845,18 +811,22 @@ export function matchShellSpaces(rooms: readonly ShellRoomRef[], spaces: readonl
     .sort((a, b) => byText(a.globalId, b.globalId))
     .filter((s) => !seen.has(s.globalId) && seen.add(s.globalId))
     .map((s) => {
-      const foot = footprintOf(s);
-      const at = s.at && finite(s.at.x, s.at.y) ? s.at : foot ? centroidOf(foot) : null;
-      return { id: s.globalId, foot, at, area: foot ? signedArea(foot) : 0 };
+      const outline = footprintOf(s);
+      const holes = s.holes ?? [];
+      const foot = outline && !areaRingsProblem(outline, holes) ? outline : null;
+      const box = foot ? boxOf(foot) : null;
+      const at = s.at && finite(s.at.x, s.at.y) ? s.at : foot && box ? footprintPoint(foot, holes, box) : null;
+      const area = foot ? outlineAreaMm2(foot) - holes.reduce((sum, h) => sum + outlineAreaMm2(h), 0) : 0;
+      return { id: s.globalId, foot, holes, at, area, box };
     });
   const fits: Array<{ s: number; r: number; fit: number; inSpace: number }> = [];
   ss.forEach((s, si) => {
     rs.forEach((r, ri) => {
       if (r.area <= 0) return;
-      if (s.foot) {
-        const b = boxOf(s.foot);
+      if (s.foot && s.box) {
+        const b = s.box;
         if (b.maxX < r.box.minX || b.minX > r.box.maxX || b.maxY < r.box.minY || b.minY > r.box.maxY) return;
-        const shared = Math.abs(signedArea(clipTo(r.outline, s.foot)));
+        const shared = polygonOverlapAreaMm2(r.outline, s.foot) - s.holes.reduce((sum, h) => sum + polygonOverlapAreaMm2(r.outline, h), 0);
         if (shared <= 0) return;
         fits.push({ s: si, r: ri, fit: shared / Math.max(r.area, s.area), inSpace: shared / Math.min(r.area, s.area) });
       } else if (s.at && containsPoint(r.outline, s.at)) fits.push({ s: si, r: ri, fit: 1, inSpace: 1 });

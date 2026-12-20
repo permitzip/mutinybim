@@ -141,6 +141,22 @@ describe("building.thermalShellFromLink", () => {
     expect(JSON.stringify(shell.summary).length).toBeLessThan(2000);
   });
 
+  it("keeps a mesh room's number and net area while flagging the wall-based approximation", async () => {
+    const link = { ...WING, elements: WING.elements.map((e) => e.globalId === "sp-101" ? {
+      ...e, name: "Physics", number: "A2.05", footprintSource: "mesh",
+      footprint: [150, 150, 5940, 150, 5940, 4925, 150, 4925],
+      footprintHoles: [[510, 510, 510, 1510, 1510, 1510, 1510, 510]],
+    } : e) };
+    const { model, report } = await run(shellScript(), baseModel(), [link]);
+    const shell = report("shell") as ThermalShellResult;
+    const room = shell.spaces.find((s) => s.source === "sp-101");
+    expect(room).toMatchObject({ number: "A2.05", name: "Physics", areaRatio: 1.038 });
+    expect(model.elements[room!.id]).toMatchObject({ values: { [ANALYTICAL_STAND_IN_KEY]: true, [ANALYTICAL_SOURCE_IDS_KEY]: "sp-101" } });
+    expect(shell.summary.review.join(" ")).toContain("Verify shafts and courts");
+    expect(shell.summary.review.join(" ")).toContain("bounding box");
+    expect(report("ep")).toMatchObject({ valid: true, counts: { zones: 3 } });
+  });
+
   it("keeps the thin screen when asked, so every linked room gets its own space", async () => {
     const { report } = await run(shellScript({ minWallThickness: units.mm(40) }), baseModel());
     const shell = report("shell") as ThermalShellResult;

@@ -64,6 +64,7 @@ export interface ThermalShellSpaceInput extends ShellSpaceSource {
   readonly name?: string;
   readonly number?: string;
   readonly areaM2?: number;
+  readonly footprintSource?: string;
   readonly linkedModelId?: string;
 }
 
@@ -497,8 +498,7 @@ export function thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromL
         return;
       }
       if (number) taken.add(number.toLowerCase());
-      const values = analyticalSourceValues(src.linkedModelId, [m.space]);
-      if (Object.keys(values).length > 0) edit({ type: "set_element_values", elementIds: [id], values } as Command);
+      edit({ type: "set_element_values", elementIds: [id], values: standIn([m.space]) } as Command);
       spaceOfSource.set(m.space, id);
       spaces.push({ id, source: m.space, name: label.name, number, areaM2: round(room.areaM2, 2), areaRatio: m.areaRatio });
     });
@@ -535,6 +535,12 @@ export function thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromL
   const wallDrops: ThermalShellDrop[] = plan.droppedWalls.map((d) => ({ ...d, why: SHELL_DROP_WORDS[d.reason] }));
   openingDrops.sort((a, b) => (a.globalId < b.globalId ? -1 : a.globalId > b.globalId ? 1 : 0));
   const review: string[] = ["Stand-in geometry for loads: check wall, roof and glazing build-ups and each room's use before relying on results."];
+  if (spec.spaces !== false && src.spaces.some((s) => s.holes?.length)) {
+    review.push("Linked room holes are excluded when matching areas. Spaces follow the walls that close them. Verify shafts and courts before using the loads.");
+  }
+  if (spec.spaces !== false && src.spaces.some((s) => s.footprintSource === "hull" || s.footprintSource === "bounding_box" || !s.polygon?.length)) {
+    review.push("Some linked rooms were matched using a hull, bounding box or point. Verify their room assignments and areas.");
+  }
   if (plan.openEnds.length > 0) review.push(`${plan.openEnds.length} wall end${plan.openEnds.length === 1 ? " meets" : "s meet"} nothing: see openEnds.`);
   if (notClosed.length > 0) review.push(`${notClosed.length} linked room${notClosed.length === 1 ? " has" : "s have"} no space: see notClosed.`);
   if (shared.length > 0) review.push(`${shared.length} linked room${shared.length === 1 ? " shares" : "s share"} a space with another: a wall between them was left out (see shared, dropped.walls).`);
