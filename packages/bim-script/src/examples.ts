@@ -23,6 +23,8 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "unit-terminal-flow", title: "Unit terminal flow", builds: "Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.",
+    topics: ["mechanical", "airflow", "cfm", "terminal flow", "schedule", "heat pump"] },
   { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",
     builds: "Reviews hard clashes against a fixed load envelope. Three edits clear the bollard, guide and duct. Each check records its revision, reconstructed focus and standard camera path.",
     topics: ["inspect decision", "decision review", "camera path", "receiving hall", "clash witness"] },
@@ -99,7 +101,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["linkedSpaces", "room schedule", "room names", "room numbers", "linked rooms", "IfcSpace", "LongName", "room area", "room outline", "footprintSource", "exterior walls", "isExternal", "U-value", "thermal transmittance", "SHGC", "window host wall", "envelope takeoff", "load calculation inputs", "architect's IFC"] },
   { name: "linked-wall-receptacle", title: "Linked wall receptacle",
     builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
-    topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
+    topics: ["hostOnLinkedWall", "snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
   { name: "aav-trap-arm", title: "AAV trap arm",
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
@@ -508,6 +510,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
   },
   {
+    name: "hosted-finish",
+    title: "Review a room-hosted finish under a saved slab",
+    builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
+    topics: ["ceiling", "finish", "room", "section", "upper slab", "clearance", "approval"],
+  },
+  {
     name: "phasing",
     title: "Phasing a renovation from demolition to new work",
     builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
@@ -663,10 +671,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "school-lighting",
+    title: "School lighting minimum",
+    builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",
+    topics: ["school lighting", "university", "general lighting minimum", "NEC 220.12", "VA/ft2"],
+  },
+  {
     name: "demand-profile",
     title: "Demand profile",
     builds: "One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.",
     topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
+  },
+  {
+    name: "cabinet-entries",
+    title: "High-density cabinet entries",
+    builds: "Three rows of conduit entries on a pull box. The 36 physical connectors have distinct IDs and offsets. The limit per type is 96 with updated peers, 24 otherwise.",
+    topics: ["panel entries", "conduit entries", "connector limit", "physical connectors", "high density panel", "multiple connectors", "more than 24 ports", "connector count", "pull box", "port grid", "cabinet entries", "PartBuilder.connector"],
   },
   {
     name: "non-nec-code",
@@ -698,6 +718,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",
     topics: ["swap grille", "change terminal type", "neck size", "retypeEnd", "resize", "resize branch", "exhaust grille", "ERV", "balance", "transition", "profile_incompatible", "changeType"],
+  },
+  {
+    name: "conductor-path",
+    title: "Measure a conductor path",
+    builds: "Trace the centerline of duct bank DB-1 Way 1 on E-104, including its 45° bend and open ends.",
+    fixture: "showcase",
+    topics: ["physical wire path", "conductor path", "conduit centerline", "wire length", "bend allowance"],
   },
   {
     name: "run-support",
@@ -881,6 +908,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
   },
   {
+    name: "storey-wall-face-part-copy",
+    title: "Copy one selected wall-face part between storeys",
+    builds: "Review an exact native part and host remap without edits. Select a type-default isolated device, or set showcase=true for the E-101 dedicated circuit. A matching digest stages the exact remap for approval.",
+    topics: ["wall face", "storey", "part", "remap", "approval"],
+  },
+  {
     name: "thermal-design-day-receipt",
     title: "Thermal design day receipt",
     builds: "Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.",
@@ -1027,6 +1060,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "wall-symbol-under-run",
+    title: "Wall symbol below an overhead duct",
+    fixture: "showcase",
+    builds: "Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.",
+    topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
@@ -1120,6 +1160,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rooftop unit", "RTU", "supply drop", "duct drop", "riser", "plumb duct", "vertical duct", "rectangular duct", "flat oval", "roof curb", "curb", "framed opening", "slab opening", "clash", "clash-hard", "false clash", "section turned", "width axis"],
   },
   {
+    name: "wall-recess",
+    title: "Flush outlet in a one-sided wall recess",
+    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+  },
+  {
     name: "window-trim-on-wall-face",
     title: "Window trim on a facade's outside face",
     builds: "A stone surround standing proud of a facade's outside face round a window, and an install kit (sill pan, sealant joint, frame anchors) seated in its rough opening, both mounted with `equipment.place` and `onWall`. The coordination check finds neither outside the building nor a clash: a part on a wall face is held up by that wall, and a window cuts its opening through the wall for a part mounted on it. A kit 100 mm too wide for its window is still a hard clash that says the window is too small, and a bench in mid-air outside is still outside the building.",
@@ -1136,6 +1182,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an opening against folded sheet faces",
     builds: "Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.",
     topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
+  },
+  {
+    name: "linked-clearance",
+    title: "Review working and service clearances against linked slopes",
+    builds: "Lists clearance-intrusion findings and flags absent links. Closed roof and slab faces can rule out a false overlap with a static zone. Check remaining linked bounds in section.",
+    topics: ["linked clearance", "clearance-intrusion", "linked slab", "linked roof", "service access", "working space", "checks.clashes", "checks.clashReport"],
   },
   {
     name: "linked-roof-seats",

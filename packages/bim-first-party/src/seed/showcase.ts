@@ -1,7 +1,7 @@
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
+import { OPENING_SILL_KEY, roundBore, WALL_RECESS_PARAMS } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -57,7 +57,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { measure } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -112,7 +112,7 @@ import {
 } from "@permitzip/bim-pack-civil";
 import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm } from "@permitzip/bim-pack-electrical";
 import { convert, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
-import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
+import { SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
   BUILDING_ENVELOPE_THERMAL_SCHEDULE,
@@ -1456,7 +1456,28 @@ function buildShowcase(modelId: string): ModelState {
   const egRaw = mustBuiltin("builtin:exhaust-grille-12@1");
   const eg = { ...egRaw, definition: { ...egRaw.definition, typeMark: "EG-1" } };
   const swb = mustBuiltin("builtin:switchboard-800-480@3");
-  const hpnl = mustBuiltin("builtin:panelboard-225-480@3");
+  // E-101: retain HP-1's scheduled feeder and model two rows of spare conduit entries.
+  // Use a local type so the library dimensions and all other users of the original stay unchanged.
+  const hpBase = mustBuiltin("builtin:panelboard-225-480@3");
+  const hpnl = {
+    ...hpBase, id: "showcase.hp1.entries",
+    definition: {
+      ...hpBase.definition, typeName: hpBase.definition.typeName + " · 24 spare entries",
+      connectors: [...hpBase.definition.connectors], geometry: [...hpBase.definition.geometry],
+    },
+  };
+  for (let i = 0; i < 24; i++) {
+    const x = (i % 12 - 5.5) * 38;
+    const y = i < 12 ? 42 : 104;
+    hpnl.definition.geometry.push({
+      kind: "cylinder", axis: "z", center: [x, y, { param: "height", add: -3 }], height: 10, radius: 13,
+    });
+    hpnl.definition.connectors.push({
+      id: "entry" + (i + 1), label: "Spare entry " + (i + 1), domain: "electrical", systemKind: "power",
+      position: [x, y, { param: "height", add: 2 }], direction: [0, 0, 1],
+      role: "passthrough", openAsDesigned: true, shape: "round", diameter: 19.05,
+    });
+  }
   const xfmr = mustBuiltin("builtin:transformer-75kva@1");
   const lpnl = mustBuiltin("builtin:panelboard-225@1");
   const discFused = mustBuiltin("builtin:disconnect-fused-100-480@1");
@@ -1469,7 +1490,8 @@ function buildShowcase(modelId: string): ModelState {
     globalId: "7YvctVUKr0kugbFTf53O9L", name: "Studio divider", ifcClass: "IFCWALL", kind: "wall",
     box: [studioMin.x, studioMin.y, 0, studioMax.x, studioMax.y, H1],
   }] }]);
-  const studioSnap = snapToLinkedWallFace(pt(studioMin.x - FT, 20.5 * FT), studioWalls);
+  const studioDevice = pt(studioMin.x - FT, 20.5 * FT);
+  const studioSnap = snapToLinkedWallFace(studioDevice, studioWalls);
   if (!studioSnap) throw new Error("Missing studio partition face");
   const gfci = mustBuiltin("builtin:gfci-receptacle@1");
   const quad = mustBuiltin("builtin:quad-receptacle@1");
@@ -2741,9 +2763,20 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "rec-102", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-wet", stationMm: Math.round(16.6 * FT), side: 1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-R1" },
     { type: "place_part", partId: "rec-103", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(12.2 * FT), side: -1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-K1" },
     { type: "place_part", partId: "rec-104", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(17.8 * FT), side: -1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-K2" },
-    { type: "place_part", partId: "rec-105", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(18 * IN), mark: "R-01" },
+    { type: "place_part", partId: "rec-remap", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: 900, side: -1, faceOffsetMm: 20 }, offsetMm: Math.round(18 * IN), mark: "R-17" },
+    { type: "place_part", partId: "rec-105", typeId: "showcase-recessed-duplex", partType: {
+      ...rec.definition, typeName: "Recessed duplex, 50 mm box", source: { kind: "script" },
+      typeParams: [...rec.definition.typeParams, ...WALL_RECESS_PARAMS],
+      typeValues: { ...rec.definition.typeValues, wall_recess_width: 60, wall_recess_height: 100, wall_recess_depth: 50 },
+      geometry: [
+        { kind: "box", center: [0, -25, 0], size: [55, 50, 95] },
+        { kind: "box", center: [0, 3, 0], size: [70, 6, 115] },
+      ],
+      connectors: rec.definition.connectors.map(port => ({ ...port, position: [0, -50, 0] as [number, number, number] })),
+    }, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(3.0 * FT), side: -1 }, offsetMm: Math.round(18 * IN), mark: "R-01" },
     { type: "place_part", partId: "rec-106", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(5.5 * FT), side: 1 }, offsetMm: Math.round(18 * IN), mark: "R-02" },
-    { type: "place_part", partId: "rec-ifc", typeId: rec.id, levelId: "L1", position: studioSnap.pointOnFace, host: studioSnap.host, offsetMm: Math.round(18 * IN), mark: "R-IFC" },
+    { type: "place_part", partId: "rec-ifc", typeId: rec.id, levelId: "L1", position: studioDevice, offsetMm: Math.round(18 * IN), mark: "R-IFC" },
+    { type: "set_part_host", ids: ["rec-ifc"], host: studioSnap.host, seat: true },
     { type: "place_part", partId: "rec-107", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(17.5 * FT), side: 1 }, offsetMm: Math.round(18 * IN), mark: "R-03" },
     // Stagger Q-01 to station 8.2' on east face so it never collides with R-02 (5.5' on west face)!
     { type: "place_part", partId: "rec-108", typeId: quad.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: Math.round(8.2 * FT), side: -1 }, offsetMm: Math.round(18 * IN), mark: "Q-01" },
@@ -2916,7 +2949,7 @@ function buildShowcase(modelId: string): ModelState {
         insulation: "THHN", conduit: { type: "RMC", tradeSize: "2" }, conduitBelowGrade: null, description: "Transformer primary",
       },
     },
-    { type: "create_service_link", linkId: "fdr-hp1", sourceId: "mdp", positions: [1, 3, 5], electrical: { ratingA: 225, feederType: "F225" }, description: "Feeder to Panel HP-1 (480Y/277V)", members: [{ elementId: "hp-1" }] },
+    { type: "create_service_link", linkId: "fdr-hp1", sourceId: "mdp", positions: [1, 3, 5], electrical: { ratingA: 225, feederType: "F225" }, description: "Feeder to Panel HP-1 (480Y/277V)", members: [{ elementId: "hp-1", connector: "feeder" }] },
     { type: "create_service_link", linkId: "fdr-t1", sourceId: "mdp", positions: [2, 4, 6], electrical: { ratingA: 125, feederType: "F125" }, description: "Feeder to 75 kVA Transformer T-1", members: [{ elementId: "t-1" }] },
     { type: "create_service_link", linkId: "fdr-sd1e", sourceId: "mdp", positions: [7, 9, 11], electrical: { ratingA: 100, conductors: { sets: 1, phaseSize: "3", groundSize: "8", material: "cu" } }, description: "Existing Fused Disconnect SD-1(E) (Halftone Phase Demo)", members: [{ elementId: "sd-1e" }] },
     { type: "create_service_link", linkId: "fdr-sd2d", sourceId: "mdp", positions: [8, 10, 12], electrical: { ratingA: 100, conductors: { sets: 1, phaseSize: "3", groundSize: "8", material: "cu" } }, description: "Demolished Fused Disconnect SD-2(D) (Dashed Demo Phase)", members: [{ elementId: "sd-2d" }] },
@@ -2932,6 +2965,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_service_link", linkId: "ckt-hp-ext", sourceId: "hp-1", positions: [11], electrical: { ratingA: 20 }, description: "Exterior Architectural Wall Sconces VIA TIME CLOCK", members: [{ elementId: "wp-1", connector: "power" }, { elementId: "wp-2", connector: "power" }, { elementId: "wp-3", connector: "power" }, { elementId: "wp-4", connector: "power" }] },
 
     // Panel LP-1 (208Y/120V) Branch Circuits — Receptacles, GFCIs, Studio Quads, Plotter, NEMA 240V/TL & Exhaust Fan EF-1!
+    { type: "create_service_link", linkId: "ckt-lp-remap", sourceId: "lp-1", positions: [17], description: "Dedicated receptacle R-17", members: [{ elementId: "rec-remap" }] },
     { type: "create_service_link", linkId: "ckt-lp-gfci", sourceId: "lp-1", positions: [1], electrical: { ratingA: 20 }, description: "Kitchenette, Restroom & MEP GFCI Receptacles", members: [{ elementId: "rec-101" }, { elementId: "rec-102" }, { elementId: "rec-103" }, { elementId: "rec-104" }] },
     { type: "create_service_link", linkId: "ckt-lp-rec", sourceId: "lp-1", positions: [3], electrical: { ratingA: 20 }, description: "Reception & Perimeter Convenience Receptacles", members: [{ elementId: "rec-105" }, { elementId: "rec-106" }, { elementId: "rec-107" }, { elementId: "rec-110" }, { elementId: "rec-111" }] },
     { type: "create_service_link", linkId: "ckt-lp-studio", sourceId: "lp-1", positions: [5], electrical: { ratingA: 20, conductors: { sets: 1, phaseSize: "10", neutralSize: "10", groundSize: "10", material: "cu" } }, description: "Design Studio Workstations, Floor Box & Plotter Quads", members: [{ elementId: "rec-108" }, { elementId: "rec-109" }, { elementId: "rec-112" }, { elementId: "fb-studio-1" }] },
@@ -3535,10 +3569,27 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-a106", number: "A-106", name: "ROOF PLAN", discipline: "architecture", group: "Architectural", sortOrder: 106 },
     { type: "place_viewport", viewportId: "vp-plan-roof", sheetId: "sheet-a106", viewId: "view-plan-roof", center: { x: 410, y: 305 } },
 
+    // A flat room-hosted finish inside Print 105. The cut crosses its 1800 mm width at y = 7300.
+    { type: "create_element_type", typeId: "type-print-cloud", name: "Print room finish", forKinds: ["ceiling"] },
+    { type: "create_ceiling", ceilings: [{
+      ceilingId: "clg-print-cloud", levelId: "L1", spaceId: "sp-105", form: "cloud", typeId: "type-print-cloud",
+      heightMm: 2700, outline: [pt(14800, 6750), pt(16600, 6750), pt(16600, 7850), pt(14800, 7850)],
+    }] },
+    { type: "create_view", viewId: "view-sec-print-cloud", name: "Print 105 finish", viewType: "section",
+      crop: { min: pt(0, 1700), max: pt(2400, 3900) },
+      props: { scale: 24, levelRightExtMm: 3, discipline: "architecture", section: { start: pt(14500, 7300), end: pt(17000, 7300), depthMm: 200, direction: 1 } } },
     { type: "create_sheet", sheetId: "sheet-a201", number: "A-201", name: "BUILDING SECTIONS", discipline: "architecture", group: "Architectural", sortOrder: 201 },
+    { type: "create_text_note", itemId: "note-print-cloud", ownerId: "sheet-a201", at: { x: 65, y: 245 }, width: 120, textSize: 2.8,
+      paragraphs: [
+        { runs: [{ text: "PRINT 105   |   HOSTED FINISH", bold: true }] },
+        { runs: [{ text: "1800 mm cut at 2700 mm above Level 1." }] },
+        { runs: [{ text: "Finish only. Supports require separate design." }] },
+        { runs: [{ text: "Run hosted-finish for an isolated review." }] },
+      ] },
     { type: "place_viewport", viewportId: "vp-sec-ew", sheetId: "sheet-a201", viewId: "view-sec-ew", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-sec-ns", sheetId: "sheet-a201", viewId: "view-sec-ns", center: { x: 390, y: 430 } },
     { type: "place_viewport", viewportId: "vp-sec-partial-west", sheetId: "sheet-a201", viewId: "view-sec-partial-west", center: { x: 660, y: 430 } },
+    { type: "place_viewport", viewportId: "vp-sec-print-cloud", sheetId: "sheet-a201", viewId: "view-sec-print-cloud", center: { x: 120, y: 170 } },
     {
       type: "create_text_note",
       itemId: "note-a201-west-wall-heads",
@@ -3845,7 +3896,9 @@ function buildShowcase(modelId: string): ModelState {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "ROOFTOP UNIT SCHEDULE",
           filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY],
-          columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm"),
+          // Compare the actual joined diffusers with each unit's declared supply outlet.
+          columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm").flatMap((c) =>
+            c.id === "own.cfm" ? [c, { kind: "field" as const, id: "supply.terminal_flow", path: "supply.terminal_flow", heading: "JOINED SUPPLY" }] : [c]),
           display: {
             ...MECHANICAL_EQUIPMENT_SCHEDULE.display,
             graphics: {
@@ -3978,7 +4031,7 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 60, y: 63 }, width: 280, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
-        { runs: [{ text: "Run linked-roof-seats to check RTU-1 on the east deck. On a linked slope, verify the local roof height at the unit." }] },
+        { runs: [{ text: "Run linked-roof-seats for deck height and linked-clearance for service access. Check linked bounds in section." }] },
       ],
     },
 
@@ -4477,6 +4530,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-e001", number: "E-001", name: "ELECTRICAL GENERAL NOTES & STANDARDS", discipline: "electrical", group: "Electrical", sortOrder: 500 },
 
     { type: "create_sheet", sheetId: "sheet-e101", number: "E-101", name: "POWER PLANS & PANEL SCHEDULES", discipline: "electrical", group: "Electrical", sortOrder: 501 },
+    { type: "create_text_note", itemId: "note-e101-remap", ownerId: "sheet-e101", at: { x: 486, y: 318 }, width: 250, textSize: 2.5,
+      paragraphs: [
+        { runs: [{ text: "R-17 / DEDICATED BRANCH REMAP", bold: true }] },
+        { runs: [{ text: "Run storey-wall-face-part-copy with showcase=true to review LP-1 position 17 to 19. Only the receptacle and its branch copy to Level 2." }] },
+      ] },
+    // The wall-symbol-under-run example reuses R-01 from this plan for
+    // a side-by-side proof with and without a double-line overhead run.
     { type: "place_viewport", viewportId: "vp-elec-power", sheetId: "sheet-e101", viewId: "view-elec-power", center: { x: 225, y: 175 } },
     { type: "place_viewport", viewportId: "vp-elec-power-l2", sheetId: "sheet-e101", viewId: "view-elec-power-l2", center: { x: 225, y: 425 } },
     { type: "place_viewport", viewportId: "vp-sched-feeders", sheetId: "sheet-e101", viewId: "view-sched-feeders", center: { x: 225, y: 300 }, title: "none" },
@@ -4511,6 +4571,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: dbOutsideMm !== null && dbArea
           ? `Schedule 40 PVC per way — standard OD ${dbOutsideMm} mm (NEMA TC 2). Total internal area ${dbArea.totalIn2} in² (NEC 2023 Chapter 9, Table 4). Apply fill limits separately.`
           : "Confirm the Schedule 40 PVC outside diameter and internal area before checking spacing and fill." }] },
+        { runs: [{ text: "Way 1 pull length: use the conductor-path example to measure both tangents and the bend. Add stub-up and terminal tails separately." }] },
         { runs: [{ text: "NOTE: Built-in conduit sizes and bend radii are preliminary and require review by a licensed electrical engineer prior to permit." }] },
       ],
     },
@@ -4585,6 +4646,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE EXERCISE: A PROJECT PROFILE", bold: true }] },
         { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
         { runs: [{ text: "A panel can also name its own profile with a reason (select the panel; in its Electrical properties, the Demand profile control takes the profile and its reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts typed on a panel feed a profile that reads them. They are written like floor_area=120; laundry_circuits=1 (made-up example values; no Showcase panel sets any)." }] },
+        { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${Math.round(densityLoads(SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, { areaM2: measure("area", 1000, "ft2").value, occupants: null }).lines[0]!.value)} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
         { runs: [{ text: "The figures in a project profile are the engineer's decision, not code values. A profile whose values are not yet checked against its source says UNVERIFIED on every schedule that uses it." }] },
       ],
     },
@@ -4657,6 +4719,11 @@ function buildShowcase(modelId: string): ModelState {
       props: { discipline: "electrical", formSchedule: { kind: "egress_lighting_compliance", template: builtinFormTemplate("egress_lighting_compliance") } },
     },
     { type: "create_sheet", sheetId: "sheet-e203", number: "E-203", name: "PHOTOMETRICS & EGRESS COMPLIANCE", discipline: "electrical", group: "Electrical", sortOrder: 505 },
+    // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
+    ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
+      type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, 8090)],
+      tag: { elementId: "clg-print-cloud", template: "mark", textSizeMm: 2.5, leader: false, mask: false },
+    })),
     { type: "place_viewport", viewportId: "vp-elec-photometrics", sheetId: "sheet-e203", viewId: "view-elec-photometrics", center: { x: 235, y: 175 } },
     { type: "place_viewport", viewportId: "vp-elec-egress", sheetId: "sheet-e203", viewId: "view-elec-egress", center: { x: 235, y: 445 } },
     { type: "place_viewport", viewportId: "vp-sched-photometrics", sheetId: "sheet-e203", viewId: "view-sched-photometrics", center: { x: 635, y: 185 } },

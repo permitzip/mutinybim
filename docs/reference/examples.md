@@ -4,6 +4,70 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Unit terminal flow
+
+Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
+
+Run it: `npm run example -- unit-terminal-flow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/unit-terminal-flow.ts`](../../packages/bim-script/examples/unit-terminal-flow.ts).
+
+```ts
+/**
+ * Unit terminal flow: a heat pump's supply checked against its schedule.
+ *
+ * The script builds a heat pump part whose supply outlet carries its
+ * scheduled 2,000 CFM, runs a supply trunk out of it and joins four
+ * 500 CFM diffusers to the trunk. Then `mechanical.unitFlows` walks the
+ * joined runs out from the outlet, adds up the diffusers' flows and prints
+ * the sum beside the scheduled flow. A diffuser with no flow set would be
+ * listed as unknown, never counted as zero.
+ *
+ * On Showcase this reads RTU-1 on M-101 without changing the model.
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- unit-terminal-flow`.
+ */
+import { defineScript, units, routes, parts, building, equipment, mechanical } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+/** The unit's scheduled supply airflow, CFM (a synthetic schedule row). */
+const SCHEDULED_CFM = 2000;
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "service_catalog", "load_point"] },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.find("rtu-1")?.kind === "part") {
+      const report = mechanical.unitFlows(ctx, { units: ["rtu-1"] });
+      for (const row of report.units) ctx.report(row.systemKind, row);
+      return;
+    }
+    ctx.note({ publicNote: "Demonstrate a unit's terminal flow summed beside its scheduled flow on a synthetic heat pump." });
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // The heat pump: a box with its supply outlet on one end, rated at the scheduled flow.
+    const hp = parts.part("Heat pump", { type: "2,000 CFM", category: "mechanical_equipment" });
+    hp.box({ length: units.in(48), width: units.in(30), height: units.in(24) });
+    hp.connector("front", { id: "supply", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.in(16), height: units.in(12), role: "source", flow: SCHEDULED_CFM });
+    ctx.edit({ type: "save_part_types", label: "Heat pump, 2,000 CFM", types: [{ typeId: "example.hp.2000", definition: hp.build() }] });
+    const unit = equipment.place(ctx, { level, type: "example.hp.2000", at: at(2, 10), height: ft(10), mark: "HP-1" });
+
+    // A supply trunk out of the outlet, and four diffusers below it.
+    const trunk = routes.along(ctx, { level, domain: "duct", size: routes.rect(units.in(16), units.in(12)), system: { id: "sa-hp1", kind: "supply_air", name: "HP-1 supply" }, from: unit.connector("supply"), points: [at(44, 10)] });
+    const diffusers = [12, 20, 28, 36].map((x, i) =>
+      equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(x, 10), height: ft(9), mark: `SD-${i + 1}` }),
+    );
+    mechanical.connectDiffusers(ctx, { from: diffusers.map((part) => ({ part, cfm: 500 })), into: trunk.segment(1) });
+
+    // The diffusers' flows summed over the joins, beside the unit's scheduled flow.
+    const flows = mechanical.unitFlows(ctx, { units: ["HP-1"] });
+    for (const row of flows.units) ctx.report(row.unitName, { connected: row.connectedFlow, scheduled: row.scheduledFlow, from: row.scheduledFrom, state: row.state, line: row.line });
+    ctx.label(flows.units[0]?.line ?? flows.summary);
+  },
+});
+```
+
 ## Inspect successive decisions
 
 Reviews hard clashes against a fixed load envelope. Three edits clear the bollard, guide and duct. Each check records its revision, reconstructed focus and standard camera path.
@@ -1655,7 +1719,7 @@ import { defineScript, equipment, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  reads: { levels: true, linked: true, kinds: ["part", "part_type"] },
   parameters: {},
   run(ctx) {
     const level = ctx.model.ofKind("level")[0];
@@ -1667,13 +1731,14 @@ export default defineScript({
     // The Showcase partition already has a receptacle at its midpoint.
     const at = { x: wall.start.x + (wall.end.x - wall.start.x) / 4, y: wall.start.y + (wall.end.y - wall.start.y) / 4 };
     const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
-    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
-    if (!snap) throw new Error("No finish face within reach.");
-    ctx.note({ publicNote: "Place a wall-mounted duplex on the first linked partition." });
+    ctx.note({ publicNote: "Seat the duplex on the room side of a linked partition." });
     const part = equipment.place(ctx, { level: level.id, type: "builtin:duplex-receptacle@1",
-      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.in(18) });
-    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
-    ctx.report("Linked wall", { partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm });
+      at: { x: units.mm(at.x), y: units.mm(at.y) }, height: units.in(18) });
+    const seats = equipment.hostOnLinkedWall(ctx, part.id, {
+      linkedModelId: wall.linkedModelId, globalId: wall.globalId,
+      toward: { x: units.mm(toward.x), y: units.mm(toward.y) }, maxDistance: units.mm(500),
+    });
+    ctx.report("Linked wall", seats);
   },
 });
 ```
@@ -7232,6 +7297,59 @@ export default defineScript({
 });
 ```
 
+## Review a room-hosted finish under a saved slab
+
+Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.
+
+Run it: `npm run example -- hosted-finish`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hosted-finish.ts`](../../packages/bim-script/examples/hosted-finish.ts).
+
+```ts
+/** Create a saved synthetic host space and a separate upper slab, then review one finish patch. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+const rect = (x: number, y: number, width: number, depth: number) => [point(x, y), point(x + width, y), point(x + width, y + depth), point(x, y + depth)];
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    prepare: { type: "boolean", label: "Create a separate synthetic room and upper slab", default: true },
+    confirm: { type: "text", label: "Paste the reviewed receipt digest only to propose the finish", default: "" },
+  },
+  run(ctx, { prepare, confirm }) {
+    ctx.label("Review a room-hosted finish below an exact existing slab");
+    if (prepare) {
+      const lower = building.level(ctx, { id: "o38-base", name: "Finish Demo Floor", elevation: units.m(36) });
+      const upper = building.level(ctx, { id: "o38-top", name: "Finish Demo Upper Floor", elevation: units.m(40) });
+      building.space(ctx, { id: "o38-space", level: lower, name: "Finish demonstration", number: "F-38",
+        outline: rect(340, 340, 8, 6), ceilingHeight: units.m(3.2) });
+      building.floor(ctx, { id: "o38-slab", level: upper, points: rect(339, 339, 10, 8), thickness: units.mm(250) });
+      ctx.edit({ type: "create_element_type", typeId: "o38-type", name: "Synthetic ceiling finish", forKinds: ["ceiling"] });
+      const crop = { from: point(338, 338), to: point(350, 348) };
+      const lowerPlan = documents.ceilingView(ctx, { id: "o38-lower-view", name: "Finish demo lower ceiling plane", level: lower, scale: 75, crop });
+      const upperPlan = documents.planView(ctx, { id: "o38-upper-view", name: "Finish demo upper slab", level: upper, scale: 75, crop });
+      const cut = documents.sectionView(ctx, { id: "o38-cut", name: "Hosted finish and overhead slab section",
+        from: point(339, 341), to: point(349, 341), depth: units.m(1), scale: 75,
+        crop: { from: point(0, 35.5), to: point(10, 40.5) } });
+      const sheet = documents.sheet(ctx, { id: "o38-sheet", number: "G-915", name: "Hosted finish and upper slab geometry" });
+      documents.place(ctx, sheet, lowerPlan, { x: units.mm(225), y: units.mm(180) });
+      documents.place(ctx, sheet, upperPlan, { x: units.mm(430), y: units.mm(180) });
+      documents.place(ctx, sheet, cut, { x: units.mm(610), y: units.mm(180) });
+      ctx.note({ publicNote: "A separate synthetic finish demonstration with no designed hangers or structural approval." });
+      return;
+    }
+    const result = building.reviewHostedFinish(ctx, {
+      expectedRevision: ctx.model.revision, id: "o38-ceiling", spaceId: "o38-space", overheadSlabId: "o38-slab", typeId: "o38-type",
+      outline: rect(342, 340.5, 3, 2), height: units.m(2.8), minimumHeightAboveDatum: units.m(2.7), minimumGapBelowSlab: units.mm(300),
+      assumption: "finish_only_support_not_designed", ...(confirm ? { confirm } : {}),
+    });
+    if (result.status === "proposed")
+      ctx.note({ publicNote: "Propose only the reviewed room-hosted finish plane. No hanger design or structural support is implied." });
+    ctx.report("Hosted finish geometry and assumptions", result);
+  },
+});
+```
+
 ## Phasing a renovation from demolition to new work
 
 A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.
@@ -8876,6 +8994,31 @@ export default defineScript({
 });
 ```
 
+## School lighting minimum
+
+Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.
+
+Run it: `npm run example -- school-lighting`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/school-lighting.ts`](../../packages/bim-script/examples/school-lighting.ts).
+
+```ts
+/**
+ * Independent school lighting minimum at 3 VA/ft², NEC 2020 Table 220.12.
+ * Select only floor area served by this supply and subject to this row.
+ * Compare to the lighting subtotal used in sizing. Do not add both loads.
+ */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const area = units.of("area", 1000, "ft2");
+    ctx.report("School general lighting", electrical.schoolLightingMinimum2020(area));
+  },
+});
+```
+
 ## Demand profile
 
 One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.
@@ -9009,6 +9152,43 @@ export default defineScript({
     const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });
     ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel), loadClasses: classes.map((c) => `${c.id}: ${c.label}`) });
     ctx.label(`LP-1 ${Math.round(standard.connectedVa)} VA connected: ${Math.round(standard.demand.demandVa)} VA standard, ${Math.round(derived.demand.demandVa)} VA lab benches, ${Math.round(byArea.demand.demandVa)} VA by area`);
+  },
+});
+```
+
+## High-density cabinet entries
+
+Three rows of conduit entries on a pull box. The 36 physical connectors have distinct IDs and offsets. The limit per type is 96 with updated peers, 24 otherwise.
+
+Run it: `npm run example -- cabinet-entries`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/cabinet-entries.ts`](../../packages/bim-script/examples/cabinet-entries.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Model spare entries on a pull box. Each entry is a separate route end.
+ * In Showcase, inspect the two rows on panel HP-1 on sheet E-101.
+ * This example uses synthetic dimensions. Check actual enclosure and hub spacing.
+ */
+import { defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const mm = units.mm;
+    const box = parts.part("Pull box", { type: "Three rows of twelve", category: "electrical_equipment" });
+    box.box({ length: mm(600), width: mm(200), height: mm(300) });
+    for (let i = 0; i < 36; i++) {
+      const x = mm((i % 12 - 5.5) * 45);
+      const y = mm((Math.floor(i / 12) - 1) * 55);
+      box.cylinder({ diameter: mm(32), height: mm(12) }, { x, y, base: mm(300) });
+      box.connector("top", {
+        id: "entry" + (i + 1), label: "Spare entry " + (i + 1),
+        domain: "electrical", systemKind: "power", role: "passthrough", openAsDesigned: true,
+        shape: "round", diameter: units.in(0.75), offset: [x, y],
+      }, "body");
+    }
+    ctx.parts.define("demo.pull_box_36", box.build());
   },
 });
 ```
@@ -9308,6 +9488,28 @@ export default defineScript({
     const swapped = ctx.model.find(e2.id);
     ctx.report("swap", { part: e2.id, type: swapped?.kind === "part" ? swapped.typeId : null, segments });
     ctx.label("E2 swapped for the 50 CFM 6\"x4\" grille; its branch is 6\"x4\" with no transition");
+  },
+});
+```
+
+## Measure a conductor path
+
+Trace the centerline of duct bank DB-1 Way 1 on E-104, including its 45° bend and open ends.
+
+Run it: `npm run example -- conductor-path --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/conductor-path.ts`](../../packages/bim-script/examples/conductor-path.ts).
+
+```ts
+/** On Showcase E-104, measure one duct bank way and check its ends. */
+import { defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { kinds: ["run_segment", "run_fitting", "part", "mep_system"] }, parameters: {},
+  run(ctx) {
+    const trace = routes.tracePath(ctx, ["db-1-r1c1-s1", "db-1-r1c1-s2"]);
+    ctx.report("Way 1 centerline, excluding conductor tails", {
+      status: trace.status, issues: trace.issues, lengthMm: trace.lengthMm, levelId: trace.levelId,
+      bends: trace.pieces.filter(piece => piece.radiusMm !== undefined),
+    });
   },
 });
 ```
@@ -12746,6 +12948,49 @@ export default defineScript({
 });
 ```
 
+## Copy one selected wall-face part between storeys
+
+Review an exact native part and host remap without edits. Select a type-default isolated device, or set showcase=true for the E-101 dedicated circuit. A matching digest stages the exact remap for approval.
+
+Run it: `npm run example -- storey-wall-face-part-copy`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storey-wall-face-part-copy.ts`](../../packages/bim-script/examples/storey-wall-face-part-copy.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showcase: { type: "boolean", label: "Review the single-device branch on E-101", default: false },
+    source: { type: "text", label: "Source mounted part ID", default: "review-receptacle", maxLength: 160 },
+    sourceWall: { type: "text", label: "Exact source wall ID", default: "lower-wall", maxLength: 160 },
+    targetWall: { type: "text", label: "Exact destination wall ID", default: "upper-wall", maxLength: 160 },
+    copyId: { type: "text", label: "Unused part ID for the copy", default: "upper-receptacle", maxLength: 160 },
+    stationMm: { type: "number", label: "Station from the target wall's drawn start (mm)", default: 900, min: 0, max: 10000000 },
+    leftFace: { type: "boolean", label: "Left face looking down the destination wall", default: false },
+    digest: { type: "text", label: "Exact remap digest (blank to review only)", default: "", maxLength: 135 },
+  },
+  run(ctx, values) {
+    const result = building.storeyWallFacePartCopy(ctx, values.showcase ? {
+      sourcePartId: "rec-remap", sourceWallId: "w-l1-studio-div", targetWallId: "w-l2-core", copyId: "rec-remap-l2",
+      targetStation: units.mm(900), targetSide: -1,
+      circuit: { sourceLinkId: "ckt-lp-remap", copyLinkId: "ckt-lp-remap-l2", panelId: "lp-1", position: 19 },
+      ...(values.digest ? { reviewDigest: values.digest } : {}),
+    } : {
+      sourcePartId: values.source, sourceWallId: values.sourceWall, targetWallId: values.targetWall, copyId: values.copyId,
+      targetStation: units.mm(values.stationMm), targetSide: values.leftFace ? 1 : -1,
+      ...(values.digest ? { reviewDigest: values.digest } : {}),
+    });
+    if (result.state === "staged") {
+      ctx.label("Copy the reviewed wall-face part");
+      ctx.note({ publicNote: values.showcase ? "Remap the reviewed receptacle and its dedicated branch to Level 2 on LP-1." : "Place only the reviewed device on the destination wall. No connection or circuit is copied." });
+    }
+    ctx.report("Mounted part remap", result);
+  },
+});
+```
+
 ## Thermal design day receipt
 
 Authors one synthetic conditioned zone and two explicit typed Fahrenheit design days. Reports the EnergyPlus input digest, zone map, converted SI values and missing authored facts without running a solver.
@@ -14694,6 +14939,49 @@ export default defineScript({
 });
 ```
 
+## Wall symbol below an overhead duct
+
+Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.
+
+Run it: `npm run example -- wall-symbol-under-run --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/wall-symbol-under-run.ts`](../../packages/bim-script/examples/wall-symbol-under-run.ts).
+
+```ts
+/** Preview on disposable Showcase. Compare the same duplex in both plans. */
+import { defineScript, documents, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const device = ctx.model.find("rec-105");
+    if (device?.kind !== "part" || device.host?.kind !== "wall_face") {
+      ctx.report("Wall symbol", "Open Showcase with the R-01 wall device.");
+      return;
+    }
+    const mm = units.mm, level = device.levelId;
+    const p = (x: number, y: number) => ({ x: mm(device.position.x + x), y: mm(device.position.y + y) });
+    ctx.note({ publicNote: "Compare the paper symbol for R-01 below a temporary overhead duct on Showcase." });
+    routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(mm(300), mm(175)), height: mm(2500),
+      system: { id: "symbol-test", kind: "supply_air", name: "Symbol test" },
+      points: [p(210, -550), p(210, 550)],
+    });
+    const sheet = documents.sheet(ctx, { number: "E-901", name: "Wall symbol review", discipline: "electrical" });
+    for (const high of [false, true]) {
+      const view = documents.planView(ctx, {
+        level, name: high ? "R-01 with overhead duct" : "R-01 below duct range", scale: 48,
+        viewTop: mm(high ? 2700 : 2000), detailLevel: "medium", visualStyle: "hidden_line",
+        crop: { from: p(-1800, -850), to: p(1800, 1450) },
+        hide: ["tags", "dimensions", "grids", "rooms", "space_labels", "run_labels", "opening_tags"],
+      });
+      documents.place(ctx, sheet, view, { x: mm(high ? 520 : 280), y: mm(255) }, 48);
+    }
+    ctx.report("Wall symbol", { id: device.id, mark: device.mark, sheet });
+  },
+});
+```
+
 ## Ducts through wall openings
 
 A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.
@@ -15692,6 +15980,51 @@ export default defineScript({
 });
 ```
 
+## Flush outlet in a one-sided wall recess
+
+A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.
+
+Run it: `npm run example -- wall-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-recess.ts`](../../packages/bim-script/examples/wall-recess.ts).
+
+```ts
+/**
+ * Flush device with a one-sided back box. Run with npm run example -- wall-recess.
+ * Positive length type values centre the pocket on the wall station and
+ * mounting height. Local -Y is into the wall. Only proud trim can overhang.
+ * Coordination still checks the opposite face, other equipment and openings.
+ * This records fit intent only. It cuts no wall and approves no construction.
+ */
+import { building, checks, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Check a synthetic flush device and its one-sided wall recess." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const wall = building.wall(ctx, {
+      level, from: { x: mm(820000), y: mm(0) }, to: { x: mm(824000), y: mm(0) },
+      thickness: mm(120), height: mm(2800),
+    });
+    const p = parts.part("Flush outlet", { type: "Single", category: "electrical_device", hosting: "wall_face" });
+    p.param("wall_recess_width", { label: "Recess width", value: mm(60) });
+    p.param("wall_recess_height", { label: "Recess height", value: mm(100) });
+    p.param("wall_recess_depth", { label: "Recess depth", value: mm(50) });
+    p.box({ length: mm(60), width: mm(50), height: mm(100) }, { x: mm(0), y: mm(-25), base: mm(-50) });
+    p.box({ length: mm(78), width: mm(4), height: mm(120) }, { x: mm(0), y: mm(2), base: mm(-60) });
+    const type = "example.flush-outlet";
+    ctx.edit({ type: "save_part_types", label: "Flush outlet", types: [{ typeId: type, definition: p.build() }] });
+    const onWall = { wall, along: mm(1000), toward: { x: mm(821000), y: mm(500) } };
+    const outlet = equipment.place(ctx, { type, level, onWall, height: mm(450), mark: "R1" });
+    // Reducing the declared depth to 40 mm here leaves a hard clash with the wall.
+    ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id], involving: true, types: ["hard"] }));
+    ctx.label("Check recessed outlet fit");
+  },
+});
+```
+
 ## Window trim on a facade's outside face
 
 A stone surround standing proud of a facade's outside face round a window, and an install kit (sill pan, sealant joint, frame anchors) seated in its rough opening, both mounted with `equipment.place` and `onWall`. The coordination check finds neither outside the building nor a clash: a part on a wall face is held up by that wall, and a window cuts its opening through the wall for a part mounted on it. A kit 100 mm too wide for its window is still a hard clash that says the window is too small, and a bench in mid-air outside is still outside the building.
@@ -15926,6 +16259,39 @@ export default defineScript({
       min: p(190, y - 10, 40), max: p(210, y + 10, 60), triangles,
     });
     ctx.report("Open corner", { clear: at(50), touching: at(10), crossing: at(0) });
+  },
+});
+```
+
+## Review working and service clearances against linked slopes
+
+Lists clearance-intrusion findings and flags absent links. Closed roof and slab faces can rule out a false overlap with a static zone. Check remaining linked bounds in section.
+
+Run it: `npm run example -- linked-clearance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-clearance.ts`](../../packages/bim-script/examples/linked-clearance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Review static working and service spaces in section, including Showcase M-201.
+// A remaining linked depth is a bounds overlap, not measured material thickness.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    const links = ctx.model.linkedModels().filter(m => m.source === "host" && m.elementCount > 0);
+    const report = checks.clashReport(ctx, {
+      scope: "all", onlyRules: ["clearance-intrusion"], includeLinked: true, detail: "compact", maxFindings: 12,
+    });
+    ctx.report("Clearance review", {
+      scope: links.length
+        ? "Check linked bounds in section. Only closed roof and slab faces can rule out static zone overlaps."
+        : "No linked geometry loaded. Linked clearances remain unverified.",
+      total: report.total, shown: report.shown, findings: report.findings,
+      notChecked: report.not_checked, turnedOff: report.turned_off, warning: report.warning,
+      partial: report.shown < report.total,
+    });
   },
 });
 ```
