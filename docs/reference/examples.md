@@ -14824,6 +14824,38 @@ export default defineScript({
 });
 ```
 
+## Small ceiling openings
+
+Cuts three openings of 40, 65 and 90 mm in a ceiling with building.ceiling and counts them with building.planArea.
+
+Run it: `npm run example -- small-ceiling-holes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/small-ceiling-holes.ts`](../../packages/bim-script/examples/small-ceiling-holes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number, y: number) => ({ x: units.mm(250_000 + x), y: units.mm(260_000 + y) });
+    const holes = [40, 65, 90].map((diameter, n) => Array.from({ length: 24 }, (_, i) => {
+      const angle = i * Math.PI / 12;
+      return p(500 + n * 250 + diameter / 2 * Math.cos(angle), 500 + diameter / 2 * Math.sin(angle));
+    }));
+    const id = building.ceiling(ctx, {
+      level, holes, height: units.mm(2700),
+      outline: [p(0, 0), p(4000, 0), p(4000, 3000), p(0, 3000)],
+    });
+    ctx.report("Openings", building.planArea(ctx, id).holes.length);
+    ctx.note({ publicNote: "Keep the small openings in the ceiling so the material quantity excludes the cutouts." });
+    ctx.label("Three small openings in a ceiling");
+  },
+});
+```
+
 ## Layers kept from an IFC file
 
 Reads the material layers imported walls and slabs kept from their IFC file with building.layers: each layer's material, thickness and function, the face a wall's first layer is on, and whether the layers add up to the element's thickness.

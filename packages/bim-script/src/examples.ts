@@ -1044,6 +1044,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ceiling", "ceiling thickness", "underside", "acoustic tile", "gypsum ceiling", "ifc import"],
   },
   {
+    name: "small-ceiling-holes",
+    title: "Small ceiling openings",
+    builds: "Cuts three openings of 40, 65 and 90 mm in a ceiling with building.ceiling and counts them with building.planArea.",
+    topics: ["ceiling hole", "ceiling cutout", "small ceiling opening", "penetration", "conduit"],
+  },
+  {
     name: "ifc-layers",
     title: "Layers kept from an IFC file",
     builds: "Reads the material layers imported walls and slabs kept from their IFC file with building.layers: each layer's material, thickness and function, the face a wall's first layer is on, and whether the layers add up to the element's thickness.",

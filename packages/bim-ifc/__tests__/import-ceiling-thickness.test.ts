@@ -64,11 +64,11 @@ describe("an imported ceiling keeps the file's thickness, its underside where th
     expect(c).toMatchObject({ heightMm: 2700, thicknessMm: 52 });
   });
 
-  it("keeps its holes with its thickness", () => {
+  it.each([65, 1000])("keeps a %i mm square hole with its thickness", (size) => {
     const t = IfcText.start();
     t.storey("Level 1", 0);
     const line = (points: readonly (readonly [number, number])[]) => t.add("IFCPOLYLINE", `(${[...points, points[0] ?? [0, 0]].map(([x, y]) => `#${t.pt(x, y)}`).join(",")})`);
-    const holed = t.add("IFCARBITRARYPROFILEDEFWITHVOIDS", `.AREA.,$,#${line(ROOM)},(#${line([[1000, 1000], [2000, 1000], [2000, 2000], [1000, 2000]])})`);
+    const holed = t.add("IFCARBITRARYPROFILEDEFWITHVOIDS", `.AREA.,$,#${line(ROOM)},(#${line([[1000, 1000], [1000 + size, 1000], [1000 + size, 1000 + size], [1000, 1000 + size]])})`);
     board(t, "Level 1", "Atrium", 2700, 40, [0, 0, 0], holed);
     const [c] = ceilings(t.text()).all;
     expect(c?.holes).toHaveLength(1);
