@@ -1723,6 +1723,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
   }, 120_000);
 
+  it("non-nec-code: a project under CSA C22.1 gets a refusal and connected loads that name it, never NEC demand (#1512)", async () => {
+    const { model: m, label, report } = await run("non-nec-code");
+    const says = "This project's electrical code is CSA C22.1:24. MutinyBIM has no tables for it.";
+    const value = (name: string) => report?.find((r) => r.label === name)?.value;
+    expect(value("Feeder calc")).toBe(`${says} Verify the adopted base code and local amendments. Give nec_edition (2020 or 2023) for an explicit NEC comparison.`);
+    expect(value("LP-1 loads")).toEqual({ rules: `Connected loads only. ${says}`, connectedVa: 540, demandVa: 540, notes: [`${says} These are connected loads, not a code calculation.`] });
+    expect(value("LP-1 under an edition asked for")).toEqual({ rules: "NEC 2023 Article 220", note: "NEC 2023 was asked for. This project's electrical code is CSA C22.1:24, not the NEC." });
+    expect(label).toBe(`LP-1: 540 VA connected. Connected loads only. ${says}`);
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "E-601");
+    expect(sceneToSvg(buildSheetSceneFor(m, sheet?.id ?? "", { projectName: "Example" })).replace(/<[^>]+>/g, " ").replace(/&apos;|&#39;/g, "'").replace(/\s+/g, " ")).toContain("MutinyBIM has no tables for it.");
+  }, 120_000);
+
   it("dual-rated-voltage: a 208/230 V air handler is circuited from a 120/208 V panel and loads at 208 V", async () => {
     const { model: m, label, report } = await run("dual-rated-voltage");
     const panel = ofKind(m, "part").find((p) => field<string>(p, "mark") === "LP-1A");
