@@ -1141,6 +1141,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
   },
   {
+    name: "linked-clearance",
+    title: "Review working and service clearances against linked slopes",
+    builds: "Lists clearance-intrusion findings and flags absent links. Closed roof and slab faces can rule out a false overlap with a static zone. Check remaining linked bounds in section.",
+    topics: ["linked clearance", "clearance-intrusion", "linked slab", "linked roof", "service access", "working space", "checks.clashes", "checks.clashReport"],
+  },
+  {
     name: "linked-roof-seats",
     title: "Check equipment on a sloping linked roof",
     builds: "Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.",

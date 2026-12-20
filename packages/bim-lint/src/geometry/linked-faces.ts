@@ -53,6 +53,42 @@ export function linkedFaceCrossing(pieces: readonly Convex[], box: Aabb, xyz: re
   return enclosed ? undefined : null;
 }
 
+// Only suppress a clearance review when the occurrence is a closed shell.
+// An open subset of valid triangles can miss the zone. Require one reverse
+// edge per edge, without snapping cracks shut, and the exact indexed bounds.
+// Cache by the immutable occurrence so many zones can share the same roof.
+const closedBounds = new WeakMap<readonly number[], Aabb | null>();
+function shellBounds(xyz: readonly number[]): Aabb | null {
+  const edges = new Set<string>();
+  const points: P3[] = [];
+  const vertex = (i: number) => `${xyz[i]},${xyz[i + 1]},${xyz[i + 2]}`;
+  for (let i = 0; i < xyz.length; i += 3) {
+    const j = i % 9 === 6 ? i - 6 : i + 3;
+    const edge = `${vertex(i)}|${vertex(j)}`;
+    if (edges.has(edge)) return null;
+    edges.add(edge);
+    points.push(p3(xyz[i]!, xyz[i + 1]!, xyz[i + 2]!));
+  }
+  for (const edge of edges) {
+    const [a, b] = edge.split("|");
+    if (!edges.has(`${b}|${a}`)) return null;
+  }
+  return aabbOfPoints(points);
+}
+
+/** The zone is already inset by the clearance tolerance. A face crossing,
+ * possible containment, or incomplete evidence leaves the review in place. */
+export function linkedClearanceMiss(zone: Convex, box: Aabb, xyz: readonly number[]): boolean {
+  if (linkedFaceCrossing([zone], box, xyz, 0) !== null) return false;
+  let bounds = closedBounds.get(xyz);
+  if (bounds === undefined) {
+    bounds = shellBounds(xyz);
+    closedBounds.set(xyz, bounds);
+  }
+  return bounds !== null && (["x", "y", "z"] as const).every(axis =>
+    bounds.min[axis] === box.min[axis] && bounds.max[axis] === box.max[axis]);
+}
+
 /** Highest face at the placement point in world mm. Same projected triangle
  * test as linked point samples. Never assume a height for a vertical face,
  * an invalid occurrence, or a point outside the measured surface. */
