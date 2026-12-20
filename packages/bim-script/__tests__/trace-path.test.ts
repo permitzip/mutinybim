@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { Building, referenceDistribution, TRANSFORMER } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { defineScript, routes, runScript, sliceModel, type ScriptContext } from "../src";
 
 installFirstPartyAddOns();
@@ -26,6 +26,10 @@ async function exercise(assert: (ctx: ScriptContext) => void, partial = false) {
     size: { shape: "round", diameter: 200 },
     elevationMm: 3500, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }],
   });
+  return checkTrace(b, assert, partial);
+}
+
+function checkTrace(b: Building, assert: (ctx: ScriptContext) => void, partial = false) {
   const def = defineScript({
     kind: "report", reads: partial ? { kinds: ["wall"] } : { all: true }, parameters: {},
     run(ctx) { assert(ctx); ctx.report("checked", true); },
@@ -63,5 +67,35 @@ test("an omitted run cannot turn the bend into a sharp corner", async () => {
 test("a straight duct reuses the geometry read and keeps both ends open", async () => {
   await exercise(ctx => {
     expect(routes.tracePath(ctx, ["duct-s1"])).toMatchObject({ status: "open", lengthMm: 3000, levelId: "lvl-1" });
+  });
+});
+
+test("two ports of one terminal part do not reverse the first leg of a linked bend", async () => {
+  const b = new Building();
+  const port = TRANSFORMER.connectors[0]!;
+  b.ok({
+    type: "place_part", partId: "box", typeId: "box-1", levelId: "lvl-1", position: { x: 0, y: 0 }, mark: "Box", values: {},
+    partType: { ...TRANSFORMER, connectors: [
+      { ...port, id: "out", position: [0, 0, 300], direction: [1, 0, 0] },
+      { ...port, id: "in", position: [3000, 2000, 300], direction: [0, -1, 0] },
+    ] },
+  });
+  b.ok({
+    type: "route_run", idPrefix: "bend", levelId: "lvl-1", domain: "conduit",
+    system: { id: "power", kind: "power", name: "Power" },
+    size: { shape: "conduit", tradeSizeMm: 25.4, conduitType: "emt" },
+    fittings: { elbow_round: { family: "conduit.bend", params: { r_over_w: 10 } } },
+    elevationMm: 300, points: [{ x: 3000, y: 0 }],
+    from: { kind: "part", partId: "box", connectorId: "out" },
+    to: { kind: "part", partId: "box", connectorId: "in" },
+  });
+  await checkTrace(b, ctx => {
+    const forward = routes.tracePath(ctx, ["bend-s1", "bend-s2"]);
+    const reverse = routes.tracePath(ctx, ["bend-s2", "bend-s1"]);
+    for (const trace of [forward, reverse]) {
+      expect(trace.status).toBe("linked");
+      expect(trace.lengthMm).toBeCloseTo(5000 - 2 * 254 + 254 * Math.PI / 2, 5);
+    }
+    expect(reverse.pieces.flatMap(p => p.pointsMm)).toEqual(forward.pieces.flatMap(p => p.pointsMm).reverse());
   });
 });

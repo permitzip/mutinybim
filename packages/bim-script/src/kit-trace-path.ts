@@ -42,7 +42,10 @@ export function tracePath(ctx: ScriptContext, model: ModelState, ids: readonly s
   const first = segments[0]!;
   const second = segments[1];
   const firstLink = first.links.start?.elementId;
-  let entry: Side = second && firstLink && (second.links.start?.elementId === firstLink || second.links.end?.elementId === firstLink) ? "end" : "start";
+  // Both terminal ports can belong to one part. Only a shared fitting determines traversal.
+  const joinsAtStart = second && firstLink && ctx.model.find(firstLink)?.kind === "run_fitting" &&
+    (second.links.start?.elementId === firstLink || second.links.end?.elementId === firstLink);
+  let entry: Side = joinsAtStart ? "end" : "start";
   const pieces: PathPiece[] = [];
   const issues: string[] = [];
   for (const [i, s] of segments.entries()) {
