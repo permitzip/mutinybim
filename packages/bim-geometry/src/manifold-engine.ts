@@ -184,6 +184,7 @@ function startedRing(ring: Ring, ref: Vec3Tuple): Vec3Tuple[] {
   return out;
 }
 
+const { sqrt } = Math;
 const turned = <T>(items: readonly T[], by: number): T[] => items.map((_, k) => items[(k + by) % items.length] as T);
 
 /**
@@ -193,12 +194,26 @@ const turned = <T>(items: readonly T[], by: number): T[] => items.map((_, k) => 
  */
 function nearestTurn(a: readonly Vec3Tuple[], b: readonly Vec3Tuple[], prefer: number): number {
   const n = a.length;
+  // Every corner of one ring is measured against every corner of the other, so the
+  // coordinates go into flat arrays (ring `b` twice over) and the search reads straight through them.
+  const from = new Float64Array(n * 3);
+  const to = new Float64Array(n * 6);
+  for (let k = 0; k < n; k++) {
+    from.set(a[k] as Vec3Tuple, k * 3);
+    to.set(b[k] as Vec3Tuple, k * 3);
+    to.set(b[k] as Vec3Tuple, (k + n) * 3);
+  }
   let best = prefer;
   let bestCost = Infinity;
   for (let t = 0; t < n; t++) {
     const turn = (prefer + t) % n;
     let cost = 0;
-    for (let k = 0; k < n && cost < bestCost; k++) cost += dist3(a[k] as Vec3Tuple, b[(k + turn) % n] as Vec3Tuple);
+    for (let i = 0, j = turn * 3; i < n * 3 && cost < bestCost; i += 3, j += 3) {
+      const x = (from[i] as number) - (to[j] as number);
+      const y = (from[i + 1] as number) - (to[j + 1] as number);
+      const z = (from[i + 2] as number) - (to[j + 2] as number);
+      cost += sqrt(x * x + y * y + z * z);
+    }
     // A later turn has to be nearer by more than rounding to replace an earlier one.
     if (t === 0 || cost < bestCost - Math.max(EPS, bestCost * 1e-9)) {
       best = turn;
