@@ -55,6 +55,9 @@ import {
   loadTemplates as readLoadTemplates,
   loadValueOf,
   layerSetIn,
+  layerSetOf,
+  layerToleranceMm,
+  MATERIAL_EXTERIOR_SIDE_KEY,
   materialIn,
   projectMaterials,
   modelSpaceLocator,
@@ -149,6 +152,7 @@ export type { CampusDisciplineHandoff, CampusDisciplineHandoffResult, CampusMemb
 import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
+import { passageBottleneckEvidence } from "./passage-evidence";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
@@ -167,6 +171,8 @@ import { placeValueRefusal } from "./place-values";
 export type { WallAlternativeBase, WallAlternativeCheck, WallAlternativeDraft, WallAlternativeEvidence, WallAlternativeRow, WallAlternativesResult, WallAlternativesSpec } from "./wall-alternatives";
 export type { NativeSubsystemRecipe, NativeSubsystemReceipt } from "@permitzip/bim-kernel";
 export type { GlazingDividers } from "@permitzip/bim-pack-architecture";
+
+export type { PassageBottleneckEvidence, PassageBottleneckSpec, PassageSection, PassageSectionEvidence } from "./passage-evidence";
 
 /**
  * `building` and `equipment`: the kit's helpers for the building and what
@@ -2260,6 +2266,32 @@ export const building = {
     ctx.edit(command);
     return command.elementId;
   },
+  /**
+   * Re-section columns or beams in place (`section`: `PC24X36`, `W8X31`, `IT42/24`, `12DT34`): each is redrawn from
+   * the catalogue in the same edit (a precast member's box, a steel member's flange width by depth, a beam's section
+   * name) and keeps its id, placement, mark, phase and construction stage. An unknown section, a beam section on a
+   * column, or steel on a precast member (or precast on a steel one) is refused in words listing what it can take.
+   * A double tee keeps its flange width when given another tee, or takes `width`; any other section drops it.
+   */
+  setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
+    const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
+    if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
+    for (const id of ids) {
+      const el = ctx.model.find(id);
+      if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
+      const named = typeof section === "string" ? memberSectionById(section) : null;
+      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(named) ? named.member : "column";
+      const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
+      if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
+    }
+    const sec = memberSectionById(section)!;
+    const tee = isPrecastSection(sec) && sec.family === "double_tee";
+    if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
+    editElementValues(ctx, ids, {
+      "struct.section": sec.id,
+      ...(opts.width !== undefined ? { "struct.flange_width": mm(opts.width, "Flange width") } : tee ? {} : { "struct.flange_width": null }),
+    });
+  },
   /** A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` (plus optional `baseOffset`); returns its id. */
   footing(
     ctx: ScriptContext,
@@ -2649,6 +2681,39 @@ export const building = {
       };
     });
   },
+  /**
+   * A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, thickness and
+   * function, the face its first layer is on (a wall's `material.exterior_side`), and whether the layers add up to
+   * its thickness within the IFC import's tolerance (10 mm, or 2 % of a thicker element). `fits` is the check an IFC
+   * import makes before bringing a file's layers in, and an IFC export makes before saying where they lie. Its own
+   * layer set, else its type's. Null when it names none.
+   */
+  layers(ctx: ScriptContext, elementId: string): ElementLayers | null {
+    return onWorking(ctx, "building.layers", (model) => {
+      const el = model.elements[elementId];
+      if (!el || ("deleted" in el && el.deleted)) {
+        throw new ScriptRunError(`Element "${elementId}" not found in the script slice. Include its kind (and "element_type") in reads.kinds.`);
+      }
+      const set = layerSetOf(model.elements, el);
+      if (!set) return null;
+      const own = "thickness" in el && typeof el.thickness === "number" ? el.thickness : (el as { readonly thicknessMm?: unknown }).thicknessMm;
+      const thicknessMm = typeof own === "number" && Number.isFinite(own) && own > 0 ? own : null;
+      const sumMm = set.layers.reduce((t, l) => t + l.thicknessMm, 0);
+      const totalMm = Math.round(sumMm * 100) / 100;
+      const side = elementTypeValue(model.elements, el, MATERIAL_EXTERIOR_SIDE_KEY);
+      const toleranceMm = thicknessMm === null ? null : layerToleranceMm(thicknessMm);
+      return {
+        layerSet: set.id,
+        name: set.name ?? null,
+        layers: set.layers.map((l) => ({ materialId: l.materialId, material: materialIn(model.elements, l.materialId)?.name ?? null, thicknessMm: l.thicknessMm, function: l.function ?? null })),
+        exteriorSide: side === "left" || side === "right" ? side : null,
+        totalMm,
+        thicknessMm,
+        toleranceMm,
+        fits: thicknessMm === null || toleranceMm === null ? null : Math.abs(sumMm - thicknessMm) <= toleranceMm,
+      };
+    });
+  },
   /** Assign a registered material id (`building.materials()`) to one or more elements. */
   setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void {
     const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
@@ -2869,6 +2934,8 @@ export const building = {
     ctx.edit({ type: "create_space", spaces: [space] });
     return spaceId;
   },
+  /** Compare modeled widths at explicitly selected sections. Does not find a route or check clear width. */
+  passageBottleneckEvidence,
   /** Review what rejoining a saved native split would do, without editing it. */
   previewSpaceRejoin(ctx: ScriptContext, spec: SpaceRejoinSpec): SpaceRejoinReview {
     return previewSpaceRejoin(ctx, spec);
@@ -3519,6 +3586,29 @@ export interface PlaceTemplateLoadsResult {
     readonly bag: QuantityBag;
   }[];
   readonly rolledUp: QuantityBag;
+}
+
+/** `building.layers`: an element's material layers, exterior (or top) layer first. */
+export interface ElementLayers {
+  /** The layer set's id (`project.…` or an add-on's). */
+  readonly layerSet: string;
+  readonly name: string | null;
+  readonly layers: readonly {
+    readonly materialId: string;
+    /** The material's name; null when this model doesn't have it. */
+    readonly material: string | null;
+    readonly thicknessMm: number;
+    readonly function: string | null;
+  }[];
+  /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
+  readonly exteriorSide: "left" | "right" | null;
+  readonly totalMm: number;
+  /** The element's own thickness. Null: it states none (a type). */
+  readonly thicknessMm: number | null;
+  /** How far the layers may be from its thickness: 10 mm, or 2 % of it when that is more. */
+  readonly toleranceMm: number | null;
+  /** The layers add up to its thickness within `toleranceMm`. Null: it states no thickness. */
+  readonly fits: boolean | null;
 }
 
 export interface AssemblyThermalInspection {
