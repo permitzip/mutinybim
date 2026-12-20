@@ -2075,7 +2075,11 @@ export default defineScript({
     summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. Review and rehost after a link update. Check openings and field clearances separately.",
     signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
     example: layout(`    const device = ctx.model.ofKind("part").find(p => p.mark === "R-IFC");
-    if (device) ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
+    if (!device || !ctx.model.linkedWalls({ modelId: "showcase-architecture" }).length) {
+      ctx.report("IFC seat", "Open Showcase with the linked studio IFC.");
+      return;
+    }
+    ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
       linkedModelId: "showcase-architecture", maxDistance: units.in(6),
     }));`, '{ levels: true, linked: true, kinds: ["part", "part_type"] }'),
     topics: ["linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall"],

@@ -534,7 +534,11 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const device = ctx.model.ofKind("part").find(p => p.mark === "R-IFC");
-    if (device) ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
+    if (!device || !ctx.model.linkedWalls({ modelId: "showcase-architecture" }).length) {
+      ctx.report("IFC seat", "Open Showcase with the linked studio IFC.");
+      return;
+    }
+    ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
       linkedModelId: "showcase-architecture", maxDistance: units.in(6),
     }));
   },
