@@ -8,7 +8,7 @@
  * only hard clash. Before, each tee was a 12 ft x 34 in. box and JF-1, JF-2 and
  * JF-3 all clashed. The sheet prints both views and the result.
  *
- * PC-5, one continuous column, rises through the joint between the tees, and
+ * PC-6, one continuous column, rises through the joint between the tees, and
  * each tee's flange is blocked out round it (`struct.blockouts`): the
  * structure check reads no member clash. Without the blockouts the same
  * column clashes with both tees.
@@ -38,7 +38,7 @@ describe("Showcase S-603: jet fans in double tee troughs", () => {
     expect(found[0]?.fix?.hint).not.toMatch(/by at least|[0-9]/);
   });
 
-  it("reads PC-5 through the blocked-out tees' joint as no member clash, and through whole tees as two", () => {
+  it("reads PC-6 through the blocked-out tees' joint as no member clash, and through whole tees as two", () => {
     const structure = (m: ModelState) => withModelStatePacks(m, () => {
       const engine = new LintEngine();
       engine.build(m, []);

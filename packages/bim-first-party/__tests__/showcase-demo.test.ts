@@ -1636,7 +1636,7 @@ describe("createShowcaseDemoModel", () => {
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
     expect([...lp.problems].sort()).toEqual(S601_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(53); // 48 campus columns + S-501's four PC24X24s + S-603's PC-5 through the tees' joint
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(53); // 48 campus columns + S-501's four PC24X24s + S-603's PC-6 through the tees' joint
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 39 campus pads + S-501's four + S-603's F-5
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
