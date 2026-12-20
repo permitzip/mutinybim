@@ -1091,7 +1091,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "annotated-3d-detail",
     title: "Annotated isometric equipment detail",
-    builds: "Draws a rooftop unit on its curb as a locked isometric (`documents.setView(ctx, view, { locked: true })`), tags its four parts (`documents.autoTag`), adds two notes whose leaders follow model points (`drafting.note` with `to: { element, at }`, text placed with `documents.pointIn3dView`) and two dimensions that read true model length (`documents.dimension` with `along: { element, edge }`). Places the view on a sheet at 1/2\" = 1'-0\", takes it off (`documents.removeViewport`) and places it again at 3/4\" = 1'-0\": the annotation belongs to the view and prints with it both times.",
+    builds: "Draws a rooftop unit on its curb as a locked isometric (`documents.setView(ctx, view, { locked: true })`), tags its four parts (`documents.autoTag`), adds two notes whose leaders follow model points (`drafting.note` with `to: { element, at }`, text placed with `documents.pointIn3dView`) and two dimensions that read true model length (`documents.dimension` with `along: { element, edge }`). Places the view on a sheet at 1/2\" = 1'-0\", takes it off (`documents.removeViewport`) and places it again at 3/4\" = 1'-0\": the annotation belongs to the view and comes back with it at the new scale, the same size on paper.",
     topics: ["3d view", "annotate 3d view", "annotated isometric", "isometric detail", "equipment detail", "axonometric", "lock view", "locked view", "tag 3d view", "dimension 3d view", "note on 3d view", "leader", "true length", "rooftop unit", "roof curb", "remove viewport", "place again at another scale", "construction documents"],
   },
   {

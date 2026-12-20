@@ -19,8 +19,9 @@
  *
  * The annotation belongs to the view, so it prints wherever the view is
  * placed. The script places the view at 1/2" = 1'-0", takes it off the sheet
- * and places it again at 3/4" = 1'-0": the tags, notes and dimensions print
- * with it both times, the same size on paper.
+ * and places it again at 3/4" = 1'-0": the tags, notes and dimensions come
+ * back with it at the new scale, the same size on paper. The host renders a
+ * sheet after the script ends, so the one render shows the second placement.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- annotated-3d-detail`.
@@ -97,10 +98,10 @@ export default defineScript({
     // On a sheet at 1/2" = 1'-0"; then off it, and back at 3/4" = 1'-0". The annotation goes with the view.
     const sheet = documents.sheet(ctx, { number: "M-502", name: "Rooftop unit detail" });
     const first = documents.place(ctx, sheet, iso, { x: mm(330), y: mm(260) }, 24);
-    documents.renderSheet(ctx, sheet, { label: "Annotated isometric at 1/2 in = 1 ft", maxPx: 1600 });
     documents.removeViewport(ctx, first);
     const second = documents.place(ctx, sheet, iso, { x: mm(400), y: mm(290) }, 16);
-    documents.renderSheet(ctx, sheet, { label: "The same view placed again at 3/4 in = 1 ft", maxPx: 1600 });
+    // Renders are drawn once the script ends, so this shows the sheet as it is left: the view at 3/4" = 1'-0".
+    documents.renderSheet(ctx, sheet, { label: "The view placed again at 3/4 in = 1 ft, with its annotation", maxPx: 1600 });
 
     ctx.report("Annotated isometric", {
       view: iso, sheet, viewport: second, parts: { unit: unit.id, curb: curb.id, disconnect: disconnect.id, trap: trap.id },
