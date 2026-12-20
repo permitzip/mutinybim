@@ -1467,6 +1467,39 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.label).toBe("Lowered unit 1C 250 mm (15 pieces, 5 of them parts; sa-1c-riser-s1 stretched) and copied it to Level 2 70 mm lower (sa-2c-riser-s1 stretched)");
   }, 120_000);
 
+  it("air-schematic-fit: the supply air schematic fits the width asked, with its title and notes, one station per damper and caps with no airflow", async () => {
+    const r = await run("air-schematic-fit");
+    const els = r.model.elements;
+    // The system: six dampers cut into the branches, three capped ends, eight diffusers.
+    const dampers = ofKind(r.model, "part").filter((p) => /^fit-vd\d-part$/.test(p.id));
+    expect(dampers.map((p) => field<string>(p, "mark")).sort()).toEqual(["VD-F1", "VD-F2", "VD-F3", "VD-F4", "VD-F5", "VD-F6"]);
+    expect(ofKind(r.model, "run_fitting").filter((f) => f.id.startsWith("fit-sa-") && field<string>(f, "fittingType") === "cap")).toHaveLength(3);
+    expect(ofKind(r.model, "part").filter((p) => /^fit-sd-\d$/.test(p.id))).toHaveLength(8);
+    // Three live schematics of it; two placed, each on its own sheet.
+    const views = ofKind(r.model, "view").filter((v) => field<{ diagram?: { kind: string } }>(v, "props")?.diagram?.kind === "air_schematic");
+    expect(views.map((v) => field<string>(v, "name")).sort()).toEqual(["Supply air schematic, as drawn", "Supply air schematic, fitted", "Supply air schematic, sheet 2 of 2"]);
+    const size = (label: string) => r.report?.find((x) => x.label.startsWith(label))?.value as { widthMm: number; heightMm: number; scale: null; placed: { box: { xMm: number; widthMm: number } } | null };
+    // As drawn it is wider than the 400 mm asked; fitted it is inside 400 mm plus the 8 mm margin each side.
+    expect(size("As drawn").widthMm).toBeGreaterThan(416);
+    expect(size("Fitted to 400 mm").widthMm).toBeLessThanOrEqual(416);
+    expect(size("Fitted to 400 mm").placed?.box).toMatchObject({ xMm: 40, widthMm: size("Fitted to 400 mm").widthMm });
+    expect(size("Sheet 2 of 2").widthMm).toBeLessThan(size("As drawn").widthMm);
+    expect(r.report?.find((x) => x.label.startsWith("Sheet M-602"))?.label).toBe("Sheet M-602: 0 frame finding(s)");
+    // What the fitted sheet prints: the title, the notes, each mark once, the fraction in plain digits, and no "0 CFM".
+    const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "M-602")!;
+    const svg = sceneToSvg(buildSheetSceneFor(r.model, sheet.id, { projectName: "Sample" }), { monochrome: true });
+    const text = svg.replace(/<[^>]+>/g, "\u0001");
+    const flat = svg.replace(/<[^>]+>/g, "").replace(/[\s\u00a0]+/g, " ");
+    expect(flat).toContain("SUPPLY AIR SCHEMATICNOTES:1. BALANCE EVERY VOLUME DAMPER TO THE AIRFLOW SHOWN AT ITS DIFFUSER.2. A CAPPED END CARRIES NO AIR.");
+    for (let k = 1; k <= 6; k++) expect(text.split(`\u0001VD-F${k}\u0001`).length - 1).toBe(1);
+    expect(text.split("\u0001Y-F\u0001").length - 1).toBe(1);
+    expect(flat).toContain("13-7/8&quot;x10&quot;");
+    expect(text).not.toMatch(/\u00010 CFM\u0001/);
+    expect(flat).not.toContain("?");
+    expect(els[sheet.id]).toBeDefined();
+    expect(r.label).toMatch(/^Air schematic fitted from \d+ mm to \d+ mm wide on M-602; sheet 2 of 2 on M-603$/);
+  }, 120_000);
+
   it("change-level: roof equipment moved down to the lowered roof keeps its ids, cap slab, line set and riser", async () => {
     const r = await run("change-level");
     const els = r.model.elements;
