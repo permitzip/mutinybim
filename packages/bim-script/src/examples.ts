@@ -26,6 +26,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",
     builds: "Reviews hard clashes against a fixed load envelope. Three edits clear the bollard, guide and duct. Each check records its revision, reconstructed focus and standard camera path.",
     topics: ["inspect decision", "decision review", "camera path", "receiving hall", "clash witness"] },
+  { name: "structural-code-of-record", title: "Read Structural Codes of Record", fixture: "showcase",
+    builds: "Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.",
+    topics: ["structural", "code of record", "Code Study", "IBC", "ASCE 7", "AISC 360", "ACI 318", "code edition", "source reference", "determination"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -1053,6 +1056,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Check an opening against folded sheet faces",
     builds: "Tests a 20 mm box in the empty corner of two supplied faces, touching one face, and crossing it. Reports triangle indices and points without adding model elements.",
     topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
+  },
+  {
+    name: "linked-roof-seats",
+    title: "Check equipment on a sloping linked roof",
+    builds: "Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.",
+    topics: ["linked roof seats", "sloping roof", "pitched roof", "floating equipment", "host moved", "roof curb", "linked deck height", "slab support", "checks.clashes"],
   },
   {
     name: "linked-run-crossings",
