@@ -80,6 +80,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.groupAssignmentReview`](#buildinggroupassignmentreview): Preview assigning eligible selected elements to an existing group.
 - [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
+- [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
 - [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
 - [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
@@ -3123,6 +3124,67 @@ export default defineScript({
   run(ctx) {
     const review = building.wallGapRepairPreview(ctx, { level: "L1", inside: { x: units.ft(9), y: units.ft(6) } });
     ctx.report("Wall gap repair", review);
+  },
+});
+```
+
+</details>
+
+## building.reviewHostedFinish
+
+Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story. Include reads.all and supply the clearance assumptions and revision. A reviewed receipt digest proposes one native ceiling with ordinary approval. No fixes, load path or structural capacity are designed. Save the worked example before running it with prepare=false. After approval, the section on G-915 cuts the finish at its level plus height.
+
+```ts
+reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult
+```
+
+Topics: ceiling, room-hosted finish, room ceiling, ceiling under slab, ceiling gap, section, upper slab, headroom, approval
+
+<details><summary>Example script</summary>
+
+```ts
+/** Create a saved synthetic host space and a separate upper slab, then review one finish patch. */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });
+const rect = (x: number, y: number, width: number, depth: number) => [point(x, y), point(x + width, y), point(x + width, y + depth), point(x, y + depth)];
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    prepare: { type: "boolean", label: "Create a separate synthetic room and upper slab", default: true },
+    confirm: { type: "text", label: "Paste the reviewed receipt digest only to propose the finish", default: "" },
+  },
+  run(ctx, { prepare, confirm }) {
+    ctx.label("Review a room-hosted finish below an exact existing slab");
+    if (prepare) {
+      const lower = building.level(ctx, { id: "o38-base", name: "Finish Demo Floor", elevation: units.m(36) });
+      const upper = building.level(ctx, { id: "o38-top", name: "Finish Demo Upper Floor", elevation: units.m(40) });
+      building.space(ctx, { id: "o38-space", level: lower, name: "Finish demonstration", number: "F-38",
+        outline: rect(340, 340, 8, 6), ceilingHeight: units.m(3.2) });
+      building.floor(ctx, { id: "o38-slab", level: upper, points: rect(339, 339, 10, 8), thickness: units.mm(250) });
+      ctx.edit({ type: "create_element_type", typeId: "o38-type", name: "Synthetic ceiling finish", forKinds: ["ceiling"] });
+      const crop = { from: point(338, 338), to: point(350, 348) };
+      const lowerPlan = documents.ceilingView(ctx, { id: "o38-lower-view", name: "Finish demo lower ceiling plane", level: lower, scale: 75, crop });
+      const upperPlan = documents.planView(ctx, { id: "o38-upper-view", name: "Finish demo upper slab", level: upper, scale: 75, crop });
+      const cut = documents.sectionView(ctx, { id: "o38-cut", name: "Hosted finish and overhead slab section",
+        from: point(339, 341), to: point(349, 341), depth: units.m(1), scale: 75,
+        crop: { from: point(0, 35.5), to: point(10, 40.5) } });
+      const sheet = documents.sheet(ctx, { id: "o38-sheet", number: "G-915", name: "Hosted finish and upper slab geometry" });
+      documents.place(ctx, sheet, lowerPlan, { x: units.mm(225), y: units.mm(180) });
+      documents.place(ctx, sheet, upperPlan, { x: units.mm(430), y: units.mm(180) });
+      documents.place(ctx, sheet, cut, { x: units.mm(610), y: units.mm(180) });
+      ctx.note({ publicNote: "A separate synthetic finish demonstration with no designed hangers or structural approval." });
+      return;
+    }
+    const result = building.reviewHostedFinish(ctx, {
+      expectedRevision: ctx.model.revision, id: "o38-ceiling", spaceId: "o38-space", overheadSlabId: "o38-slab", typeId: "o38-type",
+      outline: rect(342, 340.5, 3, 2), height: units.m(2.8), minimumHeightAboveDatum: units.m(2.7), minimumGapBelowSlab: units.mm(300),
+      assumption: "finish_only_support_not_designed", ...(confirm ? { confirm } : {}),
+    });
+    if (result.status === "proposed")
+      ctx.note({ publicNote: "Propose only the reviewed room-hosted finish plane. No hanger design or structural support is implied." });
+    ctx.report("Hosted finish geometry and assumptions", result);
   },
 });
 ```
