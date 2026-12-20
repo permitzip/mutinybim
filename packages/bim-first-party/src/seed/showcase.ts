@@ -4499,6 +4499,8 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "R-17 / DEDICATED BRANCH REMAP", bold: true }] },
         { runs: [{ text: "Run storey-wall-face-part-copy with showcase=true to review LP-1 position 17 to 19. Only the receptacle and its branch copy to Level 2." }] },
       ] },
+    // The wall-symbol-under-run example reuses R-01 from this plan for
+    // a side-by-side proof with and without a double-line overhead run.
     { type: "place_viewport", viewportId: "vp-elec-power", sheetId: "sheet-e101", viewId: "view-elec-power", center: { x: 225, y: 175 } },
     { type: "place_viewport", viewportId: "vp-elec-power-l2", sheetId: "sheet-e101", viewId: "view-elec-power-l2", center: { x: 225, y: 425 } },
     { type: "place_viewport", viewportId: "vp-sched-feeders", sheetId: "sheet-e101", viewId: "view-sched-feeders", center: { x: 225, y: 300 }, title: "none" },
