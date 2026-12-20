@@ -1318,7 +1318,7 @@
   },
   "packages/bim-kernel/src/drawing/views.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 59
+      "count": 60
     },
     "no-restricted-syntax": {
       "count": 1
@@ -1485,6 +1485,11 @@
   },
   "packages/bim-kernel/src/lineages/bundle.ts": {
     "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "packages/bim-kernel/src/lineages/chain.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
   },
@@ -3023,6 +3028,11 @@
     }
   },
   "packages/bim-sync/src/branches/saved-wall-comparison.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "packages/bim-sync/src/branches/service.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }

@@ -4,6 +4,48 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Drawing offsets
+
+Check a wall against DWG and PDF backgrounds or review existing Showcase links.
+
+Run it: `npm run example -- drawing-offsets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-offsets.ts`](../../packages/bim-script/examples/drawing-offsets.ts).
+
+```ts
+// Compare one wall with two independent, synthetic background drawings.
+// Set showcase to true for a read-only review of the drawings already in Showcase.
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "column", "drawing_underlay", "reference_plane", "view"] },
+  parameters: {
+    showcase: { type: "boolean", label: "Review existing Showcase links only", default: false },
+    aligned: { type: "boolean", label: "Put the sample wall on the line", default: false },
+  },
+  run(ctx, { showcase, aligned }) {
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a test wall with synthetic DWG and PDF backgrounds." });
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const y = units.in(aligned ? 0 : -10);
+      building.walls(ctx, { level, thickness: units.in(6), height: units.ft(10),
+        points: [{ x: units.ft(300), y }, { x: units.ft(320), y }] });
+      for (const format of ["dwg", "pdf"] as const) {
+        // At 1:72 one PDF point represents one model inch.
+        documents.linkCad(ctx, {
+          name: "Synthetic plan." + format, format, host: { kind: "level", level },
+          ...(format === "pdf" ? { page: 2, paperScale: "1:72" } : { cadUnit: "in" as const }),
+          modelAt: { x: units.ft(300), y: units.ft(0) },
+          vectors: { unit: "in", layers: [{ name: "A-WALL" }],
+            segments: [3, -3].map(offset => ({ x1: 0, y1: offset, x2: 240, y2: offset, layer: "A-WALL" })) },
+        });
+      }
+    }
+    const items = checks.clashes(ctx, { types: ["drawings"], maxFindings: 100 });
+    ctx.report("Shifted walls and columns, first 100", items.map(f => ({ id: f.id, message: f.message })));
+  },
+});
+```
+
 ## Unit terminal flow
 
 Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
@@ -8344,6 +8386,16 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
  * into the current branch (`branches.rebase`).
  *
+ * Step "onto-main" is for a branch whose parent already merged into Main
+ * (re-parent on merge): it rebases the current branch onto Main with
+ * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch
+ * started on its parent, so its own edits, made before and after the parent
+ * merged, are kept, and only Main's own change to a field it changed is a
+ * conflict (settle it with `conflictId` and `choose`: ours = Main, theirs =
+ * this branch). The branch then starts from Main, and `branches.proposeMerge`
+ * proposes it into Main; it does so before the rebase too, compared the same
+ * way. Step "inspect" marks each branch whose parent merged (`parentMerged`).
+ *
  * Main is never a target: it only changes through `branches.proposeMerge`,
  * reviewed by the engineer of record.
  *
@@ -8385,6 +8437,7 @@ export default defineScript({
         { value: "fork", label: "Start a branch from the target branch" },
         { value: "merge", label: "Merge the source branch into the target branch" },
         { value: "rebase", label: "Pull the parent's changes into the current branch" },
+        { value: "onto-main", label: "Rebase onto Main once the parent merged into Main" },
       ],
     },
     source: { type: "text", label: "Source branch (id or exact name; blank: current)", default: "Plumbing (condensate interface)", maxLength: 80 },
@@ -8423,10 +8476,27 @@ export default defineScript({
       ctx.label("Rebase this branch onto its parent");
       return;
     }
-    if (step !== "inspect") throw new Error("Choose inspect, fork, merge or rebase.");
+    if (step === "onto-main") {
+      const here = branches.current(ctx);
+      const parent = here?.parentId ? all.find((b) => b.id === here.parentId) : undefined;
+      if (here?.parentId && parent?.state !== "merged") {
+        throw new Error(`"${nameOf(here.parentId)}" hasn't merged into Main yet: rebase onto it (step "rebase"), or merge it first.`);
+      }
+      branches.rebase(ctx, {
+        onto: "main",
+        summary: "The parent merged into Main: continue from Main",
+        ...(conflictId.trim() ? { resolutions: [{ elementId: conflictId.trim(), choose: choose === "ours" ? "ours" : "theirs" }] } : {}),
+      });
+      ctx.label("Rebase this branch onto Main");
+      return;
+    }
+    if (step !== "inspect") throw new Error("Choose inspect, fork, merge, rebase or onto-main.");
     ctx.report("Branches", {
       current: branches.current(ctx),
-      branches: all.map((b) => ({ id: b.id, name: b.name, state: b.state, parent: nameOf(b.parentId), baseRevision: b.baseRevision })),
+      branches: all.map((b) => ({
+        id: b.id, name: b.name, state: b.state, parent: nameOf(b.parentId), baseRevision: b.baseRevision,
+        ...(b.parentId && all.find((p) => p.id === b.parentId)?.state === "merged" ? { parentMerged: true } : {}),
+      })),
       note: all.length === 0 ? "No hosted branches on this model (or this server edits Main only)." : 'Run again with step "merge" to merge source into target.',
     });
   },

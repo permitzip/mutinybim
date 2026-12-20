@@ -6,6 +6,7 @@ import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
+import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
 
 /**
@@ -820,4 +821,6 @@ export const coordinationRules: readonly RuleDef[] = [
       }
     },
   },
+  // Against linked discipline drawings (DWG, DXF, vector PDF) rather than solids.
+  ...linkedDrawingRules,
 ];

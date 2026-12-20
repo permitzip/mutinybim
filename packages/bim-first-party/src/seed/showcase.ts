@@ -8,6 +8,7 @@ import {
   builtinFormTemplate,
   builtinPartType,
   buildSiteImageryDrapeFromGeoBounds,
+  checkUnderlayAlignment,
   commandIssueMessage,
   commandSchema,
   compareRegisters,
@@ -23,6 +24,7 @@ import {
   evaluateRoutingZones,
   executeCommand,
   extractLinkedWalls,
+  fineLengthText,
   lineStyleFor,
   rectangleLines,
   snapToLinkedWallFace,
@@ -226,7 +228,7 @@ import { showcaseCrossBusLineup } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
 import { TYPICAL_FLOOR_GROUP, TYPICAL_FLOOR_SYSTEM, showcaseTypicalFloorCopy, showcaseTypicalFloorSheet, showcaseTypicalFloorUnit } from "./showcase-typical-floors";
 import { showcaseWallOpeningRuns, showcaseWallOpeningSheet, WALL_OPENINGS_SYSTEM_EA, WALL_OPENINGS_SYSTEM_OA } from "./showcase-wall-openings";
-import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYSTEM, showcaseAirSchematicFitDamper, showcaseAirSchematicFitRuns, showcaseAirSchematicFitSheet } from "./showcase-air-schematic-fit";
+import { AIR_SCHEMATIC_FIT_GROUP, AIR_SCHEMATIC_FIT_STEPS, AIR_SCHEMATIC_FIT_SYSTEM, showcaseAirSchematicFitDamper, showcaseAirSchematicFitPlanTags, showcaseAirSchematicFitRuns, showcaseAirSchematicFitSheet } from "./showcase-air-schematic-fit";
 import { CHANGE_HEIGHT_GROUP, CHANGE_HEIGHT_SYSTEM, showcaseChangeHeight, showcaseChangeHeightRuns, showcaseChangeHeightSheet } from "./showcase-change-height";
 import { showcaseConnectorFrameReceptor, showcaseConnectorFrameRuns, showcaseConnectorFrameSheet, showcaseConnectorFrameUnits } from "./showcase-connector-frame";
 import { PART_LEVEL_GROUP, PART_LEVEL_SCHEMATIC_HIDDEN, showcasePartLevelEquipment, showcasePartLevelMove, showcasePartLevelSheet } from "./showcase-part-level";
@@ -7955,6 +7957,21 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // Show one measured offset once the linked plan and its column are both in the model.
+  const planLink = m.elements["cad-arch-plan-l1"];
+  const columnC2S = m.elements["col-l1-2s"];
+  if (planLink?.kind !== "drawing_underlay" || columnC2S?.kind !== "column") throw new Error("A-103 needs the A-101 plan and column C2S");
+  const [sample] = checkUnderlayAlignment(m, planLink.id, { elementIds: [columnC2S.id] }).items;
+  if (sample?.status !== "shifted" || sample.offsetMm === null) throw new Error("A-103 needs a shifted column on the linked plan");
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-a103-drawing-offsets", ownerId: "sheet-a103",
+    at: { x: 125, y: 318 }, width: 215, textSize: 2.5,
+    paragraphs: [
+      { runs: [{ text: `A-101 linked plan. Column C2S is ${fineLengthText(sample.offsetMm, unitSystemOf(m))} off the nearest line on ${sample.nearestLayer}.` }] },
+      { runs: [{ text: "Review the grid before moving the column. Run drawing-offsets with showcase = true for the other findings." }] },
+    ],
+  }]);
+
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
@@ -8709,6 +8726,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSchematicFitSheet(m));
   // Sheet M-217: its two schematics draw only the M-217 unit (hints.roots), so systems built before or after stay off them.
   m = runCmds(m, showcaseAirSchematicFitSheet(m));
+  // Its plan: three diffusers tagged as Tag all places them; each damper 1'-6" up the branch keeps its mark, clear of the tag.
+  m = runCmds(m, showcaseAirSchematicFitPlanTags(m));
 
   // Sheet A-1096: a fountain basin and sump pit below Level 1 in a 3D view fitted to their floors, with the
   // model's default 3D box (a foot past its deepest body) printed from the model as it stands here.
