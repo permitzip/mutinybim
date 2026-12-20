@@ -20,7 +20,14 @@ const ft = units.ft;
 const X0 = 860;
 const Y0 = 760;
 const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
-const inches = (mm: number) => Math.round((mm / 25.4) * 10) / 10;
+const inches = (mm: unknown) => {
+  if (typeof mm !== "number" || !Number.isFinite(mm)) throw new Error("Expected a member dimension in millimetres.");
+  return Math.round((mm / 25.4) * 10) / 10;
+};
+function designation(values: unknown) {
+  if (!values || typeof values !== "object" || !("mark" in values) || !("struct.section" in values)) throw new Error("The member needs a mark and section.");
+  return { mark: values.mark, section: values["struct.section"] };
+}
 
 export default defineScript({
   kind: "layout",
@@ -48,13 +55,15 @@ export default defineScript({
     const column = (id: string) => {
       const c = ctx.model.get(id);
       if (c.kind !== "column") throw new Error(`${id} is not a column`);
-      return { id, mark: c.values?.["mark"], section: c.values?.["struct.section"], sizeIn: [inches(c.size.x), inches(c.size.y)] };
+      const size = c.size;
+      if (!size || typeof size !== "object" || !("x" in size) || !("y" in size)) throw new Error("Expected a column with a plan size.");
+      return { id, ...designation(c.values), sizeIn: [inches(size.x), inches(size.y)] };
     };
     const b = ctx.model.get(tee);
     if (b.kind !== "beam") throw new Error(`${tee} is not a beam`);
     ctx.report("Re-sectioned in place", {
       columns: [column(c1), column(c2)],
-      beam: { id: tee, mark: b.values?.["mark"], section: b.values?.["struct.section"], sectionName: b.sectionName, widthIn: inches(b.widthMm ?? 0), depthIn: inches(b.depthMm ?? 0) },
+      beam: { id: tee, ...designation(b.values), sectionName: b.sectionName, widthIn: inches(b.widthMm), depthIn: inches(b.depthMm) },
       refused,
     });
     ctx.note({ publicNote: "Re-section a precast column and an inverted tee in place; each is redrawn from the catalogue and keeps its id and mark." });

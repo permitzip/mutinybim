@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-506: a precast column and an inverted tee re-sectioned in place
+ * Showcase S-507: a precast column and an inverted tee re-sectioned in place
  * (`struct.section` through `set_element_values`, what `building.setSection`
  * sends). RS-C2 goes from PC24X24 to PC24X36 and RS-IT1 from IT32/20 to
  * IT42/24; each keeps its id and mark and is redrawn from the catalogue, so
@@ -16,9 +16,9 @@ import { COLUMN_RESECTION_IDS, COLUMN_RESECTION_SCHEDULE, COLUMN_RESECTION_SHEET
 
 const IN = 25.4;
 const r1 = (mm: number) => Math.round(mm * 10) / 10;
-const model = createShowcaseDemoModel("showcase-s506");
+const model = createShowcaseDemoModel("showcase-s507");
 
-describe("Showcase S-506: precast members re-sectioned in place", () => {
+describe("Showcase S-507: precast members re-sectioned in place", () => {
   it("redraws RS-C2 and RS-IT1 from their new sections and leaves RS-C1 as drawn", () => {
     const c1 = model.elements[COLUMN_RESECTION_IDS["RS-C1"]] as Column;
     const c2 = model.elements[COLUMN_RESECTION_IDS["RS-C2"]] as Column;
@@ -29,14 +29,14 @@ describe("Showcase S-506: precast members re-sectioned in place", () => {
   });
 
   it("schedules the three members, and measures RS-C2's concrete from its new section", () => {
-    const result = withModelStatePacks(model, () => evaluateScheduleV2(buildRowSet(model, COLUMN_RESECTION_SCHEDULE, { viewId: "s506", revision: model.revision, registry: fieldProviderRegistry() }), COLUMN_RESECTION_SCHEDULE));
+    const result = withModelStatePacks(model, () => evaluateScheduleV2(buildRowSet(model, COLUMN_RESECTION_SCHEDULE, { viewId: "s507", revision: model.revision, registry: fieldProviderRegistry() }), COLUMN_RESECTION_SCHEDULE));
     expect(result.elementIds.flat().sort()).toEqual(Object.values(COLUMN_RESECTION_IDS).sort());
     // A 24 x 36 column holds 1.5 times the concrete of a 24 x 24 one over the same height.
     const volume = (id: string) => withModelStatePacks(model, () => measureElement(model.elements, model.elements[id]!)?.values["qto.volume"]) as number;
     expect(volume(COLUMN_RESECTION_IDS["RS-C2"]) / volume(COLUMN_RESECTION_IDS["RS-C1"])).toBeCloseTo(1.5, 6);
   });
 
-  it("prints the plan, the section, the schedule and the note on S-506", () => {
+  it("prints the plan, the section, the schedule and the note on S-507", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, COLUMN_RESECTION_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("PRECAST MEMBERS RE-SECTIONED IN PLACE");
     expect(svg).toContain("RE-SECTIONED PRECAST MEMBERS");

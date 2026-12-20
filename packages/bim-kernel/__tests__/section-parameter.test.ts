@@ -55,6 +55,16 @@ describe("a section parameter redraws the member it is set on", () => {
     expect({ name: b.sectionName, w: b.widthMm, d: b.depthMm, v: b.values?.["zz.section"] }).toEqual({ name: "SQ250", w: 250, d: 350, v: "SQ250" });
   }));
 
+  it("replaces an outline of the same size through a section parameter alone", () => inPack(() => {
+    const m = frame();
+    const sectionOutline = [{ x: 0, y: 0 }, { x: 300, y: 0 }, { x: 0, y: 300 }];
+    m.ok({ type: "create_element", elementId: "triangle", levelId: "L1", kind: "column", placement: { kind: "point", position: { x: 0, y: 0 } }, sectionOutline });
+    const pick = m.ok({ type: "set_element_values", elementIds: ["triangle"], values: { "zz.section": "SQ300" } });
+    expect((element(m.head, "triangle") as Column).sectionOutline).toBeUndefined();
+    m.ok({ type: "undo", revision: pick.revision });
+    expect((element(m.head, "triangle") as Column).sectionOutline).toEqual(sectionOutline);
+  }));
+
   it("refuses in the row's words and changes nothing", () => inPack(() => {
     const m = frame();
     const head = m.head;

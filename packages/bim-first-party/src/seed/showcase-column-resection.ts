@@ -4,7 +4,7 @@ import { to } from "@permitzip/bim-units";
 import { precastSectionById } from "@permitzip/bim-pack-structural";
 
 /**
- * S-506: a precast column and a precast beam re-sectioned in place.
+ * S-507: a precast column and a precast beam re-sectioned in place.
  *
  * Two precast columns are drawn PC24X24 and an inverted tee IT32/20 spans
  * between them, as `building.column` / `building.beam` draw them. Then RS-C2
@@ -16,7 +16,7 @@ import { precastSectionById } from "@permitzip/bim-pack-structural";
  * schedule reads each member's section, size and concrete from the model.
  * Before, the section changed and the member stayed drawn at its old size.
  *
- * Synthetic, far outside the campus, in its own group shown only on S-506.
+ * Synthetic, far outside the campus, in its own group shown only on S-507.
  */
 
 const FT = 304.8;
@@ -26,12 +26,12 @@ const Y0 = 440_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 const PRECAST = "struct.precast_concrete";
 
-export const COLUMN_RESECTION_GROUP = "group-s506-resection";
-export const COLUMN_RESECTION_SHEET = "sheet-s506";
-export const COLUMN_RESECTION_PLAN_VIEW = "view-s506-plan";
-export const COLUMN_RESECTION_SECTION_VIEW = "view-s506-section";
-export const COLUMN_RESECTION_SCHEDULE_VIEW = "view-s506-schedule";
-export const COLUMN_RESECTION_IDS = { "RS-C1": "s506-col-rc1", "RS-C2": "s506-col-rc2", "RS-IT1": "s506-it1" } as const;
+export const COLUMN_RESECTION_GROUP = "group-s507-resection";
+export const COLUMN_RESECTION_SHEET = "sheet-s507";
+export const COLUMN_RESECTION_PLAN_VIEW = "view-s507-plan";
+export const COLUMN_RESECTION_SECTION_VIEW = "view-s507-section";
+export const COLUMN_RESECTION_SCHEDULE_VIEW = "view-s507-schedule";
+export const COLUMN_RESECTION_IDS = { "RS-C1": "s507-col-rc1", "RS-C2": "s507-col-rc2", "RS-IT1": "s507-it1" } as const;
 
 function box(section: string) {
   const row = precastSectionById(section);
@@ -85,12 +85,12 @@ export function showcaseColumnResection(): readonly Command[] {
   ];
 }
 
-/** The plan, the section, the schedule and sheet S-506. Run after `showcaseColumnResection`. */
+/** The plan, the section, the schedule and sheet S-507. Run after `showcaseColumnResection`. */
 export function showcaseColumnResectionSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(COLUMN_RESECTION_IDS).filter((id) => model.elements[id] !== undefined);
   const show = { [COLUMN_RESECTION_GROUP]: "show" as const };
   return [
-    { type: "create_group", groupId: COLUMN_RESECTION_GROUP, name: "S-506 Re-sectioned members", description: "A precast column and beam re-sectioned in place, shown only on S-506.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: COLUMN_RESECTION_GROUP, name: "S-507 Re-sectioned members", description: "A precast column and beam re-sectioned in place, shown only on S-507.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: COLUMN_RESECTION_GROUP },
     {
       type: "create_view",
@@ -115,13 +115,13 @@ export function showcaseColumnResectionSheet(model: ModelState): readonly Comman
       },
     },
     { type: "create_view", viewId: COLUMN_RESECTION_SCHEDULE_VIEW, name: "Re-sectioned Precast Members", viewType: "schedule", props: { discipline: "structure", scheduleV2: COLUMN_RESECTION_SCHEDULE } },
-    { type: "create_sheet", sheetId: COLUMN_RESECTION_SHEET, number: "S-506", name: "PRECAST MEMBERS RE-SECTIONED IN PLACE", discipline: "structure", group: "Structural", sortOrder: 361.5 },
-    { type: "place_viewport", viewportId: "vp-s506-plan", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_PLAN_VIEW, center: { x: 220, y: 300 } },
-    { type: "place_viewport", viewportId: "vp-s506-section", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_SECTION_VIEW, center: { x: 220, y: 130 } },
-    { type: "place_viewport", viewportId: "vp-s506-schedule", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
+    { type: "create_sheet", sheetId: COLUMN_RESECTION_SHEET, number: "S-507", name: "PRECAST MEMBERS RE-SECTIONED IN PLACE", discipline: "structure", group: "Structural", sortOrder: 361.5 },
+    { type: "place_viewport", viewportId: "vp-s507-plan", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_PLAN_VIEW, center: { x: 220, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s507-section", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_SECTION_VIEW, center: { x: 220, y: 130 } },
+    { type: "place_viewport", viewportId: "vp-s507-schedule", sheetId: COLUMN_RESECTION_SHEET, viewId: COLUMN_RESECTION_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
     {
       type: "create_text_note",
-      itemId: "note-s506-basis",
+      itemId: "note-s507-basis",
       ownerId: COLUMN_RESECTION_SHEET,
       at: { x: 450, y: 440 },
       width: 250,
