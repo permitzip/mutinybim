@@ -194,6 +194,17 @@ describe("a branch whose parent merged into Main", () => {
     expect(level((await restored!.store.head()).elements["lvl-c"])).toMatchObject({ elevationMm: 2600 });
   });
 
+  it("keeps a descendant's fork intact while its merged parent is skipped", async () => {
+    const { host, p, c, cRef, rec } = await scenario();
+    const child = expectAnswer(await c.client.request({ type: "branch_create", name: "Controls detail" }), "branch_saved").branch;
+    const before = await (await host.open(child.modelId))!.store.head();
+    await land(c, cRef.branchId, rec, "66666666-6666-4666-8666-666666666666");
+    // C has merged into P but its open child still depends on P's history.
+    const reply = expectAnswer(await p.client.request({ type: "branch_rebase" }), "request_refused");
+    expect(reply.reason).toContain("open child copies");
+    expect(await (await host.reopen(child.modelId))!.store.head()).toEqual(before);
+  });
+
   it("a plain rebase of C (no onto) also goes onto Main once P merged", async () => {
     const { host, p, c, pRef, rec } = await scenario();
     await land(p, pRef.branchId, rec, "55555555-5555-4555-8555-555555555555");

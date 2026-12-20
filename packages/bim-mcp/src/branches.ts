@@ -145,6 +145,8 @@ export interface CallerBranchActions {
 
 /** A proposal as the host's review store would save it: the branch and target heads and the parts it pins. */
 export interface BranchProposalPlan {
+  /** Nested destination pinned by a hosted review. Absent for Main. */
+  readonly targetId?: string;
   readonly branchId: string;
   readonly branchName: string;
   /** "Main", or the parent branch's name for a nested branch. */

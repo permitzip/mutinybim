@@ -222,9 +222,8 @@ export class BranchService {
         if (!branch) throw new BranchRefusal(NOT_ON_A_BRANCH);
         if (!branchAcceptsEdits(branch.state)) throw new BranchRefusal(branchClosedMessage(branch.state));
         if (!who.canWrite && !who.lineage) throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
-        if (who.lineage && isLineageStore(registry)) this.requireEditOn(await registry.rows(this.baseModelId), who.lineage, branch.branchId);
         if (!this.opts.rebase) throw new BranchRefusal("Rebasing from Main isn't available on this model server yet.");
-        if (msg.onto === "main" && (await this.withParent(branch)).parentBranchId !== undefined && !(this.opts.rebaseReparents && (await this.mergesIntoMain(branch)))) throw new BranchRefusal(REBASE_ONTO_MAIN_NESTED);
+        await this.requireRebaseAccess(branch, who.lineage, msg.onto === "main");
         const resolutions: readonly MergeResolution[] | undefined = msg.resolutions?.map((r) => ({
           elementId: asElementId(r.elementId),
           ...(r.field !== undefined ? { field: r.field } : {}),
@@ -440,17 +439,28 @@ export class BranchService {
     });
   }
 
-  /** Whether `branch`'s parent line already merged into Main, so its work now goes to Main (`mergeTarget`). */
-  private async mergesIntoMain(branch: BranchRef): Promise<boolean> {
+  /** A directly shared child can be editable without reading the copy a rebase would bring in. */
+  private async requireRebaseAccess(branch: BranchRef, principal: PrincipalLineage | undefined, mainOnly: boolean): Promise<void> {
     const registry = this.opts.registry;
-    if (!isLineageStore(registry)) return false;
-    const rows = await registry.rows(this.baseModelId);
-    const links = lineageChain(lineageLookup(rows.map((r) => r.lineage)), branch.branchId);
-    const merged = new Set<string>();
-    for (const { lineage } of links.slice(1)) {
-      if (lineage.parent !== null && (await registry.get(lineageModelId(this.baseModelId, lineage)))?.state === "merged") merged.add(lineage.id);
+    if (!isLineageStore(registry)) {
+      if (mainOnly && branch.parentBranchId !== undefined) throw new BranchRefusal(REBASE_ONTO_MAIN_NESTED);
+      return;
     }
-    return mergeTarget(links, (lineage) => merged.has(lineage.id))?.lineage.parent === null;
+    const rows = await registry.rows(this.baseModelId);
+    const byId = new Map(rows.map(row => [row.lineage.id, row]));
+    const links = lineageChain(id => byId.get(id)?.lineage, branch.branchId);
+    const rights = principal?.rightsOf(links.map(({ lineage }) => byId.get(lineage.id)!));
+    if (rights && !rightsOn(rights, branch.branchId).has("edit")) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noEdit);
+    const merged = new Set<string>();
+    if (this.opts.rebaseReparents) {
+      for (const { lineage } of links.slice(1)) {
+        if (lineage.parent === null || (await registry.get(lineageModelId(this.baseModelId, lineage)))?.state !== "merged") break;
+        merged.add(lineage.id);
+      }
+    }
+    const target = mergeTarget(links, lineage => merged.has(lineage.id));
+    if (!target || (rights && !rightsOn(rights, target.lineage.id).has("read"))) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noRead);
+    if (mainOnly && target.lineage.parent !== null) throw new BranchRefusal(REBASE_ONTO_MAIN_NESTED);
   }
 
   private async withParent(ref: BranchRef): Promise<BranchRef> {

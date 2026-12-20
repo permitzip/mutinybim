@@ -35,7 +35,7 @@ import { mergeSessionHandler } from "../merge/session";
 import type { ConnectionLineage } from "../authorization";
 import { lineageHistory } from "../lineages/history";
 import { LINEAGE_CHECKPOINT_EVERY, lineageCheckpointBody, openLineageHead, type LineageCheckpointStore, type OpenedLineageHead } from "../lineages/checkpoints";
-import type { LineageRow } from "../lineages/rights";
+import { LINEAGE_RIGHTS_WORDS, rightsOn, type LineageRow } from "../lineages/rights";
 import { LineageService, lineageActKey, type LineageActRecorder } from "../lineages/service";
 
 /** A host with authenticated sessions can bind the shared merge handler to
@@ -456,14 +456,19 @@ export class InMemoryBranchHost {
         sequencer.serialize(async () => {
           const current = (await this.registry.get(modelId)) ?? ref;
           const allRows = await this.registry.rows(base);
-          const hasOpenChild = allRows.some(
-            (r) => r.lineage.parent?.lineageId === current.branchId && r.lineage.state !== "merged" && r.lineage.state !== "closed",
-          );
+          // An open grandchild can still pin this history through a merged child.
+          const lookup = lineageLookup(allRows.map(row => row.lineage));
+          const hasOpenChild = allRows.some(({ lineage }) => lineage.state === "open" && lineage.parent &&
+            mergeTarget(lineageChain(lookup, lineage.id), ancestor => this.registry.stateOf(lineageModelId(base, ancestor)) === "merged")?.lineage.id === current.branchId);
           if (hasOpenChild) {
             throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
           }
           // Onto the parent, or across it onto the line it merged into (re-parent on merge).
           const { target, fork } = where();
+          if (who.lineage) {
+            const chain = await this.chainOf(modelId);
+            if (!chain || !rightsOn(who.lineage.rightsOf(chain), target.lineage.id).has("read")) throw new BranchRefusal(LINEAGE_RIGHTS_WORDS.noRead);
+          }
           const onto = servedOf(target.lineage.id);
           const [mainHeadModel, branchHeadModel] = await Promise.all([onto.store.head(), store.head()]);
           const computed = await computeBranchRebase({
@@ -495,6 +500,7 @@ export class InMemoryBranchHost {
               message: computed.message,
             };
           }
+          if (where().target.lineage.id !== target.lineage.id) throw new BranchRefusal("The parent changed. Try the rebase again.");
           // Rebasing can change records without submitting a sequencer command.
           const refusal = branchWriteRefusal(rule(), "direct");
           if (refusal) throw new BranchRefusal(refusal);

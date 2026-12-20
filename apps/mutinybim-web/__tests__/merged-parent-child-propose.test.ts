@@ -99,6 +99,15 @@ test("a branch whose parent merged proposes into Main and rebases onto Main", as
     const intoP = await open(c.branchId, c.modelId, "Ceilings into rooms", p.modelId);
     expect(intoP).toMatchObject({ targetId: p.branchId, targetName: "Rooms" });
 
+    const approvedForP = (await send({ action: "pullReview", id: intoP.id, version: intoP.version, decision: "approved" })).pull!;
+    expect(approvedForP.canMerge).toBe(true);
+    const agent: AgentMergeLogin = { userId, actorId: `agent:${userId}:run`, actorName: "Assistant", mayComment: false, current: async () => true };
+    const siblingPlanForP = await book.planForAgent(agent, sibling.branchId);
+    const editorPreview = await (await session(sibling.modelId)).mergeRequest({ type: "merge_preview" });
+    expect(editorPreview).toMatchObject({ type: "merge_preview_result", preview: { targetId: p.branchId } });
+    // Equal revision numbers on P and Main cannot prove which target was reviewed.
+    await edit(projectId, { type: "update_level", levelId: "upper", elevationMm: 4300 });
+
     // P merges into Main through its own pull request.
     await approveAndLand(await open(p.branchId, p.modelId, "Rooms"), p.modelId);
     expect(host.registry.stateOf(p.modelId)).toBe("merged");
@@ -110,10 +119,16 @@ test("a branch whose parent merged proposes into Main and rebases onto Main", as
     expect(moved.blockers).toContain("The branch or its parent changed. Refresh this pull request.");
     expect(await (await session(c.modelId)).mergeRequest({ type: "merge_apply", proposalId: moved.proposalId })).toMatchObject({ type: "merge_refused" });
 
+    const comparedWithMain = (await send({ action: "pullTransition", id: moved.id, version: moved.version, event: "refresh" })).pull!;
+    expect((await head(projectId)).revision).toBe(siblingPlanForP.pin.mainHead);
+    await expect(book.proposeForAgent(agent, siblingPlanForP.pin)).rejects.toMatchObject({ status: 409 });
+    expect(comparedWithMain.canMerge).toBe(false);
+    expect(comparedWithMain.reviewers).toContainEqual(expect.objectContaining({ id: userId, state: "pending" }));
+
     // C after P merged, and Main changing the field C changed.
     await edit(c.modelId, { type: "create_level", levelId: "closet", name: "Ceiling closet", elevationMm: 3000 });
     await edit(projectId, { type: "update_level", levelId: "upper", name: "Level 2" });
-    const refreshed = (await send({ action: "pullTransition", id: moved.id, version: moved.version, event: "refresh" })).pull!;
+    const refreshed = (await send({ action: "pullTransition", id: moved.id, version: comparedWithMain.version, event: "refresh" })).pull!;
     expect(refreshed).toMatchObject({ targetId: null, targetName: "Main", baseRevision: c.baseRevision, mainHead: (await head(projectId)).revision });
     expect(refreshed).not.toHaveProperty("outdated");
     expect(new Set(refreshed.elementIds)).toEqual(new Set(["mezz", "upper", "closet"]));
@@ -123,7 +138,6 @@ test("a branch whose parent merged proposes into Main and rebases onto Main", as
     })]);
 
     // An assistant reads the same conflict (what pullRequests.conflicts(ctx) reports to a script).
-    const agent: AgentMergeLogin = { userId, actorId: `agent:${userId}:run`, actorName: "Assistant", mayComment: false, current: async () => true };
     expect((await book.forAgent(agent, { action: "pullGet", id: refreshed.id, live: true })).pull).toMatchObject({
       targetName: "Main", conflicts: [expect.objectContaining({ elementId: "upper", fields: [expect.objectContaining({ path: "name" })] })],
     });
@@ -156,6 +170,21 @@ test("a branch whose parent merged proposes into Main and rebases onto Main", as
     const siblingPull = await open(sibling.branchId, sibling.modelId, "Ceiling heights");
     expect(siblingPull).toMatchObject({ targetName: "Main", baseRevision: main.revision, elementIds: ["mezz"] });
     expect(siblingPull.conflicts ?? []).toEqual([]);
+
+    // Multiple revisions on a parent can land in a single revision on Main.
+    // The child's fork number then exceeds Main's head, despite the successful merge.
+    const options = await host.registry.create({ ...fork, name: "Options", baseRevision: main.revision });
+    for (const name of ["Roof A", "Roof B", "Roof C"]) {
+      await edit(options.modelId, { type: "update_level", levelId: "roof", name });
+    }
+    const detail = await host.registry.createChild({ ...fork, parent: options, name: "Roof detail", baseRevision: (await head(options.modelId)).revision });
+    await edit(detail.modelId, { type: "update_level", levelId: "roof", elevationMm: 9100 });
+    await approveAndLand(await open(options.branchId, options.modelId, "Roof options"), options.modelId);
+    expect((await head(projectId)).revision).toBeLessThan(detail.baseRevision);
+    const roof = await open(detail.branchId, detail.modelId, "Roof detail");
+    expect(roof).toMatchObject({ targetId: null, elementIds: ["roof"] });
+    await approveAndLand(roof, detail.modelId);
+    expect((await head(projectId)).elements.roof).toMatchObject({ name: "Roof C", elevationMm: 9100 });
     await store.flush();
   } finally {
     for (const close of closers) close();
