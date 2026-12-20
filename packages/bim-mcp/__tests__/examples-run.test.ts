@@ -157,6 +157,37 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("hosted-finish draws the approved patch and the upper slab on the G-915 section", async () => {
+    const { model } = await run("hosted-finish");
+    const source = KIT_EXAMPLE_SOURCES["hosted-finish"] ?? "";
+    const review = await runScriptThroughCoreTools(model, source, {
+      repoRoot: REPO_ROOT, apply: false, acceptReports: true, values: { prepare: false },
+    });
+    const report = review.preview?.report as { value: { status: string; receipt: { digest: string } } }[];
+    expect(report[0]?.value.status).toBe("reviewed");
+    const confirmed = await runScriptThroughCoreTools(model, source, {
+      repoRoot: REPO_ROOT, apply: true, values: { prepare: false, confirm: report[0]!.value.receipt.digest },
+    });
+    expect(confirmed.ok).toBe(true);
+    const { scene, frame } = buildViewScene(confirmed.model, "o38-cut");
+    const cuts = scene.primitives.flatMap((p) => p.kind === "line" && p.a.y === p.b.y ? [[
+      Math.round((p.b.x - p.a.x) * frame.scale), Math.round(frame.modelCenter.y + (frame.center.y - p.a.y) * frame.scale),
+    ]] : []);
+    expect(cuts).toContainEqual([3000, 38800]);
+    expect(cuts).toContainEqual([10000, 39750]);
+
+    // The ceiling height on the lower plan must clear both the room label and the section marker.
+    const sheet = buildSheetSceneFor(confirmed.model, "o38-sheet", { projectName: "Hosted finish" });
+    const height = sheet.primitives.find((p) => p.kind === "text" && p.text.startsWith("CLOUD "));
+    if (height?.kind !== "text") throw new Error("Missing the G-915 finish height");
+    const room = sheet.primitives.find((p) => p.kind === "text" && p.text === "F-38");
+    if (room?.kind !== "text") throw new Error("Missing the G-915 room number");
+    expect(Math.abs(room.at.y - height.at.y)).toBeGreaterThan(room.size + height.size);
+    expect(sheet.primitives.filter((p) => p.kind === "line" && p.a.y === p.b.y &&
+      Math.abs(p.a.y - height.at.y) < height.size && Math.min(p.a.x, p.b.x) <= height.at.x &&
+      Math.max(p.a.x, p.b.x) >= height.at.x)).toEqual([]);
+  }, 120_000);
+
   it("insulation-fit measures the same Showcase gap against two expectations without an edit", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["insulation-fit"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

@@ -1629,6 +1629,13 @@ export default defineScript({
     topics: ["wall", "move", "join", "disjoin", "architecture"],
   },
   {
+    name: "building.storeyWallFacePartCopy",
+    summary: "Review one type-default native wall-face part, optionally with its dedicated single-device electrical branch, on a selected wall on another storey. Use exact source, host and new IDs, a target station and a face. Read the complete saved model. Omit the digest for review. Supply that exact digest in a follow-up to stage for normal approval. Select a source link, unused link ID and free position on the same panel for a branch. The report lists other wall parts and openings omitted. Marks and descriptions start blank.",
+    signature: "storeyWallFacePartCopy(ctx: ScriptContext, spec: StoreyWallFacePartCopySpec): StoreyWallFacePartCopyReview",
+    example: layout(`    ctx.report("Mounted part remap", building.storeyWallFacePartCopy(ctx, { sourcePartId: "review-receptacle", sourceWallId: "lower-wall", targetWallId: "upper-wall", copyId: "upper-receptacle", targetStation: units.mm(900), targetSide: -1 }));`, '{ all: true }'),
+    topics: ["storey", "wall", "wall face", "part", "copy", "remap", "approval", "copy circuit", "selected system", "storey copy", "copy receptacle", "host remap", "electrical branch"],
+  },
+  {
     name: "building.compareWallAlternatives",
     summary: "Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements). Call before staging edits. Each proposal must name the exact model ID and saved input revision used to prepare it. Requires a complete input snapshot (up to 4096 records) and 1 to 16 selected wall IDs. Totals are for the selected IDs only, not the whole design. An absent ID is different from an unsupported record. A native refusal or a stale pin is not a measured outcome. No ID matching by position, no cost estimate, and neither edit is staged or applied. Include all model records in your script's existing reads; the helper makes no other reads.",
     signature: "compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult",
@@ -1944,6 +1951,13 @@ export default defineScript({
     signature: "wallGapRepairPreview(ctx: ScriptContext, spec: { level: string; inside: PlanPoint }): WallGapRepairPreview",
     example: layout('    const review = building.wallGapRepairPreview(ctx, { level: "L1", inside: { x: units.ft(9), y: units.ft(6) } });\n    ctx.report("Wall gap repair", review);'),
     topics: ["wall gap", "open room", "repair wall end", "room from walls"],
+  },
+  {
+    name: "building.reviewHostedFinish",
+    summary: "Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story. Include reads.all and supply the clearance assumptions and revision. A reviewed receipt digest proposes one native ceiling with ordinary approval. No fixes, load path or structural capacity are designed. Save the worked example before running it with prepare=false. After approval, the section on G-915 cuts the finish at its level plus height.",
+    signature: "reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult",
+    example: KIT_EXAMPLE_SOURCES["hosted-finish"]!,
+    topics: ["ceiling", "room-hosted finish", "room ceiling", "ceiling under slab", "ceiling gap", "section", "upper slab", "headroom", "approval"],
   },
   {
     name: "building.ceiling",

@@ -20,6 +20,7 @@ export * from "./ids";
 export * from "./derived-id";
 export { editDistance } from "./edit-distance";
 export * from "./part-commands";
+export { planWallFacePartCopy, wallFacePartCopyInputSchema, type WallFacePartCopyBasis, type WallFacePartCopyInput, type WallFacePartCopyOptions, type WallFacePartCopyPlan } from "./part-model/storey-wall-face-copy";
 export * from "./part-model";
 export * from "./part-mount";
 export * from "./part-lying";

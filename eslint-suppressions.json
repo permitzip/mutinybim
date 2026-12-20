@@ -2375,6 +2375,11 @@
       "count": 2
     }
   },
+  "packages/bim-pack-electrical/src/connections/wall-face-device-copy.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-pack-electrical/src/diagrams/controls-diagram.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -2936,7 +2941,7 @@
   },
   "packages/bim-script/src/reference-entries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 80
+      "count": 81
     }
   },
   "packages/bim-script/src/sheet-values-check.ts": {
