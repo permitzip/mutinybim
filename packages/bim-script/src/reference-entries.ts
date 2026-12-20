@@ -703,10 +703,10 @@ export default defineScript({
   },
   {
     name: "ctx.model.linkedModels",
-    summary: "Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. For read-only reports, documents.renderSheet proofs or sheet PDF exports on a direct open proposal in MutinyBIM Web, first collect every host revision on Main, then supply that complete array in reads.linkedRevisions on the copy. Requires edit access to the copy and current Main access. A changed link, version or placement requires new revisions. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.",
+    summary: "Compact summaries of every linked IFC/architectural reference model attached by the host or referenced by the model's levels/views (`id`, `name`, `format`, `source`, `revision?`, `elementCount`, `wallCount`, `openingCount`, `spaceCount`, `levelCount`). Calling `ctx.model.linkedModels()` automatically hydrates linked sources. On an open proposal in MutinyBIM Web, made from Main or from another open proposal, reads.linked reads the linked models Main registers, for edits and reports alike (example branch-linked-register). The preview returns linked_revisions, apply_with.args carries them, and bim_apply_output refuses and names the current revisions once a link, version or placement changes. Requires edit access to the copy and current Main access. To pin a run to one registration, collect every host revision on Main (example branch-ifc-revisions) and supply that complete array in reads.linkedRevisions on the copy. documents.renderSheet proofs and sheet PDF exports on a copy need those pins. Run other exports separately. Use reads.all and checks.clashes(ctx, { scope: 'all', includeLinked: true }) to check saved copy geometry against those bounds.",
     signature: "model.linkedModels(): readonly LinkedModelSummary[]",
     example: layout(`    const linked = ctx.model.linkedModels();\n    ctx.report("Linked models", linked);`, '{ levels: true, linked: true }'),
-    topics: ["linked", "linked models", "ifc", "architecture", "reference model", "background", "linkedModels", "linkedRevisions", "branch IFC", "branch sheet", "branch IFC PDF", "pinned sheet background"],
+    topics: ["linked", "linked models", "ifc", "architecture", "reference model", "background", "linkedModels", "linkedRevisions", "linked_revisions", "branch IFC", "branch linked edit", "branch of a branch", "branch sheet", "branch IFC PDF", "pinned sheet background"],
   },
   {
     name: "ctx.model.linkedPointSamples",
@@ -1832,6 +1832,22 @@ export default defineScript({
     topics: ["room", "rejoin", "split", "space", "separation line", "dependencies"],
   },
   {
+    name: "building.passageBottleneckEvidence",
+    summary: "Compare up to 32 explicitly selected plan sections by modeled width. Give an exact level id, a square cross-section of a drawn axis-aligned rectangular space, or a native door with its host wall in the read slice. Widths are typed lengths. Every tying section is listed. If any selection can't be measured, the limiting width is not checked. This does not find a path or check actual clear width, leaf swing, frames, fixtures, obstructions, height, or code compliance.",
+    signature: "passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence",
+    example: layout(`    const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const corridor = building.space(ctx, { level, number: "C-1", name: "Main passage",
+      outline: [pt(0, 0), pt(6000, 0), pt(6000, 1200), pt(0, 1200)] });
+    const endWall = building.wall(ctx, { level, from: pt(0, 0), to: pt(0, 1200), thickness: units.mm(150), height: units.mm(3000) });
+    const door = building.door(ctx, { wall: endWall, along: units.mm(600), width: units.mm(900), mark: "C-01" });
+    ctx.report("Modeled passage widths", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space: corridor, from: pt(3000, 0), to: pt(3000, 1200) },
+      { kind: "door_opening", opening: door },
+    ] }));`, '{ levels: true, kinds: ["space", "wall", "opening"] }'),
+    topics: ["passage", "bottleneck", "corridor", "modeled width", "door opening", "plan section"],
+  },
+  {
     name: "building.layoutSpaceRegion",
     summary: "Generate up to nine placements of one drawn room without changing its shape. Name the level, the moved room, and each kept room in reads. The native redraw guard checks each placement. Copy an accepted ID and the input digest from the review to stage an option; staging still needs normal approval. To carry reviewed saved outline changes to kept rooms, pass the earlier editBasis, exact reviewed revision and the changed kept IDs in carry. A changed room that the generator would move is a conflict. This is a grid sample, not a room-program or engineering solver.",
     signature: "layoutSpaceRegion(ctx: ScriptContext, input: SpaceRegionLayout): SpaceRegionLayoutReport",
@@ -1943,6 +1959,14 @@ export default defineScript({
     example: KIT_EXAMPLE_SOURCES["ceiling-thickness"] ?? "",
     topics: ["ceiling", "ceiling thickness", "thick", "board", "acoustic tile", "gypsum ceiling", "ifc import", "resize"],
     searchPhrases: ["make the ceiling thicker", "change ceiling thickness", "set ceiling board thickness"],
+  },
+  {
+    name: "building.layers",
+    summary: "A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie). Its own layer set, else its type's; null when it names none.",
+    signature: "layers(ctx: ScriptContext, elementId: string): ElementLayers | null",
+    example: KIT_EXAMPLE_SOURCES["ifc-layers"] ?? "",
+    topics: ["layers", "material layers", "layer set", "assembly", "build-up", "ifc import", "ifc export", "exterior side", "wall layers", "slab layers"],
+    searchPhrases: ["what layers does this wall have", "read wall build-up", "layers from ifc"],
   },
   {
     name: "building.ceilingTileCenter",
@@ -4596,12 +4620,24 @@ export default defineScript({
   },
   {
     name: "pullRequests.get",
-    summary: "Read one hosted pull request with discussion threads, reactions, participants, blockers, current checks, events and up to 200 recent branch commits. When submitted is present, it identifies the revisions awaiting re-submission. Set reads.pullRequests to its id from pullRequests.list. Hosts without this service return null.",
+    summary: "Read one hosted pull request with discussion threads, reactions, participants, blockers, current checks, events and up to 200 recent branch commits. When the comparison conflicts with the target, a blocker names the first conflicting element ids and conflicts lists each one (see pullRequests.conflicts). When submitted is present, it identifies the revisions awaiting re-submission. Set reads.pullRequests to its id from pullRequests.list. Hosts without this service return null.",
     signature: "get(ctx: ScriptContext): ScriptPullRequest | null",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
     ctx.report("Review", pr ? { title: pr.title, version: pr.version, threads: pr.threads.slice(-3), commits: pr.commits?.slice(-5), checks: pr.checks } : "Hosted reviews unavailable");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
     searchPhrases: ["read pull request discussion", "read model PR", "show pull request checks", "who reviewed this pull request"],
     topics: ["model PR", "pull request", "review history", "checks", "discussion", "reviewers"],
+  },
+  {
+    name: "pullRequests.conflicts",
+    summary: "List what stops a hosted pull request merging cleanly: each element that conflicts with the target at the revisions pullRequests.get reports, with elementId, elementKind, elementName, the kind of conflict (both_modified, deleted_on_main, deleted_on_branch, both_added, connection, duplicate_document), words that say how to settle it, and fields with each conflicting path. A short value comes whole as base, ours (the target) and theirs (the branch). A long list, map or text comes as compact: its size on each side with added, removed and changed counts and up to 5 ids each, never three full copies. Private notes are named and withheld. Up to 25 conflicts; pullRequests.get(ctx).conflictsCount is the total when more. Empty when nothing conflicts; null on hosts without model reviews. Set reads.pullRequests to the request id. Fix a conflict with an ordinary edit on the branch (make the field match the target, or redo the change), then read again: once nothing conflicts, the author or the model owner submits the latest revisions for review.",
+    signature: "conflicts(ctx: ScriptContext): readonly ScriptPullConflict[] | null",
+    example: pullLayout(`    const conflicts = pullRequests.conflicts(ctx);
+    ctx.report("Conflicts", conflicts === null ? "Hosted reviews unavailable" : conflicts.map(c => ({
+      id: c.elementId, element: c.elementName ?? c.elementKind, kind: c.kind,
+      fields: c.fields?.map(f => f.compact ? { path: f.path, ours: f.compact.ours, theirs: f.compact.theirs } : f),
+    })));`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["which elements conflict in a pull request", "list merge conflicts", "resolve the merge conflicts on the branch", "pull request blocked by conflicts", "conflicting fields", "why can't this branch merge"],
+    topics: ["model PR", "pull request", "merge conflict", "conflicts", "blockers", "both modified", "branch"],
   },
   {
     name: "pullRequests.comment",
@@ -4661,7 +4697,7 @@ export default defineScript({
   },
   {
     name: "branches.mergeInto",
-    summary: "Requests merging one hosted branch into another: `source` (default: the current branch) into `target` (id or exact name), with a field-level three-way merge from where they last agreed (the fork point, or the last merge between them). The preview lists creates, edits, deletes and structured conflicts (element ids and fields); resolve them with `resolutions` (`ours` = target, `theirs` = source, `custom` + `value`). Each merge lands as one revision on the target, keeping element ids. Approval is required unless the owner allows unattended merges between verified development branches into the active branch. Closing the source always asks. Removing a level, host, type or system that the target's new or changed records still stand on is a `deleted_on_branch` conflict on the removed record with `dependentIds` (the records that use it), never a silent orphan: `ours` keeps it; move or remove those records first to take the removal. A carried record that uses something the target removed is a `deleted_on_main` conflict. Each conflict's `words` name the two branches (never Main) and end with how to settle it: resolve, then preview the merge again. An element the merge would change that is locked or pinned on the target (its own lock: existing conditions or issued work; or a locked element, group or category) is a `locked_on_target` conflict with `lock` (`kind`, `reason`, `by`), named in the preview because landing it would be refused: release the lock on the target first (`building.unlock` for a pin, the editor for element, group or category locks), or keep the target's copy with `ours`. `ours` on the whole element also applies to an element without a conflict (created, changed, auto-merged or removed by the source): its incoming change and connections are left out. The answer's `resolutions` reports each one as `applied`, `not_applied` (with words) or `unmatched` (no such id in this merge). Long id lists in the answer show the first 50 with `<list>_count`. `closeSource: true` also requires edit access to the source and closes it after the merge. Refused when the target is Main: Main only changes through `branches.proposeMerge`. Run in its own script without model edits.",
+    summary: "Requests merging one hosted branch into another: `source` (default: the current branch) into `target` (id or exact name), with a field-level three-way merge from where they last agreed (the fork point, or the last merge between them). The preview lists creates, edits, deletes and structured conflicts (element ids with their kind and name, and fields: short values whole, a long list, map or text as `compact` counts with a few added, removed and changed ids); resolve them with `resolutions` (`ours` = target, `theirs` = source, `custom` + `value`). Each merge lands as one revision on the target, keeping element ids. Approval is required unless the owner allows unattended merges between verified development branches into the active branch. Closing the source always asks. Removing a level, host, type or system that the target's new or changed records still stand on is a `deleted_on_branch` conflict on the removed record with `dependentIds` (the records that use it), never a silent orphan: `ours` keeps it; move or remove those records first to take the removal. A carried record that uses something the target removed is a `deleted_on_main` conflict. Each conflict's `words` name the two branches (never Main) and end with how to settle it: resolve, then preview the merge again. An element the merge would change that is locked or pinned on the target (its own lock: existing conditions or issued work; or a locked element, group or category) is a `locked_on_target` conflict with `lock` (`kind`, `reason`, `by`), named in the preview because landing it would be refused: release the lock on the target first (`building.unlock` for a pin, the editor for element, group or category locks), or keep the target's copy with `ours`. `ours` on the whole element also applies to an element without a conflict (created, changed, auto-merged or removed by the source): its incoming change and connections are left out. The answer's `resolutions` reports each one as `applied`, `not_applied` (with words) or `unmatched` (no such id in this merge). Long id lists in the answer show the first 50 with `<list>_count`. `closeSource: true` also requires edit access to the source and closes it after the merge. Refused when the target is Main: Main only changes through `branches.proposeMerge`. Run in its own script without model edits.",
     signature: "mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void",
     example: layout(`    branches.mergeInto(ctx, {\n      source: "Plumbing",\n      target: "Unified construction set",\n      summary: "Condensate interface",\n      // Settle a conflict (ours = target, theirs = source):\n      // resolutions: [{ elementId: "sd-1", choose: "theirs" }],\n      // Keep the target's copy of an element (a pinned wall, or any change without a conflict):\n      // resolutions: [{ elementId: "wall-1", choose: "ours" }],\n    });\n    ctx.label("Merge Plumbing into the unified construction set");`, "{}"),
     searchPhrases: ["into another branch", "merge into another branch", "merge branch into branch", "combine branches", "integrate trade branches", "trade branch into unified branch", "merge deleted level conflict", "orphaned elements after merge", "merge refused locked element", "merge pinned element on target", "locked on target", "keep target copy ours", "resolution ignored", "auto merged ours"],
@@ -4685,7 +4721,7 @@ export default defineScript({
   },
   {
     name: "branches.rebase",
-    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. A record this branch already stores that the rebase carries unchanged (the parent never touched it) is kept as stored even when it breaks a rule it was saved before (a part type body naming a material by display name): the saved result's `warnings` (`element_ids`, `words`) name each, so fix it on the branch. A record the rebase changes, a resolved conflict, or one the parent's change breaks is still checked and refused. Run in its own script without model edits.",
+    summary: "Requests pulling the parent's latest changes into the current open branch with a field-level three-way merge: its parent branch, or Main for a branch started from Main (`onto` defaults to `\"parent\"`; `\"main\"` is only for a branch started from Main). Optional `resolutions` (`ours` = the line rebased onto, `theirs` = this branch). `branches.rebaseFromMain` is the older name. A record this branch already stores that the rebase carries unchanged (the parent never touched it) is kept as stored even when it breaks a rule it was saved before (a part type body naming a material by display name): the saved result's `warnings` (`element_ids`, `words`) name each, so fix it on the branch. A record the rebase changes, a resolved conflict, or one the parent's change breaks is still checked and refused. A rebase that conflicts changes nothing and answers `conflicts` as `branches.mergeInto` does: each element's id, kind and name with its fields, short values whole and a long list, map or text as `compact` counts (up to 25 conflicts, then `conflicts_count`). Run in its own script without model edits.",
     signature: "rebase(ctx: ScriptContext, spec?: BranchRebaseSpec): void",
     example: layout(`    branches.rebase(ctx, { summary: "Pick up the unified set's latest changes" });\n    ctx.label("Rebase this branch onto its parent");`, "{}"),
     searchPhrases: ["rebase onto parent", "pull parent changes", "update from parent branch", "rebase branch", "rebase refused old record", "rebase warnings"],
