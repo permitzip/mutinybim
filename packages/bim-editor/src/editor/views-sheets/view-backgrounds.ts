@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { isReferencePlan, type Level, type SheetReference, type ViewBackgrounds, type ViewElement } from '@permitzip/bim-kernel'
+import { isReferencePlan, modelLevels, sheetViewports, type ModelState, type Sheet, type Level, type SheetReference, type ViewBackgrounds, type ViewElement } from '@permitzip/bim-kernel'
 import { getDeviceBudgets } from '@permitzip/bim-viewer-3d/startup'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
 import { backgroundCutFor, sheetReferenceOf, type BackgroundCutContext, type ViewBackgroundCut } from '../../contracts/building-model/view-background-request'
@@ -174,6 +174,50 @@ export function pruneViewBackgroundCache(keepKeys?: ReadonlySet<string>): number
 
 function cutKey(req: ViewBackgroundCut, revision?: string) {
   return revision ? JSON.stringify([revision, req]) : JSON.stringify(req)
+}
+
+/** A linked cut may have failed even when the view inspector is closed. */
+export function sheetBackgroundNotice(views: readonly ViewElement[], states: Readonly<Record<string, BackgroundState>>): string | undefined {
+  for (const view of views) {
+    const result = states[view.id]
+    if (result?.state === 'error') return `${view.name} — Linked background unavailable. Reopen the view to retry. ${result.message}`
+    if (result?.state !== 'ready') continue
+    const skipped = result.notes[0]
+    if (skipped) return `${view.name} — Missing linked background for ${skipped.label}. ${skipped.reason} Check the view properties.`
+    if (result.leftNothing) return `${view.name} — No linked lines remain after the last change. Check the view properties.`
+  }
+  return undefined
+}
+
+/**
+ * The canvas can show an empty or earlier cut while a new one loads. A PDF
+ * must wait for the views of the revision being printed, which may differ
+ * from the one on screen when edits are pending. Share each in-flight cut.
+ */
+export async function sheetPrintBackgrounds(
+  port: ViewBackgroundsPort,
+  projectId: string,
+  model: ModelState,
+  sheet: Sheet,
+  context: Omit<BackgroundCutContext, 'elements'>,
+): Promise<ViewBackgrounds> {
+  if (!port) return {}
+  const levels = modelLevels(model)
+  const backgrounds: Record<string, readonly SheetReference[]> = {}
+  for (const { view } of sheetViewports(model, sheet)) {
+    const req = backgroundCutFor(view, levels, [], { ...context, elements: model.elements })
+    if (!req) continue
+    try {
+      const answer = await backgroundForFrom(port, projectId, req, cutKey(req, context.referenceRevision))
+      const skipped = answer.notes[0]
+      if (skipped) throw new Error(`${skipped.label} — ${skipped.reason}`)
+      backgrounds[view.id] = answer.references
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'Try again.'
+      throw new Error(`Could not print the linked background for “${view.name}”. ${reason}`)
+    }
+  }
+  return backgrounds
 }
 
 const NO_LEVELS: readonly Level[] = []
