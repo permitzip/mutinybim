@@ -14,7 +14,7 @@
 import { defineScript, structural, units } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "check",
+  kind: "layout",
   reads: { levels: true, kinds: ["beam", "service_catalog", "determination"], calc: ["struct.simple_beam"] },
   parameters: {},
   run(ctx) {

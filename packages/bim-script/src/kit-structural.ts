@@ -2,6 +2,8 @@ import type { ScriptContext } from "./context";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
+export type { StructuralLoadCriterionKey };
+
 export interface StructuralLoadCriteriaInput {
   /** Filter to one exact, stable model level id. */
   readonly levelId?: string;

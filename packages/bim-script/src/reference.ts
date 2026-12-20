@@ -1645,6 +1645,44 @@ export interface TechnicalRoomFitSpec { readonly equipmentId: string; readonly d
 export interface TechnicalRoomFitReport { readonly basisId: string; readonly review: "geometry_only"; readonly basis: object; readonly variants: readonly object[]; readonly notChecked: readonly string[]; }
 /** A quantity with its kind; build one with units.* (stored in SI). */
 export interface Measure { readonly kind: string; readonly value: number }
+export type StructuralLoadCriterionKey = "superimposedDeadLoad" | "floorLiveLoad" | "roofLiveLoad" | "snowLoad" | "equipmentAllowance";
+export interface StructuralLoadCriterionValue {
+  readonly status: "unset" | "set"; readonly value: number | null; readonly unit: "psf"; readonly source: string | null;
+}
+export interface StructuralLoadCriteriaLevel {
+  readonly levelId: string; readonly name: string; readonly elevationMm: number;
+  readonly classification: "floor" | "roof" | null;
+  readonly classificationEvidence: {
+    readonly suggestion: "floor" | "roof" | null; readonly status: "suggested" | "unresolved" | "conflicting";
+    readonly floorDeckIds: readonly string[]; readonly roofDeckIds: readonly string[]; readonly roofIds: readonly string[];
+    readonly buildingStory: boolean | null;
+  };
+  readonly values: Readonly<Record<StructuralLoadCriterionKey, StructuralLoadCriterionValue>>;
+}
+export interface StructuralLoadCriteriaReadResult {
+  readonly recordStatus: "saved" | "not_saved"; readonly appliedToAnalysis: false; readonly message: string;
+  readonly governingLoadingStandard: {
+    readonly status: "recorded" | "unconfigured" | "unresolved"; readonly determinationKey: "code_of_record.structural.asce7";
+    readonly instrument: string | null; readonly edition: string | null; readonly sourceReference: string | null;
+    readonly adoptedAs: string | null; readonly hasUnconfirmedDraft: boolean; readonly message: string;
+  };
+  readonly levels: readonly StructuralLoadCriteriaLevel[];
+  readonly orphaned: readonly {
+    readonly levelId: string; readonly classification: "floor" | "roof"; readonly values: StructuralLoadCriteriaLevel["values"];
+  }[];
+}
+export interface StructuralSimpleBeamFromCriteriaResult {
+  readonly calc: "struct.simple_beam"; readonly beamId: string; readonly levelId: string; readonly levelName: string;
+  readonly criterion: Exclude<StructuralLoadCriterionKey, "equipmentAllowance">; readonly criterionSource: string | null;
+  readonly areaLoadPsf: number; readonly tributaryWidthFt: number; readonly lineLoadPlf: number; readonly spanFt: number;
+  readonly governingLoadingStandard: StructuralLoadCriteriaReadResult["governingLoadingStandard"];
+  readonly assumptions: {
+    readonly supportCondition: "simply_supported"; readonly loadCombinationApplied: false;
+    readonly structuralSelfWeightIncluded: false; readonly otherCriteriaCombined: false; readonly modelMutated: false;
+    readonly deflection: "calculated" | "not_calculated_missing_EI";
+  };
+  readonly calculation: RunResult;
+}
 export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
 export interface IssueVariantSheetSelection {
   readonly sheetId: string; readonly title: string; readonly number: string;

@@ -14,6 +14,7 @@ import {
   LINT_RULE_POINT,
   MATERIAL_POINT,
   NETWORK_ADAPTER_POINT,
+  PACK_READ_POINT,
   PARAMETER_SET_POINT,
   SECTION_PARAMETER_POINT,
   SERVICE_POINT,
@@ -28,7 +29,6 @@ import {
   type RuleDef,
 } from "@permitzip/bim-pack/runtime";
 import { CATALOG_ENTRY_POINT, MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
-import { PACK_READ_POINT } from "@permitzip/bim-kernel/packs";
 import { STRUCTURAL_MANIFEST } from "@permitzip/bim-kernel/packs";
 import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STRUCTURAL_BODIES } from "./bodies";
