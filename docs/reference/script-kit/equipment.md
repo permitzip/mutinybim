@@ -584,7 +584,7 @@ Gives placed parts a class, or clears it with `classId: null` (`set_element_clas
 setClass(ctx: ScriptContext, spec: { parts?: string | PlacedPart | readonly (string | PlacedPart)[]; type?: string; classId: string | null }): readonly string[]
 ```
 
-Topics: structural part, part is structure, mark part as structure, frame part, framing part, struct.framing_part, set_element_class, element class, class, classify, steel frame, metal building, frame column, base plate, cap plate, brace rod, rod bracing, purlin, girt, column in wall, false clash, clash role, clash-hard, structure, obstacle, generic part
+Topics: structural part, part is structure, mark part as structure, frame part, framing part, struct.framing_part, set_element_class, element class, class, classify, steel frame, metal building, base plate, cap plate, brace rod, rod bracing, purlin, girt, part in wall, obstacle, generic part
 
 <details><summary>Example script</summary>
 
