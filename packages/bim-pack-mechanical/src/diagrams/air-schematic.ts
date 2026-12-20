@@ -399,6 +399,10 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
 
 const UNIT_W = 32;
 const UNIT_H_MIN = 16;
+// Keep the two printed note boxes inside the unit, with a gap at the port.
+const MARK_INSET = 2.5;
+const PORT_INSET = 11.5;
+const MARK_WIDTH = UNIT_W - MARK_INSET - PORT_INSET - 1.5;
 const DX_TRUNK = 62;
 const DX_BRANCH = 64;
 const DY = 16;
@@ -622,8 +626,8 @@ export function layoutAirSchematic(roots: readonly DiagramNode[], opts: AirSchem
       const summaryLines = n.lines.slice(1);
       items.push({
         shape: "text",
-        at: pt(unitCenter.x - UNIT_W / 2 + 2.5, unitCenter.y + 1.6),
-        widthMm: UNIT_W - 12,
+        at: pt(unitCenter.x - UNIT_W / 2 + MARK_INSET, unitCenter.y + 1.6),
+        widthMm: MARK_WIDTH,
         lines: [markLine],
         nodeId: n.id,
         role: "equipment",
@@ -648,7 +652,7 @@ export function layoutAirSchematic(roots: readonly DiagramNode[], opts: AirSchem
         // Unwrapped crisp port tag inside right edge of unit box (`widthMm: 12` so RA/SA/EA/DISCH never wraps!)
         items.push({
           shape: "text",
-          at: pt(rightX - 11.5, cy + 1.4),
+          at: pt(rightX - PORT_INSET, cy + 1.4),
           widthMm: 10.5,
           lines: [{ text: pTag }],
           nodeId: n.id,
@@ -727,11 +731,14 @@ export function layoutAirSchematic(roots: readonly DiagramNode[], opts: AirSchem
           isCritTerminal && lossInWc !== undefined
             ? [...n.lines, { text: `CRIT · ΔP ${lossInWc.toFixed(2)} in.w.g.`, bold: true }]
             : n.lines;
-        // Place terminal mark + CFM (+ CRIT ΔP when governing) cleanly to the RIGHT of the symbol
+        // An inline device shares its row with the outgoing duct. Reserve the
+        // upper side for the duct size and load; print the device below. Keep
+        // the wider name box inside the next station, even in a chain.
+        const inline = n.children.length > 0;
         items.push({
           shape: "text",
-          at: pt(at.x + sym.w / 2 + 2.8, at.y + 2.6),
-          widthMm: isCritTerminal ? 44 : 34,
+          at: pt(at.x + sym.w / 2 + 2.8, at.y + (inline ? -1.4 : 2.6)),
+          widthMm: inline ? DX_BRANCH - TERM_SIZE - 10 : isCritTerminal ? 44 : 34,
           lines: termLines,
           nodeId: n.id,
           role: "equipment",
