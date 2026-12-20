@@ -59,7 +59,7 @@ list(ctx: ScriptContext): readonly SliceBranchInfo[]
 
 Topics: branch, branches, list branches, hosted branch, merge proposal, awaiting approval, merged, closed, proposal checks, pull request, ci
 
-Search phrases: merge proposed awaiting approval, pending merge proposal, did my branch merge, branch disappeared, lost branch, which branches wait for approval, branch proposal status, merge proposal checks, proof all changed sheets, review changed sheets, print proof on a pull request, checks on a merge proposal, ci on a pull request, automated checks before review, what did the merge checks find, pull request checks
+Search phrases: merge proposed awaiting approval, pending merge proposal, did my branch merge, branch disappeared, lost branch, which branches wait for approval, branch proposal status, merge proposal checks, proof all changed sheets, review changed sheets, checks on changed sheets, print proof on a pull request, checks on a merge proposal, ci on a pull request, automated checks before review, what did the merge checks find, pull request checks
 
 <details><summary>Example script</summary>
 
