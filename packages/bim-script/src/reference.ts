@@ -3218,6 +3218,14 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface SchoolLightingMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly minimumVa: number;
+  readonly continuousIncluded: boolean;
+  readonly citation: string;
+  readonly verified: boolean;
+}
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */
   readonly fixtureIds: readonly string[];
@@ -3534,6 +3542,20 @@ export interface BuildingCodeReport { readonly code: string; readonly summary: {
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
+export interface PathPiece {
+  readonly id: string;
+  readonly pointsMm: readonly { readonly x: number; readonly y: number; readonly z: number }[];
+  readonly lengthMm: number;
+  readonly radiusMm?: number;
+  readonly turnDeg?: number;
+}
+export interface PathTrace {
+  readonly status: "linked" | "open" | "broken";
+  readonly levelId: string | null;
+  readonly pieces: readonly PathPiece[];
+  readonly lengthMm: number | null;
+  readonly issues: readonly string[];
+}
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */
@@ -4752,6 +4774,15 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string; readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
+export interface UnitFlowRow {
+  readonly unitId: string; readonly unitName: string; readonly connector: string; readonly systemKind: string; readonly flowUnit: string;
+  readonly terminals: readonly { readonly partId: string; readonly name: string; readonly connector: string; readonly flow: number | null }[];
+  readonly loadPoints: readonly { readonly id: string; readonly name: string; readonly flow: number | null }[];
+  readonly connectedFlow: number; readonly unknownTerminals: number; readonly sharedWith: readonly string[];
+  readonly scheduledFlow: number | null; readonly scheduledFrom: "given" | "connector" | "part_value" | "not_set";
+  readonly difference: number | null; readonly state: "matches" | "over" | "under" | "unknown"; readonly line: string;
+}
+export interface UnitFlowsReport { readonly units: readonly UnitFlowRow[]; readonly summary: string }
 export type NodeRef = { readonly kind: string; readonly id: string; readonly provider?: string };
 export type EvidenceRegion = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
 export interface QuestionExchangeSelection {
