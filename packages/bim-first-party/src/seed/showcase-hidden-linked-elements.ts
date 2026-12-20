@@ -3,7 +3,7 @@ import { boxAabb, linkedContextOwner, linkedContextSolids, type Command, type Cr
 import { LINKED_ROOMS_SHOWCASE_SOURCE } from "./showcase-linked-rooms";
 
 /**
- * G-914: one linked element hidden in a view, by its IFC GlobalId, while the
+ * G-918: one linked element hidden in a view, by its IFC GlobalId, while the
  * rest of its category still draws. Today's case: an architect's file still
  * carries a superseded object (an old rooftop unit modelled as an
  * IfcBuildingElementProxy, say) beside trees, trim and gutters of the same
@@ -18,16 +18,16 @@ import { LINKED_ROOMS_SHOWCASE_SOURCE } from "./showcase-linked-rooms";
  * print uses, from the host's index of the file that G-913 carries.
  *
  * The pictures draw the linked file where the host links it (the
- * `showcase-ifc` MCP server, `documents.renderSheet(ctx, "G-914")`); the
+ * `showcase-ifc` MCP server, `documents.renderSheet(ctx, "G-918")`); the
  * live canvas and printed plans hide the same element by the same GlobalId.
  */
-const SHEET = "sheet-g914-hidden-linked-elements";
-const BOTH = "view-g914-linked-walls-both";
-const ONE_HIDDEN = "view-g914-linked-wall-hidden";
-const TABLE = "view-g914-linked-walls-table";
+const SHEET = "sheet-g918-hidden-linked-elements";
+const BOTH = "view-g918-linked-walls-both";
+const ONE_HIDDEN = "view-g918-linked-wall-hidden";
+const TABLE = "view-g918-linked-walls-table";
 export const HIDDEN_LINKED_SHOWCASE_SHEET = SHEET;
 export const HIDDEN_LINKED_SHOWCASE_VIEWS = { both: BOTH, oneHidden: ONE_HIDDEN, table: TABLE } as const;
-/** The linked model and the element G-914 hides: the Classroom's exterior wall in rooms.ifc. */
+/** The linked model and the element G-918 hides: the Classroom's exterior wall in rooms.ifc. */
 export const HIDDEN_LINKED_SHOWCASE_LINK = LINKED_ROOMS_SHOWCASE_SOURCE.linkId ?? LINKED_ROOMS_SHOWCASE_SOURCE.modelId;
 export const HIDDEN_LINKED_SHOWCASE_GLOBAL_ID = "200000000000000000000E";
 /** The neighbour of the same category and type that still draws: the Art Room's exterior wall. */
@@ -66,7 +66,7 @@ const COLUMNS = [
   { key: "oneHidden", label: "VIEW 2: ONE WALL HIDDEN" },
 ];
 
-/** Sheet G-914: two printed 3D views of the linked rooms and the table of what each prints. */
+/** Sheet G-918: two printed 3D views of the linked rooms and the table of what each prints. */
 export function showcaseHiddenLinkedElementsSheet(): Command[] {
   const view = (viewId: string, name: string, display: ReferenceDisplay): Command => ({
     type: "create_3d_view", viewId, name, cropBox: CROP, lookFrom: "south_west", projection: "orthographic", showCropBox: false,
@@ -94,9 +94,9 @@ export function showcaseHiddenLinkedElementsSheet(): Command[] {
         },
       },
     },
-    { type: "create_sheet", sheetId: SHEET, number: "G-914", name: "LINKED ELEMENTS HIDDEN ONE BY ONE", discipline: "general", group: "General", sortOrder: 914, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId: SHEET, number: "G-918", name: "LINKED ELEMENTS HIDDEN ONE BY ONE", discipline: "general", group: "General", sortOrder: 918, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g914-hidden-linked-elements", ownerId: SHEET, at: { x: 19, y: 21 }, width: 318, textSize: 2.5,
+      type: "create_text_note", itemId: "note-g918-hidden-linked-elements", ownerId: SHEET, at: { x: 19, y: 21 }, width: 318, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: HIDE ONE LINKED ELEMENT IN A VIEW, BY ITS IFC GLOBALID", bold: true }] },
         { runs: [{ text: "An architect's file can still carry superseded objects, such as an old rooftop unit modelled as a proxy at a location it no longer has. Hiding the whole IFC category would also hide the trees, trim and gutters modelled the same way. A view can hide that one element instead: its 3D canvas, its printed plans, sections and 3D views, and renderView and renderSheet all leave it out." }] },
@@ -104,8 +104,8 @@ export function showcaseHiddenLinkedElementsSheet(): Command[] {
         { runs: [{ text: `Script: documents.hideLinkedElements(ctx, view, { link: "${HIDDEN_LINKED_SHOWCASE_LINK}", globalIds: ["${HIDDEN_LINKED_SHOWCASE_GLOBAL_ID}"] }); documents.showLinkedElements brings it back. See the hide-linked-elements example.` }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g914-linked-walls-both", sheetId: SHEET, viewId: BOTH, center: { x: 94, y: 118 }, scale: 110 },
-    { type: "place_viewport", viewportId: "vp-g914-linked-wall-hidden", sheetId: SHEET, viewId: ONE_HIDDEN, center: { x: 258, y: 118 }, scale: 110 },
-    { type: "place_viewport", viewportId: "vp-g914-linked-walls-table", sheetId: SHEET, viewId: TABLE, center: { x: 180, y: 222 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g918-linked-walls-both", sheetId: SHEET, viewId: BOTH, center: { x: 94, y: 118 }, scale: 110 },
+    { type: "place_viewport", viewportId: "vp-g918-linked-wall-hidden", sheetId: SHEET, viewId: ONE_HIDDEN, center: { x: 258, y: 118 }, scale: 110 },
+    { type: "place_viewport", viewportId: "vp-g918-linked-walls-table", sheetId: SHEET, viewId: TABLE, center: { x: 180, y: 222 }, title: "none" },
   ];
 }

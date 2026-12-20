@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Showcase G-914: one linked IFC element hidden in a view by its GlobalId. The
+ * Showcase G-918: one linked IFC element hidden in a view by its GlobalId. The
  * second view leaves out the Classroom's exterior wall; the Art Room's exterior
  * wall, the same IFC category and type, still prints in both views.
  */
@@ -12,12 +12,12 @@ import {
 } from "../src/seed/showcase-hidden-linked-elements";
 import { LINKED_ROOMS_SHOWCASE_SOURCE } from "../src/seed/showcase-linked-rooms";
 
-const model: ModelState = createShowcaseDemoModel("showcase-g914");
+const model: ModelState = createShowcaseDemoModel("showcase-g918");
 const view = (id: string) => model.elements[id] as ViewElement;
 
-it("puts G-914 in the sheet list once, with both views and the table on it", () => {
-  expect(model.elements[HIDDEN_LINKED_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-914" });
-  expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-914")).toHaveLength(1);
+it("puts G-918 in the sheet list once, with both views and the table on it", () => {
+  expect(model.elements[HIDDEN_LINKED_SHOWCASE_SHEET]).toMatchObject({ kind: "sheet", number: "G-918" });
+  expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && Reflect.get(e, "number") === "G-918")).toHaveLength(1);
   const placed = Object.values(model.elements).filter((e) => e.kind === "viewport" && Reflect.get(e, "sheetId") === HIDDEN_LINKED_SHOWCASE_SHEET).map((e) => Reflect.get(e, "viewId"));
   expect(new Set(placed)).toEqual(new Set(Object.values(HIDDEN_LINKED_SHOWCASE_VIEWS)));
 });
@@ -49,5 +49,5 @@ it("tables what each view prints, worked by the same filter", () => {
 });
 
 it("leaves the model valid", () => {
-  expect(validateModel(model).filter((i) => i.elementIds?.some((id) => id.includes("g914")))).toEqual([]);
+  expect(validateModel(model).filter((i) => i.elementIds?.some((id) => id.includes("g918")))).toEqual([]);
 });

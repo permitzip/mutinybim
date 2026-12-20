@@ -12,7 +12,7 @@
  * `documents.showLinkedElements` brings it back.
  *
  * On the Showcase with its linked IFC files (the `showcase-ifc` MCP server)
- * it hides the Classroom's exterior wall of rooms.ifc, as sheet G-914 does.
+ * it hides the Classroom's exterior wall of rooms.ifc, as sheet G-918 does.
  * With no linked IFC loaded it says so and changes nothing.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
