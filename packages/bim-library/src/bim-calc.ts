@@ -35,16 +35,15 @@ export function schoolLightingMinimum2020(area: Measure) {
   if (area?.kind !== "area" || !Number.isFinite(area.value) || area.value <= 0) {
     throw new Error("Give a positive floor area for the school lighting check.");
   }
-  const row = { id: "school_university", revision: 1, name: "School or university", rates: [SCHOOL_LIGHTING_2020] };
-  const { lines } = densityLoads(row, SPACE_USE_RATE_TARGETS, { areaM2: measureIn(area, "m2"), occupants: null });
+  const { lines } = densityLoads(SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, { areaM2: measureIn(area, "m2"), occupants: null });
   const lighting = lines[0];
   if (!lighting || !Number.isFinite(lighting.value)) throw new Error("Check the school floor area and lighting rate.");
   return {
     areaFt2: measureIn(area, "ft2"),
-    vaPerFt2: SCHOOL_LIGHTING_2020.value,
+    vaPerFt2: SCHOOL_LIGHTING_2020.rates[0].value,
     minimumVa: lighting.value,
     continuousIncluded: true,
     citation: lighting.source,
-    verified: SCHOOL_LIGHTING_2020.cite.verified,
+    verified: SCHOOL_LIGHTING_2020.rates[0].cite.verified,
   };
 }

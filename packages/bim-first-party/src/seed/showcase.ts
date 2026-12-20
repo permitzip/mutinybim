@@ -57,7 +57,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { measure } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
+import { densityLoads, pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -112,8 +112,7 @@ import {
 } from "@permitzip/bim-pack-civil";
 import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm } from "@permitzip/bim-pack-electrical";
 import { convert, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
-import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
-import { spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
+import { SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
   BUILDING_ENVELOPE_THERMAL_SCHEDULE,
@@ -4541,7 +4540,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SHOWCASE EXERCISE: A PROJECT PROFILE", bold: true }] },
         { runs: [{ text: "Run the demand-profile example, or read HP-1 with ctx.read(\"electrical.loads\", { panel: \"HP-1\", nec_edition: \"2023\", profile }). Give a profile derived from nec-2023 with one line changed and a reason; the reason prints as that line's citation. Nothing is saved by the read. To keep one, save it as a demand_profile catalog record: its name is what a schedule stores." }] },
         { runs: [{ text: "A panel can also name its own profile with a reason (select the panel; in its Electrical properties, the Demand profile control takes the profile and its reason). Panel LP-1 does: its schedule on E-101 prints the profile and the reason. Without a reason the profile is not used, and the schedule says so. Demand facts typed on a panel feed a profile that reads them. They are written like floor_area=120; laundry_circuits=1 (made-up example values; no Showcase panel sets any)." }] },
-        { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${Math.round(schoolLightingMinimum2020(measure("area", 1000, "ft2")).minimumVa)} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
+        { runs: [{ text: `Separate school example  /  NEC 2020 Table 220.12  /  1,000 ft² gives ${Math.round(densityLoads(SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, { areaM2: measure("area", 1000, "ft2").value, occupants: null }).lines[0]!.value)} VA minimum including continuous loading. Verify the adopted rate. Run school-lighting to check another area.` }] },
         { runs: [{ text: "The figures in a project profile are the engineer's decision, not code values. A profile whose values are not yet checked against its source says UNVERIFIED on every schedule that uses it." }] },
       ],
     },

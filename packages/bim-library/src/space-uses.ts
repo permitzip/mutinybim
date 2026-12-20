@@ -161,7 +161,7 @@ const oa = (rp: number, ra: number) => [
 const light = (va: number) => ({ key: "lighting" as const, value: va, unit: "VA/ft2", cite: nec() });
 
 /** NEC 2020 Table 220.12, school/university, US customary column. Includes continuous loading. */
-export const SCHOOL_LIGHTING_2020 = light(3);
+export const SCHOOL_LIGHTING_2020 = { id: "school_university", revision: 1, name: "School or university", rates: [light(3)] } as const;
 
 /**
  * The built-in rows. Rates are the published 2021 IMC Table 403.3.1.1 values
@@ -239,7 +239,7 @@ export const BUILTIN_SPACE_USES: readonly SpaceUseRow[] = [
     name: "Classrooms (age 9 and over)",
     category: "Education",
     occupantsPer1000Ft2: { value: 35, cite: imc() },
-    rates: [...oa(10, 0.12), SCHOOL_LIGHTING_2020],
+    rates: [...oa(10, 0.12), ...SCHOOL_LIGHTING_2020.rates],
     occupantLoadFactor: { ft2PerOccupant: 20, area: "net", cite: ibc() },
     occupancy: { group: "E", cite: ipc() },
   },
