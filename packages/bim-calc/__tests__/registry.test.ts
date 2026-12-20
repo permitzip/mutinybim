@@ -99,7 +99,7 @@ describe("determinism and versioning", () => {
 describe("the catalogue", () => {
   const list = registry.list();
 
-  it("lists electrical, mechanical and plumbing calcs with a version, a JSON schema and an example", () => {
+  it("lists all first-party calcs with a version, a JSON schema and an example", () => {
     expect(list.map((c) => c.id)).toEqual([
       "civil.detention_routing",
       "civil.earthwork_balance",
@@ -163,6 +163,9 @@ describe("the catalogue", () => {
       "struct.rc_column",
       "struct.simple_beam",
       "struct.spread_footing",
+      "struct.w_beam_design",
+      "struct.w_beam_strength",
+      "struct.w_beam_strength_model",
       "struct.wall_footing",
     ]);
     for (const c of list) {
