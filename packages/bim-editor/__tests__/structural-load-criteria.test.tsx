@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
-import { DEFAULT_SETTINGS, GLOBAL_PARTITION, asElementId, asRevision, type ModelState } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, GLOBAL_PARTITION, asElementId, asRevision, catalogElementId, type ModelState } from '@permitzip/bim-kernel'
 import { useStructuralWorkflow } from '../src/editor/structural/use-structural-workflow'
 import { StructuralLoadCriteriaDialog } from '../src/editor/structural/StructuralLoadCriteriaDialog'
 import type { SubmitCommand } from '../src/editor/views-sheets/types'
@@ -83,6 +83,45 @@ describe('Structural Load Criteria project dialog', () => {
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
       entry: { type: 'structural_load_criteria', name: 'Project', levels: { L1: { classification: 'floor' } } },
     }), 'save Structural Load Criteria')
+  })
+
+  it('preserves an unsaved zero through unrelated edits and prevents overwriting a newer criteria record', async () => {
+    const submit = jest.fn(() => null)
+    const dialog = (state: ModelState) => <StructuralLoadCriteriaDialog open onOpenChange={jest.fn()} model={state} editBlocked={null} submit={submit} />
+    const { rerender } = render(dialog(model()))
+    await chooseClassification('Floor')
+    const field = () => screen.getByTestId('structural-load-L1-floorLiveLoad')
+    fireEvent.change(field(), { target: { value: '0' } })
+    rerender(dialog({ ...model(), revision: asRevision(2) }))
+    expect(field()).toHaveValue(0)
+
+    const id = catalogElementId('structural_load_criteria', 'Project')
+    const withFloorLoad = (value: number, revision: number) => ({
+      ...model({
+        [id]: {
+          id, kind: 'service_catalog', trade: 'structural', version: revision - 2, authoredRev: {}, partition: GLOBAL_PARTITION,
+          entry: { type: 'structural_load_criteria', name: 'Project', levels: { L1: { classification: 'floor', floorLiveLoad: { value, unit: 'psf' } } } },
+        },
+      }),
+      revision: asRevision(revision),
+    })
+    rerender(dialog(withFloorLoad(40, 3)))
+    expect(field()).toHaveValue(0)
+    const save = screen.getByTestId('structural-load-criteria-save')
+    expect(save).toBeDisabled()
+    expect(submit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard draft and reload' }))
+    expect(field()).toHaveValue(40)
+    expect(save).toBeEnabled()
+
+    fireEvent.change(field(), { target: { value: '0' } })
+    fireEvent.click(save)
+    expect(field()).toHaveValue(0)
+    rerender(dialog(withFloorLoad(0, 4)))
+    expect(save).toBeEnabled()
+    expect(field()).toHaveValue(0)
+    rerender(dialog(withFloorLoad(40, 5)))
+    expect(field()).toHaveValue(40)
   })
 
   it('blocks negative numeric values before submitting a command', async () => {

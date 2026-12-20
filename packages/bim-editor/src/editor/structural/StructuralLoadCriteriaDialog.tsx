@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CircleAlert, Trash2 } from 'lucide-react'
-import { modelLevels, type Command, type ModelState } from '@permitzip/bim-kernel'
+import { canonicalJson, modelLevels, type Command, type ModelState } from '@permitzip/bim-kernel'
 import {
   STRUCTURAL_LOAD_CRITERIA_NAME,
   STRUCTURAL_LOAD_CRITERIA_TYPE,
@@ -50,8 +50,7 @@ function criteriaDraft(criteria: StructuralLevelLoadCriteria | undefined): Draft
   return draft
 }
 
-function draftFrom(model: ModelState): Draft {
-  const state = structuralLoadCriteriaRecordState(model.elements)
+function draftFrom(state: ReturnType<typeof structuralLoadCriteriaRecordState>): Draft {
   if (state.status !== 'valid') return {}
   return Object.fromEntries(Object.entries(state.entry.levels).map(([id, criteria]) => [id, criteriaDraft(criteria)]))
 }
@@ -112,33 +111,48 @@ interface Props {
 /** Structural › Project settings › Structural Load Criteria. Saving never assigns a load or starts a calculation. */
 export function StructuralLoadCriteriaDialog({ open, onOpenChange, model, editBlocked, submit }: Props) {
   const [tab, setTab] = useState<'gravity' | 'lateral'>('gravity')
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(model))
+  const [edit, setEdit] = useState<{ base: string; draft: Draft; submitted?: string } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const canEdit = editBlocked === null
   const levels = useMemo(() => [...modelLevels(model)].sort((a, b) => a.elevationMm - b.elevationMm || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)), [model])
   const evidence = useMemo(() => structuralLoadClassificationEvidence(model), [model])
   const recordState = useMemo(() => structuralLoadCriteriaRecordState(model.elements), [model.elements])
+  // Compare the validated project record only. Other model revisions must leave a pending edit intact.
+  const saved = useMemo(() => ({ base: canonicalJson(recordState), draft: draftFrom(recordState) }), [recordState])
+  const draft = edit?.draft ?? saved.draft
+  const received = edit?.submitted === saved.base
+  const stale = edit !== null && edit.base !== saved.base && !received
   const loadingStandard = useMemo(() => structuralLoadingStandardOfRecord(model), [model])
   const currentIds = useMemo(() => new Set(levels.map((level) => String(level.id))), [levels])
   const orphanIds = useMemo(() => Object.keys(draft).filter((id) => !currentIds.has(id)).sort(), [draft, currentIds])
 
   useEffect(() => {
-    if (open) {
-      setDraft(draftFrom(model))
-      setError(null)
-      setNotice(null)
-    }
-  }, [open, model])
+    setEdit(null)
+    setError(null)
+    setNotice(null)
+  }, [open, model.modelId])
 
-  const updateLevel = (levelId: string, update: (current: DraftLevel) => DraftLevel) => {
-    setDraft((current) => ({ ...current, [levelId]: update(current[levelId] ?? EMPTY_LEVEL()) }))
+  // A successful submit only means the command is on its way. Keep the draft until it arrives.
+  useEffect(() => {
+    if (received) setEdit(null)
+  }, [received])
+
+  const updateDraft = (update: (current: Draft) => Draft) => {
+    setEdit((previous) => {
+      const { base, draft } = previous ?? saved
+      return { base, draft: update(draft) }
+    })
     setError(null)
     setNotice(null)
   }
 
+  const updateLevel = (levelId: string, update: (current: DraftLevel) => DraftLevel) => {
+    updateDraft((current) => ({ ...current, [levelId]: update(current[levelId] ?? EMPTY_LEVEL()) }))
+  }
+
   const save = () => {
-    if (!canEdit) return
+    if (!canEdit || stale) return
     if (recordState.status === 'invalid') {
       setError(recordState.message)
       return
@@ -166,11 +180,12 @@ export function StructuralLoadCriteriaDialog({ open, onOpenChange, model, editBl
       return
     }
     setError(null)
+    if (edit) setEdit({ ...edit, submitted: canonicalJson({ status: 'valid', entry: parsed.data }) })
     setNotice('Save submitted through the model edit flow. Saving does not assign loads or start a calculation; an explicit script can use one selected criterion after the required inputs are supplied.')
   }
 
   const clearOrphan = (levelId: string) => {
-    setDraft((current) => {
+    updateDraft((current) => {
       const next = { ...current }
       delete next[levelId]
       return next
@@ -186,8 +201,18 @@ export function StructuralLoadCriteriaDialog({ open, onOpenChange, model, editBl
         </DialogHeader>
         {editBlocked && <Alert><CircleAlert /><AlertTitle>View only</AlertTitle><AlertDescription>{editBlocked}</AlertDescription></Alert>}
         {recordState.status === 'invalid' && <Alert variant="destructive"><CircleAlert /><AlertTitle>Saved criteria need review</AlertTitle><AlertDescription>{recordState.message} Editing is disabled until the record is repaired.</AlertDescription></Alert>}
+        {stale && (
+          <Alert variant="destructive">
+            <CircleAlert />
+            <AlertTitle>Saved criteria changed while you were editing</AlertTitle>
+            <AlertDescription>
+              Copy any entries you want to keep before reloading the saved criteria.
+              <Button type="button" variant="outline" onClick={() => { setEdit(null); setError(null); setNotice(null) }}>Discard draft and reload</Button>
+            </AlertDescription>
+          </Alert>
+        )}
         {error && <Alert variant="destructive" data-testid="structural-load-criteria-error"><CircleAlert /><AlertTitle>Not saved</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-        {notice && <Alert data-testid="structural-load-criteria-notice"><AlertDescription>{notice}</AlertDescription></Alert>}
+        {notice && !stale && <Alert data-testid="structural-load-criteria-notice"><AlertDescription>{notice}</AlertDescription></Alert>}
         <Alert data-testid="structural-loading-standard" data-status={loadingStandard.status}>
           <AlertTitle>Governing loading standard</AlertTitle>
           <AlertDescription>
@@ -312,7 +337,7 @@ export function StructuralLoadCriteriaDialog({ open, onOpenChange, model, editBl
               </section>
             )}
             <div className="flex justify-end">
-              <Button type="button" onClick={save} disabled={!canEdit || recordState.status === 'invalid'} data-testid="structural-load-criteria-save">Save criteria</Button>
+              <Button type="button" onClick={save} disabled={!canEdit || stale || recordState.status === 'invalid'} data-testid="structural-load-criteria-save">Save criteria</Button>
             </div>
           </TabsContent>
           <TabsContent value="lateral">
