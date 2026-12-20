@@ -10,13 +10,13 @@ const Y0 = 250_000;
 // To a tenth of a millimetre: trunk C's shifted centrelines are whole inches north of its first piece.
 const at = (dxFt: number, dyFt: number) => pt(Math.round(X0 + dxFt * FT), Math.round((Y0 + dyFt * FT) * 10) / 10);
 
-export const FLAT_REDUCER_GROUP = "group-m218-flat-reducers";
-export const FLAT_REDUCER_SYSTEM = "sys-m218-flat-reducers";
-export const FLAT_REDUCER_SHEET = "sheet-m218";
-export const FLAT_REDUCER_ELEVATION = "view-m218-flat-reducers-elev";
-export const FLAT_REDUCER_PLAN = "view-m218-flat-reducers";
+export const FLAT_REDUCER_GROUP = "group-m220-flat-reducers";
+export const FLAT_REDUCER_SYSTEM = "sys-m220-flat-reducers";
+export const FLAT_REDUCER_SHEET = "sheet-m220";
+export const FLAT_REDUCER_ELEVATION = "view-m220-flat-reducers-elev";
+export const FLAT_REDUCER_PLAN = "view-m220-flat-reducers";
 /**
- * Three identical trunks, ids `m218-<trunk>-`: A keeps the system's concentric
+ * Three identical trunks, ids `m220-<trunk>-`: A keeps the system's concentric
  * reducers, B's are swapped to flat on top afterwards, and C is drawn with
  * reducers flat on the left (the tap side) from the start.
  */
@@ -31,12 +31,12 @@ const PIECE_FT = 12;
 const ORIGIN: Readonly<Record<string, readonly [number, number]>> = { a: [0, 0], b: [42, 0], c: [42, -14] };
 
 const ECCENTRIC = "duct.transition.eccentric";
-const SA = { id: FLAT_REDUCER_SYSTEM, kind: "supply_air" as const, name: "Supply Air (M-218 demo)" };
+const SA = { id: FLAT_REDUCER_SYSTEM, kind: "supply_air" as const, name: "Supply Air (M-220 demo)" };
 const rect = (w: number, h: number) => ({ shape: "rect" as const, width: w * IN, height: h * IN });
-const piece = (trunk: string, n: number) => `m218-${trunk}-${n}`;
+const piece = (trunk: string, n: number) => `m220-${trunk}-${n}`;
 
 /**
- * M-218: three 30"x20" supply trunks on Level 1 that step down to 24"x14"
+ * M-220: three 30"x20" supply trunks on Level 1 that step down to 24"x14"
  * and 16"x8", each size with a 10"x6" tap on its north side. Synthetic, on its
  * own system, far outside the campus and hidden in every other view.
  *
@@ -82,7 +82,7 @@ export function showcaseFlatReducerRuns(): readonly Command[] {
 /** A trunk's reducers, upstream first. */
 export function flatReducersOf(model: ModelState, trunk: string): readonly RunFitting[] {
   return Object.values(model.elements)
-    .filter((el): el is RunFitting => el.kind === "run_fitting" && el.fittingType === "transition" && el.id.startsWith(`m218-${trunk}-`))
+    .filter((el): el is RunFitting => el.kind === "run_fitting" && el.fittingType === "transition" && el.id.startsWith(`m220-${trunk}-`))
     .sort((p, q) => p.position.x - q.position.x);
 }
 
@@ -103,11 +103,11 @@ export function showcaseFlatReducerSwaps(model: ModelState): readonly Command[] 
 export function showcaseFlatReducerSheet(model: ModelState): readonly Command[] {
   const groupId = FLAT_REDUCER_GROUP;
   const ids = Object.values(model.elements)
-    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^m218-/.test(el.id))
+    .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting") && /^m220-/.test(el.id))
     .map((el) => el.id);
   const l1 = levelElevationOf(model.elements, "L1");
   return [
-    { type: "create_group", groupId, name: "M-218 Reducers Flat on One Side", description: "Three stepped supply trunks: concentric reducers, reducers flat on top and reducers flat on the tap side; shown only on M-218.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-220 Reducers Flat on One Side", description: "Three stepped supply trunks: concentric reducers, reducers flat on top and reducers flat on the tap side; shown only on M-220.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     // Looking north at A and B: A steps in on both faces, B's top of duct is one straight line. C is south of the cut.
     {
@@ -131,12 +131,12 @@ export function showcaseFlatReducerSheet(model: ModelState): readonly Command[] 
       crop: { min: at(-4, -19), max: at(82, 9) },
       props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
     },
-    { type: "create_sheet", sheetId: FLAT_REDUCER_SHEET, number: "M-218", name: "REDUCERS FLAT ON ONE SIDE", discipline: "mechanical", group: "Mechanical", sortOrder: 420 },
-    { type: "place_viewport", viewportId: "vp-m218-flat-reducers-elev", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_ELEVATION, center: { x: 400, y: 230 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-m218-flat-reducers", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_PLAN, center: { x: 400, y: 400 }, scale: 48 },
+    { type: "create_sheet", sheetId: FLAT_REDUCER_SHEET, number: "M-220", name: "REDUCERS FLAT ON ONE SIDE", discipline: "mechanical", group: "Mechanical", sortOrder: 422 },
+    { type: "place_viewport", viewportId: "vp-m220-flat-reducers-elev", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_ELEVATION, center: { x: 400, y: 230 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-m220-flat-reducers", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_PLAN, center: { x: 400, y: 400 }, scale: 48 },
     {
       type: "create_text_note",
-      itemId: "note-m218-flat-reducers",
+      itemId: "note-m220-flat-reducers",
       ownerId: FLAT_REDUCER_SHEET,
       at: { x: 45, y: 55 },
       width: 680,
