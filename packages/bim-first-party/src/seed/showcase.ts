@@ -222,6 +222,7 @@ import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-ra
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
+import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -284,6 +285,7 @@ const STANDALONE_AIR_SYSTEMS = [
   RISER_TAKEOFF_SYSTEM,
   RISER_DATUM_SYSTEM,
   RISER_CAP_SYSTEM,
+  FLAT_REDUCER_SYSTEM,
   AIRFLOW_SYSTEM,
   NECK_SWAP_SYSTEM,
   TYPICAL_FLOOR_SYSTEM,
@@ -7746,6 +7748,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
+  // M-217: stepped supply trunks whose eccentric reducers carry the run: flat on top by swap, flat on the tap side as drawn.
+  m = runCmds(m, showcaseFlatReducerRuns());
+  m = runCmds(m, showcaseFlatReducerSwaps(m));
+  m = runCmds(m, showcaseFlatReducerSheet(m));
   // M-211: ducts through wall openings made for them are penetrations, not hard clashes, even ending inside the wall.
   m = runCmds(m, showcaseWallOpeningRuns());
   m = runCmds(m, showcaseWallOpeningSheet(m));
