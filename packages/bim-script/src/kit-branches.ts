@@ -266,7 +266,8 @@ export const branches = {
   },
 
   /**
-   * Requests a merge proposal into the parent branch or Main. The person approves each apply; it never applies the merge.
+   * Requests a merge proposal into the parent branch or Main. An author or owner can also refresh a stale open pull request.
+   * Each submission requires approval and leaves the target unchanged.
    * Read available checks on the branch proposal in `branches.list`. The target branch can require complete checks with no errors on the latest revision.
    */
   proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void {

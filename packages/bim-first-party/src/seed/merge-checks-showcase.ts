@@ -47,7 +47,7 @@ export function mergeChecksShowcaseCommands(): readonly Command[] {
         paragraph("2. Open Propose merge to Main. Automated checks lists the findings over what the branch changed: clashes around the changed elements, validation issues naming them, and Print Proof on the sheets it changed, with counts by severity and the top findings."),
         paragraph("3. An agent proposes the same branch with branches.proposeMerge(ctx, { summary }) (the merge-proposal-checks example, step \"propose\"). The preview submits nothing. A person approves each apply, which saves the proposal step 2 would, in the same review list, with its checks."),
         paragraph("4. branches.list(ctx) carries each proposed branch's proposal and its checks (the example's default step). Each check says whether it ran; one that can't run never stops the others."),
-        paragraph("5. Checks allow a proposal. If the target requires passing checks, fix errors and refresh the proposal before merging."),
+        paragraph("5. Fix the findings. On a hosted branch the author or owner can run step \"propose\" again to refresh a stale pull request. Check the discussion version and both revisions before approving the refresh."),
       ],
     },
   ];

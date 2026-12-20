@@ -2127,6 +2127,23 @@ test("an approved script saves the editor's merge proposal for the person, and o
     const page = await (await fetch(base + String(asked.message).match(/\/approvals\/[0-9a-f-]{36}/)![0], { headers: { cookie: author } })).text();
     expect(page).toContain(`at Rev ${branchBefore!.revision} into Main at Rev ${mainBefore.revision + 1}`);
     expect(await listed()).toEqual(proposals);
+
+    // Commenting promotes the proposal into a full pull request. The same
+    // script must refresh its comparison without replacing the discussion.
+    const discussed = (await merges({ action: "pullComment", id: proposalId, version: pull.version, body: "Keep this thread" })).pull as Body;
+    const refresh = await run(client, 'branches.proposeMerge(ctx, { summary: "Updated comparison" });');
+    expect(refresh).toMatchObject({ status: "previewed", approval: "ask_every_time", nothing_changed: true,
+      proposal: { refreshes: proposalId, pull_version: discussed.version, target_head: mainBefore.revision + 1 } });
+    expect((await merges({ action: "pullGet", id: proposalId })).pull).toMatchObject({ mainHead: mainBefore.revision });
+    const refreshed = await approve((refresh.apply_with as { args: Body }).args);
+    expect(refreshed).toMatchObject({ status: "saved", refreshed: true });
+    const updated = (await merges({ action: "pullGet", id: proposalId })).pull as Body;
+    expect(updated).toMatchObject({ id: proposalId, status: "open", body: "Ready for review", mainHead: mainBefore.revision + 1,
+      canMerge: false, threads: [{ comments: [{ body: "Keep this thread" }] }] });
+    expect((updated.events as Body[]).at(-1)).toMatchObject({ kind: "refreshed", agent: { name: "Test Assistant" },
+      author: { id: principal.id }, body: expect.stringContaining("Updated comparison") });
+    expect((await app!.models.head(baseId)).revision).toBe(mainBefore.revision + 1);
+    expect(await app!.models.headFor(baseId, modelId)).toEqual(branchBefore);
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
