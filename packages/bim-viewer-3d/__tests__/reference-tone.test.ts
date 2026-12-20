@@ -306,6 +306,19 @@ describe("the viewer applies the tone to the linked model", () => {
     expect(calls).toContainEqual(["setVisible", [3, 4], false]);
   });
 
+  it("an element hidden by GlobalId is switched off; the rest of its category stays", async () => {
+    const { model, calls } = fakeModel({ IFCBUILDINGELEMENTPROXY: [3, 4] });
+    const guids: Record<string, number> = { "1Rtu0old0Proxy00000001": 3, "1Rtu0old0Proxy00000002": 4 };
+    Object.assign(model, { getLocalIdsByGuids: async (ids: string[]) => ids.map((g) => guids[g] ?? null) });
+    const viewer = viewerWith({ arch: model });
+    const tone = referenceTone(resolveReferenceDisplay({ visible: true, halftone: true, hiddenElements: ["1Rtu0old0Proxy00000001", "missing0000000000000000"] }, "3d", "architecture"));
+    expect(tone.hiddenGlobalIds).toEqual(["1Rtu0old0Proxy00000001", "missing0000000000000000"]);
+    expect(sameReferenceTone(tone, tone3d("halftone"))).toBe(false);
+    await viewer.setReferenceTone("arch", tone);
+    expect(calls).toContainEqual(["setVisible", [3], false]);
+    expect(calls.some((c) => c[0] === "setVisible" && c[2] === false && (c[1] as number[] | undefined)?.includes(4))).toBe(false);
+  });
+
   it("hidden hides the model object", async () => {
     const { model } = fakeModel();
     const viewer = viewerWith({ arch: model });

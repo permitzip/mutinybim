@@ -1109,6 +1109,10 @@ export class ModelViewer3D {
     entry.dirtyTone = false;
     const hidden: number[] = [];
     for (const o of tone.overrides) if (!o.visible) hidden.push(...(await this.categoryItems(entry, o.category)));
+    // Elements the view hides one by one, by GlobalId; the rest of their category stays.
+    if (tone.hiddenGlobalIds.length > 0) {
+      for (const localId of await entry.model.getLocalIdsByGuids([...tone.hiddenGlobalIds])) if (typeof localId === "number") hidden.push(localId);
+    }
     const hiddenChanged = hidden.length !== entry.toneHiddenIds.length || hidden.some((v, i) => v !== entry.toneHiddenIds[i]);
     entry.toneHiddenIds = hidden;
     await this.paintReference(id, entry);

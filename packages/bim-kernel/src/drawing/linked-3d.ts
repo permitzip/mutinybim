@@ -19,8 +19,9 @@ import { BUILDING_ROLE, hull2, type ElementSolid, type Piece } from "./solids";
  * overhead slabs, roofs and ceilings (anything of those whose bottom is above
  * the middle of the view's box), unless explicitly requested by category.
  * Each linked model follows the view's
- * linked-model display (`view.props.references`): hidden models and hidden
- * IFC categories are skipped.
+ * linked-model display (`view.props.references`): hidden models, hidden
+ * IFC categories and elements the view hides one by one (by GlobalId) are
+ * skipped.
  */
 
 /** IFC classes that are never context: volumes, voids and drafting. */
@@ -75,11 +76,13 @@ export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], vie
     const stored = view.props?.references?.[key] ?? view.props?.references?.[source.modelId];
     const shown = resolveReferenceDisplay(stored, "drawing", source.discipline ?? "other");
     if (!shown.visible) continue;
+    const hiddenOnes = shown.hiddenElements.length > 0 ? new Set(shown.hiddenElements) : null;
     for (const el of source.elements) {
       if (out.length >= MAX_LINKED_CONTEXT_ELEMENTS) return out;
       const rawClass = el.ifcClass.toUpperCase();
       const ifcClass = classOf(rawClass);
       if (NEVER.has(ifcClass)) continue;
+      if (hiddenOnes?.has(el.globalId)) continue;
       if (shown.categories[ifcClass]?.visible === false || shown.categories[rawClass]?.visible === false) continue;
       const [x0, y0, z0, x1, y1, z1] = el.box;
       if (![x0, y0, z0, x1, y1, z1].every(Number.isFinite)) continue;
