@@ -1596,6 +1596,29 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(r.report?.find((x) => x.label === "clashes")?.value).toEqual([]);
   }, 120_000);
 
+  it("duct-pressure-part-losses: the attenuator's type value, then the damper's and the diffuser's own, are counted in the fan's external static", async () => {
+    const r = await run("duct-pressure-part-losses");
+    interface Side { requiredEspInWc: number; partsCounted: { part: string; addsInWc: number }[]; partsLeftOut: string[] }
+    const value = r.report?.find((x) => x.label === "fanStaticPressure")?.value as { before: Side; after: Side; criticalPath: { step: string; kind: string; addsInWc: number; runningInWc: number }[] };
+    // Before: only the attenuator's type carries a drop. 0.12 in. w.g. at 1,000 CFM, carrying 800: 0.12 x 0.8² = 0.0768.
+    expect(value.before.partsCounted).toEqual([{ part: "SA-1 sound attenuator", addsInWc: 0.0768 }]);
+    expect([...value.before.partsLeftOut].sort()).toEqual(["S-101", "VD-1"]);
+    // After: the damper adds 0.05 x 0.8² = 0.032 and the diffuser 0.08 at its own airflow, in path order from the unit.
+    expect(value.after.partsCounted).toEqual([
+      { part: "SA-1 sound attenuator", addsInWc: 0.0768 },
+      { part: "VD-1 volume damper", addsInWc: 0.032 },
+      { part: "S-101 ceiling diffuser", addsInWc: 0.08 },
+    ]);
+    expect(value.after.partsLeftOut).toEqual([]);
+    expect(value.after.requiredEspInWc - value.before.requiredEspInWc).toBeCloseTo(0.032 + 0.08, 3);
+    // The running total ends at the fan's required external static.
+    expect(value.criticalPath[value.criticalPath.length - 1]?.runningInWc).toBeCloseTo(value.after.requiredEspInWc, 3);
+    // The values are on the model where a schedule or the Inspector reads them.
+    const byMark = (mark: string) => ofKind(r.model, "part").find((p) => field<string>(p, "mark") === mark);
+    expect(field<Record<string, unknown>>(byMark("VD-1"), "values")).toMatchObject({ "mechanical.pressure_drop": 0.05, "mechanical.pressure_drop_airflow": 1000 });
+    expect(field<Record<string, unknown>>(byMark("S-101"), "values")).toMatchObject({ "mechanical.pressure_drop": 0.08 });
+  }, 120_000);
+
   it("hvac-zone-map: the ducted split is one air loop with a terminal per room, the PTAC and the VPAK follow their stated heating, and the roof takes a roof type", async () => {
     const r = await run("hvac-zone-map");
     type Row = { unit: string; object: string; zones: string[]; controlZone?: string; controlZoneBasis?: string; heating?: string; capacity?: string; airflow?: string; efficiency?: string; terminals?: string[] };

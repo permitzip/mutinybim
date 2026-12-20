@@ -1564,6 +1564,8 @@ export interface HvacRatings {
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
 }
+/** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
+export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
@@ -2644,7 +2646,14 @@ export interface LinkedWallSegment {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
   readonly start: { readonly x: number; readonly y: number };
   readonly end: { readonly x: number; readonly y: number };
   readonly thicknessMm: number;
@@ -2659,7 +2668,20 @@ export interface LinkedOpening {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
+  /** Solar heat gain coefficient as the linked file states it, 0 to 1. */
+  readonly shgc?: number;
+  /** GlobalId of the linked wall it sits in, when known. */
+  readonly hostGlobalId?: string;
+  /** "ifc": the file relates them. "geometry": the wall whose plan box holds the opening's centre; check it. */
+  readonly hostSource?: "ifc" | "geometry";
   readonly openingKind: LinkedOpeningKind;
   readonly center: { readonly x: number; readonly y: number };
   readonly widthMm: number;
@@ -2668,14 +2690,26 @@ export interface LinkedOpening {
   readonly box: readonly [number, number, number, number, number, number];
 }
 export interface LinkedSpace {
-  /** Source of polygon and areaM2. Both can enclose space outside the room. */
-  readonly footprintSource: "hull" | "bounding_box";
+  /** Source of polygon, holes and areaM2. "mesh" (the room's body projected to plan), "profile", "boundary" and "outline" are the room's own outline. "hull" and "bounding_box" can enclose floor outside the room. A host may name another source. */
+  readonly footprintSource: "mesh" | "profile" | "boundary" | "outline" | "hull" | "bounding_box" | (string & {});
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** The room's name (IfcSpace LongName, else Name); its IFC class when the file gives none. */
   readonly name: string;
+  /** The room's number (IfcSpace Name). */
+  readonly number?: string;
+  /** The storey the linked file puts it on. */
+  readonly storey?: string;
+  /** Occupancy type and number of occupants as the linked file states them. */
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  readonly isExternal?: boolean;
   readonly box: readonly [number, number, number, number, number, number];
+  /** Counter-clockwise outer ring, model mm. */
   readonly polygon: readonly { readonly x: number; readonly y: number }[];
+  /** Clockwise rings cut out of the polygon; areaM2 leaves them out. */
+  readonly holes?: readonly (readonly { readonly x: number; readonly y: number }[])[];
   readonly baseMm: number;
   readonly topMm: number;
   readonly areaM2: number;
@@ -2689,6 +2723,21 @@ export interface LinkedModelElement {
   readonly kind: string;
   readonly box: readonly [number, number, number, number, number, number];
   readonly hull?: readonly number[];
+  /** Storey name in the linked file. */
+  readonly storey?: string | null;
+  /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */
+  readonly number?: string;
+  readonly typeName?: string;
+  readonly isExternal?: boolean;
+  readonly uValueWPerM2K?: number;
+  readonly shgc?: number;
+  readonly hostGlobalId?: string;
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  /** A room's plan outline, flat [x0, y0, x1, y1, …] in model mm, the rings cut out of it and how the host got it. Prefer linkedSpaces, which checks and winds them. */
+  readonly footprint?: readonly number[];
+  readonly footprintHoles?: readonly (readonly number[])[];
+  readonly footprintSource?: string;
 }
 export interface LinkedWallSnap {
   readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly wallAxis?: { start: { x: number; y: number }; end: { x: number; y: number } }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
@@ -4496,9 +4545,21 @@ export interface AirBalanceResult {
   readonly ok: boolean; readonly scope: "model" | "level" | "zone";
   readonly building: { readonly netCfm: number | null; readonly exhaustCfm: number | null; readonly makeupCfm: number | null; readonly outdoorCfm: number | null; readonly state: string | null } | null;
   readonly zones: readonly unknown[]; readonly issues: readonly { readonly severity: string; readonly message: string }[];
-  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
+  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly criticalPath: readonly AirPressureStep[]; readonly partsWithoutDrop: readonly { readonly elementId: string; readonly label: string }[]; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
   readonly raw: unknown;
 }
+/** One step of a duct system's critical path; kind "part" is an inline part or terminal counted from its entered pressure drop. Losses in in. w.g. */
+export interface AirPressureStep { readonly elementId: string; readonly label: string; readonly kind: "duct" | "fitting" | "part"; readonly lossInWc: number; readonly cumulativeInWc: number }
+export interface SetPressureDropSpec {
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** A pressure measure, or a number in inches of water. null clears this placement's own drop. */
+  readonly drop?: Measure | number | null;
+  /** The airflow the drop is rated at, CFM; omit when the drop is at the design airflow. */
+  readonly atCfm?: number | null;
+  /** Loss coefficient C on the velocity pressure at the part's fan-side duct connector. */
+  readonly lossCoefficient?: number | null;
+}
+export interface SetPressureDropResult { readonly partIds: readonly string[]; readonly updated: Readonly<Record<string, number | null>> }
 export type DamperKind = "volume" | "fire" | "smoke" | "fire_smoke" | "backdraft";
 export interface MountRegisterSpec {
   readonly segment: string;
