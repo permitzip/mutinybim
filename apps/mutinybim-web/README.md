@@ -644,6 +644,20 @@ be read, inspect the linked model status before printing. Hosted cuts use at
 most eight links, 150 MiB of visible IFC files and two concurrent requests.
 Section drawings and fabrication clearance checks use separate paths.
 
+A script that reads linked geometry (`reads: { linked: true }`) gets what the
+link's current version states, read from its converted file on each run:
+a room's number (IfcSpace `Name`), name (`LongName`), storey, occupancy and
+own outline, and a wall's, door's or window's name, type, `IsExternal`,
+thermal transmittance and solar heat gain. Nothing is kept between runs, so a
+link made before these were read needs no action. One thing does come from
+the conversion: the wall a door or window is cut into. A link converted
+before openings were kept reports the wall found round the opening in plan
+(`hostSource: "geometry"`). Choose **Upload a new version…** with the same
+IFC to convert it again; after that the file's own relation is used
+(`hostSource: "ifc"`). A whole property set is never handed to a script, only
+those values. A thermal transmittance is read only when the file's unit for it
+is the SI one, W/(m²·K).
+
 With managed IFC references, a signed-in assistant can use the built-in
 Web script on `/mcp`. Get examples with
 `bim_script_reference({topic:"ifc-placement"})`. Use a native model on Main.
@@ -905,6 +919,30 @@ seconds; Fly's health check allows 30). The **Start from** cards on My models
 never build it: they show the levels and sheets the Showcase seed declares
 (`SHOWCASE_OUTLINE` in `@permitzip/bim-first-party/seed`, checked against the
 real build by `packages/bim-first-party/__tests__/showcase-outline.test.ts`).
+
+### Optional web host adapter
+
+A site operator can keep a trusted web integration across image upgrades.
+With `MUTINYBIM_WEB_HOST_SHA256` unset, the web server starts normally and
+ignores any adapter files. This setting applies only to the web process.
+
+1. Review a single, self-contained ES module. It must use only Node built-ins
+   and export `startWebAppV1({ createApp, config, options })`. Call the supplied
+   factory with the current config and the original options plus your providers.
+   Return the app or a promise for it. The server calls `listen()` and `close()`.
+2. Compute the lowercase SHA-256 digest of those exact bytes before copying
+   them. Store the module as `host-<digest>.mjs` at the root of the persistent
+   web data directory, readable only by the web service user.
+3. Set `MUTINYBIM_WEB_HOST_SHA256` to that digest in the operator environment,
+   independently of the data directory. Restart the web process and check
+   the integration through its ordinary signed-in workflow.
+
+The adapter runs with the full privileges of the web server. Treat it as
+server code. Never take a digest from a request, an upload or the data
+directory. The server checks a regular file of at most 64 MiB and loads
+only the verified bytes. A missing, changed or incompatible selection stops
+startup. Keep the previous file to roll back by restoring its digest.
+Disable the setting only when the ordinary app can safely run on its own.
 
 ### Fly.io
 
