@@ -21,7 +21,7 @@ import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
-import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions } from "@permitzip/bim-mcp";
+import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, scriptMachineRunner, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions, type ScriptMachineClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   AnalyticalDesignDaySolver,
@@ -43,7 +43,7 @@ import { ApprovalBook, approvalTitle } from "./assistant-approvals";
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import type { OAuthProviderConfig, WebConfig } from "./config";
-import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
+import { DEFAULT_RUNNER_DIR, localScripts, ScriptSandbox, scriptMachineIssue, scriptMachineScripts, scriptsOff, sealedScripts, type HostedScripts } from "./script-sandbox";
 import { isColorScheme, openDb, type Db, type ModelAccess, type ModelRow, type ShareRole, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { NotePublication } from "./note-publication";
@@ -199,7 +199,33 @@ export function renderMachineFor(
   return renderServiceRenderer({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(chosen.build ? { build: chosen.build } : {}), log });
 }
 
-/** The scripts setting as a runner: the sealed box (default), off, or this computer's own runner (loopback servers only). */
+/**
+ * Sealed scripts on the script machine when one is configured, else
+ * (undefined) in this machine's box, as before. A script machine that can't
+ * be reached refuses the script in words unless the operator chose
+ * MUTINYBIM_WEB_SCRIPT_FALLBACK=local: running here instead would load the
+ * shared machine the script machine exists to spare, and hide the outage.
+ */
+export function scriptMachineFor(
+  config: Pick<WebConfig, "scriptMachine" | "scripts">,
+  /** This machine's own box: used only for MUTINYBIM_WEB_SCRIPT_FALLBACK=local. */
+  local: () => Pick<ScriptSandbox, "runHere">,
+  log: (line: string) => void = (line) => console.warn(`[mutinybim-web] ${line}`),
+  /** Tests shorten how long a stopped script machine is waited for. */
+  client: Pick<ScriptMachineClientOptions, "wakeMs"> = {},
+): HostedScripts | undefined {
+  const chosen = config.scriptMachine;
+  if (!chosen || (config.scripts?.mode ?? "sealed") !== "sealed") return undefined;
+  if ("issue" in chosen) {
+    log(chosen.issue);
+    return scriptMachineIssue(chosen.issue);
+  }
+  const box = chosen.fallback === "local" ? local() : null;
+  const machine = scriptMachineRunner({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(box ? { local: { run: (request) => box.runHere(request) } } : {}), ...(chosen.build ? { build: chosen.build } : {}), log });
+  return scriptMachineScripts(machine, { ...(config.scripts?.maxRunning ? { maxRunning: config.scripts.maxRunning } : {}) });
+}
+
+/** The scripts setting as a runner: the sealed box (default; on the script machine when one is set), off, or this computer's own runner (loopback servers only). */
 function scriptsFor(config: WebConfig): HostedScripts {
   const chosen = config.scripts ?? { mode: "sealed" };
   if (chosen.mode === "off") return scriptsOff("Scripts are off on this server. Turn on a tool family with bim_enable_pack and use its tools, or run the script with the open-source kit on your own computer and send its output to bim_apply_output.");
@@ -207,7 +233,8 @@ function scriptsFor(config: WebConfig): HostedScripts {
     console.warn("[mutinybim-web] scripts run in plain local processes (MUTINYBIM_WEB_SCRIPTS=local): for one person's own computer only");
     return localScripts(new LocalScriptRunner({ repoRoot: path.resolve(APP_DIR, "../..") }));
   }
-  return sealedScripts(new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) }));
+  const box = () => new ScriptSandbox({ runnerDir: chosen.runnerDir ?? DEFAULT_RUNNER_DIR, workDir: path.join(os.tmpdir(), "mutinybim-script-requests"), ...(chosen.maxRunning ? { maxRunning: chosen.maxRunning } : {}) });
+  return scriptMachineFor(config, box) ?? sealedScripts(box());
 }
 
 export interface App<Models extends WebModels = ModelStore> {
