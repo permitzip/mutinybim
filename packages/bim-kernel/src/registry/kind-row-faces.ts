@@ -156,11 +156,10 @@ export type KindSectionGraphicsFace = (el: BimElement, ctx: SectionGraphicsConte
  * fills when a plan is shaded.
  *
  * A plan cuts the building at its cut plane and looks one way from it (down
- * for a floor plan, up for a ceiling plan). A body with the building role
- * (`architecture`) hides and fills only with what it has on the seen side of
- * that plane: wholly beyond the cut it hides nothing, and cut by the plane it
- * hides with what is left and its section there. A body of services or
- * equipment is never cut by a plan: it hides whole.
+ * for a floor plan, up for a ceiling plan). Only the portion of a building
+ * body on the visible side of the plane hides linework and contributes fill.
+ * A body wholly beyond the cut hides nothing. A body crossing the plane
+ * includes its section at the cut. Services and equipment stay whole.
  */
 export type KindSolidShape =
   /** A straight run of one cross-section from `a` to `b`. `sizeMm`: its nominal width (single-line cut markers). */
