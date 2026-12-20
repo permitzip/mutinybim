@@ -120,7 +120,7 @@ function printablePlan(hidden = false) {
     {
       type: 'create_view', viewId: 'plan', name: 'Plan', viewType: 'floor_plan',
       crop: { min: { x: 0, y: 0 }, max: { x: 5000, y: 5000 } },
-      props: { level: 'Level 1', scale: 100, cutHeightMm: 1200, ...(hidden ? { references: { arch: { visible: false } } } : {}) },
+      props: { level: 'Level 1', scale: 100, cutHeightMm: 1200, ...(hidden ? { references: { arch: { visible: false, halftone: true } } } : {}) },
     },
     { type: 'create_sheet', sheetId: 'sheet', number: 'E-101', name: 'Power' },
     { type: 'place_viewport', viewportId: 'vp', sheetId: 'sheet', viewId: 'plan', center: { x: 300, y: 250 } },
@@ -138,7 +138,10 @@ function printablePlan(hidden = false) {
 it('waits for the on-screen cut before printing and resolves the saved cut independently of later display edits', async () => {
   const { model, sheet, view } = printablePlan()
   const initial = pendingCut()
-  const cut = jest.fn().mockReturnValueOnce(initial.pending).mockResolvedValue(answer('new'))
+  const later = answer('arch')
+  const cut = jest.fn().mockReturnValueOnce(initial.pending).mockResolvedValue({
+    ...later, json: async () => ({ backgrounds: (await later.json()).backgrounds.map(b => ({ ...b, label: 'new' })) }),
+  })
   const port = { cut }
   const context = { projectReferenceIds: ['arch'], referenceRevision: '1' }
   const views = [view]
@@ -154,7 +157,7 @@ it('waits for the on-screen cut before printing and resolves the saved cut indep
   expect(cut).toHaveBeenCalledTimes(1)
   rerender([plan(1500)])
   await waitFor(() => expect(result.current.states.plan).toMatchObject({ state: 'ready', drawn: ['new'] }))
-  expect((await sheetPrintBackgrounds(port, model.modelId, model, sheet, context)).plan?.[0]?.plan.id).toBe('arch')
+  expect((await sheetPrintBackgrounds(port, model.modelId, model, sheet, context)).plan).toBe((await printing).plan)
   expect(cut).toHaveBeenCalledTimes(2)
 })
 
@@ -184,4 +187,20 @@ it('names a failed, skipped or newly empty cut on the sheet and clears the notic
   expect(sheetBackgroundNotice(views, { plan: { ...ready, leftNothing: true } })).toContain('No linked lines')
   expect(sheetBackgroundNotice(views, { plan: ready })).toBeUndefined()
   expect(sheetBackgroundNotice(views, {})).toBeUndefined()
+})
+
+it('reports absent visible links on the sheet and print path, even without a cut service, while accepting an empty plan', async () => {
+  const { model, sheet, view } = printablePlan()
+  const context = { projectReferenceIds: ['arch'] }
+  const views = [view]
+  const port = { cut: async () => ({ ...answer('arch'), json: async () => ({ backgrounds: [], skipped: [] }) }) }
+  const { result } = renderHook(() => useViewBackgroundsFrom(port, model.modelId, views, [], context))
+  await waitFor(() => expect(sheetBackgroundNotice(views, result.current.states)).toContain('did not return a plan'))
+  for (const source of [undefined, port]) {
+    await expect(sheetPrintBackgrounds(source, model.modelId, model, sheet, context)).rejects.toThrow(/Plan.*did not return a plan/)
+  }
+  const empty = { cut: async () => ({ ...answer('arch'), json: async () => ({
+    backgrounds: [{ label: 'Arch', plan: { id: 'arch', layers: [], labels: [], bounds: {} } }],
+  }) }) }
+  expect((await sheetPrintBackgrounds(empty, model.modelId, model, sheet, context)).plan).toHaveLength(1)
 })

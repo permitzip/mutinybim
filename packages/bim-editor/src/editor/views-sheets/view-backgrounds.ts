@@ -176,6 +176,15 @@ function cutKey(req: ViewBackgroundCut, revision?: string) {
   return revision ? JSON.stringify([revision, req]) : JSON.stringify(req)
 }
 
+/** A returned plan can legitimately have zero lines. A missing plan is different. */
+function missingPlan(req: ViewBackgroundCut, ids: readonly string[] | undefined, answer: Answer): string | undefined {
+  if (req.kind !== 'plan' || !ids?.length) return undefined
+  const missing = ids.some(id => !req.excludeReferenceIds?.includes(id)
+    && !answer.references.some(ref => ref.plan.id === id)
+    && !answer.notes.some(note => note.referenceId === id))
+  return missing ? 'A visible linked model did not return a plan. Reload and check the linked models.' : undefined
+}
+
 /** A linked cut may have failed even when the view inspector is closed. */
 export function sheetBackgroundNotice(views: readonly ViewElement[], states: Readonly<Record<string, BackgroundState>>): string | undefined {
   for (const view of views) {
@@ -201,7 +210,7 @@ export async function sheetPrintBackgrounds(
   sheet: Sheet,
   context: Omit<BackgroundCutContext, 'elements'>,
 ): Promise<ViewBackgrounds> {
-  if (!port) return {}
+  if (!port && !context.projectReferenceIds?.length) return {}
   const levels = modelLevels(model)
   const backgrounds: Record<string, readonly SheetReference[]> = {}
   for (const { view } of sheetViewports(model, sheet)) {
@@ -211,6 +220,8 @@ export async function sheetPrintBackgrounds(
       const answer = await backgroundForFrom(port, projectId, req, cutKey(req, context.referenceRevision))
       const skipped = answer.notes[0]
       if (skipped) throw new Error(`${skipped.label} — ${skipped.reason}`)
+      const missing = missingPlan(req, context.projectReferenceIds, answer)
+      if (missing) throw new Error(missing)
       backgrounds[view.id] = answer.references
     } catch (err) {
       const reason = err instanceof Error ? err.message : 'Try again.'
@@ -311,12 +322,17 @@ export function useViewBackgroundsFrom(
       const held = cache.get(key)?.answer
       return slots[key] ?? (held ? { kind: 'ready', answer: held } : undefined)
     }
-    for (const { viewId, scope, key } of keyed) {
+    for (const { viewId, scope, key, req } of keyed) {
       const slot = slotOf(key)
       const previousKey = shown.get(scope)
       const previous = previousKey && previousKey !== key ? slotOf(previousKey) : undefined
       if (slot?.kind === 'ready') {
         backgrounds[viewId] = slot.answer.references
+        const missing = missingPlan(req, projectReferenceIds, slot.answer)
+        if (missing) {
+          states[viewId] = { state: 'error', message: missing }
+          continue
+        }
         const leftNothing = previous?.kind === 'ready' && backgroundSegmentCount(previous.answer.references) > 0 && backgroundSegmentCount(slot.answer.references) === 0
         states[viewId] = { state: 'ready', drawn: slot.answer.drawn, notes: slot.answer.notes, leftNothing }
       } else if (slot?.kind === 'error') {
@@ -331,7 +347,7 @@ export function useViewBackgroundsFrom(
       }
     }
     return { backgrounds, states }
-  }, [keyed, slots, shown])
+  }, [keyed, slots, shown, projectReferenceIds])
 
   // Remember what each view drew, once its cut arrived; a later change keeps it on screen until the next one does.
   useEffect(() => {
