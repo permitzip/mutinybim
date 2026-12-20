@@ -68,6 +68,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level; returns its id.
 - [`building.previewSpaceDelete`](#buildingpreviewspacedelete): Rehearses deletion of one saved native space by exact ID.
 - [`building.previewSpaceRejoin`](#buildingpreviewspacerejoin): Rehearses the native rejoin of one saved split by exact parent ID.
+- [`building.passageBottleneckEvidence`](#buildingpassagebottleneckevidence): Compare up to 32 explicitly selected plan sections by modeled width.
 - [`building.layoutSpaceRegion`](#buildinglayoutspaceregion): Generate up to nine placements of one drawn room without changing its shape.
 - [`building.redrawSpaceRegion`](#buildingredrawspaceregion): Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level.
 - [`building.editSpace`](#buildingeditspace): Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
@@ -82,6 +83,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
 - [`building.ceiling`](#buildingceiling): A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure) with optional real-scale ACT `grid` (`preset: "2x4" | "2x2"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there.
 - [`building.setCeilingThickness`](#buildingsetceilingthickness): Set an existing ceiling's own thickness, up from its underside: its height (the underside a room reads) stays where it is. `null` takes its own thickness away, so it is drawn 20 mm thick as before.
+- [`building.layers`](#buildinglayers): A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie).
 - [`building.ceilingTileCenter`](#buildingceilingtilecenter): Snaps a plan point to the exact center of the nearest real-scale ACT ceiling tile cell (full cell for 2'×4' LED troffers, or pass `{ deviceWidth: units.in(24), deviceDepth: units.in(24) }` for 2'×2' HVAC diffusers/grilles seated squarely inside half of a 2'×4' bay).
 - [`building.copyToLevels`](#buildingcopytolevels): Copies placed parts, run segments, run fittings (taps hosted on copied trunks included) and ceilings or soffits from one level to one or more others as one edit: typical floors (Revit's Paste Aligned to Selected Levels).
 - [`building.siteLocation`](#buildingsitelocation): Reads the model's site geographic location, climate/weather reference, design-day conditions, Plan North vs True North (`trueNorthDeg`, `planNorthLabel`, `isRotatedFromTrueNorth`), and derived ISA barometric pressure.
@@ -2515,6 +2517,41 @@ export default defineScript({
 
 </details>
 
+## building.passageBottleneckEvidence
+
+Compare up to 32 explicitly selected plan sections by modeled width. Give an exact level id, a square cross-section of a drawn axis-aligned rectangular space, or a native door with its host wall in the read slice. Widths are typed lengths. Every tying section is listed. If any selection can't be measured, the limiting width is not checked. This does not find a path or check actual clear width, leaf swing, frames, fixtures, obstructions, height, or code compliance.
+
+```ts
+passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
+```
+
+Topics: passage, bottleneck, corridor, modeled width, door opening, plan section
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const corridor = building.space(ctx, { level, number: "C-1", name: "Main passage",
+      outline: [pt(0, 0), pt(6000, 0), pt(6000, 1200), pt(0, 1200)] });
+    const endWall = building.wall(ctx, { level, from: pt(0, 0), to: pt(0, 1200), thickness: units.mm(150), height: units.mm(3000) });
+    const door = building.door(ctx, { wall: endWall, along: units.mm(600), width: units.mm(900), mark: "C-01" });
+    ctx.report("Modeled passage widths", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space: corridor, from: pt(3000, 0), to: pt(3000, 1200) },
+      { kind: "door_opening", opening: door },
+    ] }));
+  },
+});
+```
+
+</details>
+
 ## building.layoutSpaceRegion
 
 Generate up to nine placements of one drawn room without changing its shape. Name the level, the moved room, and each kept room in reads. The native redraw guard checks each placement. Copy an accepted ID and the input digest from the review to stage an option; staging still needs normal approval. To carry reviewed saved outline changes to kept rooms, pass the earlier editBasis, exact reviewed revision and the changed kept IDs in carry. A changed room that the generator would move is a conflict. This is a grid sample, not a room-program or engineering solver.
@@ -3264,6 +3301,66 @@ export default defineScript({
     building.setCeilingThickness(ctx, gypsum, units.mm(32));
     ctx.note({ publicNote: "Draw an acoustic tile ceiling 52 mm thick, and give a gypsum ceiling its own 32 mm thickness with its underside kept in place." });
     ctx.label("Ceilings at their own thickness");
+  },
+});
+```
+
+</details>
+
+## building.layers
+
+A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie). Its own layer set, else its type's; null when it names none.
+
+```ts
+layers(ctx: ScriptContext, elementId: string): ElementLayers | null
+```
+
+Topics: layers, material layers, layer set, assembly, build-up, ifc import, ifc export, exterior side, wall layers, slab layers
+
+Search phrases: what layers does this wall have, read wall build-up, layers from ifc
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the material layers walls and slabs kept from an IFC file.
+ *
+ * An IFC import brings in a wall's, slab's or roof's layer build-up when the
+ * file places it (IfcMaterialLayerSetUsage) and it fits the element: each
+ * layer's material, thickness and order, and for a wall the face its first
+ * layer is on. Layers that would contradict the element are left off, with a
+ * note in the import report. `building.layers` reads them back, exterior (or
+ * top) layer first, and says whether they add up to the element's thickness
+ * (`fits`), the same check the import and the IFC export make.
+ *
+ * Run it on the Showcase model: `npm run example -- ifc-layers --showcase`.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "architecture.roof", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Read the material layers imported walls and slabs kept from their IFC file." },
+  run(ctx) {
+    // Every wall and slab that names a layer set: on Showcase, G-917's came in from an IFC file (their ids start `imp.`).
+    const rows = [...ctx.model.ofKind("wall"), ...ctx.model.ofKind("slab")].flatMap((el) => {
+      const layers = building.layers(ctx, el.id);
+      if (!layers || !el.id.startsWith("imp.")) return [];
+      return [{
+        id: el.id,
+        kind: el.kind,
+        layerSet: layers.name ?? layers.layerSet,
+        firstLayerOn: layers.exteriorSide ?? (el.kind === "wall" ? "not set" : "top"),
+        layers: layers.layers.map((l) => `${l.material ?? l.materialId} ${l.thicknessMm} mm${l.function ? ` (${l.function})` : ""}`),
+        totalMm: layers.totalMm,
+        thicknessMm: layers.thicknessMm,
+        fits: layers.fits,
+      }];
+    });
+    ctx.report("Layers kept from IFC", rows);
+    ctx.label(`${rows.length} imported wall${rows.length === 1 ? "" : "s"} and slabs with their file's layers`);
   },
 });
 ```

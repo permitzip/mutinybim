@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, runNeighbours, sceneToSvg, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, type ClashReport } from "@permitzip/bim-script";
+import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
 import { starterModel } from "../src/cli";
@@ -41,6 +41,14 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("passage-widths identifies the 900 mm door as the limiting modeled section", async () => {
+    const { report } = await run("passage-widths");
+    expect(report?.[0]?.value).toMatchObject({
+      status: "measured", limitingWidth: units.mm(900), limitingSectionIndexes: [1],
+      sections: [{ sourceId: "sample-passage", modeledWidth: units.mm(1200) }, { sourceId: "sample-narrow" }],
+    });
+  });
+
   it("every file in the examples folder is in the catalogue, with its source", () => {
     const files = readdirSync(DIR).filter((f) => f.endsWith(".ts")).map((f) => f.replace(/\.ts$/, "")).sort();
     expect(KIT_EXAMPLES.map((x) => x.name).sort()).toEqual(files);
@@ -584,6 +592,29 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "component").map((c) => field<string>(c, "classId")).sort()).toEqual(["struct.footing", "struct.footing", "struct.footing_pad"]);
   }, 120_000);
 
+  it.each([false, true])("timber-post-and-beam-stages counts four upper posts on posts and one on a beam (on the Showcase: %s)", async (onShowcase) => {
+    const result = onShowcase
+      ? await runExample(KIT_EXAMPLE_SOURCES["timber-post-and-beam-stages"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() })
+      : await run("timber-post-and-beam-stages");
+    expect(result.report).toEqual([
+      // The Showcase holds more kinds than the script reads, and the kit says so.
+      ...(onShowcase ? [{ label: "Clash check scope", value: expect.stringContaining("omitted elements") }] : []),
+      {
+        label: "What each upper post stands on",
+        value: {
+          stages: [{ stage: "Timber footings", members: 4 }, { stage: "Timber ground posts", members: 4 }, { stage: "Timber floor beams", members: 4 }, { stage: "Timber upper posts", members: 5 }],
+          posts: [...["U-1", "U-2", "U-3", "U-4"].map((post) => ({ post, standsOn: "a post" })), { post: "U-5", standsOn: "beam B-S" }],
+          onPosts: 4,
+          onBeams: 1,
+          onNothing: 0,
+          findings: ["warning: U-5 stands on B-S, but the load path does not yet carry its load into that beam"],
+        },
+      },
+      // Four beams, two ends each, half a 105 mm post: short by the precast rule the example warns about.
+      { label: "Beam seats, by a precast concrete rule (not timber)", value: { findings: 8, messages: expect.arrayContaining([expect.stringContaining('B-S bears 2.063" on P-1')]) } },
+    ]);
+  }, 180_000);
+
   it("footing-concrete-volume runs on the Showcase, beside S-505's own footing takeoff", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["footing-concrete-volume"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     expect(result.report).toEqual([{
@@ -1012,6 +1043,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(of(ducts.tooBig)).toEqual(["clash-hard"]);
     expect(found.find((f) => f.rule === "clash-hard")?.message).toMatch(/opening OA-2 is too small for it/);
     expect(label).toBe("Ducts through wall openings: 2 penetration(s), 1 hard clash(es)");
+  }, 120_000);
+
+  it("rooftop-drop-through-curb: a plumb rectangular drop is checked in the section it is drawn with, not turned to plan X", async () => {
+    const { report, label } = await run("rooftop-drop-through-curb");
+    type Drop = { cap: string; unit: string; duct: string };
+    const drops = report?.find((r) => r.label === "Drops")?.value as { clear: Drop; tight: Drop };
+    const found = report?.find((r) => r.label === "Hard clashes")?.value as { rule: string; elements: string[]; message: string }[];
+    const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => [f.rule, [...f.elements].sort()]);
+    // 600 mm north to south in an opening 500 x 800 mm: 100 mm clear all round. Turned to X it read 50 mm into the slab.
+    expect(of(drops.clear.duct)).toEqual([]);
+    // The opening turned a quarter turn is too small for it. Turned to X the drop read clear.
+    expect(of(drops.tight.duct)).toEqual([["clash-hard", [drops.tight.duct, drops.tight.cap].sort()]]);
+    expect(label).toBe("Rooftop unit drops through framed openings: 1 hard clash(es)");
+  }, 120_000);
+
+  it("rooftop-drop-through-curb reads the same on the Showcase, where a new supply air duct gets a 2 in. wrap", async () => {
+    const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["rooftop-drop-through-curb"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    type Drop = { cap: string; unit: string; duct: string };
+    const drops = report?.find((r) => r.label === "Drops")?.value as { clear: Drop; tight: Drop };
+    const found = report?.find((r) => r.label === "Hard clashes")?.value as { rule: string; elements: string[] }[];
+    expect(field<{ thicknessMm: number }>(model.elements[drops.clear.duct], "insulation")?.thicknessMm).toBeGreaterThan(0);
+    expect(found.map((f) => [f.rule, [...f.elements].sort()])).toEqual([["clash-hard", [drops.tight.duct, drops.tight.cap].sort()]]);
   }, 120_000);
 
   it("window-trim-on-wall-face: wall-face trim is in the building and clear of its wall; a kit too wide for its window still clashes", async () => {
@@ -1674,6 +1727,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(form?.rules).toBeTruthy();
     expect(ofKind(m, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["E-101", "E-601"]);
     expect(label).toMatch(/^\d+ receptacles \(meets NEC 210\.52\), 2 circuits on 1 unit\. LP-1 \d+ VA connected$/);
+  }, 120_000);
+
+  it("non-nec-code: a project under CSA C22.1 gets a refusal and connected loads that name it, never NEC demand (#1512)", async () => {
+    const { model: m, label, report } = await run("non-nec-code");
+    const says = "This project's electrical code is CSA C22.1:24. MutinyBIM has no tables for it.";
+    const value = (name: string) => report?.find((r) => r.label === name)?.value;
+    expect(value("Feeder calc")).toBe(`${says} Verify the adopted base code and local amendments. Give nec_edition (2020 or 2023) for an explicit NEC comparison.`);
+    expect(value("LP-1 loads")).toEqual({ rules: `Connected loads only. ${says}`, connectedVa: 540, demandVa: 540, notes: [`${says} These are connected loads, not a code calculation.`] });
+    expect(value("LP-1 under an edition asked for")).toEqual({ rules: "NEC 2023 Article 220", note: "NEC 2023 was asked for. This project's electrical code is CSA C22.1:24, not the NEC." });
+    expect(label).toBe(`LP-1: 540 VA connected. Connected loads only. ${says}`);
+    const sheet = ofKind(m, "sheet").find((s) => field<string>(s, "number") === "E-601");
+    expect(sceneToSvg(buildSheetSceneFor(m, sheet?.id ?? "", { projectName: "Example" })).replace(/<[^>]+>/g, " ").replace(/&apos;|&#39;/g, "'").replace(/\s+/g, " ")).toContain("MutinyBIM has no tables for it.");
   }, 120_000);
 
   it("dual-rated-voltage: a 208/230 V air handler is circuited from a 120/208 V panel and loads at 208 V", async () => {

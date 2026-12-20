@@ -1356,29 +1356,76 @@ export default defineScript({
 
 ## Read IFC revisions on Main
 
-Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.
+Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
 
 Run it: `npm run example -- branch-ifc-revisions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-ifc-revisions.ts`](../../packages/bim-script/examples/branch-ifc-revisions.ts).
 
 ```ts
 import { defineScript } from "@permitzip/bim-script";
 
-// Run on Main. Use the complete reported array as reads.linkedRevisions
-// in a separate report on an open direct proposal. Never use model_reference IDs.
-// On that copy, use reads.all and the full pin array, then call
+// Run on Main: the revision of every linked model the host registers.
+// A script on an open proposal reads the same models with reads: { linked: true }
+// and its preview names them as linked_revisions (see branch-linked-register).
+// To pin a run on the proposal to exactly this registration, use the complete
+// reported array as reads.linkedRevisions: an edit, a report with reads.all,
 // documents.renderSheet(ctx, "M-101") or
 // documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
+// Never use model_reference IDs.
 export default defineScript({
   kind: "report",
   reads: { linked: true },
   parameters: {},
   run(ctx) {
     const linked = ctx.model.linkedModels().filter(m => m.source === "host");
-    if (!linked.length || linked.some(m => !m.revision || !/^[a-f0-9]{64}$/.test(m.revision))) {
+    if (!linked.length || linked.some(m => !m.revision)) {
       ctx.report("IFC", "No complete hosted revision set. Branch linked checks are unverified.");
       return;
     }
     ctx.report("linkedRevisions", linked.map(m => m.revision));
+  },
+});
+```
+
+## Linked wall register on a branch
+
+Hosts a sidewall register on the first linked wall of the first level, on Main or an open proposal, and reports the branch and the linked revisions the preview is bound to.
+
+Run it: `npm run example -- branch-linked-register`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-linked-register.ts`](../../packages/bim-script/examples/branch-linked-register.ts).
+
+```ts
+import { branches, defineScript, equipment, units } from "@permitzip/bim-script";
+
+// Run on Main or on an open proposal, made from Main or from another open proposal.
+// reads.linked reads the linked models Main registers. On a proposal the preview
+// returns linked_revisions, and bim_apply_output refuses and names the current
+// revisions once a linked file or its placement changes. To hold a run to one
+// registration, add the complete array as reads.linkedRevisions
+// (branch-ifc-revisions reports it on Main).
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    // Three quarters along the wall, clear of the Showcase receptacles on the same partition.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) * 0.75, y: wall.start.y + (wall.end.y - wall.start.y) * 0.75 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Host a sidewall register on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:sidewall-register-10x6@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.ft(7), values: { airflow: 75 } });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.label("Sidewall register on the linked wall");
+    ctx.report("Linked wall", {
+      branch: branches.current(ctx)?.name ?? "Main", partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm,
+      linkedRevisions: ctx.model.linkedModels().filter(m => m.source === "host").map(m => m.revision ?? null),
+    });
   },
 });
 ```
@@ -7631,7 +7678,7 @@ export default defineScript({
 
 ## Review a hosted model pull request
 
-List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
+List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
 
 Run it: `npm run example -- model-pull-requests`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-pull-requests.ts`](../../packages/bim-script/examples/model-pull-requests.ts).
 
@@ -7642,6 +7689,16 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * its discussion with the discussion step. Choose one optional publication step after reading it.
  * A person confirms the exact post in MutinyBIM. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
+ *
+ * Step "conflicts" (with one id in reads, as for the discussion step)
+ * answers a request whose blocker says "Resolve the merge conflicts on the
+ * branch": it reports each conflicting element (id, record
+ * kind, name), the kind of conflict and the conflicting field paths. A short
+ * value comes whole (ours: the target, theirs: the branch). A long list, map
+ * or text comes as counts with a few added, removed and changed ids, never
+ * three full copies. Fix each one with an ordinary edit on the branch, then
+ * run the step again. Once nothing conflicts, the request's author or the
+ * model owner submits the latest revisions for review.
  */
 import { pullRequests, defineScript } from "@permitzip/bim-script";
 
@@ -7654,6 +7711,7 @@ export default defineScript({
       choices: [
         { value: "inspect", label: "List requests" },
         { value: "discussion", label: "Open one discussion" },
+        { value: "conflicts", label: "List what conflicts with the target" },
         { value: "comment", label: "Comment" },
         { value: "reply", label: "Reply to an open thread" },
         { value: "finding", label: "Record a finding on the reviewed revision" },
@@ -7673,6 +7731,19 @@ export default defineScript({
     const pull = pullRequests.get(ctx);
     if (step === "discussion") {
       ctx.report("Review", pull ? { title: pull.title, version: pull.version, checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5) } : "No model review service.");
+      return;
+    }
+    if (step === "conflicts") {
+      const conflicts = pullRequests.conflicts(ctx);
+      ctx.report("Conflicts", !pull || conflicts === null ? "No model review service." : {
+        title: pull.title, branchHead: pull.branchHead, targetHead: pull.mainHead, blockers: pull.blockers,
+        total: pull.conflictsCount ?? conflicts.length,
+        conflicts: conflicts.map(c => ({
+          id: c.elementId, element: c.elementName ?? c.elementKind ?? "", kind: c.kind ?? "", settle: c.words,
+          fields: (c.fields ?? []).map(f => f.compact ? { path: f.path, type: f.compact.type, ours: f.compact.ours, theirs: f.compact.theirs }
+            : f.withheld ? { path: f.path, withheld: true } : { path: f.path, base: f.base, ours: f.ours, theirs: f.theirs }),
+        })),
+      });
       return;
     }
     if (!pull?.canComment || !text.trim()) throw new Error("Open a writable review and supply a message.");
@@ -8721,6 +8792,97 @@ export default defineScript({
     const row = (r: Loads) => ({ rules: r.rules.label, connectedVa: Math.round(r.connectedVa), demandVa: Math.round(r.demand.demandVa), lines: r.demand.lines.map((l) => `${l.key}: ${Math.round(l.demandVa)} VA (${l.basis}) [${l.cite[0] ?? "no citation"}]`), notes: r.demand.notes });
     ctx.report("Panel LP-1 under three demand profiles", { standard: row(standard), derived: row(derived), byArea: row(byArea), savedByName: row(saved), setOnPanel: row(onPanel), loadClasses: classes.map((c) => `${c.id}: ${c.label}`) });
     ctx.label(`LP-1 ${Math.round(standard.connectedVa)} VA connected: ${Math.round(standard.demand.demandVa)} VA standard, ${Math.round(derived.demand.demandVa)} VA lab benches, ${Math.round(byArea.demand.demandVa)} VA by area`);
+  },
+});
+```
+
+## Recorded electrical code with no tables
+
+A panel with three receptacles on a project that records CSA C22.1 as its electrical code. ctx.calc refuses and names that code, electrical.loads and the printed panel schedule keep the connected loads and say there are no tables for it, and an NEC edition asked for by name still runs with a note that it isn't the recorded code.
+
+Run it: `npm run example -- non-nec-code`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/non-nec-code.ts`](../../packages/bim-script/examples/non-nec-code.ts).
+
+```ts
+/**
+ * A recorded electrical code MutinyBIM has no tables for.
+ *
+ * MutinyBIM's electrical tables are the NEC's. When a project records another
+ * code (here CSA C22.1, the Canadian Electrical Code), the default is connected
+ * loads. A saved panel profile with a reason is an advisory comparison.
+ * A recorded UPC does not select IPC tables. This script draws a panel
+ * with three receptacles, records the code, then shows what each answer says:
+ *
+ * 1. `ctx.calc` refuses, names the code as recorded and says there are no
+ *    tables for it;
+ * 2. `electrical.loads` keeps the connected loads, with no demand factor, and
+ *    its rules and notes say why;
+ * 3. the printed panel schedule says the same under its totals;
+ * 4. asking for an NEC edition still runs it, and a note says it isn't the
+ *    recorded code.
+ *
+ * The same happens for I.S. 10101, BS 7671, IEC 60364 and other wiring codes
+ * that clearly aren't the NEC. A project that already records its electrical
+ * code keeps that record, and the answers below are for it.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- non-nec-code`.
+ */
+import { defineScript, units, building, documents, equipment } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+const KEY = "code_of_record.electrical";
+
+interface Loads {
+  readonly connectedVa: number;
+  readonly demand: { readonly demandVa: number; readonly notes: readonly string[] };
+  readonly rules: { readonly id: string; readonly label: string };
+  readonly codeNote?: string;
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-125-208-1ph@2", at: at(2, 0), mark: "LP-1" });
+    const receptacles = [8, 14, 20].map((x) => equipment.place(ctx, { level, type: "builtin:duplex-receptacle@1", at: at(x, 0) }));
+    ctx.edit({ type: "create_service_link", linkId: ctx.id("ckt"), sourceId: panel.id, positions: [1], members: receptacles.map((r) => ({ elementId: r.id, connector: "power" })), electrical: { ratingA: 20 } });
+
+    ctx.note({ publicNote: "Panel LP-1 and its schedule, read under the project's recorded electrical code" });
+
+    // The project's code, in its own words: the name and edition as adopted, and the standard it comes from.
+    if (ctx.decisions.query({ subjectId: "model", key: KEY }).length === 0) {
+      ctx.decisions.record({
+        subject: { kind: "model" },
+        key: KEY,
+        value: "CSA C22.1:24",
+        edition: "24",
+        inputs: [{ key: "instrument", value: "CSA C22.1" }],
+        reasoning: "Example: the electrical code this project is designed to",
+        publicNote: "Example code of record",
+        decidedBy: "Example engineer",
+      });
+    }
+
+    // No edition is named below, so each answer follows the recorded code.
+    const feeder = { circuit: "feeder", system: "1ph_3w", voltage_v: 208, continuous_load_a: 40, length_ft: 60 };
+    const calc = ctx.calc({ calc: "nec.size_circuit", inputs: feeder });
+    const loads = ctx.read<Loads>("electrical.loads", { panel: "LP-1" });
+
+    // Naming an NEC edition is the script's own choice: it runs, and says it isn't the recorded code.
+    const asked = ctx.read<Loads>("electrical.loads", { panel: "LP-1", nec_edition: "2023" });
+
+    // The schedule keeps the same rules, so its footer says the same thing.
+    const schedule = documents.formSchedule(ctx, { kind: "panel", name: "Panel LP-1", element: panel.id, rules: loads.rules.id });
+    const sheet = documents.sheet(ctx, { number: "E-601", name: "Panel schedule" });
+    documents.place(ctx, sheet, schedule, { x: units.mm(230), y: units.mm(200) });
+
+    ctx.report("Feeder calc", calc.ok ? `NEC ${calc.run.code?.edition ?? ""} ran` : calc.reason);
+    ctx.report("LP-1 loads", { rules: loads.rules.label, connectedVa: Math.round(loads.connectedVa), demandVa: Math.round(loads.demand.demandVa), notes: loads.demand.notes });
+    ctx.report("LP-1 under an edition asked for", { rules: asked.rules.label, note: asked.codeNote ?? "none" });
+    ctx.label(`LP-1: ${Math.round(loads.connectedVa)} VA connected. ${loads.rules.label}`);
   },
 });
 ```
@@ -12429,6 +12591,95 @@ export default defineScript({
 });
 ```
 
+## EnergyPlus loads with outdoor air
+
+Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.
+
+Run it: `npm run example -- energyplus-coil-loads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/energyplus-coil-loads.ts`](../../packages/bim-script/examples/energyplus-coil-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check what a native EnergyPlus load run will cover before queuing it.
+ *
+ * A space's saved load record is the coil load: the room plus its design
+ * outdoor air, sensible and latent. The EnergyPlus export carries the same
+ * outdoor air as the design-day calculation: each zone's
+ * `DesignSpecification:OutdoorAir` is the governing ventilation result (Voz)
+ * when the ventilation calculation has one. A design-day run on ideal-loads
+ * systems then reports each system's coil rates, so the run returns
+ * `loadBasis: "coil_with_ventilation"` with the latent load EnergyPlus solved
+ * at the indoor design humidity.
+ *
+ * A run that cannot report coil rates (real HVAC systems, a weather-file
+ * period, an older worker) returns `loadBasis: "zone"`: the room's sensible
+ * load only, with `coolingLatentW` and `coolingTotalW` `null` and the reason
+ * in `unavailable`. Nothing is estimated, and those spaces are not written
+ * back (`writebackSkipped`).
+ *
+ * The script reads the model it runs on and changes nothing. On Showcase it
+ * lists the rooms of sheet M-305. Run it: `npm run example -- energyplus-coil-loads`.
+ */
+import { defineScript, mechanical, thermal, units } from "@permitzip/bim-script";
+
+const cfm = (m3PerS: number) => Math.round(units.in_(units.of("flow_air", m3PerS, "m3/s"), "cfm") * 10) / 10;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Read each zone's design outdoor air in the EnergyPlus model and queue a design-day run that returns coil loads with outdoor air." },
+  reads: { all: true, calc: ["mech.thermal_design_day_loads"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check the outdoor air and load basis of an EnergyPlus run");
+    const { summary, epJson } = thermal.compileEpJson(ctx, { hvacMode: "ideal_loads" });
+    if (summary.counts.zones === 0) {
+      ctx.report("No thermal zones", { note: "Add rooms with walls, a floor and a ceiling or roof, then run this again." });
+      return;
+    }
+
+    // The document holds the figure the summary reports, zone by zone.
+    const written = (epJson?.["DesignSpecification:OutdoorAir"] ?? {}) as Record<string, Record<string, unknown>>;
+    for (const row of summary.designOutdoorAir) {
+      const spec = written[`DSOA_${row.zoneName}`];
+      if (row.source === "ventilation_calc" && (spec?.outdoor_air_method !== "Flow/Zone" || spec.outdoor_air_flow_per_zone !== row.m3PerS)) {
+        throw new Error(`${row.zoneName}: the EnergyPlus model does not hold the governing outdoor air.`);
+      }
+    }
+
+    // The design-day calculation uses the same outdoor air, so the two paths can be compared.
+    const analytical = mechanical.designDayLoads(ctx);
+    const analyticalOaCfm = new Map(analytical.spaces.map((s) => [String(s.spaceId), Number(s.oaCfm)]));
+    const rows = summary.designOutdoorAir.map((row) => ({
+      zone: row.zoneName,
+      outdoorAirCfm: cfm(row.m3PerS),
+      source: row.source,
+      ...(row.standard ? { standard: row.standard } : {}),
+      ...(analyticalOaCfm.has(row.spaceId) ? { designDayCalcCfm: Math.round((analyticalOaCfm.get(row.spaceId) ?? 0) * 10) / 10 } : {}),
+    }));
+    const apart = rows.filter((r) => r.designDayCalcCfm !== undefined && Math.abs(r.designDayCalcCfm - r.outdoorAirCfm) > 0.2);
+    if (apart.length > 0) throw new Error(`Outdoor air differs between the EnergyPlus model and the design-day calculation in ${apart.map((r) => r.zone).join(", ")}.`);
+
+    ctx.report("Design outdoor air in the EnergyPlus model", {
+      zones: summary.counts.zones,
+      totalOutdoorAirCfm: cfm(summary.designOutdoorAirM3PerS),
+      fromVentilationCalc: summary.designOutdoorAir.filter((r) => r.source === "ventilation_calc").length,
+      rows,
+    });
+    ctx.report("What a native run of this model returns", {
+      loadBasis: summary.nativeLoadBasis,
+      indoorRelativeHumidity: summary.indoorRelativeHumidity,
+      coilRatesRequested: Object.keys((epJson?.["Output:Variable"] ?? {}) as object).length,
+      latent: summary.nativeLoadBasis === "coil_with_ventilation"
+        ? "Solved by EnergyPlus at the cooling peak, with the outdoor-air load in it."
+        : "Not reported: coolingLatentW and coolingTotalW come back null with the reason, and nothing is written back.",
+    });
+
+    // Runs on a host with an EnergyPlus worker. The result's summary carries loadBasis, unavailable and writebackSkipped.
+    thermal.runEnergyPlus(ctx, { label: "Design-day coil loads with outdoor air", hvacMode: "ideal_loads", writeback: false });
+  },
+});
+```
+
 ## A split room in the energy model
 
 Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).
@@ -13866,6 +14117,45 @@ export default defineScript({
 });
 ```
 
+## Compare a passage section with a door opening
+
+Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.
+
+Run it: `npm run example -- passage-widths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/passage-widths.ts`](../../packages/bim-script/examples/passage-widths.ts).
+
+```ts
+/** Selected modeled widths only. No path, obstruction or clearance analysis. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening"] },
+  parameters: { showcase: { type: "boolean", label: "Read space 105 and D106 on Showcase A-103", default: false } },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      ctx.report("Print room", building.passageBottleneckEvidence(ctx, { level: "L1", sections: [
+        { kind: "space_section", space: "sp-105", from: point(14326, 7400), to: point(17069, 7400) },
+        { kind: "door_opening", opening: "d-106" },
+      ] }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const space = building.space(ctx, { level, id: "sample-passage", name: "Sample passage", number: "P-S",
+      outline: [point(-46000, -42000), point(-40000, -42000), point(-40000, -40800), point(-46000, -40800)] });
+    const wall = building.wall(ctx, { level, from: point(-46000, -42000), to: point(-46000, -40800),
+      thickness: units.mm(150), height: units.mm(3000) });
+    const opening = building.door(ctx, { wall, id: "sample-narrow", along: units.mm(600), width: units.mm(900), mark: "D-S" });
+    ctx.report("Sample passage", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space, from: point(-43000, -42000), to: point(-43000, -40800) },
+      { kind: "door_opening", opening },
+    ] }));
+    ctx.note({ publicNote: "Compare a synthetic passage section with its modeled door opening." });
+  },
+});
+```
+
 ## Furniture and casework heights
 
 Places a table, a base cabinet and an upper cabinet 1,400 mm up with their own heights, a desk at the usual height, then raises the table to counter height.
@@ -13924,6 +14214,56 @@ export default defineScript({
     building.setCeilingThickness(ctx, gypsum, units.mm(32));
     ctx.note({ publicNote: "Draw an acoustic tile ceiling 52 mm thick, and give a gypsum ceiling its own 32 mm thickness with its underside kept in place." });
     ctx.label("Ceilings at their own thickness");
+  },
+});
+```
+
+## Layers kept from an IFC file
+
+Reads the material layers imported walls and slabs kept from their IFC file with building.layers: each layer's material, thickness and function, the face a wall's first layer is on, and whether the layers add up to the element's thickness.
+
+Run it: `npm run example -- ifc-layers --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ifc-layers.ts`](../../packages/bim-script/examples/ifc-layers.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the material layers walls and slabs kept from an IFC file.
+ *
+ * An IFC import brings in a wall's, slab's or roof's layer build-up when the
+ * file places it (IfcMaterialLayerSetUsage) and it fits the element: each
+ * layer's material, thickness and order, and for a wall the face its first
+ * layer is on. Layers that would contradict the element are left off, with a
+ * note in the import report. `building.layers` reads them back, exterior (or
+ * top) layer first, and says whether they add up to the element's thickness
+ * (`fits`), the same check the import and the IFC export make.
+ *
+ * Run it on the Showcase model: `npm run example -- ifc-layers --showcase`.
+ */
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "slab", "architecture.roof", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Read the material layers imported walls and slabs kept from their IFC file." },
+  run(ctx) {
+    // Every wall and slab that names a layer set: on Showcase, G-917's came in from an IFC file (their ids start `imp.`).
+    const rows = [...ctx.model.ofKind("wall"), ...ctx.model.ofKind("slab")].flatMap((el) => {
+      const layers = building.layers(ctx, el.id);
+      if (!layers || !el.id.startsWith("imp.")) return [];
+      return [{
+        id: el.id,
+        kind: el.kind,
+        layerSet: layers.name ?? layers.layerSet,
+        firstLayerOn: layers.exteriorSide ?? (el.kind === "wall" ? "not set" : "top"),
+        layers: layers.layers.map((l) => `${l.material ?? l.materialId} ${l.thicknessMm} mm${l.function ? ` (${l.function})` : ""}`),
+        totalMm: layers.totalMm,
+        thicknessMm: layers.thicknessMm,
+        fits: layers.fits,
+      }];
+    });
+    ctx.report("Layers kept from IFC", rows);
+    ctx.label(`${rows.length} imported wall${rows.length === 1 ? "" : "s"} and slabs with their file's layers`);
   },
 });
 ```
@@ -14828,6 +15168,104 @@ export default defineScript({
 });
 ```
 
+## Staged timber frame: posts on posts and posts on beams
+
+A small two-storey timber frame in four construction stages (footings, ground posts, floor beams, upper posts), then a list of what each of its five upper posts stands on: four on posts, one on a beam. struct.column_on_beam warns and names that beam, since the load path doesn't carry the post's load into it yet. Also lists the beams' seats under struct.bearing_length, a precast concrete rule that doesn't check timber.
+
+Run it: `npm run example -- timber-post-and-beam-stages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/timber-post-and-beam-stages.ts`](../../packages/bim-script/examples/timber-post-and-beam-stages.ts).
+
+```ts
+/**
+ * A small two-storey timber frame, built in four stages, and what each upper
+ * post stands on.
+ *
+ * Counted by hand, so the answer can be checked: a 3,640 mm square with a
+ * ground post on a footing at each corner (4), a beam along each side (4),
+ * and five upper posts: U-1 to U-4 over the ground posts, and U-5 in the
+ * middle of the south beam. Four stand on posts. One stands on a beam.
+ *
+ * Two checks answer, and neither says anything about a post on a post or a
+ * footing. `struct.column_on_beam` warns and names the beam when a post stands
+ * on one. `struct.footing_unsupported` is the error for a post with nothing
+ * below. The warning is there because the gravity load path doesn't yet carry
+ * U-5's load into the beam: allow for it in the beam's design yourself.
+ * "Stands on" is about position only. It doesn't say that the beam is strong
+ * enough.
+ *
+ * Read the second report with care. The beams bear about 2 in. on the 105 mm
+ * posts, and `struct.bearing_length` calls that short: its 3 in. default is
+ * for precast concrete (ACI 318-19 16.2.6.2), not timber. The script
+ * lists those findings and changes no setting. Check timber bearing against
+ * your own code.
+ *
+ * Run locally with `npm run example -- timber-post-and-beam-stages`.
+ */
+import { building, checks, defineScript, schedule, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+
+const BAY = 3640;
+const POST = 105;
+const BEAM_DEPTH = 240;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab"] },
+  parameters: {},
+  notes: { publicNote: "A two-storey timber frame in four stages, with a list of what each upper post stands on." },
+  run(ctx) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const at = (x: number, y: number) => ({ x: mm(220_000 + x), y: mm(y) });
+    const ground = building.level(ctx, { name: "Timber Level 1", elevation: m(0) });
+    const upper = building.level(ctx, { name: "Timber Level 2", elevation: m(2.8) });
+
+    const corners = [[0, 0], [BAY, 0], [BAY, BAY], [0, BAY]] as const;
+    const marks = new Map<string, string>();
+    const named = (id: string, mark: string) => { marks.set(id, mark); return id; };
+
+    const footings = corners.map(([x, y], i) =>
+      building.footing(ctx, { level: ground, at: at(x, y), width: mm(600), thickness: mm(300), mark: `TF-${i + 1}` }));
+    const groundPosts = corners.map(([x, y], i) => named(
+      building.column(ctx, { level: ground, topLevel: upper, topOffset: mm(-BEAM_DEPTH), at: at(x, y), width: mm(POST), depth: mm(POST), columnMaterial: "timber", mark: `P-${i + 1}` }), `P-${i + 1}`));
+    const beams = corners.map(([x, y], i) => {
+      const [x2, y2] = corners[(i + 1) % corners.length]!;
+      const mark = `B-${["S", "E", "N", "W"][i]}`;
+      return named(building.beam(ctx, { level: upper, from: at(x, y), to: at(x2, y2), width: mm(POST), depth: mm(BEAM_DEPTH), mark }), mark);
+    });
+    const upperPosts = [...corners, [BAY / 2, 0] as const].map(([x, y], i) => named(
+      building.column(ctx, { level: upper, at: at(x, y), width: mm(POST), depth: mm(POST), height: m(2.6), columnMaterial: "timber", mark: `U-${i + 1}` }), `U-${i + 1}`));
+
+    // Each stage starts when the one before it is finished.
+    let before: string | undefined;
+    const stages = ([["Timber footings", footings], ["Timber ground posts", groundPosts], ["Timber floor beams", beams], ["Timber upper posts", upperPosts]] as const).map(([name, elementIds]) => {
+      before = schedule.addStage(ctx, { name, elementIds, ...(before ? { dependencies: [{ predecessorId: before, type: "FS" as const }] } : {}) });
+      return { stage: name, members: elementIds.length };
+    });
+
+    const markOf = (id: string) => marks.get(id) ?? id;
+    const frame = new Set([...groundPosts, ...beams, ...upperPosts]);
+    const found = checks.clashes(ctx, { onlyRules: ["struct.footing_unsupported", "struct.column_on_beam"] }).filter((f) => f.elementIds.some((id) => frame.has(id)));
+    // No finding means a footing or a post is below. Here every footing is under a ground post, so it is a post.
+    const standing = upperPosts.map((id) => {
+      const finding = found.find((f) => f.elementIds.includes(id as never));
+      const under = finding?.elementIds.filter((e) => e !== id).map(markOf) ?? [];
+      return { post: markOf(id), standsOn: !finding ? "a post" : under.length > 0 ? `beam ${under.join(" and ")}` : "nothing" };
+    });
+    ctx.report("What each upper post stands on", {
+      stages,
+      posts: standing,
+      onPosts: standing.filter((p) => p.standsOn === "a post").length,
+      onBeams: standing.filter((p) => p.standsOn.startsWith("beam")).length,
+      onNothing: standing.filter((p) => p.standsOn === "nothing").length,
+      findings: found.map((f) => `${f.severity}: ${f.message}`),
+    });
+    const seats = checks.clashes(ctx, { onlyRules: ["struct.bearing_length"] }).filter((f) => f.elementIds.some((id) => frame.has(id)));
+    ctx.report("Beam seats, by a precast concrete rule (not timber)", { findings: seats.length, messages: seats.map((f) => f.message) });
+    ctx.label("Build a staged timber frame and list what its upper posts stand on");
+  },
+});
+```
+
 ## Girder through a beam pocket in a CMU wall
 
 Builds an IT42/24 girder on two columns crossing an 8 in. CMU wall at mid-length and checks structure against structure: with no pocket the girder through the wall is a struct.member_clash; a 30 in. pocket (building.wallOpening) still clashes and says it is too small for the 36 in. ledge; a 36 in. full-height pocket with a PC24X36 column standing in it under the girder clears both, so the check reports nothing.
@@ -14958,6 +15396,81 @@ export default defineScript({
     // EF-1 stands on its cap: its floor is the cap's top.
     ctx.report("EF-1 stands on", building.surfacesAt(ctx, { element: ef1.id }).floor);
     ctx.label("Roof exhaust fans over shaft openings in their cap slabs");
+  },
+});
+```
+
+## A rectangular drop out of a rooftop unit through its framed opening
+
+Two cap slabs, a curb-mounted rooftop unit on each, and a 600 x 300 mm supply drop straight down out of each unit's base through the framed opening under it (`routes.along` from `routes.atConnector`, capped). The clash check tests a plumb rectangular or flat-oval duct in the section it is drawn with: the drop with 100 mm round it has no finding, and the same drop through the opening turned a quarter turn is a `clash-hard` with the slab.
+
+Run it: `npm run example -- rooftop-drop-through-curb`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rooftop-drop-through-curb.ts`](../../packages/bim-script/examples/rooftop-drop-through-curb.ts).
+
+```ts
+/**
+ * A rectangular supply drop straight down out of a rooftop unit, through the
+ * framed opening in the cap slab under it. The drop is 600 x 300 mm with its
+ * 600 mm running north to south, as the opening in the unit's base says. A
+ * plumb duct has no "level" to square its section to, so the clash check
+ * tests it in the section it is drawn with (3D, sheets and IFC), not with
+ * its width turned to plan X.
+ *
+ * RTU-1's opening is 500 mm east to west by 800 mm: 100 mm clear of the bare
+ * duct on every side (room for a project's default 2 in. wrap), so the drop
+ * has no clash finding. RTU-2's opening is the same one turned a quarter
+ * turn, 800 x 500 mm: the drop stands 50 mm into the slab on its north and
+ * south sides, a `clash-hard`.
+ *
+ * Run locally with `npm run example -- rooftop-drop-through-curb`.
+ */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+// Plan in mm, clear of anything else in the model.
+const at = (x: number, y: number) => ({ x: mm(740_000 + x), y: mm(y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+/** The drop: 600 mm along the unit's Y by 300 mm. */
+const DROP = { width: 600, height: 300 };
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "part", "part_type", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare one synthetic supply drop through two framed slab openings for clash review. Verify actual curb and opening dimensions separately." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+
+    // A curb-mounted unit, a plain box, with one rectangular supply opening in its base.
+    const unit = parts.part("Rooftop unit", { type: "Curb-mounted, bottom supply", category: "mechanical_equipment" });
+    unit.box({ length: mm(1500), width: mm(1500), height: mm(1000) });
+    unit.connector("bottom", { id: "supply", label: "Supply air", domain: "duct", systemKind: "supply_air", shape: "rect", width: mm(DROP.width), height: mm(DROP.height), flowDirection: "out" });
+    ctx.edit({ type: "save_part_types", label: "Rooftop unit", types: [{ typeId: "example.rooftop-unit.bottom-supply", definition: unit.build() }] });
+
+    // A 3.6 m x 1.8 m cap at x0 (mm east) with one opening `x` by `y` mm under the unit, the unit on it, and its drop.
+    const drop = (name: string, x0: number, opening: { x: number; y: number }) => {
+      const cx = x0 + 900;
+      const cap = building.floor(ctx, {
+        level, points: rect(x0, 0, x0 + 3600, 1800), thickness: mm(200), mark: `CURB CAP ${name}`,
+        holes: [rect(cx - opening.x / 2, 900 - opening.y / 2, cx + opening.x / 2, 900 + opening.y / 2)],
+      });
+      const rtu = equipment.place(ctx, { level, type: "example.rooftop-unit.bottom-supply", at: at(cx, 900), mark: `RTU-${name}`, onSlab: cap });
+      // Straight down out of the unit's base to 1.5 m below the slab's top, capped there.
+      const run = routes.along(ctx, {
+        id: `rooftop-drop-${name}`, level, domain: "duct", size: routes.rect(mm(DROP.width), mm(DROP.height)),
+        system: { id: `rooftop-drop-sa-${name}`, kind: "supply_air", name: `Supply air ${name}` },
+        height: mm(-1500), from: routes.atConnector(rtu.id, "supply"), points: [], capEnd: true,
+      });
+      return { cap, unit: rtu.id, duct: run.segment(1) };
+    };
+    const clear = drop("1", 0, { x: 500, y: 800 });
+    const tight = drop("2", 5000, { x: 800, y: 500 });
+
+    // The hard clashes each drop is in.
+    const found = checks.clashes(ctx, { ids: [clear.duct, tight.duct], involving: true, types: ["hard"] })
+      .map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message }));
+    ctx.report("Drops", { clear, tight });
+    ctx.report("Hard clashes", found);
+    ctx.label(`Rooftop unit drops through framed openings: ${found.length} hard clash(es)`);
   },
 });
 ```
