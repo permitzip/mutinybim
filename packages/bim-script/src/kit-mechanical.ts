@@ -455,7 +455,7 @@ export interface VentilationMultiZoneResult {
 export interface VentilationRecirculationCheck {
   /** `not_applicable`: the air stays among such rooms, or the unit supplies outdoor air only. */
   readonly status: "not_applicable" | "within" | "over";
-  /** One entry per limit: the rooms it covers, the supply to their zones, the exhaust their use requires, the exhaust counted (the larger of that and what is drawn for each zone), and the share of the unit's supply that can be their air. */
+  /** One entry per limit: the rooms it covers, the supply to their zones, the exhaust their use requires, the exhaust counted (only exhaust modeled in a zone that holds nothing but such rooms, each zone capped at its own supply; required exhaust is a target, not a credit), and the share of the unit's supply that can be their air. */
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
 
