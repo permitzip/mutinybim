@@ -113,6 +113,7 @@ import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
 import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
+import { inkGreyTextOnFills } from "./text-ground";
 import { typicalCopiesOf } from "../organization/typicals";
 import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { renderFieldBlock } from "../blocks/render";
@@ -4281,7 +4282,8 @@ function buildSheetBaseSceneInScope(
     }
   }
   sheetBaseBuildCount += 1;
-  const scene = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
+  const printable = buildPrintableSheetSceneUncached(model, sheetId, { ...opts, includeMarkups: false });
+  const scene = { ...printable, primitives: inkGreyTextOnFills(printable.primitives) };
   const entry: SheetBaseCacheEntry = {
     linked3dKey: sourceKey,
     sheetId,
@@ -4441,7 +4443,7 @@ export function buildViewScene(model: ModelState, viewId: string, backgrounds: r
     scene: {
       paper,
       revision: model.revision,
-      primitives: prims,
+      primitives: inkGreyTextOnFills(prims),
       tags,
       dimensions: [],
       details: [],

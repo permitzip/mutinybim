@@ -5650,6 +5650,35 @@ function buildShowcase(modelId: string): ModelState {
       elevationMm: Math.round(8 * FT), points: [pt(FT, 4.2 * FT), pt(FT, 7.1 * FT)],
     },
     { type: "edit_service_link", linkId: "fdr-hp1", realizedBy: ["hp1-raceway-s1"] },
+    // E-104. Only this span bears on the channel. No ports or flow are added.
+    {
+      type: "place_part", partId: "hp1-saddle", typeId: "showcase-saddle-type", levelId: "L1", mark: "RS-1",
+      position: pt(FT, 5.65 * FT), offsetMm: Math.round(8 * FT), partType: {
+        familyName: "Raceway support", typeName: "Channel and keeper", category: "generic",
+        typeParams: [], typeValues: {}, instanceParams: [], connectors: [], tagFields: ["mark"],
+        source: { kind: "builtin", libraryVersion: "showcase-1" },
+        symbol: [{ kind: "rect", center: [0, 0], size: [220, 41] }],
+        geometry: [
+          { kind: "box", center: [0, 0, -39], size: [220, 41, 4] },
+          { kind: "box", center: [0, 19, -55], size: [220, 3, 30] },
+          { kind: "box", center: [0, -19, -55], size: [220, 3, 30] },
+          { kind: "box", center: [0, 0, 39], size: [103, 20, 4] },
+          { kind: "cylinder", axis: "z", center: [-44, 0, 0], radius: 4, height: 98 },
+          { kind: "cylinder", axis: "z", center: [44, 0, 0], radius: 4, height: 98 },
+        ],
+      },
+    },
+    { type: "set_run_support", partId: "hp1-saddle", segmentId: "hp1-raceway-s1" },
+    {
+      type: "create_3d_view", viewId: "view-hp1-contact", name: "RS-1 · HP-1 feeder support",
+      lookFrom: "south_east", projection: "orthographic", cropView: true, showCropBox: false,
+      cropBox: { center: { x: FT, y: 5.65 * FT, z: 8 * FT }, halfSize: { x: 132, y: 145, z: 92 }, rotationDeg: 0 },
+    },
+    { type: "place_viewport", viewportId: "vp-hp1-contact", viewId: "view-hp1-contact", sheetId: "sheet-e104", center: { x: 694, y: 230 }, scale: 4 },
+    { type: "create_text_note", itemId: "note-hp1-contact", ownerId: "sheet-e104", at: { x: 635, y: 305 }, width: 119, paragraphs: [
+      { runs: [{ text: "RS-1    /    CONTACT STUDY", bold: true }] },
+      { runs: [{ text: "Channel and keeper at the HP-1 span. Verify anchorage separately." }] },
+    ] },
   ]);
 
   const showcaseFireFlow = computeIsoFireFlow({ areaFt2: 18_000, constructionType: "IIB", sprinklerReductionPct: 50 });

@@ -886,6 +886,20 @@ export default defineScript({
     topics: ["service link", "active design", "adapter", "feeder type", "service design"],
   },
   {
+    name: "routes.setSupport",
+    summary: "Attach a support declaration to one straight run on the same level. Use a placed part with no service connectors. The clash check recognizes contact within 1 mm on this pair only. Hard clashes, unknown product diameters, other runs and working clearances still count. This does not move the hardware, connect flow or verify anchorage. Pass null to detach. Read part, part_type and run_segment.",
+    signature: "setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void",
+    example: KIT_EXAMPLE_SOURCES["run-support"]!,
+    topics: ["run support", "set_run_support", "support contact", "hanger", "conduit support", "pipe hanger", "duct trapeze", "saddle", "raceway clamp", "strut rack", "clash-soft", "clear support"],
+  },
+  {
+    name: "routes.supportedRun",
+    summary: "Read the declared segment id on a support part, or null. Read the referenced segment separately to verify that it still exists.",
+    signature: "supportedRun(ctx: ScriptContext, partId: string): string | null",
+    example: KIT_EXAMPLE_SOURCES["run-support"]!,
+    topics: ["supported run", "support host", "support contact", "hanger", "saddle"],
+  },
+  {
     name: "routes.serviceRuns",
     summary: "Read the run segment IDs assigned to a service link, including edits in this script. An unassigned feeder returns []. Read the service_link first. A listed conduit can represent a partial route.",
     signature: "serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]",
