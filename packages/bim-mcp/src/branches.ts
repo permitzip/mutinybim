@@ -507,7 +507,9 @@ export async function rebaseBranchSession(input: {
       message: `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be rebased.`,
     };
   }
-  if (onto === "main" && current.parentBranchId !== undefined) {
+  // A server that reads `onto` decides it (a branch whose parent already merged into Main rebases onto Main);
+  // an older one would rebase onto the parent, so it is refused here.
+  if (onto === "main" && current.parentBranchId !== undefined && !session.mergeIntoAvailable()) {
     return { status: "refused", message: REBASE_ONTO_MAIN_NESTED_WORDS };
   }
   const reply = await session.request({
@@ -547,6 +549,22 @@ export async function rebaseBranchSession(input: {
     ...(reply.warnings && reply.warnings.length > 0 ? { warnings: reply.warnings } : {}),
     message: `${reply.message}${note}`,
   };
+}
+
+/**
+ * Whether `branch` now goes to Main: it started from Main, or every branch above it already merged
+ * into its own parent up to Main (re-parent on merge). A parent missing from the list answers no;
+ * the model server decides again either way.
+ */
+export function parentLineMergedIntoMain(branch: BranchRef, known: readonly BranchRef[]): boolean {
+  const seen = new Set<string>();
+  for (let at = branch; at.parentBranchId !== undefined;) {
+    const parent = known.find((b) => b.branchId === at.parentBranchId);
+    if (!parent || parent.state !== "merged" || seen.has(parent.branchId)) return false;
+    seen.add(parent.branchId);
+    at = parent;
+  }
+  return true;
 }
 
 export const REBASE_ONTO_MAIN_NESTED_WORDS =

@@ -15,14 +15,16 @@ import {
   lineageChain,
   lineageLookup,
   lineageModelId,
+  mergeTarget,
   ROOT_LINEAGE_ID,
+  type MergeTargetLink,
   type RecordedLineageAct,
 } from "@permitzip/bim-kernel/lineages";
 import { SyncHub, type HubOptions } from "../hub";
 import { Sequencer } from "../sequencer";
 import { InMemoryCommitStore } from "../store";
 import { SavedInMemoryCommitStore } from "../saved-store";
-import { branchHistory, storeHistory, type HistoryReader } from "./history";
+import { branchHistory, lazyHistory, storeHistory, type HistoryReader, type MergeFork } from "./history";
 import { computeBranchRebase } from "./rebase";
 import { BranchRefusal, InMemoryBranchRegistry, type InMemoryRegistrySnapshot } from "./registry";
 import { BranchService } from "./service";
@@ -42,6 +44,11 @@ export type InMemoryMergeSession = (input: {
   readonly sides: () => Promise<MergeSides>;
   readonly branchModelId: string;
   readonly branch: Sequencer;
+  /**
+   * The line a merge lands on, read when used: the parent, or the line the
+   * parent merged into once it did (re-parent on merge). Read it once per
+   * request so one landing never spans two lines.
+   */
   readonly parent: Sequencer;
 }) => NonNullable<HubOptions["merge"]>;
 
@@ -361,6 +368,22 @@ export class InMemoryBranchHost {
     return true;
   }
 
+  /**
+   * Where an open copy stands now, without a round trip: the parent its line
+   * reads below its base, and the line its work merges into and rebases onto
+   * (the parent, or the line the parent merged into: `mergeTarget`). A copy
+   * that is no longer open keeps its parent as its target.
+   */
+  private whereNow(baseModelId: string, modelId: string, lineageId: string): { readonly parentId: string; readonly target: MergeTargetLink; readonly fork: MergeFork | null } {
+    const rows = this.registry.rowsNow(baseModelId);
+    const links = lineageChain(lineageLookup(rows.map((r) => r.lineage)), lineageId);
+    const open = branchAcceptsEdits(this.registry.stateOf(modelId) ?? "closed");
+    const target = mergeTarget(links, (lineage) => open && this.registry.stateOf(lineageModelId(baseModelId, lineage)) === "merged");
+    const parentId = links[1]?.lineage.id;
+    if (!parentId || !target) throw new Error(`Copy ${modelId} has no parent copy`);
+    return { parentId, target, fork: target.merged.length > 0 ? { targetPin: target.pinnedAt } : null };
+  }
+
   private async openBranch(modelId: string): Promise<ServedModel> {
     const ref = await this.registry.get(modelId);
     if (!ref) throw new Error(`Branch ${modelId} vanished while opening`);
@@ -369,8 +392,26 @@ export class InMemoryBranchHost {
     const parentRow = chain[1];
     if (!here || !parentRow || !here.lineage.parent) throw new Error(`Copy ${modelId} has no parent copy`);
     const base = await this.baseModelId();
-    const parent = await this.open(lineageModelId(base, parentRow.lineage));
+    // Every copy above this one is opened: the parent, and each line it may merge into once the parent merged there.
+    const ancestors = new Map<string, ServedModel>();
+    for (const link of chain.slice(1)) {
+      const opened = await this.open(lineageModelId(base, link.lineage));
+      if (!opened) throw new Error(`The parent of copy ${modelId} can't be opened`);
+      ancestors.set(link.lineage.id, opened);
+    }
+    const parent = ancestors.get(parentRow.lineage.id);
     if (!parent) throw new Error(`The parent of copy ${modelId} can't be opened`);
+    // Read again only after the registry changed (a merge, a close, a rebase): edits and history reads stay O(1).
+    let whereCache: ReturnType<InMemoryBranchHost["whereNow"]> | null = null;
+    this.registry.onChange(() => {
+      whereCache = null;
+    });
+    const where = () => (whereCache ??= this.whereNow(base, modelId, here.lineage.id));
+    const servedOf = (lineageId: string): ServedModel => {
+      const opened = ancestors.get(lineageId);
+      if (!opened) throw new Error(`Copy ${modelId} can't reach ${lineageId}`);
+      return opened;
+    };
     const pin = here.lineage.parent.revision;
     const parentHead = await parent.store.head();
     const fork = asBranchState(forkState(parentHead, pin, pin < parentHead.revision ? await parent.store.changesSince(pin) : []), modelId);
@@ -386,7 +427,14 @@ export class InMemoryBranchHost {
       const state = this.registry.stateOf(modelId) ?? "closed";
       return branchAcceptsEdits(state) ? branchWriteRefusal(rule(), write) : branchClosedMessage(state);
     });
-    const parentHistory = (await this.line(parentRow.lineage.id)).history;
+    // The parent's line, read live: a rebase across a merged parent moves this copy under another line.
+    let parentLine: { readonly id: string; readonly history: HistoryReader } | null = null;
+    const parentHistory = lazyHistory(async () => {
+      const id = where().parentId;
+      if (parentLine?.id !== id) parentLine = { id, history: (await this.line(id)).history };
+      return parentLine.history;
+    });
+    const targetHistory = async (lineageId: string) => (lineageId === where().parentId ? parentHistory : (await this.line(lineageId)).history);
     const ownHistory = branchHistory(() => this.registry.baseRevisionOf(modelId) ?? pin, store, parentHistory);
     const service = new BranchService({
       modelId,
@@ -403,6 +451,7 @@ export class InMemoryBranchHost {
       branch: ref,
       head: () => sequencer.head(),
       mergeInto: InMemoryBranchHost.mergeIntoVia({ host: this }),
+      rebaseReparents: true,
       rebase: (who, resolutions) =>
         sequencer.serialize(async () => {
           const current = (await this.registry.get(modelId)) ?? ref;
@@ -413,15 +462,19 @@ export class InMemoryBranchHost {
           if (hasOpenChild) {
             throw new BranchRefusal("This branch has open child copies forked from it. Close or merge them before rebasing.");
           }
-          const [mainHeadModel, branchHeadModel] = await Promise.all([parent.store.head(), store.head()]);
+          // Onto the parent, or across it onto the line it merged into (re-parent on merge).
+          const { target, fork } = where();
+          const onto = servedOf(target.lineage.id);
+          const [mainHeadModel, branchHeadModel] = await Promise.all([onto.store.head(), store.head()]);
           const computed = await computeBranchRebase({
             branch: current,
             mainHeadModel,
             branchHeadModel,
-            mainHistory: parentHistory,
+            mainHistory: await targetHistory(target.lineage.id),
             branchHistory: ownHistory,
             upgradePolicy: sequencer.upgradePolicy(),
-            ...(parentRow.lineage.parent !== null ? { ontoName: `"${parentRow.lineage.name}"` } : {}),
+            ...(target.lineage.parent !== null ? { ontoName: `"${target.lineage.name}"` } : {}),
+            ...(fork ? { fork } : {}),
             ...(resolutions && resolutions.length > 0 ? { resolutions } : {}),
             actor: {
               id: who.actorId,
@@ -449,7 +502,9 @@ export class InMemoryBranchHost {
           await store.replaceBranchState(computed.model, ownNext);
           this.ownLog.set(modelId, ownNext);
           await this.lineageOptions.checkpoints?.clear?.(modelId);
-          const updated = await this.registry.rebase(modelId, computed.baseRevision);
+          const updated = fork
+            ? await this.registry.reparent(modelId, { lineageId: target.lineage.id, modelId: lineageModelId(base, target.lineage) }, computed.baseRevision)
+            : await this.registry.rebase(modelId, computed.baseRevision);
           this.changed("edit");
           return {
             status: "rebased",
@@ -467,15 +522,20 @@ export class InMemoryBranchHost {
     });
     this.registry.onChange((changed) => service.setCurrent(changed));
     const source = this.mergeSource;
-    const sides = async () => ({ branch: service.current() ?? ref, mainHistory: parentHistory, branchHistory: ownHistory, branchHead: await sequencer.head() });
+    // A merge compares with and lands on the line this copy merges into now: its parent, or the line the parent merged into.
+    const sides = async (): Promise<MergeSides> => {
+      const { target, fork } = where();
+      return { branch: service.current() ?? ref, mainHistory: await targetHistory(target.lineage.id), branchHistory: ownHistory, branchHead: await sequencer.head(), ...(fork ? { fork } : {}) };
+    };
+    const targetSequencer = () => servedOf(where().target.lineage.id).sequencer;
     const merge = typeof source === "function"
-      ? source({ sides, branchModelId: modelId, branch: sequencer, parent: parent.sequencer })
+      ? source({ sides, branchModelId: modelId, branch: sequencer, get parent() { return targetSequencer(); } })
       : source ? mergeSessionHandler({
           source,
           sides,
-          // In process, the admitted actor is the person and the host reads its records without a token. A merge lands on the parent: edit there, never edit here, decides.
-          who: (_connectionId, principal, actor) => ({ userId: principal.actorId === "*" && actor ? actor.id : principal.actorId, token: "", canEdit: principal.lineage ? (principal.lineage.rights.get(parentRow.lineage.id)?.has("edit") ?? false) : principal.canWrite }),
-          lander: (actor) => sequencerLander({ sequencer: parent.sequencer, actor, branchModelId: modelId }),
+          // In process, the admitted actor is the person and the host reads its records without a token. A merge lands on the target: edit there, never edit here, decides.
+          who: (_connectionId, principal, actor) => ({ userId: principal.actorId === "*" && actor ? actor.id : principal.actorId, token: "", canEdit: principal.lineage ? (principal.lineage.rights.get(where().target.lineage.id)?.has("edit") ?? false) : principal.canWrite }),
+          lander: (actor) => sequencerLander({ sequencer: targetSequencer(), actor, branchModelId: modelId }),
           onAnswered: async (_msg, reply) => {
             if (reply.type === "merge_apply_result" && reply.allLanded) this.registry.markMerged(modelId);
           },
