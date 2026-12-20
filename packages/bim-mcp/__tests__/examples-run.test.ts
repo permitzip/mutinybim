@@ -1014,6 +1014,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(label).toBe("Ducts through wall openings: 2 penetration(s), 1 hard clash(es)");
   }, 120_000);
 
+  it("rooftop-drop-through-curb: a plumb rectangular drop is checked in the section it is drawn with, not turned to plan X", async () => {
+    const { report, label } = await run("rooftop-drop-through-curb");
+    type Drop = { cap: string; unit: string; duct: string };
+    const drops = report?.find((r) => r.label === "Drops")?.value as { clear: Drop; tight: Drop };
+    const found = report?.find((r) => r.label === "Hard clashes")?.value as { rule: string; elements: string[]; message: string }[];
+    const of = (id: string) => found.filter((f) => f.elements.includes(id)).map((f) => [f.rule, [...f.elements].sort()]);
+    // 600 mm north to south in an opening 500 x 800 mm: 100 mm clear all round. Turned to X it read 50 mm into the slab.
+    expect(of(drops.clear.duct)).toEqual([]);
+    // The opening turned a quarter turn is too small for it. Turned to X the drop read clear.
+    expect(of(drops.tight.duct)).toEqual([["clash-hard", [drops.tight.duct, drops.tight.cap].sort()]]);
+    expect(label).toBe("Rooftop unit drops through framed openings: 1 hard clash(es)");
+  }, 120_000);
+
+  it("rooftop-drop-through-curb reads the same on the Showcase, where a new supply air duct gets a 2 in. wrap", async () => {
+    const { report, model } = await runExample(KIT_EXAMPLE_SOURCES["rooftop-drop-through-curb"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    type Drop = { cap: string; unit: string; duct: string };
+    const drops = report?.find((r) => r.label === "Drops")?.value as { clear: Drop; tight: Drop };
+    const found = report?.find((r) => r.label === "Hard clashes")?.value as { rule: string; elements: string[] }[];
+    expect(field<{ thicknessMm: number }>(model.elements[drops.clear.duct], "insulation")?.thicknessMm).toBeGreaterThan(0);
+    expect(found.map((f) => [f.rule, [...f.elements].sort()])).toEqual([["clash-hard", [drops.tight.duct, drops.tight.cap].sort()]]);
+  }, 120_000);
+
   it("window-trim-on-wall-face: wall-face trim is in the building and clear of its wall; a kit too wide for its window still clashes", async () => {
     const { report, label } = await run("window-trim-on-wall-face");
     const parts = report?.find((r) => r.label === "Parts")?.value as { surround: string; kit: string; tooWide: string; bench: string };
