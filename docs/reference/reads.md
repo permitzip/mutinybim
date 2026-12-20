@@ -41,3 +41,4 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `plumbing.review_indirect_waste` | Review indirect waste discharge |
 | `run_performance` | Duct velocity and friction |
 | `struct.load_path` | Structural: the gravity load path (beam reactions, column and footing loads, deflections, unsupported beam ends). Footing load is null without a bearing column. |
+| `structural.load_criteria` | Structural: project-level gravity load criteria by model level, including explicit floor/roof classification, source, unset values, and whether the criteria are applied |

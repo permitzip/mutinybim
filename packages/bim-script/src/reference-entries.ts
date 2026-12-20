@@ -681,6 +681,13 @@ export default defineScript({
     topics: ["units", "parse", "schedule", "thousands", "metric", "imperial", "feet and inches"],
   },
   {
+    name: "units.duration",
+    summary: "Reads a written duration (\"60 min\", \"1 h\", \"1-hour\", \"1-1/2 hr\") as minutes and keeps the text. A bare number reads as no_unit, never guessed; blank and unreadable text say so. Compare two ratings by their minutes, only when both read as minutes.",
+    signature: "duration(value: unknown): DurationReading",
+    example: layout(`    ctx.report("Rating", units.duration("1-hour"));`),
+    topics: ["units", "duration", "fire rating", "minutes", "hours", "rating text"],
+  },
+  {
     name: "units.in_",
     summary: "A measure's value in a unit (`units.in_(width, \"in\")` is 24 for a 24 in width).",
     signature: "in_(m: Measure, unit: string): number",
@@ -1394,6 +1401,20 @@ export default defineScript({
     topics: ["draft"],
   },
   {
+    name: "building.setSprinklered",
+    summary: "Record the model sprinklered flag and evidence together. Set reads.kinds to include determination. Cite the source, author and reason. Tested requires a test certificate reference as source and recordLocations. To supersede a decision pass its current id as replaceId.",
+    signature: "setSprinklered(ctx: ScriptContext, spec: SprinkleredSpec, replaceId?: string): string",
+    example: kitExampleSource("sprinklered-evidence"),
+    topics: ["sprinklered", "fire protection", "record sprinkler evidence", "sprinkler designation"],
+  },
+  {
+    name: "checks.sprinklered",
+    summary: "Read the model sprinklered decision and inherit its evidence state on dependent code notes. Include determination in reads.kinds. Missing, conflicting or incomplete evidence prints a warning. A recorded stage is a project assertion and does not verify compliance. Regenerate printed notes after a change.",
+    signature: "sprinklered(ctx: ScriptContext, notes?: readonly string[]): SprinkleredReport",
+    example: kitExampleSource("sprinklered-evidence"),
+    topics: ["sprinklered", "sprinkler evidence", "code note", "sprinkler state", "test certificate", "life safety"],
+  },
+  {
     name: "building.walls",
     summary:
       'Walls along the points, one per leg; `closed` joins the last point to the first. A fixed `height`, or a `top`: `{ level, offset }` (up to a level; `topLevel` / `topOffset` say the same), "structure above" (the underside of the slab or deck over it), "ceiling", "roof" (sloped under a pitched roof), or `{ to, offset }`. To attach the wall to a particular slab, use `top: { to: "structure above", elementId: slabId, offset }`. The height then follows it. `base`: "slab below" (the top of the floor under it) or `{ offset }` off the level. Returns the chain (element(1) is the first wall).',
@@ -1600,10 +1621,17 @@ export default defineScript({
   },
   {
     name: "building.footing",
-    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`. Returns its id. The Pad Footing Schedule leaves footing loads blank until a modeled column bears on the footing. Check the bearing before using the reactions.",
+    summary: "A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: \"struct.pile_cap\"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.). The footing schedule leaves loads blank until a modeled column bears on the footing. Check bearing before using the reactions. Returns its id.",
     signature: "footing(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly rotationDeg?: number; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly classId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
     example: layout(`    building.footing(ctx, { level: "L1", at: { x: units.ft(16), y: units.ft(12) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18), mark: "F1A" });`),
-    topics: ["footing", "foundation", "pad footing", "footing loads", "footing schedule", "concrete", "structure"],
+    topics: ["footing", "foundation", "pad footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
+  },
+  {
+    name: "building.pile",
+    summary: "A round pile (`struct.pile`, IfcPile) of `diameter` at `at`, its top at `level` plus `baseOffset`, running down by `length` (a positive length is required on the pile or its type for takeoff and IFC export), with `mark`. Make its cap with `building.footing` and `classId: \"struct.pile_cap\"`. Returns its id.",
+    signature: "pile(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly diameter: Measure; readonly length?: Measure; readonly baseOffset?: Measure; readonly mark?: string; readonly label?: string; readonly typeId?: string; readonly material?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
+    example: layout(`    building.pile(ctx, { level: "L1", at: { x: units.ft(15), y: units.ft(11) }, diameter: units.in(16), length: units.ft(40), baseOffset: units.in(-41), mark: "P1" });`),
+    topics: ["pile", "piles", "pile cap", "deep foundation", "foundation", "drilled shaft", "concrete", "structure"],
   },
   {
     name: "building.furniture",
@@ -2029,6 +2057,14 @@ export default defineScript({
     const copy = building.copyToLevels(ctx, { ids: [soffit], levels: [{ level: typical, token: "2b" }], fromToken: "1b" });
     ctx.report("Copied", { ids: copy.copies[0]?.ids, openEnds: copy.openEnds });`),
     topics: ["copy to levels", "typical floor", "typical floors", "paste aligned", "paste aligned to selected levels", "copy to level", "repeat floor", "copy ductwork", "copy runs", "copy parts", "copy soffits", "copy ceilings", "duplicate level", "multi-story", "open ends", "level token", "rejoin", "link to", "linkTo", "reconnect copy", "connect copy to equipment", "per-floor equipment", "air handler per floor", "coincident connector", "rejoin coincident", "height offset", "dzMm", "lower floor", "copy lower", "copy higher", "riser stretches"],
+  },
+  {
+    name: "building.thermalShellFromLink",
+    summary: "Turns a linked IFC's walls, doors, windows and rooms on one level into a native analytical thermal shell, for a model whose architecture is only a link: `building.spaceBoundaries`, `thermal.compileEpJson` and `mechanical.designDayLoads` then have closed rooms to read. It leaves out walls that are too thin, too low or on another floor, squares up near-axis walls, merges side-by-side layers and end-to-end pieces, moves wall ends onto the wall they meet, hosts the doors and windows that face outside (`openings: \"all\"` for every one), traces one space per linked room (name, number and the linked GlobalId kept), and adds a floor and a roof from the outline. Deterministic. The result says what it did: `dropped` (walls and openings with a reason each), `merged`, `snapped`, `openEnds`, `notClosed` (linked rooms with no space, and why), `shared` (two linked rooms in one traced room) and `unassignedRooms`; report `summary` (the lists can pass the 16 KB report cap). Everything made carries `values[\"analytical.stand_in\"] = true` with `analytical.source_model` and `analytical.source_ids` (the linked GlobalIds): clash checks leave a stand-in out of every pair, because the linked element is the solid that is built; real walls still clash. Clear the value with `ctx.edit({ type: \"set_element_values\", … })` to make one a real wall. Reads the link where the run has linked geometry; elsewhere pass `linked: { walls, openings, spaces }`, the rows `ctx.model.linkedWalls({ levelId })`, `linkedOpenings` and `linkedSpaces` returned in a report script. Run once per level; a second run on a level with stand-ins from the same link is refused. Read `wall` and `space` (or `reads: { all: true }`). Stand-in geometry for loads: check build-ups, glazing and room uses before relying on results.",
+    signature: "thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromLinkSpec): ThermalShellResult",
+    example: kitExampleSource("thermal-shell-from-linked-ifc"),
+    topics: ["thermal shell", "linked ifc", "linked model", "linked architecture", "analytical stand-in", "analytical model", "energy model from a link", "loads from a link", "rooms from linked walls", "trace linked walls", "stand-in wall"],
+    searchPhrases: ["thermal shell from linked IFC", "loads from linked architecture", "energy model from linked ifc walls", "copy linked walls for loads", "linked ifc has no thermal zones", "compileEpJson zero zones linked ifc", "analytical stand-in wall clash", "native walls duplicate linked walls clash", "spaces from linked IfcSpace", "trace rooms from linked model", "architecture is only a linked IFC and I need rooms for loads", "no native walls, the architect's model is linked", "heating and cooling loads when the building is a linked IFC"],
   },
   {
     name: "building.siteLocation",
@@ -2897,10 +2933,10 @@ export default defineScript({
   },
   {
     name: "documents.exportModel",
-    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). One file per sheet. Also queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`). An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly.",
+    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Also queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`). An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
-    topics: ["export", "pdf", "print pdf", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
+    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download"],
   },
   {
     name: "documents.underlays",
@@ -4909,6 +4945,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "property", "quantity", "pset", "qto", "fire rating", "net side area"],
   },
   {
+    name: "ifc.holes",
+    summary: "The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`. For walls include `opening` in `reads.kinds`. Read-only.",
+    signature: "holes(ctx: ScriptContext, hostId: string): IfcHolesRead",
+    example: kitExampleSource("ifc-holes"),
+    searchPhrases: ["openings in an imported wall", "IFC opening with nothing in it", "slab holes from the IFC file"],
+    topics: ["ifc", "import", "opening", "IfcOpeningElement", "hole", "shaft", "pass-through"],
+  },
+  {
     name: "rendering.materials",
     summary: "Lists registered PBR materials (including clearcoat, IOR, transmission, sheen, emissive, and external texture map URIs), then the model's own project materials (`project: true`), with optional pattern, search or `emissive: true` (self-lit dusk materials) filter. Thermal fields (conductivity, density, specific heat, solar reflectance, emittance) come along when set. Filter by water to inspect ripples and placement settings (example water-features).",
     signature: "materials(ctx: ScriptContext, filter?: RenderingMaterialFilter): readonly RenderingMaterialInfo[]",
@@ -5755,7 +5799,7 @@ const authoredRecipes = defineRecipes([
       "struct.wall_footing: width_ft, thickness_in, wall_thickness_in, dead_klf and live_klf per foot of wall, allowable_bearing_psf, transverse_bars { size, spacing_in }, optional longitudinal_bars.",
       "struct.rc_column: b_in, h_in, f'c, bar_size, bars_per_b_face, bars_per_h_face, pu_kip and mu_kip_ft (or dead_kip and live_kip), optional mu_minor_kip_ft (Bresler) and unsupported_length_ft (slenderness flag).",
       "Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues (every failure is an error; an info says a licensed engineer must review). Loads combine only D and L (the larger of 1.4D and 1.2D + 1.6L).",
-      "Footing loads from the model: the Pad Footing Schedule's gravity_dead, gravity_live and gravity_equipment columns (documents.scheduleRows). A live sheet: add_field_block with calc { template: \"struct.spread_footing\" } on a pad footing.",
+      "Footing loads from the model: read gravity_dead, gravity_live and gravity_equipment from the Footing and Pile Cap Schedule (documents.scheduleRows). Use the schedule view id so a rename keeps working. Check that the row belongs to a pad footing before applying a spread footing calculation. A live sheet: add_field_block with calc { template: \"struct.spread_footing\" } on a pad footing.",
     ],
     uses: ["ctx.calc", "ctx.calcs", "documents.scheduleRows", "ctx.report"],
     topics: ["spread footing", "isolated footing", "pad footing", "footing design", "wall footing", "strip footing", "punching shear", "two-way shear", "soil bearing", "concrete column", "tied column", "interaction diagram", "ACI 318", "rebar", "foundation design", "structural calc"],

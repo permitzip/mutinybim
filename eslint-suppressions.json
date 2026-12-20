@@ -1465,7 +1465,7 @@
   },
   "packages/bim-kernel/src/import/rules.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 14
+      "count": 6
     }
   },
   "packages/bim-kernel/src/joins/carry.ts": {

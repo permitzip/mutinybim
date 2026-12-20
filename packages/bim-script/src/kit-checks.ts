@@ -1,3 +1,5 @@
+import { readSprinklered } from "./sprinklered";
+import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
 import {
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
@@ -1080,6 +1082,10 @@ const REGISTER_OPTIONS = knownOptionKeys<CompareRegistersSpec>({ a: true, b: tru
 const REGISTER_SIDE_OPTIONS = knownOptionKeys<RegisterSide>({ name: true, rows: true });
 
 export const checks = {
+  /** Attach the current sprinkler evidence tag to every dependent code note. */
+  sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
+    return readSprinklered(ctx, notes);
+  },
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {
     if (!Array.isArray(triangles) || triangles.length > MAX_REFERENCE_TRIANGLES) {
