@@ -18,7 +18,7 @@ export interface StructuralLoadingStandardRead {
 const empty = (
   status: StructuralLoadingStandardRead["status"],
   message: string,
-  hasUnconfirmedDraft = false,
+  hasUnconfirmedDraft: boolean,
 ): StructuralLoadingStandardRead => ({
   status,
   determinationKey: STRUCTURAL_LOADING_STANDARD_KEY,
@@ -41,8 +41,8 @@ export function structuralLoadingStandardOfRecord(model: Pick<ModelState, "eleme
     element.determination.subject?.kind === "model",
   );
   const recorded = records.filter((element) => element.determination.status === "recorded");
+  const draft = records.some((element) => element.determination.status === "draft");
   if (recorded.length === 0) {
-    const draft = records.some((element) => element.determination.status === "draft");
     return empty(
       "unconfigured",
       draft
@@ -51,24 +51,25 @@ export function structuralLoadingStandardOfRecord(model: Pick<ModelState, "eleme
       draft,
     );
   }
-  if (recorded.length !== 1) return empty("unresolved", "Multiple recorded ASCE 7 determinations exist; resolve the Code of Record before relying on it.");
+  const unresolved = (message: string) => empty("unresolved", message, draft);
+  if (recorded.length !== 1) return unresolved("Multiple recorded ASCE 7 determinations exist; resolve the Code of Record before relying on it.");
 
   const record = recorded[0];
   const code = readRecordedCode(model.elements, STRUCTURAL_LOADING_STANDARD_DOMAIN);
-  if (!record || !code?.code) return empty("unresolved", "The recorded ASCE 7 determination is incomplete or ambiguous.");
+  if (!record || !code?.code) return unresolved("The recorded ASCE 7 determination is incomplete or ambiguous.");
 
   const instrument = code.code.instrument.trim();
   const normalizedInstrument = instrument.toUpperCase().replace(/\s+/g, " ");
   if (normalizedInstrument !== "ASCE 7" && normalizedInstrument !== "ASCE/SEI 7") {
-    return empty("unresolved", `The Structural ASCE 7 slot contains the unexpected instrument “${instrument}”.`);
+    return unresolved(`The Structural ASCE 7 slot contains the unexpected instrument “${instrument}”.`);
   }
   const edition = code.code.edition.trim();
-  if (!edition) return empty("unresolved", "The recorded ASCE 7 determination has no edition.");
+  if (!edition) return unresolved("The recorded ASCE 7 determination has no edition.");
 
   const sourceReferences = (record.determination.inputs ?? [])
     .filter((input) => input.key === "source_reference")
     .map((input) => typeof input.value === "string" ? input.value.trim() : "");
-  if (sourceReferences.length > 1) return empty("unresolved", "The recorded ASCE 7 determination has multiple source references.");
+  if (sourceReferences.length > 1) return unresolved("The recorded ASCE 7 determination has multiple source references.");
   const sourceReference = sourceReferences[0] || null;
 
   return {
@@ -78,7 +79,7 @@ export function structuralLoadingStandardOfRecord(model: Pick<ModelState, "eleme
     edition,
     sourceReference,
     adoptedAs: code.code.adoptedAs ?? null,
-    hasUnconfirmedDraft: false,
+    hasUnconfirmedDraft: draft,
     message: `The project's recorded loading standard is ${instrument}, edition ${edition}. This record identifies the project basis; it does not select load combinations or apply loads.`,
   };
 }

@@ -96,6 +96,14 @@ describe("Structural project load criteria", () => {
     expect(structuralLoadingStandardOfRecord({ elements: { asce7: recorded } })).toMatchObject({
       status: "recorded", instrument: "ASCE/SEI 7", edition: "2022", sourceReference: "Owner's adopted-code schedule, row 4", adoptedAs: "2022 IBC project adoption",
     });
+    // Drafts can coexist with a recorded determination without replacing it.
+    const draft = loadingStandardRecord("draft", "draft", "IBC");
+    expect(structuralLoadingStandardOfRecord({ elements: { asce7: recorded, draft } })).toMatchObject({
+      status: "recorded", hasUnconfirmedDraft: true, instrument: "ASCE/SEI 7", edition: "2022",
+    });
+    expect(structuralLoadingStandardOfRecord({ elements: { asce7: recorded, draft, duplicate: loadingStandardRecord("duplicate", "recorded") } })).toMatchObject({
+      status: "unresolved", hasUnconfirmedDraft: true, edition: null,
+    });
     expect(structuralLoadingStandardOfRecord({ elements: { asce7: loadingStandardRecord("asce7", "recorded", "IBC") } })).toMatchObject({ status: "unresolved", edition: null });
     expect(structuralLoadingStandardOfRecord({ elements: { a: loadingStandardRecord("a", "recorded"), b: loadingStandardRecord("b", "recorded") } })).toMatchObject({ status: "unresolved", edition: null });
   });
