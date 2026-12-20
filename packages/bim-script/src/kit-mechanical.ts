@@ -1914,6 +1914,16 @@ export const mechanical = {
     if (typeof values[PRESSURE_DROP_KEYS.drop] === "number" && typeof values[PRESSURE_DROP_KEYS.lossCoefficient] === "number") {
       throw new ScriptRunError("mechanical.setPressureDrop: give `drop` or `lossCoefficient`, not both. The report uses the pressure drop and would ignore the coefficient.");
     }
+    // A new basis replaces the previous one. Otherwise an earlier rated
+    // airflow silently rescales a design drop, or a drop masks a new C.
+    if (typeof values[PRESSURE_DROP_KEYS.drop] === "number") {
+      if (spec.atCfm === undefined) values[PRESSURE_DROP_KEYS.ratedAirflow] = null;
+      values[PRESSURE_DROP_KEYS.lossCoefficient] = null;
+    } else if (typeof spec.lossCoefficient === "number") {
+      if (spec.atCfm != null) throw new ScriptRunError("mechanical.setPressureDrop: atCfm applies to a pressure drop only. Leave it out for a loss coefficient.");
+      values[PRESSURE_DROP_KEYS.drop] = null;
+      values[PRESSURE_DROP_KEYS.ratedAirflow] = null;
+    }
     onWorking(ctx, "mechanical.setPressureDrop", (m) => {
       for (const id of ids) {
         const el = m.elements[id];
