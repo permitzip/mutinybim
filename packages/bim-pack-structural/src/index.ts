@@ -16,7 +16,7 @@ export { FOOTING_BODY, PAD_FOOTING_BODY, PRECAST_BEAM_BODY, STEEL_BEAM_BODY, STE
 export { NAMED_SECTION_BEAM_MEASURE_RULE, PAD_FOOTING_MEASURE_RULE, SECTIONED_BEAM_MEASURE_RULE, SECTIONED_COLUMN_MEASURE_RULE, STRUCTURAL_MEASURE_RULES } from "./measure";
 export { STRUCTURAL_CLASSES } from "./classes";
 export { STRUCTURAL_FIELD_PROVIDER } from "./fields";
-export { STRUCT_CLASSES, STRUCT_PARAMETER_SET, GRAVITY_LOAD_SERVICE, GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
+export { FRAMING_PART_CLASS_ID, STRUCT_CLASSES, STRUCT_PARAMETER_SET, GRAVITY_LOAD_SERVICE, GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
 export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, isPrecastSection, sectionProblem, type MemberSection, type WideFlangeSection } from "./sections";
 export * from "./steel-catalogue";
 export * from "./steel-catalogue/lookup-table";

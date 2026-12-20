@@ -206,7 +206,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Calculations | 5 |
 | Commands | 1 |
 | Derived-zone rules | 1 |
-| Element classes | 11 |
+| Element classes | 12 |
 | Element kinds | 1 |
 | Field providers | 1 |
 | Linked model categories in plans | 1 |

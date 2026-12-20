@@ -1088,6 +1088,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["double tee", "double tee clash", "tee section", "inverted tee", "stem", "stems", "trough", "between stems", "joint trough", "jet fan", "jet fans", "garage ventilation", "sprinkler main", "hung equipment", "headroom", "precast", "parking garage", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "section", "12DT34"],
   },
   {
+    name: "structural-frame-parts",
+    title: "A frame drawn as parts: class it as structure",
+    builds: "Draws one bay of a frame as a supplier's model brings it in: four frame columns standing in two side walls, a base plate under each and two crossing roof-plane brace rods, all generic part types, with one duct through a rod and one under it. As generic parts every column, plate and rod in a wall or against the next piece is a hard clash. equipment.setClass gives them struct.framing_part (the columns by part type, the rest by part): they draw under Structure and checks.clashes reads them as an obstacle like a column or beam, so the walls and the frame's own connections read clean and the duct through the brace rod is the one hard clash left.",
+    topics: ["structural part", "part is structure", "frame part", "framing part", "struct.framing_part", "equipment.setClass", "set_element_class", "class", "steel frame", "metal building", "pre-engineered building", "frame column", "base plate", "cap plate", "brace rod", "rod bracing", "x brace", "purlin", "girt", "column in wall", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "structure", "generic part"],
+  },
+  {
     name: "stair-arrival",
     title: "Check a stair at its upper slab",
     builds: "Binds a stair to its upper slab, extends the opening by 500 mm and restores it. Reports both the arrival status and the junction findings at each step.",
