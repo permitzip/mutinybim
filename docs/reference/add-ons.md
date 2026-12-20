@@ -23,7 +23,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Built-in part types | 109 |
 | Calculations | 11 |
 | Catalog record types | 5 |
-| Commands | 1 |
+| Commands | 2 |
 | Connection fields | 3 |
 | Demand rule sets | 12 |
 | Derived-zone rules | 1 |
