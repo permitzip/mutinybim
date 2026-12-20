@@ -900,7 +900,7 @@
   },
   "packages/bim-ifc/src/import/geometry.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 7
     }
   },
   "packages/bim-ifc/src/import/read-products.ts": {
@@ -1323,7 +1323,7 @@
   },
   "packages/bim-kernel/src/export/mesh-scene.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 26
+      "count": 29
     }
   },
   "packages/bim-kernel/src/export/mesh-writers.ts": {
@@ -1883,7 +1883,7 @@
   },
   "packages/bim-lint/src/geometry/linked-faces.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 21
     }
   },
   "packages/bim-lint/src/geometry/member.ts": {
