@@ -89,7 +89,10 @@ export type { InsulationFitResult, InsulationFitSpec, InsulationPenetrationResul
  * Coordination panel and bim_lint_check run. Read only: a script decides
  * what to move and sends it with `ctx.edit`. When linked reference models
  * are attached to the run, clashes and clearances against linked obstacles
- * are checked by default (`includeLinked: false` disables them).
+ * are checked by default (`includeLinked: false` disables them). A part
+ * seated on a linked wall's face (`host.kind === "linked_wall_face"`) is no
+ * clash with that wall while its body stays inside it; one that comes out of
+ * the wall, and any other linked element it meets, still is.
  */
 
 export const CLASH_TYPES = ["hard", "self", "soft", "clearance", "dedicated_space", "ceiling", "placement", "connectors", "junctions", "structure", "door_clearance", "drawings", "duplicates", "nearby_family"] as const;

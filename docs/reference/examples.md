@@ -3819,7 +3819,7 @@ export default defineScript({
 
 ## Linked wall receptacle
 
-Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.
+Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station. Preview it with clashes: { scope: "touched", types: ["hard"] }: its box is no clash with the wall it is mounted on, and any other linked element it meets is listed.
 
 Run it: `npm run example -- linked-wall-receptacle`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-wall-receptacle.ts`](../../packages/bim-script/examples/linked-wall-receptacle.ts).
 
@@ -3847,6 +3847,8 @@ export default defineScript({
       linkedModelId: wall.linkedModelId, globalId: wall.globalId,
       toward: { x: units.mm(toward.x), y: units.mm(toward.y) }, maxDistance: units.mm(500),
     });
+    // Seated on the face, its box is no clash with the wall it is recessed in. Preview with
+    // clashes: { scope: "touched", types: ["hard"] } to list anything else it meets.
     ctx.report("Linked wall", seats);
   },
 });
