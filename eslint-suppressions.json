@@ -1110,6 +1110,11 @@
       "count": 2
     }
   },
+  "packages/bim-kernel/src/coordination/register-crosswalk.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-kernel/src/coordination/technical-room-fit.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2375,6 +2380,16 @@
       "count": 2
     }
   },
+  "packages/bim-pack-electrical/src/connections/outage.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    }
+  },
+  "packages/bim-pack-electrical/src/connections/standby.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-pack-electrical/src/connections/wall-face-device-copy.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -2483,6 +2498,9 @@
     }
   },
   "packages/bim-pack-electrical/src/script-reads.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
     "no-restricted-syntax": {
       "count": 1
     }
@@ -2490,6 +2508,11 @@
   "packages/bim-pack-mechanical/src/calc/ventilation/multi-zone.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
+    }
+  },
+  "packages/bim-pack-mechanical/src/calc/ventilation/recirculation.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 7
     }
   },
   "packages/bim-pack-mechanical/src/connections/adapter.ts": {
@@ -2951,7 +2974,7 @@
   },
   "packages/bim-script/src/reference-entries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 85
+      "count": 88
     }
   },
   "packages/bim-script/src/sheet-values-check.ts": {

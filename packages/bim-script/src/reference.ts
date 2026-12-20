@@ -2346,6 +2346,8 @@ export interface PartConnectorRead {
   readonly x: Measure; readonly y: Measure; readonly z: Measure; readonly elevation: Measure;
   readonly direction: { readonly x: number; readonly y: number; readonly z: number }; readonly headingDeg: number | null;
   readonly size: { readonly shape: "round"; readonly diameter: Measure } | { readonly shape: "rect"; readonly width: Measure; readonly height: Measure } | { readonly shape: "none" };
+  /** A rectangular opening's width direction as placed (unit vector, model axes); null for other shapes or a type that declares none. */
+  readonly widthAxis: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly joinedTo: { readonly elementId: string; readonly port: string } | null;
   readonly part: PartPlacementRead;
   /** A plan point out along the facing (and to its left by left); route points square to a turned part. */
@@ -2431,7 +2433,7 @@ export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_a
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type PinnedSpaceUse = NonNullable<Extract<EditCommand, { type: "create_space" }>["spaces"][number]["use"]>;
 export type SpaceUseInput = string | PinnedSpaceUse;
-export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number }
+export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface SpaceRegionRedraw {
   readonly levelId: string;
   readonly region: { readonly min: PlanPoint; readonly max: PlanPoint };
@@ -3476,6 +3478,42 @@ export interface StairArrivalCheck {
   readonly uncoveredWidthMm?: number;
   readonly gapMm?: number;
 }
+export type RegisterCell = string | number | boolean | null | undefined;
+export type RegisterRow = Readonly<Record<string, RegisterCell>>;
+
+export interface RegisterSide {
+  readonly name?: string;
+  readonly rows: readonly RegisterRow[];
+}
+
+export interface CompareRegistersSpec {
+  readonly a: RegisterSide;
+  readonly b: RegisterSide;
+  readonly key: string | readonly string[];
+  readonly fields?: readonly string[];
+}
+
+export interface RegisterDifference {
+  readonly key: string;
+  readonly field: string;
+  readonly a: string | number | boolean | null;
+  readonly b: string | number | boolean | null;
+}
+
+export interface RegisterComparison {
+  readonly agree: readonly string[];
+  readonly differ: readonly string[];
+  readonly differences: readonly RegisterDifference[];
+  readonly onlyA: readonly string[];
+  readonly onlyB: readonly string[];
+  readonly duplicatesA: readonly string[];
+  readonly duplicatesB: readonly string[];
+  readonly unkeyedA: number;
+  readonly unkeyedB: number;
+  readonly fields: readonly string[];
+  readonly summary: string;
+}
+
 /** checks.buildingCode: which rules (ids from checks.rules), which stairs and slabs, which results, how many items. */
 export interface BuildingCodeSpec { readonly rules?: readonly string[]; readonly ids?: readonly string[]; readonly status?: readonly ("fail" | "pass" | "unverified")[]; readonly maxItems?: number; }
 /** One measured subject: a flight, a stair, a slab edge, a garage deck or tier. fail and pass carry measured and required; unverified says what could not be measured. at is a marker in feet. */
@@ -3486,6 +3524,8 @@ export interface BuildingCodeReport { readonly code: string; readonly summary: {
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
+/** routes.section: a straight piece's cross-section as drawn. widthAxis and heightAxis are unit vectors on the model's axes; plumb is a riser or drop. */
+export interface RunSectionRead { readonly segmentId: string; readonly size: RunSize; readonly plumb: boolean; readonly widthAxis: { readonly x: number; readonly y: number; readonly z: number }; readonly heightAxis: { readonly x: number; readonly y: number; readonly z: number }; }
 export interface PathPiece {
   readonly id: string;
   readonly pointsMm: readonly { readonly x: number; readonly y: number; readonly z: number }[];
@@ -3508,6 +3548,10 @@ export interface RunReachability { readonly system: string | null; readonly seed
 export interface OrphanRunsOptions { readonly system?: string; readonly seeds?: readonly string[]; }
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
+/** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */
+export interface BlockingInput { readonly input: string; readonly blocks: number; readonly blocksAll: boolean; readonly firstIds: readonly string[]; }
+/** Per missing input, how many results it blocks (most first); top is the one to ask for, null when nothing is missing. */
+export interface BlockingInputsReport { readonly results: number; readonly blocked: number; readonly ready: number; readonly inputs: readonly BlockingInput[]; readonly top: BlockingInput | null; readonly tiedWithTop: readonly string[]; readonly ask: string; }
 /** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */
 export interface DecisionReview {
   readonly decision: {
@@ -4341,6 +4385,32 @@ export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
+/** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
+export interface FallBasis {
+  readonly drop: Measure;
+  readonly per: Measure;
+  readonly source: string;
+}
+export interface DrainFallSpec {
+  readonly segment: string;
+  readonly upstream: "start" | "end";
+  readonly downstream: "start" | "end";
+  readonly design?: FallBasis;
+  readonly minimum?: FallBasis;
+}
+export interface DrainFallReport {
+  readonly segment: string;
+  readonly upstream: "start" | "end";
+  readonly downstream: "start" | "end";
+  readonly planMm: number;
+  readonly modelledDropMm: number;
+  readonly modelledRatio: number | null;
+  readonly design: { readonly ratio: number; readonly source: string } | null;
+  readonly minimum: { readonly ratio: number; readonly source: string } | null;
+  readonly designAgainstMinimum: "meets" | "short" | "unknown";
+  readonly modelAgainstDesign: "meets" | "short" | "unknown";
+}
+
 export interface OutfallReportOptions { readonly outfall?: string; readonly plumbingEdition?: string; readonly plumbing_edition?: string; readonly state?: string }
 export interface OutfallReportFinding {
   readonly code: string; readonly message: string; readonly selectIds: readonly string[];
@@ -5032,9 +5102,14 @@ export interface VentilationMultiZoneResult {
   readonly criticalZoneName: string | null;
   readonly unitComparison: string;
   readonly conflicts: readonly string[];
+  readonly recirculation: VentilationRecirculationCheck | null;
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: unknown;
+}
+export interface VentilationRecirculationCheck {
+  readonly status: "not_applicable" | "within" | "over";
+  readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
 export interface DesignDayLoadsSpec {
   readonly spaceIds?: readonly string[];

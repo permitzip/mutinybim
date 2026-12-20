@@ -143,7 +143,7 @@ import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
 import { spaceUseCatalog, spaceUseRateTargets } from "@permitzip/bim-library";
-import { measure, measureIn, to as qtyIn, type Measure } from "@permitzip/bim-units";
+import { convert, measure, measureIn, to as qtyIn, unitAllowed, type Measure, type UnitCode } from "@permitzip/bim-units";
 import { placeAssetMembers } from "./asset-basis-placement";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
@@ -927,6 +927,18 @@ export interface SpaceUseSummary {
   readonly lpdWPerFt2?: number;
   /** Thermal plug / equipment load density (W/ft²) from the active space-use catalog, when defined. */
   readonly plugLoadWPerFt2?: number;
+  /** Outdoor air per person (Rp), cfm per person, when the use has one. */
+  readonly outdoorAirCfmPerPerson?: number;
+  /** Outdoor air per floor area (Ra), cfm per ft², when the use has one. */
+  readonly outdoorAirCfmPerFt2?: number;
+  /** Required exhaust, cfm per ft² of floor, when the use has one. */
+  readonly exhaustCfmPerFt2?: number;
+  /** The most of a supply airstream shared with other rooms that may be air from this use (0: none), with its reason and clause. */
+  readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string };
+  /** The clause its ventilation rates come from, as a determination cites it: "IMC 2021 Table 403.3.1.1 (Education: Art classroom) (not verified)". */
+  readonly ventilationCite?: string;
+  /** What the row says about itself (per-fixture exhaust, hood sizing), when it says anything. */
+  readonly note?: string;
 }
 
 export interface SpaceSpec {
@@ -2990,7 +3002,7 @@ export const building = {
     if (spec.partitioning) extra["architecture.window_partitioning"] = normalizeWindowPartitioning(spec.partitioning);
     return opening(ctx, "window", spec, extra);
   },
-  /** Available built-in and add-on space uses (with default occupant density per 1,000 ft², ASHRAE 90.1 LPD, and plug-load density where defined). */
+  /** Available built-in and add-on space uses, each with what its row defines: default occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², its recirculation limit, the clause those come from, ASHRAE 90.1 LPD and plug-load density. */
   spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[] {
     return onWorking(ctx, "building.spaceUses", () =>
       spaceUseCatalog().catalog.rows.map((r) => {
@@ -3003,6 +3015,18 @@ export const building = {
         };
         const lpdWPerFt2 = rateWPerFt2("mechanical.lighting_power_density");
         const plugLoadWPerFt2 = rateWPerFt2("mechanical.plug_load_density");
+        // A rate in the code's own unit, read in the unit the summary prints; a unit of another kind is left out, never guessed.
+        const airRate = (key: string, kind: "airflow_per_person" | "airflow_per_area", unit: "cfm/occ" | "cfm/ft2"): number | undefined => {
+          const hit = r.rates.find((x) => x.key === key);
+          if (!hit || !unitAllowed(kind, hit.unit)) return undefined;
+          return Math.round(convert(hit.value, hit.unit as UnitCode, unit) * 10000) / 10000;
+        };
+        const citeText = (c: { readonly code: string; readonly edition: string | null; readonly clause: string; readonly verified: boolean }): string =>
+          `${c.code}${c.edition ? ` ${c.edition}` : ""} ${c.clause}${c.verified ? "" : " (not verified)"}`;
+        const outdoorAirCfmPerPerson = airRate("outdoor_air_people", "airflow_per_person", "cfm/occ");
+        const outdoorAirCfmPerFt2 = airRate("outdoor_air_area", "airflow_per_area", "cfm/ft2");
+        const exhaustCfmPerFt2 = airRate("exhaust_area", "airflow_per_area", "cfm/ft2");
+        const ventilationRate = r.rates.find((x) => x.key === "outdoor_air_people" || x.key === "outdoor_air_area" || x.key === "exhaust_area");
         return {
           id: r.id,
           name: r.name,
@@ -3010,6 +3034,12 @@ export const building = {
           ...(r.occupantsPer1000Ft2 ? { occupantsPer1000Ft2: r.occupantsPer1000Ft2.value } : {}),
           ...(lpdWPerFt2 !== undefined ? { lpdWPerFt2 } : {}),
           ...(plugLoadWPerFt2 !== undefined ? { plugLoadWPerFt2 } : {}),
+          ...(outdoorAirCfmPerPerson !== undefined ? { outdoorAirCfmPerPerson } : {}),
+          ...(outdoorAirCfmPerFt2 !== undefined ? { outdoorAirCfmPerFt2 } : {}),
+          ...(exhaustCfmPerFt2 !== undefined ? { exhaustCfmPerFt2 } : {}),
+          ...(r.recirculation ? { recirculation: { maxSupplyFraction: r.recirculation.maxSupplyFraction, why: r.recirculation.why, cite: citeText(r.recirculation.cite) } } : {}),
+          ...(ventilationRate ? { ventilationCite: citeText(ventilationRate.cite) } : {}),
+          ...(r.note ? { note: r.note } : {}),
         };
       }),
     );

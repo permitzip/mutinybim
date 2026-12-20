@@ -963,6 +963,14 @@ export default defineScript({
     topics: ["hosted fittings", "which fittings are on a pipe", "fittings on a pipe", "list fittings on a run", "what is on this pipe", "branches on a trunk", "double sanitary tee", "double fixture fitting", "double wye", "cross", "back to back", "back-to-back fixtures", "openings", "branch_2", "station", "riser", "stack"],
   },
   {
+    name: "routes.section",
+    summary: "Which way a duct's cross-section lies: a straight piece's `size`, whether it is `plumb` (a riser or a drop), and the unit directions of its width (`widthAxis`) and height (`heightAxis`) on the model's axes, as 3D, plan, sections, clash checks and exports all draw it. A level or sloped piece carries its width level and square to travel. A plumb piece takes its width from the run it continues or the elbow that turns into it; where neither decides, from the rectangular opening of the part it reaches, straight on it or through a transition (compare `parts.connectorAt(...).widthAxis`), so a rectangular drop routed straight from a unit's bottom opening into the opening of the piece below (`from` and `to` on connectors, `points: []`) covers both openings instead of sitting a quarter turn off them; a drop sized the other way round (its width is the opening's height) lies a quarter turn from the opening's width so the section still covers it. With nothing to go by the width lies north-south. Where the two openings disagree, the one the drop starts from decides. Reads `run_segment`, `run_fitting`, `part` and `part_type`, and sees the script's own edits (example `unit-drop-to-fitting`).",
+    signature: "section(ctx: ScriptContext, segmentId: string): RunSectionRead",
+    example: KIT_EXAMPLE_SOURCES["unit-drop-to-fitting"]!,
+    topics: ["duct orientation", "section orientation", "riser orientation", "width axis", "which way is the duct turned", "duct rotated 90 degrees", "riser turned", "rectangular riser", "vertical duct", "plumb duct", "drop", "rooftop unit drop", "unit to fitting", "connector to connector", "opening width", "cross-section", "widthAxis", "quarter turn", "routes.section"],
+    searchPhrases: ["which way does a riser's width lie", "duct section turned against the connector", "vertical duct rotated 90 degrees", "drop straight from a unit into a fitting"],
+  },
+  {
     name: "routes.resize",
     summary: "Give straight pieces of a duct or pipe run a new size in one edit (`resize_stretch`): elbows between them follow and a transition goes where a neighbour keeps its size. If a hosted pipe fitting (a branch tee or wye, a valve, a cleanout) would end up too close to the fitting beside it, the edit is refused and names the fitting id, which way to slide it and how far; `slideHosted: true` slides it that least distance with its branch following, and refuses when the branch runs straight to a fixture or the pipe is too short. `from` / `to` resize only a stretch of one segment: a tap or wye on it stays where it is, on the piece that holds it. An end that lands on a tap (within its end clearance) moves just clear of it so the tap stays on the larger main, past the tap when the new size is smaller and over it when larger, the way a main reduces just past a takeoff; the preview reports \"stretch end moved off a tap\" with where it went. `retypeEnd: { part, type }` swaps the part at the end of the resized run (a grille, register or diffuser) for a type whose neck takes the new size, in the same edit and undo step: the part keeps its place, mark and connection and no transition is placed. Refused when the part isn't joined to a resized piece, or the new type's neck still doesn't fit the new size (example `swap-terminal-neck-size`). `transition: { family: \"duct.transition.eccentric\", params: { flat: \"top\" } }` places eccentric reducers where a neighbour keeps its size (absent: the system's default): `flat` is `top` | `bottom` | `left` | `right`, read looking from the piece that keeps its size into the resized one. The resized pieces move onto the reducer's shifted centreline, so flat on top keeps the top of duct level, and taps, branches and fittings on them follow; a branch that ends on a fixed part refuses and names it. A stretch in the middle gets a reducer at each end, each read from its own neighbour, so `left` at both steps the far neighbour over twice: swap one to `right` to keep one side straight. A reducer left with the same size on both sides is taken out and the run comes back in line (example `flat-top-reducers`).",
     signature: "resize(ctx: ScriptContext, opts: ResizeRunsOptions): void",
@@ -1833,10 +1841,10 @@ export default defineScript({
   },
   {
     name: "building.spaceUses",
-    summary: "Lists the built-in and add-on space uses (`office_space`, `conference_meeting`, `restaurant_dining`, `toilet_public`, …) with default occupant density per 1,000 ft² where defined.",
+    summary: "Lists the built-in and add-on space uses with what each sets: occupant density per 1,000 ft², outdoor air per person and per ft², exhaust per ft², a recirculation limit where the room must be exhausted, and `ventilationCite`, the table row to cite. Covers the Education (`classroom_5_8`, `classroom_9_plus`, `art_classroom`, `science_laboratory`, `media_center`, `multiuse_assembly`, `locker_dressing_room`, …), Offices and Sports and amusement (`gym_play_area`, `spectator_area`, `swimming_pool_deck`, …) groups of IMC 2021 Table 403.3.1.1, plus `office_space`, `corridor`, `toilet_public`, `restaurant_dining` and others. Filter by `category`. Rates are engineering defaults, not verified against a code library record. Example `school-ventilation`.",
     signature: "spaceUses(ctx: ScriptContext): readonly SpaceUseSummary[]",
-    example: layout(`    const uses = building.spaceUses(ctx);\n    ctx.report("Space uses", uses.map((u) => u.id));`),
-    topics: ["space use", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc"],
+    example: layout(`    const school = building.spaceUses(ctx).filter((u) => u.category === "Education");\n    ctx.report("School space uses", school.map((u) => ({ id: u.id, people: u.occupantsPer1000Ft2, rp: u.outdoorAirCfmPerPerson, ra: u.outdoorAirCfmPerFt2, exhaust: u.exhaustCfmPerFt2, recirculation: u.recirculation?.maxSupplyFraction, cite: u.ventilationCite })));`),
+    topics: ["space use", "space uses", "occupancy", "occupants", "density", "space", "room", "ashrae 62.1", "imc", "table 403.3.1.1", "school", "k-8", "classroom", "art room", "science lab", "gym", "gymnasium", "locker room", "auditorium", "media center", "lobby", "outdoor air rate", "exhaust rate", "recirculation", "citation"],
   },
   {
     name: "building.space",
@@ -1891,10 +1899,10 @@ export default defineScript({
   },
   {
     name: "building.editSpace",
-    summary: "Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
+    summary: "Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id such as `\"art_classroom\"` from `building.spaceUses`, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.",
     signature: "editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void",
     example: layout(`    const conf = building.space(ctx, { level: "L1", number: "101", name: "Conference", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }] });\n    building.editSpace(ctx, conf, { use: "conference_meeting", occupants: 16 });`),
-    topics: ["edit space", "space", "occupants", "occupancy", "space use", "room"],
+    topics: ["edit space", "space", "occupants", "occupancy", "space use", "room", "change use", "change the use of a room", "assign a space use", "set room use"],
   },
   {
     name: "ctx.calcs",
@@ -3420,7 +3428,7 @@ export default defineScript({
   },
   {
     name: "parts.connectorAt",
-    summary: "Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size`, `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level). It is the kernel's own connector read (the one `route_run` uses for a `from`/`to` on a part), so the part's rotation, mount and values are already applied: no hand-turning of the type's local offsets. `ahead(distance, left?)` returns a plan point out along the facing (and to its left; negative for right) for route points square to a turned part. Pipe legs may sit square to what the run joins as well as to east-west and the working angle, so a drain leaves a unit turned a few degrees and runs on square to it (example `connector-square-route`). Not `PartBuilder.connectorAt`, which adds a connector to a part type.",
+    summary: "Reads one connector of a placed part in model terms: its centre (`x`, `y` in plan, `z` above the part's level, `elevation` above project zero), the unit `direction` it faces with its plan `headingDeg` (null facing up or down), its `size` (and, for a rectangular opening, the unit `widthAxis` its width lies along as placed), `domain`, `systemKind`, what it is `joinedTo`, and the part's placement (`part.base` is the base height above the level). It is the kernel's own connector read (the one `route_run` uses for a `from`/`to` on a part), so the part's rotation, mount and values are already applied: no hand-turning of the type's local offsets. `ahead(distance, left?)` returns a plan point out along the facing (and to its left; negative for right) for route points square to a turned part. Pipe legs may sit square to what the run joins as well as to east-west and the working angle, so a drain leaves a unit turned a few degrees and runs on square to it (example `connector-square-route`). Not `PartBuilder.connectorAt`, which adds a connector to a part type.",
     signature: "connectorAt(ctx: ScriptContext, partId: string, connectorId: string): PartConnectorRead",
     example: KIT_EXAMPLE_SOURCES["connector-square-route"]!,
     topics: ["connector position", "connector world position", "connector location", "connector direction", "connector facing", "connector heading", "connector height", "connector elevation", "where is the connector", "rotated part connector", "turned unit", "square to the unit", "base height", "offset above level", "hook up pipe", "connect pipe to rotated equipment", "condensate", "ahead", "leg runs at", "skewed building"],
@@ -3467,6 +3475,14 @@ export default defineScript({
     signature: "stairArrival(ctx: ScriptContext, stairId: string, spec?: { readonly tolerance?: Measure }): StairArrivalCheck",
     example: KIT_EXAMPLE_SOURCES["stair-arrival"]!,
     topics: ["stairs", "stair arrival", "upper landing", "verification", "junctions", "opening", "gap"],
+  },
+  {
+    name: "checks.blockingInputs",
+    summary: "Count, per missing input, how many of a run's results it holds back, and name the one to ask for first. Each result is { id, missing: [input words] }, with missing: [] when complete; a result without a missing list is refused, never counted as ready. Inputs come most-blocking first (ties by name); top.blocksAll is true when every result waits on it, so ranking them would mean nothing yet. ask says what to enter.",
+    signature: "blockingInputs(ctx: ScriptContext, results: readonly { readonly id: string; readonly missing: readonly string[] }[]): BlockingInputsReport",
+    example: KIT_EXAMPLE_SOURCES["blocking-input"]!,
+    searchPhrases: ["rank incomplete results"],
+    topics: ["missing inputs", "blocking input", "unknown", "ask first", "options", "ranking", "not assessed"],
   },
   {
     name: "checks.buildingCode",
@@ -3578,6 +3594,14 @@ export default defineScript({
       'collapseHistoryRows(ctx: ScriptContext, spec: { nodes: readonly Record<string, unknown>[]; edges: readonly Record<string, unknown>[]; minRunLength?: number; expandedGroupIds?: readonly string[] }): { rows: readonly Record<string, unknown>[]; rowIndexByNodeId: Record<string, number> }',
     example: layout(`    const graph = checks.historyGraph(ctx, { mainModelId: "showcase-demo", mainHead: 1920, mainCommits: [], branches: [], branchCommits: {}, versions: [] });\n    const collapsed = checks.collapseHistoryRows(ctx, { nodes: graph.nodes, edges: graph.edges });\n    ctx.report("rows", { count: collapsed.rows.length });`),
     topics: ["history graph", "collapse commits", "commit groups", "branch history"],
+  },
+  {
+    name: "checks.compareRegisters",
+    summary:
+      "Join two registers of the same documents (the model's schedule rows and a second reading of the sheets) by a key column such as a door mark or equipment tag, and sort every key into agree, differ (each differing cell) and only in one register. Blank and missing cells both mean nothing written; repeated keys are listed, not joined. Matched keys need at least one comparable non-key column. Use the register-crosswalk example to compare independent readings. Reads only the rows given.",
+    signature: "compareRegisters(ctx: ScriptContext, spec: CompareRegistersSpec): RegisterComparison",
+    example: layout(`    const model = [{ mark: "D1", rating: "45 min" }, { mark: "D2", rating: "20 min" }, { mark: "D3", rating: "" }];\n    const sheet = [{ mark: "D1", rating: "45 min" }, { mark: "D2", rating: "45 min" }, { mark: "D4", rating: "NR" }];\n    const r = checks.compareRegisters(ctx, { a: { name: "model", rows: model }, b: { name: "door schedule", rows: sheet }, key: "mark" });\n    ctx.report("crosswalk", { summary: r.summary, differences: r.differences, onlyInModel: r.onlyA, onlyOnSheet: r.onlyB });`),
+    topics: ["compare registers", "rows only in one list", "compare door schedule", "crosswalk", "two readers", "join by mark", "reconcile schedule", "second register", "agree differ"],
   },
   {
     name: "checks.orphanRuns",
@@ -4241,6 +4265,13 @@ export default defineScript({
     topics: ["plumbing", "water report", "pressure loss", "pressure report", "wsfu", "hunter curve", "domestic water", "hydraulics"],
   },
   {
+    name: "plumbing.drainFall",
+    summary: "Read signed downstream pipe fall using explicit upstream and downstream ends. Compare geometry to a sourced design and the design separately to a supplied minimum. Vertical runs have no horizontal ratio.",
+    signature: "drainFall(ctx: ScriptContext, spec: DrainFallSpec): DrainFallReport",
+    example: KIT_EXAMPLE_SOURCES["signed-drain-fall"]!,
+    topics: ["signed fall", "downstream", "upstream", "drain slope", "pipe fall", "design fall", "reverse slope", "check pipe slope against minimum", "minimum drain slope"],
+  },
+  {
     name: "plumbing.outfallReport",
     summary: "Audits every gravity drainage branch reaching one or all sewer outfalls (`plumbing.outfall_audit`): slope, invert clearance (IPC 712.1), per-branch fixture flood-level rim vs. manhole rim, and IPC 715.1 backwater valve protection (excluding vents and cleanout/VTR terminals).",
     signature: "outfallReport(ctx: ScriptContext, outfallOrOpts?: string | OutfallReportOptions, opts?: OutfallReportOptions): OutfallReport",
@@ -4340,10 +4371,10 @@ export default defineScript({
   },
   {
     name: "mechanical.ventilationMultiZone",
-    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts.",
+    summary: "Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.",
     signature: "ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult",
     example: route(`    const mz = mechanical.ventilationMultiZone(ctx, { systemLabel: "AHU-1", zones: [{ zoneId: "z1", name: "Office", voz: 200, primaryAirflow: 1000 }, { zoneId: "z2", name: "Conference", voz: 150, primaryAirflow: 300 }] });\n    ctx.report("Multi-zone Ev/Vot", { ev: mz.ev, votCfm: mz.votCfm, critical: mz.criticalZoneName });`, '{ levels: true, calc: ["mech.ventilation_multi_zone"] }'),
-    topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone"],
+    topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone", "recirculation", "exhaust required", "note g", "art room", "science lab", "locker room"],
   },
   {
     name: "mechanical.designDayLoads",
