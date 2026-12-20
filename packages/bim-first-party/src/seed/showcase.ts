@@ -233,6 +233,7 @@ import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumn
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
+import { landIfcLayers, showcaseIfcLayersSheet } from "./showcase-ifc-layers";
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
@@ -3463,6 +3464,15 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     { type: "create_sheet", sheetId: "sheet-a103", number: "A-103", name: "ARCHITECTURAL SCHEDULES", discipline: "architecture", group: "Architectural", sortOrder: 103 },
+    {
+      type: "create_text_note", itemId: "a103-passage-widths", ownerId: "sheet-a103",
+      at: { x: 125, y: 295 }, width: 215, textSize: 2.8,
+      paragraphs: [
+        { runs: [{ text: "SELECTED WIDTHS  /  PRINT ROOM 105", bold: true }] },
+        { runs: [{ text: "East-west section at Y = 7400 mm measures 2743 mm. Door D106 limits this comparison to 914 mm." }] },
+        { runs: [{ text: "Modeled dimensions only. Run passage-widths with Showcase enabled to check the current model." }] },
+      ],
+    },
     { type: "place_viewport", viewportId: "vp-sched-rooms", sheetId: "sheet-a103", viewId: "view-sched-rooms", center: { x: 225, y: 175 } },
     { type: "place_viewport", viewportId: "vp-sched-doors", sheetId: "sheet-a103", viewId: "view-sched-doors", center: { x: 225, y: 420 } },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
@@ -5002,7 +5012,7 @@ function buildShowcase(modelId: string): ModelState {
       at: pt(-11 * FT, 26.5 * FT), width: 30, textSize: 1.8,
       paragraphs: [
         { runs: [{ text: "IFC WALL MOUNT", bold: true }] },
-        { runs: [{ text: "Pin all IFC revisions." }] },
+        { runs: [{ text: "On Main or a branch." }] },
       ],
     },
     // ---- New-feature annotations & locks showcase ----
@@ -7785,6 +7795,9 @@ function buildShowcase(modelId: string): ModelState {
   // G-911: two pergola frames of one type and a cornice over one; a type edit's touched clash check reads both frames.
   m = runCmds(m, showcaseTypeEditReach());
   m = runCmds(m, showcaseTypeEditReachSheet(m));
+  // G-917: walls and a slab from a synthetic IFC file keep their material layers; a wall whose layers don't fit comes in without them.
+  const ifcLayers = landIfcLayers(m);
+  m = runCmds(ifcLayers.model, showcaseIfcLayersSheet(ifcLayers.model, ifcLayers.notes));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
   m = runCmds(m, showcaseRiserDamper(m));
   m = runCmds(m, showcaseDuctRiserTakeoffSheet(m));

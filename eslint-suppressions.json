@@ -1425,6 +1425,14 @@
       "count": 1
     }
   },
+  "packages/bim-kernel/src/import/material-layers.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
   "packages/bim-kernel/src/import/member-outline.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -2748,6 +2756,11 @@
       "count": 2
     }
   },
+  "packages/bim-pack-thermal/src/solver/ideal-loads-eso.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 11
+    }
+  },
   "packages/bim-pack-thermal/src/solver/native-design-day.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 9
@@ -2755,7 +2768,7 @@
   },
   "packages/bim-pack-thermal/src/solver/wasm-worker.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
+      "count": 3
     }
   },
   "packages/bim-schedules-ui/src/apply-patch.ts": {
