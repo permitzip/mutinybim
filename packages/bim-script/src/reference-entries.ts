@@ -1953,6 +1953,13 @@ export default defineScript({
     topics: ["wall gap", "open room", "repair wall end", "room from walls"],
   },
   {
+    name: "building.reviewHostedFinish",
+    summary: "Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story. Include reads.all and supply the clearance assumptions and revision. A reviewed receipt digest proposes one native ceiling with ordinary approval. No fixes, load path or structural capacity are designed. Save the worked example before running it with prepare=false. After approval, the section on G-915 cuts the finish at its level plus height.",
+    signature: "reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult",
+    example: KIT_EXAMPLE_SOURCES["hosted-finish"]!,
+    topics: ["ceiling", "room-hosted finish", "room ceiling", "ceiling under slab", "ceiling gap", "section", "upper slab", "headroom", "approval"],
+  },
+  {
     name: "building.ceiling",
     summary: "A ceiling on a level at a height above it (`form`: flat ACT grid, soffit with vertical fascia skirt, cloud, sloped, or open_to_structure) with optional real-scale ACT `grid` (`preset: \"2x4\" | \"2x2\"` or custom `spacingX`/`spacingY`, `origin`, `rotationDeg`), `material`, and `holes`; returns its id. `height` is its underside; `thickness` (absent: its type's, else 20 mm) grows up from there. Ceilings brought in from an IFC file keep the file's thickness.",
     signature: "ceiling(ctx: ScriptContext, spec: { level: string; outline: readonly PlanPoint[]; height: Measure; thickness?: Measure; space?: string; form?: \"flat\" | \"sloped\" | \"cloud\" | \"soffit\" | \"open_to_structure\"; grid?: CeilingGridSpec; holes?: readonly (readonly PlanPoint[])[]; slope?: { directionDeg: number; pitch: number }; reference?: PlanPoint; typeId?: string; material?: string; id?: string }): string",
