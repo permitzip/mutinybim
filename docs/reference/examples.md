@@ -1356,29 +1356,76 @@ export default defineScript({
 
 ## Read IFC revisions on Main
 
-Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.
+Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.
 
 Run it: `npm run example -- branch-ifc-revisions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-ifc-revisions.ts`](../../packages/bim-script/examples/branch-ifc-revisions.ts).
 
 ```ts
 import { defineScript } from "@permitzip/bim-script";
 
-// Run on Main. Use the complete reported array as reads.linkedRevisions
-// in a separate report on an open direct proposal. Never use model_reference IDs.
-// On that copy, use reads.all and the full pin array, then call
+// Run on Main: the revision of every linked model the host registers.
+// A script on an open proposal reads the same models with reads: { linked: true }
+// and its preview names them as linked_revisions (see branch-linked-register).
+// To pin a run on the proposal to exactly this registration, use the complete
+// reported array as reads.linkedRevisions: an edit, a report with reads.all,
 // documents.renderSheet(ctx, "M-101") or
 // documents.exportModel(ctx, { format: "pdf", scope: { sheet: "M-101" } }).
+// Never use model_reference IDs.
 export default defineScript({
   kind: "report",
   reads: { linked: true },
   parameters: {},
   run(ctx) {
     const linked = ctx.model.linkedModels().filter(m => m.source === "host");
-    if (!linked.length || linked.some(m => !m.revision || !/^[a-f0-9]{64}$/.test(m.revision))) {
+    if (!linked.length || linked.some(m => !m.revision)) {
       ctx.report("IFC", "No complete hosted revision set. Branch linked checks are unverified.");
       return;
     }
     ctx.report("linkedRevisions", linked.map(m => m.revision));
+  },
+});
+```
+
+## Linked wall register on a branch
+
+Hosts a sidewall register on the first linked wall of the first level, on Main or an open proposal, and reports the branch and the linked revisions the preview is bound to.
+
+Run it: `npm run example -- branch-linked-register`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-linked-register.ts`](../../packages/bim-script/examples/branch-linked-register.ts).
+
+```ts
+import { branches, defineScript, equipment, units } from "@permitzip/bim-script";
+
+// Run on Main or on an open proposal, made from Main or from another open proposal.
+// reads.linked reads the linked models Main registers. On a proposal the preview
+// returns linked_revisions, and bim_apply_output refuses and names the current
+// revisions once a linked file or its placement changes. To hold a run to one
+// registration, add the complete array as reads.linkedRevisions
+// (branch-ifc-revisions reports it on Main).
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, linked: true, kinds: ["part_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.ofKind("level")[0];
+    const wall = level && ctx.model.linkedWalls({ levelId: level.id })[0];
+    if (!level || !wall) {
+      ctx.report("Linked wall", "Load a linked IFC with a wall on the first level.");
+      return;
+    }
+    // Three quarters along the wall, clear of the Showcase receptacles on the same partition.
+    const at = { x: wall.start.x + (wall.end.x - wall.start.x) * 0.75, y: wall.start.y + (wall.end.y - wall.start.y) * 0.75 };
+    const toward = { x: at.x + wall.normalLeft.x * 500, y: at.y + wall.normalLeft.y * 500 };
+    const snap = ctx.model.snapToLinkedWall(at, { levelId: level.id, modelId: wall.linkedModelId, preferRoomSidePoint: toward });
+    if (!snap) throw new Error("No finish face within reach.");
+    ctx.note({ publicNote: "Host a sidewall register on the first linked partition." });
+    const part = equipment.place(ctx, { level: level.id, type: "builtin:sidewall-register-10x6@1",
+      at: { x: units.mm(snap.pointOnFace.x), y: units.mm(snap.pointOnFace.y) }, height: units.ft(7), values: { airflow: 75 } });
+    ctx.edit({ type: "set_part_host", ids: [part.id], host: snap.host });
+    ctx.label("Sidewall register on the linked wall");
+    ctx.report("Linked wall", {
+      branch: branches.current(ctx)?.name ?? "Main", partId: part.id, globalId: snap.host.globalId, stationMm: snap.stationMm,
+      linkedRevisions: ctx.model.linkedModels().filter(m => m.source === "host").map(m => m.revision ?? null),
+    });
   },
 });
 ```
@@ -7631,7 +7678,7 @@ export default defineScript({
 
 ## Review a hosted model pull request
 
-List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
+List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.
 
 Run it: `npm run example -- model-pull-requests`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/model-pull-requests.ts`](../../packages/bim-script/examples/model-pull-requests.ts).
 
@@ -7642,6 +7689,16 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * its discussion with the discussion step. Choose one optional publication step after reading it.
  * A person confirms the exact post in MutinyBIM. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
+ *
+ * Step "conflicts" (with one id in reads, as for the discussion step)
+ * answers a request whose blocker says "Resolve the merge conflicts on the
+ * branch": it reports each conflicting element (id, record
+ * kind, name), the kind of conflict and the conflicting field paths. A short
+ * value comes whole (ours: the target, theirs: the branch). A long list, map
+ * or text comes as counts with a few added, removed and changed ids, never
+ * three full copies. Fix each one with an ordinary edit on the branch, then
+ * run the step again. Once nothing conflicts, the request's author or the
+ * model owner submits the latest revisions for review.
  */
 import { pullRequests, defineScript } from "@permitzip/bim-script";
 
@@ -7654,6 +7711,7 @@ export default defineScript({
       choices: [
         { value: "inspect", label: "List requests" },
         { value: "discussion", label: "Open one discussion" },
+        { value: "conflicts", label: "List what conflicts with the target" },
         { value: "comment", label: "Comment" },
         { value: "reply", label: "Reply to an open thread" },
         { value: "finding", label: "Record a finding on the reviewed revision" },
@@ -7673,6 +7731,19 @@ export default defineScript({
     const pull = pullRequests.get(ctx);
     if (step === "discussion") {
       ctx.report("Review", pull ? { title: pull.title, version: pull.version, checks: pull.checks, commits: pull.commits?.slice(-5), threads: pull.threads.slice(-5) } : "No model review service.");
+      return;
+    }
+    if (step === "conflicts") {
+      const conflicts = pullRequests.conflicts(ctx);
+      ctx.report("Conflicts", !pull || conflicts === null ? "No model review service." : {
+        title: pull.title, branchHead: pull.branchHead, targetHead: pull.mainHead, blockers: pull.blockers,
+        total: pull.conflictsCount ?? conflicts.length,
+        conflicts: conflicts.map(c => ({
+          id: c.elementId, element: c.elementName ?? c.elementKind ?? "", kind: c.kind ?? "", settle: c.words,
+          fields: (c.fields ?? []).map(f => f.compact ? { path: f.path, type: f.compact.type, ours: f.compact.ours, theirs: f.compact.theirs }
+            : f.withheld ? { path: f.path, withheld: true } : { path: f.path, base: f.base, ours: f.ours, theirs: f.theirs }),
+        })),
+      });
       return;
     }
     if (!pull?.canComment || !text.trim()) throw new Error("Open a writable review and supply a message.");
@@ -12429,6 +12500,95 @@ export default defineScript({
 });
 ```
 
+## EnergyPlus loads with outdoor air
+
+Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.
+
+Run it: `npm run example -- energyplus-coil-loads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/energyplus-coil-loads.ts`](../../packages/bim-script/examples/energyplus-coil-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check what a native EnergyPlus load run will cover before queuing it.
+ *
+ * A space's saved load record is the coil load: the room plus its design
+ * outdoor air, sensible and latent. The EnergyPlus export carries the same
+ * outdoor air as the design-day calculation: each zone's
+ * `DesignSpecification:OutdoorAir` is the governing ventilation result (Voz)
+ * when the ventilation calculation has one. A design-day run on ideal-loads
+ * systems then reports each system's coil rates, so the run returns
+ * `loadBasis: "coil_with_ventilation"` with the latent load EnergyPlus solved
+ * at the indoor design humidity.
+ *
+ * A run that cannot report coil rates (real HVAC systems, a weather-file
+ * period, an older worker) returns `loadBasis: "zone"`: the room's sensible
+ * load only, with `coolingLatentW` and `coolingTotalW` `null` and the reason
+ * in `unavailable`. Nothing is estimated, and those spaces are not written
+ * back (`writebackSkipped`).
+ *
+ * The script reads the model it runs on and changes nothing. On Showcase it
+ * lists the rooms of sheet M-305. Run it: `npm run example -- energyplus-coil-loads`.
+ */
+import { defineScript, mechanical, thermal, units } from "@permitzip/bim-script";
+
+const cfm = (m3PerS: number) => Math.round(units.in_(units.of("flow_air", m3PerS, "m3/s"), "cfm") * 10) / 10;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Read each zone's design outdoor air in the EnergyPlus model and queue a design-day run that returns coil loads with outdoor air." },
+  reads: { all: true, calc: ["mech.thermal_design_day_loads"] },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Check the outdoor air and load basis of an EnergyPlus run");
+    const { summary, epJson } = thermal.compileEpJson(ctx, { hvacMode: "ideal_loads" });
+    if (summary.counts.zones === 0) {
+      ctx.report("No thermal zones", { note: "Add rooms with walls, a floor and a ceiling or roof, then run this again." });
+      return;
+    }
+
+    // The document holds the figure the summary reports, zone by zone.
+    const written = (epJson?.["DesignSpecification:OutdoorAir"] ?? {}) as Record<string, Record<string, unknown>>;
+    for (const row of summary.designOutdoorAir) {
+      const spec = written[`DSOA_${row.zoneName}`];
+      if (row.source === "ventilation_calc" && (spec?.outdoor_air_method !== "Flow/Zone" || spec.outdoor_air_flow_per_zone !== row.m3PerS)) {
+        throw new Error(`${row.zoneName}: the EnergyPlus model does not hold the governing outdoor air.`);
+      }
+    }
+
+    // The design-day calculation uses the same outdoor air, so the two paths can be compared.
+    const analytical = mechanical.designDayLoads(ctx);
+    const analyticalOaCfm = new Map(analytical.spaces.map((s) => [String(s.spaceId), Number(s.oaCfm)]));
+    const rows = summary.designOutdoorAir.map((row) => ({
+      zone: row.zoneName,
+      outdoorAirCfm: cfm(row.m3PerS),
+      source: row.source,
+      ...(row.standard ? { standard: row.standard } : {}),
+      ...(analyticalOaCfm.has(row.spaceId) ? { designDayCalcCfm: Math.round((analyticalOaCfm.get(row.spaceId) ?? 0) * 10) / 10 } : {}),
+    }));
+    const apart = rows.filter((r) => r.designDayCalcCfm !== undefined && Math.abs(r.designDayCalcCfm - r.outdoorAirCfm) > 0.2);
+    if (apart.length > 0) throw new Error(`Outdoor air differs between the EnergyPlus model and the design-day calculation in ${apart.map((r) => r.zone).join(", ")}.`);
+
+    ctx.report("Design outdoor air in the EnergyPlus model", {
+      zones: summary.counts.zones,
+      totalOutdoorAirCfm: cfm(summary.designOutdoorAirM3PerS),
+      fromVentilationCalc: summary.designOutdoorAir.filter((r) => r.source === "ventilation_calc").length,
+      rows,
+    });
+    ctx.report("What a native run of this model returns", {
+      loadBasis: summary.nativeLoadBasis,
+      indoorRelativeHumidity: summary.indoorRelativeHumidity,
+      coilRatesRequested: Object.keys((epJson?.["Output:Variable"] ?? {}) as object).length,
+      latent: summary.nativeLoadBasis === "coil_with_ventilation"
+        ? "Solved by EnergyPlus at the cooling peak, with the outdoor-air load in it."
+        : "Not reported: coolingLatentW and coolingTotalW come back null with the reason, and nothing is written back.",
+    });
+
+    // Runs on a host with an EnergyPlus worker. The result's summary carries loadBasis, unavailable and writebackSkipped.
+    thermal.runEnergyPlus(ctx, { label: "Design-day coil loads with outdoor air", hvacMode: "ideal_loads", writeback: false });
+  },
+});
+```
+
 ## A split room in the energy model
 
 Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).
@@ -13862,6 +14022,45 @@ export default defineScript({
     );
 
     ctx.label("M-101 with styled hex-badge keynotes, zebra-striped equipment schedule, and live legend");
+  },
+});
+```
+
+## Compare a passage section with a door opening
+
+Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.
+
+Run it: `npm run example -- passage-widths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/passage-widths.ts`](../../packages/bim-script/examples/passage-widths.ts).
+
+```ts
+/** Selected modeled widths only. No path, obstruction or clearance analysis. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening"] },
+  parameters: { showcase: { type: "boolean", label: "Read space 105 and D106 on Showcase A-103", default: false } },
+  run(ctx, { showcase }) {
+    if (showcase) {
+      ctx.report("Print room", building.passageBottleneckEvidence(ctx, { level: "L1", sections: [
+        { kind: "space_section", space: "sp-105", from: point(14326, 7400), to: point(17069, 7400) },
+        { kind: "door_opening", opening: "d-106" },
+      ] }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const space = building.space(ctx, { level, id: "sample-passage", name: "Sample passage", number: "P-S",
+      outline: [point(-46000, -42000), point(-40000, -42000), point(-40000, -40800), point(-46000, -40800)] });
+    const wall = building.wall(ctx, { level, from: point(-46000, -42000), to: point(-46000, -40800),
+      thickness: units.mm(150), height: units.mm(3000) });
+    const opening = building.door(ctx, { wall, id: "sample-narrow", along: units.mm(600), width: units.mm(900), mark: "D-S" });
+    ctx.report("Sample passage", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space, from: point(-43000, -42000), to: point(-43000, -40800) },
+      { kind: "door_opening", opening },
+    ] }));
+    ctx.note({ publicNote: "Compare a synthetic passage section with its modeled door opening." });
   },
 });
 ```

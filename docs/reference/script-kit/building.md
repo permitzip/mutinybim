@@ -66,6 +66,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.space`](#buildingspace): A space (room) with its number, name, optional `use` (catalog id like `"office_space"` / `"conference_meeting"` or explicit `PinnedSpaceUse`), and explicit `occupants` override on a level; returns its id.
 - [`building.previewSpaceDelete`](#buildingpreviewspacedelete): Rehearses deletion of one saved native space by exact ID.
 - [`building.previewSpaceRejoin`](#buildingpreviewspacerejoin): Rehearses the native rejoin of one saved split by exact parent ID.
+- [`building.passageBottleneckEvidence`](#buildingpassagebottleneckevidence): Compare up to 32 explicitly selected plan sections by modeled width.
 - [`building.layoutSpaceRegion`](#buildinglayoutspaceregion): Generate up to nine placements of one drawn room without changing its shape.
 - [`building.redrawSpaceRegion`](#buildingredrawspaceregion): Review or stage replacement outlines for selected drawn spaces inside a rectangle on one native level.
 - [`building.editSpace`](#buildingeditspace): Edits an existing space's `number`, `name`, `level`, `outline`, `use` (catalog id, `PinnedSpaceUse`, or `null` to clear), `occupants` (integer override or `null` to revert to the use's default density), `ceilingHeight`, `slabToSlab`, or `note`.
@@ -2374,6 +2375,41 @@ export default defineScript({
   run(ctx) {
     // On a complete saved model with this previously split parent:
     ctx.report("Rejoin review", building.previewSpaceRejoin(ctx, { spaceId: "room-101" }));
+  },
+});
+```
+
+</details>
+
+## building.passageBottleneckEvidence
+
+Compare up to 32 explicitly selected plan sections by modeled width. Give an exact level id, a square cross-section of a drawn axis-aligned rectangular space, or a native door with its host wall in the read slice. Widths are typed lengths. Every tying section is listed. If any selection can't be measured, the limiting width is not checked. This does not find a path or check actual clear width, leaf swing, frames, fixtures, obstructions, height, or code compliance.
+
+```ts
+passageBottleneckEvidence(ctx: ScriptContext, spec: PassageBottleneckSpec): PassageBottleneckEvidence
+```
+
+Topics: passage, bottleneck, corridor, modeled width, door opening, plan section
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["space", "wall", "opening"] },
+  parameters: {},
+  run(ctx) {
+    const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const corridor = building.space(ctx, { level, number: "C-1", name: "Main passage",
+      outline: [pt(0, 0), pt(6000, 0), pt(6000, 1200), pt(0, 1200)] });
+    const endWall = building.wall(ctx, { level, from: pt(0, 0), to: pt(0, 1200), thickness: units.mm(150), height: units.mm(3000) });
+    const door = building.door(ctx, { wall: endWall, along: units.mm(600), width: units.mm(900), mark: "C-01" });
+    ctx.report("Modeled passage widths", building.passageBottleneckEvidence(ctx, { level, sections: [
+      { kind: "space_section", space: corridor, from: pt(3000, 0), to: pt(3000, 1200) },
+      { kind: "door_opening", opening: door },
+    ] }));
   },
 });
 ```

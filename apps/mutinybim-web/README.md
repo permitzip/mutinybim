@@ -806,10 +806,22 @@ with `bim_model_summary`, `ctx.model.linkedWalls()`, `ctx.model.linkedElements()
 and clash reports. The host projects the current viewer fragments into
 axis-aligned bounds in model millimetres. Read `linked_note` for coverage.
 These bounds omit property sets, space boundaries and wall cuts. Verify
-actual clearances in the viewer. A copy or CLI grant receives no projected
-geometry through this provider. Missing, changed or oversized references
+actual clearances in the viewer. Missing, changed or oversized references
 leave the linked check unverified. The host accepts up to eight references,
 128 MiB of fragments and 50,000 indexed items in one read.
+
+An open proposal reads the same geometry from Main's links, for edits and
+reports alike. It may be made from Main or from another open proposal, as
+long as every copy up to Main is an open proposal. The assistant needs edit
+access to the proposal and current access to Main. A script declares
+`reads: { linked: true }` and needs no revisions copied by hand. Its preview
+returns `linked_revisions`, `apply_with.args` carries them, and
+`bim_apply_output` refuses and names the current revisions when a file,
+version or placement changed after the preview. The check runs again after
+the person approves. To hold a run to one registration, put the complete
+array from `branch-ifc-revisions` in `reads.linkedRevisions`. A private
+working copy, a copy below a closed or private one, and a CLI grant receive
+no projected geometry through this provider.
 
 A CLI file grant covers a single Main model. It permits downloads and, with
 edit access, immediate uploads shared with model readers. Each model edit still
@@ -1283,13 +1295,16 @@ This writes one review PDF per request in **Files → Sheet PDFs**. Download it
 while signed in to the model. No revision or issue mark is added. For a script
 that edits the model, the export follows the approved save.
 
-For a saved sheet on an open proposal based directly on Main, run
-`branch-ifc-revisions` on Main first. With edit access to the proposal,
-use the complete revision array as `reads.linkedRevisions` on the branch.
-A read-only script can call `documents.renderSheet` or export a sheet PDF.
-The web assistant reads the saved proposal views, cuts Main's current IFC
-and keeps the PDF with the proposal. Other exports and edits require a
-separate script. Refresh the revisions if a file or placement changes.
+For a saved sheet on an open proposal, run `branch-ifc-revisions` on Main
+first. With edit access to the proposal, use the complete revision array as
+`reads.linkedRevisions` on the branch. The proposal may be made from Main or
+from another open proposal. A read-only script can call
+`documents.renderSheet` or export a sheet PDF. The web assistant reads the
+saved proposal views, cuts Main's current IFC and keeps the PDF with the
+proposal. A pinned script may edit the model instead. Export the sheet in a
+separate script after the edit is saved. Other exports also require a
+separate script. Refresh the revisions if a file or placement changes: the
+refusal names the current ones.
 
 Plan and reflected ceiling plan viewports use the same authorized IFC cuts as
 the web plan renderer. A missing or ambiguous storey must be resolved before

@@ -86,8 +86,11 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["level area", "mezzanine", "setback", "basement", "floor coverage"],
   },
   { name: "branch-ifc-revisions", title: "Read IFC revisions on Main",
-    builds: "Reports every hosted IFC revision for a read-only clash report, sheet proof or sheet PDF on an open direct proposal. Refresh on Main after any replacement or placement change.",
+    builds: "Reports every hosted IFC revision, to pin an edit, clash report, sheet proof or sheet PDF on an open proposal with reads.linkedRevisions. Refresh on Main after any replacement or placement change.",
     topics: ["linkedRevisions", "branch", "linked IFC", "registration", "clashes", "branch sheet PDF", "IFC sheet background"] },
+  { name: "branch-linked-register", title: "Linked wall register on a branch",
+    builds: "Hosts a sidewall register on the first linked wall of the first level, on Main or an open proposal, and reports the branch and the linked revisions the preview is bound to.",
+    topics: ["branch linked edit", "linked_revisions", "proposal", "stacked branch", "branch of a branch", "linked IFC", "linked wall", "sidewall register", "reads.linked"] },
   { name: "linked-room-schedule", title: "Room schedule from the architect's IFC",
     builds: "Lists the linked IFC's rooms by number and name with the area of each room's own outline (flagging any measured from a hull or box), then its exterior walls with their stated U-values and its windows with U-value, solar heat gain and the wall each sits in. Read only.",
     topics: ["linkedSpaces", "room schedule", "room names", "room numbers", "linked rooms", "IfcSpace", "LongName", "room area", "room outline", "footprintSource", "exterior walls", "isExternal", "U-value", "thermal transmittance", "SHGC", "window host wall", "envelope takeoff", "load calculation inputs", "architect's IFC"] },
@@ -567,8 +570,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
-    topics: ["model PR", "pull requests", "review discussion", "comment", "thread", "request review", "finding"],
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
     name: "merge-proposal-checks",
@@ -872,6 +875,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["EnergyPlus", "thermal", "engineering", "design days", "native solver receipt", "SI units", "zero ACH trial"],
   },
   {
+    name: "energyplus-coil-loads",
+    title: "EnergyPlus loads with outdoor air",
+    builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",
+    topics: ["EnergyPlus", "thermal", "outdoor air", "ventilation", "Voz", "DesignSpecification:OutdoorAir", "latent load", "loadBasis", "coil load", "zone load", "native loads", "runEnergyPlus", "writeback", "M-305"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",
@@ -961,6 +970,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Sheet table graphics (keynotes, schedules & legends)",
     builds: "A mechanical sheet M-101 demonstrating unified SheetTableGraphics across Plan Reference Notes (hex key badges, column headers, groups, zebra striping), an equipment schedule, and a live model legend.",
     topics: ["table graphics", "keynotes", "plan reference notes", "keynote badge", "schedule", "legend", "borders", "zebra stripe", "sheets"],
+  },
+  {
+    name: "passage-widths",
+    title: "Compare a passage section with a door opening",
+    builds: "Report the limiting modeled width of a 1200 mm corridor and a 900 mm door. The Showcase option reads the existing print room on A-103.",
+    topics: ["passage", "bottleneck", "corridor width", "modeled width", "door opening", "plan section", "limiting width", "passage widths"],
   },
   {
     name: "furniture-heights",
