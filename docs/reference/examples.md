@@ -8378,6 +8378,28 @@ export default defineScript({
 });
 ```
 
+## Measure a conductor path
+
+Trace the centerline of duct bank DB-1 Way 1 on E-104, including its 45° bend and open ends.
+
+Run it: `npm run example -- conductor-path --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/conductor-path.ts`](../../packages/bim-script/examples/conductor-path.ts).
+
+```ts
+/** On Showcase E-104, measure one duct bank way and check its ends. */
+import { defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { kinds: ["run_segment", "run_fitting", "part", "mep_system"] }, parameters: {},
+  run(ctx) {
+    const trace = routes.tracePath(ctx, ["db-1-r1c1-s1", "db-1-r1c1-s2"]);
+    ctx.report("Way 1 centerline, excluding conductor tails", {
+      status: trace.status, issues: trace.issues, lengthMm: trace.lengthMm, levelId: trace.levelId,
+      bends: trace.pieces.filter(piece => piece.radiusMm !== undefined),
+    });
+  },
+});
+```
+
 ## Service runs
 
 Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.

@@ -4466,6 +4466,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: dbOutsideMm !== null && dbArea
           ? `Schedule 40 PVC per way — standard OD ${dbOutsideMm} mm (NEMA TC 2). Total internal area ${dbArea.totalIn2} in² (NEC 2023 Chapter 9, Table 4). Apply fill limits separately.`
           : "Confirm the Schedule 40 PVC outside diameter and internal area before checking spacing and fill." }] },
+        { runs: [{ text: "Way 1 pull length: use the conductor-path example to measure both tangents and the bend. Add stub-up and terminal tails separately." }] },
         { runs: [{ text: "NOTE: Built-in conduit sizes and bend radii are preliminary and require review by a licensed electrical engineer prior to permit." }] },
       ],
     },

@@ -658,6 +658,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["swap grille", "change terminal type", "neck size", "retypeEnd", "resize", "resize branch", "exhaust grille", "ERV", "balance", "transition", "profile_incompatible", "changeType"],
   },
   {
+    name: "conductor-path",
+    title: "Measure a conductor path",
+    builds: "Trace the centerline of duct bank DB-1 Way 1 on E-104, including its 45° bend and open ends.",
+    fixture: "showcase",
+    topics: ["physical wire path", "conductor path", "conduit centerline", "wire length", "bend allowance"],
+  },
+  {
     name: "service-runs",
     title: "Service runs",
     builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",

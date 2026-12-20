@@ -886,6 +886,13 @@ export default defineScript({
     topics: ["service link", "active design", "adapter", "feeder type", "service design"],
   },
   {
+    name: "routes.tracePath",
+    summary: "Trace a physical conductor path through 1–128 ordered rigid segments and smooth bends on one level and system. Read run_segment, run_fitting, part and mep_system. Returns trimmed straights, 3D bend samples in mm and true centerline length including arcs. Open ends retain length. Missing joints, branches, caps and unsupported paths return broken with null length. Linked means both ends reach part ports. Verify the intended terminals and add tails separately. Does not place wires or change plan graphics.",
+    signature: "tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace",
+    example: KIT_EXAMPLE_SOURCES["conductor-path"]!,
+    topics: ["physical wire path", "routed wire length", "conduit centerline", "conductor path", "raceway length", "bend allowance", "developed run length", "trace conduit", "cable route", "wire takeoff", "wire pull", "conduit bend", "smooth elbow"],
+  },
+  {
     name: "routes.serviceRuns",
     summary: "Read the run segment IDs assigned to a service link, including edits in this script. An unassigned feeder returns []. Read the service_link first. A listed conduit can represent a partial route.",
     signature: "serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]",
