@@ -978,6 +978,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["render", "rendering", "still", "final render", "presentation render", "path tracing", "path traced", "png", "image", "flythrough", "frames", "image sequence", "zip", "download", "time of day", "exposure", "dusk", "night", "emissive", "glow", "uplight", "string lights", "fire pit", "pending", "G-029"],
   },
   {
+    name: "export-sheet-set-pdf",
+    title: "Print multiple sheets in one PDF",
+    builds: "Save one ordered vector PDF of M-201 and M-101 on Showcase, or two saved sheets on another model.",
+    topics: ["sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set"],
+  },
+  {
     name: "export-sheet-pdf",
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",

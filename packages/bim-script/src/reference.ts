@@ -3817,7 +3817,10 @@ export interface ScriptExportRequest {
   readonly scope:
     | { readonly kind: "model" }
     | { readonly kind: "level"; readonly levelId: string }
-    | { readonly kind: "elements"; readonly ids: readonly string[] };
+    | { readonly kind: "elements"; readonly ids: readonly string[] }
+    | { readonly kind: "view"; readonly viewId: string }
+    | { readonly kind: "sheet"; readonly sheetId: string }
+    | { readonly kind: "sheets"; readonly sheetIds: readonly string[] };
   readonly label: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";
@@ -3826,9 +3829,9 @@ export interface ScriptExportRequest {
   readonly upAxis?: "y" | "z";
 }
 export interface ExportModelSpec {
-  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet at its paper size. */
+  /** Use format "pdf" and scope { sheet: "M-101" } to print one review sheet or { sheets: ["M-101", "A-101"] } for one ordered PDF. */
   readonly format?: string;
-  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string };
+  readonly scope?: "model" | { readonly level: string } | { readonly elements: readonly string[] } | { readonly view: string } | { readonly sheet: string } | { readonly sheets: readonly string[] };
   readonly label?: string;
   readonly fileName?: string;
   readonly detail?: "fine" | "medium" | "coarse";

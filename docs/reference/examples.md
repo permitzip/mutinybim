@@ -14091,6 +14091,35 @@ export default defineScript({
 });
 ```
 
+## Print multiple sheets in one PDF
+
+Save one ordered vector PDF of M-201 and M-101 on Showcase, or two saved sheets on another model.
+
+Run it: `npm run example -- export-sheet-set-pdf`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-sheet-set-pdf.ts`](../../packages/bim-script/examples/export-sheet-set-pdf.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** One native vector PDF in the requested order. This is a review print of the saved model. */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet"] },
+  parameters: {},
+  run(ctx) {
+    const saved = ctx.model.ofKind("sheet");
+    const pair = ["M-201", "M-101"];
+    const sheets = pair.every(number => saved.some(s => s.number === number))
+      ? pair : saved.slice(0, 2).map(s => s.id);
+    if (sheets.length < 2) {
+      ctx.report("Sheet set", "Save at least two sheets to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "pdf", scope: { sheets }, fileName: "Review.pdf" });
+  },
+});
+```
+
 ## Print a sheet to PDF
 
 Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.
