@@ -218,8 +218,10 @@ import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTy
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
+import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
+import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
@@ -7009,6 +7011,10 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "SYNTHETIC SUBMISSION PREFLIGHT  •  DO NOT ISSUE", bold: true }] },
         { runs: [{ text: "" }] },
+        { runs: [{ text: "ASSISTANT SELECTION REVIEW", bold: true }] },
+        { runs: [{ text: "Select a wall in plan and choose Ask assistant about selection. Check the project, model, branch, revision, view and IDs." }] },
+        { runs: [{ text: "Run assistant-selection with the draft receipt to list only selected IDs. Attach a fresh selection after switching projects." }] },
+        { runs: [{ text: "" }] },
         { runs: [{ text: "AUDIENCE PRIVACY & ARTIFACT SCAN FINDINGS (LOCATIONS ONLY)", bold: true }] },
         { runs: [{ text: "• Review original output files. A finding names its location without copying sensitive text into the report." }] },
         { runs: [{ text: "• PDF page 2, text line 4: internal note. Worksheet 3 cell C9: old supplier code. Worksheet 3: hidden worksheet." }] },
@@ -7750,6 +7756,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
+  m = runCmds(m, showcaseSectionOutlines());
+  m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
@@ -7757,6 +7765,9 @@ function buildShowcase(modelId: string): ModelState {
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.
   m = runCmds(m, showcaseRailingPieces());
   m = runCmds(m, showcaseRailingPiecesSheet(m));
+  // G-911: two pergola frames of one type and a cornice over one; a type edit's touched clash check reads both frames.
+  m = runCmds(m, showcaseTypeEditReach());
+  m = runCmds(m, showcaseTypeEditReachSheet(m));
   m = runCmds(m, showcaseDuctRiserTakeoffRuns());
   m = runCmds(m, showcaseRiserDamper(m));
   m = runCmds(m, showcaseDuctRiserTakeoffSheet(m));
