@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase M-217: notes, tags and dimensions on a saved 3D view. A 3D view
+ * Showcase M-219: notes, tags and dimensions on a saved 3D view. A 3D view
  * used to take no annotation, so the notes for an isometric had to be drawn
  * on the sheet over it and stayed behind when the view moved. The locked
  * isometric of RTU-1 owns two dimensions, a note and two tags; they print on
@@ -14,10 +14,10 @@ import { ANNOTATED_3D_ITEMS, ANNOTATED_3D_PARTS, ANNOTATED_3D_SHEET, ANNOTATED_3
 
 const texts = (m: ModelState): string[] => buildSheetSceneFor(m, ANNOTATED_3D_SHEET, { projectName: "Sample" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
 
-describe("Showcase M-217: notes, tags and dimensions on a saved 3D view", () => {
-  const m = createShowcaseDemoModel("showcase-m217");
+describe("Showcase M-219: notes, tags and dimensions on a saved 3D view", () => {
+  const m = createShowcaseDemoModel("showcase-m219");
   const view = m.elements[ANNOTATED_3D_VIEW];
-  if (!view || !isKind(view, "view")) throw new Error("M-217 has no view");
+  if (!view || !isKind(view, "view")) throw new Error("M-219 has no view");
   const items = (documentIndex(m).itemsByOwner.get(ANNOTATED_3D_VIEW) ?? []).filter((i) => !i.deleted);
   const item = (id: string): DrawingItem => {
     const found = items.find((i) => i.id === id);
@@ -30,7 +30,7 @@ describe("Showcase M-217: notes, tags and dimensions on a saved 3D view", () => 
     expect(items.map((i) => i.shape).sort()).toEqual(["dimension", "dimension", "tag", "tag", "text"]);
     expect(items.flatMap((i) => (i.tag ? [i.tag.elementId] : [])).sort()).toEqual(Object.values(ANNOTATED_3D_PARTS).sort());
     // Nothing of it is drawn on the sheet: the sheet holds only its explanation.
-    expect((documentIndex(m).itemsByOwner.get(ANNOTATED_3D_SHEET) ?? []).map((i) => i.id)).toEqual(["note-m217-annotated-3d-view"]);
+    expect((documentIndex(m).itemsByOwner.get(ANNOTATED_3D_SHEET) ?? []).map((i) => i.id)).toEqual(["note-m219-annotated-3d-view"]);
   });
 
   it("the dimensions read the unit's true length and height from the model, and print with the tags and the note", () => {
@@ -57,7 +57,7 @@ describe("Showcase M-217: notes, tags and dimensions on a saved 3D view", () => 
     let next = executeCommand(m, { type: "remove_viewport", viewportId: ANNOTATED_3D_VIEWPORT });
     if (!next.ok) throw new Error(next.error.message);
     expect(texts(next.model)).not.toContain("SD-RTU-1");
-    next = executeCommand(next.model, { type: "place_viewport", viewportId: "vp-m217-again", sheetId: ANNOTATED_3D_SHEET, viewId: ANNOTATED_3D_VIEW, center: { x: 480, y: 330 }, scale: 16 });
+    next = executeCommand(next.model, { type: "place_viewport", viewportId: "vp-m219-again", sheetId: ANNOTATED_3D_SHEET, viewId: ANNOTATED_3D_VIEW, center: { x: 480, y: 330 }, scale: 16 });
     if (!next.ok) throw new Error(next.error.message);
     expect(texts(next.model)).toEqual(expect.arrayContaining(["RTU-1", "SD-RTU-1", ...dimensionLabels(m, view, item(ANNOTATED_3D_ITEMS.length))]));
   });
