@@ -113,7 +113,7 @@ describe('Structural Code of Record slots', () => {
     expect(screen.getByText('Unresolved: no edition has been recorded for this family.')).toBeInTheDocument()
     expect(screen.getByLabelText('Source or project reference')).toBeRequired()
 
-    fireEvent.change(screen.getByLabelText('Edition'), { target: { value: '2024' } })
+    await chooseSelectOption('codes-structural-edition', 'IBC 2024')
     fireEvent.change(screen.getByLabelText('Source or project reference'), { target: { value: SOURCE } })
     await chooseSelectOption('codes-structural-confirmation', 'Confirmed and recorded')
     fireEvent.click(screen.getByTestId('codes-save'))
@@ -129,7 +129,7 @@ describe('Structural Code of Record slots', () => {
     const structuralOptions = await screen.findAllByRole('option')
     expect(structuralOptions.map((option) => option.textContent)).toEqual(['IBC', 'ASCE 7', 'AISC 360', 'ACI 318'])
     fireEvent.click(screen.getByRole('option', { name: 'ASCE 7' }))
-    fireEvent.change(screen.getByLabelText('Edition'), { target: { value: '2022' } })
+    await chooseSelectOption('codes-structural-edition', 'ASCE 7 2022')
     fireEvent.change(screen.getByLabelText('Source or project reference'), { target: { value: 'ASCE 7 Code Study source' } })
     fireEvent.click(screen.getByTestId('codes-save'))
     await screen.findByText(/Saved as an unconfirmed draft/)
