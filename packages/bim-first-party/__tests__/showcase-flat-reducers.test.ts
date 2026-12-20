@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase sheet M-217: three stepped supply trunks. A keeps the system's
+ * Showcase sheet M-218: three stepped supply trunks. A keeps the system's
  * concentric reducers, B's were swapped to flat on top (`swap_fitting`), and
  * C was drawn with reducers flat on the left, its tap side
  * (`fittings.transition`). On B the top of duct is level, on C the tapped
@@ -22,10 +22,10 @@ import {
 
 const IN = 25.4;
 
-describe("Showcase M-217: reducers flat on one side carry the run", () => {
+describe("Showcase M-218: reducers flat on one side carry the run", () => {
   const m = createShowcaseDemoModel();
   const l1 = (m.elements["L1"] as unknown as { elevationMm: number }).elevationMm;
-  const pieces = (trunk: string) => FLAT_REDUCER_SIZES.map((_, i) => m.elements[`m217-${trunk}-${i + 1}-s1`] as RunSegment);
+  const pieces = (trunk: string) => FLAT_REDUCER_SIZES.map((_, i) => m.elements[`m218-${trunk}-${i + 1}-s1`] as RunSegment);
   const depth = (s: RunSegment) => (s.size.shape === "rect" ? s.size.height : 0);
   const width = (s: RunSegment) => (s.size.shape === "rect" ? s.size.width : 0);
 
@@ -94,10 +94,10 @@ describe("Showcase M-217: reducers flat on one side carry the run", () => {
     }
   });
 
-  it("the model holds all three trunks, and M-217 shows the elevation and the plan", () => {
-    expect(validateModel(m).filter((i) => i.elementIds.some((id) => String(id).startsWith("m217-")))).toEqual([]);
-    expect(m.elements[FLAT_REDUCER_SHEET]).toMatchObject({ number: "M-217" });
-    expect(m.elements["vp-m217-flat-reducers-elev"]).toMatchObject({ kind: "viewport", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_ELEVATION });
-    expect(m.elements["vp-m217-flat-reducers"]).toMatchObject({ kind: "viewport", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_PLAN });
+  it("the model holds all three trunks, and M-218 shows the elevation and the plan", () => {
+    expect(validateModel(m).filter((i) => i.elementIds.some((id) => String(id).startsWith("m218-")))).toEqual([]);
+    expect(m.elements[FLAT_REDUCER_SHEET]).toMatchObject({ number: "M-218" });
+    expect(m.elements["vp-m218-flat-reducers-elev"]).toMatchObject({ kind: "viewport", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_ELEVATION });
+    expect(m.elements["vp-m218-flat-reducers"]).toMatchObject({ kind: "viewport", sheetId: FLAT_REDUCER_SHEET, viewId: FLAT_REDUCER_PLAN });
   });
 });

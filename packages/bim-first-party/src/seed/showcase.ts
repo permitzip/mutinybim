@@ -7748,7 +7748,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
-  // M-217: stepped supply trunks whose eccentric reducers carry the run: flat on top by swap, flat on the tap side as drawn.
+  // M-218: stepped supply trunks whose eccentric reducers carry the run: flat on top by swap, flat on the tap side as drawn.
   m = runCmds(m, showcaseFlatReducerRuns());
   m = runCmds(m, showcaseFlatReducerSwaps(m));
   m = runCmds(m, showcaseFlatReducerSheet(m));

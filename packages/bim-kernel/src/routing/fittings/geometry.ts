@@ -428,7 +428,8 @@ export function transitionShape(from: RunSize, to: RunSize, rf: ResolvedFitting)
   const change = Math.max(sideW, sideH);
   const lengthMm = change < 0.5 ? 0 : Math.max(50, change / Math.tan(rad(wall)));
   // Across the flat pair one wall takes the whole change and the other none; across the other pair both walls slope alike.
-  const slopeDeg = (side: number): number => (Math.atan((side / change) * Math.tan(rad(wall))) * 180) / Math.PI;
+  // The minimum body length can make the actual slope shallower than the requested angle.
+  const slopeDeg = (side: number): number => (Math.atan2(side, lengthMm) * 180) / Math.PI;
   const includedAngleDeg =
     flat === null || change < 0.5
       ? 2 * wall

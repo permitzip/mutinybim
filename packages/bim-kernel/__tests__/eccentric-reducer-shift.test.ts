@@ -478,6 +478,10 @@ describe("validation and what describes the reducer agree on the shifted body", 
     expect(of(CONC, { wall_angle_deg: 30 }, rect(30, 16), rect(28, 16)).includedAngleDeg).toBeCloseTo(60, 6);
     // Only the width changes and the left side is flat: the right wall alone slopes, at the wall angle.
     expect(of(ECC, { flat: "left", wall_angle_deg: 30 }, rect(30, 16), rect(28, 16)).includedAngleDeg).toBeCloseTo(30, 3);
+    // A 1/2 inch change needs the 50 mm minimum length. Its slope is atan(12.7 / 50).
+    const short = of(ECC, { flat: "left", wall_angle_deg: 30 }, rect(30, 16), rect(29.5, 16));
+    expect(short.lengthMm).toBe(50);
+    expect(short.includedAngleDeg).toBeCloseTo(Math.atan(12.7 / 50) * 180 / Math.PI, 3);
     // Flat top, but the width change governs the length: both side walls slope at the wall angle.
     expect(of(ECC, { flat: "top", wall_angle_deg: 30 }, rect(30, 16), rect(18, 14)).includedAngleDeg).toBeCloseTo(60, 3);
     // Flat top and the height change governs: the bottom wall alone, at the wall angle.
