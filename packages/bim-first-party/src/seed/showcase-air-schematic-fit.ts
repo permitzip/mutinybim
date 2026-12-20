@@ -51,6 +51,8 @@ const definition = (familyName: string, typeName: string, category: PartTypeDefi
 const mainPrefix = (k: number) => `m217-sa-main${k}`;
 const branchPrefix = (k: number) => `m217-sa-br${k}`;
 const diffuserId = (k: number) => `m217-sd-${k}`;
+/** The system's diffusers: one per step of the main, and two on the west sub-trunk (standalone, outside the campus). */
+export const AIR_SCHEMATIC_FIT_DIFFUSERS: readonly string[] = Array.from({ length: AIR_SCHEMATIC_FIT_STEPS + 2 }, (_, i) => diffuserId(i + 1));
 /** Where step `k`'s diffuser sits: alternately north and south of the main. */
 const diffuserY = (k: number) => (k % 2 === 0 ? 8 : -8);
 
@@ -156,7 +158,7 @@ export function showcaseAirSchematicFitSheet(model: ModelState): readonly Comman
     {
       type: "create_view",
       viewId: AIR_SCHEMATIC_FIT_VIEW,
-      name: "Supply air schematic, fitted",
+      name: "M-217 supply air schematic, fitted",
       viewType: "detail",
       props: {
         discipline: "mechanical",
@@ -174,14 +176,14 @@ export function showcaseAirSchematicFitSheet(model: ModelState): readonly Comman
     {
       type: "create_view",
       viewId: AIR_SCHEMATIC_FIT_SHEET_2_VIEW,
-      name: "Supply air schematic, sheet 2 of 2",
+      name: "M-217 supply air schematic, sheet 2 of 2",
       viewType: "detail",
       props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { ...hints, compact: true, sheetCount: 2, sheetIndex: 2, title } } },
     },
     {
       type: "create_view",
       viewId: AIR_SCHEMATIC_FIT_PLAN,
-      name: "Supply system as modeled",
+      name: "M-217 supply system as modeled",
       viewType: "floor_plan",
       crop: { min: at(-18, -11), max: at(66, 19) },
       props: { level: "Level 1", discipline: "mechanical", scale: 96, showLineCodes: false, groupDisplay: { [groupId]: "show" } },

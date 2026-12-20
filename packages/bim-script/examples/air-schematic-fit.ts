@@ -58,12 +58,13 @@ export default defineScript({
       label: "Supply parts (fit demo)",
       types: [
         { typeId: "example.fit.rooftop-unit", definition: type("Rooftop unit", "Supply only", "mechanical_equipment", [duct("supply", "Supply", [0, 0, -300], [0, 0, -1], 20, 14)], [1500, 1000, 600]) },
-        { typeId: "example.fit.two-outlet-fitting", definition: type("Two-outlet fitting", "20\"x14\" in, two out", "duct_accessory", [duct("in", "In", [0, 0, 200], [0, 0, 1], 20, 14, "in"), duct("east", "East", [300, 0, 0], [1, 0, 0], 20, 12, "out"), duct("west", "West", [-300, 0, 0], [-1, 0, 0], 14, 10, "out")], [600, 500, 400]) },
+        { typeId: "example.fit.two-outlet-fitting", definition: type("Two-outlet fitting", "20\"x14\" in, two out", "duct_accessory", [duct("in", "In", [0, 0, 300], [0, 0, 1], 20, 14, "in"), duct("east", "East", [300, 0, 0], [1, 0, 0], 20, 12, "out"), duct("west", "West", [-300, 0, 0], [-1, 0, 0], 14, 10, "out")], [600, 500, 600]) },
         { typeId: "example.fit.ceiling-diffuser", definition: type("Ceiling diffuser", "8\" neck", "air_terminal", [{ id: "neck", label: "Neck", domain: "duct", systemKind: "supply_air", position: [0, 0, 100], direction: [0, 0, 1], shape: "round", diameter: 8 * IN, flow: 195 }], [600, 600, 200]) },
       ],
     } as never);
 
-    // 2. The unit over the fitting, and the drop between them.
+    // 2. The unit over the fitting, and the drop between them. The fitting's inlet is 300 mm above its outlets, so the
+    //    drop's insulation ends clear of the insulated mains.
     const unit = equipment.place(ctx, { id: "fit-rtu", type: "example.fit.rooftop-unit", level, at: at(0, 0), height: ft(14), mark: "RTU-F" });
     const fitting = equipment.place(ctx, { id: "fit-y", type: "example.fit.two-outlet-fitting", level, at: at(0, 0), height: ft(10), mark: "Y-F" });
     routes.along(ctx, { id: "fit-sa-drop", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: sa, height: ft(10), from: unit.connector("supply"), to: fitting.connector("in"), points: [] });

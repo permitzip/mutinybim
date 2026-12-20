@@ -94,4 +94,13 @@ describe("Showcase M-217: an air schematic fitted to its sheet", () => {
     if (sheet?.kind !== "sheet") throw new Error("no M-217");
     expect(documentIndex(m).viewportsBySheet.get(sheet.id)?.length).toBe(3);
   });
+
+  it("leaves the air-schematic-fit example's view names and sheet numbers free, so the example runs on the Showcase", () => {
+    // packages/bim-script/examples/air-schematic-fit.ts creates these; a view name or sheet number already taken refuses it.
+    const names = new Set(Object.values(m.elements).flatMap((e) => (e.kind === "view" && !e.deleted ? [e.name] : [])));
+    for (const name of ["Supply air schematic, as drawn", "Supply air schematic, fitted", "Supply air schematic, sheet 2 of 2"]) expect(names.has(name)).toBe(false);
+    const numbers = new Set(Object.values(m.elements).flatMap((e) => (e.kind === "sheet" && !e.deleted ? [e.number] : [])));
+    for (const number of ["M-602", "M-603"]) expect(numbers.has(number)).toBe(false);
+    for (const id of ["sa-fit-demo", "fit-rtu", "fit-y", "fit-sd-1", "fit-vd1"]) expect(m.elements[id]).toBeUndefined();
+  });
 });
