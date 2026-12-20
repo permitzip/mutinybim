@@ -17,7 +17,12 @@ export default defineScript({
       ctx.report("Support", "Open E-104 in Showcase.");
       return;
     }
-    if (step !== "inspect") routes.setSupport(ctx, support, step === "clear" ? null : "hp1-raceway-s1");
+    if (step !== "inspect") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the feeder saddle assignment to check the unassigned proximity warning."
+        : "Assign the feeder saddle to its span to identify the intentional bearing contact." });
+      routes.setSupport(ctx, support, step === "clear" ? null : "hp1-raceway-s1");
+    }
     ctx.report("Saddle", { segment: routes.supportedRun(ctx, support),
       findings: checks.clashes(ctx, { ids: [support], involving: true }).map(f => [f.rule, f.elementIds]) });
   },
