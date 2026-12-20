@@ -210,9 +210,10 @@ function wallMountStation(el: BimElement, wall: BimElement): number | undefined 
 /** Only the declared pocket of this part on this face. In particular,
  * check depth before clipping so a second solid beyond the back cannot
  * disappear. A plate entirely proud of the face may overhang the pocket. */
-function fitsWallRecess(model: ModelState, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, box: Aabb, part: BimElement): boolean {
+function fitsWallRecess(ctx: RuleContext, pieces: readonly Convex[], wall: Extract<BimElement, { kind: "wall" }>, box: Aabb, part: BimElement): boolean {
   if (part.kind !== "part" || part.host?.kind !== "wall_face" || part.host.elementId !== wall.id ||
       part.host.faceOffsetMm || wall.bodyProfile?.length) return false;
+  const { model } = ctx;
   const type = model.elements[part.typeId];
   const recess = type?.kind === "part_type" && wallRecessOf(type.definition);
   if (!recess || recess.depthMm >= wall.thickness || hostState(model, part).status !== "seated") return false;
@@ -224,6 +225,8 @@ function fitsWallRecess(model: ModelState, pieces: readonly Convex[], wall: Extr
   const z0 = centre - recess.heightMm / 2, z1 = centre + recess.heightMm / 2;
   if (!len || x0 < 0 || x1 > len || z0 < box.min.z || z1 > box.max.z) return false;
   for (const v of hostVoidsOf(model.elements, wall.id)) {
+    // Even a temporary cut matters, but only while wall and part stand together.
+    if (!ctx.coexists(part.id, v.elementId) || !ctx.coexists(wall.id, v.elementId)) continue;
     const cut = voidBox(v);
     if (x1 > cut.x0 && x0 < cut.x1 && z1 > box.min.z + cut.y0 && z0 < box.min.z + cut.y1) return false;
   }
@@ -437,7 +440,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     if (inOpening && "fit" in inOpening) continue;
     // Mounted on a face of this wall: it meets the wall by design, so touching it or standing into it within the tolerance is no clash.
     if (obstacle && wallMountStation(el, obstacle) !== undefined && !(measure.kind === "overlap" && measure.depthMm > ctx.config.tolerance_in * MM_PER_IN)) continue;
-    if (obstacle?.kind === "wall" && isPart && fitsWallRecess(ctx.model, body.pieces(), obstacle, other.box, el)) continue;
+    if (obstacle?.kind === "wall" && isPart && fitsWallRecess(ctx, body.pieces(), obstacle, other.box, el)) continue;
     // Placed free outside the footprint and bearing on this wall's outside face (an eave bracket row, a pergola's ledger): the same,
     // unless it stands in one of the wall's openings and misses it (that is the opening's clash).
     if (isPart && !inOpening && bearsOnThisWall(ctx, el, other, measure)) continue;

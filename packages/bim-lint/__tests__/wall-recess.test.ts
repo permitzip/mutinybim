@@ -90,4 +90,17 @@ describe("one-sided device recess", () => {
     place(m, device(90));
     expect(hard(m)).toBe(true);
   });
+
+  it("ignores a door removed before installation but checks even a temporary overlap", () => {
+    const m = partition();
+    withUpgradePolicy(() => true, () => {
+      m.ok({ type: "set_element_phases", ids: ["partition"], phaseCreated: "phase-existing" });
+      m.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "door", mark: "D1", hostId: "partition", s: 1490, side: 1, size: { widthMm: 900, heightMm: 2000 } });
+      m.ok({ type: "set_element_phases", ids: ["door"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+    });
+    place(m, device(90));
+    expect(hard(m)).toBe(false);
+    m.ok({ type: "set_element_phases", ids: ["door"], phaseCreated: "phase-new", phaseDemolished: "phase-new" });
+    expect(hard(m)).toBe(true);
+  });
 });
