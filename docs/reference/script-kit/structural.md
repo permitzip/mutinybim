@@ -11,7 +11,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## structural.loadCriteria
 
-Read the Structural pack's saved Project gravity criteria by stable model level ID. Returns explicit floor/roof classification, model evidence or unresolved conflicts, superimposed dead/live/roof-live/snow/equipment criteria in psf with source and unset-vs-zero status, orphaned IDs, and the existing model Code of Record's ASCE 7 instrument/edition/source or an explicit unconfigured/unresolved state. It does not apply loads or combinations. Declare `reads: { levels: true, kinds: ["service_catalog", "determination"] }`.
+Read the Structural pack's saved Project gravity criteria by stable model level ID. Returns explicit floor/roof classification, model evidence or unresolved conflicts, superimposed dead/live/roof-live/snow/equipment criteria in psf with source and unset-vs-zero status, orphaned IDs, and the existing model Code of Record's ASCE 7 instrument/edition/source or an explicit unconfigured/unresolved state. It does not apply loads or combinations. Include `slab` and `architecture.roof` for classification evidence. Declare `reads: { levels: true, kinds: ["service_catalog", "determination"] }`.
 
 ```ts
 loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult
@@ -25,7 +25,7 @@ Topics: structural, structural load criteria, structural loading assumptions, gr
 import { defineScript, structural } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["service_catalog", "determination"] },
+  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },
   parameters: {},
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
@@ -41,7 +41,7 @@ export default defineScript({
 After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc. Optional E and I must be supplied together; absent stiffness yields statics only. No load combination, self-weight, other criterion, automatic assignment or model mutation is performed. Refuses unset/mismatched criteria, unsupported geometry, equipment allowances and incomplete stiffness. The read scope must include levels, beam, service_catalog and determination.
 
 ```ts
-simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: StructuralQuantityInput<"length">; readonly supportCondition: "simply_supported"; readonly elasticModulus?: StructuralQuantityInput<"stress">; readonly momentOfInertia?: StructuralQuantityInput<"second_moment_of_area"> }): StructuralSimpleBeamFromCriteriaResult
+simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: "simply_supported"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult
 ```
 
 Topics: structural, simple beam, load criteria, ASCE 7, tributary width, statics, beam span, E, I, explicit calculation, read only, no load combinations
@@ -82,9 +82,10 @@ export default defineScript({
       tributaryWidth: units.ft(10),
       supportCondition: "simply_supported",
     });
-    if (!result.calculation.ok) throw new Error(result.calculation.reason);
+    const { calculation } = result;
+    if (!calculation.ok) throw new Error(calculation.reason);
 
-    const value = (key: string) => result.calculation.run.values.find((item) => item.key === key)?.value ?? null;
+    const value = (key: string) => calculation.run.values.find((item) => item.key === key)?.value ?? null;
     ctx.report("User/agent-initiated simple-beam calculation", {
       beamId: result.beamId,
       level: result.levelName,
@@ -99,7 +100,7 @@ export default defineScript({
       maximumMoment: { value: value("max_moment"), unit: "lbf.ft" },
       governingLoadingStandard: result.governingLoadingStandard,
       assumptions: result.assumptions,
-      calculationIssues: result.calculation.run.issues,
+      calculationIssues: calculation.run.issues,
     });
     ctx.label(`Explicit ${result.criterion} check: ${result.lineLoadPlf} plf on ${result.spanFt} ft`);
   },

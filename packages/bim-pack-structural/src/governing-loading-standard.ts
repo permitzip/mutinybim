@@ -33,8 +33,7 @@ const empty = (
 /**
  * Reads only the existing model Code of Record slot for ASCE 7. It never
  * derives an edition from IBC, jurisdiction, a draft, or a load-criteria row.
- * The generic kernel contract is available upstream; Structural's editor
- * selector for this slot is supplied separately by Issue #77.
+ * Model Settings → Codes owns the selection and adoption evidence.
  */
 export function structuralLoadingStandardOfRecord(model: Pick<ModelState, "elements">): StructuralLoadingStandardRead {
   const records = elementsOfKind(model.elements, "determination").filter((element) =>

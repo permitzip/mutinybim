@@ -155,6 +155,10 @@ describe("explicit saved Structural criteria to simple-beam calculation", () => 
     await expect(run(model, { ...input, beamId: "missing" })).rejects.toThrow("is missing from the script's model read");
     const noGeometry = { ...model, elements: { ...model.elements, B1: { ...model.elements.B1!, placement: undefined } as BimElement } };
     await expect(run(noGeometry, input)).rejects.toThrow("has no readable line geometry");
+    await expect(run(model, { ...input, tributaryWidth: 12 as never })).rejects.toThrow("Use a typed measure for ft");
+    await expect(run(model, { ...input, elasticModulus: 29000 as never, momentOfInertia: 301 as never })).rejects.toThrow("Use a typed measure for ksi");
+    await expect(run(model, { ...input, criterion: ["equipmentAllowance"] as never })).rejects.toThrow("Choose a single saved criterion");
+    await expect(run(model, { ...input, criterion: "unknownLoad" as never })).rejects.toThrow("Choose a single saved criterion");
     await expect(run(model, { ...input, tributaryWidth: units.ft(0) })).rejects.toThrow("Explicit tributary width must be finite and greater than zero");
     await expect(run(model, { ...input, supportCondition: "fixed_fixed" as never })).rejects.toThrow("supports only an explicitly confirmed simply supported beam");
     await expect(run(model, { ...input, elasticModulus: units.of("stress", 29000, "ksi") })).rejects.toThrow("Deflection requires both E and I");

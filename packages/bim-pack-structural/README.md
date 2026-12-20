@@ -40,8 +40,8 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   recorded ASCE 7 basis. A script may explicitly pass one applicable saved
   criterion, a caller-supplied tributary width and support assertion into the
   existing `struct.simple_beam` calc; this narrow adapter does not assign
-  loads, combine cases, include self-weight or mutate the model. Structural
-  Code of Record editing remains dependent on Issue #77. See
+  loads, combine cases, include self-weight or mutate the model. Edit the
+  Structural Code of Record in Model Settings → Codes. See
   [`docs/STRUCTURAL-LOAD-CRITERIA.md`](../../docs/STRUCTURAL-LOAD-CRITERIA.md).
 - **A lint rule** (`struct.footing_unsupported`) and **a calc**
   (`struct.simple_beam`: reactions, largest moment, utilisation and, given

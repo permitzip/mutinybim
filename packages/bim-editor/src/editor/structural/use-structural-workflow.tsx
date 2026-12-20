@@ -28,6 +28,6 @@ export function useStructuralWorkflow({ model, editBlocked, submit }: Structural
 
   return {
     ribbon,
-    overlay: model ? <StructuralLoadCriteriaDialog open={open} onOpenChange={setOpen} model={model} editBlocked={editBlocked} submit={submit} /> : null,
+    overlay: model && open ? <StructuralLoadCriteriaDialog open onOpenChange={setOpen} model={model} editBlocked={editBlocked} submit={submit} /> : null,
   }
 }

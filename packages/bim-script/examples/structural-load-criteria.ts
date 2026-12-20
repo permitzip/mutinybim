@@ -10,7 +10,7 @@ import { defineScript, structural } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["service_catalog", "determination"] },
+  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },
   parameters: {},
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);

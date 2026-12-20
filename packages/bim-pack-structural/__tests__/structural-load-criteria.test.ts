@@ -186,6 +186,13 @@ describe("Structural project load criteria", () => {
     expect(structuralLoadCriteriaRecordState(model.elements)).toEqual({ status: "missing" });
     const conflict = { ...roofDeck, placement: { kind: "area" as const, levelId: "L1" } } as unknown as BimElement;
     const conflictingModel = { ...base, elements: { ...base.elements, [floorDeck.id]: floorDeck, [conflict.id]: conflict } };
+    const recordsOnly = { holdsAll: (kind: string) => ["level", "service_catalog", "determination"].includes(kind) };
+    expect(STRUCTURAL_LOAD_CRITERIA_READ.run(base, { levelId: "L1" }, recordsOnly)).toMatchObject({
+      levels: [{ classificationEvidence: { suggestion: null, status: "unresolved" } }],
+    });
+    expect(STRUCTURAL_LOAD_CRITERIA_READ.run(conflictingModel, { levelId: "L1" }, WHOLE_MODEL_READ_SCOPE)).toMatchObject({
+      levels: [{ classificationEvidence: { suggestion: null, status: "conflicting" } }],
+    });
     expect(structuralLoadClassificationEvidence(conflictingModel).get(asElementId("L1"))).toMatchObject({ suggestion: null, status: "conflicting" });
   });
 

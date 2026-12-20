@@ -10,6 +10,7 @@ export {
   RECENT_UNDO_CHANGESETS,
   modelAddOns,
   modelSliceSchema,
+  MAX_LINKED_FOOTPRINT_POINTS,
   ScriptReadError,
   globMatch,
   sliceModel,
@@ -35,7 +36,7 @@ export * from "./output";
 export { scriptPullRequestSchema, type ScriptPullRequest, type ScriptPullAnchor, type ScriptPullComment } from "./pull-requests";
 export * from "./render-job";
 // Automated checks on a merge proposal (the host runs them when a branch is proposed; `branches.list` carries them on the branch).
-export { mergeProposalChecks, type MergeCheckFinding, type MergeCheckKind, type MergeCheckSummary, type MergeProposalCheckOptions, type MergeProposalChecks } from "@permitzip/bim-lint";
+export { mergeProposalChecks, mergeProposalChecksAsync, type MergeCheckFinding, type MergeCheckKind, type MergeCheckSummary, type MergeProposalCheckOptions, type MergeProposalChecks } from "@permitzip/bim-lint";
 export * from "./context";
 export * from "./check";
 export * from "./provenance";

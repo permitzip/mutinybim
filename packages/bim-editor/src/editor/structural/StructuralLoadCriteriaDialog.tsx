@@ -199,7 +199,7 @@ export function StructuralLoadCriteriaDialog({ open, onOpenChange, model, editBl
               </>
             ) : (
               <>
-                {loadingStandard.message} Manage project codes in Model Settings → Codes. This upstream baseline does not expose a Structural ASCE 7 selector; that edit path is tracked separately in Issue #77.
+                {loadingStandard.message} Manage project codes in Model Settings → Codes.
               </>
             )}
           </AlertDescription>

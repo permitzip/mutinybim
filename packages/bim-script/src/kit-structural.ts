@@ -1,5 +1,5 @@
 import type { ScriptContext } from "./context";
-import { measureIn, qty, to, type Kind, type Measure, type Quantity, type UnitFor } from "@permitzip/bim-units";
+import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
 export interface StructuralLoadCriteriaInput {
@@ -13,16 +13,13 @@ export interface StructuralSimpleBeamFromCriteriaInput {
   /** One stored category per run. Equipment allowance is rejected because it is not an actual equipment load. */
   readonly criterion: StructuralLoadCriterionKey;
   /** Explicit engineer/agent supplied tributary width. Never inferred from nearby geometry. */
-  readonly tributaryWidth: StructuralQuantityInput<"length">;
+  readonly tributaryWidth: Measure;
   /** The existing calculation is simply supported. This must be an explicit caller assertion. */
   readonly supportCondition: "simply_supported";
   /** Optional pair. With both absent, reactions and moment are calculated; deflection is omitted. */
-  readonly elasticModulus?: StructuralQuantityInput<"stress">;
-  readonly momentOfInertia?: StructuralQuantityInput<"second_moment_of_area">;
+  readonly elasticModulus?: Measure;
+  readonly momentOfInertia?: Measure;
 }
-
-/** Typed canonical quantity from bim-units, or its runtime-kind-checked script Measure. */
-export type StructuralQuantityInput<K extends Kind> = Quantity<K> | Measure;
 
 export interface StructuralSimpleBeamFromCriteriaResult {
   readonly calc: "struct.simple_beam";
@@ -99,8 +96,12 @@ function positive(value: number, label: string): number {
   return value;
 }
 
-function quantityIn<K extends Kind>(value: StructuralQuantityInput<K>, unit: UnitFor<K>): number {
-  return typeof value === "number" ? to(value as Quantity<K>, unit) : measureIn(value, unit);
+function quantityIn(value: Measure, unit: UnitCode): number {
+  // Script calls can arrive without TypeScript checks. An untagged number has no verifiable kind or unit.
+  if (!value || typeof value !== "object" || typeof value.value !== "number" || typeof value.kind !== "string") {
+    throw new Error(`Use a typed measure for ${unit}, such as units.ft(10) for tributary width or units.of(...) for E and I.`);
+  }
+  return measureIn(value, unit);
 }
 
 /**
@@ -141,6 +142,7 @@ function simpleBeamFromCriteria(ctx: ScriptContext, input: StructuralSimpleBeamF
       ((input.criterion === "roofLiveLoad" || input.criterion === "snowLoad") && level.classification !== "roof")) {
     throw new Error(`${input.criterion} is not applicable to the saved ${level.classification ?? "unclassified"} level "${level.name}".`);
   }
+  if (typeof input.criterion !== "string" || !Object.hasOwn(level.values, input.criterion)) throw new Error("Choose a single saved criterion: superimposedDeadLoad, floorLiveLoad, roofLiveLoad or snowLoad.");
   const stored = level.values[input.criterion];
   if (stored.status !== "set" || stored.value === null) throw new Error(`${input.criterion} is unset for level "${level.name}"; no load is inferred.`);
   if (!Number.isFinite(stored.value) || stored.value < 0) throw new Error(`${input.criterion} is not a finite nonnegative psf value.`);

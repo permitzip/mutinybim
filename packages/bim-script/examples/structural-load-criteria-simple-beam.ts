@@ -31,9 +31,10 @@ export default defineScript({
       tributaryWidth: units.ft(10),
       supportCondition: "simply_supported",
     });
-    if (!result.calculation.ok) throw new Error(result.calculation.reason);
+    const { calculation } = result;
+    if (!calculation.ok) throw new Error(calculation.reason);
 
-    const value = (key: string) => result.calculation.run.values.find((item) => item.key === key)?.value ?? null;
+    const value = (key: string) => calculation.run.values.find((item) => item.key === key)?.value ?? null;
     ctx.report("User/agent-initiated simple-beam calculation", {
       beamId: result.beamId,
       level: result.levelName,
@@ -48,7 +49,7 @@ export default defineScript({
       maximumMoment: { value: value("max_moment"), unit: "lbf.ft" },
       governingLoadingStandard: result.governingLoadingStandard,
       assumptions: result.assumptions,
-      calculationIssues: result.calculation.run.issues,
+      calculationIssues: calculation.run.issues,
     });
     ctx.label(`Explicit ${result.criterion} check: ${result.lineLoadPlf} plf on ${result.spanFt} ft`);
   },

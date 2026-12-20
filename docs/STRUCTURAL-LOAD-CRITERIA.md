@@ -6,7 +6,7 @@ Structural Load Criteria records the project's gravity criteria by model level. 
 
 The dialog and script read the existing model Code of Record. Structural looks for the generic determination slot `code_of_record.structural.asce7` (ASCE/SEI 7), and exposes its recorded instrument, edition, source reference, and adopted-as context. A draft is shown as unconfirmed; a missing or ambiguous record is shown as unconfigured or unresolved. The reader never infers ASCE 7 from the IBC, jurisdiction, level, or load criteria, and it does not copy the edition into the Structural Load Criteria catalog record.
 
-At the verified upstream baseline for this standalone patch, Model Settings → Codes does not offer a Structural ASCE 7 selector. The Structural display and script reader reuse the existing determination and Code of Record contracts, but writing that slot through the product UI depends on the separate Issue #77 Structural Code of Record work. This feature does not create a parallel code registry, generate load combinations, or trigger calculations when a code is selected.
+Use Model Settings → Codes to record the ASCE 7 edition and its adoption source. The load criteria dialog reads that same record. Selecting a code does not generate load combinations or trigger calculations.
 
 ## Level classification
 
@@ -32,7 +32,7 @@ Self-weight is handled separately by the Structural model. Do not include member
 
 ## Script and MCP reads
 
-Scripts and MCP agents use the existing script runner and `ctx.read` mechanism through `structural.loadCriteria(ctx, { levelId? })`. Declare `reads: { levels: true, kinds: ["service_catalog", "determination"] }` so the read can resolve stable level IDs, distinguish an absent record from data outside the script's read slice, and report the existing Code of Record without supplying a default. The method returns level names/elevations, explicit classification, model evidence, values with units and sources, unset versus set status, removed-level records, and the ASCE 7 record state.
+Scripts and MCP agents use the existing script runner and `ctx.read` mechanism through `structural.loadCriteria(ctx, { levelId? })`. Declare `reads: { levels: true, kinds: ["service_catalog", "determination"] }` so the read can resolve stable level IDs, distinguish an absent record from data outside the script's read slice, and report the existing Code of Record without supplying a default. Include `slab` and `architecture.roof` in `kinds` to get classification evidence. Without both, suggestions remain unresolved. The method returns level names/elevations, explicit classification, model evidence, values with units and sources, unset versus set status, removed-level records, and the ASCE 7 record state.
 
 The runnable read-only example is [`structural-load-criteria.ts`](../packages/bim-script/examples/structural-load-criteria.ts). The read reports `appliedToAnalysis: false`. Saving criteria does not assign loads to slabs, decks, beams, or load cases and does not change Structural gravity calculations.
 

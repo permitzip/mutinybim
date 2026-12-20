@@ -59,6 +59,7 @@ export interface StructuralLevelClassificationEvidence {
  */
 export function structuralLoadClassificationEvidence(model: Pick<ModelState, "elements">): ReadonlyMap<string, StructuralLevelClassificationEvidence> {
   const levels = modelLevels(model);
+  const levelIds = new Set<string>(levels.map((level) => level.id));
   const floorDecks = new Map<string, string[]>();
   const roofDecks = new Map<string, string[]>();
   const roofs = new Map<string, string[]>();
@@ -80,11 +81,10 @@ export function structuralLoadClassificationEvidence(model: Pick<ModelState, "el
       : placement?.levelId;
     if (typeof rawLevel !== "string") continue;
     // Evidence is associated only by a stable model level ID, never by a matching display name.
-    const level = levels.find((candidate) => String(candidate.id) === rawLevel);
-    if (!level) continue;
-    if (classId === "struct.floor_deck") add(floorDecks, level.id, element.id);
-    if (classId === "struct.roof_deck") add(roofDecks, level.id, element.id);
-    if (extended.kind === "architecture.roof") add(roofs, level.id, element.id);
+    if (!levelIds.has(rawLevel)) continue;
+    if (classId === "struct.floor_deck") add(floorDecks, rawLevel, element.id);
+    if (classId === "struct.roof_deck") add(roofDecks, rawLevel, element.id);
+    if (extended.kind === "architecture.roof") add(roofs, rawLevel, element.id);
   }
 
   const result = new Map<string, StructuralLevelClassificationEvidence>();

@@ -94,7 +94,8 @@ export const STRUCTURAL_LOAD_CRITERIA_READ: PackReadDef = {
     const levels = [...modelLevels(model)].sort((a, b) => a.elevationMm - b.elevationMm || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const requested = parsed.data.levelId;
     if (requested && !levels.some((level) => String(level.id) === requested)) return refuse(`There is no model level with id "${requested}".`);
-    const evidence = structuralLoadClassificationEvidence(model);
+    // Missing deck or roof records can turn conflicting evidence into a false floor suggestion.
+    const evidence = scope.holdsAll("slab") && scope.holdsAll("architecture.roof") ? structuralLoadClassificationEvidence(model) : null;
     const selected = requested ? levels.filter((level) => level.id === requested) : levels;
     const currentIds = new Set(levels.map((level) => String(level.id)));
     const orphaned = requested ? [] : Object.entries(validated.data.levels)
@@ -109,7 +110,7 @@ export const STRUCTURAL_LOAD_CRITERIA_READ: PackReadDef = {
       governingLoadingStandard: structuralLoadingStandardOfRecord(model),
       levels: selected.map((level) => {
         const criteria = validated.data.levels[level.id];
-        const modelEvidence = evidence.get(level.id);
+        const modelEvidence = evidence?.get(level.id);
         return {
           levelId: level.id,
           name: level.name,

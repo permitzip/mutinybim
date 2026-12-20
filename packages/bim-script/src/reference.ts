@@ -39,16 +39,16 @@ const EXTRA_PLUMBING_ENTRIES: readonly KitEntry[] = [
 const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "structural.loadCriteria",
-    summary: "Read the Structural pack's saved Project gravity criteria by stable model level ID. Returns explicit floor/roof classification, model evidence or unresolved conflicts, superimposed dead/live/roof-live/snow/equipment criteria in psf with source and unset-vs-zero status, orphaned IDs, and the existing model Code of Record's ASCE 7 instrument/edition/source or an explicit unconfigured/unresolved state. It does not apply loads or combinations. Declare `reads: { levels: true, kinds: [\"service_catalog\", \"determination\"] }`.",
+    summary: "Read the Structural pack's saved Project gravity criteria by stable model level ID. Returns explicit floor/roof classification, model evidence or unresolved conflicts, superimposed dead/live/roof-live/snow/equipment criteria in psf with source and unset-vs-zero status, orphaned IDs, and the existing model Code of Record's ASCE 7 instrument/edition/source or an explicit unconfigured/unresolved state. It does not apply loads or combinations. Include `slab` and `architecture.roof` for classification evidence. Declare `reads: { levels: true, kinds: [\"service_catalog\", \"determination\"] }`.",
     topics: ["structural", "structural load criteria", "structural loading assumptions", "gravity", "ASCE 7", "code of record", "dead load", "superimposed dead load", "floor live load", "roof live load", "snow load", "equipment allowance", "level", "psf", "unset", "zero", "source", "criteria"],
     signature: "loadCriteria(ctx: ScriptContext, input?: { readonly levelId?: string }): StructuralLoadCriteriaReadResult",
-    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
     name: "structural.simpleBeamFromCriteria",
     summary: "After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc. Optional E and I must be supplied together; absent stiffness yields statics only. No load combination, self-weight, other criterion, automatic assignment or model mutation is performed. Refuses unset/mismatched criteria, unsupported geometry, equipment allowances and incomplete stiffness. The read scope must include levels, beam, service_catalog and determination.",
     topics: ["structural", "simple beam", "load criteria", "ASCE 7", "tributary width", "statics", "beam span", "E", "I", "explicit calculation", "read only", "no load combinations"],
-    signature: "simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: StructuralQuantityInput<\"length\">; readonly supportCondition: \"simply_supported\"; readonly elasticModulus?: StructuralQuantityInput<\"stress\">; readonly momentOfInertia?: StructuralQuantityInput<\"second_moment_of_area\"> }): StructuralSimpleBeamFromCriteriaResult",
+    signature: "simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: \"simply_supported\"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult",
     example: KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"]!,
   },
 ];
@@ -1582,6 +1582,8 @@ export interface HvacRatings {
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
 }
+/** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
+export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
@@ -2662,7 +2664,14 @@ export interface LinkedWallSegment {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
   readonly start: { readonly x: number; readonly y: number };
   readonly end: { readonly x: number; readonly y: number };
   readonly thicknessMm: number;
@@ -2677,7 +2686,20 @@ export interface LinkedOpening {
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** As the linked file names it; its IFC class when the file gives none. */
   readonly name: string;
+  /** Its type's name in the linked file. */
+  readonly typeName?: string;
+  /** IsExternal as the linked file states it. Absent: not stated (not "interior"). */
+  readonly isExternal?: boolean;
+  /** ThermalTransmittance as the linked file states it, W/(m²·K). Absent: not stated, or in a unit the file does not declare as SI. */
+  readonly uValueWPerM2K?: number;
+  /** Solar heat gain coefficient as the linked file states it, 0 to 1. */
+  readonly shgc?: number;
+  /** GlobalId of the linked wall it sits in, when known. */
+  readonly hostGlobalId?: string;
+  /** "ifc": the file relates them. "geometry": the wall whose plan box holds the opening's centre; check it. */
+  readonly hostSource?: "ifc" | "geometry";
   readonly openingKind: LinkedOpeningKind;
   readonly center: { readonly x: number; readonly y: number };
   readonly widthMm: number;
@@ -2686,14 +2708,26 @@ export interface LinkedOpening {
   readonly box: readonly [number, number, number, number, number, number];
 }
 export interface LinkedSpace {
-  /** Source of polygon and areaM2. Both can enclose space outside the room. */
-  readonly footprintSource: "hull" | "bounding_box";
+  /** Source of polygon, holes and areaM2. "mesh" (the room's body projected to plan), "profile", "boundary" and "outline" are the room's own outline. "hull" and "bounding_box" can enclose floor outside the room. A host may name another source. */
+  readonly footprintSource: "mesh" | "profile" | "boundary" | "outline" | "hull" | "bounding_box" | (string & {});
   readonly linkedModelId: string;
   readonly linkedModelLabel: string;
   readonly globalId: string;
+  /** The room's name (IfcSpace LongName, else Name); its IFC class when the file gives none. */
   readonly name: string;
+  /** The room's number (IfcSpace Name). */
+  readonly number?: string;
+  /** The storey the linked file puts it on. */
+  readonly storey?: string;
+  /** Occupancy type and number of occupants as the linked file states them. */
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  readonly isExternal?: boolean;
   readonly box: readonly [number, number, number, number, number, number];
+  /** Counter-clockwise outer ring, model mm. */
   readonly polygon: readonly { readonly x: number; readonly y: number }[];
+  /** Clockwise rings cut out of the polygon; areaM2 leaves them out. */
+  readonly holes?: readonly (readonly { readonly x: number; readonly y: number }[])[];
   readonly baseMm: number;
   readonly topMm: number;
   readonly areaM2: number;
@@ -2707,6 +2741,21 @@ export interface LinkedModelElement {
   readonly kind: string;
   readonly box: readonly [number, number, number, number, number, number];
   readonly hull?: readonly number[];
+  /** Storey name in the linked file. */
+  readonly storey?: string | null;
+  /** What the linked file states, when the host read it: a room's number, the type's name, IsExternal, ThermalTransmittance in W/(m²·K), solar heat gain 0 to 1, the wall an opening sits in, a room's occupancy. */
+  readonly number?: string;
+  readonly typeName?: string;
+  readonly isExternal?: boolean;
+  readonly uValueWPerM2K?: number;
+  readonly shgc?: number;
+  readonly hostGlobalId?: string;
+  readonly occupancyType?: string;
+  readonly occupants?: number;
+  /** A room's plan outline, flat [x0, y0, x1, y1, …] in model mm, the rings cut out of it and how the host got it. Prefer linkedSpaces, which checks and winds them. */
+  readonly footprint?: readonly number[];
+  readonly footprintHoles?: readonly (readonly number[])[];
+  readonly footprintSource?: string;
 }
 export interface LinkedWallSnap {
   readonly host: { readonly kind: "linked_wall_face"; readonly linkedModelId: string; readonly globalId: string; readonly start: { x: number; y: number }; readonly end: { x: number; y: number }; readonly wallAxis?: { start: { x: number; y: number }; end: { x: number; y: number } }; readonly stationMm: number; readonly side: 1 | -1; readonly faceOffsetMm?: number };
@@ -2729,6 +2778,7 @@ export interface SliceReader {
   /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. */
   ofKind<K extends string>(kind: K): (K extends Level["kind"] ? Level : BimElement & { readonly kind: K })[];
   levels(): Level[];
+  /** With reads.ids set to "selection", read the attached IDs. Pass selection_context to pin the saved target. */
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
@@ -3165,7 +3215,7 @@ export interface CopyRejoined {
   readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string };
   readonly to: { readonly elementId: string; readonly port: string }; readonly by: "linkTo" | "coincident";
 }
-export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
+export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId" | "supportedRunId"; readonly was: string }
 export interface LevelCopyResult {
   readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
   readonly openEnds: readonly CopyOpenEnd[]; readonly rejoined: readonly CopyRejoined[]; readonly detached: readonly CopyDetached[];
@@ -3376,7 +3426,7 @@ export interface ClashCheckSpec {
   readonly types?: readonly ClashType[];
   /** The lowest severity kept. A severity, not a clash type: "hard" goes in types. */
   readonly minSeverity?: "error" | "warning" | "info";
-  /** "touched": what this script edited (and what depends on it); "level"; "all". */
+  /** "touched": what this script edited (and what depends on it, the placed parts of an edited part type included); "level"; "all". */
   readonly scope?: "touched" | "level" | "all";
   readonly level?: string;
   /** Only findings within the scope radius (10 ft) of each id, or that depend on one. Scattered ids never check the span between them. */
@@ -4512,9 +4562,21 @@ export interface AirBalanceResult {
   readonly ok: boolean; readonly scope: "model" | "level" | "zone";
   readonly building: { readonly netCfm: number | null; readonly exhaustCfm: number | null; readonly makeupCfm: number | null; readonly outdoorCfm: number | null; readonly state: string | null } | null;
   readonly zones: readonly unknown[]; readonly issues: readonly { readonly severity: string; readonly message: string }[];
-  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
+  readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly criticalPath: readonly AirPressureStep[]; readonly partsWithoutDrop: readonly { readonly elementId: string; readonly label: string }[]; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
   readonly raw: unknown;
 }
+/** One step of a duct system's critical path; kind "part" is an inline part or terminal counted from its entered pressure drop. Losses in in. w.g. */
+export interface AirPressureStep { readonly elementId: string; readonly label: string; readonly kind: "duct" | "fitting" | "part"; readonly lossInWc: number; readonly cumulativeInWc: number }
+export interface SetPressureDropSpec {
+  readonly parts: string | PlacedPart | readonly (string | PlacedPart)[];
+  /** A pressure measure, or a number in inches of water. null clears this placement's own drop. */
+  readonly drop?: Measure | number | null;
+  /** The airflow the drop is rated at, CFM; omit when the drop is at the design airflow. */
+  readonly atCfm?: number | null;
+  /** Loss coefficient C on the velocity pressure at the part's fan-side duct connector. */
+  readonly lossCoefficient?: number | null;
+}
+export interface SetPressureDropResult { readonly partIds: readonly string[]; readonly updated: Readonly<Record<string, number | null>> }
 export type DamperKind = "volume" | "fire" | "smoke" | "fire_smoke" | "backdraft";
 export interface MountRegisterSpec {
   readonly segment: string;

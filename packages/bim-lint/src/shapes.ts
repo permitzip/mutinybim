@@ -1,6 +1,8 @@
 import {
   activeClassRegistry,
   beamDimensions,
+  beamSectionPieces,
+  columnSectionPieces,
   classSolidsOf,
   columnVerticalSpan,
   kindRowOf,
@@ -8,8 +10,10 @@ import {
   wallBaseAtMm,
   flexPoints,
   flexRings,
+  hostVoidsOf,
   ringPoint,
   runOuterSize,
+  tradeSizeEnvelope,
   mountedGeometry,
   mountedPositions,
   mountPoint,
@@ -30,6 +34,7 @@ import {
   type BimElement,
   type Vec2,
   type ClassSolidPart,
+  type ConvexLoft,
   type ModelState,
   type PartInstance,
   type PartTypeElement,
@@ -275,6 +280,14 @@ function tiltedZAt(z: number, tilt: { readonly at: { readonly x: number; readonl
   return tilt ? z + tilt.rise.x * (q.x - tilt.at.x) + tilt.rise.y * (q.y - tilt.at.y) : z;
 }
 
+/**
+ * A member's section swept as convex pieces (the kernel's `sweptSectionPieces`: a precast tee's mesh carries them, a
+ * member with its own outline gives them), each as its convex body. The one way a member is tested by its section.
+ */
+function sectionPieceConvexes(pieces: readonly ConvexLoft[]): Convex[] {
+  return pieces.filter((piece) => piece.r0.length >= 3 && piece.r0.length === piece.r1.length).map((piece) => loftConvex(piece.r0.map((q) => p3(q.x, q.y, q.z)), piece.r1.map((q) => p3(q.x, q.y, q.z))));
+}
+
 function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
   const out: Convex[] = [];
   for (const part of parts) {
@@ -299,9 +312,7 @@ function classSolidConvexes(parts: readonly ClassSolidPart[]): Convex[] {
     } else if (s.form === "mesh" && s.convex) {
       // A mesh is tested by the convex pieces its add-on gives (a double tee's flange and each stem), never by its hull,
       // which would fill the troughs between the stems. A mesh with none gives no piece here: the record keeps its own box.
-      for (const piece of s.convex) {
-        if (piece.r0.length >= 3 && piece.r0.length === piece.r1.length) out.push(loftConvex(piece.r0.map((q) => p3(q.x, q.y, q.z)), piece.r1.map((q) => p3(q.x, q.y, q.z))));
-      }
+      out.push(...sectionPieceConvexes(s.convex));
     }
   }
   return out;
@@ -514,12 +525,51 @@ function classSolidConvexesOutsideWall(parts: readonly ClassSolidPart[], w: Wall
   return out;
 }
 
+/** Use the active pack's standard OD for a physical contact check. Neither
+ * a nominal trade width nor an upper bound establishes a bearing surface. */
+export function clashSize(size: RunSize, insulation: Parameters<typeof runOuterSize>[1]): RunSize {
+  const envelope = tradeSizeEnvelope(size);
+  if (envelope?.basis === "standard") return { shape: "round", diameter: envelope.diameterMm };
+  return runOuterSize(size, insulation);
+}
+
+/**
+ * The box an opening's void cuts through its host wall: the wall's thickness
+ * over the opening's extent along it, from its sill to its head. A plain
+ * opening (a sleeve, a beam pocket) has no solid of its own, yet cutting,
+ * moving or filling it changes what passes the wall there, so an edit to it
+ * must recheck what stands in this box. Null for a hosted void in no wall.
+ */
+export function openingVoidBox(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): Aabb | null {
+  if (el.kind !== "opening") return null;
+  const host = elements[el.hostId];
+  if (!host || host.kind !== "wall") return null;
+  const w = wallBody(elements, host, levelElevationByName);
+  const v = w && hostVoidsOf(elements, host.id).find((h) => h.elementId === el.id);
+  if (!w || !v || v.profile.length < 3) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of v.profile) {
+    x0 = Math.min(x0, p.x);
+    x1 = Math.max(x1, p.x);
+    y0 = Math.min(y0, p.y);
+    y1 = Math.max(y1, p.y);
+  }
+  const n = { x: -w.u.y * w.half, y: w.u.x * w.half };
+  const points: P3[] = [];
+  for (const x of [x0, x1]) {
+    const base = w.floor + wallBaseAtMm(host, x);
+    const at = { x: w.start.x + w.u.x * x, y: w.start.y + w.u.y * x };
+    for (const side of [-1, 1]) for (const z of [base + y0, base + y1]) points.push(p3(at.x + side * n.x, at.y + side * n.y, z));
+  }
+  return aabbOfPoints(points);
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
   switch (el.kind) {
     case "run_segment": {
       const z = levelElevation(elements, el.levelId);
-      const outer = runOuterSize(el.size, el.insulation);
+      const outer = clashSize(el.size, el.insulation);
       if (el.flex) {
         // The bend may leave the end-to-end box. Only sample the swept faces
         // once the broad phase finds a candidate, using the same frames as 3D.
@@ -555,7 +605,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
     case "run_fitting": {
       const z = levelElevation(elements, el.levelId);
       const center = { x: el.position.x, y: el.position.y, z: el.position.z + z };
-      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: runOuterSize(port.size, el.insulation) }));
+      const ports = el.ports.map((port) => ({ at: { x: port.position.x, y: port.position.y, z: port.position.z + z }, size: clashSize(port.size, el.insulation) }));
       if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
@@ -666,6 +716,12 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const named = levelElevationByName(el.partition?.level ?? "");
       const floor = named ?? 0;
       const span = columnVerticalSpan(elements, el, floor, DEFAULT_WALL_HEIGHT_MM);
+      // A column with its own section (an imported I or H) clashes as that outline, not its box.
+      const own = columnSectionPieces(el, span.baseZMm, span.topZMm);
+      if (own && own.length > 0) {
+        const pieces = sectionPieceConvexes(own);
+        return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
+      }
       const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
       if (Math.abs(rad) > 1e-6) {
         const cos = Math.cos(rad);
@@ -688,6 +744,12 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       const baseLvl = p ? elements[p.levelId] : undefined;
       const named = baseLvl?.kind === "level" ? baseLvl.elevationMm : levelElevationByName(el.partition?.level ?? "");
       const floor = named ?? 0;
+      // A beam with its own section (an imported I, L or angle) clashes as that outline, whatever its class draws.
+      const own = beamSectionPieces(el, floor);
+      if (own && own.length > 0) {
+        const pieces = sectionPieceConvexes(own);
+        return { role: "structure", ...(named === null ? { layer: el.partition?.level ?? "" } : {}), box: aabbOfPoints(pieces.flatMap((c) => c.points)), pieces: () => pieces };
+      }
       const classParts = classSolidsOf(el, { elements, floorMm: floor }, activeClassRegistry());
       if (classParts && classParts.length > 0) {
         const pieces = classSolidConvexes(classParts);

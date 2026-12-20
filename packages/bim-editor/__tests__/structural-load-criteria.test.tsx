@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { DEFAULT_SETTINGS, GLOBAL_PARTITION, asElementId, asRevision, type ModelState } from '@permitzip/bim-kernel'
+import { useStructuralWorkflow } from '../src/editor/structural/use-structural-workflow'
 import { StructuralLoadCriteriaDialog } from '../src/editor/structural/StructuralLoadCriteriaDialog'
 import type { SubmitCommand } from '../src/editor/views-sheets/types'
 
@@ -24,6 +25,11 @@ async function chooseClassification(value: 'Floor' | 'Roof') {
 }
 
 describe('Structural Load Criteria project dialog', () => {
+  it('leaves the model-wide evidence reader unmounted until the ribbon opens the dialog', () => {
+    const { result } = renderHook(() => useStructuralWorkflow({ model: model(), editBlocked: null, submit: jest.fn(() => null) }))
+    expect(result.current.overlay).toBeNull()
+  })
+
   it('requires an explicit classification even when the level name and building-story flag suggest a floor', () => {
     openDialog()
     expect(screen.getByTestId('structural-loading-standard')).toHaveAttribute('data-status', 'unconfigured')
@@ -64,6 +70,19 @@ describe('Structural Load Criteria project dialog', () => {
       entry: { type: 'structural_load_criteria', name: 'Project', levels: { L1: { classification: 'floor', superimposedDeadLoad: { value: 0, unit: 'psf', source: 'Owner confirmed no superimposed dead load' } } } },
     }), 'save Structural Load Criteria')
     expect(await screen.findByTestId('structural-load-criteria-notice')).toHaveTextContent('does not assign loads or start a calculation')
+  })
+
+  it('clears a zero back to unset without dropping the level classification', async () => {
+    const submit = openDialog()
+    await chooseClassification('Floor')
+    const field = screen.getByTestId('structural-load-L1-floorLiveLoad')
+    fireEvent.change(field, { target: { value: '0' } })
+    expect(field).toHaveValue(0)
+    fireEvent.change(field, { target: { value: '' } })
+    fireEvent.click(screen.getByTestId('structural-load-criteria-save'))
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+      entry: { type: 'structural_load_criteria', name: 'Project', levels: { L1: { classification: 'floor' } } },
+    }), 'save Structural Load Criteria')
   })
 
   it('blocks negative numeric values before submitting a command', async () => {
