@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { STRUCTURAL_CODE_EDITIONS, type StructuralCodeFamily } from '@permitzip/bim-calc'
 import { codeLabel, jurisdictionWords, parseJurisdiction, type CodeOfRecord, type JurisdictionId } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Button } from '../../ui/button'
@@ -63,6 +64,7 @@ export function CodesOfRecordForm({
   const [placeSave, setPlaceSave] = useState<Save>({ state: 'idle' })
 
   const structuralState = structuralCodes.find((row) => row.family === structuralFamily)
+  const editionOptions: readonly string[] = STRUCTURAL_CODE_EDITIONS[structuralFamily as StructuralCodeFamily] ?? []
   const codeDiscipline = discipline === 'structural' ? structuralSlot(discipline, structuralFamily) : discipline
   const existing = codes.find((c) => c.discipline === codeDiscipline)
   const structuralCurrent = discipline === 'structural' ? structuralState?.current : undefined
@@ -108,6 +110,8 @@ export function CodesOfRecordForm({
     ? 'Changing the project’s code needs permission to edit this model.'
     : !instrument.trim() || !edition.trim()
       ? 'Name the code and its edition first.'
+      : discipline === 'structural' && !editionOptions.includes(edition.trim())
+        ? 'Choose a supported edition from the list. Existing unsupported records remain visible until reviewed.'
       : discipline === 'structural' && !sourceReference.trim()
         ? 'Give the source or project reference for this structural edition.'
         : unchanged
@@ -254,7 +258,17 @@ export function CodesOfRecordForm({
           </Field>
           <Field>
             <FieldLabel htmlFor="codes-edition">Edition</FieldLabel>
-            <Input id="codes-edition" value={edition} onChange={(e) => setEdition(e.target.value)} placeholder="2021" disabled={!canEdit} />
+            {discipline === 'structural' ? (
+              <Select value={editionOptions.includes(edition) ? edition : undefined} onValueChange={setEdition} disabled={!canEdit}>
+                <SelectTrigger id="codes-edition" data-testid="codes-structural-edition"><SelectValue placeholder="Select a code edition" /></SelectTrigger>
+                <SelectContent><SelectGroup>
+                  {editionOptions.map((year) => <SelectItem key={year} value={year}>{STRUCTURAL_CODE_FAMILIES.find((row) => row.id === structuralFamily)?.label} {year}</SelectItem>)}
+                </SelectGroup></SelectContent>
+              </Select>
+            ) : (
+              <Input id="codes-edition" value={edition} onChange={(e) => setEdition(e.target.value)} placeholder="2021" disabled={!canEdit} />
+            )}
+            {discipline === 'structural' ? <FieldDescription>Recording an edition does not activate unverified design calculations. Unsupported older records are preserved, not silently changed.</FieldDescription> : null}
           </Field>
           <Field>
             <FieldLabel htmlFor="codes-adopted">Adopted as (optional)</FieldLabel>
