@@ -439,7 +439,8 @@ function organizationDisplay(model: ModelState, view: ViewElement): DisplayResol
   return displayResolver(model, displayContextOf(view));
 }
 
-function disciplineTone(view: ViewElement, el: BimElement): Tone {
+/** The view discipline's default tone for an element; shared by printed and live 3D views. */
+export function disciplineTone(view: Pick<ViewElement, "props">, el: BimElement): "ink" | "halftone" {
   const discipline = view.props?.discipline;
   if (!discipline) return "ink";
   // A view of a parent discipline (Fire protection) keeps its children (fire alarm and the rest) in ink.
