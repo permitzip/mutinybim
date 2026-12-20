@@ -3214,6 +3214,14 @@ export interface DemandProfileItem {
   readonly name: string; readonly description?: string; readonly trade: string; readonly edition?: string;
   readonly profile: Readonly<Record<string, unknown>>; readonly facts?: Readonly<Record<string, number>>;
 }
+export interface SchoolLightingMinimum {
+  readonly areaFt2: number;
+  readonly vaPerFt2: number;
+  readonly minimumVa: number;
+  readonly continuousIncluded: boolean;
+  readonly citation: string;
+  readonly verified: boolean;
+}
 export interface LuminaireSourceEvidenceSpec {
   /** Exact placed native lighting fixture IDs, at most eight. */
   readonly fixtureIds: readonly string[];

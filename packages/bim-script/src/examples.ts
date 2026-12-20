@@ -99,7 +99,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["linkedSpaces", "room schedule", "room names", "room numbers", "linked rooms", "IfcSpace", "LongName", "room area", "room outline", "footprintSource", "exterior walls", "isExternal", "U-value", "thermal transmittance", "SHGC", "window host wall", "envelope takeoff", "load calculation inputs", "architect's IFC"] },
   { name: "linked-wall-receptacle", title: "Linked wall receptacle",
     builds: "Locks a duplex to the nearest linked finish face on the first level and reports its IFC GlobalId and station.",
-    topics: ["snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
+    topics: ["hostOnLinkedWall", "snapToLinkedWall", "linked wall", "IFC wall", "receptacle", "wall hosting"] },
   { name: "aav-trap-arm", title: "AAV trap arm",
     builds: "Vents an island sink with an air admittance valve (AAV) joined to its trap arm: a vent riser branches off the top of the sanitary trap arm and ends on the valve's vent inlet, so the valve is connected and vent sizing reads the fixture units it vents. A second, 1½ in. valve sits straight above the open top of a 2 in. lavatory drain riser: one routes.along from the riser's open end to the valve's inlet, with no height or points, rises straight up through a reducer. A third sits over a riser whose top is an elbow into its trap arm: routes.branch face top on the riser makes that elbow a sanitary tee and rises straight into the valve.",
     topics: ["air admittance valve", "AAV", "trap arm", "vent riser", "riser top", "riser top elbow", "elbow to tee", "sanitary tee", "open top", "lavatory riser", "straight up", "vertically aligned", "reducer", "VPC 918", "give the run a height", "has to be below it", "vent", "island sink", "vent takeoff", "branch off sanitary", "vent_in", "open vent connector", "open vent_in connector", "vent off sanitary pipe", "connect AAV", "NO SOURCE CONNECTED", "branch it on that system", "IPC 918", "studor"] },
@@ -666,10 +666,22 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "school-lighting",
+    title: "School lighting minimum",
+    builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",
+    topics: ["school lighting", "university", "general lighting minimum", "NEC 220.12", "VA/ft2"],
+  },
+  {
     name: "demand-profile",
     title: "Demand profile",
     builds: "One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.",
     topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
+  },
+  {
+    name: "cabinet-entries",
+    title: "High-density cabinet entries",
+    builds: "Three rows of conduit entries on a pull box. The 36 physical connectors have distinct IDs and offsets. The limit per type is 96 with updated peers, 24 otherwise.",
+    topics: ["panel entries", "conduit entries", "connector limit", "physical connectors", "high density panel", "multiple connectors", "more than 24 ports", "connector count", "pull box", "port grid", "cabinet entries", "PartBuilder.connector"],
   },
   {
     name: "non-nec-code",
@@ -1034,6 +1046,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
+  },
+  {
+    name: "wall-symbol-under-run",
+    title: "Wall symbol below an overhead duct",
+    fixture: "showcase",
+    builds: "Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.",
+    topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
     name: "duct-through-wall-opening",
