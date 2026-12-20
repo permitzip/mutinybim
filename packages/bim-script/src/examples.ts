@@ -546,8 +546,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "model-pull-requests",
     title: "Review a hosted model pull request",
-    builds: "List visible requests, inspect checks and discussion, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
-    topics: ["model PR", "pull requests", "review discussion", "comment", "thread", "request review", "finding"],
+    builds: "List visible requests, inspect checks and discussion, list which elements and fields conflict with the target, or preview a comment, reply, finding or request for human review. The host records the assistant alongside the account holder after confirmation.",
+    topics: ["model PR", "pull requests", "review discussion", "merge conflicts", "conflicting fields", "comment", "thread", "request review", "finding"],
   },
   {
     name: "merge-proposal-checks",

@@ -790,7 +790,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       return { status: "refused" as const, message: err.status === 404 || err.status === 401
         ? `No proposal was made. Proposing “${branchName}” needs edit access to it and to ${parentName ?? "its parent"}. Ask the model's owner for access.`
         : err.message === stale().message ? "No proposal was made: the branch or its parent changed after the preview. Preview the proposal again."
-        : `No proposal was made. ${err.message}` };
+        : `No proposal was made. ${err.message}` + (err.pullId
+          ? ` A script reads its blockers and conflicts with reads: { pullRequests: "${err.pullId}" } and pullRequests.conflicts(ctx).` : "") };
     };
     const sessionBranches = sessionBranchActions(activeBranches);
     const branchActions: BranchActions = async (extra, projectId) => {

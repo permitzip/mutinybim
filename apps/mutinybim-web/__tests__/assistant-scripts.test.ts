@@ -2436,3 +2436,101 @@ test("model pull request scripts read a review and publish only an approved agen
     expect((await app!.models.headFor(projectId, made.branch.modelId))?.revision).toBe(0);
   } finally { await fresh.close(); }
 }, 120_000);
+
+test("a script lists which elements and fields conflict on a model pull request, and reading changes nothing", async () => {
+  const email = "conflict-owner@example.test";
+  const owner = await signUp(email, "Robin");
+  const projectId = await makeModel(owner, "Workshop");
+  const principal = await app!.db.userByEmail(email);
+  if (!principal) throw new Error("No signed-in owner");
+  const main = await openMain(owner, projectId, principal);
+  let branch: Awaited<ReturnType<typeof openMain>> | undefined;
+  const client = await connect(await signInAssistant(owner));
+  try {
+    // Main and the branch both rename the same level, differently.
+    expect(await main.edit({ type: "create_level", levelId: "upper", name: "Upper floor", elevationMm: 4200 },
+      { idempotencyKey: "conflict-upper" })).toMatchObject({ status: "saved" });
+    const made = await main.request({ type: "branch_create", name: "Level names" });
+    if (made.type !== "branch_saved") throw new Error("No branch");
+    branch = await openMain(owner, made.branch.modelId, principal);
+    expect(await branch.edit({ type: "update_level", levelId: "upper", name: "Mezzanine" },
+      { idempotencyKey: "conflict-branch" })).toMatchObject({ status: "saved" });
+    expect(await main.edit({ type: "update_level", levelId: "upper", name: "Level 2" },
+      { idempotencyKey: "conflict-main" })).toMatchObject({ status: "saved" });
+    const mainHead = (await app!.models.head(projectId)).revision;
+    const branchHead = (await app!.models.headFor(projectId, made.branch.modelId))!.revision;
+    const response = await fetch(base + "/api/hosted/merges", {
+      method: "POST", headers: { cookie: owner, origin: base, "x-merge-user": principal.id, "content-type": "application/json" },
+      body: JSON.stringify({ projectId, request: { action: "pullCreate", branchId: made.branch.branchId, title: "Rename the levels", body: "",
+        draft: false, reviewerIds: [], branchHead, mainHead } }),
+    });
+    expect(response.status).toBe(200);
+    const pull = (await response.json() as { pull: { id: string; version: number; blockers: string[] } }).pull;
+    const blocker = "Resolve the merge conflicts on the branch: 1 element (upper).";
+    expect(pull.blockers).toContain(blocker);
+
+    const target = { project_id: HOSTED_PROJECT_ID, model_id: projectId };
+    const source = `import { defineScript, pullRequests } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { pullRequests: "${pull.id}" }, parameters: {}, run(ctx) {
+        ctx.report("Blockers", pullRequests.get(ctx)?.blockers);
+        ctx.report("Conflicts", pullRequests.conflicts(ctx));
+      } });`;
+    expect((await call(client, "bim_check_output", { script: { source } })).status).toBe("ok");
+    const read = await call(client, "bim_run_script", { ...target, script: { source } });
+    expect(read).toMatchObject({ status: "reported", report: [
+      { value: expect.arrayContaining([blocker]) },
+      { value: [{
+        elementId: "upper", elementKind: "level", elementName: "Mezzanine", kind: "both_modified",
+        fields: [{ path: "name", base: "Upper floor", ours: "Level 2", theirs: "Mezzanine" }],
+      }] },
+    ] });
+    expect(read.apply_with).toBeUndefined();
+
+    // The shipped example's "conflicts" step, pointed at this request, gives the same list with what to settle.
+    const example = await call(client, "bim_run_script", { ...target, values: { step: "conflicts" },
+      script: { source: KIT_EXAMPLE_SOURCES["model-pull-requests"]!.replace("reads: { pullRequests: true }", `reads: { pullRequests: "${pull.id}" }`) } });
+    expect(example).toMatchObject({ status: "reported", report: [{ value: {
+      title: "Rename the levels", branchHead, targetHead: mainHead, blockers: expect.arrayContaining([blocker]), total: 1,
+      conflicts: [{ id: "upper", element: "Mezzanine", kind: "both_modified", settle: expect.stringContaining("both changed Mezzanine"),
+        fields: [{ path: "name", base: "Upper floor", ours: "Level 2", theirs: "Mezzanine" }] }],
+    } }] });
+
+    // Reading neither refreshed, approved nor merged anything.
+    expect((await app!.models.head(projectId)).revision).toBe(mainHead);
+    expect((await app!.models.headFor(projectId, made.branch.modelId))!.revision).toBe(branchHead);
+
+    // Proposing the branch again is refused at the preview, before any approval is asked: the request
+    // exists, and submitting its latest revisions is its author's or the owner's click in the editor.
+    const onBranch = { project_id: HOSTED_PROJECT_ID, model_id: made.branch.modelId };
+    const propose = { source: `import { defineScript, branches } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { branches.proposeMerge(ctx, { summary: "Again" }); } });` };
+    const refusedWhileConflicting = await call(client, "bim_run_script", { ...onBranch, script: propose });
+    expect(refusedWhileConflicting).toMatchObject({ status: "has_issues", nothing_changed: true });
+    expect(refusedWhileConflicting.apply_with).toBeUndefined();
+    expect(refusedWhileConflicting.message).toBe("No proposal was made. This branch already has pull request #1. " +
+      "Its author or the model owner updates it in the editor: open it under Pull requests and choose “Submit current revisions for review”. " +
+      `A script reads its blockers and conflicts with reads: { pullRequests: "${pull.id}" } and pullRequests.conflicts(ctx).`);
+
+    // The conflict is fixed with an ordinary edit on the branch. The live read then lists nothing in conflict and
+    // says what remains; proposing still names the person's step instead of submitting it.
+    expect(await branch.edit({ type: "update_level", levelId: "upper", name: "Level 2" },
+      { idempotencyKey: "conflict-fix" })).toMatchObject({ status: "saved" });
+    const fixedHead = (await app!.models.headFor(projectId, made.branch.modelId))!.revision;
+    const afterFix = await call(client, "bim_run_script", { ...target, script: { source } });
+    expect(afterFix).toMatchObject({ status: "reported", report: [
+      { value: ["The author or owner must submit the latest revisions for approval."] }, { value: [] },
+    ] });
+    const refusedAfterFix = await call(client, "bim_run_script", { ...onBranch, script: propose });
+    expect(refusedAfterFix).toMatchObject({ status: "has_issues", nothing_changed: true });
+    expect(refusedAfterFix.message).toContain("“Submit current revisions for review”");
+    expect(refusedAfterFix.apply_with).toBeUndefined();
+    // Nothing a script did submitted, approved or merged: the stored request still describes the first revisions.
+    const stored = await fetch(base + "/api/hosted/merges", {
+      method: "POST", headers: { cookie: owner, origin: base, "x-merge-user": principal.id, "content-type": "application/json" },
+      body: JSON.stringify({ projectId, request: { action: "pullGet", id: pull.id } }),
+    });
+    expect((await stored.json() as { pull: unknown }).pull).toMatchObject({ version: pull.version, branchHead, mainHead, outdated: true, canMerge: false });
+    expect((await app!.models.head(projectId)).revision).toBe(mainHead);
+    expect((await app!.models.headFor(projectId, made.branch.modelId))!.revision).toBe(fixedHead);
+  } finally { main.close(); branch?.close(); await client.close(); }
+}, 120_000);

@@ -1653,6 +1653,12 @@ export interface BranchCheckoutSpec { readonly target: string }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
 export interface ScriptPullCommentView { reactions?: { kind: "thumbs_up" | "heart" | "celebrate" | "eyes"; person: ScriptPullPerson }[]; purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
+/** How one side's long value differs from the merge base: size (items, keys or characters) and counts, with the first few ids. */
+export interface ScriptPullSideDifference { size: number; added: number; removed: number; changed: number; addedIds?: string[]; removedIds?: string[]; changedIds?: string[]; reordered?: boolean }
+/** One conflicting field. Short values come whole (ours: the target, theirs: the branch). A long list, map or text comes as compact. withheld: private notes, never printed. */
+export interface ScriptPullConflictField { path: string; base?: unknown; ours?: unknown; theirs?: unknown; compact?: { type: string; baseSize: number; ours: ScriptPullSideDifference; theirs: ScriptPullSideDifference }; withheld?: boolean }
+/** kind: "both_modified", "deleted_on_main", "deleted_on_branch", "both_added", "connection", "duplicate_document" or a newer kind. fieldCount, dependentIdCount: totals when the lists were cut. */
+export interface ScriptPullConflict { elementId: string; elementKind?: string; elementName?: string; kind?: string; words: string; fields?: ScriptPullConflictField[]; fieldCount?: number; duplicateOfElementId?: string; dependentIds?: string[]; dependentIdCount?: number; lock?: { kind: string; reason?: string; by?: string; at?: string; name?: string } }
 export interface ScriptPullRequest {
   id: string; number: number; version: number; title: string; body: string;
   status: "draft" | "open" | "closed" | "merged"; author: ScriptPullPerson; createdAt: string; updatedAt: string;
@@ -1660,6 +1666,8 @@ export interface ScriptPullRequest {
   branchHead: number; mainHead: number; baseRevision: number; elementIds: string[]; blockers: string[]; canComment: boolean;
   /** outdated: the branch or its target moved after the request was submitted. submitted (pullRequests.get only): the revisions awaiting re-submission; branchHead, mainHead, elementIds and checks then describe the current revisions. */
   submitted?: { branchHead: number; mainHead: number }; outdated?: boolean;
+  /** pullRequests.get only, draft or open: what conflicts with the target at branchHead and mainHead (up to 25; conflictsCount: the total when more). Absent: none. */
+  conflicts?: ScriptPullConflict[]; conflictsCount?: number;
   /** pullRequests.get only: up to 200 recent commits on the branch. earlierCommits: older ones were left out. */
   commits?: { revision: number; actorName: string; actorKind: "agent" | "human" | "system"; committedAt: string; summary: string; elementCount: number }[];
   earlierCommits?: boolean;

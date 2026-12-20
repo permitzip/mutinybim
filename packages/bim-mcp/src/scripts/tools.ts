@@ -4,7 +4,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -1696,6 +1696,16 @@ export const MERGE_INTO_CONFLICTS_SHOWN = 25;
  * MERGE_INTO_IDS_SHOWN and adds `<list>_count` with the total, so the answer
  * stays a few KB. A small merge answers exactly as before.
  */
+/**
+ * Conflicts as a merge or rebase answer lists them: the first
+ * MERGE_INTO_CONFLICTS_SHOWN, each summarized by the kernel (ids, kind, name
+ * and field paths; a long value as counts and a few ids, never in full).
+ */
+export function mergeConflictFields(all: readonly MergeConflict[]) {
+  const conflicts = summarizeMergeConflicts(all.slice(0, MERGE_INTO_CONFLICTS_SHOWN));
+  return { conflicts, ...(all.length > conflicts.length ? { conflicts_count: all.length } : {}) };
+}
+
 export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_into" }>["result"]) {
   const cut = <T>(name: string, list: readonly T[], shown: number): Record<string, unknown> =>
     list.length <= shown ? { [name]: list } : { [name]: list.slice(0, shown), [`${name}_count`]: list.length };
@@ -1715,10 +1725,7 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
       ...cut("edits", r.edits, MERGE_INTO_IDS_SHOWN),
       ...cut("deletes", r.deletes, MERGE_INTO_IDS_SHOWN),
       ...cut("auto_merged_ids", r.autoMergedIds, MERGE_INTO_IDS_SHOWN),
-      conflicts: conflicts.map((c) => c.dependentIds && c.dependentIds.length > MERGE_INTO_IDS_SHOWN
-        ? { ...c, dependentIds: c.dependentIds.slice(0, MERGE_INTO_IDS_SHOWN), dependentIdCount: c.dependentIds.length }
-        : c),
-      ...(r.conflicts.length > conflicts.length ? { conflicts_count: r.conflicts.length } : {}),
+      ...mergeConflictFields(r.conflicts),
       // What each supplied resolution did: applied, not_applied (words say why) or unmatched (no such id in this merge).
       ...(r.resolutions && r.resolutions.length > 0 ? cut("resolutions", r.resolutions, MERGE_INTO_IDS_SHOWN) : {}),
       ...(truncated ? { ids_truncated: true, ids_hint: `Showing up to ${MERGE_INTO_IDS_SHOWN} ids per list and ${MERGE_INTO_CONFLICTS_SHOWN} conflicts. See <list>_count or dependentIdCount for totals. Read the rest with a script (branches.list, ctx.model) on the branch.` } : {}),
@@ -4077,7 +4084,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               branch_head: branchResult.branchHead,
               main_head: branchResult.mainHead,
               auto_merged_ids: branchResult.autoMergedIds,
-              conflicts: branchResult.conflicts,
+              ...mergeConflictFields(branchResult.conflicts),
               message: branchResult.message,
               nothing_changed: true,
             });
