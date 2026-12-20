@@ -29,7 +29,12 @@ describe("Showcase S-507: precast members re-sectioned in place", () => {
   });
 
   it("schedules the three members, and measures RS-C2's concrete from its new section", () => {
-    const result = withModelStatePacks(model, () => evaluateScheduleV2(buildRowSet(model, COLUMN_RESECTION_SCHEDULE, { viewId: "s507", revision: model.revision, registry: fieldProviderRegistry() }), COLUMN_RESECTION_SCHEDULE));
+    const rows = withModelStatePacks(model, () => buildRowSet(model, COLUMN_RESECTION_SCHEDULE, { viewId: "s507", revision: model.revision, registry: fieldProviderRegistry() }));
+    const result = evaluateScheduleV2(rows, COLUMN_RESECTION_SCHEDULE);
+    const beam = rows.elementIds.indexOf(COLUMN_RESECTION_IDS["RS-IT1"]);
+    const width = rows.values.get("width");
+    if (width?.type !== "quantity") throw new Error("Missing width column");
+    expect(width.values[beam]).toBeCloseTo(36 * IN / 1000, 6);
     expect(result.elementIds.flat().sort()).toEqual(Object.values(COLUMN_RESECTION_IDS).sort());
     // A 24 x 36 column holds 1.5 times the concrete of a 24 x 24 one over the same height.
     const volume = (id: string) => withModelStatePacks(model, () => measureElement(model.elements, model.elements[id]!)?.values["qto.volume"]) as number;
