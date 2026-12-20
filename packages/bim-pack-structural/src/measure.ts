@@ -1,9 +1,9 @@
-import { columnVerticalSpan, lineLengthsMm, elementsOfKind, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
+import { catalogueSectionOf, columnVerticalSpan, lineLengthsMm, elementsOfKind, memberSectionAreaMm2, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { footingThicknessMm, precastBlockoutsOf, precastSectionOf, statedFootingThicknessMm } from "./bodies";
 import { blockedOutVolumeMm3 } from "./blockouts";
-import { STANDARD_GRAVITY, STRUCT_KEYS } from "./frame";
+import { sectionNameOf, STANDARD_GRAVITY } from "./frame";
 import { sectionById } from "./sections";
 
 /**
@@ -35,23 +35,27 @@ const MM2_PER_M2 = 1e6;
 const MM3_PER_M3 = 1e9;
 
 const COUNT: MeasureDef = { key: "qto.count", kind: "count", unit: "ea", from: "one per element", label: "Count" };
-const VOLUME_SECTION: MeasureDef = { key: "qto.volume", kind: "volume", unit: "m3", from: "section area × length (plan span for a plumb precast profile)", label: "Volume" };
+const VOLUME_SECTION: MeasureDef = { key: "qto.volume", kind: "volume", unit: "m3", from: "section area × length (its own outline's area, else its catalogue section's; plan span for a plumb precast profile)", label: "Volume" };
 const MASS_SECTION: MeasureDef = { key: "qto.mass", kind: "mass", unit: "kg", from: `section weight × length (or the type's ${QTO_MASS_PER_LENGTH_KEY})`, label: "Weight" };
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
-function sectionName(elements: Elements, el: BimElement): string | null {
-  const v = elementTypeValue(elements, el, STRUCT_KEYS.section);
-  if (typeof v === "string" && v.trim()) return v.trim();
-  if (el.kind === "beam" && el.sectionName.trim()) return el.sectionName.trim();
-  return null;
-}
-
 /** Section area (m²) and weight (kg per m) of a member's catalogue section, steel or precast; null when it names none. `plumb` marks a precast profile, swept with plumb ends. */
-function sectionAreaAndMass(elements: Elements, el: BimElement): { readonly areaM2: number; readonly kgPerM: number; readonly plumb: boolean } | null {
+function sectionAreaAndMass(elements: Elements, el: BimElement): { readonly areaM2: number; readonly kgPerM: number | null; readonly plumb: boolean } | null {
+  // A member with its own outline (from an IFC file) is drawn from it, so it is measured by it too: its area, swept
+  // with plumb ends. Its weight is its named steel section's, when it names one (the importer names one only when the
+  // outline's size matches it); a precast or unnamed outline has no weight here.
+  const ownMm2 = memberSectionAreaMm2(el);
+  if (ownMm2 !== null) {
+    const name = sectionNameOf(elements, el);
+    const steel = name ? sectionById(name) : null;
+    return { areaM2: ownMm2 / 1e6, kgPerM: steel ? to(steel.weight, "N/m") / STANDARD_GRAVITY : null, plumb: true };
+  }
   const precast = precastSectionOf(elements, el);
   if (precast) return { areaM2: to(precast.area, "m2"), kgPerM: to(precast.area, "m2") * to(precast.density, "kg/m3"), plumb: true };
-  const name = sectionName(elements, el);
+  // A free label on an unprofiled plain beam does not turn its rectangular body into a steel shape.
+  // Use the same explicit instance/type selection as exchange. Classified steel retains its legacy name.
+  const name = el.kind === "beam" && el.classId !== "struct.beam_steel" ? catalogueSectionOf(el, elements)?.name : sectionNameOf(elements, el);
   const steel = name ? sectionById(name) : null;
   if (steel) return { areaM2: to(steel.area, "m2"), kgPerM: to(steel.weight, "N/m") / STANDARD_GRAVITY, plumb: false };
   return null;
@@ -76,11 +80,11 @@ function measureSectionedBeam(el: BimElement, elements: Elements): Readonly<Reco
   const sweepM = el.classId === "struct.beam_precast" || sec?.plumb === true ? planMm / MM_PER_M : length;
   const precast = el.classId === "struct.beam_precast" ? precastSectionOf(elements, el) : null;
   const blockouts = precast ? precastBlockoutsOf(el, precast) : null;
-  if (precast && blockouts && sec) {
+  if (precast && blockouts && sweepM > 0) {
     // What the blocked-out body holds: each stretch's section area × its plan length. Its weight is that volume's.
     const volumeM3 = blockedOutVolumeMm3(precast.profile, blockouts, planMm) / MM3_PER_M3;
     out["qto.volume"] = volumeM3;
-    withMass(out, elements, el, length, sec.areaM2 > 0 ? (sec.kgPerM * volumeM3) / (sec.areaM2 * sweepM) : null, sweepM);
+    withMass(out, elements, el, length, (to(precast.density, "kg/m3") * volumeM3) / sweepM, sweepM);
     return out;
   }
   if (sec) out["qto.volume"] = sec.areaM2 * sweepM;
@@ -116,7 +120,7 @@ export const SECTIONED_COLUMN_MEASURE_RULE: MeasureRuleDef = {
   id: "struct.column_section",
   label: "Steel and precast columns",
   classes: ["struct.column_steel", "struct.column_precast"],
-  measures: [{ ...COUNT, primary: true }, { key: "qto.length", kind: "length", unit: "m", from: "column height (base offset to top constraint or height)", label: "Length" }, { ...VOLUME_SECTION, from: "section area × height (width × depth when it names no section)" }, MASS_SECTION],
+  measures: [{ ...COUNT, primary: true }, { key: "qto.length", kind: "length", unit: "m", from: "column height (base offset to top constraint or height)", label: "Length" }, { ...VOLUME_SECTION, from: "section area × height (its own outline's area, else its catalogue section's; width × depth when it has neither)" }, MASS_SECTION],
   reads(_el, elements) {
     return elementsOfKind(elements, "level").map((l) => l.id);
   },

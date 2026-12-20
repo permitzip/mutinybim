@@ -145,6 +145,13 @@ describe("a continuous column through the joint between two double tees", () => 
     expect(await refusal((ctx, { dtB }) => building.setBeamBlockouts(ctx, dtB, [round("right")]))).toMatch(/isn't a precast beam/);
     expect(await refusal((ctx) => building.beam(ctx, { level: "Level 2", from: { x: ft(30), y: ft(0) }, to: { x: ft(30), y: ft(40) }, section: "W16X26", blockouts: [round("right")] }))).toMatch(/only a precast beam takes blockouts/);
     expect(await refusal((ctx) => building.beam(ctx, { level: "Level 2", from: { x: ft(30), y: ft(0) }, to: { x: ft(30), y: ft(40) }, section: "12DT34", values: { [BLOCKOUTS_KEY]: "[]" } }))).toMatch(/give a precast beam's blockouts as blockouts/);
+    const beam = { level: "Level 2", from: { x: ft(30), y: ft(0) }, to: { x: ft(30), y: ft(40) }, section: "12DT34", blockouts: [round("right")] };
+    const outline = [{ x: ft(-6), y: inch(0) }, { x: ft(-6), y: inch(-34) }, { x: ft(6), y: inch(-34) }, { x: ft(6), y: inch(0) }];
+    expect(await refusal((ctx) => building.beam(ctx, { ...beam, outline }))).toMatch(/only a catalogue precast beam takes blockouts/);
+    expect(await refusal((ctx) => {
+      const id = building.beam(ctx, { ...beam, outline, blockouts: [] });
+      building.setBeamBlockouts(ctx, id, [round("right")]);
+    })).toMatch(/has its own section outline/);
     // A list stored straight on the beam that no longer fits it (past its end) is refused on read, and the tee is drawn whole.
     expect(await refusal((ctx, { dtA }) => {
       ctx.edit({ type: "set_element_values", elementIds: [dtA], values: { [BLOCKOUTS_KEY]: '[{"along":13000,"side":"right","length":508,"depth":254}]' } });
