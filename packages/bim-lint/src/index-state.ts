@@ -95,9 +95,9 @@ function nearPlumb(d: RunPoint): boolean {
   return Math.hypot(d.x, d.y) < 0.15 * Math.abs(d.z);
 }
 
-/** The runs and fittings joined to a run or fitting at its ends and ports; none for anything else. */
+/** The runs and fittings joined to a run, fitting or placed part at its ports; none for anything else. */
 function joinedRunIds(el: BimElement | undefined): string[] {
-  return el?.kind === "run_segment" || el?.kind === "run_fitting" ? linksOf(el).map(([, joined]) => joined.elementId as string) : [];
+  return el?.kind === "run_segment" || el?.kind === "run_fitting" || el?.kind === "part" ? linksOf(el).map(([, joined]) => joined.elementId as string) : [];
 }
 
 function hullOf(e: LinkedElement): Array<{ x: number; y: number }> {
@@ -561,7 +561,7 @@ export class IndexState {
         }
       }
     }
-    if (kindChanged("run_segment") || kindChanged("run_fitting")) {
+    if (kindChanged("run_segment") || kindChanged("run_fitting") || kindChanged("part") || kindChanged("part_type")) {
       // A riser's flat-sided section is turned by what it joins. Its box holds it at any turn, so only its solids and measurements are read again.
       for (const id of this.turnDependents(prev, next, ids)) {
         this.forgetPairs(id);
@@ -630,15 +630,21 @@ export class IndexState {
   }
 
   /**
-   * Runs and fittings not among `ids` whose clash solid a changed run or fitting can turn. A plumb flat-sided run takes
+   * Runs and fittings not among `ids` whose clash solid a changed run, fitting or part opening can turn. A plumb flat-sided run takes
    * its width axis from what it joins (`segmentWidthAxis`: the elbow into it, the riser it continues), and a fitting's
-   * plumb port takes it from the riser there. The walk follows links from each changed run or fitting through risers
+   * plumb port takes it from the riser there. The walk follows links from each changed port through risers
    * and fittings and stops at level duct, which is turned by nothing. Each element is visited once per edit.
    */
   private turnDependents(prev: Elements, next: Elements, ids: readonly string[]): string[] {
     const changed = new Set(ids);
     const queue: string[] = [];
-    for (const id of ids) queue.push(...joinedRunIds(prev[id]), ...joinedRunIds(next[id]));
+    for (const id of ids) {
+      queue.push(...joinedRunIds(prev[id]), ...joinedRunIds(next[id]));
+      // The opening's orientation can change on the instance or on its shared type.
+      if (prev[id]?.kind === "part_type" || next[id]?.kind === "part_type") {
+        for (const instance of this.instancesOfType(id)) queue.push(...joinedRunIds(next[instance]));
+      }
+    }
     const seen = new Set<string>();
     const out: string[] = [];
     for (let id = queue.pop(); id !== undefined; id = queue.pop()) {

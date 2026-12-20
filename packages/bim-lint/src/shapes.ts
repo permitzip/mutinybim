@@ -159,8 +159,14 @@ function fittingBodyWidthAt(elements: Elements, f: RunFitting, port: RunPoint): 
   return len3(level) > 1e-6 ? level : undefined;
 }
 
-/** Half the widest extent of a cross-section: grows a centreline box to a safe broad-phase box. */
-function halfExtent(size: RunSize): number {
+/** Same threshold as widthAxisFor: only these legs read the fallback axis. */
+function plumbSection(delta: RunPoint): boolean {
+  return Math.abs(delta.z) >= 0.999 * len3(delta);
+}
+
+/** A plumb rectangular section may turn about its axis. Enclose even its furthest corner at every turn. */
+function halfExtent(size: RunSize, plumb = false): number {
+  if (plumb && size.shape === "rect") return Math.hypot(size.width, size.height) / 2;
   return Math.max(sizeWidth(size), sizeHeight(size)) / 2;
 }
 
@@ -578,7 +584,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       if (len3(along) < 1e-6) return null;
       return {
         role: "mep",
-        box: lineBox(a, b, halfExtent(outer)),
+        box: lineBox(a, b, halfExtent(outer, plumbSection(along))),
         pieces: () => {
           // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
           const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
@@ -593,7 +599,8 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       if (ports.length === 0) return null;
       let box: Aabb | null = null;
       for (const port of ports) {
-        const pb = lineBox(port.at, center, halfExtent(port.size));
+        const leg = sub3(center, port.at);
+        const pb = lineBox(port.at, center, halfExtent(port.size, plumbSection(leg)));
         box = box ? { min: p3(Math.min(box.min.x, pb.min.x), Math.min(box.min.y, pb.min.y), Math.min(box.min.z, pb.min.z)), max: p3(Math.max(box.max.x, pb.max.x), Math.max(box.max.y, pb.max.y), Math.max(box.max.z, pb.max.z)) } : pb;
       }
       return {
@@ -604,7 +611,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
             const along = sub3(center, port.at);
             if (len3(along) < 1) return [];
             // A leg that stands plumb is turned as the fitting's own body is there, as a riser is.
-            const across = hasFlatSides(port.size) ? fittingBodyWidthAt(elements, el, port.own) : undefined;
+            const across = hasFlatSides(port.size) && plumbSection(along) ? fittingBodyWidthAt(elements, el, port.own) : undefined;
             return [loftConvex(ring(port.at, along, port.size, across), ring(center, along, port.size, across))];
           }),
       };

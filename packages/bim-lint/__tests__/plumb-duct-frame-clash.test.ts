@@ -117,7 +117,13 @@ describe("a plumb flat-sided duct is clash-checked in the section it is drawn wi
     // 24 in. along the axis 30 degrees off X and 12 in. square to it.
     const x = 24 * Math.cos(Math.PI / 6) + 12 * Math.sin(Math.PI / 6);
     const y = 24 * Math.sin(Math.PI / 6) + 12 * Math.cos(Math.PI / 6);
+    const shape = elementShape(m.head.elements, segment(m.head, "drop-s1"), () => null);
+    // A candidate touching only the rotated corner must survive the broad phase.
+    expect(shape?.box.max.x).toBeGreaterThanOrEqual(x * IN / 2);
     expectSection(m.head, "drop-s1", x, y);
+    // The return begins 12.5 inches east of centre, beyond half the nominal 24-inch width.
+    returnRiser(m, { x: 15.5 * IN, y: IN });
+    expect(clashes(m.head)).toMatchObject([{ rule: "clash-hard", elementIds: expect.arrayContaining(["drop-s1", "ret-s1"]) }]);
   });
 
   it("a riser takes its width from the elbow that turns into it", () => {
