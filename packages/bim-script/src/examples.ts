@@ -35,6 +35,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "offset-loft-clash", title: "Check a sloping bar over a sleeper", fixture: "showcase",
     builds: "On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.",
     topics: ["offset loft", "sloping bar", "clash report", "checks.clashReport", "PartBuilder.loft", "G-909"] },
+  { name: "rect-duct-transition", title: "Rectangular duct transition with flat sides",
+    builds: "Builds a duct transition from an 800 x 100 mm inlet to a 350 x 250 mm outlet set 150 mm to one side, 600 mm long, with a connector on each opening. Sections with the same number of corners are joined corner to corner, so the part has four flat sides, eight corners and twelve edges; its plan picture is one trapezoid. Showcase sheet G-909 shows the same transition as TR-1.",
+    topics: ["rectangular transition", "duct transition", "reducer", "taper", "offset transition", "flat faces", "flat sides", "creased faces", "twisted faces", "sheet metal", "rectangle to rectangle", "PartBuilder.transition", "PartBuilder.loft", "loft", "G-909"] },
   { name: "check-door-travel", title: "Check the Showcase hinge door", fixture: "showcase",
     builds: "Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.", topics: ["hinge", "travel", "first contact"] },
   { name: "zone-air-balance", title: "Zone air balance", fixture: "showcase",
@@ -659,6 +662,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",
     topics: ["swap grille", "change terminal type", "neck size", "retypeEnd", "resize", "resize branch", "exhaust grille", "ERV", "balance", "transition", "profile_incompatible", "changeType"],
+  },
+  {
+    name: "run-support",
+    title: "Conduit support contact",
+    builds: "Inspect the feeder saddle on E-104. Remove its support declaration to see the separation warning, then restore the named span.",
+    fixture: "showcase",
+    topics: ["run support", "saddle", "hanger", "trapeze", "support contact", "clash-soft", "raceway clamp"],
   },
   {
     name: "service-runs",
