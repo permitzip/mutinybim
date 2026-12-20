@@ -496,7 +496,7 @@ export default defineScript({
 
 ## PartBuilder.loft
 
-A solid through two or more sections, each a profile on its own plane: square-to-round transitions, hoods, cones, wye legs. Neighbouring sections with the same number of corners (two rectangles, two polygons, two rounds) are joined corner to corner, in order, by the pairing with the least distance between corners, so a side between parallel edges is one flat face: a rectangle to a rectangle of other proportions has four flat sides. Sections with different numbers of corners (a rectangle to a round) are matched by distance round each outline. A section's starting corner and direction don't matter.
+A solid through two or more sections, each a profile on its own plane: square-to-round transitions, hoods, cones, wye legs. Neighbouring sections with the same number of corners (two rectangles, two polygons, two rounds) are joined corner to corner, in order, by the pairing with the least sum of squared distances between corners, so a side between parallel edges is one flat face: a rectangle to a rectangle of other proportions has four flat sides. Sections with different numbers of corners (a rectangle to a round) are matched by distance round each outline. A section's starting corner and direction don't matter.
 
 ```ts
 loft(sections: { profile: Profile; on?: View; at: Length }[], opts?: BodyOptions): PartBuilder

@@ -123,6 +123,14 @@ describe("a loft between rectangles of different proportions", () => {
     expect(volume(m)).toBeGreaterThan(0);
   });
 
+  it("does not rotate the pairing when an outlet is far off both axes", () => {
+    const m = engine.evaluate(loftOf({ frame: XY(0), loop: rect(800, 100) }, { frame: XY(200), loop: rect(200, 400, 800, -350) }));
+    expect(sideFaces(m, 2, [0, 200]).map((face) => face.length)).toEqual([2, 2, 2, 2]);
+    expect(isClosed(m)).toBe(true);
+    // The offset translates every intermediate section without changing its area.
+    expect(volume(m)).toBeCloseTo((200 / 6) * (800 * 100 + 4 * 500 * 250 + 200 * 400), -1);
+  });
+
   it("pairs the same corners whichever corner or direction each outline starts from", () => {
     const expected = corners(triangles(engine.evaluate(loftOf({ frame: YZ(0), loop: from }, { frame: YZ(length), loop: to }))));
     const turned = (loop: Loop, by: number): Loop => loop.map((_, i) => loop[(i + by) % loop.length]!);

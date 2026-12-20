@@ -184,13 +184,14 @@ function startedRing(ring: Ring, ref: Vec3Tuple): Vec3Tuple[] {
   return out;
 }
 
-const { sqrt } = Math;
 const turned = <T>(items: readonly T[], by: number): T[] => items.map((_, k) => items[(k + by) % items.length] as T);
 
 /**
  * How far to turn ring `b` so its corners, in order, sit nearest ring `a`'s:
  * `a[k]` then pairs with `b[k + turn]`. The least total corner-to-corner
- * distance wins; an equal total keeps `prefer`, then the nearest turn after it.
+ * squared distance wins. Translating one section adds the same term to every
+ * turn, so an offset cannot twist the sides. An equal total keeps `prefer`,
+ * then the nearest turn after it.
  */
 function nearestTurn(a: readonly Vec3Tuple[], b: readonly Vec3Tuple[], prefer: number): number {
   const n = a.length;
@@ -212,7 +213,7 @@ function nearestTurn(a: readonly Vec3Tuple[], b: readonly Vec3Tuple[], prefer: n
       const x = (from[i] as number) - (to[j] as number);
       const y = (from[i + 1] as number) - (to[j + 1] as number);
       const z = (from[i + 2] as number) - (to[j + 2] as number);
-      cost += sqrt(x * x + y * y + z * z);
+      cost += x * x + y * y + z * z;
     }
     // A later turn has to be nearer by more than rounding to replace an earlier one.
     if (t === 0 || cost < bestCost - Math.max(EPS, bestCost * 1e-9)) {
