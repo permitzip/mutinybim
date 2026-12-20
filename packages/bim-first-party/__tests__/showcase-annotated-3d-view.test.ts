@@ -26,6 +26,7 @@ describe("Showcase M-219: notes, tags and dimensions on a saved 3D view", () => 
   };
 
   it("the isometric is locked, in parallel projection, and owns its annotation", () => {
+    expect(m.elements[ANNOTATED_3D_SHEET]).toMatchObject({ number: "M-219", props: { sortOrder: 421 } });
     expect(view.props).toMatchObject({ locked: true, projection: "orthographic", scale: 24 });
     expect(items.map((i) => i.shape).sort()).toEqual(["dimension", "dimension", "tag", "tag", "text"]);
     expect(items.flatMap((i) => (i.tag ? [i.tag.elementId] : [])).sort()).toEqual(Object.values(ANNOTATED_3D_PARTS).sort());

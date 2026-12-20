@@ -84,7 +84,7 @@ export function showcaseAnnotated3dViewTags(model: ModelState): readonly Command
   const plan = planAutoTags(model, ANNOTATED_3D_VIEW, { categories: ["equipment"], idPrefix: ANNOTATED_3D_ITEMS.tagPrefix, onlyElementIds: new Set(Object.values(ANNOTATED_3D_PARTS)), leader: "always" });
   return [
     ...plan.items.map((it): Command => ({ type: "add_drawing_item", itemId: it.itemId, ownerId: ANNOTATED_3D_VIEW, shape: "tag", points: [it.at], tag: it.tag })),
-    { type: "create_sheet", sheetId: ANNOTATED_3D_SHEET, number: "M-219", name: "ANNOTATED 3D VIEW: ROOFTOP UNIT", discipline: "mechanical", group: "Mechanical", sortOrder: 419 },
+    { type: "create_sheet", sheetId: ANNOTATED_3D_SHEET, number: "M-219", name: "ANNOTATED 3D VIEW: ROOFTOP UNIT", discipline: "mechanical", group: "Mechanical", sortOrder: 421 },
     { type: "place_viewport", viewportId: ANNOTATED_3D_VIEWPORT, sheetId: ANNOTATED_3D_SHEET, viewId: ANNOTATED_3D_VIEW, center: { x: 500, y: 340 }, scale: ANNOTATED_3D_SCALE },
     {
       type: "create_text_note",
