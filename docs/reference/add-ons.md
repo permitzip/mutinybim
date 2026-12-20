@@ -216,7 +216,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Materials | 6 |
 | Measure rules | 5 |
 | Network adapters | 1 |
-| Pack reads | 1 |
+| Pack reads | 2 |
 | Parameter sets | 1 |
 | Parametric detail components | 13 |
 | Plan graphics by class | 7 |
