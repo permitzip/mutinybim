@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "drawing-offsets", title: "Drawing offsets",
+    builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
+    topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
   { name: "unit-terminal-flow", title: "Unit terminal flow", builds: "Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.",
     topics: ["mechanical", "airflow", "cfm", "terminal flow", "schedule", "heat pump"] },
   { name: "inspect-decision", title: "Inspect successive decisions", fixture: "showcase",

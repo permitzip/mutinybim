@@ -4,6 +4,48 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Drawing offsets
+
+Check a wall against DWG and PDF backgrounds or review existing Showcase links.
+
+Run it: `npm run example -- drawing-offsets`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/drawing-offsets.ts`](../../packages/bim-script/examples/drawing-offsets.ts).
+
+```ts
+// Compare one wall with two independent, synthetic background drawings.
+// Set showcase to true for a read-only review of the drawings already in Showcase.
+import { building, checks, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "column", "drawing_underlay", "reference_plane", "view"] },
+  parameters: {
+    showcase: { type: "boolean", label: "Review existing Showcase links only", default: false },
+    aligned: { type: "boolean", label: "Put the sample wall on the line", default: false },
+  },
+  run(ctx, { showcase, aligned }) {
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a test wall with synthetic DWG and PDF backgrounds." });
+      const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const y = units.in(aligned ? 0 : -10);
+      building.walls(ctx, { level, thickness: units.in(6), height: units.ft(10),
+        points: [{ x: units.ft(300), y }, { x: units.ft(320), y }] });
+      for (const format of ["dwg", "pdf"] as const) {
+        // At 1:72 one PDF point represents one model inch.
+        documents.linkCad(ctx, {
+          name: "Synthetic plan." + format, format, host: { kind: "level", level },
+          ...(format === "pdf" ? { page: 2, paperScale: "1:72" } : { cadUnit: "in" as const }),
+          modelAt: { x: units.ft(300), y: units.ft(0) },
+          vectors: { unit: "in", layers: [{ name: "A-WALL" }],
+            segments: [3, -3].map(offset => ({ x1: 0, y1: offset, x2: 240, y2: offset, layer: "A-WALL" })) },
+        });
+      }
+    }
+    const items = checks.clashes(ctx, { types: ["drawings"], maxFindings: 100 });
+    ctx.report("Shifted walls and columns, first 100", items.map(f => ({ id: f.id, message: f.message })));
+  },
+});
+```
+
 ## Unit terminal flow
 
 Read the supply and return shortfalls on Showcase RTU-1 (M-101), or build a heat pump's supply joined to four 500 CFM diffusers, with their summed flow printed beside its 2,000 CFM scheduled flow.
@@ -17717,33 +17759,36 @@ export default defineScript({
     for (const el of ctx.model.linkedElements()) {
       const ifcClass = el.ifcClass.toUpperCase();
       if (ifcClass === "IFCSPACE" || ifcClass === "IFCOPENINGELEMENT") continue;
-      const key = `${el.linkedModelId}|${ifcClass}`;
-      groups.set(key, [...(groups.get(key) ?? []), el]);
+      const key = `${el.linkedPlacementId ?? el.linkedModelId}|${ifcClass}`;
+      const group = groups.get(key);
+      if (group) group.push(el);
+      else groups.set(key, [el]);
     }
     const pairs = [...groups.values()].filter((g) => g.length >= 2);
-    const chosen = pairs.find((g) => g[0]!.ifcClass.toUpperCase() === "IFCBUILDINGELEMENTPROXY")
-      ?? pairs.find((g) => g[0]!.ifcClass.toUpperCase() === "IFCWALL")
+    const chosen = pairs.find((g) => g[0]?.ifcClass.toUpperCase() === "IFCBUILDINGELEMENTPROXY")
+      ?? pairs.find((g) => g[0]?.ifcClass.toUpperCase() === "IFCWALL")
       ?? pairs[0];
     if (!chosen) {
       ctx.report("Hide a linked element", "No linked IFC with two elements of one class is loaded. Link the architect's file and run it again.");
       return;
     }
     const [stale, ...neighbours] = [...chosen].sort((a, b) => a.globalId.localeCompare(b.globalId));
-    const link = stale!.linkedModelId;
+    if (!stale) return;
+    const link = stale.linkedPlacementId ?? stale.linkedModelId;
 
     // A 3D view around the elements of that class, a little past them.
     const boxes = chosen.map((e) => e.box);
     const pad = 600;
     const min = { x: units.mm(Math.min(...boxes.map((b) => b[0])) - pad), y: units.mm(Math.min(...boxes.map((b) => b[1])) - pad), z: units.mm(Math.min(...boxes.map((b) => b[2])) - pad) };
     const max = { x: units.mm(Math.max(...boxes.map((b) => b[3])) + pad), y: units.mm(Math.max(...boxes.map((b) => b[4])) + pad), z: units.mm(Math.max(...boxes.map((b) => b[5])) + pad) };
-    const view = documents.view3d(ctx, { name: `${stale!.ifcClass} of ${stale!.linkedModelLabel}, one hidden`, fitRegion: { min, max }, lookFrom: "south_west", projection: "orthographic" });
+    const view = documents.view3d(ctx, { name: `${stale.ifcClass} of ${stale.linkedModelLabel}, one hidden`, fitRegion: { min, max }, lookFrom: "south_west", projection: "orthographic" });
 
-    const hidden = documents.hideLinkedElements(ctx, view, { link, globalIds: [stale!.globalId] });
+    const hidden = documents.hideLinkedElements(ctx, view, { link, globalIds: [stale.globalId] });
     documents.renderView(ctx, view, { label: "One linked element hidden", maxPx: 1400 });
 
-    ctx.report("Hidden in the view", { view, link, ifcClass: stale!.ifcClass, hidden: { globalId: stale!.globalId, name: stale!.name }, stillShown: neighbours.map((e) => ({ globalId: e.globalId, name: e.name })), viewHides: hidden });
-    ctx.note({ publicNote: `Hide ${stale!.name} of ${stale!.linkedModelLabel} in a 3D view; the rest of its category still shows.` });
-    ctx.label(`Hide one ${stale!.ifcClass} of ${stale!.linkedModelLabel}`);
+    ctx.report("Hidden in the view", { view, link, ifcClass: stale.ifcClass, hidden: { globalId: stale.globalId, name: stale.name }, stillShown: neighbours.map((e) => ({ globalId: e.globalId, name: e.name })), viewHides: hidden });
+    ctx.note({ publicNote: `Hide ${stale.name} of ${stale.linkedModelLabel} in a 3D view; the rest of its category still shows.` });
+    ctx.label(`Hide one ${stale.ifcClass} of ${stale.linkedModelLabel}`);
   },
 });
 ```
