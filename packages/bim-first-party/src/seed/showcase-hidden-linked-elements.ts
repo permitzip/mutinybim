@@ -96,7 +96,7 @@ export function showcaseHiddenLinkedElementsSheet(): Command[] {
     },
     { type: "create_sheet", sheetId: SHEET, number: "G-914", name: "LINKED ELEMENTS HIDDEN ONE BY ONE", discipline: "general", group: "General", sortOrder: 914, titleBlock: "ansi_b_mutinybim" },
     {
-      type: "create_text_note", itemId: "note-g914-hidden-linked-elements", ownerId: SHEET, at: { x: 19, y: 21 }, width: 380, textSize: 2.5,
+      type: "create_text_note", itemId: "note-g914-hidden-linked-elements", ownerId: SHEET, at: { x: 19, y: 21 }, width: 318, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: HIDE ONE LINKED ELEMENT IN A VIEW, BY ITS IFC GLOBALID", bold: true }] },
         { runs: [{ text: "An architect's file can still carry superseded objects, such as an old rooftop unit modelled as a proxy at a location it no longer has. Hiding the whole IFC category would also hide the trees, trim and gutters modelled the same way. A view can hide that one element instead: its 3D canvas, its printed plans, sections and 3D views, and renderView and renderSheet all leave it out." }] },
@@ -104,8 +104,8 @@ export function showcaseHiddenLinkedElementsSheet(): Command[] {
         { runs: [{ text: `Script: documents.hideLinkedElements(ctx, view, { link: "${HIDDEN_LINKED_SHOWCASE_LINK}", globalIds: ["${HIDDEN_LINKED_SHOWCASE_GLOBAL_ID}"] }); documents.showLinkedElements brings it back. See the hide-linked-elements example.` }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g914-linked-walls-both", sheetId: SHEET, viewId: BOTH, center: { x: 110, y: 110 }, scale: 96 },
-    { type: "place_viewport", viewportId: "vp-g914-linked-wall-hidden", sheetId: SHEET, viewId: ONE_HIDDEN, center: { x: 300, y: 110 }, scale: 96 },
-    { type: "place_viewport", viewportId: "vp-g914-linked-walls-table", sheetId: SHEET, viewId: TABLE, center: { x: 205, y: 220 }, title: "none" },
+    { type: "place_viewport", viewportId: "vp-g914-linked-walls-both", sheetId: SHEET, viewId: BOTH, center: { x: 95, y: 118 }, scale: 96 },
+    { type: "place_viewport", viewportId: "vp-g914-linked-wall-hidden", sheetId: SHEET, viewId: ONE_HIDDEN, center: { x: 262, y: 118 }, scale: 96 },
+    { type: "place_viewport", viewportId: "vp-g914-linked-walls-table", sheetId: SHEET, viewId: TABLE, center: { x: 180, y: 222 }, title: "none" },
   ];
 }
