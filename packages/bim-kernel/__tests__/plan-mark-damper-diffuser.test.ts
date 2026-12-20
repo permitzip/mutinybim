@@ -154,4 +154,31 @@ describe("a volume damper's mark and its diffuser's mark", () => {
     expect(mark).toHaveLength(1);
     expect(overlap(box(tag[0]!), box(mark[0]!))).toBe(false);
   });
+
+  it("a mark keeps off a space's printed name and number", () => {
+    let model = pair(600);
+    model = apply(model, [
+      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -4000, y: -4000 }, max: { x: 4000, y: 4000 } }, props: { level: "Level 1", discipline: "mechanical", scale: SCALE } },
+    ]);
+    const texts = (m: ModelState) => buildViewScene(m, "plan").scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text");
+    const before = texts(model).find((p) => p.text === "VD-1")!;
+    const at = paperToModel(buildViewScene(model, "plan").frame, { x: before.at.x, y: before.at.y - before.size / 2 });
+    // A space (on every level's partition, "*") whose name prints where the damper's mark went.
+    const half = { x: 1400, y: 1200 };
+    model = apply(model, [{ type: "create_space", spaces: [{ spaceId: "sp-1", levelId: "L1", number: "141", name: "STORAGE", outline: [{ x: at.x - half.x, y: at.y - half.y }, { x: at.x + half.x, y: at.y - half.y }, { x: at.x + half.x, y: at.y + half.y }, { x: at.x - half.x, y: at.y + half.y }] }] }]);
+    expect(model.elements["sp-1"]?.kind).toBe("space");
+    const printed = texts(model);
+    const box = (p: Extract<Primitive, { kind: "text" }>) => {
+      const w = paperTextWidth(p.text, p.size);
+      const left = p.anchor === "start" ? p.at.x : p.anchor === "end" ? p.at.x - w : p.at.x - w / 2;
+      return { min: { x: left, y: p.at.y - p.size }, max: { x: left + w, y: p.at.y } };
+    };
+    const words = printed.filter((p) => p.text === "STORAGE" || p.text === "141");
+    expect(words.length).toBeGreaterThan(0);
+    for (const id of ["VD-1", "SD-1"]) {
+      const mark = printed.filter((p) => p.text === id);
+      expect(mark).toHaveLength(1);
+      for (const w of words) expect([id, w.text, overlap(box(mark[0]!), box(w))]).toEqual([id, w.text, false]);
+    }
+  });
 });

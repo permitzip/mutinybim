@@ -1049,6 +1049,21 @@ function seedPartLabelObstacles(
   const wallPad = 0.6 * frame.scale;
   const partPad = 0.45 * frame.scale;
   const roomsVisible = categoryLook(view, "rooms").visible;
+  const seededSpaces = new Set<string>();
+  const ceilingLabels = generatedTagsShown(view);
+  const viewTags = (documentIndex(model).itemsByOwner.get(view.id) ?? []).filter((i) => i.tag && !i.deleted && i.points[0]);
+  const taggedHere = new Set(viewTags.map((i) => i.tag!.elementId));
+  const seedSpace = (el: Extract<BimElement, { kind: "space" }>) => {
+    seededSpaces.add(el.id);
+    if (taggedHere.has(el.id) || leftOutOfDisciplineView(view, el) || hidden(model, view, el) || !shownAs(el).visible) return;
+    const c = spaceLabelAnchorInView(model, view, el);
+    if (!c || !inside(p, c)) return;
+    // One box per printed line: the name and the number stack.
+    for (const { text, at, sizeMm } of spaceLabelLines(model, el, c, frame.scale)) {
+      const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
+      takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
+    }
+  };
   for (const el of candidates) {
     if (!nearWindow(p, el) || leftOutOfDisciplineView(view, el)) continue;
     if (el.kind === "wall") {
@@ -1089,20 +1104,22 @@ function seedPartLabelObstacles(
       const c = centroidOf(el.outline);
       takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH }, words: true });
     } else if (el.kind === "space" && roomsVisible) {
-      if (leftOutOfDisciplineView(view, el) || !shownAs(el).visible) continue;
-      const c = spaceLabelAnchorInView(model, view, el);
-      if (!c || !inside(p, c)) continue;
-      // One box per printed line: the name and the number stack.
-      for (const { text, at, sizeMm } of spaceLabelLines(model, el, c, frame.scale)) {
-        const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
-        takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
-      }
+      seedSpace(el);
+    } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && ceilingLabels && !taggedHere.has(el.id) && el.outline.length >= 3 && shownAs(el).visible) {
+      // A reflected ceiling plan prints each ceiling's height at its middle, on the baseline, masked.
+      const at = centroidOf(el.outline);
+      if (!inside(p, at)) continue;
+      const halfW = (paperTextWidth(ceilingPlanLabel(el, at, unitSystemOf(model)), 2.5) / 2 + 0.5) * frame.scale;
+      takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + 3 * frame.scale }, words: true });
     }
   }
+  // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
+  // level's own spaces from the space index, as the plan does when it prints their names and numbers.
+  const level = roomsVisible && automaticSpaceLabelsShown(view) ? viewModelLevel(model, view.props?.level, view.props?.levelElevationMm) : null;
+  if (level) for (const space of spacesOnLevel(model.elements, level.id)) if (!seededSpaces.has(space.id) && nearWindow(p, space)) seedSpace(space);
   // The view's placed tags print too: an automatic mark keeps off them as it keeps off another mark. A terminal
   // tagged by auto-tag keeps its tag while the in-line part up its run keeps its automatic mark.
-  for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
-    if (!item.tag || item.deleted || !item.points[0]) continue;
+  for (const item of viewTags) {
     const box = tagItemBox(model, view, item, p.toPaper);
     if (!box) continue;
     const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
