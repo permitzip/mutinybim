@@ -350,6 +350,7 @@ interface AirPressureSummary {
   readonly criticalEndIds: ReadonlySet<string>;
   readonly endLossInWcByElementId: ReadonlyMap<string, number>;
   readonly unitEspInWcByUnitId: ReadonlyMap<string, number>;
+  readonly partLossInWcByElementId: ReadonlyMap<string, number>;
 }
 
 function computeAirPressureSummary(elements: Elements, systems: readonly MepSystem[]): AirPressureSummary {
@@ -358,6 +359,7 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
   const criticalEndIds = new Set<string>();
   const endLossInWcByElementId = new Map<string, number>();
   const unitEspInWcByUnitId = new Map<string, number>();
+  const partLossInWcByElementId = new Map<string, number>();
 
   for (const sys of systems) {
     let report: SystemPressureReport | null = null;
@@ -370,6 +372,9 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
 
     for (const step of report.criticalPath) {
       criticalElementIds.add(step.elementId);
+    }
+    for (const [id, e] of Object.entries(report.elements)) {
+      if (e.kind === "part") partLossInWcByElementId.set(id, e.lossPa / PA_PER_IN_WC);
     }
     for (const end of report.ends) {
       const lossInWc = Math.round((end.pathPa / PA_PER_IN_WC) * 100) / 100;
@@ -384,7 +389,7 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
     }
   }
 
-  return { criticalElementIds, criticalEndIds, endLossInWcByElementId, unitEspInWcByUnitId };
+  return { criticalElementIds, criticalEndIds, endLossInWcByElementId, unitEspInWcByUnitId, partLossInWcByElementId };
 }
 
 /** The air schematic's graph: one tree per unit (combining Supply + Return trunks or Exhaust Intake + Roof Discharge off the same unit), or per duct system when no unit is attached yet. */
@@ -816,9 +821,16 @@ export interface AirSchematicLayoutOptions {
  * - Every run is at least as long as its label, so no label reaches the station at its end; `compact`, `maxWidthMm`
  *   and `sheetIndex` / `sheetCount` tighten, wrap and split the drawing (the shared diagram pagination rules).
  */
-export function layoutAirSchematic(roots: readonly DiagramNode[], opts: AirSchematicLayoutOptions = {}): DiagramGraphLayoutResult {
+export function layoutAirSchematic(inputRoots: readonly DiagramNode[], opts: AirSchematicLayoutOptions = {}): DiagramGraphLayoutResult {
   const highlightCritical = opts.highlightCriticalPath === true && opts.elements !== undefined;
   const pressure = highlightCritical && opts.elements ? computeAirPressureSummary(opts.elements, airSystems(opts.elements, opts.systemKinds)) : null;
+  // Include inline pressure labels before measuring columns so the fitted and paginated drawings reserve space for them.
+  const withPartLoss = (n: DiagramNode): DiagramNode => {
+    const loss = isInlinePart(n) && n.elementId ? pressure?.partLossInWcByElementId.get(n.elementId) : undefined;
+    const lines = loss === undefined ? n.lines : [...n.lines, { text: `ΔP ${loss.toFixed(2)} in.w.g.` }];
+    return { ...n, lines, children: n.children.map(withPartLoss) };
+  };
+  const roots = pressure?.partLossInWcByElementId.size ? inputRoots.map(withPartLoss) : inputRoots;
   const draw = (bands: readonly Band[], spacing: Spacing) => drawBands(bands, spacing, pressure);
   const widthOf = (r: DiagramGraphLayoutResult) => r.extent.max.x - r.extent.min.x;
   const maxWidth = opts.maxWidthMm !== undefined && Number.isFinite(opts.maxWidthMm) && opts.maxWidthMm > 0 ? opts.maxWidthMm : undefined;
