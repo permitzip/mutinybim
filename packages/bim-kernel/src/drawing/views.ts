@@ -88,7 +88,7 @@ export * from "./table-graphics";
 export * from "./keynote-block";
 import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
-import { paperTextWidth, defaultTagStyleFor, drawDimension, drawTag, tagColumns, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
+import { paperTextWidth, defaultTagStyleFor, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { PATTERN_DASH, categoryOf, drawDetailItem } from "../annotation/detailing";
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
@@ -1087,7 +1087,7 @@ function seedPartLabelObstacles(
       const halfW = (label.length * sizeMm * 0.34 + 1.0) * frame.scale;
       const halfH = (sizeMm * 0.72 + 0.8) * frame.scale;
       const c = centroidOf(el.outline);
-      takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH } });
+      takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH }, words: true });
     } else if (el.kind === "space" && roomsVisible) {
       if (leftOutOfDisciplineView(view, el) || !shownAs(el).visible) continue;
       const c = spaceLabelAnchorInView(model, view, el);
@@ -1095,9 +1095,20 @@ function seedPartLabelObstacles(
       // One box per printed line: the name and the number stack.
       for (const { text, at, sizeMm } of spaceLabelLines(model, el, c, frame.scale)) {
         const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
-        takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale } });
+        takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
       }
     }
+  }
+  // The view's placed tags print too: an automatic mark keeps off them as it keeps off another mark. A terminal
+  // tagged by auto-tag keeps its tag while the in-line part up its run keeps its automatic mark.
+  for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
+    if (!item.tag || item.deleted || !item.points[0]) continue;
+    const box = tagItemBox(model, view, item, p.toPaper);
+    if (!box) continue;
+    const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
+    const xs = corners.map((q) => q.x);
+    const ys = corners.map((q) => q.y);
+    takenPartBoxes.add({ min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) }, words: true });
   }
 }
 
