@@ -1123,6 +1123,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["rooftop unit", "RTU", "supply drop", "duct drop", "riser", "plumb duct", "vertical duct", "rectangular duct", "flat oval", "roof curb", "curb", "framed opening", "slab opening", "clash", "clash-hard", "false clash", "section turned", "width axis"],
   },
   {
+    name: "wall-recess",
+    title: "Flush outlet in a one-sided wall recess",
+    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+  },
+  {
     name: "window-trim-on-wall-face",
     title: "Window trim on a facade's outside face",
     builds: "A stone surround standing proud of a facade's outside face round a window, and an install kit (sill pan, sealant joint, frame anchors) seated in its rough opening, both mounted with `equipment.place` and `onWall`. The coordination check finds neither outside the building nor a clash: a part on a wall face is held up by that wall, and a window cuts its opening through the wall for a part mounted on it. A kit 100 mm too wide for its window is still a hard clash that says the window is too small, and a bench in mid-air outside is still outside the building.",
