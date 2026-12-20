@@ -818,6 +818,11 @@
       "count": 3
     }
   },
+  "packages/bim-first-party/src/seed/showcase-post-on-beam.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 6
+    }
+  },
   "packages/bim-first-party/src/seed/showcase-precast-bearing.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -2375,11 +2380,6 @@
       "count": 2
     }
   },
-  "packages/bim-pack-electrical/src/diagrams/one-line-layout.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/bim-pack-electrical/src/fields/feeder-cell.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 8
@@ -2494,7 +2494,7 @@
   },
   "packages/bim-pack-mechanical/src/diagrams/air-schematic.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
+      "count": 2
     }
   },
   "packages/bim-pack-mechanical/src/diagrams/edge-labels.ts": {
@@ -2798,7 +2798,7 @@
   },
   "packages/bim-script/src/context.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
+      "count": 2
     }
   },
   "packages/bim-script/src/floor-finish-coverage.ts": {
