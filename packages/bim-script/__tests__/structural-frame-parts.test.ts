@@ -145,7 +145,7 @@ describe("equipment.setClass", () => {
     const { output, model } = await exec(empty(), script);
     expect(report<string[]>(output, "classed")).toEqual(report<string[]>(output, "placed"));
     if (output.kind !== "edits") throw new Error("expected edits");
-    const sent = output.batches.flatMap((c) => (c.type === "batch_edits" ? c.commands : [c]));
+    const sent = (output.batches as readonly Command[]).flatMap((c): readonly Command[] => (c.type === "batch_edits" ? c.commands : [c]));
     expect(sent.filter((c) => c.type === "set_element_class")).toEqual([{ type: "set_element_class", elementIds: report<string[]>(output, "placed"), classId: CLASS }]);
     expect(Object.values(model.elements).filter((el) => el.kind === "part" && el.classId === CLASS)).toHaveLength(3);
   });
