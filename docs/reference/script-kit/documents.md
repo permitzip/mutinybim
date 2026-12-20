@@ -2652,13 +2652,13 @@ export default defineScript({
 
 ## documents.staticTable
 
-Creates a static custom-rows schedule view (`source.kind: "static"`) that places on sheets like any schedule. Limits: name up to 120 characters (a view name), up to 60 columns, each `widthMm` 8 to 200 mm (split a wider column or use a sheet note), labels up to 120 characters, up to 2,000 rows. Change its rows later with `documents.editStaticTable`.
+Creates a static custom-rows schedule view (`source.kind: "static"`) that places on sheets like any schedule. Set graphics.zebraStripe for alternating rows inside a continuous box border. Limits: name up to 120 characters (a view name), up to 60 columns, each `widthMm` 8 to 200 mm (split a wider column or use a sheet note), labels up to 120 characters, up to 2,000 rows. Change its rows later with `documents.editStaticTable`.
 
 ```ts
 staticTable(ctx: ScriptContext, spec: StaticTableSpec): string
 ```
 
-Topics: static table, custom table, schedule, design criteria, code summary, sheet table, column width, 200 mm
+Topics: static table, custom table, striped table, table border, zebra stripe, schedule, design criteria, code summary, sheet table, column width, 200 mm
 
 <details><summary>Example script</summary>
 
@@ -2669,7 +2669,7 @@ export default defineScript({
   reads: { ids: [] },
   parameters: {},
   run(ctx) {
-    const tbl = documents.staticTable(ctx, { name: "DESIGN CRITERIA", columns: [{ key: "item", label: "PARAMETER", widthMm: 50 }, { key: "value", label: "BASIS", widthMm: 70 }], rows: [{ item: "Climate Zone", value: "ASHRAE 4A" }, { item: "Energy Code", value: "IECC 2021" }] });
+    const tbl = documents.staticTable(ctx, { name: "DESIGN CRITERIA", graphics: { border: "box", headerFill: "light", zebraStripe: true }, columns: [{ key: "item", label: "PARAMETER", widthMm: 50 }, { key: "value", label: "BASIS", widthMm: 70 }], rows: [{ item: "Climate Zone", value: "ASHRAE 4A" }, { item: "Energy Code", value: "IECC 2021" }] });
     const sh = documents.sheet(ctx, { number: "G-010", name: "Design Basis" });
     documents.place(ctx, sh, tbl, { x: units.mm(180), y: units.mm(160) });
   },
