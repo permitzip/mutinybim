@@ -56,6 +56,7 @@ export interface ThermalShellWallInput extends ShellWallSource {
 /** A linked door or window as `ctx.model.linkedOpenings()` returns it. Only these fields are read (model mm). */
 export interface ThermalShellOpeningInput extends ShellOpeningSource {
   readonly name?: string;
+  readonly linkedPlacementId?: string;
   readonly linkedModelId?: string;
 }
 
@@ -65,6 +66,7 @@ export interface ThermalShellSpaceInput extends ShellSpaceSource {
   readonly number?: string;
   readonly areaM2?: number;
   readonly footprintSource?: string;
+  readonly linkedPlacementId?: string;
   readonly linkedModelId?: string;
 }
 
@@ -232,45 +234,54 @@ function given(linked: ThermalShellLinkedInput, fallbackId: string | undefined):
       if (typeof o?.globalId !== "string" || o.globalId === "") throw new ScriptRunError(`${HELPER}: linked.${name}[${i}] needs its globalId.`);
     });
   }
-  const id = linked.linkedModelId ?? fallbackId ?? linked.walls.find((w) => typeof w.linkedModelId === "string")?.linkedModelId ?? null;
-  return { linkedModelId: id, walls: linked.walls, openings: linked.openings ?? [], spaces: linked.spaces ?? [] };
+  // A wall identifies its placement. Opening and space rows keep the file id too.
+  // Data from older readers may omit ids entirely. Never pick the first of conflicting ids.
+  const placements = new Set<string>();
+  const files = new Set<string>();
+  const add = (ids: Set<string>, id: string | undefined) => {
+    if (id === undefined) return;
+    if (typeof id !== "string" || !id.trim()) throw new ScriptRunError(`${HELPER}: a linked model or placement id must be a nonempty string.`);
+    ids.add(id);
+  };
+  for (const w of linked.walls) add(placements, w.linkedModelId);
+  for (const rows of [linked.openings, linked.spaces]) {
+    for (const row of rows ?? []) {
+      add(placements, row.linkedPlacementId ?? row.linkedModelId);
+      add(files, row.linkedModelId);
+    }
+  }
+  for (const declared of [linked.linkedModelId, fallbackId]) {
+    if (declared !== undefined && !files.has(declared)) add(placements, declared);
+  }
+  if (placements.size > 1 || files.size > 1) {
+    throw new ScriptRunError(`${HELPER}: inconsistent linked ids. Pass the walls, openings and rooms from one placement and name that placement with linkedModelId.`);
+  }
+  return { linkedModelId: [...placements][0] ?? null, walls: linked.walls, openings: linked.openings ?? [], spaces: linked.spaces ?? [] };
 }
 
-function fromLink(ctx: ScriptContext, levelId: string, level: Level, want: string | undefined): Gathered {
+function fromLink(ctx: ScriptContext, level: Level, want: string | undefined): Gathered {
+  const levelId = level.id;
+  // Use the script reader for every geometry read, including its level and source restrictions.
+  const walls = ctx.model.linkedWalls({ levelId, ...(want !== undefined ? { modelId: want } : {}) });
+  const ids = [...new Set(walls.map((wall) => wall.linkedModelId))].sort();
+  const chosen = ids[0];
   const sources = sliceOf(ctx)?.linkedSources ?? [];
-  // A source is known by its link id or its model id, depending on the read: take either.
-  const namesOf = (id: string): Set<string> => {
-    const out = new Set<string>([id]);
-    for (const s of sources) {
-      if (s.modelId !== id && s.linkId !== id) continue;
-      out.add(s.modelId);
-      if (s.linkId) out.add(s.linkId);
-    }
-    return out;
-  };
-  const allWalls = ctx.model.linkedWalls({ levelId });
-  const ids = [...new Set(allWalls.map((w) => w.linkedModelId))].sort();
-  if (want !== undefined) {
-    const names = namesOf(want);
-    if (!ids.some((id) => names.has(id))) {
-      throw new ScriptRunError(
-        sources.length === 0
-          ? noLinkWords(level)
-          : `${HELPER}: linked model ${said(want)} has no walls standing on ${level.name}. Linked models with walls there: ${ids.length > 0 ? ids.map(said).join(", ") : "none"}.`,
-      );
-    }
-  } else if (ids.length === 0) {
-    throw new ScriptRunError(sources.length === 0 ? noLinkWords(level) : `${HELPER}: no linked wall stands on ${level.name} (elevation ${lengthWords(ctx, level.elevationMm)}). Check the level, or pass the walls as linked: { walls }.`);
-  } else if (ids.length > 1) {
-    throw new ScriptRunError(`${HELPER}: ${ids.length} linked models have walls on ${level.name} (${ids.map(said).join(", ")}). Name one with linkedModelId.`);
+  if (chosen === undefined) {
+    if (!sources.length) throw new ScriptRunError(noLinkWords(level));
+    if (want !== undefined) throw new ScriptRunError(`${HELPER}: linked model ${said(want)} has no walls standing on ${level.name}. Check the level and linkedModelId.`);
+    throw new ScriptRunError(`${HELPER}: no linked wall stands on ${level.name} (elevation ${lengthWords(ctx, level.elevationMm)}). Check the level, or pass the walls as linked: { walls }.`);
   }
-  const chosen = want !== undefined ? (ids.find((id) => namesOf(want).has(id)) as string) : (ids[0] as string);
-  const names = namesOf(chosen);
+  if (ids.length > 1) {
+    throw new ScriptRunError(`${HELPER}: ${ids.length} linked models have walls on ${level.name} (${ids.map(said).join(", ")}). Name one placement with a unique linkedModelId.`);
+  }
+  if (sources.filter((s) => (s.linkId ?? s.modelId) === chosen).length > 1) {
+    throw new ScriptRunError(`${HELPER}: multiple placements use ${said(chosen)}. Give each link a unique placement id before drawing a shell.`);
+  }
   return {
     linkedModelId: chosen,
-    walls: allWalls.filter((w) => names.has(w.linkedModelId)),
-    openings: ctx.model.linkedOpenings({ levelId }).filter((o) => names.has(o.linkedModelId)),
-    spaces: ctx.model.linkedSpaces({ levelId }).filter((s) => names.has(s.linkedModelId)),
+    walls,
+    openings: ctx.model.linkedOpenings({ levelId }).filter((row) => (row.linkedPlacementId ?? row.linkedModelId) === chosen),
+    spaces: ctx.model.linkedSpaces({ levelId }).filter((row) => (row.linkedPlacementId ?? row.linkedModelId) === chosen),
   };
 }
 
@@ -334,7 +345,7 @@ export function thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromL
   if (!level) throw new ScriptRunError(`${HELPER}: ${said(spec.level)} isn't a level this script read.`);
   const above = levels.filter((l) => l.elevationMm > level.elevationMm + 1).sort((a, b) => a.elevationMm - b.elevationMm)[0];
 
-  const src = spec.linked !== undefined ? given(spec.linked, spec.linkedModelId) : fromLink(ctx, levelId, level, spec.linkedModelId);
+  const src = spec.linked !== undefined ? given(spec.linked, spec.linkedModelId) : fromLink(ctx, level, spec.linkedModelId);
   if (src.walls.length === 0) throw new ScriptRunError(`${HELPER}: linked.walls is empty, so there is nothing to draw.`);
 
   const floorMm = level.elevationMm;

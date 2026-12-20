@@ -173,6 +173,46 @@ describe("building.thermalShellFromLink", () => {
     expect(b.model.elements).toEqual(a.model.elements);
   });
 
+  it("uses only one placement for walls, openings and rooms when two links share a model id", async () => {
+    const copies = [
+      { ...WING, linkId: "wing-a" },
+      { ...WING, linkId: "wing-b", elements: WING.elements.filter((e) => e.globalId !== "win-102" && e.globalId !== "sp-103") },
+    ];
+    await expect(run(shellScript({ linkedModelId: WING.modelId }), baseModel(), copies)).rejects.toThrow(/wing-a.*wing-b.*unique linkedModelId/);
+    const { report } = await run(shellScript({ linkedModelId: "wing-b" }), baseModel(), copies);
+    expect((report("shell") as ThermalShellResult).summary).toMatchObject({
+      linkedModelId: "wing-b", linked: { walls: 9, openings: 3, spaces: 3 }, made: { walls: 6, openings: 2, spaces: 3 },
+    });
+    expect(report("ep")).toMatchObject({ valid: true, counts: { zones: 3, fenestrations: 2 } });
+  });
+
+  it("checks declared ids and every supplied row while preserving a file id distinct from its placement", async () => {
+    const reader = defineScript({
+      kind: "report", reads: { levels: true }, parameters: {},
+      run(ctx) {
+        const levelId = "L1";
+        ctx.report("linked", {
+          linkedModelId: WING.modelId,
+          walls: ctx.model.linkedWalls({ levelId }),
+          openings: ctx.model.linkedOpenings({ levelId }),
+          spaces: ctx.model.linkedSpaces({ levelId }),
+        });
+      },
+    });
+    const link = { ...WING, linkId: "wing-a" };
+    const linked = (await run(reader, baseModel(), [link])).report("linked") as NonNullable<Parameters<typeof building.thermalShellFromLink>[1]["linked"]>;
+    expect(linked.openings?.[0]).toMatchObject({ linkedModelId: WING.modelId, linkedPlacementId: "wing-a" });
+    const result = await run(shellScript({ linked, linkedModelId: "wing-a" }), baseModel(), []);
+    expect((result.report("shell") as ThermalShellResult).summary).toMatchObject({ linkedModelId: "wing-a", linked: { walls: 9, openings: 4, spaces: 4 } });
+    await expect(run(shellScript({ linked, linkedModelId: "other" }), baseModel(), [])).rejects.toThrow(/inconsistent linked ids/);
+    await expect(run(shellScript({ linked: { ...linked, linkedModelId: "other" } }), baseModel(), [])).rejects.toThrow(/inconsistent linked ids/);
+    for (const key of ["walls", "openings", "spaces"] as const) {
+      const rows = linked[key]!.map((row, i) => i ? row : { ...row, [key === "walls" ? "linkedModelId" : "linkedPlacementId"]: "wing-b" });
+      await expect(run(shellScript({ linked: { ...linked, [key]: rows } }), baseModel(), [])).rejects.toThrow(/inconsistent linked ids/);
+    }
+    await expect(run(shellScript(), baseModel(), [WING, WING])).rejects.toThrow(/multiple placements/);
+  });
+
   it("takes the linked arrays as data when the run can't read the link", async () => {
     // A report script where the link is readable hands the arrays over.
     const reader = defineScript({
