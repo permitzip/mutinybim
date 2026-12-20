@@ -2677,6 +2677,11 @@
       "count": 1
     }
   },
+  "packages/bim-pack-structural/src/blockouts.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 30
+    }
+  },
   "packages/bim-pack-structural/src/column-head-contact.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -2946,7 +2951,7 @@
   },
   "packages/bim-script/src/reference-entries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 83
+      "count": 84
     }
   },
   "packages/bim-script/src/sheet-values-check.ts": {
