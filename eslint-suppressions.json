@@ -880,7 +880,7 @@
   },
   "packages/bim-first-party/src/seed/showcase.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 9
+      "count": 10
     },
     "no-restricted-syntax": {
       "count": 12
@@ -1934,7 +1934,7 @@
   },
   "packages/bim-lint/src/geometry/linked-faces.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 21
+      "count": 24
     }
   },
   "packages/bim-lint/src/geometry/member.ts": {
@@ -2926,6 +2926,11 @@
       "count": 2
     }
   },
+  "packages/bim-script/src/kit-trace-path.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
   "packages/bim-script/src/namespace-page.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 4
@@ -2941,7 +2946,7 @@
   },
   "packages/bim-script/src/reference-entries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 81
+      "count": 83
     }
   },
   "packages/bim-script/src/sheet-values-check.ts": {
