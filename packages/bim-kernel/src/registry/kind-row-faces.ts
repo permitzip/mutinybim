@@ -154,6 +154,13 @@ export type KindSectionGraphicsFace = (el: BimElement, ctx: SectionGraphicsConte
  * as a shape the kernel builds (world mm, z above project zero). A kind with
  * this face has a body: its plan linework hides under what is above it and
  * fills when a plan is shaded.
+ *
+ * A plan cuts the building at its cut plane and looks one way from it (down
+ * for a floor plan, up for a ceiling plan). A body with the building role
+ * (`architecture`) hides and fills only with what it has on the seen side of
+ * that plane: wholly beyond the cut it hides nothing, and cut by the plane it
+ * hides with what is left and its section there. A body of services or
+ * equipment is never cut by a plan: it hides whole.
  */
 export type KindSolidShape =
   /** A straight run of one cross-section from `a` to `b`. `sizeMm`: its nominal width (single-line cut markers). */
