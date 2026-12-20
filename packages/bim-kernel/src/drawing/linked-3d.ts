@@ -71,9 +71,15 @@ export function linkedContextOwner(source: LinkedSurfaceSource, el: LinkedSurfac
 export function linkedContextSolids(sources: readonly LinkedSurfaceSource[], view: Pick<ViewElement, "props">, bounds: Aabb3): ElementSolid[] {
   const out: ElementSolid[] = [];
   const midZ = (bounds.min.z + bounds.max.z) / 2;
+  // Legacy model-id settings only identify a placement when the model occurs
+  // once and its id is not another placement's key.
+  const keys = new Set(sources.map(s => s.linkId ?? s.modelId));
+  const counts = new Map<string, number>();
+  for (const { modelId } of sources) counts.set(modelId, (counts.get(modelId) ?? 0) + 1);
   for (const source of sources) {
     const key = source.linkId ?? source.modelId;
-    const stored = view.props?.references?.[key] ?? view.props?.references?.[source.modelId];
+    const uniqueAlias = counts.get(source.modelId) === 1 && !keys.has(source.modelId);
+    const stored = view.props?.references?.[key] ?? (uniqueAlias ? view.props?.references?.[source.modelId] : undefined);
     const shown = resolveReferenceDisplay(stored, "drawing", source.discipline ?? "other");
     if (!shown.visible) continue;
     const hiddenOnes = shown.hiddenElements.length > 0 ? new Set(shown.hiddenElements) : null;

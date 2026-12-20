@@ -107,6 +107,14 @@ describe("printed 3D context", () => {
   const bounds = { min: { x: -1000, y: -1000, z: -1000 }, max: { x: 11000, y: 11000, z: 4500 } };
   const owners = (references: Record<string, unknown>) => linkedContextSolids([source], { props: { references } as ViewElement["props"] }, bounds).map((s) => s.owner);
 
+  it("keeps identical GlobalIds on a second placement whose model ID matches the first link", () => {
+    const first = { ...source, modelId: "arch" };
+    const copy = { ...first, linkId: "copy" };
+    const refs = { arch: { visible: true, halftone: true, hiddenElements: [OLD_RTU] } };
+    const solids = linkedContextSolids([first, copy], { props: { references: refs } }, bounds);
+    expect(solids.map(s => s.owner)).toEqual([`linked:arch:${TREE}`, `linked:copy:${OLD_RTU}`, `linked:copy:${TREE}`]);
+  });
+
   it("leaves out the hidden element and keeps its neighbour of the same category", () => {
     expect(owners({})).toEqual([`linked:arch:${OLD_RTU}`, `linked:arch:${TREE}`]);
     expect(owners({ arch: { visible: true, halftone: true, hiddenElements: [OLD_RTU] } })).toEqual([`linked:arch:${TREE}`]);

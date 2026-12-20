@@ -203,26 +203,21 @@ export function skippedExpressIds(api: IfcApi, modelId: number, globalIds: reado
     if (typeof id === "number") out.add(id);
   }
   if (out.size === 0) return out;
-  const parts: Array<readonly [number, number]> = [];
+  const parts = new Map<number, number[]>();
   const rels = api.GetLineIDsWithType(modelId, WebIFC.IFCRELAGGREGATES);
   for (let i = 0; i < rels.size(); i++) {
     const rel = line(api, modelId, rels.get(i));
     const whole = refOf(field(rel, "RelatingObject"));
     if (whole === undefined) continue;
+    const children = parts.get(whole) ?? [];
     for (const related of listOf(field(rel, "RelatedObjects"))) {
       const part = refOf(related);
-      if (part !== undefined) parts.push([whole, part]);
+      if (part !== undefined) children.push(part);
     }
+    parts.set(whole, children);
   }
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const [whole, part] of parts) {
-      if (out.has(whole) && !out.has(part)) {
-        out.add(part);
-        grew = true;
-      }
-    }
-  }
+  // Set iteration visits newly added descendants once, even for cyclic input.
+  for (const whole of out) for (const part of parts.get(whole) ?? []) out.add(part);
   return out;
 }
 

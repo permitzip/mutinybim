@@ -299,6 +299,23 @@ describe("the viewer applies the tone to the linked model", () => {
     expect(viewer.referencePickRoot.children[0]).toBe(current);
   });
 
+  it("distinguishes a single identifier containing commas from two identifiers", () => {
+    expect(sameReferenceTone({ ...NORMAL_REFERENCE_TONE, hiddenGlobalIds: ["a,b"] }, { ...NORMAL_REFERENCE_TONE, hiddenGlobalIds: ["a", "b"] })).toBe(false);
+  });
+
+  it("ignores a delayed GlobalId lookup after restoring a link", async () => {
+    const { model, calls } = fakeModel();
+    let release: (ids: number[]) => void = () => {};
+    const delayed = new Promise<number[]>(resolve => { release = resolve; });
+    Object.assign(model, { getLocalIdsByGuids: () => delayed });
+    const viewer = viewerWith({ arch: model });
+    const pending = viewer.setReferenceTone("arch", { ...NORMAL_REFERENCE_TONE, hiddenGlobalIds: ["old"] });
+    await viewer.setReferenceTone("arch", NORMAL_REFERENCE_TONE);
+    release([7]);
+    await pending;
+    expect(calls).not.toContainEqual(["setVisible", [7], false]);
+  });
+
   it("a hidden category is switched off and stays off", async () => {
     const { model, calls } = fakeModel({ IFCDOOR: [3, 4] });
     const viewer = viewerWith({ arch: model });

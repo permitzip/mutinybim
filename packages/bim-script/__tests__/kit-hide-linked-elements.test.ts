@@ -12,6 +12,7 @@ import {
   asRevision,
   executeCommand,
   withUpgradePolicy,
+  type LinkedSurfaceSource,
   type ModelState,
   type Revision,
   type ViewElement,
@@ -97,6 +98,34 @@ describe("documents.hideLinkedElements", () => {
     const none = await run(all, script((ctx) => ctx.report("hidden", documents.showLinkedElements(ctx, "v-3d", { link: "other-link" }))));
     expect(none.report?.find((r) => r.label === "hidden")?.value).toEqual([]);
     expect(none.kind === "edits" ? none.batches.flatMap((b) => b.commands) : []).toHaveLength(0);
+  });
+
+  it("uses the placement read from the model, even for two links to the same file and GlobalId", async () => {
+    const links: LinkedSurfaceSource[] = ["arch", "copy"].map(linkId => ({
+      modelId: "shared.ifc", linkId, label: linkId, discipline: "architecture",
+      elements: [{ globalId: OLD_UNIT, name: "Unit", ifcClass: "IFCBUILDINGELEMENTPROXY", kind: "proxy", box: [0, 0, 0, 10, 10, 10] }],
+    }));
+    const base = modelWithViews();
+    const read = async (model: ModelState, s: ReturnType<typeof script>, linkedSources = links) =>
+      runScript(s, { slice: sliceModel(model, { ...s.manifest.reads, linked: true }, [], [VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE], {}, { linkedSources }), values: {}, scriptHash: "links" });
+    const hide = script(ctx => {
+      const row = ctx.model.linkedElements().find(el => el.linkedModelLabel === "arch");
+      if (!row) throw new Error("Missing linked unit");
+      documents.hideLinkedElements(ctx, "v-3d", { link: row.linkedPlacementId ?? row.linkedModelId, globalIds: [row.globalId] });
+    });
+    const saved = apply(base, await read(base, hide));
+    expect(refs(saved)).toEqual({ arch: { ...refs(base)?.arch, hiddenElements: [OLD_UNIT] } });
+    const reopened: ModelState = JSON.parse(JSON.stringify(saved));
+    const restore = script(ctx => void documents.showLinkedElements(ctx, "v-3d", { link: "shared.ifc" }));
+    await expect(read(reopened, restore)).rejects.toThrow(/placement/i);
+    expect(refs(apply(reopened, await read(reopened, restore, links.slice(0, 1))))).toEqual(refs(base));
+  });
+
+  it("never treats invalid GlobalIds as a request to clear the list", async () => {
+    const base = modelWithViews();
+    const hid = apply(base, await run(base, script(ctx => void documents.hideLinkedElements(ctx, "v-3d", { link: "arch", globalIds: [OLD_UNIT] }))));
+    await expect(run(hid, script(ctx => void documents.hideLinkedElements(ctx, "v-3d", { link: "arch", globalIds: "all" as never })))).rejects.toThrow(/globalIds/);
+    await expect(run(hid, script(ctx => void documents.showLinkedElements(ctx, "v-3d", { link: "arch", globalIds: null as never })))).rejects.toThrow(/globalIds/);
   });
 
   it("refuses a GlobalId with spaces, a missing link and a view that draws no links", async () => {

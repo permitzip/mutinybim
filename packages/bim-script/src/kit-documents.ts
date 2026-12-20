@@ -1947,14 +1947,20 @@ function verticalView(ctx: ScriptContext, viewType: "section" | "elevation", spe
 const LINKED_DISPLAY_VIEW_TYPES: ReadonlySet<string> = new Set(["floor_plan", "ceiling_plan", "section", "elevation", "three_d"]);
 
 function setLinkedElementsHidden(ctx: ScriptContext, helper: string, viewRef: string, link: unknown, globalIds: unknown, hide: boolean): readonly string[] {
-  const linkId = typeof link === "string" ? link.trim() : "";
-  if (!linkId) throw new ScriptRunError(`${helper}: name the linked model in \`link\`: its id from ctx.model.linkedModels() or linkedElements()[i].linkedModelId.`);
+  const requested = typeof link === "string" ? link.trim() : "";
+  if (!requested) throw new ScriptRunError(`${helper}: name the linked model in \`link\` using linkedPlacementId or linkedModelId from ctx.model.linkedElements().`);
+  const sources = sliceOf(ctx)?.linkedSources ?? [];
+  const exact = sources.find(s => (s.linkId ?? s.modelId) === requested);
+  const matches = exact ? [exact] : sources.filter(s => s.modelId === requested);
+  if (matches.length > 1) throw new ScriptRunError(`${helper}: "${requested}" has multiple placements. Use linkedPlacementId from ctx.model.linkedElements().`);
+  const source = matches[0];
+  const linkId = source?.linkId ?? requested;
   let ids: readonly string[] | "all";
-  if (globalIds === "all") ids = "all";
+  if (!hide && globalIds === undefined) ids = "all";
   else {
     if (!Array.isArray(globalIds) || globalIds.length === 0) throw new ScriptRunError(`${helper}: give \`globalIds\`, the IFC GlobalIds of the linked elements (ctx.model.linkedElements()[i].globalId).`);
     if (globalIds.length > MAX_REFERENCE_HIDDEN_ELEMENTS) throw new ScriptRunError(`${helper}: at most ${MAX_REFERENCE_HIDDEN_ELEMENTS} GlobalIds at a time.`);
-    ids = globalIds.map((g: unknown) => {
+    ids = Array.from(globalIds, (g: unknown) => {
       const parsed = linkedGlobalIdSchema.safeParse(typeof g === "string" ? g.trim() : g);
       if (!parsed.success) throw new ScriptRunError(`${helper}: ${JSON.stringify(g)} is not an IFC GlobalId (1 to 64 characters, no spaces).`);
       return parsed.data;
@@ -1965,7 +1971,7 @@ function setLinkedElementsHidden(ctx: ScriptContext, helper: string, viewRef: st
   const stored = view.props?.references?.[linkId];
   // Nothing stored and nothing to show again: leave the view as it is.
   if (!stored && !hide) return [];
-  const discipline = sliceOf(ctx)?.linkedSources?.find((s) => (s.linkId ?? s.modelId) === linkId || s.modelId === linkId)?.discipline ?? "architecture";
+  const discipline = source?.discipline ?? "architecture";
   const next = withHiddenLinkedElements(stored, ids, hide, { surface: referenceSurfaceOf(view), discipline });
   const hidden = next.hiddenElements ?? [];
   if (hidden.length > MAX_REFERENCE_HIDDEN_ELEMENTS) throw new ScriptRunError(`${helper}: "${view.name}" would hide ${hidden.length} elements of ${linkId}; one view hides at most ${MAX_REFERENCE_HIDDEN_ELEMENTS} per linked model. Hide their IFC category instead.`);
@@ -3297,7 +3303,7 @@ export const documents = {
   },
   /** Shows linked elements a view hides one by one again (omit `globalIds` to show every one). Returns the GlobalIds the view still hides for that link. */
   showLinkedElements(ctx: ScriptContext, viewRef: string, spec: { readonly link: string; readonly globalIds?: readonly string[] }): readonly string[] {
-    return setLinkedElementsHidden(ctx, "documents.showLinkedElements", viewRef, spec?.link, spec?.globalIds ?? "all", false);
+    return setLinkedElementsHidden(ctx, "documents.showLinkedElements", viewRef, spec?.link, spec?.globalIds, false);
   },
   /** Updates a live diagram view in place (merging `hints` such as `compact` / `maxWidthMm`, plus optional name/discipline/browserGroup/sortOrder). */
   setDiagram(ctx: ScriptContext, viewRef: string, spec: SetDiagramSpec): SetDiagramResult {

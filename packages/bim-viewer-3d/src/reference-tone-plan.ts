@@ -49,6 +49,8 @@ export function referenceTone(display: ResolvedReferenceDisplay): ReferenceTone 
 
 export function sameReferenceTone(a: ReferenceTone, b: ReferenceTone): boolean {
   const key = (t: ReferenceTone) =>
-    `${t.visible}|${t.base ? `${t.base.halftone}:${t.base.opacity}:${t.base.depthWrite}` : "-"}|${t.overrides.map((o) => `${o.category}:${o.visible}:${o.overlay ?? "-"}`).join(",")}|${t.hiddenGlobalIds.join(",")}`;
-  return key(a) === key(b);
+    `${t.visible}|${t.base ? `${t.base.halftone}:${t.base.opacity}:${t.base.depthWrite}` : "-"}|${t.overrides.map((o) => `${o.category}:${o.visible}:${o.overlay ?? "-"}`).join(",")}`;
+  return a.hiddenGlobalIds.length === b.hiddenGlobalIds.length
+    && a.hiddenGlobalIds.every((id, i) => id === b.hiddenGlobalIds[i])
+    && key(a) === key(b);
 }

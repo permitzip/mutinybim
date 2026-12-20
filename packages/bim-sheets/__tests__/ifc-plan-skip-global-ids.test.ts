@@ -71,7 +71,9 @@ describe("cutIfcPlan / cutIfcSection: skipGlobalIds", () => {
       [101, { RelatingObject: { type: 5, value: 12 }, RelatedObjects: [{ type: 5, value: 13 }] }],
       [102, { RelatingObject: { type: 5, value: 20 }, RelatedObjects: [{ type: 5, value: 21 }] }],
     ]);
-    const ids = [...rels.keys()];
+    // Reversed relation order and a malformed cycle must not lose descendants.
+    rels.set(103, { RelatingObject: { type: 5, value: 13 }, RelatedObjects: [{ type: 5, value: 10 }] });
+    const ids = [...rels.keys()].reverse();
     const fake = {
       GetExpressIdFromGuid: (_m: number, g: string) => (g === "assembly" ? 10 : undefined),
       GetLineIDsWithType: () => ({ size: () => ids.length, get: (i: number) => ids[i] }),
