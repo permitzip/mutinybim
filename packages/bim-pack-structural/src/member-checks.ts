@@ -1,4 +1,4 @@
-import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { fineLengthText, isAnalyticalStandIn, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
 import { deepestOverlap, distance, effectiveRuleParams, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { beamEndColumn } from "./load-path";
@@ -90,7 +90,8 @@ function memberOf(ctx: RuleContext, id: string): Member | null {
   if (cache.has(id)) return cache.get(id) ?? null;
   const el = ctx.model.elements[id];
   const kind = memberKind(el);
-  const body = kind ? ctx.body(id) : undefined;
+  // A linked wall or slab copied for analysis provides no physical obstacle or beam seat.
+  const body = kind && !isAnalyticalStandIn(el) ? ctx.body(id) : undefined;
   let member: Member | null = null;
   if (el && kind && body) {
     const pieces = body.pieces();
