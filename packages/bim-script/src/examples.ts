@@ -1,4 +1,5 @@
 import { KIT_EXAMPLE_SOURCES } from "./examples.generated";
+import { kitExampleSource } from "./example-source";
 
 export { KIT_EXAMPLE_SOURCES };
 
@@ -1341,7 +1342,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
 ];
 
-export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: KIT_EXAMPLE_SOURCES[a.name] ?? "" }));
+export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));
 
 export function kitExample(name: string): KitExample | undefined {
   const key = name.trim().toLowerCase().replace(/\.ts$/, "");
