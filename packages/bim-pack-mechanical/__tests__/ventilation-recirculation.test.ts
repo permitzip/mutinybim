@@ -29,13 +29,13 @@ const classroom: RecirculationSpace = { spaceId: "sp-k2", label: "104 Classroom"
 
 describe("checkRecirculation", () => {
   it("an art room given 1,000 cfm with 700 cfm of required exhaust can return 300 cfm: 15% of a 2,000 cfm unit, over the 10% limit, and the warning says what to do", () => {
-    const r = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 2000, unitOutdoorAirCfm: 600, zones: [{ zoneId: "z-art", name: "Art", supplyCfm: 1000, spaces: [art()] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 1000, spaces: [classroom] }] });
+    const r = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 2000, unitOutdoorAirCfm: 600, zones: [{ zoneId: "z-art", name: "Art", supplyCfm: 1000, drawnExhaustCfm: 700, spaces: [art()] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 1000, spaces: [classroom] }] });
     expect(r.status).toBe("over");
     expect(r.groups).toEqual([{ maxSupplyFraction: 0.1, spaceIds: ["sp-art"], suppliedCfm: 1000, requiredExhaustCfm: 700, exhaustCfm: 700, returnedCfm: 300, share: 0.15, within: false }]);
     expect(r.issues).toEqual([
       {
         severity: "warning",
-        message: "RTU-1: up to 15% of its supply air can be air recirculated from 105 Art room; the limit is 10% (1,000 cfm supplied to Art, less 700 cfm of required exhaust, against 2,000 cfm of supply). Exhaust more of the air supplied to these rooms, or serve them from a unit of their own.",
+        message: "RTU-1: up to 15% of its supply air can be air recirculated from 105 Art room; the limit is 10% (1,000 cfm supplied to Art, less 700 cfm of credited exhaust, against 2,000 cfm of supply). Exhaust more of the air supplied to these rooms, or serve them from a unit of their own.",
         cite: [NOTE_G],
       },
     ]);
@@ -43,10 +43,10 @@ describe("checkRecirculation", () => {
   });
 
   it("the same room on a 4,000 cfm unit is 7.5% of its supply: within the limit, shown as a step and no warning", () => {
-    const r = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 4000, unitOutdoorAirCfm: 600, zones: [{ zoneId: "z-art", name: "Art", supplyCfm: 1000, spaces: [art()] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 3000, spaces: [classroom] }] });
+    const r = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 4000, unitOutdoorAirCfm: 600, zones: [{ zoneId: "z-art", name: "Art", supplyCfm: 1000, drawnExhaustCfm: 700, spaces: [art()] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 3000, spaces: [classroom] }] });
     expect(r.status).toBe("within");
     expect(r.issues).toEqual([]);
-    expect(r.steps.map((s) => s.detail)).toEqual(["RTU-1: at most 7.5% of its supply air can be air from 105 Art room (1,000 cfm supplied to Art, less 700 cfm of required exhaust, against 4,000 cfm of supply); the limit is 10%."]);
+    expect(r.steps.map((s) => s.detail)).toEqual(["RTU-1: at most 7.5% of its supply air can be air from 105 Art room (1,000 cfm supplied to Art, less 700 cfm of credited exhaust, against 4,000 cfm of supply); the limit is 10%."]);
   });
 
   it("a room whose required exhaust is unknown counts all of its supply as returning", () => {
@@ -54,14 +54,26 @@ describe("checkRecirculation", () => {
     expect(r.groups[0]).toMatchObject({ requiredExhaustCfm: 0, returnedCfm: 1000, share: 0.25, within: false });
   });
 
-  it("counts the exhaust drawn for the zone when it is more than the use requires: 900 cfm drawn leaves 100 cfm, 5% of 2,000 cfm; less than required changes nothing here", () => {
+  it("counts the exhaust drawn for the zone when it is more than the use requires: 900 cfm drawn leaves 100 cfm, 5% of 2,000 cfm; a short fan only gets its modeled flow", () => {
     const zones = (drawnExhaustCfm: number) => [{ zoneId: "z-art", name: "Art", supplyCfm: 1000, drawnExhaustCfm, spaces: [art()] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 1000, spaces: [classroom] }];
     const more = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 2000, unitOutdoorAirCfm: 600, zones: zones(900) });
     expect(more.status).toBe("within");
     expect(more.groups[0]).toMatchObject({ requiredExhaustCfm: 700, exhaustCfm: 900, returnedCfm: 100, share: 0.05 });
-    expect(more.steps[0]?.detail).toBe("RTU-1: at most 5% of its supply air can be air from 105 Art room (1,000 cfm supplied to Art, less 900 cfm of exhaust drawn, against 2,000 cfm of supply); the limit is 10%.");
+    expect(more.steps[0]?.detail).toBe("RTU-1: at most 5% of its supply air can be air from 105 Art room (1,000 cfm supplied to Art, less 900 cfm of credited exhaust, against 2,000 cfm of supply); the limit is 10%.");
     const less = checkRecirculation({ systemLabel: "RTU-1", systemSupplyCfm: 2000, unitOutdoorAirCfm: 600, zones: zones(200) });
-    expect(less.groups[0]).toMatchObject({ exhaustCfm: 700, returnedCfm: 300, within: false });
+    expect(less.groups[0]).toMatchObject({ exhaustCfm: 200, returnedCfm: 800, within: false });
+  });
+
+  it("never spends excess exhaust in another zone or credits an unrelated room in the same zone", () => {
+    const zones = [
+      { zoneId: "one", name: "One", supplyCfm: 500, drawnExhaustCfm: 1200, spaces: [art()] },
+      { zoneId: "two", name: "Two", supplyCfm: 500, drawnExhaustCfm: 0, spaces: [{ ...art(), spaceId: "second" }] },
+      { zoneId: "ordinary", name: "Classrooms", supplyCfm: 3000, spaces: [classroom] },
+    ];
+    const system = { systemLabel: "RTU-1", systemSupplyCfm: 4000, unitOutdoorAirCfm: 600 };
+    expect(checkRecirculation({ ...system, zones }).groups[0]).toMatchObject({ exhaustCfm: 500, returnedCfm: 500, share: 0.125, within: false });
+    const mixed = { ...zones[0]!, spaces: [art(), classroom] };
+    expect(checkRecirculation({ ...system, zones: [mixed, zones[1]!] }).groups[0]).toMatchObject({ exhaustCfm: 0, returnedCfm: 1000, within: false });
   });
 
   it("does not apply when the unit serves only such rooms, supplies outdoor air only, or serves none of them", () => {
@@ -77,9 +89,9 @@ describe("checkRecirculation", () => {
 
   it("a use that allows none: any air left after exhaust is a warning; all of it exhausted is within", () => {
     const sealed = (requiredExhaustCfm: number): RecirculationSpace => ({ spaceId: "sp-fume", label: "110 Fume room", useName: "Fume room", limit: { maxSupplyFraction: 0, cite: NOTE_B }, requiredExhaustCfm });
-    const zones = (requiredExhaustCfm: number) => [{ zoneId: "z-fume", name: "Fume", supplyCfm: 400, spaces: [sealed(requiredExhaustCfm)] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 3600, spaces: [classroom] }];
+    const zones = (requiredExhaustCfm: number) => [{ zoneId: "z-fume", name: "Fume", supplyCfm: 400, drawnExhaustCfm: requiredExhaustCfm, spaces: [sealed(requiredExhaustCfm)] }, { zoneId: "z-k2", name: "Classrooms", supplyCfm: 3600, spaces: [classroom] }];
     const over = checkRecirculation({ systemLabel: "AHU-1", systemSupplyCfm: 4000, unitOutdoorAirCfm: 800, zones: zones(250) });
-    expect(over.issues.map((i) => i.message)).toEqual(["AHU-1: no air from 110 Fume room may be recirculated to other rooms, but 150 cfm of it can return to the unit (400 cfm supplied to Fume, less 250 cfm of required exhaust, against 4,000 cfm of supply). Exhaust all the air supplied to these rooms, or serve them from a unit of their own."]);
+    expect(over.issues.map((i) => i.message)).toEqual(["AHU-1: no air from 110 Fume room may be recirculated to other rooms, but 150 cfm of it can return to the unit (400 cfm supplied to Fume, less 250 cfm of credited exhaust, against 4,000 cfm of supply). Exhaust all the air supplied to these rooms, or serve them from a unit of their own."]);
     expect(checkRecirculation({ systemLabel: "AHU-1", systemSupplyCfm: 4000, unitOutdoorAirCfm: 800, zones: zones(400) }).status).toBe("within");
   });
 });
@@ -133,26 +145,25 @@ const school = (classroomSupplyCfm: number) =>
   ]);
 
 describe("recirculation on a unit read from the model", () => {
-  it("an art classroom sharing RTU-1 with a classroom: 1,000 − 700 = 300 cfm can return, 15% of 2,000 cfm, so the multi-zone result warns and cites the note", () => {
+  it("an art classroom sharing RTU-1 with a classroom: no fan is modeled, so 1,000 cfm can return, 50% of 2,000 cfm, so the multi-zone result warns and cites the note", () => {
     const m = school(1000);
     const r = evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), { engine: new VentilationEngine({ uses: catalog }), standard: "imc" });
     expect(r.vpsCfm).toBeCloseTo(2000, 6);
     expect(r.recirculation?.status).toBe("over");
-    expect(r.recirculation?.groups[0]).toMatchObject({ spaceIds: ["sp-art"], suppliedCfm: 1000, requiredExhaustCfm: 700, returnedCfm: 300, share: 0.15 });
+    expect(r.recirculation?.groups[0]).toMatchObject({ spaceIds: ["sp-art"], suppliedCfm: 1000, requiredExhaustCfm: 700, exhaustCfm: 0, returnedCfm: 1000, share: 0.5 });
     const warning = r.issues.find((i) => /recirculated/.test(i.message));
     expect(warning?.severity).toBe("warning");
-    expect(warning?.message).toMatch(/^RTU-1: up to 15% of its supply air can be air recirculated from 105 Art room; the limit is 10%/);
+    expect(warning?.message).toMatch(/^RTU-1: up to 50% of its supply air can be air recirculated from 105 Art room; the limit is 10%/);
     expect(warning?.cite.map((c) => c.text)).toEqual(["IMC 2021 Table 403.3.1.1 note g; 403.2.1 item 4 (not verified)"]);
     expect(r.cites.map((c) => c.text)).toContain("IMC 2021 Table 403.3.1.1 note g; 403.2.1 item 4 (not verified)");
   });
 
-  it("is within the limit once the rest of the unit's supply is 3,000 cfm (300 of 4,000 cfm is 7.5%), and reads the IMC exhaust even when ASHRAE 62.1 governs", () => {
+  it("keeps the IMC requirement separate from the missing fan on a 4,000 cfm unit", () => {
     const m = school(3000);
     const r = evaluateMultiZoneSystemFromModel(m.elements, asElementId("rtu-1"), { engine: new VentilationEngine({ uses: catalog }), standard: "ashrae_62_1" });
-    expect(r.recirculation?.status).toBe("within");
-    expect(r.recirculation?.groups[0]).toMatchObject({ requiredExhaustCfm: 700, returnedCfm: 300 });
-    expect(r.issues.filter((i) => /recirculated/.test(i.message))).toEqual([]);
-    expect(r.steps.at(-1)?.label).toBe("Recirculation from exhausted rooms");
+    expect(r.recirculation?.status).toBe("over");
+    expect(r.recirculation?.groups[0]).toMatchObject({ requiredExhaustCfm: 700, exhaustCfm: 0, returnedCfm: 1000, share: 0.25 });
+    expect(r.issues.find((i) => /recirculated/.test(i.message))?.message).toContain("up to 25%");
   });
 
   it("leaves a unit that serves no such room exactly as it was: no recirculation entry, step or issue", () => {
@@ -168,7 +179,7 @@ describe("recirculation on a unit read from the model", () => {
       const registry = new CalcRegistry().register(ventilationMultiZoneCalc).register(pressurizationCalc);
       const mz = registry.run({ calc: "mech.ventilation_multi_zone", inputs: { unit_id: "rtu-1", standard: "imc" }, model: m });
       if (!mz.ok) throw new Error(mz.reason);
-      expect(mz.run.issues.filter((i) => i.severity === "warning").map((i) => i.message)).toEqual([expect.stringMatching(/^RTU-1: up to 15% of its supply air can be air recirculated from 105 Art room/)]);
+      expect(mz.run.issues.filter((i) => i.severity === "warning").map((i) => i.message)).toEqual([expect.stringMatching(/^RTU-1: up to 50% of its supply air can be air recirculated from 105 Art room/)]);
       const balance = registry.run({ calc: "mech.pressurization", inputs: { scope: "zone", zone_id: "z-art" }, model: m });
       if (!balance.ok) throw new Error(balance.reason);
       expect(balance.run.issues.map((i) => i.message)).toContain("Art draws less exhaust than its spaces require (700 cfm).");

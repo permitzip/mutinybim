@@ -8,11 +8,11 @@ import type { VentilationCite } from "./kernel-seam";
  *
  * This is a screen, not a duct-by-duct trace. For each limit it takes the supply
  * air delivered to the zones holding such rooms, subtracts their exhaust, and
- * compares what is left with the unit's whole supply airstream. A zone's exhaust
- * is what its rooms' use requires, or what is drawn for the zone when that is
- * more (a short exhaust fan is the pressurization balance's warning, not this
- * one's). Everything left is assumed to return to the unit, so the share is an
- * upper bound: a zone that also holds ordinary rooms counts in full.
+ * compares what is left with the unit's whole supply airstream. Credit only modeled exhaust in zones
+ * dedicated to the group, capped at that zone's own supply. Required exhaust
+ * is a design target, never evidence of an exhaust path. A shared zone cannot
+ * attribute its exhaust to a particular room. Count its full supply as a
+ * possible return.
  */
 
 export interface RecirculationSpace {
@@ -51,7 +51,7 @@ export interface RecirculationGroup {
   readonly suppliedCfm: number;
   /** What the rooms' use requires. */
   readonly requiredExhaustCfm: number;
-  /** What the check subtracted: per zone, the larger of the required exhaust and the exhaust drawn for it. */
+  /** Modeled exhaust credited against this group, capped separately for each dedicated zone. */
   readonly exhaustCfm: number;
   /** Supplied less exhaust, never below zero. */
   readonly returnedCfm: number;
@@ -86,7 +86,7 @@ export function checkRecirculation(input: RecirculationCheckInput): Recirculatio
   const rooms = list(limited.map((s) => s.label));
   const cites = [...new Map(limited.map((s) => [s.limit!.cite.text, s.limit!.cite])).values()];
 
-  if (limited.length === all.length) {
+  if (all.every((s) => s.limit?.maxSupplyFraction === limited[0]!.limit!.maxSupplyFraction)) {
     return {
       status: "not_applicable",
       groups: [],
@@ -114,7 +114,11 @@ export function checkRecirculation(input: RecirculationCheckInput): Recirculatio
     const suppliedCfm = zones.reduce((t, z) => t + z.supplyCfm, 0);
     const requiredIn = (z: RecirculationZone): number => z.spaces.reduce((t, s) => t + (s.limit?.maxSupplyFraction === fraction ? (s.requiredExhaustCfm ?? 0) : 0), 0);
     const requiredExhaustCfm = zones.reduce((t, z) => t + requiredIn(z), 0);
-    const exhaustCfm = zones.reduce((t, z) => t + Math.max(requiredIn(z), z.drawnExhaustCfm ?? 0), 0);
+    const exhaustCfm = zones.reduce((total, z) => {
+      if (!z.spaces.every((s) => s.limit?.maxSupplyFraction === fraction)) return total;
+      const drawn = z.drawnExhaustCfm ?? 0;
+      return Number.isFinite(drawn) && drawn > 0 ? total + Math.min(z.supplyCfm, drawn) : total;
+    }, 0);
     const returnedCfm = Math.max(0, suppliedCfm - exhaustCfm);
     const share = returnedCfm / input.systemSupplyCfm;
     const within = share <= fraction + 1e-9;
@@ -122,7 +126,7 @@ export function checkRecirculation(input: RecirculationCheckInput): Recirculatio
     const groupCites = [...new Map(spaces.map((s) => [s.limit!.cite.text, s.limit!.cite])).values()];
     const who = list(spaces.map((s) => s.label));
     const where = list(zones.map((z) => z.name));
-    const counted = `${cfm(suppliedCfm)} supplied to ${where}, less ${cfm(exhaustCfm)} of ${exhaustCfm > requiredExhaustCfm ? "exhaust drawn" : "required exhaust"}, against ${cfm(input.systemSupplyCfm)} of supply`;
+    const counted = `${cfm(suppliedCfm)} supplied to ${where}, less ${cfm(exhaustCfm)} of credited exhaust, against ${cfm(input.systemSupplyCfm)} of supply`;
     if (within) {
       steps.push({ label: STEP_LABEL, detail: `${input.systemLabel}: at most ${pct(share)} of its supply air can be air from ${who} (${counted}); the limit is ${pct(fraction)}.`, cite: groupCites });
       continue;
