@@ -228,6 +228,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(read.model).toEqual(model);
   }, 120_000);
 
+  it("type-edit-touches-instances checks both placed frames of the edited type, and the save's verification counts the clash both ways", async () => {
+    const source = KIT_EXAMPLE_SOURCES["type-edit-touches-instances"]!;
+    const clashes = { scope: "touched", types: ["hard"], detail: "compact" };
+    const pair = ["g911-cornice", "g911-pergola-1"];
+    const sorted = (ids: readonly string[]) => [...ids].sort();
+    const lowered = await runScriptThroughCoreTools(freshShowcase("type-edit-reach"), source, { repoRoot: REPO_ROOT, apply: true, clashes });
+    expect(lowered.preview).toMatchObject({ status: "previewed", clashes: { scope: "touched", total: 1, by_rule: { "clash-hard": 1 } } });
+    expect(lowered.preview?.report).toContainEqual({ label: "G-911 | touched-scope clashes", value: [pair] });
+    const shown = (lowered.preview?.clashes as ClashReport).findings ?? [];
+    expect(shown.map((f) => sorted("elements" in f ? f.elements : f.elementIds))).toEqual([pair]);
+    expect(lowered.applied).toMatchObject({ status: "saved", verification: { verdict: "verified with new findings", findings: { resolved: 0 } } });
+    const introduced = (lowered.applied?.verification as { findings: { introduced: { rule: string; element_ids: string[] }[] } }).findings.introduced;
+    expect(introduced.map((f) => [f.rule, sorted(f.element_ids)])).toEqual([["clash-hard", pair]]);
+
+    const raised = await runScriptThroughCoreTools(lowered.model, source, { repoRoot: REPO_ROOT, apply: true, clashes, values: { lower_mm: -300 } });
+    expect(raised.preview).toMatchObject({ status: "previewed", clashes: { total: 0 } });
+    expect(raised.applied).toMatchObject({ status: "saved", verification: { verdict: "verified", findings: { introduced: [], resolved: 1 } } });
+  }, 180_000);
+
   it("footing-clash previews strict Showcase trials separately from existing clashes", async () => {
     const model = freshShowcase("strict-footing");
     const strict = { ...model, settings: { ...model.settings, strictProvenance: true } };
@@ -586,6 +605,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await run("part-on-its-side");
     expect(result.report).toEqual([{ label: "L unit on its side", value: { "OS-1 in the open corner": 0, "OS-2 through the foot": 1 } }]);
     expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
+  }, 120_000);
+
+  it("rect-duct-transition: the preview draws one trapezoid in plan, no crease across a side", async () => {
+    const result = await runScriptThroughCoreTools(starterModel("rect-duct-transition"), KIT_EXAMPLE_SOURCES["rect-duct-transition"] ?? "", { repoRoot: REPO_ROOT, apply: false });
+    expect(result.preview).toMatchObject({ types: [{ type_id: "example.rect-duct-transition", name: "Rectangular transition 800x100-350x250", connectors: ["Inlet (duct, rect)", "Outlet (duct, rect)"] }] });
+    const plan = field<string>((result.preview?.types as BimElement[] | undefined)?.[0], "plan_svg") ?? "";
+    // Every line of the picture, by its two ends. The top and bottom sides fall on each other in plan.
+    const lines = new Set([...plan.matchAll(/<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)"/g)].map(([, x1, y1, x2, y2]) => [`${x1},${y1}`, `${x2},${y2}`].sort().join(" ")));
+    expect(lines.size).toBe(4);
+    // The inlet edge is 800 mm and the outlet edge 350 mm, 600 mm apart: the four lines' ends are the trapezoid's four corners.
+    expect(new Set([...lines].flatMap((line) => line.split(" "))).size).toBe(4);
+    const saved = await run("rect-duct-transition");
+    expect(saved.savedPartIds).toEqual(["example.rect-duct-transition"]);
+    expect(saved.model.elements).toEqual({});
   }, 120_000);
 
   it("railing-pieces: a pipe under a sloped stair rail is clear, one through the rail clashes", async () => {

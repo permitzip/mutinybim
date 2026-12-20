@@ -171,6 +171,56 @@ export default defineScript({
 });
 ```
 
+## Rectangular duct transition with flat sides
+
+Builds a duct transition from an 800 x 100 mm inlet to a 350 x 250 mm outlet set 150 mm to one side, 600 mm long, with a connector on each opening. Sections with the same number of corners are joined corner to corner, so the part has four flat sides, eight corners and twelve edges; its plan picture is one trapezoid. Showcase sheet G-909 shows the same transition as TR-1.
+
+Run it: `npm run example -- rect-duct-transition`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rect-duct-transition.ts`](../../packages/bim-script/examples/rect-duct-transition.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A rectangular duct transition between openings of different proportions.
+ *
+ * The inlet is wide and shallow (800 x 100 mm), the outlet narrower and deeper
+ * (350 x 250 mm) and 150 mm to one side, 600 mm apart. `transition` lofts one
+ * rectangle to the other. Sections with the same number of corners are joined
+ * corner to corner, so the part is four flat sides and two openings: eight
+ * corners, twelve edges, no crease across a side. Its plan picture is one
+ * trapezoid.
+ *
+ * A `loft` of two rectangles (or any two outlines with the same number of
+ * corners) is joined the same way. Sections with different numbers of corners,
+ * a rectangle to a round, are still matched by distance round each outline.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- rect-duct-transition`. The
+ * preview draws the part; saving it puts the type in the library. Showcase
+ * sheet G-909 has the same transition, TR-1.
+ */
+import { defineScript, parts, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "part",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const inlet = { width: mm(800), height: mm(100) };
+    const outlet = { width: mm(350), height: mm(250) };
+    // The outlet's centre, sideways and up from the inlet's.
+    const offset = [mm(150), mm(0)] as const;
+
+    const b = parts.part("Rectangular transition", { type: "800x100-350x250", category: "duct_accessory" });
+    b.transition({ length: mm(600), fromWidth: inlet.width, fromHeight: inlet.height, toWidth: outlet.width, toHeight: outlet.height, offset });
+    b.connector("back", { id: "in", label: "Inlet", domain: "duct", systemKind: "supply_air", shape: "rect", ...inlet, flowDirection: "in" });
+    b.connector("front", { id: "out", label: "Outlet", domain: "duct", systemKind: "supply_air", shape: "rect", ...outlet, offset, flowDirection: "out" });
+    ctx.parts.define("example.rect-duct-transition", b.build());
+  },
+});
+```
+
 ## Check the Showcase hinge door
 
 Reports the first contact bracket for HD-1 from its saved angle to the end of its swing.
@@ -2243,6 +2293,68 @@ export default defineScript({
     ctx.report("Curved railings", { guard: railing(guard), rail: railing(rail) });
     ctx.note({ publicNote: "A glass guard along a half-round balcony and a picket rail round a round basin, each one railing." });
     ctx.label("Curved railings: a half-round balcony guard and a basin rail");
+  },
+});
+```
+
+## Check every part of an edited type
+
+On G-911, saves the pergola frame type with its beam 300 mm lower. checks.clashes with scope "touched" reads both placed frames, not only the type, and finds PG-1's beam in cornice CR-1.
+
+Run it: `npm run example -- type-edit-touches-instances --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/type-edit-touches-instances.ts`](../../packages/bim-script/examples/type-edit-touches-instances.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Lower a part type's beam and check every part of that type.
+ *
+ * On Showcase G-911, PG-1 and PG-2 are two pergola frames of one type; a
+ * cornice, CR-1, is 100 mm under PG-1's beam end. Saving the type with its
+ * beam lower redraws both frames, though only the type record changes. A
+ * clash check scoped to what the script touched reads every placed part of
+ * an edited type, so `checks.clashes(ctx, { scope: "touched" })` finds PG-1's
+ * beam in the cornice and nothing on PG-2. `bim_run_script` with
+ * `clashes: { scope: "touched" }` reports the same, and applied, the save's
+ * verification counts it as introduced; run it again with `lower_mm: -300`
+ * and it counts it as resolved.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * with the Showcase model open ("run this script"), or
+ * `npm run example -- type-edit-touches-instances`.
+ */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+const TYPE = "g911-pergola-type";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    lower_mm: { type: "number", label: "Lower the pergola beam by, mm (negative raises it)", default: 300 },
+  },
+  run(ctx, { lower_mm }) {
+    const type = ctx.model.find(TYPE);
+    if (type?.kind !== "part_type") {
+      ctx.report("Open Showcase", "Use Showcase sheet G-911: its pergola frames PG-1 and PG-2 share the type this edits.");
+      return;
+    }
+    // A box standing on the base (a post) gets shorter; one above it (the beam) moves down.
+    const geometry = type.definition.geometry.map((g) => {
+      if (g.kind !== "box") return g;
+      const [x, y, z] = g.center as [number, number, number];
+      const [w, d, h] = g.size as [number, number, number];
+      return z - h / 2 <= 0
+        ? { ...g, center: [x, y, (h - lower_mm) / 2] as [number, number, number], size: [w, d, h - lower_mm] as [number, number, number] }
+        : { ...g, center: [x, y, z - lower_mm] as [number, number, number] };
+    });
+    const move = `${lower_mm >= 0 ? "Lower" : "Raise"} the pergola frames' beam ${Math.abs(lower_mm)} mm`;
+    ctx.note({ publicNote: `${move}: the pergola frame type is saved, and every frame of the type redraws.` });
+    ctx.edit({ type: "save_part_types", label: move, types: [{ typeId: TYPE, definition: { ...type.definition, geometry } }] });
+
+    // The type is all the script edited; the touched scope still reads PG-1 and PG-2.
+    const found = checks.clashes(ctx, { scope: "touched", types: ["hard"] });
+    ctx.report("G-911 | touched-scope clashes", found.map((f) => [...f.elementIds].sort()));
+    ctx.label(move);
   },
 });
 ```
@@ -8533,6 +8645,44 @@ export default defineScript({
 });
 ```
 
+## Conduit support contact
+
+Inspect the feeder saddle on E-104. Remove its support declaration to see the separation warning, then restore the named span.
+
+Run it: `npm run example -- run-support --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/run-support.ts`](../../packages/bim-script/examples/run-support.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On a disposable Showcase, inspect E-104 or preview removing and restoring one saddle assignment. */
+import { checks, defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    step: { type: "choice", label: "Saddle assignment", default: "inspect", choices: [
+      { value: "inspect", label: "Inspect" }, { value: "clear", label: "Detach" }, { value: "restore", label: "Restore" },
+    ] },
+  },
+  run(ctx, { step }) {
+    const support = "hp1-saddle";
+    if (!ctx.model.find(support)) {
+      if (step !== "inspect") throw new Error("Open a disposable Showcase to edit the saddle.");
+      ctx.report("Support", "Open E-104 in Showcase.");
+      return;
+    }
+    if (step !== "inspect") {
+      ctx.note({ publicNote: step === "clear"
+        ? "Remove the feeder saddle assignment to check the unassigned proximity warning."
+        : "Assign the feeder saddle to its span to identify the intentional bearing contact." });
+      routes.setSupport(ctx, support, step === "clear" ? null : "hp1-raceway-s1");
+    }
+    ctx.report("Saddle", { segment: routes.supportedRun(ctx, support),
+      findings: checks.clashes(ctx, { ids: [support], involving: true }).map(f => [f.rule, f.elementIds]) });
+  },
+});
+```
+
 ## Service runs
 
 Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.
@@ -14758,6 +14908,40 @@ export default defineScript({
       min: p(190, y - 10, 40), max: p(210, y + 10, 60), triangles,
     });
     ctx.report("Open corner", { clear: at(50), touching: at(10), crossing: at(0) });
+  },
+});
+```
+
+## Check equipment on a sloping linked roof
+
+Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.
+
+Run it: `npm run example -- linked-roof-seats`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-roof-seats.ts`](../../packages/bim-script/examples/linked-roof-seats.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Inspect stated supports, including the native unit on Showcase M-201.
+// A face at a seat checks the local top only. Inspect curb bearing separately.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    const hosts = ctx.model.ofKind("part").map(p => ({ id: p.id, kind: (p.host as { kind?: string } | undefined)?.kind }))
+      .filter(p => p.kind === "linked" || p.kind === "slab");
+    const linked = ctx.model.linkedModels().filter(m => m.source === "host" && m.elementCount > 0);
+    ctx.report("Support review", {
+      scope: linked.length ? "Check bounds-only links in section." : "No linked geometry loaded. Linked seats remain unverified.",
+      hosts: hosts.slice(0, 20).map(p => [p.id, p.kind]),
+      totalHosts: hosts.length,
+    });
+    if (!hosts.length) return;
+    const findings = checks.clashes(ctx, {
+      onlyRules: ["floating-equipment"], ids: hosts.map(p => p.id), involving: true, includeLinked: true,
+    });
+    ctx.report("Seat warnings", { total: findings.length, first: findings.slice(0, 20).map(f => f.message) });
   },
 });
 ```
