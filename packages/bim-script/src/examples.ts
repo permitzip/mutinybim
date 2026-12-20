@@ -505,6 +505,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
   },
   {
+    name: "hosted-finish",
+    title: "Review a room-hosted finish under a saved slab",
+    builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
+    topics: ["ceiling", "finish", "room", "section", "upper slab", "clearance", "approval"],
+  },
+  {
     name: "phasing",
     title: "Phasing a renovation from demolition to new work",
     builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
@@ -876,6 +882,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
+  },
+  {
+    name: "storey-wall-face-part-copy",
+    title: "Copy one selected wall-face part between storeys",
+    builds: "Review an exact native part and host remap without edits. Select a type-default isolated device, or set showcase=true for the E-101 dedicated circuit. A matching digest stages the exact remap for approval.",
+    topics: ["wall face", "storey", "part", "remap", "approval"],
   },
   {
     name: "thermal-shell-from-linked-ifc",
