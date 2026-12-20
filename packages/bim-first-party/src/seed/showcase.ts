@@ -2492,6 +2492,8 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     // ---- STORM ROOF DRAINAGE (4" Roof Drain RD-1 → Vertical Cast-Iron Leader → Buried Exterior West Storm Connection to Site Storm Trunk) ----
+    // P-102 keeps the buried main on L1 after the coincident preliminary grade is retired.
+    { type: "create_level", levelId: "A-grade", name: "Preliminary grade", elevationMm: 0 },
     {
       type: "route_run",
       idPrefix: "storm-rd1",
@@ -2508,6 +2510,7 @@ function buildShowcase(modelId: string): ModelState {
         { x: Math.round(-13.0 * FT), y: Math.round(17.5 * FT), elevationMm: -1600 },
       ],
     },
+    { type: "delete_elements", ids: ["A-grade"], policy: "refuse" },
 
     // ---- CONDENSATE DRAINAGE (Condensing Tankless WH-2 → Calcium Carbonate Neutralizer CN-1 → Indirect Floor Drain Stub) ----
     {
