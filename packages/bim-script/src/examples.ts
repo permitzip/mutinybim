@@ -627,6 +627,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "school-lighting",
+    title: "School lighting minimum",
+    builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",
+    topics: ["school lighting", "university", "general lighting minimum", "NEC 220.12", "VA/ft2"],
+  },
+  {
     name: "demand-profile",
     title: "Demand profile",
     builds: "One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.",

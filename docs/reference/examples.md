@@ -8033,6 +8033,31 @@ export default defineScript({
 });
 ```
 
+## School lighting minimum
+
+Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.
+
+Run it: `npm run example -- school-lighting`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/school-lighting.ts`](../../packages/bim-script/examples/school-lighting.ts).
+
+```ts
+/**
+ * Independent school lighting minimum at 3 VA/ft², NEC 2020 Table 220.12.
+ * Select only floor area served by this supply and subject to this row.
+ * Compare to the lighting subtotal used in sizing. Do not add both loads.
+ */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const area = units.of("area", 1000, "ft2");
+    ctx.report("School general lighting", electrical.schoolLightingMinimum2020(area));
+  },
+});
+```
+
 ## Demand profile
 
 One panel's load worked three ways: the code's standard method, a project profile derived from it with one line changed and the engineer's reason on that line, and a whole project profile whose formula rule reads the floor area as a fact. Then the derived profile is saved in the project as a demand_profile catalog record, read by name, and the panel schedule is printed under it. Last, the panel names the profile as its own with a reason, so its schedule and reads follow it.

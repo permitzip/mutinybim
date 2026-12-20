@@ -2541,6 +2541,13 @@ export default defineScript({
     topics: ["PV", "battery", "generator", "inverter", "DC", "backup", "energy", "scenario"],
   },
   {
+    name: "electrical.schoolLightingMinimum2020",
+    summary: "Check the NEC 2020 Table 220.12 general lighting minimum for a school or university. Give positive area served by the supply under this row. Uses the US customary rate of 3 VA/ft² including continuous loading, converting the input to ft². Verify the adopted table before permit use. Compare against lighting used for sizing without summing the two or adding 25% again. Leaves panel schedules, demand and connected loads unchanged.",
+    signature: "schoolLightingMinimum2020(area: Measure): SchoolLightingMinimum",
+    example: layout(`    ctx.report("School lighting", electrical.schoolLightingMinimum2020(units.of("area", 1000, "ft2")));`, "{}"),
+    topics: ["school lighting", "university lighting", "school load", "minimum lighting", "general lighting", "NEC 220.12", "Table 220.12", "VA/ft2", "classroom lighting"],
+  },
+  {
     name: "electrical.luminaireSourceEvidence",
     summary: "Review saved native fixture IDs, effective LM-63 distribution hashes, representative fallback, ratings, and aiming without emitting IES text.",
     signature: "luminaireSourceEvidence<T = unknown>(ctx: ScriptContext, spec: LuminaireSourceEvidenceSpec): T | { refused: string }",
