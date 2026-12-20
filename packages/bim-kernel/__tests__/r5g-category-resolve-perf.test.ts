@@ -16,7 +16,7 @@ import { buildCategoryRegistry, elementLook, withCategoryRegistry } from "../src
 
 const run = process.env.R5G_PERF === "1" ? describe : describe.skip;
 
-const OLD_PART: Readonly<Partial<Record<PartCategory, ViewCategory>>> = { air_terminal: "air_terminal", duct_accessory: "duct_fitting", pipe_accessory: "pipe", electrical_device: "electrical_devices", lighting_fixture: "lighting_fixtures", electrical_equipment: "electrical_equipment" };
+const OLD_PART: Readonly<Partial<Record<PartCategory, ViewCategory | null>>> = { air_terminal: "air_terminal", duct_accessory: "duct_fitting", pipe_accessory: "pipe", electrical_device: "electrical_devices", lighting_fixture: "lighting_fixtures", electrical_equipment: "electrical_equipment", generic: null };
 const OLD_KIND: Partial<Record<BimElement["kind"], ViewCategory>> = { duct_segment: "duct", elbow: "duct_fitting", tap: "duct_fitting", terminal: "air_terminal", equipment: "equipment", wall: "walls", opening: "doors_windows", room: "rooms", grid: "grids", column: "structure", beam: "structure", tag: "tags", dimension: "dimensions" };
 
 function oldResolve(m: ModelState, view: Pick<ViewElement, "props">, el: BimElement): number {
@@ -24,7 +24,7 @@ function oldResolve(m: ModelState, view: Pick<ViewElement, "props">, el: BimElem
   let c: ViewCategory | null = run ?? OLD_KIND[el.kind] ?? null;
   if (c === null && el.kind === "part") {
     const t = m.elements[el.typeId];
-    if (t?.kind === "part_type") c = OLD_PART[t.definition.category] ?? "equipment";
+    if (t?.kind === "part_type") c = OLD_PART[t.definition.category] === null ? null : OLD_PART[t.definition.category] ?? "equipment";
   }
   const hidden = c !== null && (view.props?.hiddenCategories ?? []).includes(c);
   const pen = c ? view.props?.lineWeights?.[c]?.projection : undefined;

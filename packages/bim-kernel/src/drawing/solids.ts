@@ -56,7 +56,8 @@ export type SolidRole = "mep" | "architecture" | typeof EQUIPMENT_CATEGORY;
 
 export interface ElementSolid {
   readonly owner: string;
-  readonly category: ViewCategory;
+  /** Fixed view category for legacy pen settings; null leaves category styling to the element's class overrides. */
+  readonly category: ViewCategory | null;
   readonly role: SolidRole;
   readonly pieces: readonly Piece[];
   /** Duct and pipe centreline, for single-line (coarse) drawing. */
@@ -216,7 +217,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
       const z = levelElevation(model, el.levelId) + el.offsetMm;
       const drawnAs = PART_CATEGORY[type.definition.category] ?? EQUIPMENT_CATEGORY;
       const role: SolidRole = drawnAs === "air_terminal" || drawnAs === EQUIPMENT_CATEGORY ? EQUIPMENT_CATEGORY : "mep";
-      const category = partViewCategory(model, el) ?? drawnAs;
+      const category = partViewCategory(model, el) ?? (type.definition.category === "generic" ? null : drawnAs);
       // A curb is real: drawn from the host up to the base under the part's footprint, so 3D, sections and elevations show what it stands on.
       const curb: Piece[] = [];
       if (el.curbMm && el.curbMm > 0) {
