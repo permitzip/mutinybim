@@ -58,6 +58,52 @@ export default defineScript({
 });
 ```
 
+## Read Structural Codes of Record
+
+Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
+
+Run it: `npm run example -- structural-code-of-record --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-code-of-record.ts`](../../packages/bim-script/examples/structural-code-of-record.ts).
+
+```ts
+/** Read the four independent Structural Code of Record slots without supplying defaults. */
+import { defineScript } from "@permitzip/bim-script";
+
+const CODES = [
+  { key: "code_of_record.structural", label: "IBC" },
+  { key: "code_of_record.structural.asce7", label: "ASCE 7" },
+  { key: "code_of_record.structural.aisc360", label: "AISC 360" },
+  { key: "code_of_record.structural.aci318", label: "ACI 318" },
+] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    const determinations = ctx.model.ofKind("determination");
+    const records = CODES.map(({ key, label }) => {
+      const record = determinations.find((item) =>
+        item.kind === "determination" &&
+        item.determination.subject.kind === "model" &&
+        item.determination.key === key &&
+        item.determination.status === "recorded",
+      );
+      if (!record || record.kind !== "determination") return { family: label, status: "unresolved" };
+      const sourceReference = record.determination.inputs.find((input) => input.key === "source_reference")?.value;
+      return {
+        family: label,
+        status: "recorded",
+        code: record.determination.value,
+        edition: record.determination.edition ?? null,
+        sourceReference: typeof sourceReference === "string" ? sourceReference : null,
+      };
+    });
+    ctx.report("Structural Codes of Record", records);
+    ctx.label("Read the project's independent Structural code records");
+  },
+});
+```
+
 ## Link and reload a model drawing
 
 Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
@@ -7246,7 +7292,7 @@ Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant 
  *
  * On Showcase (`npm run demo`), sheet G-711 walks through the seeded branch
  * "Merge checks demo (CRAH relocation)": a duplicate CRAH placed on top of
- * CRAH-1 and a new sheet whose client line can't fit its title block.
+ * CRAH-1, eight revised sheets and a ninth sheet with title block overflow.
  *
  * Read-only start: npm run example -- merge-proposal-checks
  */
@@ -7289,6 +7335,7 @@ export default defineScript({
           proposedAt: p.proposedAt,
           ...(p.summary ? { summary: p.summary } : {}),
           // Counts by severity, then each check (clash, validation, sheet) and the most severe findings.
+          proofedSheets: p.checks.sheets.length,
           counts: p.checks.counts,
           checks: p.checks.checks,
           top: p.checks.top.slice(0, 5).map((f) => ({ check: f.check, severity: f.severity, rule: f.rule, message: f.message, ...(f.sheet ? { sheet: f.sheet } : {}), elements: f.elementIds })),
@@ -14235,6 +14282,80 @@ export default defineScript({
 });
 ```
 
+## Girder through a beam pocket in a CMU wall
+
+Builds an IT42/24 girder on two columns crossing an 8 in. CMU wall at mid-length and checks structure against structure: with no pocket the girder through the wall is a struct.member_clash; a 30 in. pocket (building.wallOpening) still clashes and says it is too small for the 36 in. ledge; a 36 in. full-height pocket with a PC24X36 column standing in it under the girder clears both, so the check reports nothing.
+
+Run it: `npm run example -- beam-pocket-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-pocket-check.ts`](../../packages/bim-script/examples/beam-pocket-check.ts).
+
+```ts
+/**
+ * A precast girder through a beam pocket in a CMU wall. An 8 in. CMU wall
+ * runs under a parking deck's IT42/24 inverted-tee girder, which crosses it
+ * at mid-length with its top 1 ft below the wall's top.
+ *
+ * With no pocket, `struct.member_clash` reports the girder through the wall.
+ * A 30 in. pocket (`building.wallOpening`) is still a clash: the 36 in. ledge
+ * clips its jambs, and the finding says how big the pocket must be. Cut
+ * 36 in. wide and full height, with a PC24X36 column standing in it under the
+ * girder, the pocket clears the girder: it passes through the void and the
+ * column bears it, so the structure check reports nothing. A column standing
+ * in a pocket meets no wall either; the wall below a pocket's sill is still a
+ * beam end's seat for `struct.bearing_length`.
+ *
+ * Read openings (`reads.kinds` includes "opening") so the check sees the
+ * pockets.
+ *
+ * Run locally with `npm run example -- beam-pocket-check`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "opening"] },
+  parameters: {},
+  notes: { publicNote: "Check a girder through a CMU wall with no pocket, a pocket too narrow and a full-height pocket with a column under the girder." },
+  run(ctx) {
+    // Far from anything else, so it also runs on a model that already has a building (the Showcase).
+    const X = 700, Y = -200;
+    const at = (x: number, y: number) => ({ x: ft(X + x), y: ft(Y + y) });
+    const l1 = building.level(ctx, { name: "BP Level 1", elevation: ft(0) });
+    const l2 = building.level(ctx, { name: "BP Level 2", elevation: ft(12) });
+
+    // The girder on two end columns; its top is BP Level 2, its soffit 42 in. below.
+    const end = (mark: string, x: number) =>
+      building.column(ctx, { level: l1, topLevel: l2, topOffset: inch(-42), at: at(x, 0), section: "PC24X24", mark });
+    const ids = [end("C-1", 0), end("C-2", 40)];
+    ids.push(building.beam(ctx, { level: l2, from: at(0, 0), to: at(40, 0), section: "IT42/24", mark: "IT-1" }));
+    // The CMU wall crosses it at x = 20 ft, 1 ft taller than the girder's top.
+    const wallHeight = ft(13);
+    const wall = building.wall(ctx, { level: l1, from: at(20, -60), to: at(20, 60), thickness: inch(8), height: wallHeight, values: { mark: "CMU-1" } });
+    ids.push(wall);
+    // `along` is from the wall's start: the girder crosses 60 ft along it.
+    const along = ft(60);
+    const structure = () => checks.clashReport(ctx, { ids, types: ["structure"], detail: "full", maxFindings: 20 });
+    const findings = (r: ReturnType<typeof structure>) => (r.findings ?? []).map((f) => `${f.rule}: ${f.message}`);
+
+    const none = structure();
+    ctx.report("No pocket", findings(none));
+
+    const narrow = building.wallOpening(ctx, { wall, along, sill: ft(0), width: inch(30), height: wallHeight, mark: "BP-1" });
+    const tooNarrow = structure();
+    ctx.report("A 30 in. pocket", findings(tooNarrow));
+
+    // Cut it 36 in. wide, full height, and stand a column in it under the girder.
+    ctx.edit({ type: "delete_elements", ids: [narrow], policy: "disconnect" });
+    ids.push(building.wallOpening(ctx, { wall, along, sill: ft(0), width: inch(36), height: wallHeight, mark: "BP-1" }));
+    ids.push(building.column(ctx, { level: l1, topLevel: l2, topOffset: inch(-42), at: at(20, 0), section: "PC24X36", mark: "C-3" }));
+    const pocketed = structure();
+    ctx.report("A 36 in. full-height pocket with C-3 under the girder", findings(pocketed));
+    ctx.label(`Beam pocket: ${none.total} clash(es) with no pocket, ${tooNarrow.total} with a 30 in. pocket, ${pocketed.total} with the 36 in. pocket`);
+  },
+});
+```
+
 ## Roof exhaust fans over shaft openings
 
 Two concrete cap slabs with 1.2 m shaft openings and a curb-mounted exhaust fan standing on each (`equipment.place` with `onSlab`). The placement check passes the fan whose 1.5 m curb bears on the slab round its opening, and warns that the 1.0 m fan is over an opening in its host slab (not that the host is gone).
@@ -14529,6 +14650,40 @@ export default defineScript({
       min: p(190, y - 10, 40), max: p(210, y + 10, 60), triangles,
     });
     ctx.report("Open corner", { clear: at(50), touching: at(10), crossing: at(0) });
+  },
+});
+```
+
+## Check equipment on a sloping linked roof
+
+Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.
+
+Run it: `npm run example -- linked-roof-seats`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/linked-roof-seats.ts`](../../packages/bim-script/examples/linked-roof-seats.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Inspect stated supports, including the native unit on Showcase M-201.
+// A face at a seat checks the local top only. Inspect curb bearing separately.
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true, linked: true },
+  parameters: {},
+  run(ctx) {
+    const hosts = ctx.model.ofKind("part").map(p => ({ id: p.id, kind: (p.host as { kind?: string } | undefined)?.kind }))
+      .filter(p => p.kind === "linked" || p.kind === "slab");
+    const linked = ctx.model.linkedModels().filter(m => m.source === "host" && m.elementCount > 0);
+    ctx.report("Support review", {
+      scope: linked.length ? "Check bounds-only links in section." : "No linked geometry loaded. Linked seats remain unverified.",
+      hosts: hosts.slice(0, 20).map(p => [p.id, p.kind]),
+      totalHosts: hosts.length,
+    });
+    if (!hosts.length) return;
+    const findings = checks.clashes(ctx, {
+      onlyRules: ["floating-equipment"], ids: hosts.map(p => p.id), involving: true, includeLinked: true,
+    });
+    ctx.report("Seat warnings", { total: findings.length, first: findings.slice(0, 20).map(f => f.message) });
   },
 });
 ```
