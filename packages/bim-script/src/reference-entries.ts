@@ -4248,6 +4248,13 @@ export default defineScript({
     topics: ["plumbing", "outfall", "sewer", "backwater valve", "ipc 715", "ipc 712", "flood rim", "drainage", "manhole", "gravity"],
   },
   {
+    name: "plumbing.requiredFixtures",
+    summary: "Required plumbing fixtures for an occupant load, from a table the person supplies with its source, against the fixtures modelled. Unknown, never zero, when a load or group can't be read. Needs licensed review.",
+    signature: "requiredFixtures(ctx: ScriptContext, spec: RequiredFixturesSpec): RequiredFixturesResult",
+    example: KIT_EXAMPLE_SOURCES["fixture-count-review"]!,
+    topics: ["plumbing", "fixture count", "required fixtures", "occupant load", "water closets", "lavatories", "restrooms", "ipc 403", "how many toilets are required", "fixture shortfall"],
+  },
+  {
     name: "plumbing.serviceDemand",
     summary: "Water and sewer demand for a utility service-availability letter (`plumbing.service_demand`) from a unit mix (`{ \"1BR\": 120, \"2BR\": 80 }`, or the model's unit spaces) and amenities (pool, clubhouse, fitness, retail): total WSFU, peak gpm on a demand curve, average-day gpd, meter and service size, sewer average gpd by bedroom and use, peak factor and peak flow, every rate cited and overridable (the utility's rates govern). `table` places a Utility demand summary on a sheet. Preliminary, for coordination.",
     signature: "serviceDemand(ctx: ScriptContext, spec: ServiceDemandSpec): ServiceDemandReport",
