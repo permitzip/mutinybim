@@ -143,7 +143,7 @@ function joinedWidthAxis(elements: Elements, seg: RunSegment): RunPoint | null {
   return riserWidthAxis(elements, seg) ?? openingWidthAxis(elements, seg, new Set());
 }
 
-/** Fittings that carry a duct's width straight through, from one port to the other. */
+/** Fittings that carry a run's width straight through, from one port to the other. */
 const carriesWidth = (f: RunFitting): boolean => f.fittingType === "transition" || f.fittingType === "offset" || f.fittingType === "accessory";
 
 /** Two sizes that read as the same dimension (the tolerance `connectorAccepts` uses). */
