@@ -17,6 +17,7 @@ import {
   executeCommand,
   paperTextWidth,
   paperToModel,
+  planAutoPartMarks,
   type Command,
   type ModelState,
   type PartInstance,
@@ -127,13 +128,28 @@ describe("a volume damper's mark and its diffuser's mark", () => {
     const symbolHalf = { x: 4 * IN, y: 75 };
     expect(Math.abs(to.x - damper.position.x)).toBeLessThanOrEqual(symbolHalf.x + 1);
     expect(Math.abs(to.y - damper.position.y)).toBeLessThanOrEqual(symbolHalf.y + 1);
+    // The nearest clear head above the damper used to strike through SD-1.
+    // A clear alternative can connect entirely below the diffuser's text.
+    expect(Math.max(from.y, to.y)).toBeLessThan(marks.get("sd")!.box.min.y);
     expect(Math.hypot(from.x - vd.at.x, from.y - vd.at.y)).toBeLessThan(Math.hypot(to.x - vd.at.x, to.y - vd.at.y));
   });
 
-  it("a damper's automatic mark keeps off its diffuser's placed tag", () => {
-    let model = pair(600);
+  it("does not pull a mark into the plan when its part is beyond the crop", () => {
+    const model = apply(pair(600), [
+      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -2500, y: -2500 }, max: { x: 2500, y: 340 } }, props: { level: "Level 1", discipline: "mechanical", scale: SCALE } },
+    ]);
+    const { frame, scene } = buildViewScene(model, "plan");
+    const view = model.elements.plan;
+    if (view?.kind !== "view") throw new Error("missing view");
+    expect(scene.primitives.some((p) => p.kind === "text" && p.text === "SD-1")).toBe(true);
+    expect(scene.primitives.some((p) => p.kind === "text" && p.text === "VD-1")).toBe(false);
+    expect(planAutoPartMarks(model, view, frame).some((hit) => hit.partId === "vd")).toBe(false);
+  });
+
+  it.each([[600, 2500], [300, 600]])("keeps the damper mark clear of the diffuser tag at %i mm, inside the %i mm crop", (upstream, top) => {
+    let model = pair(upstream);
     model = apply(model, [
-      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -2500, y: -2500 }, max: { x: 2500, y: 2500 } }, props: { level: "Level 1", discipline: "mechanical", scale: SCALE } },
+      { type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: { x: -2500, y: -2500 }, max: { x: 2500, y: top } }, props: { level: "Level 1", discipline: "mechanical", scale: SCALE } },
     ]);
     // Where the damper's mark prints with no tag on the plan.
     const marks = (m: ModelState) => buildViewScene(m, "plan").scene.primitives.filter((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text");
@@ -153,6 +169,12 @@ describe("a volume damper's mark and its diffuser's mark", () => {
     expect(tag).toHaveLength(1);
     expect(mark).toHaveLength(1);
     expect(overlap(box(tag[0]!), box(mark[0]!))).toBe(false);
+    // Selection and printing must agree even when the first clear head would be cropped out.
+    const view = model.elements.plan;
+    if (view?.kind !== "view") throw new Error("missing view");
+    const hit = planAutoPartMarks(model, view, buildViewScene(model, "plan").frame).find((h) => h.partId === "vd");
+    expect(hit?.at.x).toBeCloseTo(mark[0]!.at.x);
+    expect(hit?.at.y).toBeCloseTo(mark[0]!.at.y - mark[0]!.size * 0.35);
   });
 
   it("a mark keeps off a space's printed name and number", () => {

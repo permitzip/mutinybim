@@ -357,6 +357,12 @@ function circleIn(p: Painter, center: Vec2, radius: number, pen: Pen, tone: Tone
   p.prims.push({ kind: "circle", at: p.toPaper(center), r: radius / p.scale, pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}) });
 }
 
+/** The annotation margin can hold a mark, but it must not pull an off-sheet part into the plan. */
+function partAnchorVisible(p: Painter, at: Vec2): boolean {
+  return at.x >= p.min.x && at.x <= p.max.x && at.y >= p.min.y && at.y <= p.max.y &&
+    (!p.clipPoly || pointInPolygon(at, p.clipPoly, 1e-3));
+}
+
 function inside(p: Painter, at: Vec2): boolean {
   if (at.x < p.noteMin.x || at.x > p.noteMax.x || at.y < p.noteMin.y || at.y > p.noteMax.y) return false;
   if (p.clipPoly && !pointInPolygon(at, p.clipPoly, p.annotationCropReach > 0 ? p.annotationCropReach : 1e-3)) return false;
@@ -364,8 +370,8 @@ function inside(p: Painter, at: Vec2): boolean {
 }
 
 /** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. */
-function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end"): boolean {
-  const w = text.length * size * TEXT_WIDTH_PER_CHAR * p.scale;
+function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0): boolean {
+  const w = Math.max(measuredWidth, text.length * size * TEXT_WIDTH_PER_CHAR * p.scale);
   const x0 = anchor === "start" ? at.x : anchor === "middle" ? at.x - w / 2 : at.x - w;
   if (x0 < p.noteMin.x || x0 + w > p.noteMax.x || at.y < p.noteMin.y || at.y + size * p.scale > p.noteMax.y) return false;
   if (p.clipPoly) {
@@ -1352,7 +1358,7 @@ function drawPlan(
         textIn(p, at, text, size, anchor ?? "middle", dp.tone, style);
       const partType = model.elements[dp.el.typeId];
       const isRepetitiveDevice = partType?.kind === "part_type" && isRepetitiveDevicePartCategory(partType.definition.category);
-      const showPartMark = marksShown && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice);
+      const showPartMark = marksShown && partAnchorVisible(p, dp.el.position) && !taggedHere.has(dp.el.id) && !(view.props?.hideDeviceMarks === true && isRepetitiveDevice);
       drawPartSymbol(
         model,
         dp.el,
@@ -1365,6 +1371,7 @@ function drawPlan(
           symbolScale: symScale,
           resolvedPlan: dp.resolved,
           showMark: showPartMark,
+          markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
           fill: (pts, grey) => {
             for (const piece of clipFillToPainter(p, pts)) {
               p.prims.push({ kind: "fill", points: piece.map(p.toPaper), grey, ...(dp.tone !== "ink" ? { tone: dp.tone } : {}) });
@@ -4928,7 +4935,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const p = painter([], [], [], frame, view, viewCropAndWindow(model, view).crop, []);
   const markParts: { readonly el: PartInstance; readonly planSymbol: boolean | null; readonly detail: DetailLevel }[] = [];
   seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, taken, symScale, (el, look) => {
-    if (!marksShown) return;
+    if (!marksShown || !partAnchorVisible(p, el.position)) return;
     const pt = model.elements[el.typeId];
     const displayMark = el.mark || (pt?.kind === "part_type" ? (pt.definition.typeMark ?? "") : "");
     if (!displayMark || taggedHere.has(el.id)) return;
@@ -5009,6 +5016,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       symbolScale: symScale,
       showMark: true,
       takenBoxes: taken,
+      markFits: (at, text, size, width) => textFits(p, at, text, size, "middle", width),
       ...(coveringRuns ? { coveringRuns } : {}),
       onMarkPlaced: (m) => {
         const at = toPaper(m.at);

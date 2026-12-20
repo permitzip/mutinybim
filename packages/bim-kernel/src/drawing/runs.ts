@@ -1,5 +1,5 @@
 import { add, dot, perp, scale, sub, unit } from "../geometry";
-import { emForCapHeight, textWidth } from "../annotation/text-layout";
+import { paperTextWidth } from "../annotation/text-layout";
 import { partToWorld } from "../parts";
 import { flexPlanLines, flexPlanPoints } from "../routing/flex";
 import { FaceIndex, cellFor, planProjector, projectSolid, splitHidden } from "./projection";
@@ -105,8 +105,8 @@ export class PartLabelIndex {
   }
 
   /** Whether the box covers printed words (a mark, a tag, a size label, a room name); linework doesn't count. */
-  overlapsWords(box: PartLabelBox): boolean {
-    return this.visitOverlaps(box, (other) => other.words === true);
+  overlapsWords(box: PartLabelBox, segment?: readonly [Vec2, Vec2]): boolean {
+    return this.visitOverlaps(box, (other) => other.words === true && (!segment || visibleParamRange(...segment, other) !== null));
   }
 
   /** Only used for congested labels. An obstacle spanning multiple cells counts once. */
@@ -138,9 +138,9 @@ function overlapsLabelStore(store: PartLabelStore, box: PartLabelBox): boolean {
   return store.some((t) => boxesOverlap(box, t));
 }
 
-function overlapsWordsInStore(store: PartLabelStore, box: PartLabelBox): boolean {
-  if (store instanceof PartLabelIndex) return store.overlapsWords(box);
-  return store.some((t) => t.words === true && boxesOverlap(box, t));
+function overlapsWordsInStore(store: PartLabelStore, box: PartLabelBox, segment?: readonly [Vec2, Vec2]): boolean {
+  if (store instanceof PartLabelIndex) return store.overlapsWords(box, segment);
+  return store.some((t) => t.words === true && boxesOverlap(box, t) && (!segment || visibleParamRange(...segment, t) !== null));
 }
 
 /** The same box, marked as printed words. */
@@ -163,6 +163,8 @@ export interface DrawPartSymbolOptions {
   readonly takenBoxes?: PartLabelStore;
   /** Runs that print over a mark: a mark takes a spot clear of them when it has one. */
   readonly coveringRuns?: PartLabelIndex;
+  /** Whether a candidate baseline and its printed width fit the view's annotation crop. */
+  readonly markFits?: (baseline: Vec2, text: string, sizeMm: number, width: number) => boolean;
   /** Optional sink notified whenever an automatic part mark is placed (used for interactive mark picking/dragging). */
   readonly onMarkPlaced?: (mark: { readonly partId: string; readonly text: string; readonly at: Vec2; readonly sizeMm: number }) => void;
   /** Skip per-part clearance rendering when the caller batches and merges clearances across all visible parts. */
@@ -697,7 +699,7 @@ function drawRunLabel(label: TextFn, base: Vec2, text: string, size: number, sca
 
 function runLabelHalfExtents(text: string, size: number, scaleMmPerPaperMm: number): Vec2 {
   // At least half the printed width and its mask's side padding, so a mark beside it never touches its letters.
-  return { x: Math.max(size * 0.8, text.length * size * 0.36, printedWidthMm(text, size) / 2 + 0.3) * scaleMmPerPaperMm, y: size * 0.72 * scaleMmPerPaperMm };
+  return { x: Math.max(size * 0.8, text.length * size * 0.36, paperTextWidth(text, size) / 2 + 0.3) * scaleMmPerPaperMm, y: size * 0.72 * scaleMmPerPaperMm };
 }
 
 /** Place a run size/flex label avoiding existing marks and symbols in `taken`. */
@@ -1532,17 +1534,17 @@ function boxesOverlap(a: PartLabelBox, b: PartLabelBox): boolean {
   return a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
 }
 
-/** Paper mm a line of regular sheet text prints wide at this cap height (the sheet font's own widths, as `paperTextWidth`). */
-function printedWidthMm(text: string, capHeightMm: number): number {
-  return textWidth("regular", text, emForCapHeight(capHeightMm)) * 1.08;
+function worldTextMetrics(text: string, sizeMm: number, viewScale: number) {
+  const h = sizeMm * viewScale;
+  // Never narrower than the words print: wide letters and quote marks outrun a per-letter guess.
+  const w = Math.max(h * 0.75, text.length * sizeMm * 0.74 * viewScale, paperTextWidth(text, sizeMm) * viewScale);
+  const padX = 1.2 * viewScale;
+  const padY = 0.55 * viewScale;
+  return { w, h, padX, padY };
 }
 
 function worldTextBox(at: Vec2, text: string, sizeMm: number, viewScale: number, anchor: "start" | "middle" | "end" = "middle", rotationDeg = 0): PartLabelBox {
-  const h = sizeMm * viewScale;
-  // Never narrower than the words print: wide letters and quote marks outrun a per-letter guess.
-  const w = Math.max(h * 0.75, text.length * sizeMm * 0.74 * viewScale, printedWidthMm(text, sizeMm) * viewScale);
-  const padX = 1.2 * viewScale;
-  const padY = 0.55 * viewScale;
+  const { w, h, padX, padY } = worldTextMetrics(text, sizeMm, viewScale);
   const x0 = (anchor === "start" ? 0 : anchor === "end" ? -w : -w / 2) - padX;
   const x1 = x0 + w + 2 * padX;
   const y0 = -h / 2 - padY;
@@ -1599,7 +1601,8 @@ function placePartMark(
   hasCenterText: boolean,
   markSizeMm = MARK_SIZE_MM,
   coveringRuns?: PartLabelIndex,
-): { readonly at: Vec2; readonly leader: boolean } {
+  fits?: DrawPartSymbolOptions["markFits"],
+) {
   const textH = markSizeMm * viewScale;
   const textW = Math.max(textH * 0.75, mark.length * markSizeMm * 0.72 * viewScale);
   const gap = 1.8 * viewScale;
@@ -1635,36 +1638,45 @@ function placePartMark(
       { x: box.min.x - dx * 0.85, y: box.min.y - dy * 0.75 }, // bottom-left
     ];
   };
-  const near: Vec2[] = canCenter ? [{ x: cx, y: cy }] : [];
-  for (const k of coveringRuns ? MARK_NEAR_RINGS_UNDER_RUNS : MARK_NEAR_RINGS) near.push(...ring(k));
-  if (!taken) return { at: near[0] ?? part.position, leader: false };
-  const settle = (at: Vec2, tb: PartLabelBox, leader: boolean) => {
-    addLabelBox(taken, asWords(tb));
-    return { at, leader };
-  };
-  let underRun: { readonly at: Vec2; readonly box: PartLabelBox } | undefined;
-  for (const at of near) {
-    const tb = worldTextBox(at, mark, markSizeMm, viewScale);
-    if (overlapsLabelStore(taken, tb)) continue;
-    if (coveringRuns?.overlaps(tb)) {
-      underRun ??= { at, box: tb };
-      continue;
+  // Measure once per mark, even when a crowded view needs every ring.
+  const { w: width, padX, padY } = worldTextMetrics(mark, markSizeMm, viewScale);
+  const halfW = width / 2 + padX;
+  const halfH = textH / 2 + padY;
+  const own = bounds ?? { min: part.position, max: part.position };
+  type Candidate = { at: Vec2; baseline: Vec2; head: PartLabelBox; leader?: readonly [Vec2, Vec2] };
+  let best: Candidate | undefined;
+  let bestCost = Infinity;
+  const near = coveringRuns ? MARK_NEAR_RINGS_UNDER_RUNS : MARK_NEAR_RINGS;
+  const rings = canCenter ? [0, ...near, ...MARK_LEADER_RINGS] : [...near, ...MARK_LEADER_RINGS];
+  search: for (const k of rings) {
+    for (const at of k ? ring(k) : [{ x: cx, y: cy }]) {
+      const baseline = { x: at.x, y: at.y - textH * 0.35 };
+      if (fits && !fits(baseline, mark, markSizeMm, width)) continue;
+      const head = { min: { x: at.x - halfW, y: at.y - halfH }, max: { x: at.x + halfW, y: at.y + halfH } };
+      // Prefer unobstructed text to a spot under a run, then linework, then words.
+      // Even ranks leave a tie-break for a leader that crosses text.
+      let cost = 0;
+      if (taken && overlapsLabelStore(taken, head)) cost = overlapsWordsInStore(taken, head) ? 6 : 4;
+      else if (coveringRuns?.overlaps(head)) cost = 2;
+      if (cost >= bestCost) continue;
+      const tail = nearestOnBox(own, at);
+      const start = nearestOnBox(head, tail);
+      const leader = k >= MARK_LEADER_RINGS[0] || Math.hypot(start.x - tail.x, start.y - tail.y) > MARK_LEADER_GAP_MM * viewScale
+        ? [start, tail] as const : undefined;
+      // Of equally clear heads prefer one whose leader doesn't strike through another label.
+      const crosses = leader && taken && overlapsWordsInStore(taken, {
+        min: { x: Math.min(start.x, tail.x), y: Math.min(start.y, tail.y) },
+        max: { x: Math.max(start.x, tail.x), y: Math.max(start.y, tail.y) },
+      }, leader);
+      const score = cost + (crosses ? 1 : 0);
+      if (score >= bestCost) continue;
+      best = { at, baseline, head, leader };
+      bestCost = score;
+      if (score === 0) break search;
     }
-    return settle(at, tb, false);
   }
-  // Nothing beside the symbol is clear: further off, on a leader, before printing under a run or on other words.
-  const far = MARK_LEADER_RINGS.flatMap(ring);
-  for (const at of far) {
-    const tb = worldTextBox(at, mark, markSizeMm, viewScale);
-    if (overlapsLabelStore(taken, tb) || coveringRuns?.overlaps(tb)) continue;
-    return settle(at, tb, true);
-  }
-  if (underRun) return settle(underRun.at, underRun.box, false);
-  // Crowded everywhere: the first spot that covers no other words, near ones first.
-  const all = [...near, ...far];
-  const index = Math.max(0, all.findIndex((at) => !overlapsWordsInStore(taken, worldTextBox(at, mark, markSizeMm, viewScale))));
-  const at = all[index] ?? part.position;
-  return settle(at, worldTextBox(at, mark, markSizeMm, viewScale), index >= near.length);
+  if (best) addLabelBox(taken, asWords(best.head));
+  return best;
 }
 
 /** The point of `box` nearest to `p`. */
@@ -1859,32 +1871,26 @@ export function drawPartSymbol(
     const markStyle = resolveTextStyle(model, "part_mark");
     const markText = markStyle?.uppercase ? rawMark.toUpperCase() : rawMark;
     const markSize = markStyle?.textSizeMm ?? MARK_SIZE_MM;
-    const placed = placePartMark(part, markText, symbolBox, viewScale, opts.takenBoxes, hasCenterText, markSize, opts.coveringRuns);
-    const markAt = placed.at;
-    // A mark moved off its part (further than a ring or two beside it) gets a thin leader from its box to the
-    // part's symbol, so it reads as this part's and not its neighbour's.
-    const own = symbolBox ?? { min: part.position, max: part.position };
-    const head = worldTextBox(markAt, markText, markSize, viewScale);
-    const tail = nearestOnBox(own, markAt);
-    const start = nearestOnBox(head, tail);
-    if (placed.leader || Math.hypot(start.x - tail.x, start.y - tail.y) > MARK_LEADER_GAP_MM * viewScale) line(start, tail, "thin");
-    // Center the mark vertically on markAt (SVG/PDF text y is baseline).
-    text(
-      { x: markAt.x, y: markAt.y - markSize * 0.35 * viewScale },
-      markText,
-      markSize,
-      "middle",
-      markStyle
-        ? {
-            mask: markStyle.mask,
-            bold: markStyle.bold,
-            italic: markStyle.italic,
-            fontFamily: markStyle.fontFamily,
-            color: markStyle.color,
-          }
-        : undefined,
-    );
-    opts.onMarkPlaced?.({ partId: part.id, text: markText, at: markAt, sizeMm: markSize });
+    const placed = placePartMark(part, markText, symbolBox, viewScale, opts.takenBoxes, hasCenterText, markSize, opts.coveringRuns, opts.markFits);
+    if (placed) {
+      if (placed.leader) line(...placed.leader, "thin");
+      text(
+        placed.baseline,
+        markText,
+        markSize,
+        "middle",
+        markStyle
+          ? {
+              mask: markStyle.mask,
+              bold: markStyle.bold,
+              italic: markStyle.italic,
+              fontFamily: markStyle.fontFamily,
+              color: markStyle.color,
+            }
+          : undefined,
+      );
+      opts.onMarkPlaced?.({ partId: part.id, text: markText, at: placed.at, sizeMm: markSize });
+    }
   }
   if (!opts.skipClearances) drawPartClearances(model, part, line, text, viewScale, opts.takenBoxes);
 }
