@@ -80,13 +80,20 @@ export function partPressureEntry(elements: Elements, part: PartInstance): PartP
   const dropParam = paramNamed(def, PRESSURE_DROP_PARAM);
   const rawDrop = entered(read(PRESSURE_DROP_PARAM));
   const dropUnit = parameterUnitForKind(dropParam, "pressure");
-  const drop = rawDrop !== undefined && dropUnit && dropUnit !== "in_wc" ? convert(rawDrop, dropUnit, "in_wc") : rawDrop;
+
   const flowParam = paramNamed(def, PRESSURE_DROP_AIRFLOW_PARAM);
   const rawFlow = positive(read(PRESSURE_DROP_AIRFLOW_PARAM));
   const flowUnit = parameterUnitForKind(flowParam, "flow_air");
-  const ratedFlow = rawFlow !== undefined && flowUnit && flowUnit !== "cfm" ? convert(rawFlow, flowUnit, "cfm") : rawFlow;
+  // Legacy unitless numbers use in. w.g. and CFM. An explicit unit of a
+  // different dimension invalidates the rating, including its flow basis.
+  const plainNumber = (p: typeof dropParam) => p?.kind === "number" && (!p.unit || p.unit === "none");
+  const validRating = (dropUnit || plainNumber(dropParam)) && (rawFlow === undefined || flowUnit || plainNumber(flowParam));
+  const drop = validRating && rawDrop !== undefined ? convert(rawDrop, dropUnit ?? "in_wc", "in_wc") : undefined;
+  const ratedFlow = rawFlow !== undefined ? convert(rawFlow, flowUnit ?? "cfm", "cfm") : undefined;
+  const cParam = paramNamed(def, LOSS_COEFFICIENT_PARAM);
+  const coefficient = plainNumber(cParam) || parameterUnitForKind(cParam, "dimensionless") === "1" ? entered(read(LOSS_COEFFICIENT_PARAM)) : undefined;
   const fromInstance = [PRESSURE_DROP_PARAM, PRESSURE_DROP_AIRFLOW_PARAM, LOSS_COEFFICIENT_PARAM].some((name) => part.values[name] !== undefined);
-  return entry(fromInstance ? "instance" : "type", drop, ratedFlow, entered(read(LOSS_COEFFICIENT_PARAM)));
+  return entry(fromInstance ? "instance" : "type", drop, ratedFlow, coefficient);
 }
 
 /** A part as a pressure step names it: its mark and what it is ("VD-3 volume damper"), else what it is. */

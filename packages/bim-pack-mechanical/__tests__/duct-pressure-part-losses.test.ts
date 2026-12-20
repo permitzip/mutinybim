@@ -253,6 +253,17 @@ describe("the value on the part type, and one placement's own", () => {
     expect(report(m).elements["vd-part"]?.lossPa).toBeCloseTo(0.002 * 6894.757, 1);
   });
 
+  it("leaves out a rating declared in an incompatible unit", () => {
+    const m = system(damperType({
+      typeParams: [{ name: "pressure_drop", label: "Unrelated pressure drop input", kind: "number", unit: "kw" }],
+      typeValues: { pressure_drop: 0.4 },
+    }));
+    const part = m.elements["vd-part"];
+    if (part?.kind !== "part") throw new Error("damper");
+    expect(partPressureEntry(m.elements, part)).toBeNull();
+    expect(report(m).partsWithoutDrop).toHaveLength(3);
+  });
+
   it("refuses a value that isn't a number, where it is written", () => {
     expect(() => setValues(system(), "vd-part", { "mechanical.pressure_drop": "lots" as unknown as number })).toThrow(/Air pressure drop is a number in in_wc/);
   });
