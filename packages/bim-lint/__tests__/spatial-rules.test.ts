@@ -60,6 +60,16 @@ describe("clearance-intrusion on linked slopes", () => {
     }
   });
 
+  it("keeps the review when a folded-back sheet has paired edges but no thickness", () => {
+    const m = new Model();
+    placePanel(m, { x: 10 * FT, y: 10 * FT });
+    // The same face twice, then a double-sided quad with different diagonals.
+    for (const indices of [[0, 1, 6, 6, 1, 0], [0, 1, 6, 0, 6, 7, 0, 7, 1, 1, 7, 6]]) {
+      expect(fired(m, "clearance-intrusion", ramp(indices.flatMap(i => xyz[i]!))))
+        .toEqual([expect.stringContaining("working space")]);
+    }
+  });
+
   it("checks a rooftop service zone above the local deck", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 20 * FT, y: 10 * FT });

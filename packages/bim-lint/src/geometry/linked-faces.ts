@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { clippedFaceContact, isReferenceTriangle } from "@permitzip/bim-kernel";
-import { aabbOfPoints, p3, type Aabb, type Convex, type P3 } from "./convex";
+import { aabbOfPoints, p3, triangleNormal, type Aabb, type Convex, type P3 } from "./convex";
 
 const dot = (p: P3, n: P3) => p.x * n.x + p.y * n.y + p.z * n.z;
 
@@ -59,19 +59,27 @@ export function linkedFaceCrossing(pieces: readonly Convex[], box: Aabb, xyz: re
 // Cache by the immutable occurrence so many zones can share the same roof.
 const closedBounds = new WeakMap<readonly number[], Aabb | null>();
 function shellBounds(xyz: readonly number[]): Aabb | null {
-  const edges = new Set<string>();
+  const edges = new Map<string, P3>();
   const points: P3[] = [];
-  const vertex = (i: number) => `${xyz[i]},${xyz[i + 1]},${xyz[i + 2]}`;
-  for (let i = 0; i < xyz.length; i += 3) {
-    const j = i % 9 === 6 ? i - 6 : i + 3;
-    const edge = `${vertex(i)}|${vertex(j)}`;
-    if (edges.has(edge)) return null;
-    edges.add(edge);
-    points.push(p3(xyz[i]!, xyz[i + 1]!, xyz[i + 2]!));
+  const point = (i: number) => p3(xyz[i]!, xyz[i + 1]!, xyz[i + 2]!);
+  const vertex = (p: P3) => `${p.x},${p.y},${p.z}`;
+  for (let i = 0; i < xyz.length; i += 9) {
+    const a = point(i), b = point(i + 3), c = point(i + 6);
+    const normal = triangleNormal(a, b, c);
+    if (!normal) return null;
+    for (const [from, to] of [[a, b], [b, c], [c, a]] as const) {
+      const edge = `${vertex(from)}|${vertex(to)}`;
+      if (edges.has(edge)) return null;
+      edges.set(edge, normal);
+    }
+    points.push(a, b, c);
   }
-  for (const edge of edges) {
+  for (const [edge, normal] of edges) {
     const [a, b] = edge.split("|");
-    if (!edges.has(`${b}|${a}`)) return null;
+    const adjacent = edges.get(`${b}|${a}`);
+    // Reversed copies and double-sided sheets also pair every edge.
+    // Faces folded flat onto one another give no evidence of a solid.
+    if (!adjacent || dot(normal, adjacent) <= -1 + 1e-9) return null;
   }
   return aabbOfPoints(points);
 }
