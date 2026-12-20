@@ -27,7 +27,6 @@ import {
   surfaceBoundPlacement,
   threeWayMerge,
   threeWayMergeSettings,
-  withTypeInstances,
   type BimElement,
   type BuildHistoryGraphInput,
   type CollapsedHistoryLayout,
@@ -556,9 +555,20 @@ export function evaluateClashes(
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
 ): readonly Finding[] {
-  const scope: ClashScope = options.scope ?? "all";
-  // An edited type touches its placed instances: they change shape with it.
   const scoped = touchedScopeOf(model, options, touchedIds)?.ids ?? touchedIds;
+  return evaluateScopedClashes(model, options, scoped, input, linkedSources);
+}
+
+// Re-expanding a bounded scope would add the next page of instances while
+// the report and junction preload still describe only the first page.
+function evaluateScopedClashes(
+  model: ModelState,
+  options: RawClashReportOptions,
+  scoped: readonly string[],
+  input?: ModelSlice | ModelState,
+  linkedSources?: readonly LinkedSurfaceSource[],
+): readonly Finding[] {
+  const scope: ClashScope = options.scope ?? "all";
   const ids =
     options.ids && options.ids.length > 0
       ? options.ids
@@ -771,7 +781,7 @@ export function evaluateClashReport(
   const linkedModels = effectiveIncludeLinked ? resolvedLinked.length : 0;
   const reach = touchedScopeOf(model, options, touchedIds);
   const scoped = reach?.ids ?? touchedIds;
-  const all = evaluateClashes(model, options, scoped, input, linkedSources);
+  const all = evaluateScopedClashes(model, options, scoped, input, linkedSources);
   const bySeverity = { error: 0, warning: 0, info: 0 };
   const byRule: Record<string, number> = {};
   for (const f of all) {
@@ -949,12 +959,8 @@ export interface OpenEndsReport {
 
 export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, touchedIds: readonly string[] = []): OpenEndsReport {
   const scope: ClashScope = spec.scope ?? "all";
-  const ids =
-    spec.ids && spec.ids.length > 0
-      ? spec.ids
-      : scope === "touched"
-        ? withTypeInstances(model.elements, touchedIds).ids
-        : undefined;
+  const reach = touchedScopeOf(model, spec, touchedIds);
+  const ids = spec.ids?.length ? spec.ids : reach?.ids;
   if (scope === "touched" && (!ids || ids.length === 0)) {
     return { scope, total: 0, runEnds: [], partConnectors: [], intentionalCount: 0, byDomain: {}, summary: "No open run ends or unconnected part connectors" };
   }
@@ -974,7 +980,8 @@ export function evaluateOpenEnds(model: ModelState, spec: OpenEndsSpec = {}, tou
     visible.length === 0
       ? `No open run ends or unconnected part connectors${intentionalCount > 0 ? ` (${intentionalCount} intentionally open)` : ""}`
       : `${visible.length} open end${visible.length === 1 ? "" : "s"} (${runEnds.length} run end${runEnds.length === 1 ? "" : "s"}, ${partConnectors.length} part connector${partConnectors.length === 1 ? "" : "s"})${intentionalCount > 0 && !spec.includeIntentional ? `, ${intentionalCount} intentionally open` : ""}`;
-  return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary };
+  const cut = touchedScopeWarning(reach);
+  return { scope, total: visible.length, runEnds, partConnectors, intentionalCount, byDomain, summary: cut ? `${cut} ${summary}` : summary };
 }
 
 export {
@@ -1162,8 +1169,9 @@ export const checks = {
     const raw = toRawOptions(spec);
     return onWorkingWithTouched(ctx, "checks.clashes", (model, touchedIds) => {
       const slice = sliceOf(ctx);
-      const all = evaluateClashes(model, raw, touchedIds, slice);
-      const cut = touchedScopeWarning(touchedScopeOf(model, raw, touchedIds));
+      const reach = touchedScopeOf(model, raw, touchedIds);
+      const all = evaluateScopedClashes(model, raw, reach?.ids ?? touchedIds, slice);
+      const cut = touchedScopeWarning(reach);
       if (cut) ctx.report("Clash check scope cut short", cut);
       if (slice && !slice.complete && !warnedContexts.has(ctx)) {
         ctx.report("Clash check scope", PARTIAL_CLASH_WARNING);

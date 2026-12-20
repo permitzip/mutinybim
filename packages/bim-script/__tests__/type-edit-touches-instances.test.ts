@@ -29,7 +29,9 @@ import {
   checks,
   defineScript,
   evaluateClashReport,
+  evaluateOpenEnds,
   evaluateSelfClashes,
+  evaluateSelfClashesOnModel,
   runScript,
   sliceModel,
   verifyLanded,
@@ -167,15 +169,44 @@ describe("a part type edit touches its placed parts", () => {
     expect(lowered.findings.resolved).toBe(1);
   });
 
+  it("one save can change two types while keeping multiple instance overrides", () => {
+    const other = "pt-other";
+    const placed = apply(model(), [{
+      type: "place_part", partId: "other-under", typeId: other, levelId: "L1", position: { x: 2400, y: 1500 },
+      offsetMm: 600, rotationDeg: 0, mark: "C-3", values: { room: "101", finish: "oak" },
+      partType: { ...cabinet(1600), instanceParams: [{ name: "room", label: "Room", kind: "text" }, { name: "finish", label: "Finish", kind: "text" }] },
+    } as Command]).model;
+    const changed = apply(placed, [{ type: "set_parameters", id: "other-under", scope: "instance", values: { room: "102", finish: "ash" } } as Command]).model;
+    const types = [other, TYPE_ID].map((typeId) => ({ typeId, definition: cabinet(2200) }));
+    // Dropping stored overrides without permission must still fail.
+    expect(() => apply(changed, [{ type: "save_part_types", types } as Command])).toThrow(/drops instance/);
+    const saved = apply(changed, [{ type: "save_part_types", preserveInstanceParams: true, types } as Command]);
+    expect(saved.model.elements["other-under"]).toMatchObject({ values: { room: "102", finish: "ash" } });
+    expect(new Set(saved.changedIds)).toEqual(new Set([other, TYPE_ID]));
+    expect(evaluateClashReport(saved.model, HARD, saved.changedIds).total).toBe(2);
+    expect(evaluateClashReport(saved.model, { ...HARD, ids: ["open"] }, saved.changedIds).total).toBe(0);
+    expect(verifyLanded({ before: changed, after: saved.model, preview: { base: changed, after: saved.model, changedIds: saved.changedIds } }).findings.introduced.filter((f) => f.rule === "clash-hard")).toHaveLength(2);
+  });
+
   it("past the reach limit the touched report reads the first parts by id and says how many it left out", () => {
-    const m = model();
+    const m = model(2200);
     const extra = Array.from({ length: TYPE_INSTANCE_REACH_LIMIT }, (_, i) => [`zz-${i}`, { ...m.elements.open, id: `zz-${i}`, position: { x: 20000 + i * 1000, y: 1500 } }]);
-    const big = { ...m, elements: { ...m.elements, ...Object.fromEntries(extra) } } as ModelState;
+    // Only the last id clashes. Expanding the first 5,000 ids again would incorrectly count it.
+    const { under, ...rest } = m.elements;
+    const big = { ...m, elements: { ...rest, ...Object.fromEntries(extra), "zzz-under": { ...under, id: "zzz-under" } } } as ModelState;
     const reach = withTypeInstances(big.elements, [TYPE_ID]);
     expect(reach).toMatchObject({ added: TYPE_INSTANCE_REACH_LIMIT, omitted: 2 });
-    expect(reach.ids.slice(1, 3)).toEqual(["open", "under"]);
+    expect(reach.ids.slice(1, 3)).toEqual(["open", "zz-0"]);
     const report = evaluateClashReport(big, { scope: "touched", types: ["hard"], detail: "summary" }, [TYPE_ID]);
     expect(report.warning).toContain(`reaches ${TYPE_INSTANCE_REACH_LIMIT + 2} placed elements`);
     expect(report.warning).toContain("other 2");
+    expect(report.total).toBe(0);
+    expect(evaluateOpenEnds(big, { scope: "touched" }, [TYPE_ID]).summary).toContain("other 2");
+    const guard = evaluateSelfClashesOnModel(big, [TYPE_ID]);
+    expect(guard).toMatchObject({ total: 0, scopeWarning: report.warning });
+    expect(guard.summary).not.toContain("guard passed");
+    const explicit = evaluateClashReport(big, { ...HARD, ids: ["zzz-under"] }, [TYPE_ID]);
+    expect(explicit.warning).toBeUndefined();
+    expect(explicit.total).toBe(1);
   });
 });

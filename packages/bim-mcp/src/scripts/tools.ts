@@ -1425,7 +1425,7 @@ async function checked(
   let selfClashes: SelfClashReport | undefined;
   try {
     const sc = evaluateSelfClashes(run.head, output, { features: run.slice.features });
-    if (sc.evaluated && sc.total > 0) selfClashes = sc;
+    if (sc.scopeWarning || (sc.evaluated && sc.total > 0)) selfClashes = sc;
   } catch {
     // Non-fatal preview enrichment; core checkScriptOutput already validated the edits.
   }

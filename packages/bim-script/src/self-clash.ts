@@ -2,6 +2,7 @@ import { executeCommand, withTypeInstances, withUpgradePolicy, type ModelState }
 import { withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import type { Severity } from "@permitzip/bim-lint";
 import { evaluateClashes } from "./kit-checks";
+import { touchedScopeWarning } from "./touched-scope";
 import { parseScriptOutput, type ScriptOutput } from "./output";
 
 /**
@@ -36,6 +37,8 @@ export interface SelfClashWarning {
 export interface SelfClashReport {
   /** True when the script created/edited at least one `run_segment`, `run_fitting`, or `part`. */
   readonly evaluated: boolean;
+  /** A type edit reached more placed elements than this guard checked. */
+  readonly scopeWarning?: string;
   /** Number of script-created/edited run/part elements checked. */
   readonly checkedElementCount: number;
   /** Total hard/self clashes detected on those elements. */
@@ -72,7 +75,9 @@ export function evaluateSelfClashesOnModel(
   options: SelfClashOptions = {},
 ): SelfClashReport {
   // An edited part type reshapes its placed parts: they are checked as touched.
-  const checkedIds = withTypeInstances(after.elements, touchedIds).ids.filter((id) => {
+  const reach = withTypeInstances(after.elements, touchedIds);
+  const cut = touchedScopeWarning(reach);
+  const checkedIds = reach.ids.filter((id) => {
     const el = after.elements[id];
     return el !== undefined && !("deleted" in el && el.deleted) && SELF_CLASH_KIND_SET.has(el.kind);
   });
@@ -85,7 +90,8 @@ export function evaluateSelfClashesOnModel(
       shown: 0,
       byRule: {},
       warnings: [],
-      summary: "No runs or parts were created or edited; self-clash guard skipped.",
+      ...(cut ? { scopeWarning: cut } : {}),
+      summary: cut ?? "No runs or parts were created or edited; self-clash guard skipped.",
     };
   }
 
@@ -142,7 +148,8 @@ export function evaluateSelfClashesOnModel(
     shown: warnings.length,
     byRule,
     warnings,
-    summary,
+    ...(cut ? { scopeWarning: cut } : {}),
+    summary: cut ? `${cut} Checked ${checkedIds.length} runs or parts and found ${total} hard/self clashes.` : summary,
   };
 }
 
