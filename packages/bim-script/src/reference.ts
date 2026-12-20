@@ -1567,6 +1567,24 @@ export interface HvacRatings {
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
+export interface HostedFinishSpec {
+  readonly expectedRevision: number; readonly id: string; readonly spaceId: string; readonly overheadSlabId: string;
+  readonly typeId: string; readonly outline: readonly { readonly x: Measure; readonly y: Measure }[];
+  readonly height: Measure; readonly minimumHeightAboveDatum: Measure; readonly minimumGapBelowSlab: Measure;
+  readonly assumption: "finish_only_support_not_designed"; readonly confirm?: string;
+}
+export interface HostedFinishReceipt {
+  readonly format: "mutiny.hosted-finish-review/v1"; readonly modelId: string; readonly revision: number;
+  readonly ceilingId: string; readonly spaceId: string; readonly levelId: string; readonly overheadSlabId: string;
+  readonly upperLevelId: string; readonly typeId: string; readonly outlineMm: readonly { x: number; y: number }[];
+  readonly planArea: Measure; readonly height: Measure; readonly undersideElevation: Measure; readonly gapToUnderside: Measure;
+  readonly minimumHeightAboveDatum: Measure; readonly minimumGapBelowSlab: Measure;
+  readonly assumption: "finish_only_support_not_designed"; readonly digest: string;
+}
+export type HostedFinishResult =
+  | { readonly status: "withheld"; readonly reason: string }
+  | { readonly status: "reviewed" | "proposed"; readonly receipt: HostedFinishReceipt };
+
 export type TitleReviewField = "project_name" | "project_number" | "contract_number" | TitleSignatureField;
 export type TitleSignaturePolicy = { readonly field: TitleSignatureField; readonly expectation: "required" } | { readonly field: TitleSignatureField; readonly expectation: "not_applicable"; readonly reason: string };
 export interface ReviewedTitleProfile {
@@ -2208,6 +2226,37 @@ export interface FloorRoomCoverageAreas { readonly area: Measure; readonly regio
 export type FloorRoomCoverage =
   | { readonly status: "not_checked"; readonly slabId: string; readonly reason: string; readonly excluded: readonly FloorRoomCoverageExclusion[] }
   | { readonly status: "checked"; readonly scope: "supplied_rooms_only"; readonly slabId: string; readonly levelId: string; readonly checkedRoomIds: readonly string[]; readonly excluded: readonly FloorRoomCoverageExclusion[]; readonly floorArea: Measure; readonly coveredArea: Measure; readonly unclaimed: FloorRoomCoverageAreas; readonly overlap: FloorRoomCoverageAreas };
+export interface StoreyWallFacePartCopySpec {
+  readonly circuit?: { readonly sourceLinkId: string; readonly copyLinkId: string; readonly panelId: string; readonly position: number };
+  readonly sourcePartId: string;
+  readonly sourceWallId: string;
+  readonly targetWallId: string;
+  readonly copyId: string;
+  readonly targetStation: Measure;
+  readonly targetSide: 1 | -1;
+  readonly reviewDigest?: string;
+}
+export interface WallFacePartCopyBasis {
+  readonly omittedHostIds: readonly string[];
+  readonly modelId: string;
+  readonly revision: number;
+  readonly remap: { readonly sourcePartId: string; readonly copyId: string; readonly sharedTypeId: string; readonly sourceWallId: string;
+    readonly targetWallId: string; readonly sourceLevelId: string; readonly targetLevelId: string };
+  readonly stationMm: number;
+  readonly side: 1 | -1;
+  readonly faceOffsetMm: number;
+  readonly heightAboveWallBaseMm: number;
+  readonly offsetMm: number;
+  readonly position: { readonly x: number; readonly y: number };
+  readonly rotationDeg: number;
+  readonly startsUnmarked: true;
+}
+export interface StoreyWallFacePartCopyBasis extends WallFacePartCopyBasis {
+  readonly circuit?: Readonly<{ sourceLinkId: string; copyLinkId: string; panelId: string; panelTypeId: string; sourcePosition: number; position: number; connector: string; port: string; startsUndescribed: true }>;
+}
+export type StoreyWallFacePartCopyReview =
+  | { readonly state: "not_checked" | "refused"; readonly reason: string }
+  | { readonly state: "reviewed" | "staged"; readonly basis: StoreyWallFacePartCopyBasis; readonly reviewDigest: string };
 export interface WallAlternativeBase { readonly modelId: string; readonly revision: number }
 export interface WallAlternativeDraft { readonly label: string; readonly base: WallAlternativeBase; readonly command: unknown }
 export interface WallAlternativesSpec { readonly wallIds: readonly string[]; readonly alternatives: readonly [WallAlternativeDraft, WallAlternativeDraft] }
@@ -2898,6 +2947,27 @@ export interface AssemblyThermalSummary {
   readonly uValueImperial: number | null;
   readonly missingThermalMaterials: readonly string[];
   readonly missingLayers: readonly AssemblyMissingLayer[];
+}
+export interface ElementLayers {
+  /** The layer set's id (\`project.…\` or an add-on's). */
+  readonly layerSet: string;
+  readonly name: string | null;
+  readonly layers: readonly {
+    readonly materialId: string;
+    /** The material's name; null when this model doesn't have it. */
+    readonly material: string | null;
+    readonly thicknessMm: number;
+    readonly function: string | null;
+  }[];
+  /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
+  readonly exteriorSide: "left" | "right" | null;
+  readonly totalMm: number;
+  /** The element's own thickness. Null: it states none (a type). */
+  readonly thicknessMm: number | null;
+  /** How far the layers may be from its thickness: 10 mm, or 2 % of it when that is more. */
+  readonly toleranceMm: number | null;
+  /** The layers add up to its thickness within \`toleranceMm\`. Null: it states no thickness. */
+  readonly fits: boolean | null;
 }
 export interface AssemblyThermalInspection {
   readonly elementId: string;
