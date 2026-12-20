@@ -132,6 +132,7 @@ export * from "./routing/system-graphics";
 export * from "./annotation/rich-text";
 export * from "./annotation/text-patch";
 export * from "./annotation/text-layout";
+export * from "./annotation/glyph-fallback";
 export * from "./annotation/text-note";
 export * from "./annotation/text-note-commands";
 export * from "./annotation/annotations";
