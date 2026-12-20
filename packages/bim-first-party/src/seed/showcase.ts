@@ -8331,7 +8331,11 @@ function buildShowcase(modelId: string): ModelState {
           grandTotals: false,
           itemize: true,
           presentation: { kind: "list" },
-          display: { textSizeMm: 2.3, emptyText: "—" },
+          display: {
+            textSizeMm: 2.3,
+            emptyText: "—",
+            graphics: { border: "box", headerFill: "light", zebraStripe: true },
+          },
         },
       },
     },
