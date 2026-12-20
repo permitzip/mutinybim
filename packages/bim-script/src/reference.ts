@@ -2711,6 +2711,7 @@ export interface SliceReader {
   /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. */
   ofKind<K extends string>(kind: K): (K extends Level["kind"] ? Level : BimElement & { readonly kind: K })[];
   levels(): Level[];
+  /** With reads.ids set to "selection", read the attached IDs. Pass selection_context to pin the saved target. */
   selection(): BimElement[];
   partTypes(pattern?: string): BimElement[];
   /** A part definition the host's library supplied for this run (name its id in reads.partTypes); equipment.place sends it for you. */
@@ -3147,7 +3148,7 @@ export interface CopyRejoined {
   readonly copyId: string; readonly port: string; readonly sourceId: string; readonly wasLinkedTo: { readonly elementId: string; readonly port: string };
   readonly to: { readonly elementId: string; readonly port: string }; readonly by: "linkTo" | "coincident";
 }
-export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId"; readonly was: string }
+export interface CopyDetached { readonly copyId: string; readonly field: "host" | "planeId" | "spaceId" | "supportedRunId"; readonly was: string }
 export interface LevelCopyResult {
   readonly level: string; readonly levelName: string; readonly ids: Readonly<Record<string, string>>;
   readonly openEnds: readonly CopyOpenEnd[]; readonly rejoined: readonly CopyRejoined[]; readonly detached: readonly CopyDetached[];
@@ -3358,7 +3359,7 @@ export interface ClashCheckSpec {
   readonly types?: readonly ClashType[];
   /** The lowest severity kept. A severity, not a clash type: "hard" goes in types. */
   readonly minSeverity?: "error" | "warning" | "info";
-  /** "touched": what this script edited (and what depends on it); "level"; "all". */
+  /** "touched": what this script edited (and what depends on it, the placed parts of an edited part type included); "level"; "all". */
   readonly scope?: "touched" | "level" | "all";
   readonly level?: string;
   /** Only findings within the scope radius (10 ft) of each id, or that depend on one. Scattered ids never check the span between them. */
