@@ -16,6 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.assignServiceRuns`](#routesassignserviceruns): Assign or replace the physical run segments of a service link, such as a feeder's conduit.
 - [`routes.catalogKey`](#routescatalogkey): Compare service catalog names and marks the way the model does.
 - [`routes.serviceDesign`](#routesservicedesign): Read a service link's current design for its active adapter.
+- [`routes.tracePath`](#routestracepath): Trace a physical conductor path through 1–128 ordered rigid segments and smooth bends on one level and system.
 - [`routes.setSupport`](#routessetsupport): Attach a support declaration to one straight run on the same level.
 - [`routes.supportedRun`](#routessupportedrun): Read the declared segment id on a support part, or null.
 - [`routes.serviceRuns`](#routesserviceruns): Read the run segment IDs assigned to a service link, including edits in this script.
@@ -406,6 +407,36 @@ export default defineScript({
     // Change only the description. Keep both raceways and the sizing basis.
     ctx.note({ publicNote: "Update the remarks on the shared Showcase feeder type." });
     ctx.edit({ type: "save_catalog_entry", entry: { ...entry, type: "feeder_type", description: "Panel feeders to HP-1 and LP-1" } });
+  },
+});
+```
+
+</details>
+
+## routes.tracePath
+
+Trace a physical conductor path through 1–128 ordered rigid segments and smooth bends on one level and system. Read run_segment, run_fitting, part and mep_system. Returns trimmed straights, 3D bend samples in mm and true centerline length including arcs. Open ends retain length. Missing joints, branches, caps and unsupported paths return broken with null length. Linked means both ends reach part ports. Verify the intended terminals and add tails separately. Does not place wires or change plan graphics.
+
+```ts
+tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace
+```
+
+Topics: physical wire path, routed wire length, conduit centerline, conductor path, raceway length, bend allowance, developed run length, trace conduit, cable route, wire takeoff, wire pull, conduit bend, smooth elbow
+
+<details><summary>Example script</summary>
+
+```ts
+/** On Showcase E-104, measure one duct bank way and check its ends. */
+import { defineScript, routes } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { kinds: ["run_segment", "run_fitting", "part", "mep_system"] }, parameters: {},
+  run(ctx) {
+    const trace = routes.tracePath(ctx, ["db-1-r1c1-s1", "db-1-r1c1-s2"]);
+    ctx.report("Way 1 centerline, excluding conductor tails", {
+      status: trace.status, issues: trace.issues, lengthMm: trace.lengthMm, levelId: trace.levelId,
+      bends: trace.pieces.filter(piece => piece.radiusMm !== undefined),
+    });
   },
 });
 ```

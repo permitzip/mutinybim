@@ -1,3 +1,5 @@
+import { tracePath, type PathTrace } from "./kit-trace-path";
+export type { PathTrace, PathPiece } from "./kit-trace-path";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
@@ -502,6 +504,10 @@ export const routes = {
   /** Read the current assignment, including this script's edits. A partial route may be assigned. */
   serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
     return [...(serviceLink(ctx, linkId).realizedBy ?? [])];
+  },
+  /** Trace the physical centerline of an ordered series of runs including their radius elbows. */
+  tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace {
+    return onWorking(ctx, "routes.tracePath", model => tracePath(ctx, model, segmentIds));
   },
   /** Compare service catalogue names with the same rules as the model. */
   catalogKey,
