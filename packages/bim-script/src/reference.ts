@@ -2278,6 +2278,8 @@ export interface PartConnectorRead {
   readonly x: Measure; readonly y: Measure; readonly z: Measure; readonly elevation: Measure;
   readonly direction: { readonly x: number; readonly y: number; readonly z: number }; readonly headingDeg: number | null;
   readonly size: { readonly shape: "round"; readonly diameter: Measure } | { readonly shape: "rect"; readonly width: Measure; readonly height: Measure } | { readonly shape: "none" };
+  /** A rectangular opening's width direction as placed (unit vector, model axes); null for other shapes or a type that declares none. */
+  readonly widthAxis: { readonly x: number; readonly y: number; readonly z: number } | null;
   readonly joinedTo: { readonly elementId: string; readonly port: string } | null;
   readonly part: PartPlacementRead;
   /** A plan point out along the facing (and to its left by left); route points square to a turned part. */
@@ -3331,6 +3333,8 @@ export interface BuildingCodeReport { readonly code: string; readonly summary: {
 export type ClashType = "hard" | "self" | "soft" | "clearance" | "dedicated_space" | "ceiling" | "placement" | "connectors" | "junctions" | "structure" | "door_clearance";
 /** routes.hostedOn: one fitting hosted on a straight piece. A double fitting (two branches from opposite sides at one station) has openings \`branch\` and \`branch_2\`. */
 export interface HostedFittingInfo { readonly id: string; readonly family: string | null; readonly label: string; readonly stationMm: number; readonly double: boolean; readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[]; }
+/** routes.section: a straight piece's cross-section as drawn. widthAxis and heightAxis are unit vectors on the model's axes; plumb is a riser or drop. */
+export interface RunSectionRead { readonly segmentId: string; readonly size: RunSize; readonly plumb: boolean; readonly widthAxis: { readonly x: number; readonly y: number; readonly z: number }; readonly heightAxis: { readonly x: number; readonly y: number; readonly z: number }; }
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */

@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, runNeighbours, sceneToSvg, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, elementsAabb, executeCommand, fieldText, lengthText, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, withUpgradePolicy, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -1420,6 +1420,39 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const tapB = r.model.elements[b.branches[0]!];
     expect(field<{ z: number }>(tapB, "position")!.z - Math.min(b.start.z, b.end.z)).toBeCloseTo(300, 0);
     expect(r.label).toBe("Capped 3 open riser feet: A in place, B at its tap's end clearance, C at the height given");
+  }, 120_000);
+
+  it("unit-drop-to-fitting: each rectangular drop between a unit's opening and the box below covers both openings, square and turned 30°", async () => {
+    const r = await run("unit-drop-to-fitting");
+    const reported = (r.report?.find((x) => x.label === "Drop sections against the unit openings")?.value ?? []) as readonly { unit: string; segment: string; turnedDeg: number; ductWidthAxis: { x: number; y: number }; matches: boolean }[];
+    expect(reported.map((d) => [d.unit, d.segment, d.turnedDeg, d.matches])).toEqual([["RTU-1", "sa-drop-1-s1", 0, true], ["RTU-2", "sa-drop-2-s1", 30, true]]);
+    expect(reported[0]?.ductWidthAxis).toMatchObject({ x: 1, y: 0 });
+    expect(reported[1]?.ductWidthAxis.x).toBeCloseTo(Math.cos(Math.PI / 6), 5);
+    expect(reported[1]?.ductWidthAxis.y).toBeCloseTo(Math.sin(Math.PI / 6), 5);
+    const plan = (points: readonly { x: number; y: number }[]) => points.map((q) => `${Math.round(q.x)},${Math.round(q.y)}`).sort();
+    for (const n of [1, 2]) {
+      const seg = r.model.elements[`sa-drop-${n}-s1`];
+      if (seg?.kind !== "run_segment") throw new Error(`drop ${n} is missing`);
+      // One plumb piece, joined straight to the two connectors: nothing but the openings says which way it lies.
+      expect(ofKind(r.model, "run_fitting")).toHaveLength(0);
+      expect(seg.widthAxis).toBeUndefined();
+      const ring = segmentRings(r.model.elements, seg).start;
+      const drawn = [0, 1, 2, 3].map((k) => ringPoint(ring, Math.PI / 4 + (k * Math.PI) / 2));
+      for (const [end, connectorId] of [["start", "supply"], ["end", "feed"]] as const) {
+        const link = seg.links[end];
+        expect(link?.port).toBe(connectorId);
+        const part = r.model.elements[link?.elementId ?? ""];
+        const type = part?.kind === "part" ? r.model.elements[part.typeId] : undefined;
+        if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error(`drop ${n} ${end} joins no part`);
+        const at = partConnector(part, type, connectorId)!;
+        // The opening's corners from the part alone: 24" along its own +X, 12" across, turned with the part.
+        const a = (part.rotationDeg * Math.PI) / 180;
+        const [ux, uy] = [Math.cos(a), Math.sin(a)];
+        const opening = [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([sw, sh]) => ({ x: at.position.x + sw! * 304.8 * ux - sh! * 152.4 * uy, y: at.position.y + sw! * 304.8 * uy + sh! * 152.4 * ux }));
+        expect(plan(drawn)).toEqual(plan(opening));
+      }
+    }
+    expect(r.model.elements["sa-drop-2-s1"]).toMatchObject({ kind: "run_segment", size: { shape: "rect", width: 609.6, height: 304.8 } });
   }, 120_000);
 
   it("copy-to-typical-floors: unit 1B's runs, tap, diffusers and soffit copied to Levels 2 and 3 with links rewired and the main's end open (#1275); unit 1A rejoined to each floor's air handler (#1372)", async () => {

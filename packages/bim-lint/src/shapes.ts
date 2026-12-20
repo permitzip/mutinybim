@@ -10,6 +10,7 @@ import {
   flexRings,
   ringPoint,
   runOuterSize,
+  segmentWidthAxis,
   mountedGeometry,
   mountedPositions,
   mountPoint,
@@ -103,10 +104,10 @@ export function placedFloor(elements: Elements, el: { readonly placement?: { rea
   return named === null ? { floorMm: ASSUMED_FLOOR_FALLBACK, layer: name } : { floorMm: named, layer: null };
 }
 
-/** A ring of a run's cross-section at `center`, facing along `along`. */
-function ring(center: RunPoint, along: RunPoint, size: RunSize): P3[] {
+/** A ring of a run's cross-section at `center`, facing along `along`; `across` is the width axis of one that stands plumb. */
+function ring(center: RunPoint, along: RunPoint, size: RunSize, across: RunPoint = { x: 1, y: 0, z: 0 }): P3[] {
   const t = scale3(along, 1 / Math.max(len3(along), 1e-9));
-  const w = widthAxisFor(t, { x: 1, y: 0, z: 0 });
+  const w = widthAxisFor(t, across);
   let h = cross3(t, w);
   const hl = len3(h);
   h = scale3(h, 1 / Math.max(hl, 1e-9));
@@ -549,7 +550,11 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       return {
         role: "mep",
         box: lineBox(a, b, halfExtent(outer)),
-        pieces: () => [loftConvex(ring(a, along, outer), ring(b, along, outer))],
+        pieces: () => {
+          // A riser with flat sides is tested the way it is drawn (the kernel's width axis), not always square to plan.
+          const across = outer.shape === "rect" || outer.shape === "oval" ? segmentWidthAxis(elements, el) : undefined;
+          return [loftConvex(ring(a, along, outer, across), ring(b, along, outer, across))];
+        },
       };
     }
     case "run_fitting": {
