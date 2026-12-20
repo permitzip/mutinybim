@@ -71,12 +71,17 @@ export function hostedPlans(list: (model: string) => Promise<readonly IfcReferen
     try {
       const backgrounds: Drawn[] = [], skipped: Skipped[] = [];
       let failure: keyof typeof planMessages | undefined;
-      let total = 0;
-      for (const ref of refs) {
-        if (cut.excludeReferenceIds?.includes(ref.id)) continue;
+      // Admit the entire visible cut before opening any source. A worker on an
+      // earlier link must not hide a known aggregate limit or do needless work.
+      const visible = refs.filter(ref => !cut.excludeReferenceIds?.includes(ref.id)).map(ref => {
         const v = ref.versions.find(v => v.id === ref.currentVersionId);
-        if (!v || !await allowed()) throw new Error("Plan unavailable.");
-        if ((total += v.bytes) > 150 * 1024 ** 2) { failure = "bytes"; break; }
+        if (!v) throw new Error("Plan unavailable.");
+        return { ref, v };
+      });
+      if (visible.reduce((sum, { v }) => sum + v.bytes, 0) > 150 * 1024 ** 2) failure = "bytes";
+      for (const { ref, v } of visible) {
+        if (failure) break;
+        if (!await allowed()) throw new Error("Plan unavailable.");
         const upload = await uploads.find(model, v.fileId);
         if (!upload?.committed || upload.category !== "ifc" || upload.model_id !== model || upload.id !== v.fileId || upload.size_bytes !== v.bytes)
           throw new Error("Missing IFC.");

@@ -267,11 +267,23 @@ test("a single plan names its source budget only with a current grant and never 
   await expect(render(async () => false)).rejects.toThrow("The linked plan is unavailable.");
   let calls = 0;
   await expect(render(async () => ++calls === 1)).rejects.toThrow("The linked plan is unavailable.");
+  // The combined budget must be checked before opening even the smallest source.
+  const atLimit = { ...huge, versions: huge.versions.map(v => ({ ...v, bytes: 150 * 1024 ** 2 })) };
+  refs = [fixture("tiny"), atLimit];
+  await expect(render()).rejects.toThrow("150 MiB");
+  expect(find).not.toHaveBeenCalled();
+  await expect(load("m-1", { kind: "plan", level: "Level 1", cutHeightMm: 1200,
+    excludeReferenceIds: ["tiny", link.id] }, allow)).resolves.toEqual({ backgrounds: [], skipped: [] });
   refs = Array.from({ length: 9 }, (_, i) => fixture(String(i)));
   await expect(render()).rejects.toThrow("8 linked");
   await expect(scriptPlans(model, [view], async () => { throw new Error("private worker path"); }, allow))
     .rejects.toThrow(/^The linked plan is unavailable\. Check access and the current IFC revision before retrying\.$/);
   expect(find).not.toHaveBeenCalled();
+  // Exactly the limit is admissible when the small link is hidden.
+  refs = [fixture("tiny"), atLimit];
+  await expect(load("m-1", { kind: "plan", level: "Level 1", cutHeightMm: 1200,
+    excludeReferenceIds: ["tiny"] }, allow)).rejects.toThrow("Missing IFC.");
+  expect(find).toHaveBeenCalledTimes(1);
   refs = [];
   await expect(render()).resolves.toEqual({ v: [] });
 });
