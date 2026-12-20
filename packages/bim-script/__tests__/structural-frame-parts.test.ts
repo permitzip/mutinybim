@@ -188,7 +188,7 @@ describe("equipment.setClass", () => {
       "base plate and brace rod reported as hard clash",
       "set the class of a placed part",
     ]) {
-      expect(top(q)).toEqual(expect.arrayContaining([expect.stringMatching(/^(kit:equipment\.setClass|example:structural-frame-parts)$/)]));
+      expect(top(q)).toEqual(expect.arrayContaining([expect.stringMatching(/^(function:equipment\.setClass|example:structural-frame-parts)$/)]));
     }
   });
 });
