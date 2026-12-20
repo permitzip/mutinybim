@@ -12,6 +12,7 @@
  */
 import { DEFAULT_SETTINGS, planCommit, segmentRings, ringPoint, type Command, type ModelState, type PartTypeDefinition, type RunSegment, type RunSize } from "@permitzip/bim-kernel";
 import { elementShape } from "../src";
+import { IndexState } from "../src/index-state";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -86,6 +87,30 @@ describe("a rectangular riser's clash body", () => {
     expect(s.drawn.y).toBeCloseTo(12 * IN, 3);
     expect(s.clash.x).toBeCloseTo(s.drawn.x, 3);
     expect(s.clash.y).toBeCloseTo(s.drawn.y, 3);
+  });
+
+  it("a cached drop follows changes to the opening's placement and shared type", () => {
+    let m = empty();
+    m = commit(m, { type: "place_part", partId: "rtu", typeId: "pt-rtu", partType: boxType("Rooftop unit", "bottom", [1, 0, 0]), levelId: "lvl-1", position: { x: 0, y: 0 }, offsetMm: 12 * FT, mark: "RTU-1" });
+    m = commit(m, {
+      type: "route_run", idPrefix: "d", levelId: "lvl-1", domain: "duct", size: WIDE, elevationMm: 10 * FT, system: SA,
+      points: [{ x: 0, y: 0, elevationMm: 10 * FT }], from: { kind: "part", partId: "rtu", connectorId: "supply" },
+    });
+    const idx = new IndexState(m.elements);
+    idx.buildAll();
+    const width = () => {
+      const pts = idx.body("d-s1")!.pieces().flatMap((piece) => piece.points);
+      return Math.max(...pts.map(q => q.x)) - Math.min(...pts.map(q => q.x));
+    };
+    expect(width()).toBeCloseTo(24 * IN, 3);
+    const rtu = m.elements.rtu;
+    const type = m.elements["pt-rtu"];
+    if (rtu?.kind !== "part" || type?.kind !== "part_type") throw new Error("Missing test unit.");
+    const moved = { ...m.elements, rtu: { ...rtu, rotationDeg: 90 } };
+    idx.apply(moved, ["rtu"]);
+    expect(width()).toBeCloseTo(12 * IN, 3);
+    idx.apply({ ...moved, "pt-rtu": { ...type, definition: boxType("Rooftop unit", "bottom", [0, 1, 0]) } }, ["pt-rtu"]);
+    expect(width()).toBeCloseTo(24 * IN, 3);
   });
 
   it("leaves a level run as it was: width level and square to travel", () => {
