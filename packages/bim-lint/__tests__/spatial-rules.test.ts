@@ -120,6 +120,19 @@ describe("floating-equipment with a stated host", () => {
     expect(fired(m, "floating-equipment", ramp(FT))).toEqual([expect.stringContaining("RTU-1 is 1'-0\" above")]);
   });
 
+  it("keeps the stated link across a version change and never guesses between duplicate host IDs", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host: { ...roofHost, topMm: ROOF_ELEVATION - 6 * IN } });
+    const old = ramp(FT)[0]!, current = ramp(2 * FT)[0]!;
+    const next = { ...current, linkId: roofHost.referenceId, modelId: "linked-arch-v4" };
+    expect(fired(m, "floating-equipment", [next])).toEqual([expect.stringContaining("moved down 0'-6\"")]);
+    const matching = old.elements.find(e => e.globalId === roofHost.globalId)!;
+    for (const elements of [[matching, ...current.elements], [...current.elements, matching]]) {
+      expect(fired(m, "floating-equipment", [{ ...current, elements }])).toEqual([expect.stringContaining("more than one")]);
+    }
+  });
+
   it("keeps bounds review for an invalid face set or a seat outside the supplied triangles", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });

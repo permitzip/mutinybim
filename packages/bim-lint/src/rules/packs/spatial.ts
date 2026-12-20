@@ -4,7 +4,7 @@ import { measurePair, prismConvex, type Aabb, type Convex } from "../../geometry
 import { linkedTopAt } from "../../geometry/linked-faces";
 import type { BodyRecord } from "../../index-state";
 import { convexHull2, sweepWitnessPieces } from "../../shapes";
-import type { LinkedKind } from "../../types";
+import type { LinkedElement, LinkedKind } from "../../types";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 
@@ -396,6 +396,19 @@ function buildingAbove(ctx: RuleContext, zone: PlacedClearance, x: number, y: nu
   return { structureMm, suspendedCeilingMm };
 }
 
+// An index is immutable for one linked version and placement. Build this
+// lookup once, preserving ambiguity instead of letting file order pick a roof.
+const linkedHosts = new WeakMap<readonly LinkedElement[], Map<string, LinkedElement | null>>();
+function linkedHost(elements: readonly LinkedElement[], id: string): LinkedElement | null | undefined {
+  let byId = linkedHosts.get(elements);
+  if (!byId) {
+    byId = new Map();
+    for (const el of elements) byId.set(el.globalId, byId.has(el.globalId) ? null : el);
+    linkedHosts.set(elements, byId);
+  }
+  return byId.get(id);
+}
+
 /**
  * For a part that names its host: the floating-equipment finding (or none
  * when it sits on it), worded from the host. Undefined when the part names no
@@ -419,8 +432,12 @@ export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleCo
   }
   const host = el.host;
   if (host.kind === "linked" && ctx.config.include_linked) {
-    const model = ctx.linked.find((m) => m.modelId === host.referenceId);
-    const element = host.globalId ? model?.elements.find((e) => e.globalId === host.globalId) : undefined;
+    const model = ctx.linked.find(m => m.linkId === host.referenceId) ?? ctx.linked.find(m => m.modelId === host.referenceId);
+    const element = model && host.globalId ? linkedHost(model.elements, host.globalId) : undefined;
+    if (model && element === null) {
+      return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at,
+        message: clip(`${name}'s host ${host.name} matches more than one element in ${model.label}. Check the linked IFC IDs before seating it again.`) };
+    }
     if (model && host.globalId && !element) {
       return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at, message: clip(`${name}'s host ${host.name} is no longer in ${model.label}`), fix: { tool: "bim_set_part_host", hint: `stand ${name} on the roof as the linked model has it now` } };
     }
