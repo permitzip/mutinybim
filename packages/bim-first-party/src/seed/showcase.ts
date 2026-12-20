@@ -7824,7 +7824,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortLegSheet(m));
   m = runCmds(m, showcaseRegisterRuns());
   m = runCmds(m, showcaseRegisterSheet(m));
-  // M-217: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.
+  // M-218: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.
   m = runCmds(m, showcaseUnitDrops());
   m = runCmds(m, showcaseUnitDropSheet(m));
   // M-206 (#1345): open duct riser feet capped in place, at the tap's end clearance and at a chosen height.
