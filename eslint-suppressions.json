@@ -1326,6 +1326,11 @@
       "count": 3
     }
   },
+  "packages/bim-kernel/src/elements/member-section.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 35
+    }
+  },
   "packages/bim-kernel/src/elements/section-sweep.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 37
@@ -1412,6 +1417,11 @@
       "count": 1
     }
   },
+  "packages/bim-kernel/src/import/member-outline.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    }
+  },
   "packages/bim-kernel/src/import/piece-evidence.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 10
@@ -1434,7 +1444,7 @@
   },
   "packages/bim-kernel/src/import/rules.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 14
     }
   },
   "packages/bim-kernel/src/joins/carry.ts": {
@@ -2641,11 +2651,6 @@
       "count": 1
     }
   },
-  "packages/bim-pack-structural/src/bodies.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 9
-    }
-  },
   "packages/bim-pack-structural/src/column-head-contact.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -2667,9 +2672,6 @@
     }
   },
   "packages/bim-pack-structural/src/sections-precast.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    },
     "no-restricted-syntax": {
       "count": 1
     }
@@ -2908,7 +2910,7 @@
   },
   "packages/bim-script/src/reference-entries.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 79
+      "count": 80
     }
   },
   "packages/bim-script/src/sheet-values-check.ts": {
