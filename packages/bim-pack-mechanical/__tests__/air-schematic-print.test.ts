@@ -110,7 +110,7 @@ describe("air schematic: a cap is not a terminal", () => {
     const drawn = layout(small.model, BASE);
     expect(textsOf(drawn.items).filter((t) => /\b0 CFM\b/.test(t))).toEqual([]);
     for (const id of small.capIds) {
-      const [from, to] = drawn.ranges[id] ?? [0, 0];
+      const [from, to] = drawn.ranges?.[id] ?? [0, 0];
       const own = drawn.items.slice(from, to).filter((it) => it.nodeId === id);
       // One heavy bar across the line, nothing closed around it.
       expect(own).toHaveLength(1);

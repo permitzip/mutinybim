@@ -930,18 +930,19 @@ export default defineScript({
     // 3. East: the main, one step every 10 ft, each smaller than the last. Each step has a round tap to a diffuser with
     //    a volume damper cut into it (one part on the line). The last step's end is capped.
     const diffuser = (n: number, x: number, y: number) => equipment.place(ctx, { id: `fit-sd-${n}`, type: "example.fit.ceiling-diffuser", level, at: at(x, y), height: ft(8), mark: `SD-F${n}` });
-    let from = fitting.connector("east");
+    let previous: string | undefined; // the main's last piece so far
     for (let k = 1; k <= STEPS; k++) {
       const x0 = 2 + (k - 1) * 10;
       const main = routes.along(ctx, {
-        id: `fit-sa-main${k}`, level, domain: "duct", size: routes.rect(inch(20 - (k - 1) * 2), inch(12)), system: sa, height: ft(10), from,
+        id: `fit-sa-main${k}`, level, domain: "duct", size: routes.rect(inch(20 - (k - 1) * 2), inch(12)), system: sa, height: ft(10),
+        from: previous ? routes.atRunEnd(previous, "end") : fitting.connector("east"),
         points: k === 1 ? [at(x0 + 10, 0)] : [at(x0, 0), at(x0 + 10, 0)],
         ...(k === STEPS ? { capEnd: true } : {}),
       });
       const y = k % 2 === 0 ? 8 : -8;
       const tap = routes.branch(ctx, { id: `fit-sa-br${k}`, trunk: main.segment(1), level, domain: "duct", size: routes.round(inch(8)), system: sa, height: ft(10), points: [at(x0 + 5, 0), at(x0 + 5, y)], to: diffuser(k, x0 + 5, y).connector("neck") });
       mechanical.placeDamper(ctx, { id: `fit-vd${k}`, segment: tap.segment(1), kind: "volume", fraction: 0.5, mark: `VD-F${k}` });
-      from = routes.atRunEnd(main.segment(1), "end");
+      previous = main.segment(1);
     }
 
     // 4. West: a short capped trunk 13 7/8" wide, and off it a capped sub-trunk feeding two more diffusers.
