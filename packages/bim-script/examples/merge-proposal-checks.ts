@@ -17,8 +17,12 @@
  * with their checks. It changes nothing, so it also runs where the host
  * keeps no proposals (it reports none).
  *
- * Step "propose" requests a merge into the current branch’s parent.
- * Some hosts ask an editor to submit the proposal from the branch header.
+ * Step "propose" requests a merge into the current branch’s parent. The
+ * preview shows the proposal (target, both heads, parts, conflicts) and
+ * submits nothing; the person approves every apply. On hosted MutinyBIM the
+ * approved apply saves the same proposal as Propose merge in the editor's
+ * branch header, for the person, naming the assistant. Its reviewers see it
+ * in Checklist › Merges waiting for you. Proposing again refreshes it.
  *
  * On Showcase (`npm run demo`), sheet G-711 walks through the seeded branch
  * "Merge checks demo (CRAH relocation)": a duplicate CRAH placed on top of

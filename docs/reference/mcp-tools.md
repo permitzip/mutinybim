@@ -48,7 +48,7 @@ Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `questions`?
 
 ### bim_query_elements
 
-On large models, pass level and optionally zone. Filter by kind, class or discipline to get elements (inches, feet, CFM), service links and revision. The default limit is 50. An unknown class returns an error.
+On large models, pass level and optionally zone. Filter by kind, class or discipline to get elements (inches, feet, CFM), service links and revision. The default limit is 50. An unknown kind or class returns an error.
 
 Input: `project_id`?, `model_id`, `branch`?, `level`?, `zone`?, `kinds`?, `class`?, `discipline`?, `ids`?, `limit`?, `why`?, `if_removed`?
 

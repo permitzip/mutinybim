@@ -344,7 +344,7 @@ export interface ChainSpec {
   readonly material?: string;
   readonly values?: Values;
   readonly label?: string;
-  /** Ids start with this; absent: a fresh id from the run's seed. */
+  /** Ids start with this: `<id>-1`, `<id>-2`…, each at most 200 characters whole, so leave room for the last `-<n>`; absent: a fresh id from the run's seed. */
   readonly id?: string;
 }
 

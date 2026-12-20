@@ -6,6 +6,8 @@
  * One Node process, no framework; see README.md.
  */
 import { byteRange, mediaType, uploadInput } from "./uploads";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -19,7 +21,7 @@ import { build } from "esbuild";
 import postcss from "postcss";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parseAgentSubject, parseBranchModelId } from "@permitzip/bim-kernel";
-import { createDefaultThermalAnalysisRunner, resolveThermalWorkerEnv, TOOL_FAMILIES } from "@permitzip/bim-mcp";
+import { createDefaultThermalAnalysisRunner, RenderJobError, renderServiceRenderer, resolveThermalWorkerEnv, TOOL_FAMILIES, type PresentationRenderer, type RenderServiceClientOptions } from "@permitzip/bim-mcp";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
   AnalyticalDesignDaySolver,
@@ -170,6 +172,30 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly mailer?: Mailer | null;
 }
 
+/**
+ * Who makes presentation renders: the render machine when one is configured,
+ * else (undefined) a render job on this machine, as before. A render machine
+ * that can't be reached refuses the render in words unless the operator chose
+ * MUTINYBIM_WEB_RENDER_FALLBACK=local: rendering here instead would load the
+ * shared machine the render machine exists to spare, and hide the outage.
+ */
+export function renderMachineFor(
+  config: Pick<WebConfig, "render">,
+  log: (line: string) => void = (line) => console.warn(`[mutinybim-web] ${line}`),
+  /** Tests shorten how long a stopped render machine is waited for. */
+  client: Pick<RenderServiceClientOptions, "wakeMs"> = {},
+): PresentationRenderer | undefined {
+  const chosen = config.render;
+  if (!chosen) return undefined;
+  if ("issue" in chosen) {
+    log(chosen.issue);
+    return async () => {
+      throw new RenderJobError(chosen.issue);
+    };
+  }
+  return renderServiceRenderer({ ...client, url: chosen.url, secret: chosen.secret, fallback: chosen.fallback, ...(chosen.build ? { build: chosen.build } : {}), log });
+}
+
 /** The scripts setting as a runner: the sealed box (default), off, or this computer's own runner (loopback servers only). */
 function scriptsFor(config: WebConfig): HostedScripts {
   const chosen = config.scripts ?? { mode: "sealed" };
@@ -249,6 +275,8 @@ function uploadPage(url: URL) {
   const raw = url.searchParams.get("page");
   return raw && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : 0;
 }
+
+const compress = promisify(gzip);
 
 function json(res: ServerResponse, status: number, body: unknown): void {
   send(res, status, "application/json", JSON.stringify(body));
@@ -1511,6 +1539,11 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         const merges = await models.mergesFor?.(input.projectId);
         if (!merges) return json(res, 503, { error: "This host does not support branch review." });
         const result = await merges.handle({ userId: user.id, tokenHash: digest(token) }, input.request);
+        // Only the on-demand comparison carries two full model snapshots.
+        if ("comparison" in result && result.comparison && req.headers["accept-encoding"]?.split(",").some(v => v.trim() === "gzip")) {
+          const compressed = await compress(JSON.stringify(result), { level: 1 });
+          return send(res, 200, "application/json", compressed, { "content-encoding": "gzip", vary: "Accept-Encoding" });
+        }
         return json(res, 200, result);
       } catch (err) {
         if (err instanceof MergeRefusal) return json(res, err.status, { error: err.message });
@@ -2933,6 +2966,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     attachConnection(person, actorId, modelFromUrl, endpoint, savedSnapshotReceipts, { kind: "assistant" });
 
   const hostedScripts = options.scripts ?? scriptsFor(config);
+  const renderer = renderMachineFor(config);
   const thermalAnalysisRunner = createDefaultThermalAnalysisRunner({
     resolveWorker: () => resolveThermalWorkerEnv(process.env),
     fetchImpl: createThermalWorkerFetch(),
@@ -2947,6 +2981,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     canPublishFilesFrom: (modelId) => models.filesCanPublishFrom(modelId),
     bearerExportDownloads: !options.withVerifiedSession,
     setFiles: (personId) => fileStore.setFilesFor(personId), saveExport: (input) => fileStore.saveExport(input),
+    ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces } : {}),
     ...(ifc && uploads ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     runAnalyses: thermalAnalysisRunner,
