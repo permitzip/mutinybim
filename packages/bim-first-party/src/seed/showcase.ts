@@ -1912,6 +1912,29 @@ function buildShowcase(modelId: string): ModelState {
   const dcwL2EW = findSeg(m, "dcw-riser", (s) => Math.abs(s.start.z - (H1 + 520)) < 20 && Math.abs(s.end.x - s.start.x) > 500);
   const dcwWhTopHoriz = findSeg(m, "dcw-wh", (s) => Math.abs(s.start.z - Math.round(6.0 * FT)) < 20 && Math.abs(s.end.z - Math.round(6.0 * FT)) < 20 && Math.abs(s.end.y - s.start.y) > 200);
   m = runCmds(m, [
+    // Structural Load Criteria is a persistent project record, shown only as criteria. These synthetic values are not adopted design loads and are not applied to the gravity load path.
+    {
+      type: "save_catalog_entry",
+      entry: {
+        type: "structural_load_criteria",
+        name: "Project",
+        levels: {
+          L1: {
+            classification: "floor",
+            superimposedDeadLoad: { value: 0, unit: "psf", source: "Synthetic Showcase explicit-zero example; not an engineering criterion." },
+          },
+          L2: {
+            classification: "floor",
+            floorLiveLoad: { value: 40, unit: "psf", source: "Synthetic Showcase script demonstration only; not an adopted or engineering criterion." },
+          },
+          ROOF: {
+            classification: "roof",
+            superimposedDeadLoad: { value: 5, unit: "psf", source: "Synthetic Showcase example; not an engineering criterion." },
+            equipmentAllowance: { value: 0, unit: "psf", source: "Synthetic Showcase explicit-zero example; not an equipment weight." },
+          },
+        },
+      },
+    },
     // Configure project plumbing demand curve (ASHRAE Curve D for office/studio occupancy) + municipal design limits on sys-dcw for live Water Pressure Loss Calc Sheet, Hunter's Curve & Friction Loss charts
     {
       type: "save_catalog_entry",

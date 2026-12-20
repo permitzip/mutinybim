@@ -5,6 +5,7 @@
  * published subpaths.
  */
 export { STRUCTURAL_PACK, STRUCT_PACK_ID, STRUCT_PACK_VERSION, FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE } from "./pack";
+export { ADDON_UI } from "./ui";
 export { MEMBER_CLASH_RULE_ID, BEARING_LENGTH_RULE_ID, BEAM_END_UNSUPPORTED_RULE_ID } from "./member-checks";
 export { COLUMN_HEAD_CONTACT, CREATE_COLUMN_HEAD_CONTACT, readColumnHeadContact, type ColumnHeadContact } from "./column-head-contact";
 export { STRUCTURAL_LINKED_PLAN_DISPLAY } from "./linked-plan-display";
@@ -17,6 +18,29 @@ export { NAMED_SECTION_BEAM_MEASURE_RULE, PAD_FOOTING_MEASURE_RULE, SECTIONED_BE
 export { STRUCTURAL_CLASSES } from "./classes";
 export { STRUCTURAL_FIELD_PROVIDER } from "./fields";
 export { STRUCT_CLASSES, STRUCT_PARAMETER_SET, GRAVITY_LOAD_SERVICE, GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
+export {
+  DEFAULT_STRUCTURAL_LOAD_CRITERIA,
+  STRUCTURAL_LOAD_CRITERIA_NAME,
+  STRUCTURAL_LOAD_CRITERIA_TYPE,
+  structuralAreaLoadSchema,
+  structuralLevelLoadCriteriaSchema,
+  structuralLoadCriteriaEntrySchema,
+  structuralLoadCriteriaRecordState,
+  structuralLoadClassificationEvidence,
+  structuralLoadValueRead,
+  type StructuralAreaLoad,
+  type StructuralLevelClassification,
+  type StructuralLevelClassificationEvidence,
+  type StructuralLevelLoadCriteria,
+  type StructuralLoadCriteriaEntry,
+  type StructuralLoadCriteriaRecordState,
+  type StructuralLoadValueRead,
+} from "./load-criteria";
+export { STRUCTURAL_LOAD_CRITERIA_READ } from "./load-criteria-read";
+export type { StructuralLoadCriterionKey, StructuralLoadCriteriaReadResult, StructuralLoadCriteriaLevelRead, StructuralLoadCriterionValueRead } from "./load-criteria-read";
+export { STRUCTURAL_LOADING_STANDARD_DOMAIN, STRUCTURAL_LOADING_STANDARD_KEY, structuralLoadingStandardOfRecord } from "./governing-loading-standard";
+export type { StructuralLoadingStandardRead } from "./governing-loading-standard";
+export { STRUCTURAL_CATALOG_ENTRY_ROWS } from "./catalog/entry-rows";
 export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, isPrecastSection, sectionProblem, type MemberSection, type WideFlangeSection } from "./sections";
 export * from "./steel-catalogue";
 export * from "./steel-catalogue/lookup-table";

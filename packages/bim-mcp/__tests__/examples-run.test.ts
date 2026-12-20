@@ -84,6 +84,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{
+      label: "User/agent-initiated simple-beam calculation",
+      value: {
+        beamId: "bm-l2-b2", criterion: "floorLiveLoad", areaLoad: "40 psf", explicitTributaryWidth: "10 ft",
+        derivedUniformLoad: "400 plf", span: "8.001968503937007 ft",
+        startReaction: { value: 1600.4, unit: "lbf" }, endReaction: { value: 1600.4, unit: "lbf" },
+        maximumMoment: { value: 3202, unit: "lbf.ft" },
+        assumptions: { loadCombinationApplied: false, structuralSelfWeightIncluded: false, modelMutated: false, deflection: "not_calculated_missing_EI" },
+        governingLoadingStandard: { status: "unconfigured" },
+      },
+    }]);
+  }, 120_000);
+
   it("finds, calibrates and reopens the example plan on the starter level without duplicating it", async () => {
     const place = referenceTopic("Imports")!.example;
     const list = referenceTopic("documents.underlays")!.example;
