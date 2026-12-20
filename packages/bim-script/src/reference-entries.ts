@@ -2071,6 +2071,16 @@ export default defineScript({
     topics: ["wall host", "wall face", "rehost", "hostOnWall", "receptacle", "switch", "flush on wall", "mount on wall"],
   },
   {
+    name: "equipment.hostOnLinkedWall",
+    summary: "Snap existing parts to the nearest wall face in a specific linked IFC instance. Use linkedModelId from ctx.model.linkedWalls(), optional wall globalId, toward for room side, and maxDistance (default 1500 mm). Keeps each ID and height. Stores a linked_wall_face snapshot. Review and rehost after a link update. Check openings and field clearances separately.",
+    signature: "hostOnLinkedWall(ctx: ScriptContext, partIds: string | readonly string[], opts: { linkedModelId: string; globalId?: string; toward?: PlanPoint; maxDistance?: Measure }): readonly { partId: string; linkedModelId: string; globalId: string; side: 1 | -1; stationMm: number; distanceMm: number }[]",
+    example: layout(`    const device = ctx.model.ofKind("part").find(p => p.mark === "R-IFC");
+    if (device) ctx.report("IFC seat", equipment.hostOnLinkedWall(ctx, device.id, {
+      linkedModelId: "showcase-architecture", maxDistance: units.in(6),
+    }));`, '{ levels: true, linked: true, kinds: ["part", "part_type"] }'),
+    topics: ["linked wall", "IFC wall", "snap outlet", "rehost", "linked wall face", "receptacle", "switch", "mount existing parts", "linked_wall_face", "hostOnLinkedWall"],
+  },
+  {
     name: "documents.previewPublicationMetadata",
     summary: "Review client correspondence address, physical site location, official contact, contract ID and drawing code as separate sourced facts. Masked, pending and registry-only values are withheld from paper. The result is a read-only projection of an optional new publication draft.",
     signature: "previewPublicationMetadata(ctx: ScriptContext, input: PublicationMetadataInput): PublicationMetadataReview",
