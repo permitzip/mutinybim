@@ -73,6 +73,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "change-height", title: "Lower a duct network with its riser stretching",
     builds: "Builds unit 1C's supply tree: an air handler with a riser up into a bullhead tee part, north and south trunks with a side tap each and four sidewall registers. routes.changeHeight lowers the trunks, elbows, taps, tee and registers 250 mm in one undo step while the riser, joined to the air handler that stays, shrinks at its top; building.copyToLevels copies the unit to Level 2 with linkTo and a per-target dzMm of -70 mm, so the copy sits lower and its riser stretches.",
     topics: ["change height", "changeHeight", "raise", "lower", "drop duct", "lower ductwork", "raise ductwork", "move up", "move down", "height offset", "elevation change", "dzMm", "bulkhead", "riser stretches", "plumb stretches", "move network", "duct network", "terminals", "registers", "bullhead tee", "taps", "copy to levels lower", "copyToLevels dzMm", "typical floor lower"] },
+  { name: "air-schematic-fit", title: "Fit a supply air schematic to its sheet",
+    builds: "Builds one supply system (a rooftop unit into a two-outlet fitting, a main stepping down with a round tap, a volume damper and a diffuser at each step, capped trunk ends, a 13 7/8\" wide trunk) and places its live air schematic three ways with documents.diagram({ kind: \"air_schematic\" }): as drawn, fitted with maxWidthMm (stations tighten to size over airflow, then the line wraps onto rows joined by lettered marks) with hints.title over it and hints.notes under it as a numbered block, and as sheet 2 of 2 with sheetCount / sheetIndex / sheetNumbers and CONT. ON SHEET / CONT. FROM SHEET marks. documents.printedSize reports the fitted size (the drawing plus an 8 mm margin each side) and places it. Each damper and the two-outlet fitting is one station with one mark; a capped end is a bar with no airflow and is never the critical end; a size the sheet font has no fraction for prints 13-7/8\".",
+    topics: ["air schematic", "air_schematic", "fit to sheet", "maxWidthMm", "compact", "sheetIndex", "sheetCount", "sheetNumbers", "multi-sheet", "continuation", "CONT. ON SHEET", "wrap", "diagram title", "diagram notes", "title", "notes", "printedSize", "printed size", "too wide", "wider than the sheet", "balancing damper", "volume damper", "inline part", "two-outlet fitting", "wye", "cap", "capped end", "0 CFM", "critical path", "fraction", "7/8", "vulgar fraction", "duct size label"] },
   { name: "change-level", title: "Move roof equipment to a lowered roof",
     builds: "Lowers the equipment on a roof by 4'-0\" to a new roof level with equipment.changeLevel: EF-1 goes from its cap slab onto the new roof's cap slab and still stands on it, HP-1 keeps its 2'-4\" stand and the refrigerant line set it is the source of to AH-1 indoors, and EF-2 takes the exhaust riser from a Level 1 ceiling grille with it (the riser shrinks 4'-0\" and stays joined). Each part keeps its id, type, mark, values, position and rotation, in one undo step; keep: \"elevation\" instead keeps where it is in the building.",
     topics: ["change level", "changeLevel", "set_part_level", "move to another level", "move to level", "relevel", "re-level", "different level", "roof lowered", "lower the roof", "roof level changed", "new roof level", "move roof equipment", "rooftop equipment", "exhaust fan", "heat pump", "cap slab", "rehost slab", "onSlab", "keep elevation", "keep offset", "service link kept", "line set", "riser shrinks", "level revision"] },
@@ -502,6 +505,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
   },
   {
+    name: "hosted-finish",
+    title: "Review a room-hosted finish under a saved slab",
+    builds: "Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.",
+    topics: ["ceiling", "finish", "room", "section", "upper slab", "clearance", "approval"],
+  },
+  {
     name: "phasing",
     title: "Phasing a renovation from demolition to new work",
     builds: "A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.",
@@ -873,6 +882,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",
     topics: ["plumbing", "dwv", "sanitary", "grease waste", "grease interceptor", "indirect waste", "cleanouts", "stack", "under-slab", "riser"],
+  },
+  {
+    name: "storey-wall-face-part-copy",
+    title: "Copy one selected wall-face part between storeys",
+    builds: "Review an exact native part and host remap without edits. Select a type-default isolated device, or set showcase=true for the E-101 dedicated circuit. A matching digest stages the exact remap for approval.",
+    topics: ["wall face", "storey", "part", "remap", "approval"],
   },
   {
     name: "thermal-design-day-receipt",

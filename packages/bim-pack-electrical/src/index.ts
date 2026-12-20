@@ -50,6 +50,7 @@ export * from "./connections/rebalance";
 export * from "./connections/recorded-code";
 export * from "./connections/rules";
 export * from "./connections/service-layout";
+export * from "./connections/wall-face-device-copy";
 export * from "./connections/sources";
 export * from "./connections/synthetic";
 export * from "./connections/systems";
