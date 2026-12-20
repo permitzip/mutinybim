@@ -920,6 +920,30 @@ never build it: they show the levels and sheets the Showcase seed declares
 (`SHOWCASE_OUTLINE` in `@permitzip/bim-first-party/seed`, checked against the
 real build by `packages/bim-first-party/__tests__/showcase-outline.test.ts`).
 
+### Optional web host adapter
+
+A site operator can keep a trusted web integration across image upgrades.
+With `MUTINYBIM_WEB_HOST_SHA256` unset, the web server starts normally and
+ignores any adapter files. This setting applies only to the web process.
+
+1. Review a single, self-contained ES module. It must use only Node built-ins
+   and export `startWebAppV1({ createApp, config, options })`. Call the supplied
+   factory with the current config and the original options plus your providers.
+   Return the app or a promise for it. The server calls `listen()` and `close()`.
+2. Compute the lowercase SHA-256 digest of those exact bytes before copying
+   them. Store the module as `host-<digest>.mjs` at the root of the persistent
+   web data directory, readable only by the web service user.
+3. Set `MUTINYBIM_WEB_HOST_SHA256` to that digest in the operator environment,
+   independently of the data directory. Restart the web process and check
+   the integration through its ordinary signed-in workflow.
+
+The adapter runs with the full privileges of the web server. Treat it as
+server code. Never take a digest from a request, an upload or the data
+directory. The server checks a regular file of at most 64 MiB and loads
+only the verified bytes. A missing, changed or incompatible selection stops
+startup. Keep the previous file to roll back by restoring its digest.
+Disable the setting only when the ordinary app can safely run on its own.
+
 ### Fly.io
 
 `fly.toml` is the deployment at `https://app.mutinybim.com`: one machine, one
