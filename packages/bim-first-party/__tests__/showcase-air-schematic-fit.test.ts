@@ -8,7 +8,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildSheetSceneFor, documentIndex, evaluateDiagram, frameForViewport, layoutNote, sceneToSvg, unitSystemOf, type ViewElement } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, documentIndex, evaluateDiagram, frameForViewport, layoutNote, sceneToSvg, sheetViewportOverhangs, sheetViewportOverlaps, unitSystemOf, type ViewElement } from "@permitzip/bim-kernel";
 import {
   AIR_SCHEMATIC_FIT_GROUP,
   AIR_SCHEMATIC_FIT_SHEET,
@@ -16,6 +16,7 @@ import {
   AIR_SCHEMATIC_FIT_SPLITTER,
   AIR_SCHEMATIC_FIT_STEPS,
   AIR_SCHEMATIC_FIT_SYSTEM,
+  AIR_SCHEMATIC_FIT_UNIT,
   AIR_SCHEMATIC_FIT_VIEW,
   AIR_SCHEMATIC_FIT_WIDTH_MM,
 } from "../src/seed/showcase-air-schematic-fit";
@@ -46,6 +47,20 @@ describe("Showcase M-217: an air schematic fitted to its sheet", () => {
     const building = view("view-diag-air");
     expect(building.props?.diagram?.hints?.hidden).toContain(AIR_SCHEMATIC_FIT_SYSTEM);
     expect(printed("view-diag-air").some((t) => /P-RTU|P-VD|P-SD/.test(t))).toBe(false);
+  });
+
+  it("its schematics draw only the M-217 unit (roots), so an air system added later stays off them", () => {
+    for (const id of [AIR_SCHEMATIC_FIT_VIEW, AIR_SCHEMATIC_FIT_SHEET_2_VIEW]) expect(view(id).props?.diagram?.hints?.roots).toEqual([AIR_SCHEMATIC_FIT_UNIT]);
+    // Without roots the Showcase's other supply systems join the drawing, as one added by a script would.
+    const { roots: _roots, ...rest } = view(AIR_SCHEMATIC_FIT_VIEW).props?.diagram?.hints ?? {};
+    const everything = evaluateDiagram(m.elements, { ...view(AIR_SCHEMATIC_FIT_VIEW), props: { ...view(AIR_SCHEMATIC_FIT_VIEW).props, diagram: { kind: "air_schematic", hints: rest } } }, unitSystemOf(m));
+    expect(everything!.equipment.some((id) => !/^m217-/.test(id))).toBe(true);
+    expect(evaluate(AIR_SCHEMATIC_FIT_VIEW).equipment.every((id) => /^m217-/.test(id))).toBe(true);
+  });
+
+  it("every viewport on M-217 is inside the sheet's drawing area, and none overlap", () => {
+    expect(sheetViewportOverhangs(m, AIR_SCHEMATIC_FIT_SHEET)).toEqual([]);
+    expect(sheetViewportOverlaps(m, AIR_SCHEMATIC_FIT_SHEET)).toEqual([]);
   });
 
   it("the schematic fits the width asked, and its printed frame is that plus the margin", () => {

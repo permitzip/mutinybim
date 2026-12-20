@@ -138,19 +138,16 @@ export function showcaseAirSchematicFitDamper(model: ModelState, k: number): rea
 }
 
 /**
- * The group, the two schematics, a plan, the sheet and its note. An air schematic draws every air system in the model,
- * so every other one standing in `model` is hidden on these two: run it after the dampers and after the other air
- * systems are built.
+ * The group, the two schematics, a plan, the sheet and its note. An air schematic draws every air system in the model
+ * unless `roots` names what to draw: these two name the M-217 unit, so a system added later (the air-schematic-fit
+ * example run on the Showcase adds one) stays off them. Run it after the dampers.
  */
 export function showcaseAirSchematicFitSheet(model: ModelState): readonly Command[] {
   const groupId = AIR_SCHEMATIC_FIT_GROUP;
-  const otherAirSystems = Object.values(model.elements)
-    .filter((el) => el.kind === "mep_system" && el.domain === "duct" && el.id !== AIR_SCHEMATIC_FIT_SYSTEM)
-    .map((el) => el.id);
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting") && /^m217-/.test(el.id))
     .map((el) => el.id);
-  const hints: DiagramHints = { highlightCriticalPath: true, systemKinds: ["supply_air"], hidden: [...otherAirSystems] };
+  const hints: DiagramHints = { highlightCriticalPath: true, systemKinds: ["supply_air"], roots: [AIR_SCHEMATIC_FIT_UNIT] };
   const title = "Supply air schematic";
   return [
     { type: "create_group", groupId, name: "M-217 Air Schematic Fit", description: "One supply system with a two-outlet fitting, a damper in every branch and capped ends, drawn fitted to its sheet; shown only on M-217.", defaultVisibility: "hide" },

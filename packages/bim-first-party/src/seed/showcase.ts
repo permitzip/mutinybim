@@ -8380,7 +8380,7 @@ function buildShowcase(modelId: string): ModelState {
   // Sheet M-213: two typical-floor HVAC schematics placed from the size they print at (a live diagram takes no drawing scale).
   m = runCmds(m, showcaseSchematicFitViews());
   m = runCmds(m, showcaseSchematicFitSheet(m));
-  // Sheet M-217: placed here so every other air system built above is hidden on its two schematics.
+  // Sheet M-217: its two schematics draw only the M-217 unit (hints.roots), so systems built before or after stay off them.
   m = runCmds(m, showcaseAirSchematicFitSheet(m));
 
   // Sheet A-1096: a fountain basin and sump pit below Level 1 in a 3D view fitted to their floors, with the

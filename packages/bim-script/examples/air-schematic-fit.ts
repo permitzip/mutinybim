@@ -14,6 +14,7 @@
  * - `sheetCount` / `sheetIndex` (and `sheetNumbers`): one sheet of the
  *   drawing split across sheets, with "CONT. ON SHEET" / "CONT. FROM SHEET";
  * - `hints.title` over the drawing and `hints.notes` under it, numbered;
+ * - `hints.roots`: only the trees of the units (or duct systems) named;
  * - `documents.printedSize` reporting the fitted size, which places it (the
  *   printed frame is the drawing plus an 8 mm margin on every side).
  *
@@ -96,9 +97,8 @@ export default defineScript({
     }
 
     // 5. The schematic as it draws with no width asked, fitted to WIDTH_MM, and the second of two sheets. An air
-    //    schematic draws every air system in the model, so the others are hidden.
-    const hidden = ctx.model.ofKind("mep_system").filter((s) => s.id !== sa.id).map((s) => s.id);
-    const hints = { highlightCriticalPath: true, systemKinds: ["supply_air"], hidden };
+    //    schematic draws every air system in the model; `roots` names this unit, so any other system stays off it.
+    const hints = { highlightCriticalPath: true, systemKinds: ["supply_air"], roots: [unit.id] };
     const title = "Supply air schematic";
     const notes = ["Balance every volume damper to the airflow shown at its diffuser.", "A capped end carries no air."];
     const asDrawn = documents.diagram(ctx, { name: "Supply air schematic, as drawn", kind: "air_schematic", hints });

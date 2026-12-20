@@ -394,6 +394,8 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
   const bySourceUnit = new Map<ElementId, { readonly idx: number; readonly summaries: string[]; primaryCfm: number }>();
   const warnings: DiagramGraph["warnings"][number][] = [];
   const systems = airSystems(elements, hints.systemKinds).filter((s) => !hidden.has(s.id));
+  // `roots` names what to draw (a unit, or a duct system): every other tree is left out, including ones added later.
+  const wantRoots = hints.roots && hints.roots.length > 0 ? new Set<string>(hints.roots) : null;
 
   const explicitKinds = Boolean(hints.systemKinds && hints.systemKinds.length > 0);
   const pressureSummary = computeAirPressureSummary(elements, systems);
@@ -403,11 +405,12 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
     const comps = systemComponents(elements, system, context.units);
     for (const w of comps) {
       if (!explicitKinds && isCombustionVentComponent(elements, w)) continue;
+      const unitId = w.root.includes("#") ? elementOf(elements, w.root)?.id ?? null : null;
+      if (wantRoots && !wantRoots.has(system.id) && !(unitId && wantRoots.has(unitId))) continue;
       for (const n of w.nodes) {
         const el = elementOf(elements, n);
         if (el) reads.add(el.id);
       }
-      const unitId = w.root.includes("#") ? elementOf(elements, w.root)?.id ?? null : null;
       const existing = unitId ? bySourceUnit.get(unitId) : undefined;
       const isDischargeLeg = isDischargeConnector(w.root) && system.systemKind === "exhaust_air";
       const fallbackCfm = isDischargeLeg && existing ? existing.primaryCfm : 0;

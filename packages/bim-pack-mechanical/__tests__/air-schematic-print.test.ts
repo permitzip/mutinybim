@@ -264,3 +264,14 @@ describe("air schematic: a size with a fraction the sheet font lacks", () => {
     expect(printed.filter((t) => t.includes("?"))).toEqual([]);
   });
 });
+
+describe("air schematic: roots names what to draw", () => {
+  const all = airSchematicGraph(small.model.elements, BASE);
+  it("a unit's id, or its duct system's, draws that tree and nothing else", () => {
+    expect(all.roots).toHaveLength(1);
+    expect(airSchematicGraph(small.model.elements, { ...BASE, roots: [small.unitId] }).roots).toEqual(all.roots);
+    expect(airSchematicGraph(small.model.elements, { ...BASE, roots: [SUPPLY.id] }).roots).toEqual(all.roots);
+    // An id that is neither leaves every tree off, as a system added after the view was made would be.
+    expect(airSchematicGraph(small.model.elements, { ...BASE, roots: ["rtu-elsewhere"] }).roots).toEqual([]);
+  });
+});
