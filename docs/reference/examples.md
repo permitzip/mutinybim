@@ -9647,7 +9647,7 @@ Run it: `npm run example -- conductor-path --showcase`, or paste it to an assist
 import { defineScript, routes } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report", reads: { kinds: ["run_segment", "run_fitting", "part", "mep_system"] }, parameters: {},
+  kind: "route", reads: { kinds: ["run_segment", "run_fitting", "part", "mep_system"] }, parameters: {},
   run(ctx) {
     const trace = routes.tracePath(ctx, ["db-1-r1c1-s1", "db-1-r1c1-s2"]);
     ctx.report("Way 1 centerline, excluding conductor tails", {
@@ -14818,8 +14818,42 @@ export default defineScript({
     const gypsum = building.ceiling(ctx, { level, outline: room(5000), height: units.mm(2700), material: "architecture.gypsum_partition" });
     // Make the gypsum ceiling two layers of board; its underside stays at 2,700 mm.
     building.setCeilingThickness(ctx, gypsum, units.mm(32));
+    // This room receives a dashed boundary on the reflected ceiling plan and no ceiling board in 3D.
+    building.ceiling(ctx, { level, outline: room(10_000), height: units.mm(3500), form: "open_to_structure" });
     ctx.note({ publicNote: "Draw an acoustic tile ceiling 52 mm thick, and give a gypsum ceiling its own 32 mm thickness with its underside kept in place." });
     ctx.label("Ceilings at their own thickness");
+  },
+});
+```
+
+## Small ceiling openings
+
+Cuts three openings of 40, 65 and 90 mm in a ceiling with building.ceiling and counts them with building.planArea.
+
+Run it: `npm run example -- small-ceiling-holes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/small-ceiling-holes.ts`](../../packages/bim-script/examples/small-ceiling-holes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const p = (x: number, y: number) => ({ x: units.mm(250_000 + x), y: units.mm(260_000 + y) });
+    const holes = [40, 65, 90].map((diameter, n) => Array.from({ length: 24 }, (_, i) => {
+      const angle = i * Math.PI / 12;
+      return p(500 + n * 250 + diameter / 2 * Math.cos(angle), 500 + diameter / 2 * Math.sin(angle));
+    }));
+    const id = building.ceiling(ctx, {
+      level, holes, height: units.mm(2700),
+      outline: [p(0, 0), p(4000, 0), p(4000, 3000), p(0, 3000)],
+    });
+    ctx.report("Openings", building.planArea(ctx, id).holes.length);
+    ctx.note({ publicNote: "Keep the small openings in the ceiling so the material quantity excludes the cutouts." });
+    ctx.label("Three small openings in a ceiling");
   },
 });
 ```
@@ -16430,7 +16464,7 @@ export default defineScript({
     });
     ctx.report("Clearance review", {
       scope: links.length
-        ? "Check linked bounds in section. Only closed roof and slab faces can rule out static zone overlaps."
+        ? "Linked depths measure bounds overlap. Check actual surfaces in section. Only closed roof and slab faces can rule out static zone overlaps."
         : "No linked geometry loaded. Linked clearances remain unverified.",
       total: report.total, shown: report.shown, findings: report.findings,
       notChecked: report.not_checked, turnedOff: report.turned_off, warning: report.warning,
