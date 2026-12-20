@@ -1,3 +1,5 @@
+import { linearLight, parseHexColor, relativeLuminance } from "../materials/luminance";
+import { OutlineGrid } from "../outline-grid";
 import { pointInPolygon } from "./polygon-clip";
 import { TEXT_TONE_GREY, fillGrey, type Primitive } from "./sheet";
 import type { Vec2 } from "../types";
@@ -8,12 +10,13 @@ type Text = Extract<Primitive, { kind: "text" }>;
 /** WCAG 2.1 AA for body text. */
 const MIN_RATIO = 4.5;
 
-const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const INK_MIN = MIN_RATIO * 0.05 - 0.05;
 
 function fillLuminance(p: Fill): number {
-  const hex = p.color && /^#[0-9a-f]{6}$/i.test(p.color) ? Number.parseInt(p.color.slice(1), 16) : null;
-  if (hex === null) return linear(fillGrey(p.grey, p.tone));
-  return 0.2126 * linear((hex >> 16) / 255) + 0.7152 * linear(((hex >> 8) & 255) / 255) + 0.0722 * linear((hex & 255) / 255);
+  const rgb = p.color ? parseHexColor(p.color) : null;
+  const grey = fillGrey(p.grey, p.tone);
+  // The same scene can print in colour or in monochrome.
+  return Math.min(linearLight(grey), rgb === null ? 1 : relativeLuminance(rgb));
 }
 
 /** Points along a text's middle line, turned with it. */
@@ -28,41 +31,33 @@ function pointsAlong(p: Text): Vec2[] {
   });
 }
 
-/**
- * Background labels print grey, which reads on paper but not on a wall's fill
- * or a heat map. Where the fill under one is too dark for its grey, and black
- * would read, the label prints in ink. Everything else is returned untouched.
- */
+/** Print grey labels in ink where needed. Even black needs a white knockout on very dark fills. */
 export function inkGreyTextOnFills(prims: readonly Primitive[]): Primitive[] {
-  const fills: { points: readonly Vec2[]; luminance: number; minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  const fills = new OutlineGrid<{ outline: readonly Vec2[]; luminance: number }>(10, (outline, at) => pointInPolygon(at, outline));
   const out = prims.slice();
   let darkest = 1;
   for (let i = 0; i < prims.length; i++) {
     const p = prims[i]!;
     if (p.kind === "fill") {
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const q of p.points) {
-        minX = Math.min(minX, q.x);
-        minY = Math.min(minY, q.y);
-        maxX = Math.max(maxX, q.x);
-        maxY = Math.max(maxY, q.y);
-      }
       const luminance = fillLuminance(p);
       darkest = Math.min(darkest, luminance);
-      fills.push({ points: p.points, luminance, minX, minY, maxX, maxY });
+      fills.add({ outline: p.points, luminance });
       continue;
     }
-    if (p.kind !== "text" || !p.tone || p.tone === "ink" || p.mask || p.href) continue;
-    const needs = MIN_RATIO * (linear(TEXT_TONE_GREY[p.tone]) + 0.05) - 0.05;
+    if (p.kind !== "text" || p.mask || p.href || !p.text) continue;
+    const grey = TEXT_TONE_GREY[p.tone ?? "ink"];
+    if (!grey && p.color && !/^#(?:000|000000)$/.test(p.color)) continue;
+    const needs = MIN_RATIO * (linearLight(grey) + 0.05) - 0.05;
     if (darkest >= needs) continue;
     let ground = 1;
     for (const q of pointsAlong(p)) {
-      const under = fills.findLast((f) => q.x >= f.minX && q.x <= f.maxX && q.y >= f.minY && q.y <= f.maxY && pointInPolygon(q, f.points));
+      const under = fills.lastAt(q);
       if (under) ground = Math.min(ground, under.luminance);
+      if (ground < INK_MIN) break;
     }
-    if (ground >= needs || (ground + 0.05) / 0.05 < MIN_RATIO) continue;
-    const { tone: _tone, color: _color, ...rest } = p;
-    out[i] = rest;
+    if (ground >= needs) continue;
+    const { tone: _tone, color: _color, ...ink } = p;
+    out[i] = ground < INK_MIN ? { ...ink, mask: true } : ink;
   }
   return out;
 }
