@@ -81,10 +81,11 @@ export default defineScript({
       if (existing.kind !== "beam" || existing.classId !== "struct.beam_steel") {
         throw new Error(`${BEAM_ID} exists but is not the example structural steel beam.`);
       }
+      const type = ctx.model.find(TYPE_ID);
       ctx.report("Structural member settings", {
         beam: BEAM_ID,
         section: existing.values?.["struct.section"] ?? null,
-        inheritedSectionBehavior: ctx.model.find(TYPE_ID)?.kind === "element_type" ? ctx.model.find(TYPE_ID)?.values?.["struct.section_behavior"] ?? null : null,
+        inheritedSectionBehavior: type?.kind === "element_type" ? type.values?.["struct.section_behavior"] ?? null : null,
         memberMomentGradientOverride: existing.values?.["struct.moment_gradient_factor"] ?? null,
         note: "Illustrative saved settings only; no design calculation is run.",
       });
