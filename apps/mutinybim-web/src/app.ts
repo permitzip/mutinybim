@@ -65,6 +65,7 @@ import { downloadName, isBearerExport } from "./model-files";
 import { finishSignIn, SignInError, startSignIn, type Fetch } from "./oauth";
 import { createLinkedHosts, LINK_STATE_PREFIX, linkedReturnFor, readLinkKeys, type LinkedProvider, type LinkKeys } from "./linked-hosts";
 import { readReviewFeedback, requestedPlanReview, returnedPlanReview } from "./approval-feedback";
+import { earlyAccessPage, invitationStatus, readChoice, type EarlyAccessProvider } from "./early-access";
 import { approvalPlanMode } from "./approval-plan-view";
 import { approvalPlanEvidence, approvalStanding, standingAllowsApproval, type ApprovalStanding } from "./approval-plan";
 import { hostedApprovalUnavailablePage, hostedApprovalPage, approvalPage, approvalsPage, assistantConsentPage, confirmEmailPage, connectPage, copyAccessPage, filesPage, forgotPage, forkPage, invitationPage, landingPage, linkedOfferPage, loginPage, messagePage, modelsPage, notePublicationPage, privacyPage, quotePage, resetPage, settingsPage, sharePage, signupPage, supabaseResetPage, termsPage, type LinkedModelsView, type LinkedSwitch } from "./pages";
@@ -154,6 +155,8 @@ export interface AppOptions<Models extends WebModels = ModelStore> {
   readonly reviews?: ModelReviewProvider;
   /** Optional human checkpoints in the existing Approvals pages; absent in personal deployments. */
   readonly approvalProvider?: HostedApprovalProvider;
+  /** Optional host contact list. Personal deployments have no invitation or signup routes. */
+  readonly earlyAccess?: EarlyAccessProvider;
   /** Used by tests to answer the sign-in provider's addresses. */
   readonly fetchImpl?: Fetch;
   /** Skip the editor bundle (tests that only need accounts and sync). */
@@ -794,14 +797,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     );
   }
 
-  async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false): Promise<{ status: number; body: string }> {
-    const [own, shared, linked, pending, inbox, invitations, usage] = await Promise.all([
+  async function modelsView(user: UserRow, flash: Flash | null, status = 200, fresh = false, response?: string | null): Promise<{ status: number; body: string }> {
+    const [own, shared, linked, pending, inbox, invitations, usage, early] = await Promise.all([
       db.modelsOf(user.id), db.sharedWith(user.id), linkedModelsView(user, fresh), db.pendingCreations(user.id), db.transfers.inbox(user.id),
       // Invitations wait for a confirmed address: until then the account may not be the inbox's owner.
       user.email_confirmed_at ? db.invitations.inbox(user.email) : Promise.resolve([]),
       uploads?.usage(user.id),
+      invitationStatus(options.earlyAccess, user.id),
     ]);
-    return { status, body: modelsPage(config, user, own, shared, flash ?? undefined, linked, pending, inbox, invitations, usage) };
+    const offer = early?.state === "invite" && (user.email_confirmed_at || mailer) ? options.earlyAccess?.offer : undefined;
+    let notice: Flash = null;
+    if (response === "later" && early?.state === "later") notice = { kind: "ok", text: "We’ll show the invitation again in two weeks. You can join sooner in Settings." };
+    if (response === "decline" && early?.state === "declined") notice = { kind: "ok", text: "Invitation dismissed. You can join later in Settings." };
+    if (response === "withdraw" && early?.state === "declined") notice = { kind: "ok", text: "You’re off the list. No signup details are on file." };
+    return { status, body: modelsPage(config, user, own, shared, flash ?? notice ?? undefined, linked, pending, inbox, invitations, usage, offer) };
   }
 
   /** Runs work after the reply has gone; `settled()` and `close()` wait for it. */
@@ -879,7 +888,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   }
 
   /** The Settings page, which knows whether this server sends email and lists active sessions. */
-  const settings = (person: UserRow, linked: readonly string[], opts: Parameters<typeof settingsPage>[3] = {}): string => settingsPage(config, person, linked, { ...opts, mail: mailer !== null });
+  const settings = (person: UserRow, linked: readonly string[], opts: Parameters<typeof settingsPage>[3] = {}): string => settingsPage(config, person, linked, { ...opts, mail: mailer !== null, earlyAccess: options.earlyAccess?.offer.name });
 
   async function settingsSessions(userId: string, req: IncomingMessage) {
     const token = sessionToken(req);
@@ -1574,6 +1583,31 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       if (await siteContextHandler(req, res, url)) return;
     }
 
+    if (options.earlyAccess && pathname === "/early-access") {
+      const provider = options.earlyAccess;
+      if (!user) return redirect(res, "/login?return_to=%2Fearly-access");
+      if (method === "POST") {
+        if (req.headers.origin !== config.origin || req.headers["content-type"]?.split(";")[0] !== "application/x-www-form-urlencoded") {
+          throw new Refusal(403, "Return to My models and try again.");
+        }
+        const choice = readChoice(await readForm(req), user, provider.offer);
+        if (!choice || (await sessionUser(req))?.id !== user.id) {
+          return html(res, 400, messagePage(config, user, "Check your signup", "Check your account, name, firm, role and contact permission.", { href: "/early-access", label: "Review details" }));
+        }
+        try {
+          await provider.respond(user.id, choice);
+        } catch {
+          return html(res, 503, messagePage(config, user, "Couldn’t save your choice", "Try again in a moment.", { href: "/early-access", label: "Try again" }));
+        }
+        return redirect(res, choice.action === "join" ? "/early-access" : "/models?early=" + choice.action);
+      }
+      if (method === "GET") {
+        const status = await invitationStatus(provider, user.id);
+        if (!status) return html(res, 503, messagePage(config, user, "Early access is unavailable", "Try again later.", { href: "/models", label: "Back to my models" }));
+        return html(res, 200, earlyAccessPage(config, user, provider.offer, status, url.searchParams));
+      }
+    }
+
     if (user && pathname === "/models") {
       if (method === "GET") {
         const welcome = url.searchParams.get("welcome") === "1";
@@ -1600,6 +1634,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
                 : null),
           200,
           url.searchParams.get("fresh") === "1" || Boolean(linkedProvider),
+          url.searchParams.get("early"),
         );
         return html(res, view.status, view.body);
       }
