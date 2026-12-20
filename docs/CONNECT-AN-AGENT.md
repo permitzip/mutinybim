@@ -171,12 +171,22 @@ refresh requires a loaded reference.
 The same read works on a branch and on a branch made from that branch. Find
 `branch-linked-register`, make a branch with `branches.create`, and preview
 the example with `branch` set to it. The preview returns `linked_revisions`
-(the file's digest) and `apply_with.args` carries them. To try a replaced
+(both IFC revisions) and `apply_with.args` carries them. To try a replaced
 link, copy `scripts/bim/studio.ifc` elsewhere, start the launcher with
 `BIM_SHOWCASE_IFC` set to the copy, preview, then save any change to the
 copy. `bim_apply_output` refuses and names the new revision. Main keeps
 reading the file directly. This demo has no sign-in, so it shows the
 revision check only. Hosted access rules are in the MutinyBIM Web README.
+
+The launcher links a second synthetic file, `scripts/bim/rooms.ifc`, 60 m west
+and 60 m north of the origin. It is converted and read the way the hosted app
+reads a link, so a script gets what the file states. Find
+`linked-room-schedule` with `bim_script_reference`, check it and preview it.
+Expect four rooms on Level 1: 101 Classroom and 103 Art Room at 27 m² each,
+six corners, and 102 Storage and 104 Kiln Room at 9 m², all with
+`outlineFrom: "mesh"`. Expect two exterior walls at 0.35 W/(m²·K) and two
+windows at 1.8 W/(m²·K) with a solar heat gain of 0.4, each naming its wall
+with `wallFrom: "ifc"`. Showcase sheet G-913 lists the same rows.
 
 ### Approvals
 
