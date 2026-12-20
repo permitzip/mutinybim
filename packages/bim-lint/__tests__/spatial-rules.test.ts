@@ -89,6 +89,46 @@ describe("floating-equipment with a stated host", () => {
     expect(fired(m, "floating-equipment")).toEqual([`RTU-1 is 1'-0" above ROOF (linked) on a 1'-2" curb`]);
   });
 
+  // The top falls 1 ft across 40 ft. Its high edge stays put even as the slope changes.
+  function ramp(drop: number, extra: number[] = []) {
+    const link = linkedBuilding();
+    const hi = ROOF_ELEVATION, lo = hi - drop, w = 60 * FT, h = 40 * FT;
+    const trianglesMm = [
+      0, 0, hi, w, 0, hi, 0, h, lo,
+      w, h, lo, 0, h, lo, w, 0, hi,
+      0, 0, hi - FT, 0, h, lo - FT, w, 0, hi - FT,
+      w, h, lo - FT, w, 0, hi - FT, 0, h, lo - FT,
+      0, 0, hi, w, 0, hi, 0, 0, hi - FT,
+      ...extra,
+    ];
+    return [{ ...link, elements: link.elements.map(e => e.globalId === roofHost.globalId
+      ? { ...e, box: [0, 0, lo - FT, w, h, hi] as const, trianglesMm } : e) }];
+  }
+
+  it("checks both trades at their own seat on one linked roof, including the shared triangle edge", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });
+    placePanel(m, { x: 50 * FT, y: 30 * FT });
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host: { ...roofHost, topMm: ROOF_ELEVATION - 6 * IN }, curbMm: 4 * IN });
+    m.ok({ type: "set_part_host", ids: ["mdp-1"], host: { ...roofHost, topMm: ROOF_ELEVATION - 9 * IN }, curbMm: 2 * IN });
+    expect(fired(m, "floating-equipment", ramp(FT))).toEqual([]);
+    expect(fired(m, "floating-equipment", ramp(2 * FT))).toEqual(expect.arrayContaining([
+      expect.stringContaining("moved down 0'-6\" since RTU-1"),
+      expect.stringContaining("moved down 0'-9\" since MDP-1"),
+    ]));
+    m.ok({ type: "move_elements", ids: ["rtu-1"], delta: { x: 0, y: 0 }, dzMm: FT });
+    expect(fired(m, "floating-equipment", ramp(FT))).toEqual([expect.stringContaining("RTU-1 is 1'-0\" above")]);
+  });
+
+  it("keeps bounds review for an invalid face set or a seat outside the supplied triangles", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host: { ...roofHost, topMm: ROOF_ELEVATION - 6 * IN } });
+    expect(fired(m, "floating-equipment", ramp(FT, Array(9).fill(0)))[0]).toContain("moved up");
+    m.ok({ type: "move_elements", ids: ["rtu-1"], delta: { x: 50 * FT, y: 0 } });
+    expect(fired(m, "floating-equipment", ramp(FT))[0]).toContain("moved up");
+  });
+
   it("the architect raised the roof since: says the host moved", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 40 * FT, y: 20 * FT });

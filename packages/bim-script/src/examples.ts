@@ -1046,6 +1046,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["checks.surfaceContacts", "open face", "sheet thickness", "opening check", "folded sheet", "boundary contact"],
   },
   {
+    name: "linked-roof-seats",
+    title: "Check equipment on a sloping linked roof",
+    builds: "Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.",
+    topics: ["linked roof seats", "sloping roof", "pitched roof", "floating equipment", "host moved", "roof curb", "linked deck height", "slab support", "checks.clashes"],
+  },
+  {
     name: "linked-run-crossings",
     title: "Check straight runs through linked roofs and slabs",
     builds: "Reads the attached IFC and lists roof and slab findings in a hard clash report. A mesh crossing identifies a face. Check linked bounds in section where face data is unavailable or inconclusive.",

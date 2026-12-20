@@ -3937,6 +3937,15 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-mech-roof", sheetId: "sheet-m201", viewId: "view-mech-roof", center: { x: 245, y: 305 } },
     { type: "place_viewport", viewportId: "vp-diag-air", sheetId: "sheet-m201", viewId: "view-diag-air", center: { x: 620, y: 305 } },
 
+    {
+      type: "create_text_note", itemId: "note-m201-roof-seat", ownerId: "sheet-m201",
+      at: { x: 60, y: 63 }, width: 280, textSize: 3,
+      paragraphs: [
+        { runs: [{ text: "ROOF SUPPORT   /   RTU-1", bold: true }] },
+        { runs: [{ text: "Run linked-roof-seats to check RTU-1 on the east deck. On a linked slope, verify the local roof height at the unit." }] },
+      ],
+    },
+
     // ---- Typical Unit Load Template + Synced Load Points (#656) ----
     {
       type: "save_catalog_entry",
