@@ -44,7 +44,10 @@ type SetWBeamSectionCommand = z.output<typeof setWBeamSectionCommandSchema>;
 
 function currentSection(model: ModelState, beam: BimElement): string | null {
   const value = elementTypeValue(model.elements, beam, "struct.section");
-  if (typeof value === "string" && value.trim()) return value.trim();
+  if (value !== undefined && typeof value !== "string") {
+    refuse("invalid_value", `${beam.id} has a non-text struct.section. Correct the beam or its type and review the section again.`, [beam.id]);
+  }
+  if (value?.trim()) return value.trim();
   // A legacy beam can already draw a catalogue section from its name. The
   // default "Beam" and other free-form labels carry no section assignment.
   const name = sectionNameOf(model.elements, beam);

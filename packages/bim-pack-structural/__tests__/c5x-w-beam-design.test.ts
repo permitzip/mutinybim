@@ -18,7 +18,7 @@ import {
   type SteelPropertyKey,
   type WBeamDesignInput,
 } from "../src";
-import { twoBayFrame } from "./two-bay-frame";
+import { BEAM_TYPE, twoBayFrame } from "./two-bay-frame";
 
 const SET = PackSet.create([STRUCTURAL_PACK]);
 const SOURCE = { publication: "Synthetic W-beam design fixtures", release: "test-only", consistentWith: "invented properties for independent equation checks" };
@@ -309,6 +309,26 @@ describe("struct.w_beam_design and explicit section application", () => {
       expect({ ...actual, values: expected.values }).toEqual(expected);
     }));
     expect(beamSection(model, "B2")).toBeNull();
+  });
+
+  it.each(["B2", BEAM_TYPE])("refuses an unassigned preview when %s has a malformed section", (id) => {
+    const model = twoBayFrame();
+    const source = model.elements[id];
+    if (source?.kind !== "beam" && source?.kind !== "element_type") throw new Error("Missing beam or type");
+    for (const value of [42, false]) {
+      const invalid = { ...source, values: { ...source.values, "struct.section": value } };
+      const changed: ModelState = { ...model, elements: { ...model.elements, [id]: invalid } };
+      const result = withUpgradePolicy(() => true, () => withPackSet(SET, () => executeCommand(changed, {
+        type: SET_W_BEAM_SECTION_COMMAND, beam_id: "B2", designation: "W12X26",
+        mode: "manual_override", expected_current_section: null, run_key: "review",
+        catalogue_publication: SOURCE.publication, catalogue_release: SOURCE.release, reason: "Synthetic override.",
+      })));
+      if (result.ok) throw new Error("A malformed section was replaced without review");
+      expect(result.error.message).toContain("struct.section");
+      const beam = changed.elements.B2;
+      if (beam?.kind !== "beam") throw new Error("Missing beam");
+      expect(beam.values?.[W_BEAM_SIZING_STATE_KEY]).toBeUndefined();
+    }
   });
 
   it("rechecks sizing proposals, preserves engineer overrides, and rejects forged or stale edits", () => withUpgradePolicy(() => true, () => {
