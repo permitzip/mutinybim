@@ -432,7 +432,15 @@ export function hostFinding(ctx: RuleContext, el: BimElement): Parameters<RuleCo
   }
   const host = el.host;
   if (host.kind === "linked" && ctx.config.include_linked) {
-    const model = ctx.linked.find(m => m.linkId === host.referenceId) ?? ctx.linked.find(m => m.modelId === host.referenceId);
+    // One IFC version may be placed several times. A stable link names one
+    // placement. A legacy model ID can only identify a unique placement.
+    const stable = ctx.linked.filter(m => m.linkId === host.referenceId);
+    const matches = stable.length ? stable : ctx.linked.filter(m => m.modelId === host.referenceId);
+    if (matches.length > 1) {
+      return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at,
+        message: clip(`${name}'s host ${host.name} matches more than one linked placement. Choose the intended link before seating it again.`) };
+    }
+    const model = matches[0];
     const element = model && host.globalId ? linkedHost(model.elements, host.globalId) : undefined;
     if (model && element === null) {
       return { rule: "floating-equipment", severity: "warning", elementIds: [el.id], at,

@@ -133,6 +133,20 @@ describe("floating-equipment with a stated host", () => {
     }
   });
 
+  it("requires a unique placement for legacy model IDs and prefers an explicit link", () => {
+    const m = new Model();
+    m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });
+    const north = { ...ramp(FT)[0]!, linkId: "north" };
+    const south = { ...ramp(2 * FT)[0]!, linkId: "south" };
+    const host = { ...roofHost, topMm: ROOF_ELEVATION - 6 * IN };
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host });
+    for (const links of [[north, south], [south, north]]) {
+      expect(fired(m, "floating-equipment", links)).toEqual([expect.stringContaining("more than one linked placement")]);
+    }
+    m.ok({ type: "set_part_host", ids: ["rtu-1"], host: { ...host, referenceId: "south" } });
+    expect(fired(m, "floating-equipment", [north, south])).toEqual([expect.stringContaining("moved down 0'-6\"")]);
+  });
+
   it("keeps bounds review for an invalid face set or a seat outside the supplied triangles", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 30 * FT, y: 20 * FT });
