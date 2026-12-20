@@ -17,7 +17,7 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { evaluateDiagram, layoutNote, unitSystemOf, type DiagramHints, type DiagramNode, type ModelState, type OneLineItem } from "@permitzip/bim-kernel";
 import { airSchematicGraph, layoutAirSchematic } from "../src/diagrams/air-schematic";
 import { systemPressure } from "../src/routing/pressure";
-import { SUPPLY, airSchematicView, printSystem, withView } from "./air-schematic-print-fixtures";
+import { SUPPLY, airSchematicView, cappedStub, printSystem, withView } from "./air-schematic-print-fixtures";
 
 installFirstPartyAddOns();
 
@@ -113,9 +113,17 @@ describe("air schematic: a cap is not a terminal", () => {
       const [from, to] = drawn.ranges?.[id] ?? [0, 0];
       const own = drawn.items.slice(from, to).filter((it) => it.nodeId === id);
       // One heavy bar across the line, nothing closed around it.
+      expect(drawn.items.some((it) => it.nodeId === `piece:${id}` && it.shape === "polyline")).toBe(false);
       expect(own).toHaveLength(1);
       expect(own[0]).toMatchObject({ shape: "line", weight: "heavy" });
     }
+  });
+
+  it("has no critical path when the only end is a cap", () => {
+    const model = cappedStub();
+    const report = systemPressure(model, SUPPLY.id);
+    expect(report?.ends).toHaveLength(1);
+    expect(report).toMatchObject({ criticalPath: [], criticalEndId: null, totalPa: 0, requiredEspPa: 0, calculable: false });
   });
 
   it("never names a cap as the critical end, and leaves the pressure numbers as they were", () => {
@@ -202,6 +210,22 @@ describe("air schematic: fits the sheet", () => {
     // Every diffuser is on exactly one sheet.
     const all = [1, 2, 3, 4].flatMap((sheetIndex) => textsOf(layout(long.model, { ...hints, sheetIndex }).items));
     for (let k = 1; k <= 16; k++) expect(all.filter((t) => t === `SD-${k}`)).toHaveLength(1);
+  });
+
+  it.each([true, false])("fits each sheet including its callouts, wrapping within a sheet when compact is %s", (compact) => {
+    const pages = [1, 2].map((sheetIndex) => layout(long.model, { ...BASE, compact, maxWidthMm: 400, sheetCount: 2, sheetIndex }));
+    for (const page of pages) {
+      expect(widthOf(page)).toBeLessThanOrEqual(400);
+      // A row break uses a pair of letters. A reference to another sheet uses one of its own.
+      const marks = page.items.flatMap((item) => item.shape === "oval" ? [item.text] : []);
+      const calls = textsOf(page.items).filter((text) => /CONT\. (FROM|ON) SHEET/.test(text));
+      expect(marks.filter((mark) => marks.indexOf(mark) === marks.lastIndexOf(mark))).toHaveLength(calls.length);
+    }
+    const texts = pages.flatMap((page) => textsOf(page.items));
+    expect(texts).toContain("CONT. BELOW");
+    expect(texts).toContain("CONT. ON SHEET 2");
+    expect(texts).toContain("CONT. FROM SHEET 1");
+    for (let k = 1; k <= 16; k++) expect(texts.filter((t) => t === `SD-${k}`)).toHaveLength(1);
   });
 
   it("an explicit sheet count splits into that many, and a sheet past the last is the last", () => {

@@ -224,7 +224,7 @@ export interface SystemPressureReport {
   readonly hasFan: boolean;
   readonly elements: Readonly<Record<string, ElementPressure>>;
   readonly criticalPath: readonly PathStep[];
-  /** Where the critical path ends: the terminal or open end with the largest loss from the fan. Never a cap (a capped end moves no air) unless every end is one. Null when nothing is routed. */
+  /** Where the critical path ends: the terminal or open end with the largest loss from the fan. Null when nothing is routed or every end is capped. */
   readonly criticalEndId: ElementId | null;
   readonly totalPa: number;
   /** External static pressure the fan has to supply for the ductwork (the critical path). */
@@ -661,13 +661,13 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   }
 
   // Critical path: the end with the largest loss, walked back to the fan. A cap closes a duct and moves no air, so
-  // it is not an end a fan is sized to: it is a candidate only when the system has no other end.
+  // a system with only capped ends has no critical path.
   ends.sort((a, b) => b.pathPa - a.pathPa || (a.node < b.node ? -1 : 1));
   const isCap = (n: RunGraphNode): boolean => {
     const el = elementOfNode(elements, n);
     return el?.kind === "run_fitting" && el.fittingType === "cap";
   };
-  const worst = ends.find((e) => !isCap(e.node)) ?? ends[0];
+  const worst = ends.find((e) => !isCap(e.node));
   const steps: PathStep[] = [];
   if (worst) {
     const chain: RunGraphNode[] = [];
