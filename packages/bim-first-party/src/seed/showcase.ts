@@ -4759,11 +4759,14 @@ function buildShowcase(modelId: string): ModelState {
       props: { discipline: "electrical", formSchedule: { kind: "egress_lighting_compliance", template: builtinFormTemplate("egress_lighting_compliance") } },
     },
     { type: "create_sheet", sheetId: "sheet-e203", number: "E-203", name: "PHOTOMETRICS & EGRESS COMPLIANCE", discipline: "electrical", group: "Electrical", sortOrder: 505 },
-    // Keep the service room's open-to-structure tag clear of F2-11.
-    ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
-      type: "add_drawing_item", itemId: `tag-open-service-${ownerId}`, ownerId, shape: "tag", points: [pt(2700, 4530)],
-      tag: { elementId: "clg-l1-service-open", template: "mark", textSizeMm: 2.5, leader: false, mask: false },
-    })),
+    // On E-203, mask the contours in the gap between F2-12 and the 15 ft reading row.
+    ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => {
+      const photometrics = ownerId === "view-elec-photometrics";
+      return {
+        type: "add_drawing_item", itemId: `tag-open-service-${ownerId}`, ownerId, shape: "tag", points: [pt(2700, photometrics ? 4825 : 4530)],
+        tag: { elementId: "clg-l1-service-open", template: "mark", textSizeMm: 2.5, leader: false, mask: photometrics },
+      };
+    }),
     // The Print 105 finish hangs over troffer F2-9, so its height is tagged beside the fixture on every ceiling plan.
     ...["view-rcp-l1", "view-elec-ltg", "view-elec-ctrl", "view-elec-photometrics"].map((ownerId): Command => ({
       type: "add_drawing_item", itemId: `tag-print-cloud-${ownerId}`, ownerId, shape: "tag", points: [pt(15700, 8090)],
