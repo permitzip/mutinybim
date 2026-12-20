@@ -91,6 +91,8 @@ export interface RouteSpec {
   /**
    * A family per slot over the system's defaults: `{ elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`.
    * A family's id alone is shorthand for `{ family }` (its parameters at their defaults): `{ elbow_round: "duct.elbow.round_smooth" }`.
+   * `{ transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` where a duct continues at a new size keeps
+   * that side flat (read looking from the duct already there into the new one) and puts the new run on the shifted centreline.
    */
   readonly fittings?: RouteFittingsSpec;
   /**
@@ -360,7 +362,12 @@ export interface ResizeRunsOptions {
    */
   readonly from?: Measure;
   readonly to?: Measure;
-  /** The transition placed where a neighbour keeps its size; absent: the system's default. */
+  /**
+   * The transition placed where a neighbour keeps its size; absent: the system's default.
+   * An eccentric one (`{ family: "duct.transition.eccentric", params: { flat: "top" } }`) keeps one side flat:
+   * `flat` is read looking from the piece that keeps its size into the resized one, and the resized pieces move
+   * onto the reducer's shifted centreline with what is joined to them (flat on top keeps the top of duct level).
+   */
   readonly transition?: Extract<Command, { type: "resize_stretch" }>["transition"];
   /** Pipe: slide hosted fittings (branch tees and wyes, valves, cleanouts) the least they need to clear the fittings beside them at the new size. */
   readonly slideHosted?: boolean;
