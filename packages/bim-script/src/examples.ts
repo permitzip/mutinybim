@@ -664,6 +664,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["swap grille", "change terminal type", "neck size", "retypeEnd", "resize", "resize branch", "exhaust grille", "ERV", "balance", "transition", "profile_incompatible", "changeType"],
   },
   {
+    name: "run-support",
+    title: "Conduit support contact",
+    builds: "Inspect the feeder saddle on E-104. Remove its support declaration to see the separation warning, then restore the named span.",
+    fixture: "showcase",
+    topics: ["run support", "saddle", "hanger", "trapeze", "support contact", "clash-soft", "raceway clamp"],
+  },
+  {
     name: "service-runs",
     title: "Service runs",
     builds: "Read the HP-1 feeder's assigned conduit and the unassigned transformer feeder. Preview clearing or restoring the HP-1 coordination span without rewiring the panels.",
