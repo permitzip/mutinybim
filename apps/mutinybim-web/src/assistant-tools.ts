@@ -100,6 +100,7 @@ export interface AssistantToolsOptions {
   /** Where scripts run (the sealed box on the hosted server). */
   readonly scripts: HostedScripts;
   readonly ifcPlans?: HostedPlans;
+  readonly ifcRegistrationEmpty?: (modelId: string) => Promise<boolean>;
   readonly ifcPlacement?: PlacementHost;
   readonly ifcSurfaces?: ReturnType<typeof import("./ifc-surfaces").hostedSurfaces>;
   /** How long a tool call waits for an answer on the approvals page before leaving it there (default 50 s). */
@@ -625,6 +626,21 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const library = new MemoryScriptLibrary(person.id);
     const { cli } = grant;
     const accessTo = (modelId: string) => accessToCopy(person.id, modelId, cli?.kind === "branch");
+    async function canReadProposalLinks(modelId: string, baseModelId: string) {
+      const main = await db.accessTo(person.id, baseModelId);
+      const copy = main && await options.canEditCopy?.(person.id, modelId, main.access);
+      return copy?.directOpenProposal === true && copy.canWrite && await db.assistantGrantExists(grant.grantId);
+    }
+    function nativeSheetGuard(modelId: string) {
+      const branch = parseBranchModelId(modelId);
+      const empty = options.ifcRegistrationEmpty;
+      if (!branch || cli || !options.ifcPlans || !empty) return undefined;
+      const admitted = () => canReadProposalLinks(modelId, branch.baseModelId);
+      return async () => {
+        try { return await admitted() && await empty(branch.baseModelId) && await admitted(); }
+        catch { return false; }
+      };
+    }
     // The script runner knows which copy was read. Only this host can open its parent's IFC.
     function planSource(modelId: string, pinned?: PinnedSheetAccess) {
       const read = options.ifcPlans;
@@ -910,11 +926,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         linkedSurfaces: async (_extra: unknown, _project: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], pins?: readonly string[]) => {
           const branch = modelId && parseBranchModelId(modelId);
           if (modelId && branch && pins && options.canEditCopy) {
-            return options.ifcSurfaces!(branch.baseModelId, async () => {
-              const main = await db.accessTo(person.id, branch.baseModelId);
-              const copy = main && await options.canEditCopy?.(person.id, modelId, main.access);
-              return copy?.directOpenProposal === true && copy.canWrite && await db.assistantGrantExists(grant.grantId);
-            }, points, pins);
+            return options.ifcSurfaces!(branch.baseModelId, () => canReadProposalLinks(modelId, branch.baseModelId), points, pins);
           }
           if (!modelId || branch || pins) {
             return { sources: [], note: "Branch reports require reads.linkedRevisions from Main. Linked clashes on this copy are unverified." };
@@ -971,13 +983,17 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                 throw new Error("The copy's exact saved revision is no longer available. Preview the export again.");
               }
               const read = planSource(modelId, context?.pinnedSheet);
-              const allowed = context?.pinnedSheet?.verify ?? (async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
+              const verifySource = context?.pinnedSheet?.verify ?? nativeSheetGuard(modelId);
+              const allowed = verifySource ?? (async () => !!await accessTo(modelId) && await db.assistantGrantExists(grant.grantId));
               return exportScriptRequests(model, requests, {
                 ...(requests.some(r => r.target === "pdf") ? { project: { id: modelId, name: modelName } } : {}),
                 ...(options.renderer ? { renderer: options.renderer } : {}),
                 async loadBackgrounds(views) {
                   if (!options.ifcPlans) return {};
-                  if (!read) throw new Error("Use a web assistant on Main or pin reads.linkedRevisions on a direct proposal.");
+                  if (!read) {
+                    if (await verifySource?.()) return {};
+                    throw new Error("Use a web assistant on Main or pin reads.linkedRevisions on a direct proposal.");
+                  }
                   return scriptPlans(model, views, read, allowed);
                 },
                 async persist(artifact) {
@@ -994,7 +1010,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
                     sha256: artifact.sha256,
                     revision: artifact.revision,
                     approvedWrite: context?.approvedWrite === true,
-                    ...(context?.pinnedSheet ? { verifySource: context.pinnedSheet.verify } : {}),
+                    ...(artifact.request.target === "pdf" && verifySource ? { verifySource } : {}),
                   });
                   const acceptsBearer = options.bearerExportDownloads && (!cli || cli.target === modelId)
                     && isBearerExport(modelExportKind(artifact.request.target), artifact.mime);
