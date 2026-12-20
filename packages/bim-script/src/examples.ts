@@ -633,6 +633,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["demand profile", "demand factors", "load calculation", "electrical.loads", "panel loads", "override", "formula", "facts", "diversity", "firm standard", "save demand profile", "demand_profile", "project profile"],
   },
   {
+    name: "cabinet-entries",
+    title: "High-density cabinet entries",
+    builds: "Three rows of conduit entries on a pull box. The 36 physical connectors have distinct IDs and offsets. The limit per type is 96 with updated peers, 24 otherwise.",
+    topics: ["panel entries", "conduit entries", "connector limit", "physical connectors", "high density panel", "multiple connectors", "more than 24 ports", "connector count", "pull box", "port grid", "cabinet entries", "PartBuilder.connector"],
+  },
+  {
     name: "dual-rated-voltage",
     title: "Dual-rated (208/230 V) equipment",
     builds: "A 208/230 V air handler whose power connector lists both ratings (`voltage: [208, 230]`), circuited with create_service_link from a 120/208 V single-phase unit panel that refuses 230 V-only equipment. electrical.loads reads its 20 A MCA at the 208 V the panel supplies: 4,160 VA, 20 A on the circuit.",
