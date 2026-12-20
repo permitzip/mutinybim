@@ -357,6 +357,12 @@ function circleIn(p: Painter, center: Vec2, radius: number, pen: Pen, tone: Tone
   p.prims.push({ kind: "circle", at: p.toPaper(center), r: radius / p.scale, pen, ...(tone !== "ink" ? { tone } : {}), ...(dash ? { dash } : {}) });
 }
 
+/** Use the same clipped bubble geometry for drawing a grid and reserving its labels. */
+function planGridBubbles(p: Painter, el: Extract<BimElement, { kind: "grid" }>) {
+  if (p.clipPoly && clipSegmentToPolygon(el.start, el.end, p.clipPoly).length === 0) return null;
+  return gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper);
+}
+
 /** The annotation margin can hold a mark, but it must not pull an off-sheet part into the plan. */
 function partAnchorVisible(p: Painter, at: Vec2): boolean {
   return at.x >= p.min.x && at.x <= p.max.x && at.y >= p.min.y && at.y <= p.max.y &&
@@ -1072,7 +1078,16 @@ function seedPartLabelObstacles(
   };
   for (const el of candidates) {
     if (!nearWindow(p, el) || leftOutOfDisciplineView(view, el)) continue;
-    if (el.kind === "wall") {
+    if (el.kind === "grid") {
+      if (!elementLook(model, view, el).visible || !shownAs(el).visible) continue;
+      const geo = planGridBubbles(p, el);
+      if (!geo) continue;
+      const r = geo.radius * frame.scale;
+      for (const bubble of geo.hasBubbleB ? [geo.bubbleA, geo.bubbleB] : [geo.bubbleA]) {
+        const c = paperToModel(frame, bubble);
+        takenPartBoxes.add({ min: { x: c.x - r, y: c.y - r }, max: { x: c.x + r, y: c.y + r }, words: true });
+      }
+    } else if (el.kind === "wall") {
       const half = el.thickness / 2 + wallPad;
       takenPartBoxes.add({
         min: { x: Math.min(el.start.x, el.end.x) - half, y: Math.min(el.start.y, el.end.y) - half },
@@ -1557,8 +1572,7 @@ function drawPlan(
       }
       case "grid": {
         // Revit/AIA structural grid: chain-dash line extending past the crop box into the annotation margin with circular white-masked grid bubble.
-        if (p.clipPoly && clipSegmentToPolygon(el.start, el.end, p.clipPoly).length === 0) break;
-        const geo = gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper);
+        const geo = planGridBubbles(p, el);
         if (!geo) break;
         const pushGrid = (prim: Primitive) => {
           p.prims.push(prim);

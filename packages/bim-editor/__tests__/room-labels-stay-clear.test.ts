@@ -63,7 +63,7 @@ describe("room names on the Showcase plans", () => {
 
   // A-151's data hall plan: equipment marks used to print on the names and numbers of the
   // level's spaces, which the marks never saw (a space's partition is every level, "*").
-  it.each(["A-151", "M-101", "M-302"])("%s prints no part mark on a room's name or number, another mark or a size", (number) => {
+  it.each(["A-151", "M-101", "M-302"])("%s prints no part mark on a room's name or number, another mark, a grid bubble or a size", (number) => {
     const sheet = Object.values(model.elements).find((e) => e.kind === "sheet" && e.number === number);
     const plans = Object.values(model.elements).flatMap((e) => {
       if (e.kind !== "viewport" || e.deleted || e.sheetId !== sheet?.id) return [];
@@ -72,6 +72,7 @@ describe("room names on the Showcase plans", () => {
     });
     expect(plans.length).toBeGreaterThan(0);
     const marks = new Set(Object.values(model.elements).flatMap((e) => (e.kind === "part" && e.mark ? [e.mark] : [])));
+    const grids = new Set(Object.values(model.elements).flatMap((e) => e.kind === "grid" ? [e.label] : []));
     const words = new Set(spaces.flatMap((s) => [s.name.trim().toUpperCase(), String(s.number)]));
     const box = (p: Of<"text">) => {
       const w = paperTextWidth(p.text, p.size);
@@ -85,7 +86,7 @@ describe("room names on the Showcase plans", () => {
       return printedMarks.flatMap((m) => {
         const a = box(m);
         return texts
-          .filter((t) => t !== m && t.text !== m.text && (words.has(t.text) || marks.has(t.text) || /"/.test(t.text)))
+          .filter((t) => t !== m && t.text !== m.text && (words.has(t.text) || marks.has(t.text) || (t.bold && grids.has(t.text)) || /"/.test(t.text)))
           .filter((t) => { const b = box(t); return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; })
           .map((t) => `${id}: ${m.text} on ${t.text}`);
       });
