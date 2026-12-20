@@ -76,4 +76,20 @@ describe('PlanScalarHeatmapLayer (#354 2D floor-plan overlays)', () => {
     const opacities = new Set([...container.querySelectorAll('polygon')].map((p) => p.getAttribute('fill-opacity')))
     expect([...opacities]).toEqual([bar.getAttribute('fill-opacity')])
   })
+
+  it.each([[15, 22, '68.18%'], [5, 10, '50.00%'], [10, 10, '100.00%']] as const)(
+    'starts the passing colour exactly at %s of %s',
+    (threshold, maxValue, offset) => {
+      const model = createShowcaseDemoModel('showcase-exact-threshold')
+      const cell = { xMm: 10000, yMm: 5000, zMm: 0, levelId: 'L1', widthMm: 500, depthMm: 500, value: threshold }
+      const { container } = render(
+        <svg><PlanScalarHeatmapLayer model={model} viewports={[{ view: planOf(model), frame }]} overlay={{ cells: [cell], minValue: 0, maxValue, threshold, palette: 'pass_fail', legend: { title: 'Egress', unit: 'fc' } }} /></svg>,
+      )
+      const stops = [...container.querySelectorAll('linearGradient stop')]
+      const index = stops.findIndex((s) => s.getAttribute('offset') === offset)
+      expect(new Set(stops.map((s) => s.getAttribute('offset'))).size).toBe(stops.length)
+      expect(stops[index]?.getAttribute('stop-color')).toBe(container.querySelector('polygon')!.getAttribute('fill'))
+      expect(stops[index - 1]?.getAttribute('stop-color')).toBe('rgb(219, 38, 38)')
+    },
+  )
 })

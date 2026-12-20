@@ -63,13 +63,22 @@ function cellCornersModel(cell: ScalarHeatmapCell): readonly [Vec2, Vec2, Vec2, 
 }
 
 /** Where the key samples the palette. `pass_fail` jumps at its threshold, so the key needs both sides of the jump. */
-function heatmapKeyStops(overlay: ScalarHeatmapOverlay, palette: string): readonly number[] {
-  const even = [0, 0.25, 0.5, 0.75, 1]
-  const span = overlay.maxValue - overlay.minValue
-  if (palette !== 'pass_fail' || overlay.threshold === undefined || span <= 0) return even
-  const at = (overlay.threshold - overlay.minValue) / span
-  if (at <= 0 || at >= 1) return even
-  return [...even, at - 1e-4, at].filter((t) => t >= 0).sort((a, b) => a - b)
+function heatmapKeyStops(overlay: ScalarHeatmapOverlay, palette: NonNullable<ScalarHeatmapOverlay['palette']>) {
+  const { minValue, maxValue, threshold } = overlay
+  const span = maxValue - minValue
+  const stops = new Map<number, string>()
+  const add = (offset: number, value: number) => {
+    stops.set(offset, heatmapCssColor(value, minValue, maxValue, palette, threshold, false))
+  }
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) add(t * 10000, minValue + span * t)
+  if (palette === 'pass_fail' && threshold !== undefined && span > 0 && threshold > minValue && threshold <= maxValue) {
+    // Sample the exact threshold. Converting to an offset and back can put it
+    // just below the cutoff. Replace any existing stop at the same percentage.
+    const at = Math.round(((threshold - minValue) / span) * 10000)
+    if (at > 0) add(at - 1, minValue)
+    add(at, threshold)
+  }
+  return [...stops].sort(([a], [b]) => a - b).map(([t, color]) => ({ offset: `${(t / 100).toFixed(2)}%`, color }))
 }
 
 /**
@@ -146,13 +155,7 @@ export function PlanScalarHeatmapLayer({ model, overlay, viewports }: Props) {
         const showLegend = Boolean(legend && w >= cardW + 8 && h >= cardH + 8)
         const lx = entry.clipRect.max.x - cardW - 3
         const ly = entry.clipRect.max.y - cardH - 3
-        const gradientStops = showLegend && !hasSwatches
-          ? heatmapKeyStops(overlay, entry.palette).map((t) => {
-              const v = overlay.minValue + (overlay.maxValue - overlay.minValue) * t
-              const color = heatmapCssColor(v, overlay.minValue, overlay.maxValue, entry.palette, overlay.threshold, false)
-              return { offset: `${(t * 100).toFixed(2)}%`, color }
-            })
-          : []
+        const gradientStops = showLegend && !hasSwatches ? heatmapKeyStops(overlay, entry.palette) : []
         return (
           <g key={entry.viewId}>
             <defs>
