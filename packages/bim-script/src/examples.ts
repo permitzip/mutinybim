@@ -167,6 +167,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
+  { name: "fixture-count-review", title: "Fixture count review",
+    builds: "One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.",
+    topics: ["plumbing", "fixture count", "occupant load", "required fixtures"] },
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
     builds: "Places a floor-mounted water closet and routes its 3 in. PVC waste down, level 16 in. and around a turn, with a closet bend under the outlet named by its slot (fittings.drain_turn_vh). Two default long sweeps don't fit that leg: set closet_bend off to read the refusal, which names the family whose take-out it used and the shorter family and slot that fit. Lists the fittings slots a sanitary run fills (routes.fittingSlots).",
     topics: ["water closet", "WC", "toilet", "closet bend", "closet flange", "short sweep", "long sweep", "quarter bend", "take-out", "takeout", "leg too short", "shorter fitting", "elbow family", "fittings", "fittings slot", "drain_turn_vh", "pipe_elbow_90", "elbow_pipe", "elbow_round", "routes.fittingSlots", "sanitary", "DWV", "3 inch"] },
@@ -1044,6 +1047,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ceiling", "ceiling thickness", "underside", "acoustic tile", "gypsum ceiling", "ifc import"],
   },
   {
+    name: "small-ceiling-holes",
+    title: "Small ceiling openings",
+    builds: "Cuts three openings of 40, 65 and 90 mm in a ceiling with building.ceiling and counts them with building.planArea.",
+    topics: ["ceiling hole", "ceiling cutout", "small ceiling opening", "penetration", "conduit"],
+  },
+  {
     name: "ifc-layers",
     title: "Layers kept from an IFC file",
     builds: "Reads the material layers imported walls and slabs kept from their IFC file with building.layers: each layer's material, thickness and function, the face a wall's first layer is on, and whether the layers add up to the element's thickness.",
@@ -1140,7 +1149,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "precast-bearing-check",
-    title: "Precast bearing and member clashes",
+    title: "Precast bearing and a beam-column clash",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
