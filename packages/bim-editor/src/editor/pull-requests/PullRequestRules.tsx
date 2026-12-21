@@ -4,6 +4,7 @@ import { Input, Label, NativeSelect } from '@permitzip/bim-ui'
 import type { PullRequestPort, PullRequestResult, PullRule } from '@permitzip/bim-sync'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
+import { personChoices } from './presentation'
 
 function People({ candidates, selected, onChange, merge = false }: {
   candidates: PullRequestResult['candidates']
@@ -12,14 +13,13 @@ function People({ candidates, selected, onChange, merge = false }: {
   merge?: boolean
 }) {
   const ids = new Set(selected)
-  const people = new Map(candidates.map(person => [person.id, person.name]))
-  for (const id of ids) if (!people.has(id)) people.set(id, 'Former editor (remove to save)')
-  if (!people.size) return <p className="text-muted-foreground">No other editors available.</p>
-  return <div className="grid gap-3 sm:grid-cols-2">{Array.from(people, ([id, name]) =>
+  const people = personChoices(candidates, selected)
+  if (!people.length) return <p className="text-muted-foreground">No other editors available.</p>
+  return <div className="grid gap-3 sm:grid-cols-2">{people.map(({ id, name }) =>
     <Label className="flex items-center gap-2" key={id}>
       <Checkbox checked={ids.has(id)} aria-label={merge ? 'Allow ' + name + ' to merge' : name}
         onCheckedChange={checked => onChange(checked === true ? [...selected, id] : selected.filter(key => key !== id))} />
-      <bdi>{name}</bdi>
+      <bdi className="min-w-0 break-words">{name}</bdi>
     </Label>)}</div>
 }
 

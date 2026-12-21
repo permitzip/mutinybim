@@ -69,3 +69,27 @@ test('can revoke inherited merge access on Main and retain unsaved edits on refu
   fireEvent.click(screen.getByRole('button', { name: 'Discard edits' }))
   expect(ownerBox).toBeChecked()
 })
+
+test('the owner can distinguish equal editor names and grant only the selected account', async () => {
+  const port = { request: jest.fn().mockResolvedValue(result) }
+  const people = [
+    { id: 'editor-west', name: 'Alex Gray' },
+    { id: 'editor-east', name: 'Alex Gray' },
+    { id: 'editor-north', name: ' ALEX  GRAY ' },
+  ]
+  const options = { port, branches: [], onChange: jest.fn() }
+  const { rerender } = render(createElement(PullRequestRules, { ...options, result: { ...result, candidates: people } }))
+  const byId = (id: string) => screen.getByRole('checkbox', { name: 'Allow Alex Gray (' + id + ') to merge' })
+  expect(screen.getAllByText('Alex Gray (editor-east)')).toHaveLength(2)
+  expect(screen.getAllByText(/editor-north/)).toHaveLength(2)
+  fireEvent.click(byId('editor-east'))
+  rerender(createElement(PullRequestRules, { ...options, result: { ...result, candidates: [...people].reverse() } }))
+  expect(byId('editor-west')).not.toBeChecked()
+  expect(byId('editor-east')).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Alex Gray (editor-east)' })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('button', { name: 'Save rules' }))
+  expect(await screen.findByText('Saved rules for Main.')).toBeVisible()
+  expect(port.request).toHaveBeenCalledWith({ action: 'pullRules', rules: {
+    ...result.rules, branches: { ...result.rules?.branches, main: { ...defaults, mergeAdminIds: ['editor-east'] } },
+  } })
+})
