@@ -23,6 +23,7 @@ import {
   viewportHasTitle,
   viewportTitleLayout,
   type Command,
+  withUpgradePolicy,
   type DetailAssemblyDef,
   type ModelState,
   type Sheet,
@@ -34,6 +35,7 @@ import {
   builtinLibraryBundle,
   detailAssemblyItemSchema,
   detailAssemblyOf,
+  detailSourceOf,
   specSheetItemSchema,
   standardLegendItemSchema,
   type DetailAssemblyItem,
@@ -78,7 +80,7 @@ export type SheetContentLibraryEntry =
       readonly assembly: DetailAssemblyDef
       readonly libraryItem?: DetailAssemblyItem
       /** Where a firm or project detail lives, as a person sees it ("Project", "My library"). Absent for built-in and add-on details. */
-      readonly source?: { readonly kind: 'firm' | 'project' | 'file'; readonly scopeName: string }
+      readonly source?: { readonly kind: 'firm' | 'project' | 'file'; readonly scopeName: string; readonly scopeId?: string }
     }
 
 export interface SheetContentLibraryDialogProps {
@@ -303,6 +305,7 @@ export function buildSheetContentPlacementBatch(
   model: ModelState,
   entries: readonly SheetContentLibraryEntry[],
   makeId: (prefix: string) => string = newId,
+  recordSource = true,
 ): { readonly command: Extract<Command, { readonly type: 'batch_edits' }>; readonly placedIds: readonly string[] } | null {
   if (entries.length === 0) return null
   const area = sheetDrawingArea(sheet)
@@ -377,6 +380,12 @@ export function buildSheetContentPlacementBatch(
       viewId,
       fit: true,
     })
+    // A detail from the firm or project library remembers which item and revision it was
+    // copied from, so a newer revision can be offered later. The copy itself stays independent.
+    if (recordSource && entry.libraryItem && entry.source?.scopeId) {
+      const placed = withModelStatePacks(model, () => detailSourceOf(entry.libraryItem as DetailAssemblyItem, { id: entry.source?.scopeId ?? '', name: entry.source?.scopeName ?? '' }, assembly))
+      steps.push({ type: 'set_view_properties', viewId, props: { detailSource: placed } })
+    }
     steps.push({
       type: 'place_viewport',
       viewportId,
@@ -391,7 +400,8 @@ export function buildSheetContentPlacementBatch(
   // Preview on an immutable model. Only the final positions are submitted,
   // and a failed fit leaves the sheet untouched.
   const measure = (commands: BatchStep[]) => {
-    const preview = executeCommand(model, { type: 'batch_edits', commands })
+    // Measuring only: whether a connected server reads the source record is decided when the batch is submitted.
+    const preview = withUpgradePolicy(() => true, () => executeCommand(model, { type: 'batch_edits', commands }))
     if (!preview.ok) throw new Error(preview.error.message)
     return withModelStatePacks(preview.model, () => contentBoxes(preview.model, sheet))
   }
@@ -475,7 +485,7 @@ export function libraryDetailEntries(
           subtitle: item.description ?? assembly.description ?? assembly.category,
           assembly: item.defaultScale !== undefined ? { ...assembly, defaultScale: item.defaultScale } : assembly,
           libraryItem: item,
-          source: { kind: layer.scope.kind, scopeName: layer.scope.name },
+          source: { kind: layer.scope.kind, scopeName: layer.scope.name, scopeId: layer.scope.id },
         })
       }
     }
@@ -546,7 +556,7 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
     e.preventDefault()
     if (selectedEntries.length === 0) return
     setError(null)
-    let built
+    let built: ReturnType<typeof buildSheetContentPlacementBatch>
     try {
       built = buildSheetContentPlacementBatch(sheet, model, selectedEntries)
     } catch (err) {
@@ -557,7 +567,15 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
       setError('Not enough space on this sheet. Select fewer items or free up space and try again.')
       return
     }
-    const refusal = submit(built.command, built.command.label)
+    let refusal = submit(built.command, built.command.label)
+    if (refusal && /older version/.test(refusal) && JSON.stringify(built.command).includes('"detailSource"')) {
+      // The connected server does not read where a detail came from yet: place it without that record.
+      const plain = buildSheetContentPlacementBatch(sheet, model, selectedEntries, newId, false)
+      if (plain) {
+        refusal = submit(plain.command, plain.command.label)
+        built = plain
+      }
+    }
     if (refusal) {
       setError(refusal)
       return

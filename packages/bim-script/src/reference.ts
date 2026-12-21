@@ -3707,6 +3707,22 @@ export interface PlaceDetailAssemblyOptions {
   readonly rotationDeg?: number;
   readonly idPrefix?: string;
   readonly detailGroup?: string;
+  /** Records which library item and revision this drawing was copied from (detail views only; scale 1, no rotation). */
+  readonly source?: DetailSourceInput;
+}
+/** Which library item and revision a placed detail was copied from. */
+export interface DetailSourceInput {
+  readonly itemId: string;
+  /** e.g. firm:local, project:7301. */
+  readonly scope: string;
+  readonly scopeName?: string;
+  readonly revision: number;
+  /** sha256:<hex> content hash of the library item at that revision. */
+  readonly contentHash: string;
+}
+export interface PlacedDetailState {
+  readonly state: "none" | "unchanged" | "modified";
+  readonly source?: DetailSourceInput & { readonly placedDigest: string };
 }
 export interface DetailAssemblyDef {
   readonly id: string;

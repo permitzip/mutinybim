@@ -159,6 +159,8 @@ export * from "./annotation/detail-lines";
 export * from "./annotation/detail-assemblies";
 export * from "./annotation/detail-assembly-capture";
 export * from "./annotation/detail-assembly-preview";
+export * from "./annotation/detail-source";
+export * from "./annotation/detail-source-state";
 export * from "./annotation/drafting-migrations";
 export * from "./schema-version";
 export * from "./annotation/detail-snaps";

@@ -116,6 +116,7 @@ const ManageMembersDialog = dynamic(() => import('./membership/ManageMembersDial
 const NewListScheduleDialog = dynamic(() => import('./schedules/NewListScheduleDialog').then((m) => m.NewScheduleWindow), { ssr: false })
 const SheetPdfDialog = dynamic(() => import('./views-sheets/SheetPdf').then(m => m.SheetPdfDialog), { ssr: false })
 const SheetFigureDialog = dynamic(() => import('./views-sheets/SheetFigureDialog').then((m) => m.SheetFigureDialog), { ssr: false })
+const DetailRevisionDialog = dynamic(() => import('./views-sheets/DetailRevisionDialog').then((m) => m.DetailRevisionDialog), { ssr: false })
 const SaveDetailDialog = dynamic(() => import('./views-sheets/SaveDetailDialog').then((m) => m.SaveDetailDialog), { ssr: false })
 const SheetContentLibraryDialog = dynamic(() => import('./views-sheets/SheetContentLibraryDialog').then((m) => m.SheetContentLibraryDialog), { ssr: false })
 const InsertCalculationDialog = dynamic(() => import('./calc-sheets/InsertCalculationDialog').then((m) => m.InsertCalculationDialog), { ssr: false })
@@ -405,6 +406,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const firmLibraryPort = host.data.firmLibrary
   const detailLibrary = useMemo(() => ({ port: firmLibraryPort, projectId }), [firmLibraryPort, projectId])
   const [saveDetailView, setSaveDetailView] = useState<ViewElement | null>(null)
+  const [revisionView, setRevisionView] = useState<ViewElement | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
   const mainModelId = (rawModelId: string): string => parseBranchModelId(rawModelId)?.baseModelId ?? rawModelId
   const membersModelId = mainModelId(projectId)
@@ -2094,6 +2096,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         if (refusal) toast.error(refusal)
         else openItem({ kind: 'view', id })
       } else if (r.kind === 'save_detail') setSaveDetailView(r.view)
+      else if (r.kind === 'detail_revision') setRevisionView(r.view)
       else if (r.kind === 'set_sheet_discipline') {
         const refusal = submitWithUndo({ type: 'set_sheet_properties', sheetId: r.sheet.id, discipline: r.discipline }, r.discipline ? `categorize sheet ${r.sheet.number}` : `clear sheet ${r.sheet.number} category`)
         if (refusal) toast.error(refusal)
@@ -6477,6 +6480,25 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                   setFigureDialog(null)
                   setPlacedFigure({ id: itemId })
                   toast.success(figureDialog === 'chart' ? 'Chart placed. Drag it to move, drag a corner to resize; Ctrl+Z takes it off.' : 'Picture placed. Drag it to move, drag a corner to resize; Ctrl+Z takes it off.')
+                }}
+              />
+            )
+          }
+        </ModelFromStore>
+      )}
+      {revisionView && (
+        <ModelFromStore store={modelStore}>
+          {(shown) =>
+            shown && (
+              <DetailRevisionDialog
+                model={shown}
+                view={revisionView}
+                library={detailLibrary}
+                submit={submitWithUndo}
+                onClose={() => setRevisionView(null)}
+                onDone={(message) => {
+                  setRevisionView(null)
+                  toast.success(message)
                 }}
               />
             )

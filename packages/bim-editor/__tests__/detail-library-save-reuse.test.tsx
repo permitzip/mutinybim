@@ -6,6 +6,7 @@ import {
   commandSchema,
   detailAssemblyCommands,
   executeCommand,
+  withUpgradePolicy,
   type Command,
   type DetailAssemblyDef,
   type DrawingItem,
@@ -45,7 +46,7 @@ let counter = 0
 const uid = (tag: string) => `${tag}-${Date.now()}-${++counter}`
 
 function run(model: ModelState, command: Record<string, unknown> & { readonly type: string }): ModelState {
-  const res = executeCommand(model, commandSchema.parse(command))
+  const res = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse(command)))
   if (!res.ok) throw new Error('error' in res ? res.error.message : 'command failed')
   return { ...res.model, revision: asRevision(model.revision + 1) }
 }

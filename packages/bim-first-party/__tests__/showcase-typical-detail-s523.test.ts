@@ -4,7 +4,7 @@
  * Showcase S-523: a typical detail drawn once, read back as a reusable drawing
  * and placed again. The copy draws the same content as new, independent items.
  */
-import { buildSheetSceneFor, captureDetailAssembly, sceneToSvg, sheetProof, type DrawingItem } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, captureDetailAssembly, detailLocalState, sceneToSvg, sheetProof, type DrawingItem } from "@permitzip/bim-kernel";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- test-only PDF verification of the Showcase sheet scene
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -37,6 +37,14 @@ describe("Showcase S-523: a typical detail saved and reused", () => {
     const [copy] = dims(TYPICAL_DETAIL_REUSED_VIEW);
     expect(copy?.dim).toMatchObject({ kind: "linear", direction: "horizontal", offsetMm: -9, style: { units: "mm", roundTo: 5 } });
     expect(copy?.points.map((p) => p.x - copy.points[0]!.x)).toEqual([0, 1000]);
+  });
+
+  it("records where the reused copy came from, and reads it as unchanged because nothing was edited", () => {
+    const view = model.elements[TYPICAL_DETAIL_REUSED_VIEW];
+    if (view?.kind !== "view") throw new Error("view");
+    expect(view.props?.detailSource).toMatchObject({ itemId: TYPICAL_DETAIL_ID, scope: "project:showcase", revision: 1 });
+    expect(detailLocalState(model, TYPICAL_DETAIL_REUSED_VIEW).state).toBe("unchanged");
+    expect(detailLocalState(model, TYPICAL_DETAIL_SOURCE_VIEW).state).toBe("none");
   });
 
   it("prints S-523 to a PDF with both details", async () => {

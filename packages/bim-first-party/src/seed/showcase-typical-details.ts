@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  canonicalJson,
   captureDetailAssembly,
   detailAssemblyCommands,
+  detailDrawingDigest,
+  sha256HexOf,
   type Command,
   type DetailAssemblyDef,
   type ModelState,
@@ -70,6 +73,23 @@ export function showcaseTypicalDetailSheet(model: ModelState): readonly Command[
   return [
     { type: "create_view", viewId: TYPICAL_DETAIL_REUSED_VIEW, name: "Pad footing at grid B (from the saved detail)", viewType: "detail", props: { scale: 20, discipline: "structure" } },
     ...detailAssemblyCommands(definition, { ownerId: TYPICAL_DETAIL_REUSED_VIEW, idPrefix: "s523-reuse", origin: { x: 0, y: 0 }, detailGroup: TYPICAL_DETAIL_ID }),
+    // Where the copy came from, so the Views panel offers "Library revision…" on it. The Showcase holds no
+    // firm library, so this reads as revision 1 of a project detail; saving the detail to a library and
+    // placing it from the Content Library records the same thing with the library's own hash.
+    {
+      type: "set_view_properties",
+      viewId: TYPICAL_DETAIL_REUSED_VIEW,
+      props: {
+        detailSource: {
+          itemId: TYPICAL_DETAIL_ID,
+          scope: "project:showcase",
+          scopeName: "This project",
+          revision: 1,
+          contentHash: `sha256:${sha256HexOf(canonicalJson(definition))}`,
+          placedDigest: detailDrawingDigest(definition),
+        },
+      },
+    },
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_SOURCE_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_REUSED_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
     { type: "create_sheet", sheetId: TYPICAL_DETAIL_SHEET, number: "S-523", name: "TYPICAL DETAIL SAVED AND REUSED", discipline: "structure", group: "Structural", sortOrder: 366.6 },
@@ -87,7 +107,8 @@ export function showcaseTypicalDetailSheet(model: ModelState): readonly Command[
         { runs: [{ text: "1. THE LEFT DETAIL IS DRAWN WITH PLAIN DRAFTING ITEMS. IN THE VIEWS PANEL, CHOOSE SAVE AS REUSABLE DETAIL, OR CALL DOCUMENTS.CAPTUREDETAILASSEMBLY IN A SCRIPT." }] },
         { runs: [{ text: "2. THE RIGHT DETAIL IS THE SAVED DRAWING PLACED AGAIN: THE SAME LINES, HATCH, NOTE AND LEADERS, AS NEW ITEMS THAT DO NOT FOLLOW THE ORIGINAL." }] },
         { runs: [{ text: "3. SAVED TO A FIRM LIBRARY, THE DRAWING IS FOUND IN THE CONTENT LIBRARY OF EVERY PROJECT. SAVED TO THE PROJECT, ONLY IN THIS ONE." }] },
-        { runs: [{ text: "4. SYNTHETIC DEMONSTRATION DETAIL, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "4. THE COPY REMEMBERS WHICH LIBRARY ITEM AND REVISION IT CAME FROM. RIGHT-CLICK IT IN THE VIEWS PANEL AND CHOOSE LIBRARY REVISION TO SEE WHETHER IT WAS CHANGED HERE AND WHETHER A NEWER REVISION EXISTS. A NEWER REVISION IS ONLY OFFERED, NEVER APPLIED." }] },
+        { runs: [{ text: "5. SYNTHETIC DEMONSTRATION DETAIL, NOT FOR CONSTRUCTION." }] },
       ],
     } as Command,
   ];

@@ -173,6 +173,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.detailAssemblies`](#documentsdetailassemblies): Lists registered 2D detail assemblies from active packs.
 - [`documents.captureDetailAssembly`](#documentscapturedetailassembly): Reads a drawn detail view as a reusable drawing definition; refuses, naming the items, when it holds something a reusable detail can't carry.
 - [`documents.detailAssemblyPreview`](#documentsdetailassemblypreview): Draws a detail (a registered assembly id or a whole drawing) as an SVG picture without placing it.
+- [`documents.placedDetailState`](#documentsplaceddetailstate): Says whether a detail view still matches the library drawing it was placed from (none, unchanged, modified) and which item and revision that was.
+- [`documents.updatePlacedDetail`](#documentsupdateplaceddetail): Replaces a placed detail's drawing with a newer definition and moves its recorded source, as one edit; refuses to discard local changes unless told to.
 - [`documents.placeDetailAssembly`](#documentsplacedetailassembly): Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.
 - [`documents.sheetContentLibrary`](#documentssheetcontentlibrary): Lists built-in and pack specification sheets, discipline legends, and detail assemblies.
 - [`documents.formKinds`](#documentsformkinds): The form schedule kinds the model's add-ons offer (panel, switchboard, feeder, connection_types, equipment_connections, lighting_controls…) and whether each is the schedule of one element.
@@ -5789,6 +5791,64 @@ export default defineScript({
       const picture = documents.detailAssemblyPreview(ctx, first.id);
       ctx.label(`${first.name}: ${Math.round(picture.widthMm)} x ${Math.round(picture.heightMm)} mm`);
     }
+  },
+});
+```
+
+</details>
+
+## documents.placedDetailState
+
+Says whether a detail view still matches the library drawing it was placed from (none, unchanged, modified) and which item and revision that was.
+
+```ts
+placedDetailState(ctx: ScriptContext, viewRef: string): PlacedDetailState
+```
+
+Topics: detail revision, library revision, detail provenance, modified detail, detail source
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const view = documents.detailView(ctx, { name: "Footing at grid B", scale: 20 });
+    const mark = documents.placedDetailState(ctx, view);
+    ctx.label(mark.state === "none" ? "Not placed from a library item" : `Placed from revision ${mark.source?.revision}, ${mark.state}`);
+  },
+});
+```
+
+</details>
+
+## documents.updatePlacedDetail
+
+Replaces a placed detail's drawing with a newer definition and moves its recorded source, as one edit; refuses to discard local changes unless told to.
+
+```ts
+updatePlacedDetail(ctx: ScriptContext, viewRef: string, definition: DetailAssemblyDef, source: DetailSourceInput, opts?: { replaceLocalChanges?: boolean }): { itemCount: number }
+```
+
+Topics: update detail, newer revision, detail library update
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const source = { itemId: "typ-footing", scope: "firm:local", revision: 1, contentHash: "sha256:" + "1".repeat(64) };
+    const view = drafting.view(ctx, { name: "Footing at grid B", scale: 20, discipline: "structure" });
+    const drawing = { id: "typ-footing", name: "Typical footing", discipline: "structure", category: "Footings", widthMm: 600, heightMm: 300, items: [{ id: "pad", kind: "rect", points: [{ x: 0, y: 0 }, { x: 600, y: 300 }] }] };
+    documents.placeDetailAssembly(ctx, view, drawing, { source });
+    documents.updatePlacedDetail(ctx, view, drawing, { ...source, revision: 2, contentHash: "sha256:" + "2".repeat(64) });
   },
 });
 ```
