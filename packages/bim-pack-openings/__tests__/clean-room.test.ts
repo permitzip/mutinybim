@@ -50,6 +50,22 @@ describe("clean room: public checks", () => {
     expect(peers).toEqual([`@${OWNER}/bim-kernel`, `@${OWNER}/bim-pack`, `@${OWNER}/bim-units`, "zod"]);
   });
 
+  it("sees ES, CommonJS and AMD dependencies without counting comments or the AMD module name", () => {
+    const text = `
+      import type { A } from "static";
+      export * from "reexport";
+      type T = import("type").B;
+      import("dynamic");
+      require("common");
+      module.require("qualified");
+      define(["first"], () => {});
+      define("name", ["second", "third"], () => {});
+      // require("comment")
+    `;
+    const names = moduleSpecifiers([{ path: "example.ts", text }]).map(({ spec }) => spec).sort();
+    expect(names).toEqual(["common", "dynamic", "first", "qualified", "reexport", "second", "static", "third", "type"]);
+  });
+
   it("src imports only the runtime entry, the kernel, rated routes, units, zod and its own files", () => {
     const bad: string[] = [];
     for (const { path, spec } of moduleSpecifiers(SRC_FILES)) {

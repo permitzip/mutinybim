@@ -130,6 +130,6 @@ export const checks: {
       ["/kit/declared.d.ts", declared],
       [drift, source],
     ]);
-    expect(typeCheck(files)).toEqual([]);
+    expect(typeCheck(files, { rootsOnly: true })).toEqual([]);
   }, 120_000);
 });

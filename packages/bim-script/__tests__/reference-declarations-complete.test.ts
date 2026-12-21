@@ -231,7 +231,7 @@ type SameUnion<D, Rt> = [D] extends [Rt] ? ([Rt] extends [D] ? true : "runtime h
 ${CHECKS.map(([name, check]) => `export const ${name}: ${check} = true;`).join("\n")}
 `;
     const first = source.split("\n").findIndex((l) => l.startsWith("export const ")) + 1;
-    const found = typeCheck(new Map([["/kit/declared.d.ts", declared], [drift, source]])).filter((f) => f.file === drift);
+    const found = typeCheck(new Map([["/kit/declared.d.ts", declared], [drift, source]]), { rootsOnly: true });
     // Name the check each finding belongs to: one check per line.
     expect(found.map((f) => `${CHECKS[f.line - first]?.[0] ?? "?"}: ${f.text}`)).toEqual([]);
   }, 120_000);

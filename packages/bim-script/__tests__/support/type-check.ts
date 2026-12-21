@@ -39,10 +39,12 @@ export function withProgram<T>(files: ReadonlyMap<string, string>, read: (progra
   }
 }
 
-/** The errors in the given files, plus any that belong to no file. `skipLibCheck: false` checks `.d.ts` files too. */
-export function typeCheck(files: ReadonlyMap<string, string>, { skipLibCheck = true } = {}): Finding[] {
+/** Check the entire program, including imports. Only declaration comparisons that
+ * import the real runtime restrict diagnostics to the in-memory comparison files.
+ * `skipLibCheck: false` checks `.d.ts` files too. */
+export function typeCheck(files: ReadonlyMap<string, string>, { skipLibCheck = true, rootsOnly = false } = {}): Finding[] {
   return withProgram(files, (program) => {
-    const names = [...files.keys()];
+    const names = rootsOnly ? [...files.keys()] : undefined;
     return [
       ...program.getProgramDiagnostics(),
       ...program.getGlobalDiagnostics(),
