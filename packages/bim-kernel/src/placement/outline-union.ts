@@ -61,6 +61,16 @@ export function containsPoint(poly: readonly Pt[], p: Pt, slack = 0): boolean {
   return pointInPolygon(p, poly, Math.max(SNAP_MM, slack));
 }
 
+/** Compare ordered boundaries. A ring can start at any corner and run either way. */
+export function samePlanBoundary(a: readonly Pt[], b: readonly Pt[], toleranceMm: number): boolean {
+  const n = a.length;
+  if (n < 3 || b.length !== n || !Number.isFinite(toleranceMm) || toleranceMm < 0) return false;
+  const close = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) <= toleranceMm;
+  return b.some((first, start) =>
+    close(a[0]!, first) && (a.every((p, i) => close(p, b[(start + i) % n]!)) ||
+      a.every((p, i) => close(p, b[(start - i + n) % n]!))));
+}
+
 /* ---------- union ---------- */
 
 export type UnionResult = { readonly ok: true; readonly points: readonly Pt[] } | { readonly ok: false; readonly reason: "disjoint" | "touch_at_point" | "hole" | "invalid"; readonly message: string };

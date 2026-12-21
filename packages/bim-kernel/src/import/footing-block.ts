@@ -1,3 +1,5 @@
+import { signedPolygonArea } from "../placement/area-pieces";
+import { outlineProblem, OUTLINE_MAX_VERTICES, samePlanBoundary } from "../placement/outline-union";
 import { boxFromEvidence, matchesPartBox, type EvidenceBox } from "./box-evidence";
 import type { ImportPoint, ImportProduct } from "./types";
 
@@ -37,9 +39,8 @@ export const OUTLINE_PROPERTY_OPTION = "outlineProperty";
 
 /** How far a stated corner may be from the file's drawn corner, mm: rounding in the file, not a different shape. */
 const OUTLINE_MATCH_MM = 0.5;
-/** Stated and drawn areas must agree to this fraction (and 1 mm²): the same corners joined in another order are another shape. */
+/** Also bound the area difference caused by per-corner rounding (at least 1 mm²). */
 const OUTLINE_AREA_FRACTION = 1e-4;
-const OUTLINE_MAX_CORNERS = 200;
 
 /** A footing whose polygon outline the file states and its drawn shape proves: its own frame, outline in that frame, depth and bottom. */
 export interface FootingOutlineBlock {
@@ -52,16 +53,6 @@ export interface FootingOutlineBlock {
   readonly depthMm: number;
 }
 export type FootingOutlineRead = { readonly block: FootingOutlineBlock } | { readonly reason: string };
-
-const shoelace = (pts: readonly { readonly x: number; readonly y: number }[]): number => {
-  let a = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const q = pts[i] as { x: number; y: number };
-    const r = pts[(i + 1) % pts.length] as { x: number; y: number };
-    a += q.x * r.y - r.x * q.y;
-  }
-  return Math.abs(a) / 2;
-};
 
 /**
  * A footing that states its own polygon outline, accepted only when the file's drawn shape reproduces it. The statement
@@ -76,10 +67,13 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   } catch {
     return { reason: "the outline it states is not valid JSON" };
   }
-  if (!Array.isArray(parsed) || parsed.length < 3 || parsed.length > OUTLINE_MAX_CORNERS || !parsed.every((c) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))) {
+  if (!Array.isArray(parsed) || parsed.length < 3 || parsed.length > OUTLINE_MAX_VERTICES || !parsed.every((c) => Array.isArray(c) && c.length === 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))) {
     return { reason: "the outline it states is not a list of 3 to 200 [x, y] corners" };
   }
   const want = (parsed as [number, number][]).map(([x, y]) => ({ x, y }));
+  const problem = outlineProblem(want);
+  if (problem) return { reason: `the outline it states is invalid: ${problem}` };
+  if (p.features?.length) return { reason: "its separate cuts or projections cannot be kept as one plain polygon" };
   const g = p.geometry;
   if (g.unread) return { reason: `its shape is ${g.unread}, and a footing with a stated outline is one upright extruded polygon` };
   if ((p.openings ?? 0) > 0) return { reason: "the file cuts openings in it separately, and a footing here is one solid" };
@@ -92,20 +86,17 @@ export function statedOutlineBlock(p: ImportProduct, stated: unknown, upright: (
   const depthMm = Math.abs(x.along.z);
   if (!(depthMm >= FLAT_MM)) return { reason: "it has no depth in the file, so it has no body to draw" };
   const base = x.base.length > 1 && Math.hypot(x.base[0]!.x - x.base[x.base.length - 1]!.x, x.base[0]!.y - x.base[x.base.length - 1]!.y) < 1e-6 ? x.base.slice(0, -1) : x.base;
-  const baseZ = (base[0] as ImportPoint).z;
+  if (base.length !== want.length) return { reason: `its drawn outline has ${base.length} corners and the outline it states has ${want.length}` };
+  const baseZ = base[0]!.z;
   if (base.some((b) => Math.abs(b.z - baseZ) > 0.01)) return { reason: "its outline is not flat, and a footing here is level" };
   const o = p.placement.origin;
   const r = (turn * Math.PI) / 180;
   const local = base.map((b) => ({ x: (b.x - o.x) * Math.cos(-r) - (b.y - o.y) * Math.sin(-r), y: (b.x - o.x) * Math.sin(-r) + (b.y - o.y) * Math.cos(-r) }));
-  if (local.length !== want.length) return { reason: `its drawn outline has ${local.length} corners and the outline it states has ${want.length}` };
-  const free = [...local];
-  for (const w of want) {
-    const at = free.findIndex((l) => Math.hypot(l.x - w.x, l.y - w.y) <= OUTLINE_MATCH_MM);
-    if (at < 0) return { reason: `the outline it states has a corner (${w.x}, ${w.y}) where the drawn shape has none, so the statement and the body disagree` };
-    free.splice(at, 1);
+  if (outlineProblem(local) || !samePlanBoundary(want, local, OUTLINE_MATCH_MM)) {
+    return { reason: "the outline's corners or their order differ, so the statement and the body disagree" };
   }
-  const drawn = shoelace(local);
-  const said = shoelace(want);
-  if (Math.abs(drawn - said) > Math.max(1, OUTLINE_AREA_FRACTION * drawn)) return { reason: "the outline it states joins its corners in another order than the drawn shape, so the two are different shapes" };
+  const drawn = Math.abs(signedPolygonArea(local));
+  const said = Math.abs(signedPolygonArea(want));
+  if (Math.abs(drawn - said) > Math.max(1, OUTLINE_AREA_FRACTION * drawn)) return { reason: "the areas differ beyond rounding, so the statement and the body disagree" };
   return { block: { origin: { x: o.x, y: o.y, z: baseZ }, rotationDeg: ((turn % 360) + 360) % 360, outline: want, bottomZ: Math.min(baseZ, baseZ + x.along.z), depthMm } };
 }
