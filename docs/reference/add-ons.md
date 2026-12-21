@@ -211,7 +211,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Element classes | 17 |
 | Element kinds | 1 |
 | Field providers | 2 |
-| Field resolvers | 1 |
+| Field resolvers | 2 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 11 |

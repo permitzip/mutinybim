@@ -1,0 +1,57 @@
+/**
+ * @jest-environment node
+ *
+ * Showcase S-524: slab types read from the model. The plan notes, the type
+ * key, the legend and the quantities come from the slabs and their types, so
+ * the sheet prints what the data says (feet-inches, per-slab TOSC) and never
+ * a reinforcement nobody entered.
+ */
+import { buildSheetSceneFor, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, tagLines, type ModelState, type TagSpec } from "@permitzip/bim-kernel";
+import { buildRowSet } from "@permitzip/bim-kernel/schedules";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { slabLegendSchedule, slabQuantitySchedule } from "@permitzip/bim-pack-structural";
+import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { SLAB_TYPES_GROUP, SLAB_TYPES_SHEET, SLAB_TYPES_SLABS, SLAB_TYPES_TAG_STYLE } from "../src/seed/showcase-slab-types";
+import { installFirstPartyAddOns } from "../src";
+
+beforeAll(() => installFirstPartyAddOns());
+
+const model: ModelState = createShowcaseDemoModel("showcase-s524");
+const tag = (id: string) => withModelStatePacks(model, () => tagLines(model, { elementId: id, template: "auto", leader: false, styleId: SLAB_TYPES_TAG_STYLE } as TagSpec));
+const rows = (def: ReturnType<typeof slabLegendSchedule>) =>
+  withModelStatePacks(model, () => {
+    const set = buildRowSet(model, def, { viewId: "v", revision: model.revision, registry: fieldProviderRegistry() });
+    return { set, result: evaluateScheduleV2(set, def) };
+  });
+
+describe("Showcase S-524", () => {
+  it("notes S1 slabs with the same text but their own elevations", () => {
+    const a = tag(SLAB_TYPES_SLABS["SL-A"]);
+    const b = tag(SLAB_TYPES_SLABS["SL-B"]);
+    expect(a?.[1]).toBe(b?.[1]);
+    expect(a?.[1]).toBe('5" CONC SLAB REINF WITH #4 AT 12" OC EW TOP TYPICAL SLAB.');
+    expect(a?.[0]).toMatch(/^TOSC EL = \d+'-\d+/);
+    expect(a?.[0]).not.toBe(b?.[0]);
+  });
+
+  it("shows the key alone on SL-C, and no invented reinforcement on the untyped SL-D", () => {
+    expect(tag(SLAB_TYPES_SLABS["SL-C"])).toEqual(["S2"]);
+    const d = (tag(SLAB_TYPES_SLABS["SL-D"]) ?? []).join(" ");
+    expect(d).not.toMatch(/REINF/);
+  });
+
+  it("lists one legend row per type used and a NO TYPE row in the quantities", () => {
+    const scope = { groupId: SLAB_TYPES_GROUP };
+    expect(rows(slabLegendSchedule(scope)).result.elementIds.filter((ids) => ids.length > 0)).toHaveLength(2);
+    const q = rows(slabQuantitySchedule(scope)).result.elementIds.filter((ids) => ids.length > 0);
+    expect(q).toHaveLength(3);
+  });
+
+  it("prints the legend, quantities and notes on the sheet", () => {
+    const svg = sceneToSvg(buildSheetSceneFor(model, SLAB_TYPES_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("SLAB TYPE LEGEND");
+    expect(svg).toContain("SLAB CONCRETE BY TYPE");
+    expect(svg).toContain("NO TYPE");
+    expect(svg).toContain("ON PREPARED SUBGRADE");
+  });
+});
