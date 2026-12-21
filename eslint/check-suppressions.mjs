@@ -44,7 +44,7 @@ for (const file of ["eslint-suppressions.json", "typed-lint-suppressions.json"])
     !baseConfig.includes(rule) && (currentConfig.includes(JSON.stringify(rule)) || currentConfig.includes(`'${rule}'`));
   for (const [path, rules] of Object.entries(current)) {
     for (const [rule, { count }] of Object.entries(rules)) {
-      if (isNewRule(rule)) continue;
+      if (file === "eslint-suppressions.json" && isNewRule(rule)) continue;
       const allowed = previous[path]?.[rule]?.count ?? 0;
       if (count > allowed) {
         console.error(`${path}: ${rule} suppressions grew from ${allowed} to ${count}. Fix the new violations.`);

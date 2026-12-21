@@ -91,12 +91,15 @@ it("holds type-aware allowances and rules to the base too", () => {
   try {
     git("init", "-q");
     const empty = git("write-tree");
+    writeFileSync(join(cwd, "eslint.config.mjs"), "export default [];");
     save(["unsafe", "fixed"], { "a.ts": { unsafe: { count: 2 } } });
     expect(check(empty).status).toBe(0);
     git("add", ".");
     const base = git("write-tree");
     save(["unsafe", "fixed", "promise"], { "a.ts": { unsafe: { count: 1 } } });
     expect(check(base).status).toBe(0);
+    // Enabling the same rule in ESLint must not reopen its typed allowance.
+    writeFileSync(join(cwd, "eslint.config.mjs"), 'export default [{ rules: { "fixed": "error" } }];');
     save(["unsafe", "fixed"], { "a.ts": { unsafe: { count: 3 }, fixed: { count: 1 } } });
     const result = check(base);
     expect(result.status).toBe(1);
