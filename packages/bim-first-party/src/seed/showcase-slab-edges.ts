@@ -52,11 +52,11 @@ export const SLAB_EDGE_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "mark", kind: "field", path: "mark", heading: "MARK" },
     { id: "slab_type", kind: "field", path: "struct.slab_type_label", heading: "SLAB TYPE" },
     { id: "thickness", kind: "field", path: "thickness", heading: "SLAB THICKNESS" },
-    { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", unit: "ft2", total: true },
-    { id: "qto.volume_edge_thickening", kind: "field", path: "qto.volume_edge_thickening", heading: "EDGE CONCRETE", unit: "ft3", total: true },
-    { id: "qto.volume", kind: "field", path: "qto.volume", heading: "TOTAL CONCRETE", unit: "ft3", total: true },
+    { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", total: true },
+    { id: "qto.volume_edge_thickening", kind: "field", path: "qto.volume_edge_thickening", heading: "EDGE CONCRETE", total: true },
+    { id: "qto.volume", kind: "field", path: "qto.volume", heading: "TOTAL CONCRETE", total: true },
   ],
-  filters: [{ path: "group_id", op: "equals", value: SLAB_EDGES_GROUP }],
+  filters: [{ path: "group_id", op: "equals", value: SLAB_EDGES_GROUP }, { path: "struct.slab_concrete_id", op: "present" }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: true,
@@ -91,7 +91,7 @@ const edge = (slabId: string, thickeningId: string, first: number, count: number
 /** The L slab with three runs, the rectangular slab with its perimeter in two. */
 export function showcaseSlabEdges(): readonly Command[] {
   // Slab types with a mark and a thickness only: no reinforcement is entered, so none is shown.
-  const type = (typeId: string, mark: string, thicknessIn: number): Command => ({ type: "create_element_type", typeId, name: `Slab ${mark}`, forKinds: ["slab"], size: { thicknessMm: Math.round(thicknessIn * IN) }, values: { "struct.slab_mark": mark } }) as never;
+  const type = (typeId: string, mark: string, thicknessIn: number): Command => ({ type: "create_element_type", typeId, name: `Slab ${mark}`, forKinds: ["slab"], size: { thicknessMm: Math.round(thicknessIn * IN) }, values: { "struct.slab_mark": mark } });
   return [
     type("type-s514-s3", "S3", 6),
     type("type-s514-s4", "S4", 8),

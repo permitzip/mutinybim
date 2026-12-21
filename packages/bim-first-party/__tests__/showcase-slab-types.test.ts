@@ -2,7 +2,7 @@
  * @jest-environment node
  *
  * Showcase S-524: slab types read from the model. The plan notes, the type
- * key, the legend and the quantities come from the slabs and their types, so
+ * key and the legend come from the slabs and their types, so
  * the sheet prints what the data says (feet-inches, per-slab TOSC) and never
  * a reinforcement nobody entered.
  */

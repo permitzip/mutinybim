@@ -4,7 +4,7 @@ import { DetailBuilder } from "./showcase-details";
 import { SLAB_TAG_LINES, SLAB_TYPE_KEYS as K, slabLegendSchedule } from "@permitzip/bim-pack-structural";
 
 /**
- * S-524: slab types, the slab notes and key, the legend and the quantities.
+ * S-524: slab types, the slab notes and key, the legend and a thickness detail.
  *
  * Two types (S1: 5 in., #4 at 12 in. each way, top; S2: 8 in., #5 at 12 in.
  * each way, top and bottom) and four slabs drawn on Level 1:
@@ -13,12 +13,9 @@ import { SLAB_TAG_LINES, SLAB_TYPE_KEYS as K, slabLegendSchedule } from "@permit
  *   different TOSC elevations from the one type.
  * - SL-C is S2. Its annotation style is the key: it shows "S2" and the
  *   legend carries the rest. The others show the direct note.
- * - SL-D has no type: it shows no reinforcement (none was entered), counts as
- *   NO TYPE in the quantities, and is left out of the legend.
+ * - SL-D has no type: it shows no reinforcement and is left out of the legend.
  *
- * The legend (mark, thickness, reinforcement, notes) and the quantity schedule
- * (type, thickness, area, concrete, with a total) are separate tables over the
- * same type data. Changing a slab's annotation style never changes a quantity.
+ * S-514 demonstrates the type column in a concrete takeoff on its own two slabs.
  * Synthetic, in its own group, shown only on S-524.
  */
 const FT = 304.8;
@@ -103,7 +100,7 @@ export function showcaseSlabTypes(): readonly Command[] {
         { runs: [{ text: "SLAB TYPES", bold: true }] },
         { runs: [{ text: "1. LEFT TO RIGHT: SL-A TO SL-D. THICKNESS AND REINFORCEMENT BELONG TO THE TYPE; THE TOSC ELEVATION BELONGS TO EACH SLAB. SL-A AND SL-B ARE BOTH S1 AND PRINT DIFFERENT ELEVATIONS." }] },
         { runs: [{ text: "2. REINFORCEMENT IS WHAT THE ENGINEER ENTERED. NOTHING IS INFERRED FROM THICKNESS: SL-D HAS NO TYPE AND SHOWS NONE." }] },
-        { runs: [{ text: "3. EACH SLAB SHOWS EITHER THE DIRECT NOTE OR THE TYPE KEY (SL-C), NEVER BOTH. QUANTITIES ARE NOT AFFECTED BY THE CHOICE; THEY ARE IN THE SLAB CONCRETE SCHEDULE ON S-514." }] },
+        { runs: [{ text: "3. EACH SLAB SHOWS EITHER THE DIRECT NOTE OR THE TYPE KEY (SL-C), NEVER BOTH. SEE S-514 FOR A CONCRETE TAKEOFF OF TWO DIFFERENT SLABS (S3 AND S4)." }] },
         { runs: [{ text: "4. SYNTHETIC DEMONSTRATION SLABS, NOT FOR CONSTRUCTION." }] },
       ],
     },

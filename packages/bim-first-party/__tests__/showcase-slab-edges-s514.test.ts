@@ -5,7 +5,7 @@
  * thickness and outline; concrete hangs below their undersides along some
  * edges, measured once, with the slab's own concrete and the edges' beside it.
  */
-import { buildSheetSceneFor, buildViewScene, evaluateScheduleV2, fieldProviderRegistry, measureElement, readSlabEdgeThickenings, sceneToSvg, sheetProof, type ModelState, type Slab } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, evaluateScheduleV2, executeCommand, fieldProviderRegistry, measureElement, readSlabEdgeThickenings, sceneToSvg, sheetProof, withUpgradePolicy, type ModelState, type Slab } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
 import { SLAB_EDGE_CONCRETE_SCHEDULE, SLAB_EDGE_EXPECTED_CF, SLAB_EDGE_IDS, SLAB_EDGE_L_SLAB, SLAB_EDGE_RECT_SLAB, SLAB_EDGES_PLAN_VIEW, SLAB_EDGES_SCHEDULE_VIEW, SLAB_EDGES_SECTION_EW_VIEW, SLAB_EDGES_SHEET } from "../src/seed/showcase-slab-edges";
@@ -56,6 +56,24 @@ it("keeps its thickness, area, edge concrete and total columns and adds each sla
   }
   const page = sceneToSvg(buildSheetSceneFor(model, SLAB_EDGES_SHEET, { projectName: "Showcase" }));
   for (const text of ["SLAB TYPE", ">S3<", ">S4<"]) expect(page).toContain(text);
+});
+
+it("prints net concrete in model units and excludes a slab changed to timber", () => {
+  const metric = executeCommand(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+  if (!metric.ok) throw new Error(metric.error.message);
+  const print = (m: ModelState) => sceneToSvg(buildSheetSceneFor(m, SLAB_EDGES_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+  const page = print(metric.model);
+  for (const text of ["116.0 m²", "7.91 m³", "27.36 m³"]) expect(page).toContain(text);
+  expect(sheetProof(metric.model, SLAB_EDGES_SHEET).findings).toEqual([]);
+  const timber = withUpgradePolicy(() => true, () => executeCommand(metric.model, {
+    type: "set_element_values", elementIds: [SLAB_EDGE_L_SLAB], values: { "material.id": "architecture.wood_oak" },
+  }));
+  if (!timber.ok) throw new Error(timber.error.message);
+  const edited = print(timber.model);
+  expect(edited).not.toContain(">S3<");
+  expect(edited).toContain(">S4<");
+  expect(edited).not.toContain("27.36 m³");
+  expect(edited).toContain("9.33 m³");
 });
 
 it("draws the plan with the edges dashed and cuts them in the section", () => {

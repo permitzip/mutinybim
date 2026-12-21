@@ -12,7 +12,7 @@ import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { STRUCTURAL_PACK } from "../src/pack";
-import { evaluateScheduleV2, fieldProviderRegistry, tagLines, type ModelState, type ScheduleDefinitionV2, type Slab, type TagSpec } from "@permitzip/bim-kernel";
+import { evaluateScheduleV2, fieldProviderRegistry, instanceMaterialId, resolveElementMaterial, tagLines, type ModelState, type ScheduleDefinitionV2, type Slab, type TagSpec } from "@permitzip/bim-kernel";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { slabLegendSchedule, slabNoteText, slabReinforcementText, slabToscText, SLAB_TAG_LINES, SLAB_TYPE_KEYS as K } from "../src/slab-types";
 
@@ -171,10 +171,10 @@ describe("slab legend and the existing concrete schedule", () => {
       { id: "mark", kind: "field", path: "mark", heading: "MARK" },
       ...(withType ? [{ id: "slab_type", kind: "field" as const, path: "struct.slab_type_label", heading: "SLAB TYPE" }] : []),
       { id: "thickness", kind: "field", path: "thickness", heading: "SLAB THICKNESS" },
-      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", unit: "ft2", total: true },
-      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "TOTAL CONCRETE", unit: "ft3", total: true },
+      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", total: true },
+      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "TOTAL CONCRETE", total: true },
     ],
-    filters: [],
+    filters: [{ path: "struct.slab_concrete_id", op: "present" }],
     sort: [{ path: "mark", direction: "asc" }],
     groups: [],
     grandTotals: true,
@@ -207,6 +207,48 @@ describe("slab legend and the existing concrete schedule", () => {
     m.ok({ type: "set_element_values", elementIds: ["c"], values: { "material.layer_set": "custom-floor" } });
     expect(note(m, "a")).not.toContain("CONC");
     expect(slabToscText(m.head.elements, get(m.head, "a"), "imperial")).toBeNull();
+    expect(rows(m, concrete(true)).result.elementIds.flat().sort()).toEqual(["b", "d"]);
+  });
+
+  it("uses the same instance material as the kernel before inheriting a concrete type", () => {
+    const m = fixture();
+    m.ok({ type: "set_element_values", elementIds: ["t-s1"], values: { "material.id": "architecture.concrete_slab" } });
+    m.ok({ type: "create_element", elementId: "plain", kind: "slab", levelId: "L1", placement: { kind: "area", outline: rect(100 * FT, 0, 5 * FT, 5 * FT) }, typeId: "t-s1" });
+    expect(note(m, "plain")).toContain("CONC");
+    expect(rows(m, concrete(true)).result.elementIds.flat()).toContain("plain");
+    m.ok({ type: "create_element", elementId: "oak", kind: "slab", levelId: "L1", placement: { kind: "area", outline: rect(90 * FT, 0, 5 * FT, 5 * FT) },
+      typeId: "t-s1", values: { material_id: "architecture.wood_oak" } });
+    const material = () => withModelStatePacks(m.head, () => resolveElementMaterial(m.head, get(m.head, "oak"))?.id);
+    expect(material()).toBe("architecture.wood_oak");
+    expect(note(m, "oak")).not.toContain("CONC");
+    expect(withModelStatePacks(m.head, () => slabToscText(m.head.elements, get(m.head, "oak"), "imperial"))).toBeNull();
+    expect(rows(m, concrete(true)).result.elementIds.flat()).not.toContain("oak");
+
+    m.ok({ type: "set_element_values", elementIds: ["oak"], values: { material_id: "unregistered.wood" } });
+    expect(instanceMaterialId(get(m.head, "oak"))).toBe("unregistered.wood");
+    expect(note(m, "oak")).not.toContain("CONC");
+    expect(rows(m, concrete(true)).result.elementIds.flat()).not.toContain("oak");
+
+    // A canonical instance value wins if both spellings are present.
+    m.ok({ type: "set_element_values", elementIds: ["oak"], values: { "material.id": "architecture.concrete_slab" } });
+    expect(material()).toBe("architecture.concrete_slab");
+    expect(note(m, "oak")).toContain("CONC");
+    expect(rows(m, concrete(true)).result.elementIds.flat()).toContain("oak");
+  });
+
+  it("deducts the opening from both area and volume and formats in the model's units", () => {
+    const m = fixture();
+    m.ok({ type: "set_element_placement", elementId: "a", placement: { kind: "area", levelId: "L1", outline: rect(0, 0, 10 * FT, 10 * FT), holes: [rect(FT, FT, 2 * FT, 3 * FT)], offsetMm: 0, vertical: "top" } });
+    const def = concrete(true);
+    const r = rows(m, def);
+    const area = col(r, "qto.area");
+    const volume = col(r, "qto.volume");
+    if (area?.type !== "quantity" || volume?.type !== "quantity") throw new Error("Missing slab quantities");
+    // Itemized slab A is 100 ft² less its 6 ft² opening.
+    const index = r.set.elementIds.indexOf("a");
+    expect(area.values[index]).toBeCloseTo(94 * 0.3048 ** 2, 7);
+    expect(volume.values[index]).toBeCloseTo(94 * 0.3048 ** 2 * 0.127, 7);
+    expect(def.columns.filter((c) => c.kind === "field" && c.unit !== undefined)).toHaveLength(0);
   });
 
   it("changing a slab's annotation style does not change one quantity or type cell", () => {
