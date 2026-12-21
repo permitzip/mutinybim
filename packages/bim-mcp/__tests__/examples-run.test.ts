@@ -1616,7 +1616,8 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     const pedestals = components.filter((c) => field<string>(c, "classId") === "struct.pedestal");
     expect(pedestals).toHaveLength(2);
     expect(components.filter((c) => field<string>(c, "classId") === "struct.footing_pad")).toHaveLength(2);
-    expect(pedestals.map((p) => field<Record<string, unknown>>(p, "values")?.["struct.pedestal_shape"]).sort()).toEqual([undefined, "round"]);
+    // One square pedestal (the default: no shape value stored) and one round. Array sort always puts undefined last.
+    expect(pedestals.map((p) => field<Record<string, unknown>>(p, "values")?.["struct.pedestal_shape"]).sort()).toEqual(["round", undefined]);
     expect(ofKind(m, "column")).toHaveLength(2);
     expect(label).toBe("Put pedestals on two pad footings under steel columns");
     const file = readStep(exportIfc({ model: m, project: { id: "foundation-pedestals", name: "Pedestals" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
