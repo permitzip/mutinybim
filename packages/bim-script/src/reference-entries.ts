@@ -3679,11 +3679,11 @@ export default defineScript({
   },
   {
     name: "documents.planVisibility",
-    summary: "Why a plan draws what it draws, read-only: every element on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view range, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (a tag on an element the plan doesn't draw stays off it); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. Use it before blaming the software when a foundation plan shows roof bracing or MEP tags.",
+    summary: "Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view range, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow their hosts); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.",
     signature: "planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport",
-    example: layout(`    const report = documents.planVisibility(ctx, "Foundation plan");
-    ctx.report("Why it shows", { range: report.range, findings: report.findings.map((f) => [f.code, f.fix]), hidden: report.elements.filter((e) => !e.drawn).map((e) => [e.id, e.reason]) });`),
-    topics: ["view range", "plan view range", "foundation plan shows roof", "roof bracing in foundation plan", "mep tags in structural plan", "why is this element on my plan", "plan visibility", "discipline filter", "cut plane", "view top", "view bottom", "tags on hidden elements", "reference halftone"],
+    example: layout(`${PLAN}\n    const report = documents.planVisibility(ctx, plan);
+    ctx.report("Why it shows", { range: report.range, findings: report.findings.map((f) => [f.code, f.fix]), hidden: report.elements.filter((e) => !e.drawn).map((e) => [e.id, e.reason]) });`, "{ all: true }"),
+    topics: ["view range", "plan view range", "foundation plan shows roof", "roof bracing in foundation plan", "mep tags in structural plan", "why is this element on my plan", "plan visibility", "discipline filter", "cut plane", "view top", "view bottom", "tags on hidden elements", "hidden tags", "why is a beam visible", "reference halftone"],
   },
   {
     name: "documents.scheduleRows",
