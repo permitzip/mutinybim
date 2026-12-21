@@ -349,6 +349,8 @@ export function DiagramLayer({ model, view, toPaper, toDrawing, paperOf, selecte
   const snapFor = (d: Drag): { readonly delta: Vec2; readonly guides: readonly DiagramAlignmentGuide[] } => {
     const raw = { x: d.to.x - d.from.x, y: d.to.y - d.from.y }
     if (!d.rect || d.pipe || d.textKey) return { delta: raw, guides: [] }
+    // A nearby alignment guide must never turn a click into a move.
+    if (Math.hypot(raw.x, raw.y) < CLICK_MM) return { delta: { x: 0, y: 0 }, guides: [] }
     const snapped = snapDiagramDrag(d.rect, raw, snapSiblings, { disabled: d.free === true })
     return { delta: snapped.delta, guides: snapped.guides }
   }
