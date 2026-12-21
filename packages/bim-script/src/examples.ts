@@ -1190,6 +1190,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
   },
   {
+    name: "strip-to-pad-footing",
+    title: "Strip footings linked to a pad",
+    builds: "A 6 x 6 ft pad footing, 24 in. thick, with a 12 in. strip running into it from the east (a T), another from the north (an L) and a 30 in. strip from the west, linked with building.buttFooting. Each footing keeps its own id, mark and schedule row; the strips' bodies and concrete leave out the part under the pad (counted in the pad), and the west strip keeps the 6 in. below the pad's bottom. Editing the pad changes where the strips end.",
+    topics: ["strip footing", "wall footing", "pad footing", "strip to pad", "butt footing", "footing junction", "associative footing", "no double count", "foundation", "concrete volume", "structure"],
+  },
+  {
+    name: "polygon-footings-join",
+    title: "L-shaped footing and joined footings",
+    builds: "A 12 x 4 ft strip footing and a 4 x 10 ft footing overlapping at one end, joined with building.joinFootings into one exact L footprint (area 72 sq ft, not the 120 sq ft bounding rectangle), beside an L footing drawn directly from its corners. Two columns stand on the joined footing. An 18 in. and a 24 in. footing at the same top join into one footing with a stepped bottom (each depth keeps its own area; the overlap is counted once at the deeper depth).",
+    topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "stepped footing", "different thickness footings", "foundation", "concrete volume", "structure"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
@@ -1345,6 +1357,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Review working and service clearances against linked slopes",
     builds: "Lists clearance-intrusion findings and flags absent links. Closed roof and slab faces can rule out a false overlap with a static zone. Check remaining linked bounds in section.",
     topics: ["linked clearance", "clearance-intrusion", "linked slab", "linked roof", "service access", "working space", "checks.clashes", "checks.clashReport"],
+  },
+  {
+    name: "member-bearing",
+    title: "Join two bearing faces on separate parts",
+    builds: "Use matching member ports for a direct bearing on the structural gravity service. Declare the seat at both faces. A gap over 1 mm, a misplaced port or a penetration still reports. This checks contact only. Verify the load path and capacity separately.",
+    topics: ["member bearing", "bearing contact", "join bearing faces", "gravity connector", "struct.gravity_load", "member port", "bearing joint", "equipment bearing", "join_parts", "checks.clashes"],
   },
   {
     name: "linked-roof-seats",
