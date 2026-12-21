@@ -105,9 +105,9 @@ that Git does not ignore. It checks the contents on disk. Use
 
 Jest first counts changed tests and suites related by imports. For up to
 100 suites, the command lints the changed JS and TS files, runs
-`npm run typecheck:fast`, then runs only the listed suites (two workers,
+`npm run typecheck`, then runs only the listed suites (two workers,
 1 GB idle memory limit per worker). Zero suites skips test execution.
-Types cover the packages, web and model server projects. Files outside
+Types cover the packages, web, thermal worker and model server projects. Files outside
 their TypeScript configurations, such as standalone scripts, can go unchecked.
 
 Jest can miss runtime file reads, subprocesses and dynamic imports.

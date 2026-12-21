@@ -60,7 +60,7 @@ test("lint and Jest get the same branch, staged, working and untracked paths", (
   const files = '"./packages/branch.ts" "./packages/new test.test.ts" "./packages/old.ts" "./packages/staged.tsx"';
   expect(stdout).toContain(`"--" ${files}\n`);
   expect(stdout).toContain(`"--findRelatedTests" ${files}\n`);
-  expect(stdout).toContain('npm "run" "typecheck:fast"');
+  expect(stdout).toContain('npm "run" "typecheck"');
   expect(check("--base", "HEAD").stdout).not.toContain("branch.ts");
 });
 
@@ -85,12 +85,12 @@ test.each([0, 100, 101])("bounds a selection of %i suites", count => {
     return;
   }
   expect(status).toBe(0);
-  expect(stdout).toMatch(/eslint\.js.*typecheck:fast/s);
+  expect(stdout).toMatch(/eslint\.js.*typecheck/s);
   if (count === 0) {
     expect(stdout).not.toContain("--runTestsByPath");
     expect(stdout).toContain("Skipping Jest execution");
   } else {
-    expect(stdout).toMatch(/typecheck:fast.*--maxWorkers=2.*--workerIdleMemoryLimit=1GB.*--runTestsByPath.*test-99\.test\.ts/s);
+    expect(stdout).toMatch(/typecheck.*--maxWorkers=2.*--workerIdleMemoryLimit=1GB.*--runTestsByPath.*test-99\.test\.ts/s);
   }
 });
 

@@ -10,7 +10,7 @@ const { values: { base, "dry-run": dryRun } } = parseArgs({
   },
 });
 
-const fullChecks = "Run npm run check:quality, npm run typecheck:authority and npm test.";
+const fullChecks = "Run npm run check:quality and npm test.";
 const suiteLimit = 100;
 const jest = ["node_modules/jest/bin/jest.js", "--maxWorkers=2", "--workerIdleMemoryLimit=1GB"];
 
@@ -95,8 +95,8 @@ function main() {
 
   const suites = relatedSuites(code);
   run("node_modules/eslint/bin/eslint.js", "--", ...code);
-  console.log("Types cover the packages, web and model server projects. Files outside those projects are unchecked.");
-  run(process.env.npm_execpath, "run", "typecheck:fast");
+  console.log("Types cover the packages, web, thermal worker and model server projects. Files outside those projects are unchecked.");
+  run(process.env.npm_execpath, "run", "typecheck");
   if (suites.length) run(...jest, "--runTestsByPath", ...suites);
   else console.log("No related suites. Skipping Jest execution.");
 }
