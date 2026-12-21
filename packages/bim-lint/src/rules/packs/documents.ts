@@ -19,6 +19,7 @@ import {
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { p3 } from "../../geometry/convex";
 import { clip } from "../format";
+import { emitNotChecked } from "../not-checked";
 import { elementName } from "../../shapes";
 import type { RuleDef } from "../registry";
 
@@ -129,7 +130,7 @@ export const documentRules: readonly RuleDef[] = [
     version: 1,
     pack: "documents",
     severity: "warning",
-    title: "A schedule placed on a sheet with no rows",
+    title: "A schedule placed on a sheet with no rows, or one that couldn't be checked",
     scope: "document",
     kinds: ["view"],
     run: (ctx, el) => {
@@ -149,6 +150,7 @@ export const documentRules: readonly RuleDef[] = [
             : 0;
       } catch (err) {
         console.error("[bim-lint] a schedule could not be evaluated", { viewId: el.id, err });
+        emitNotChecked(ctx, "empty-schedule-on-sheet", el.id, `Schedule ${clip(el.name, 60)} not checked for rows`, err);
         return;
       }
       if (rows > 0) return;
@@ -161,7 +163,7 @@ export const documentRules: readonly RuleDef[] = [
     version: 1,
     pack: "documents",
     severity: "warning",
-    title: "A sheet field is set but the title block doesn't print it, or it prints the model id",
+    title: "A sheet field is set but the title block doesn't print it, or it prints the model id, or the title block couldn't be checked",
     scope: "document",
     kinds: ["sheet"],
     run: (ctx, el) => {
@@ -174,6 +176,7 @@ export const documentRules: readonly RuleDef[] = [
         texts = sheetTexts(ctx.model, el, projectName);
       } catch (err) {
         console.error("[bim-lint] a sheet's title block could not be drawn", { sheetId: el.id, err });
+        emitNotChecked(ctx, "title-field-not-printing", el.id, `Sheet ${clip(el.number, 60)}'s title block not checked`, err);
         return;
       }
       const printed = (v: string) => texts.some((t) => t.includes(v.toUpperCase().trim()));
@@ -229,7 +232,7 @@ export const documentRules: readonly RuleDef[] = [
     version: 1,
     pack: "documents",
     severity: "warning",
-    title: "Printed labels on a sheet land on top of each other",
+    title: "Printed labels on a sheet land on top of each other, or the sheet couldn't be checked",
     scope: "document",
     kinds: ["sheet"],
     run: (ctx, el) => {
@@ -239,6 +242,7 @@ export const documentRules: readonly RuleDef[] = [
         proof = sheetProof(ctx.model, el.id, { projectName: ctx.projectName ?? ctx.model.modelId, labelsOnly: true });
       } catch (err) {
         console.error("[bim-lint] a sheet could not be proofed for label collisions", { sheetId: el.id, err });
+        emitNotChecked(ctx, "labels-collide-on-sheet", el.id, `Sheet ${clip(el.number, 60)} not checked for label collisions`, err);
         return;
       }
       const hits = proof.findings.filter((f) => f.kind === "collision");
