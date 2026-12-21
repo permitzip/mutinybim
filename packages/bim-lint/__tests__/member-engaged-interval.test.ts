@@ -71,6 +71,22 @@ describe("memberFrame / engagedInterval", () => {
     expect(Math.abs(interval[1] - 100)).toBeLessThan(0.1);
   });
 
+  it("recovers the two rotated cuts, including the portion beyond the placement line", () => {
+    // +90 degrees about a 4:3 slope takes the horizontal across direction to
+    // (-0.6, 0, 0.8) and the vertical to (0.48, -0.8, 0.36).
+    const start = [
+      { x: 0, y: 0, z: 0 }, { x: -60, y: 0, z: 80 }, { x: 36, y: -160, z: 152 }, { x: 96, y: -160, z: 72 },
+    ];
+    const end = start.map(({ x, y, z }) => ({ x: x + 800, y, z: z + 600 }));
+    const body = loftConvex(start, end);
+    const frame = memberFrame([body], { x: 800, y: 0, z: 600 }, undefined, "rolled")!;
+    for (const q of start) expect(frameStations(frame, q)[0]).toBeCloseTo(0);
+    for (const q of end) expect(frameStations(frame, q)[0]).toBeCloseTo(1000);
+    expect(frame.ranges.map(([lo, hi]) => Math.round(hi - lo))).toEqual([1000, 200, 100]);
+    const rebuilt = frameBox(frame, frame.ranges);
+    for (const q of body.points) expect(rebuilt.points.some((p) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 1e-6)).toBe(true);
+  });
+
   it("works along a sloped member and up a plumb one", () => {
     const ramp = [prismConvex([{ x: 0, y: -150 }, { x: 6000, y: -150 }, { x: 6000, y: 150 }, { x: 0, y: 150 }], 0, 600)];
     expect(memberFrame(ramp, { x: 6000, y: 0, z: 300 })!.axes[0].z).toBeGreaterThan(0);

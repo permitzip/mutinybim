@@ -101,7 +101,7 @@ function memberOf(ctx: RuleContext, id: string): Member | null {
     if (el.kind === "beam") {
       const p = el.placement?.kind === "line" ? el.placement : null;
       const rise = p ? p.endOffsetMm - p.startOffsetMm : 0;
-      frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise }, undefined, "plumb");
+      frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise }, undefined, (p?.rollDeg ?? 0) % 360 !== 0 ? "rolled" : "plumb");
     } else if (el.kind === "column") {
       const deg = el.placement?.kind === "point" ? (el.placement.rotationDeg ?? 0) : 0;
       const r = (deg * Math.PI) / 180;
@@ -498,19 +498,24 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
  * On a slope the gap varies linearly, so its extrema occur at corners of the
  * actual contact patch, never on an extension past a plumb beam end.
  */
-function meetsBeamTop(post: readonly Convex[], z: number, beam: readonly Convex[], f: MemberFrame, across: number, slack: number, settings: SeatSettings): boolean {
+function meetsBeamTop(post: readonly Convex[], z: number, beam: readonly Convex[], f: MemberFrame, at: FrameSupportColumn["position"], slack: number, settings: SeatSettings): boolean {
   const top = f.ranges[2][1];
   return beam.some((piece) => {
     const points = piece.points.filter((q) => top - frameStations(f, q)[2] <= EPS_MM);
     if (points.length < 3) return false;
-    const sides = points.map((q) => frameStations(f, q)[1]);
-    if (across < Math.min(...sides) - slack || across > Math.max(...sides) + slack) return false;
     const face = convexHullCcw(points);
     if (face.length < 3) return false;
+    // Check the post centre against each edge of the actual top in plan.
+    // A rotated end can lie beyond the placement line in either direction.
+    for (const [i, a] of face.entries()) {
+      const b = face[(i + 1) % face.length]!;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      if (dx * (at.y - a.y) - dy * (at.x - a.x) < -slack * Math.hypot(dx, dy)) return false;
+    }
     return post.some((part) => {
       const patch = clipPolygonToConvex(convexHullCcw(part.points), face);
       if (patch.length < 3 || signedPolygonArea(patch) <= EPS_MM * EPS_MM) return false;
-      const gaps = patch.map(({ x, y }) => (frameStations(f, { x, y, z })[2] - top) / f.axes[2].z);
+      const gaps = patch.map(({ x, y }) => (frameStations(f, { x, y, z })[2] - top) / (f.stationAxes ?? f.axes)[2].z);
       return Math.min(...gaps) <= settings.seatGapMm + EPS_MM && Math.max(...gaps) >= -settings.tolMm - EPS_MM;
     });
   });
@@ -547,13 +552,7 @@ export function beamsUnderPost(ctx: RuleContext, post: FrameSupportColumn): stri
     const member = memberOf(ctx, id);
     if (!member?.frame) continue;
     const f = member.frame;
-    // Beams have plumb ends, so the station along one is read in plan, not along its slope.
-    const run = { x: beam.end.x - beam.start.x, y: beam.end.y - beam.start.y };
-    const length = Math.hypot(run.x, run.y);
-    const station = ((at.x - beam.start.x) * run.x + (at.y - beam.start.y) * run.y) / length;
-    if (station < -slack || station > length + slack) continue;
-    const [, across] = frameStations(f, { x: at.x, y: at.y, z });
-    if (meetsBeamTop(body.pieces(), z, member.pieces, f, across, slack, settings)) found.add(id);
+    if (meetsBeamTop(body.pieces(), z, member.pieces, f, at, slack, settings)) found.add(id);
   }
   return [...found].sort();
 }

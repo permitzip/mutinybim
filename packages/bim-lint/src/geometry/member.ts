@@ -8,8 +8,8 @@ import { loftConvex, p3, penetration, type Convex, type P3 } from "./convex";
  * it decides which engagements are joints and how long a seat must be.
  *
  * - `memberFrame` fits an oriented box to a body's convex pieces: axis 0
- *   along the member, axis 1 across it (horizontal), axis 2 up
- *   (vertical with plumb ends, otherwise normal to the first two axes).
+ *   along the member, axis 1 across it, axis 2 up
+ *   (vertical with plumb ends, along the section for rolled end rings).
  * - `frameBox` is the box over part of those ranges (one end, a thin probe
  *   under the bottom face), as a convex piece the separating-axis test reads.
  * - `engagedInterval` is the range of stations along one axis where that box
@@ -25,7 +25,7 @@ export type Ranges = readonly [readonly [number, number], readonly [number, numb
 
 export interface MemberFrame {
   readonly origin: P3;
-  /** Unit axes: along, across (horizontal), and up. */
+  /** Unit axes: along, across, and up. */
   readonly axes: readonly [P3, P3, P3];
   /** Dual basis for reading stations when the axes are oblique. */
   readonly stationAxes?: readonly [P3, P3, P3];
@@ -35,13 +35,42 @@ export interface MemberFrame {
 
 const dot = (a: P3, b: P3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
+const cross = (a: P3, b: P3): P3 => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+const scale = (a: P3, s: number): P3 => p3(a.x * s, a.y * s, a.z * s);
+const difference = (a: P3, b: P3): P3 => p3(a.x - b.x, a.y - b.y, a.z - b.z);
+
+/** A rectangular loft swept along the member has its real end cuts in the
+ * rings. Use the most upward-facing side for the top, including quarter turns.
+ * Ignore lofts made the other way (plan rings lifted vertically). */
+function sectionAxes(pieces: readonly Convex[], along: P3, axis: P3): readonly [P3, P3] | null {
+  const piece = pieces[0];
+  if (pieces.length !== 1 || piece?.topology !== "loft" || piece.points.length !== 8) return null;
+  const q = piece.points;
+  for (let i = 0; i < 4; i++) {
+    const error = difference(difference(q[i + 4]!, q[i]!), along);
+    if (dot(error, error) > 1e-8) return null;
+  }
+  const a = difference(q[1]!, q[0]!);
+  const b = difference(q[3]!, q[0]!);
+  const corner = difference(difference(q[2]!, q[1]!), b);
+  const la = Math.sqrt(dot(a, a)), lb = Math.sqrt(dot(b, b));
+  if (la < 1e-6 || lb < 1e-6 || Math.abs(dot(a, b)) > 1e-6 * la * lb || dot(corner, corner) > 1e-8) return null;
+  let across = scale(a, 1 / la), up = scale(b, 1 / lb);
+  if (dot(cross(across, up), axis) < 0) across = scale(across, -1);
+  const face = (v: P3) => Math.abs(v.z) / Math.sqrt(dot(v, v));
+  if (face(cross(up, axis)) > face(cross(axis, across))) [across, up] = [scale(up, -1), across];
+  return cross(axis, across).z < 0 ? [scale(across, -1), scale(up, -1)] : [across, up];
+}
+
 /**
  * The oriented box round `pieces` with axis 0 along `along`. For a member that
  * runs (nearly) plumb, `across` gives axis 1 (a column's rotation); else axis 1
  * is the horizontal perpendicular. Sloped members with plumb end cuts have
- * vertical depth and length measured on the slope. Null for an empty body or a zero direction.
+ * vertical depth and length measured on the slope. For a rolled rectangular
+ * member, use its loft rings when available, otherwise keep its plumb ends.
+ * Null for an empty body or a degenerate frame.
  */
-export function memberFrame(pieces: readonly Convex[], along: P3, across?: P3, ends: "square" | "plumb" = "square"): MemberFrame | null {
+export function memberFrame(pieces: readonly Convex[], along: P3, across?: P3, ends: "square" | "plumb" | "rolled" = "square"): MemberFrame | null {
   const l = Math.hypot(along.x, along.y, along.z);
   if (!(l > 1e-9) || pieces.length === 0) return null;
   const a0 = p3(along.x / l, along.y / l, along.z / l);
@@ -53,20 +82,24 @@ export function memberFrame(pieces: readonly Convex[], along: P3, across?: P3, e
     const cl = Math.hypot(c.x, c.y);
     a1 = cl > 1e-9 ? p3(c.x / cl, c.y / cl, 0) : p3(1, 0, 0);
   }
-  const a2 = p3(a0.y * a1.z - a0.z * a1.y, a0.z * a1.x - a0.x * a1.z, a0.x * a1.y - a0.y * a1.x);
-  // With plumb ends a station is constant up the entire cut. Project the
-  // plan distance back onto the slope, then subtract its rise from z.
-  const plumb = ends === "plumb" && h > 1e-6 && a0.z !== 0;
-  const axes = [a0, a1, plumb ? p3(0, 0, 1) : a2] as const;
-  const stationAxes = plumb
-    ? [p3(a0.x / (h * h), a0.y / (h * h), 0), a1, p3(a2.x / h, a2.y / h, 1)] as const
-    : axes;
+  const rolled = ends === "rolled" ? sectionAxes(pieces, along, a0) : null;
+  const plumb = ends !== "square" && h > 1e-6 && a0.z !== 0;
+  const axes = [a0, rolled?.[0] ?? a1, rolled?.[1] ?? (plumb ? p3(0, 0, 1) : cross(a0, a1))] as const;
+  let stationAxes: MemberFrame["axes"] = axes;
+  if (plumb || rolled) {
+    // Each reciprocal vector measures distance along its axis and vanishes
+    // on the opposite face. This keeps stations constant over the whole cut.
+    const normal = cross(axes[1], axes[2]);
+    const det = dot(a0, normal);
+    if (Math.abs(det) < 1e-9) return null;
+    stationAxes = [scale(normal, 1 / det), scale(cross(axes[2], a0), 1 / det), scale(cross(a0, axes[1]), 1 / det)];
+  }
   const origin = pieces[0]!.points[0]!;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const piece of pieces) {
     for (const q of piece.points) {
-      const d = p3(q.x - origin.x, q.y - origin.y, q.z - origin.z);
+      const d = difference(q, origin);
       for (let k = 0; k < 3; k++) {
         const s = dot(d, stationAxes[k]!);
         if (s < lo[k]!) lo[k] = s;
@@ -75,7 +108,7 @@ export function memberFrame(pieces: readonly Convex[], along: P3, across?: P3, e
     }
   }
   if (!Number.isFinite(lo[0]!)) return null;
-  return { origin, axes, ...(plumb ? { stationAxes } : {}), ranges: [[lo[0]!, hi[0]!], [lo[1]!, hi[1]!], [lo[2]!, hi[2]!]] };
+  return { origin, axes, ...(stationAxes === axes ? {} : { stationAxes }), ranges: [[lo[0]!, hi[0]!], [lo[1]!, hi[1]!], [lo[2]!, hi[2]!]] };
 }
 
 /** A world point from stations on the frame's three axes. */
@@ -90,7 +123,7 @@ export function framePoint(f: MemberFrame, s0: number, s1: number, s2: number): 
 
 /** Stations of a world point on the frame's three axes. */
 export function frameStations(f: MemberFrame, q: P3): readonly [number, number, number] {
-  const d = p3(q.x - f.origin.x, q.y - f.origin.y, q.z - f.origin.z);
+  const d = difference(q, f.origin);
   const axes = f.stationAxes ?? f.axes;
   return [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])];
 }
@@ -106,11 +139,10 @@ export function frameBox(f: MemberFrame, ranges: Ranges): Convex {
 /** The range of stations `pieces` cover on one axis of the frame. */
 export function stationRange(f: MemberFrame, axis: Axis, pieces: readonly Convex[]): readonly [number, number] {
   const a = (f.stationAxes ?? f.axes)[axis];
-  const o = dot(f.origin, a);
   let lo = Infinity, hi = -Infinity;
   for (const piece of pieces) {
     for (const q of piece.points) {
-      const s = dot(q, a) - o;
+      const s = dot(difference(q, f.origin), a);
       if (s < lo) lo = s;
       if (s > hi) hi = s;
     }
