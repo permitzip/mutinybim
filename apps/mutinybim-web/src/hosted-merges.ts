@@ -3,10 +3,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
-  branchModelId, canonicalJson, projectModelForAudience, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
+  branchModelId, canonicalJson, projectModelForAudience, type ModelState, type PullRule, type PullRules, pullRuleFor, hasPullMergeRole, evaluateBranchProtection,
   MODEL_SETTINGS_MERGE_ID, summarizeMergeConflicts, type MergeConflictSummary,
 } from "@permitzip/bim-kernel";
-import { mergeProposalChecksAsync } from "@permitzip/bim-lint";
+import { ProposalCheckReuse, mergeProposalChecksAsync } from "@permitzip/bim-lint";
 import { returnPolicyAllows } from "@permitzip/bim-kernel/lineages";
 import {
   type PullPerson, type PullRequestAction, type PullRequestView, type PullRequestResult, type PullChecks,
@@ -186,6 +186,19 @@ function previewPin({ branchId, branchName, baseRevision, branchHead, mainHead, 
   return { branchId, branchName, baseRevision, branchHead, mainHead, ...(targetId ? { targetId } : {}), digests: parts.map(p => p.deltaDigest) };
 }
 
+/** Models whose clash index stays in memory for the next check, over the whole process. The others index again when asked. */
+export const CHECK_INDEXES_KEPT = 4;
+const indexed: ProposalCheckReuse[] = [];
+function keepIndexOf(reuse: ProposalCheckReuse): void {
+  const at = indexed.indexOf(reuse);
+  if (at >= 0) indexed.splice(at, 1);
+  indexed.push(reuse);
+  while (indexed.length > CHECK_INDEXES_KEPT) indexed.shift()?.releaseIndex();
+}
+
+/** Main or the branch can move while the checks run. Read again this often before asking the person to. */
+const PREVIEW_READS = 3;
+
 /** One per served model. HTTP reviews and sync applies share the same
  * serialized decisions. File writes use the model's existing save queue. */
 export class HostedMerges {
@@ -194,6 +207,10 @@ export class HostedMerges {
   // One recent preview per served model. Polling a discussion never reruns
   // validation for the same revisions, and previews never mutate approvals.
   private livePreview?: { preview: Preview; checks: PullChecks; targetId: string | null };
+  // The checks read a branch head and what it changed. Saves on its target and
+  // reads of other proposals leave both alone, so neither runs them again.
+  private readonly checkReuse = new ProposalCheckReuse();
+  private readonly sharedHeads = new WeakMap<ModelState, ModelState>();
   // The stored review keeps each conflict's id and words. Its fields come from
   // the comparison last computed for the branch, so a detail read at the same
   // revisions never reruns it.
@@ -422,16 +439,40 @@ export class HostedMerges {
     return { id, refreshed: !!previous };
   }
 
+  /** The comparison and checks of the heads that stand when this returns. */
   private async checkedPreview(branchId: string, owner: string) {
-    const preview = await this.preview(branchId, {
+    const read = () => this.preview(branchId, {
       responsibilities: [], approvals: [], rules: {}, leads: [{ ref: owner, label: "Model owner" }],
     });
-    const head = await this.sourceHead(preview);
-    const checks = await mergeProposalChecksAsync(projectModelForAudience(head), preview.parts.flatMap(p => p.elementIds), { comparison: preview });
-    // The checker can yield. Never attach checks to a superseded branch head.
-    await this.sourceHead(preview);
-    return { preview, checks };
+    let preview = await read();
+    for (let reads = 1; ; reads += 1) {
+      const checks = await this.checksOf(preview);
+      // The checks pause for other work, saves included. Never show an older target's conflicts, or checks of a
+      // superseded branch head, as current. A second read is short: the checks of an unchanged branch are kept.
+      const latest = await read();
+      if (headsKey(latest) === headsKey(preview)) return { preview: latest, checks };
+      if (reads === PREVIEW_READS) throw stale();
+      preview = latest;
+    }
   }
+
+  private async checksOf(preview: Preview) {
+    const head = await this.sourceHead(preview);
+    const checks = await mergeProposalChecksAsync(this.sharedHead(head), preview.parts.flatMap(p => p.elementIds), { comparison: preview, reuse: this.checkReuse });
+    keepIndexOf(this.checkReuse);
+    return checks;
+  }
+
+  /** A head without anyone's private notes: what every reader's checks run on. */
+  private sharedHead(head: ModelState) {
+    let shared = this.sharedHeads.get(head);
+    if (!shared) this.sharedHeads.set(head, shared = projectModelForAudience(head));
+    return shared;
+  }
+
+  /** What the checks have done since this model opened, for tests and measurements. */
+  get checkWork(): Readonly<ProposalCheckReuse["work"]> { return this.checkReuse.work; }
+  get holdsCheckIndex(): boolean { return this.checkReuse.holdsIndex; }
 
   private async sourceHead(p: Preview) {
     const head = await this.models.headFor(this.modelId, branchModelId(this.modelId, p.branchId));
