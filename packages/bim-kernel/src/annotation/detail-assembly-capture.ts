@@ -4,7 +4,7 @@ import type { DrawingItem } from "../documents";
 import type { ModelState, Vec2, ViewElement } from "../types";
 import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
 import type { DetailAssemblyDef, DetailAssemblyItemSpec } from "./detail-assemblies";
-import { dimSpecSchema } from "./annotations";
+import { dimensionPointRange, dimensionPoints, dimSpecSchema } from "./annotations";
 import { noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
 
 /**
@@ -74,6 +74,11 @@ export const detailAssemblyDefSchema = z
   .superRefine((def, ctx) => {
     const seen = new Set<string>();
     def.items.forEach((item, i) => {
+      if (item.kind === "dimension") {
+        const [min, max] = dimensionPointRange(item.dim);
+        if (item.points.length < min || item.points.length > max) ctx.addIssue({ code: "custom", path: ["items", i, "points"], message: "Wrong number of points for this dimension." });
+        if (item.dim.kind === "spot_coordinate" || item.dim.kind === "spot_elevation") ctx.addIssue({ code: "custom", path: ["items", i, "dim"], message: "Spot dimensions refer to the source model." });
+      }
       if (item.id === undefined) return;
       if (seen.has(item.id)) ctx.addIssue({ code: "custom", path: ["items", i, "id"], message: `Two items share the id "${item.id}". Each item id appears once.` });
       seen.add(item.id);
@@ -126,6 +131,7 @@ function unsupportedReason(item: DrawingItem): string | null {
     case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "component": case "repeat": case "batt":
       return null;
     case "dimension":
+      if (item.dim?.kind === "spot_coordinate" || item.dim?.kind === "spot_elevation") return "it states coordinates or elevation in the source model";
       return item.dim && !item.dim.anchors3d && !item.dim.axis3d ? null : "it measures the 3D model, which a drawn detail does not carry";
     case "text":
       return item.note ? null : "it is an old plain-text note; retype it as a note so its box and wrapping are kept";
@@ -159,7 +165,8 @@ function itemSpecOf(item: DrawingItem, origin: Vec2, id: string): DetailAssembly
     case "repeat": return { ...styled, kind: "repeat", points: [t(p[0]!), t(p[1]!)], component: { ...item.component! } };
     case "batt": return { ...styled, kind: "batt", points: [t(p[0]!), t(p[1]!)], batt: { ...item.batt! } };
     case "dimension": {
-      const { refs: _followed, anchors3d: _a, axis3d: _x, ...dim } = item.dim!;
+      if (!item.dim) throw new Error("Missing dimension specification.");
+      const { refs: _followed, anchors3d: _a, axis3d: _x, ...dim } = item.dim;
       return { ...styled, kind: "dimension", points: p.map(t), dim };
     }
     default: {
@@ -203,8 +210,23 @@ export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewI
   const items = detailViewItems(model, viewId).filter((i) => !wanted || wanted.has(i.id));
   if (items.length === 0) return { ok: false, message: "That detail has nothing in it to save.", unsupported: [] };
   const unsupported: CaptureProblem[] = [];
-  for (const item of items) {
-    const reason = unsupportedReason(item);
+  for (const [index, item] of items.entries()) {
+    let reason = unsupportedReason(item);
+    if (!reason && item.shape === "dimension" && item.dim?.refs?.some((r) => r !== null)) {
+      // Stored points are fallbacks. Freeze what the sheet measures today,
+      // never a stale endpoint or a reference outside the readable drawing.
+      const outside = item.dim.refs.some((r) => {
+        if (!r) return false;
+        const target = model.elements[r.elementId];
+        return target?.kind !== "drawing_item" || target.ownerId !== viewId || target.deleted;
+      });
+      if (outside) reason = "a referenced item is missing or outside this detail view";
+      else {
+        const resolved = dimensionPoints(model, view, item);
+        if (resolved.orphaned.length) reason = "a dimension endpoint no longer resolves";
+        else items[index] = { ...item, points: resolved.points };
+      }
+    }
     if (reason) unsupported.push({ itemId: item.id, shape: item.shape, reason });
   }
   if (unsupported.length > 0) {

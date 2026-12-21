@@ -4749,10 +4749,10 @@ export const documents = {
    * (from `captureDetailAssembly` or a library item). Throws, in words, when the drawing is not valid.
    */
   detailAssemblyPreview(ctx: ScriptContext, assembly: string | DetailAssemblyDef): DetailAssemblyPreviewResult {
-    return onWorking(ctx, "documents.detailAssemblyPreview", () => {
+    return onWorking(ctx, "documents.detailAssemblyPreview", (model) => {
       const def = typeof assembly === "string" ? detailAssemblyById(assembly) : assembly;
       if (!def) throw new ScriptRunError(`Detail assembly "${String(assembly)}" is not registered in active packs. Call documents.detailAssemblies(ctx) to list available assemblies.`);
-      const out = detailAssemblyPreview(def);
+      const out = detailAssemblyPreview(def, unitSystemOf(model));
       if (!out.ok) throw new ScriptRunError(out.message);
       return { svg: out.svg, widthMm: out.widthMm, heightMm: out.heightMm };
     });
@@ -4794,7 +4794,7 @@ export const documents = {
         origin,
         ...(opts?.scale !== undefined ? { scale: opts.scale } : {}),
         ...(opts?.rotationDeg !== undefined ? { rotationDeg: opts.rotationDeg } : {}),
-        detailGroup: opts?.detailGroup ?? assembly.id,
+        detailGroup: opts?.detailGroup ?? idPrefix,
       });
     });
     const createdIds: string[] = [];

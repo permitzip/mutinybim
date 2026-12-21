@@ -20,6 +20,7 @@ import {
   type NoteParagraph,
 } from "./rich-text";
 import type { DimSpec } from "./annotations";
+import { transformDetailDimension } from "./detail-dimensions";
 import { derivedId } from "../derived-id";
 
 /**
@@ -406,15 +407,12 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
           component: scaleComponent(spec.component, scale, 0),
         });
         break;
-      case "dimension":
-        if (spec.dim.direction && Math.abs(rotationDeg % 360) > 1e-9) {
-          throw new Error(`detailAssemblyCommands: dimension "${itemId}" is fixed horizontal or vertical, so the detail cannot be turned. Place it without rotation.`);
-        }
-        if (spec.dim.textOverride && Math.abs(scale - 1) > 1e-9) {
-          throw new Error(`detailAssemblyCommands: dimension "${itemId}" has fixed text, so the detail cannot be scaled. Place it at scale 1.`);
-        }
-        out.push({ ...common, shape: "dimension", points: spec.points.map(xform), dim: { ...spec.dim } });
+      case "dimension": {
+        const dim = transformDetailDimension(spec.dim, rotationDeg, scale);
+        if (typeof dim === "string") throw new Error(`detailAssemblyCommands: dimension "${itemId}": ${dim}`);
+        out.push({ ...common, shape: "dimension", points: spec.points.map(xform), dim });
         break;
+      }
       case "batt":
         out.push({
           ...common,

@@ -25,6 +25,15 @@ describe("detailAssemblyPreview", () => {
     expect(out.widthMm).toBeGreaterThan(0);
   });
 
+  it("uses the destination model's drawing units without changing the source definition", () => {
+    const metric = detailAssemblyPreview(DEF, "metric");
+    const imperial = detailAssemblyPreview(DEF, "imperial");
+    if (!metric.ok || !imperial.ok) throw new Error("No preview");
+    expect(metric.svg).toContain("1000");
+    expect(imperial.svg).not.toEqual(metric.svg);
+    expect(DEF.items.find((i) => i.kind === "dimension")?.dim.style).toBeUndefined();
+  });
+
   it("prints the same note text and primitive count as the detail placed on a sheet", () => {
     let m: ModelState = { modelId: "s", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     const run = (c: Record<string, unknown> & { type: string }) => {

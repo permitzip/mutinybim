@@ -12,6 +12,7 @@ import {
   captureDetailAssembly,
   commandSchema,
   detailAssemblyCommands,
+  dimensionValues,
   expandDetailGroups,
   executeCommand,
   modifyCommand,
@@ -111,6 +112,33 @@ describe("a placed detail is one group, notes included", () => {
     expect(note.note?.box.rotation).toBe(original.note?.box.rotation);
   });
 
+  it("keeps a 1000 mm dimension through a quarter-turn and a rotated copy; refuses an oblique projection", () => {
+    const center = { x: 0, y: 0 };
+    for (const copy of [false, true]) {
+      const model = edit(withDetail(), ["d-bars"], { op: "rotate", center, angleDeg: 90, copy });
+      const turned = live(model).find((it) => it.shape === "dimension" && it.dim?.direction === "vertical");
+      if (!turned) throw new Error("Turned dimension was dropped or measured on the wrong axis");
+      expect(turned.dim).toMatchObject({ offsetMm: -12, prefix: "~", style: { units: "mm", roundTo: 5 } });
+      expect(dimensionValues(model, null, turned)).toEqual([1000]);
+      if (copy) expect(turned.detailGroup).not.toBe("g1");
+    }
+    expect(() => edit(withDetail(), ["d-pad"], { op: "rotate", center, angleDeg: 45 })).toThrow(/horizontal or vertical/);
+  });
+
+  it("keeps distinct groups apart through a polar array and ignores duplicate picks and unrelated owners", () => {
+    let m = withDetail();
+    m = run(m, { type: "batch_edits", commands: detailAssemblyCommands(SOURCE, { ownerId: "v1", idPrefix: "e", detailGroup: "g2", origin: { x: 3000, y: 0 } }) });
+    const duplicated = [...live(m), ...live(m).map((i) => ({ ...i, ownerId: "other" as DrawingItem["ownerId"], id: ("other-" + i.id) as DrawingItem["id"] }))];
+    expect(expandDetailGroups(duplicated, ["d-bars", "d-bars"]).items).toHaveLength(4);
+    const array = edit(m, ["d-bars", "e-bars"], { op: "polar_array", count: 2, center: { x: 0, y: 0 }, angleDeg: 90 });
+    const groups = new Set(live(array).map((i) => i.detailGroup));
+    expect(groups.size).toBe(4);
+    for (const group of groups) {
+      expect(live(array).filter((i) => i.detailGroup === group && i.note)).toHaveLength(1);
+      expect(live(array).filter((i) => i.detailGroup === group && i.dim)).toHaveLength(1);
+    }
+  });
+
   it("copies the whole detail as a new group the original does not follow", () => {
     const m = edit(withDetail(), ["d-pad"], { op: "copy", delta: { x: 3000, y: 0 } });
     const all = live(m);
@@ -126,6 +154,14 @@ describe("a placed detail is one group, notes included", () => {
     const moved = edit(m, [copies[0]!.id], { op: "move", delta: { x: 0, y: 500 } });
     const originalPad = live(moved).find((i) => i.id === "d-bars")!;
     expect(originalPad.points).toEqual(live(m).find((i) => i.id === "d-bars")!.points);
+  });
+
+  it("does not stretch the touching end of an adjacent copy", () => {
+    const pair = edit(withDetail(), ["d-bars"], { op: "copy", delta: { x: 880, y: 0 } });
+    const copy = live(pair).find(i => i.shape === "line" && i.detailGroup !== "g1");
+    if (!copy) throw new Error("Missing line copy");
+    const moved = edit(pair, ["d-bars"], { op: "move", delta: { x: 0, y: 90 } });
+    expect(moved.elements[copy.id]).toEqual(copy);
   });
 
   it("deletes the whole detail with one pick", () => {
@@ -163,6 +199,18 @@ describe("dimensions in a saved detail", () => {
     expect(cap.notices.join(" ")).toMatch(/fixed measurements/);
     const saved = cap.definition.items.find((i) => i.kind === "dimension");
     expect(saved && "dim" in saved && saved.dim).not.toHaveProperty("refs");
+  });
+
+  it("freezes the current referenced endpoint and refuses a lost endpoint", () => {
+    let m = withDetail();
+    const dim = live(m).find((i) => i.shape === "dimension")?.dim;
+    if (!dim) throw new Error("Missing dimension");
+    m = run(m, { type: "update_drawing_item", itemId: "d-dim", dim: { ...dim, refs: [{ elementId: "d-bars", anchor: "start" }, null] } });
+    const capture = captureDetailAssembly(m, "v1", opts);
+    if (!capture.ok) throw new Error(capture.message);
+    expect(capture.definition.items.find((i) => i.kind === "dimension")).toMatchObject({ points: [{ x: 60, y: 60 }, { x: 1000, y: 0 }] });
+    m = run(m, { type: "delete_drawing_item", itemId: "d-bars" });
+    expect(captureDetailAssembly(m, "v1", opts)).toMatchObject({ ok: false, unsupported: [{ itemId: "d-dim" }] });
   });
 
   it("will not draw a measurement that would read wrong: fixed text when scaled, a horizontal dimension when turned", () => {

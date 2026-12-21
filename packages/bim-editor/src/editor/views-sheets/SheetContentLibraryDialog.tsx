@@ -10,6 +10,8 @@ import {
   detailAssemblyById,
   detailAssemblyCommands,
   detailAssemblyPreview,
+  scaleLabel,
+  unitSystemOf,
   detailItemBounds,
   disciplineLabel,
   documentIndex,
@@ -529,7 +531,10 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
   const [previewId, setPreviewId] = useState<string | null>(null)
   const previewEntry = previewId ? entries.find((e) => e.id === previewId) : undefined
   // Drawn only for the one detail being looked at, by the renderer sheets and PDFs use.
-  const preview = useMemo(() => (previewEntry?.kind === 'detail_assembly' ? detailAssemblyPreview(previewEntry.assembly) : null), [previewEntry])
+  const preview = useMemo(() => {
+    if (previewEntry?.kind !== 'detail_assembly') return null
+    return withModelStatePacks(model, () => detailAssemblyPreview(previewEntry.assembly, unitSystemOf(model)))
+  }, [model, previewEntry])
   const previewSrc = preview?.ok ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg)}` : null
 
   const toggleItem = (id: string) => {
@@ -639,7 +644,7 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
             <div className="shrink-0 border-b border-border bg-muted/30 px-6 py-3" data-testid="sheet-content-preview">
               <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
                 <span>
-                  {previewEntry.name} · 1:{previewEntry.assembly.defaultScale ?? DEFAULT_DETAIL_SCALE}
+                  {previewEntry.name} · {scaleLabel(previewEntry.assembly.defaultScale ?? DEFAULT_DETAIL_SCALE, unitSystemOf(model))}
                 </span>
                 <Button type="button" variant="ghost" size="sm" onClick={() => setPreviewId(null)} data-testid="sheet-content-preview-close">
                   Close preview

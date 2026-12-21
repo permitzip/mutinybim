@@ -75,7 +75,7 @@ export function SaveDetailDialog({ model, view, library, onClose, onSaved }: Sav
     )
     setBusy(false)
     if (outcome.ok) {
-      onSaved(`Saved “${name.trim()}” to ${outcome.scopeName}. Find it in the Content Library.`)
+      onSaved([`Saved “${name.trim()}” to ${outcome.scopeName}. Find it in the Content Library.`, ...outcome.notices].join(' '))
       return
     }
     setError(outcome.message)

@@ -86,8 +86,8 @@ export function DetailSelectionProperties({
   const pinned = items.filter((i) => i.pinned).length
   const groups = [...new Set(items.flatMap((i) => (i.detailGroup ? [i.detailGroup] : [])))]
   const index = documentIndex(model)
-  // Every item of the detail group(s) this selection belongs to, notes included: Move and Copy take them along; Delete asks.
-  const wholeDetail = groups.length > 0 ? expandDetailGroups(index.itemsByOwner.get(ownerId) ?? [], items.map((i) => i.id)).items : items
+  // Only offer to delete one complete group. Mixed selections may include unrelated items.
+  const wholeDetail = groups.length === 1 && items.every((i) => i.detailGroup === groups[0]) ? expandDetailGroups(index.itemsByOwner.get(ownerId) ?? [], items.map((i) => i.id)).items : items
   const targets = [
     ...index.views.filter((v) => !v.deleted && v.id !== ownerId && v.viewType !== 'three_d' && v.viewType !== 'schedule').map((v) => ({ id: v.id as string, label: v.name })),
     ...sheetsByNumber(index.sheets).filter((sh) => !sh.deleted && sh.id !== ownerId).map((sh) => ({ id: sh.id as string, label: `Sheet ${sh.number} ${sh.title}` })),

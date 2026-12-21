@@ -1,6 +1,7 @@
 import { commandSchema, executeCommand } from "../commands";
 import { buildViewScene } from "../drawing/views";
 import { sceneToSvg } from "../drawing/svg";
+import { DEFAULT_UNIT_SYSTEM, type UnitSystem } from "../display-units";
 import { DEFAULT_DETAIL_SCALE } from "../documents";
 import { DEFAULT_SETTINGS, asRevision, type ModelState } from "../types";
 import { detailAssemblyCommands, type DetailAssemblyDef } from "./detail-assemblies";
@@ -20,11 +21,11 @@ export type DetailPreviewResult =
 
 const PREVIEW_VIEW = "preview-view";
 
-export function detailAssemblyPreview(def: DetailAssemblyDef): DetailPreviewResult {
+export function detailAssemblyPreview(def: DetailAssemblyDef, unitSystem: UnitSystem = DEFAULT_UNIT_SYSTEM): DetailPreviewResult {
   const problems = detailAssemblyDefProblems(def);
   if (problems.length > 0) return { ok: false, message: `This detail's drawing is not valid, so it cannot be shown: ${problems[0]}` };
   try {
-    let model: ModelState = { modelId: "detail-preview", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    let model: ModelState = { modelId: "detail-preview", revision: asRevision(0), elements: {}, connections: [], settings: { ...DEFAULT_SETTINGS, unitSystem } };
     const run = (command: Record<string, unknown> & { readonly type: string }): void => {
       const res = executeCommand(model, commandSchema.parse(command));
       if (!res.ok) throw new Error(res.error.message);

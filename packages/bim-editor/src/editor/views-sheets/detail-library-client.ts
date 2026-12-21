@@ -145,7 +145,7 @@ export interface SaveDetailForm {
 }
 
 export type SaveDetailOutcome =
-  | { readonly ok: true; readonly itemId: string; readonly scopeName: string }
+  | { readonly ok: true; readonly itemId: string; readonly scopeName: string; readonly notices: readonly string[] }
   | { readonly ok: false; readonly message: string; readonly unsupported?: readonly CaptureProblem[] }
 
 /** Every id a new detail must not reuse: items in every scope, the built-in ones and the add-ons' registered assemblies. */
@@ -197,6 +197,6 @@ export async function saveReusableDetail(access: DetailLibraryAccess, model: Mod
   const answer = await attempt(() => port.publish({ scope: form.scope.id, item: { type: 'detail_assembly', body: item }, baseRevision: 0 }))
   if (answer instanceof Error) return { ok: false, message: answer.message }
   const body = await bodyOf(answer)
-  if (answer.ok && isRecord(body) && body.ok !== false) return { ok: true, itemId: id, scopeName: form.scope.name }
+  if (answer.ok && isRecord(body) && body.ok !== false) return { ok: true, itemId: id, scopeName: form.scope.name, notices: captured.notices }
   return { ok: false, message: messageOf(body, `${form.scope.name} did not accept the detail.`) }
 }
