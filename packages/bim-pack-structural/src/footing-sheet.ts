@@ -4,6 +4,7 @@ import { elementValueSource, recordsOfKinds, type BimElement, type ModelState } 
 import { to } from "@permitzip/bim-units";
 import { barSizeSchema, fmt, passes, round, type BarSize } from "./aci-concrete";
 import { footingThicknessMm } from "./bodies";
+import { readFootingOutline } from "./footing-outline";
 import { frameOf } from "./frame";
 import { structuralLoadPath, type LoadPathResult } from "./load-path";
 import { SPREAD_FOOTING_CALC_ID, spreadFooting, spreadFootingInputSchema } from "./spread-footing";
@@ -55,6 +56,7 @@ function footingFromModel(model: ModelState, footingId: string): { readonly labe
   if (!footing || el?.kind !== "component" || el.classId !== "struct.footing_pad") {
     return { refused: "Pick a pad footing: this sheet checks one isolated spread footing." };
   }
+  if (readFootingOutline(el.values).kind !== "none") return { refused: `${footing.label} has a polygon outline. This sheet checks a rectangular pad: use a rectangular footing, or check it by another method.` };
   const path = loadPathOf(model);
   const loads = path.footings.find((f) => f.id === footingId);
   // The load path sums all reactions on a pad. This check assumes a single centred reaction.

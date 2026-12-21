@@ -1,3 +1,4 @@
+import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
 import { lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
@@ -137,6 +138,8 @@ function onBeam(beam: FrameBeam, p: Vec2): { readonly station: number; readonly 
 }
 
 function onFooting(f: FrameFooting, p: Vec2): boolean {
+  // A stated polygon footprint: the point is in it (25 mm of slack, as the rectangle has).
+  if (f.outline) return containsPoint(f.outline, toLocal(p, f.position, f.rotationDeg), 25);
   if (f.pedestal?.round) return dist(p, f.position) <= f.size.x / 2 + 25;
   const r = (-f.rotationDeg * Math.PI) / 180;
   const q = sub(p, f.position);
