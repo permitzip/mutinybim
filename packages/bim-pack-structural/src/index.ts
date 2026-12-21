@@ -99,7 +99,7 @@ export { footingUnsupported, footingUnsupportedAll, COLUMN_ON_BEAM_RULE_ID, FOOT
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
 export { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_COMPONENTS, STRUCTURAL_DETAIL_SYMBOLS, BAR_SIZES, barDiameterMm, standardHook, hookCenterline, hatchBox, type StandardHook } from "./detail-components";
 export { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, containsPoint, outlineProblem, outlineText, perimeter as footingPerimeter, polygonArea, readFootingOutline, unionPolygons, unionRegion, FOOTING_STEPS_KEY, readFootingSteps, stepsText, stepsProblem, stepsVolumeMm3, stepsDeepestMm, type FootingStep, type StepsRead, type OutlineRead, type UnionResult } from "./footing-outline";
-export { footingButt, footingButtReads, footingFootprintMm2, footingMeasuredAreaMm2, footingPlanOutline, footingTopMm, footingVolumeMm3, statedFootingThicknessMm } from "./bodies";
+export { footingButt, footingButtReads, footingFootprintMm2, footingPlanFootprint, type FootingPlanFootprint, footingMeasuredAreaMm2, footingPlanOutline, footingTopMm, footingVolumeMm3, statedFootingThicknessMm } from "./bodies";
 export { toLocal, toWorld } from "./footing-outline";
 export { outlineExtent } from "./footing-outline";
 export { FOOTING_BUTTS_KEY, buttsText, readFootingButts, type Butts, type ButtResult, type ButtsRead } from "./footing-butt";

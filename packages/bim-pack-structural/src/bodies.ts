@@ -6,7 +6,7 @@ import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
 import { computeButt, readFootingButts, type ButtResult } from "./footing-butt";
-import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld } from "./footing-outline";
+import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld, unionRegion } from "./footing-outline";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
 
 /**
@@ -285,6 +285,66 @@ export function footingButt(elements: Elements, el: BimElement, override?: { rea
     return { id, exists, outline: exists ? footingPlanOutline(pad) : null, thicknessMm: exists ? drawnFootingThicknessMm(elements, pad) : null, topMm: exists ? footingTopMm(elements, pad) : null, stepped: exists ? readFootingSteps(pad.values).kind !== "none" : false };
   });
   return computeButt({ strip: { outline, thicknessMm: thickness, topMm: top, stepped: readFootingSteps(el.values).kind !== "none" }, pads, tolMm: stated.tolMm });
+}
+
+/** What a footing shows in plan: closed outlines, or (when its visible region can't be one set of outlines) loose edges. */
+export interface FootingPlanFootprint {
+  readonly outlines: readonly (readonly Vec2[])[];
+  readonly edges: readonly (readonly [Vec2, Vec2])[];
+}
+
+/**
+ * A footing's plan footprint, from the same facts as its body. A strip that butts to pads (`struct.footing_butts_to`)
+ * shows only its own top-level concrete, the slabs `footingButt` keeps from its top down (the part under a pad is the
+ * pad's, and the pad draws it), merged so the cuts the trimming makes inside the strip draw no line. Where those pieces
+ * enclose a pad (a hole, which one outline can't carry), their outer edges are drawn and the seams between them
+ * dropped; the edges round the hole lie on the pad's own outline. Any other footing: its plan outline. Null when it has none.
+ */
+export function footingPlanFootprint(elements: Elements, el: BimElement): FootingPlanFootprint | null {
+  const outline = footingPlanOutline(el);
+  if (!outline) return null;
+  const butt = footingButt(elements, el);
+  if (!butt || butt.active.length === 0) return { outlines: [outline], edges: [] };
+  const top = butt.slabs.filter((sl) => sl.fromMm <= 0).map((sl) => sl.outline);
+  if (top.length === 0) return { outlines: [], edges: [] };
+  const merged = unionRegion(top);
+  if (merged.ok) return { outlines: merged.pieces, edges: [] };
+  return { outlines: [], edges: seamFreeEdges(top) };
+}
+
+/** The edges of pieces that tile a region, less the stretches two pieces share (the seams inside the region). */
+function seamFreeEdges(pieces: readonly (readonly Vec2[])[]): (readonly [Vec2, Vec2])[] {
+  const TOL = 0.01;
+  const edges: [Vec2, Vec2][] = [];
+  for (const piece of pieces) for (let i = 0; i < piece.length; i++) edges.push([piece[i]!, piece[(i + 1) % piece.length]!]);
+  const out: (readonly [Vec2, Vec2])[] = [];
+  edges.forEach(([a, b], i) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len <= TOL) return;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    // Stretches of this edge (as distances along it) that another piece's edge lies on.
+    const covered: [number, number][] = [];
+    edges.forEach(([c, d], j) => {
+      if (j === i) return;
+      const off = (q: Vec2) => Math.abs((q.x - a.x) * uy - (q.y - a.y) * ux);
+      if (off(c) > TOL || off(d) > TOL) return;
+      const tc = (c.x - a.x) * ux + (c.y - a.y) * uy;
+      const td = (d.x - a.x) * ux + (d.y - a.y) * uy;
+      const lo = Math.max(0, Math.min(tc, td));
+      const hi = Math.min(len, Math.max(tc, td));
+      if (hi - lo > TOL) covered.push([lo, hi]);
+    });
+    covered.sort((p, q) => p[0] - q[0]);
+    let at = 0;
+    const at2 = (t: number): Vec2 => ({ x: a.x + ux * t, y: a.y + uy * t });
+    for (const [lo, hi] of covered) {
+      if (lo - at > TOL) out.push([at2(at), at2(lo)]);
+      at = Math.max(at, hi);
+    }
+    if (len - at > TOL) out.push([at2(at), b]);
+  });
+  return out;
 }
 
 /** The elements a strip footing's concrete reads besides itself: each pad it butts to, those pads' types, and the levels their tops come from. */

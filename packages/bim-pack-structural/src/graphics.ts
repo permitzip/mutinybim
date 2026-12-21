@@ -4,7 +4,7 @@ import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { outlineExtent } from "./footing-outline";
-import { drawnFootingThicknessMm, footingPlanOutline, precastBlockoutsOf, precastSectionOf } from "./bodies";
+import { drawnFootingThicknessMm, footingPlanFootprint, precastBlockoutsOf, precastSectionOf } from "./bodies";
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
 
@@ -232,15 +232,21 @@ export const PRECAST_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   },
 };
 
-/** A footing's dashed below-grade outline at its plan size and turn, with its mark and size. */
+/**
+ * A footing's dashed below-grade outline at its plan size and turn, with its mark and size. A strip that butts to pads
+ * draws the footprint its body has (`footingPlanFootprint`), so plan, 3D, sections and takeoff show the same concrete.
+ */
 function footingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): PlanGraphic[] | null {
   if (el.kind !== "component") return null;
   const c = el.position;
-  const outline = footingPlanOutline(el);
-  if (!outline) return null;
+  const footprint = footingPlanFootprint(ctx.elements, el);
+  if (!footprint) return null;
+  const points = [...footprint.outlines.flat(), ...footprint.edges.flat()];
+  if (points.length === 0) return null;
   const out: PlanGraphic[] = [
     // Below-grade spread footing perimeter in dashed medium linework.
-    { form: "polyline", points: outline, closed: true, pen: "medium", dash: "hidden" },
+    ...footprint.outlines.map((outline): PlanGraphic => ({ form: "polyline", points: outline, closed: true, pen: "medium", dash: "hidden" })),
+    ...footprint.edges.map(([a, b]): PlanGraphic => ({ form: "line", a, b, pen: "medium", dash: "hidden" })),
   ];
   const mark = textVal(el, "mark");
   const extent = outlineExtent(el.values, el.size);
@@ -249,7 +255,7 @@ function footingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): PlanGrap
     : `${feetInchesCompact(extent.x)}×${feetInchesCompact(extent.y)}`;
   const text = mark ? `${mark} (${sizeText})` : sizeText;
   // The label sits under the footprint: below its lowest corner (a rectangle's bottom edge, as before).
-  const lowest = Math.min(...outline.map((p) => p.y));
+  const lowest = Math.min(...points.map((p) => p.y));
   const labelOffY = lowest - c.y - Math.max(180, 2.4 * ctx.scale);
   out.push({
     form: "tag_place",
