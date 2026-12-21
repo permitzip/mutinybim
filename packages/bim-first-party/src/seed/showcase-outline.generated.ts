@@ -10,7 +10,6 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["Level 1",false],
     ["L1 Ceiling",true],
     ["Level 2",false],
-    ["Garage Coordination Level",true],
     ["Roof",true],
   ],
   sheets: [

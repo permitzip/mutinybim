@@ -698,7 +698,7 @@ describe("createShowcaseDemoModel", () => {
     expect(validateModel(model)).toEqual([]);
 
     const count = (kind: string) => active.filter((el) => el.kind === kind).length;
-    expect(count("level")).toBe(5);
+    expect(count("level")).toBe(4);
     expect(count("wall")).toBeGreaterThanOrEqual(25);
     expect(count("opening")).toBeGreaterThanOrEqual(17);
     expect(count("space")).toBe(21); // 19 parent spaces, plus the two sub-rooms in 219.
@@ -862,7 +862,8 @@ describe("createShowcaseDemoModel", () => {
     const level = model.elements[duct.levelId];
     if (level?.kind !== "level") throw new Error("A-109 duct level is missing");
     const ductBottomMm = level.elevationMm + duct.start.z - duct.size.height / 2;
-    expect(trackTopMm).toBe(8030);
+    expect(level.id).toBe("L1");
+    expect(trackTopMm).toBe(3030);
     expect(ductBottomMm - trackTopMm).toBe(70);
     expect(headroom.topMm - ductBottomMm).toBe(200);
 
