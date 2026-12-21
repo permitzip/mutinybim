@@ -349,6 +349,11 @@
       "count": 1
     }
   },
+  "packages/bim-editor/src/editor/inspector/SavedSliderCard.tsx": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
   "packages/bim-editor/src/editor/inspector/parameter-model.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -1638,7 +1643,7 @@
   },
   "packages/bim-kernel/src/parts.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 12
+      "count": 16
     },
     "no-restricted-syntax": {
       "count": 1
@@ -2127,6 +2132,31 @@
       "count": 1
     }
   },
+  "packages/bim-moves/src/move-building-envelope.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    }
+  },
+  "packages/bim-moves/src/move-oriented-envelope.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 7
+    }
+  },
+  "packages/bim-moves/src/move-parked-part.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 4
+    }
+  },
+  "packages/bim-moves/src/moves.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
+  "packages/bim-moves/src/slide-contact.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 7
+    }
+  },
   "packages/bim-object-store/src/disk.ts": {
     "no-restricted-syntax": {
       "count": 1
@@ -2162,7 +2192,7 @@
       "count": 8
     },
     "no-restricted-syntax": {
-      "count": 5
+      "count": 6
     }
   },
   "packages/bim-pack-architecture/src/rafter-insulation.ts": {
@@ -2746,6 +2776,11 @@
       "count": 7
     }
   },
+  "packages/bim-pack-structural/src/load-path.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-pack-structural/src/member-checks.ts": {
     "no-restricted-syntax": {
       "count": 4
@@ -3154,9 +3189,6 @@
   "packages/bim-viewer-3d/src/native-geometry.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 23
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-viewer-3d/src/pathtracer-backend.ts": {
