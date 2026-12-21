@@ -1469,6 +1469,13 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "S-520") {
         // One small plan of four columns, three footings and four dimensions, beside its note.
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "S-522") {
+        // Three lines and a schedule. Each mark must print on both the plan and the table.
+        const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        for (const mark of ["EN-G1", "EN-J1", "EN-J2"]) expect(labels.filter((label) => label === mark)).toHaveLength(2);
+        expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
+        expect(labels).toEqual(expect.arrayContaining([`24'-0"`, "GRAND TOTAL", `64'-0"`]));
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s522-basis")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
