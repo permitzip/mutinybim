@@ -783,6 +783,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "column loads", "unsupported beam ends", "add-on read"],
   },
   {
+    name: "structural-3d-discipline",
+    title: "Structural 3D discipline context",
+    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.",
+    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override"],
+  },
+  {
     name: "swap-terminal-neck-size",
     title: "Swap terminal neck size",
     builds: "A kitchen exhaust grille E2 with a 4\"x4\" inlet on a 4\"x4\" branch, swapped for the 50 CFM grille whose inlet is 6\"x4\". routes.resize with retypeEnd resizes the branch and changes E2's type in one edit: E2 keeps its place, mark and connection, and no transition is placed.",
