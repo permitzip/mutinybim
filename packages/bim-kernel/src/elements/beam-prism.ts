@@ -1,7 +1,8 @@
 import { perp, sub } from "../geometry";
 import { convexPrismMesh } from "../drawing/prism-mesh";
 import type { ConvexLoft, KindSolidContext, KindSolidShape } from "../registry/kind-row-faces";
-import type { Beam, Vec2 } from "../types";
+import type { Beam } from "../types";
+import { rolledLineSection } from "../placement/geometric-math";
 import { beamDimensions } from "./read";
 
 type PrismBlock = Extract<KindSolidShape, { form: "prisms" }>["blocks"][number];
@@ -42,28 +43,20 @@ export function rectangularBeamPrism(beam: Beam, { elements, floorMm }: KindSoli
 export function rolledBeamLoft(beam: Beam, ctx: KindSolidContext): ConvexLoft | null {
   const p = beam.placement;
   if (p?.kind !== "line" || p.rollDeg === undefined || p.rollDeg % 360 === 0) return null;
-  const block = rectangularBeamPrism(beam, ctx);
-  if (!block) return null;
-  const [left, , , right] = block.outline;
-  if (!left || !right) return null;
+  const { widthMm, depthMm } = beamDimensions(ctx.elements, beam);
+  const frame = rolledLineSection({ ...p, start: beam.start, end: beam.end }, widthMm, depthMm);
+  if (!frame) return null;
+  const { across, up, centre } = frame;
   const dx = beam.end.x - beam.start.x, dy = beam.end.y - beam.start.y;
   const dz = p.endOffsetMm - p.startOffsetMm;
-  const length = Math.hypot(dx, dy, dz);
-  const a = dx / length, b = dy / length, c = dz / length;
-  const rad = p.rollDeg * Math.PI / 180;
-  const cos = Math.cos(rad), sin = Math.sin(rad);
-  const z0 = ctx.floorMm + p.startOffsetMm;
-  // Rodrigues rotation about the unit start-to-end axis (a,b,c).
-  const corner = (point: Vec2, height: number) => {
-    const x = point.x - beam.start.x, y = point.y - beam.start.y, z = height - z0;
-    const along = (a * x + b * y + c * z) * (1 - cos);
-    return {
-      x: beam.start.x + x * cos + (b * z - c * y) * sin + a * along,
-      y: beam.start.y + y * cos + (c * x - a * z) * sin + b * along,
-      z: z0 + z * cos + (a * y - b * x) * sin + c * along,
-    };
-  };
-  const r0 = [corner(right, block.z0), corner(left, block.z0), corner(left, block.z1), corner(right, block.z1)];
+  const corner = (x: number, y: number) => ({
+    x: beam.start.x + across.x * x + up.x * y,
+    y: beam.start.y + across.y * x + up.y * y,
+    z: ctx.floorMm + p.startOffsetMm + across.z * x + up.z * y,
+  });
+  const right = centre.x - widthMm / 2, left = centre.x + widthMm / 2;
+  const bottom = centre.y - depthMm / 2, top = centre.y + depthMm / 2;
+  const r0 = [corner(right, bottom), corner(left, bottom), corner(left, top), corner(right, top)];
   return { r0, r1: r0.map(({ x, y, z }) => ({ x: x + dx, y: y + dy, z: z + dz })) };
 }
 
