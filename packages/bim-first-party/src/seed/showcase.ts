@@ -248,6 +248,7 @@ import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundation
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
+import { STRUCTURAL_ANNOTATION_GROUP, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { ANCHORAGE_GROUP, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
@@ -3825,6 +3826,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: SHOWCASE_PRECAST_GROUP },
             { path: "group_id", op: "not_equals", value: FOOTING_BODIES_GROUP },
             { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
+            { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP },
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
             { path: "group_id", op: "not_equals", value: FOUNDATION_ANCHORS_GROUP },
             { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
@@ -3833,7 +3835,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     // Catalogue columns only (steel and S-501's precast): S-601's bearing-bay columns (#1226) are drawn as plain concrete envelopes with no section.
-    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), { path: "section", op: "present" }] } } },
+    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), { path: "section", op: "present" }, { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP }] } } },
     // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
     // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
     // where the pieces differ.
@@ -3852,7 +3854,7 @@ function buildShowcase(modelId: string): ModelState {
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
           // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
-          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }],
+          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }, { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
@@ -3864,7 +3866,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     // The steel framing schedule: precast members (ramp, precast bay) carry no steel grade and print on their own sheets.
-    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), { path: "grade", op: "present" }] } } },
+    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), { path: "grade", op: "present" }, { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP }] } } },
 
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
@@ -7403,6 +7405,13 @@ function buildShowcase(modelId: string): ModelState {
       discipline: "general", group: "Coordination", sortOrder: 811, titleBlock: "ansi_b_mutinybim" },
     { type: "add_drawing_item", itemId: "g023-frame", ownerId: "sheet-g023-audience", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
     { type: "add_drawing_item", itemId: "g023-hdr-rule", ownerId: "sheet-g023-audience", shape: "line", points: [{ x: 20, y: 40 }, { x: 336, y: 40 }] },
+    { type: "create_text_note", itemId: "note-g023-duplicates", ownerId: "sheet-g023-audience",
+      at: { x: 28, y: 145 }, width: 295, textSize: 3.9, paragraphs: [
+        { runs: [{ text: "MODEL COORDINATION  /  DUPLICATE REVIEW", bold: true }] },
+        { runs: [{ text: "The south asphalt slab overlaps the east and west mulch islands in plan. Check the intended paving limits before counting materials. An overlap alone does not prove a duplicate." }] },
+        { runs: [{ text: "Hot water pipes dhw-main-s5 and dhw-riser-s1 run within 150 mm of each other for 396 mm. Verify both runs before counting them." }] },
+        { runs: [{ text: "Run the duplicate-review example to compare overlapping and separated placements." }] },
+      ] },
     { type: "create_text_note", itemId: "note-g023-audience", ownerId: "sheet-g023-audience", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC SUBMISSION PREFLIGHT  •  DO NOT ISSUE", bold: true }] },
@@ -8248,6 +8257,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseColumnResectionSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
+  // S-509: the compact structural annotation (beam keys, reference TOS, moment ends, column and footing annotations).
+  m = runCmds(m, showcaseStructuralAnnotationMembers());
+  m = runCmds(m, showcaseStructuralAnnotationSheet());
   // S-521: base plates with anchor rods from stated sizes: plan, section, 3D, an anchor rod schedule and a base plate schedule.
   m = runCmds(m, showcaseAnchorage());
   m = runCmds(m, showcaseAnchorageSheet(m));
