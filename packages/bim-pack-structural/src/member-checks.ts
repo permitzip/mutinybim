@@ -1,6 +1,6 @@
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
-import { deepestOverlap, distance, effectiveRuleParams, engagedEdge, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { deepestOverlap, distance, effectiveRuleParams, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
 import { beamEndColumn, BEARING_SLACK_MM } from "./load-path";
 import { sectionById } from "./sections";
@@ -299,21 +299,23 @@ function withRange(f: MemberFrame, k: MemberAxis, a: number, b: number): MemberR
 }
 
 /** Each support's station range on the probe under the beam's bottom face, when it reaches that end. */
-function seatAt(f: MemberFrame, end: "start" | "end", support: Member, seatGapMm: number, endZoneMm: number): number | null {
+function seatAt(f: MemberFrame, end: "start" | "end", support: Member, seatGapMm: number, endZoneMm: number): { lengthMm: number; reachMm: number } | null {
   const [lo0, hi0] = f.ranges[0];
   const [lo2] = f.ranges[2];
   const [olo, ohi] = stationRange(f, 0, support.pieces);
   if (end === "start" ? olo > lo0 + endZoneMm : ohi < hi0 - endZoneMm) return null;
   // A thin box just under the bottom face, the whole length, a hair inside the end faces and the sides.
   const probe = f.ranges.map((r, i) => (i === 0 ? [lo0 + END_INSET_MM, hi0 - END_INSET_MM] : i === 1 ? [r[0] + END_INSET_MM, r[1] - END_INSET_MM] : [lo2 - seatGapMm, lo2 + END_INSET_MM])) as unknown as MemberRanges;
-  // The seat must reach the end: one test on the end's zone of the probe, then one bisection for how far it runs.
+  // Keep the inset when testing for a seat. A flush face alone must never count.
   const zone = Math.max(endZoneMm, 2 * END_INSET_MM);
   const [p0, p1] = probe[0];
   const zoneRanges = probe.map((r, i) => (i === 0 ? (end === "start" ? [p0, lo0 + zone] : [hi0 - zone, p1]) : r)) as unknown as MemberRanges;
   if (deepestOverlap(frameBox(f, zoneRanges), support.pieces) <= EPS_MM) return null;
-  const edge = engagedEdge(f, 0, support.pieces, end === "start" ? "last" : "first", probe, EPS_MM);
-  if (edge === null) return null;
-  return end === "start" ? Math.min(edge, hi0) - lo0 : hi0 - Math.max(edge, lo0);
+  // End-zone tolerance allows a setback. Only measured contact counts as bearing,
+  // while the support's inner edge (including any setback) sets the clear span.
+  const contact = engagedInterval(f, 0, support.pieces, [f.ranges[0], probe[1], probe[2]]);
+  if (!contact) return null;
+  return { lengthMm: contact[1] - contact[0], reachMm: end === "start" ? contact[1] - lo0 : hi0 - contact[0] };
 }
 
 /**
@@ -326,10 +328,11 @@ function framedInto(f: MemberFrame, end: "start" | "end", support: Member, tolMm
   const [lo1, hi1] = f.ranges[1];
   const along = end === "start" ? withRange(f, 0, lo0 - tolMm, lo0 + endZoneMm) : withRange(f, 0, hi0 - endZoneMm, hi0 + tolMm);
   const region = hi1 - lo1 > 2 * END_INSET_MM ? along.map((r, i) => (i === 1 ? [lo1 + END_INSET_MM, hi1 - END_INSET_MM] : r)) as unknown as MemberRanges : along;
-  if (deepestOverlap(frameBox(f, region), support.pieces) <= EPS_MM) return false;
-  let lowest = Infinity;
-  for (const piece of support.pieces) for (const q of piece.points) lowest = Math.min(lowest, frameStations(f, q)[2]);
-  return lowest <= f.ranges[2][0] + tolMm;
+  // The support must reach the bottom here. A distant corner on the far
+  // side of a girder has a different station height under a sloping beam.
+  const [bottom, top] = region[2];
+  const lower = frameBox(f, [region[0], region[1], [bottom, Math.min(top, bottom + tolMm + 2 * EPS_MM)]]);
+  return deepestOverlap(lower, support.pieces) > EPS_MM;
 }
 
 function gapTo(f: MemberFrame, end: "start" | "end", pieces: readonly Convex[], endZoneMm: number): number {
@@ -343,7 +346,7 @@ function gapTo(f: MemberFrame, end: "start" | "end", pieces: readonly Convex[], 
 /** What carries one beam end, as both bearing rules read it. */
 type EndSupport =
   /** Seated on a support's solid under the member's bottom face, this long along the member. */
-  | { readonly kind: "seat"; readonly supportId: string; readonly lengthMm: number }
+  | { readonly kind: "seat"; readonly supportId: string; readonly lengthMm: number; readonly reachMm: number }
   /** Framed into a member that reaches down to its bottom face. */
   | { readonly kind: "framed" }
   /** No seat and no framed end, but the load path counts a column under it, this far from it. */
@@ -423,11 +426,11 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
   const endOf = (end: "start" | "end"): BeamEnd => {
     const mark = framePoint(f, end === "start" ? lo0 : hi0, (f.ranges[1][0] + f.ranges[1][1]) / 2, f.ranges[2][0]);
     const at = { level, x_ft: ft(mark.x), y_ft: ft(mark.y), z_ft: ft(mark.z) };
-    let seat: { supportId: string; lengthMm: number } | null = null;
+    let seat: { supportId: string; lengthMm: number; reachMm: number } | null = null;
     if (measureSeats) {
       for (const support of supports) {
-        const length = seatAt(f, end, support, s.seatGapMm, s.endZoneMm);
-        if (length !== null && (!seat || length > seat.lengthMm)) seat = { supportId: support.id, lengthMm: length };
+        const contact = seatAt(f, end, support, s.seatGapMm, s.endZoneMm);
+        if (contact && (!seat || contact.lengthMm > seat.lengthMm)) seat = { supportId: support.id, ...contact };
       }
     }
     if (seat) return { end, at, support: { kind: "seat", ...seat } };
@@ -448,8 +451,8 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
   const minMm = numberParam(ctx, "min_bearing_in", 3) * MM_PER_IN;
   const ratio = numberParam(ctx, "span_ratio", 180);
   const units = unitSystemOf(ctx.model);
-  const seatOf = (e: BeamEnd) => (e.support.kind === "seat" ? e.support.lengthMm : 0);
-  const clearSpan = Math.max(0, measured.lengthMm - seatOf(measured.ends[0]) - seatOf(measured.ends[1]));
+  const reachOf = (e: BeamEnd) => (e.support.kind === "seat" ? e.support.reachMm : 0);
+  const clearSpan = Math.max(0, measured.lengthMm - reachOf(measured.ends[0]) - reachOf(measured.ends[1]));
   const required = Math.max(minMm, ratio > 0 ? clearSpan / ratio : 0);
   const name = nameOf(ctx, el.id);
   for (const { end, support, at } of measured.ends) {

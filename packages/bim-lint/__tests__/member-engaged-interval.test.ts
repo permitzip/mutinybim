@@ -59,6 +59,18 @@ describe("memberFrame / engagedInterval", () => {
     expect([q.x, q.y, q.z].map(Math.round)).toEqual([1820, 2660, 1500]);
   });
 
+  it.each([-2250, 2250])("measures a 64 mm plan contact on a 3:4 slope (%i mm rise)", (rise) => {
+    const ring = (x: number, z: number) => [
+      { x, y: -50, z }, { x, y: 50, z }, { x, y: 50, z: z + 200 }, { x, y: -50, z: z + 200 },
+    ];
+    const body = loftConvex(ring(0, 0), ring(3000, rise));
+    const f = memberFrame([body], { x: 3000, y: 0, z: rise }, undefined, "plumb")!;
+    // A 3-4-5 triangle: 16 and 80 in plan are 20 and 100 along the beam.
+    const interval = engagedInterval(f, 0, [box(16, -200, -500, 80, 200, 500)])!;
+    expect(Math.abs(interval[0] - 20)).toBeLessThan(0.1);
+    expect(Math.abs(interval[1] - 100)).toBeLessThan(0.1);
+  });
+
   it("works along a sloped member and up a plumb one", () => {
     const ramp = [prismConvex([{ x: 0, y: -150 }, { x: 6000, y: -150 }, { x: 6000, y: 150 }, { x: 0, y: 150 }], 0, 600)];
     expect(memberFrame(ramp, { x: 6000, y: 0, z: 300 })!.axes[0].z).toBeGreaterThan(0);
