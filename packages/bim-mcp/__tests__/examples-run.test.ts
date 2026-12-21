@@ -524,6 +524,28 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(slabs.map((s) => field<{ holes?: unknown[] }>(s, "placement")?.holes?.length ?? 0).sort()).toEqual([0, 2]);
   }, 120_000);
 
+  it("slab-edge-thickening turns down convex, reflex and tapered edges and measures the slab and its edges once", async () => {
+    const result = await run("slab-edge-thickening");
+    // Worked by hand: ts1 is 54 SF x 2 ft (mitred at both ends); ts2 is (24 + 14) x 10 in. + a triangle at its free end, x 20 in.; ts3 tapers 12 to 6 in.
+    // over 29.5 / 22.22 / 14.88 SF (underside, middle, bottom) x 2 ft by the prismatoid rule.
+    expect(result.report).toMatchObject([{ label: "Turned-down edges", value: {
+      slabCf: 432,
+      edgesCf: 205.77,
+      totalCf: 637.77,
+      edges: [
+        { id: "ts1", profile: "rectangular", state: "bound", drawnEdges: [0, 1], cf: 108 },
+        { id: "ts2", profile: "rectangular", state: "bound", drawnEdges: [2, 3], cf: 53.36 },
+        { id: "ts3", profile: "tapered", state: "bound", drawnEdges: [5], cf: 44.42 },
+      ],
+    } }]);
+    const slab = ofKind(result.model, "slab")[0]!;
+    expect(slab).toMatchObject({ thickness: 152.4, edgeThickenings: [{ id: "ts1" }, { id: "ts2" }, { id: "ts3" }] });
+    // The takeoff reads the same concrete: the slab's own plus the edges, with the edges' alone beside it.
+    const q = measureElement(result.model.elements, slab)!.values;
+    expect(q["qto.volume"]! - q["qto.volume_edge_thickening"]!).toBeCloseTo(432 * 0.0283168466, 4);
+    expect(q["qto.volume"]).toBeCloseTo(637.77 * 0.0283168466, 2);
+  }, 120_000);
+
   it("closed-railing-deck runs one closed railing round the deck and one round its light well", async () => {
     const result = await run("closed-railing-deck");
     expect(result.report).toMatchObject([{ label: "Deck railings", value: {

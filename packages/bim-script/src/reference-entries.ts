@@ -1854,6 +1854,39 @@ export default defineScript({
     topics: ["area", "net area", "floor area", "slab area", "gross area", "holes", "slab holes", "openings", "less holes", "outline", "placement.holes", "square feet", "sf", "takeoff", "area takeoff", "sum area", "total area", "stairwell", "shaft"],
   },
   {
+    name: "building.slabEdge",
+    summary: "A turned-down or thickened edge on a slab: concrete `width` wide inside the slab's edge, hanging `depth` below its underside (`profile: \"tapered\"` narrows it to `bottomWidth` at the bottom). Name the first outline `edge` (counted from 0, as the outline was drawn) and `edges` to follow several; a run is mitred at each corner it turns, convex or reflex, and where it meets another thickened run both end on the corner's mitre. An `id` the slab already has changes that thickening. The slab's thickness and outline do not change (a thermal or structural reader sees the same slab); its `qto.volume` gains the edge concrete, which hangs below the underside so nothing is counted twice, and `qto.volume_edge_thickening` is the edge concrete alone. Refused with the reason: width or depth of 0 or less or over 5 m, a taper not narrower at the bottom, a band too wide for its edge (it closes up, crosses the slab's other edges or reaches a hole), one that overlaps another, an edge not in the outline. An edit to the slab's outline carries the edges; one whose edge is cut away stays on the slab, unbound and unmeasured (`building.slabEdges` says so) until the edge returns or `building.removeSlabEdge` removes it. Plans draw it dashed, sections cut it, 3D and the mesh export include it; the IFC export writes the slab at its stated thickness and warns that the edges are not in the file. Returns its id.",
+    signature: "slabEdge(ctx: ScriptContext, slabId: string, spec: SlabEdgeSpec): string",
+    example: layout(`    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const slab = building.floor(ctx, { level: "L1", points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(6) });
+    // 12 in. wide, 24 in. below the underside, along the south and east edges (a mitred corner).
+    building.slabEdge(ctx, slab, { id: "ts1", edge: 0, edges: 2, width: units.in(12), depth: units.in(24) });
+    // The west edge tapers from 12 in. to 6 in.
+    building.slabEdge(ctx, slab, { id: "ts2", edge: 3, width: units.in(12), depth: units.in(24), profile: "tapered", bottomWidth: units.in(6) });`),
+    topics: ["slab edge", "turned down slab edge", "thickened slab edge", "thickened edge slab", "edge beam", "slab on grade", "monolithic footing", "grade beam", "perimeter footing", "tapered edge", "edge thickening", "qto.volume_edge_thickening", "concrete volume", "mitre", "reflex corner", "L-shaped slab", "foundation", "structure"],
+  },
+  {
+    name: "building.removeSlabEdge",
+    summary: "Remove one turned-down edge (by its id) from a slab, including one left unbound because its edge was cut away. Refused when the slab has no thickening with that id.",
+    signature: "removeSlabEdge(ctx: ScriptContext, slabId: string, id: string): void",
+    example: layout(`    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const slab = building.floor(ctx, { level: "L1", points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(6) });
+    building.slabEdge(ctx, slab, { id: "ts1", edge: 0, width: units.in(12), depth: units.in(24) });
+    building.removeSlabEdge(ctx, slab, "ts1");`),
+    topics: ["slab edge", "turned down slab edge", "remove edge thickening", "unbound edge", "thickened edge"],
+  },
+  {
+    name: "building.slabEdges",
+    summary: "Read only. A slab's outline edges as stored (so `building.slabEdge` can name one), its turned-down edges with whether each is `bound` (drawn and measured), `unresolved` (its edge is gone from the outline) or `invalid` (it no longer fits, or overlaps another) and the reason, the outline edges each follows, and the concrete as volume measures: `slabVolume` (plan area less holes × thickness), `thickeningVolume` (the edges alone) and `totalVolume` (the element's `qto.volume`; the two never overlap).",
+    signature: "slabEdges(ctx: ScriptContext, slabId: string): SlabEdgesRead",
+    example: layout(`    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    const slab = building.floor(ctx, { level: "L1", points: [p(0, 0), p(30, 0), p(30, 20), p(0, 20)], thickness: units.in(6) });
+    building.slabEdge(ctx, slab, { id: "ts1", edge: 0, width: units.in(12), depth: units.in(24) });
+    const read = building.slabEdges(ctx, slab);
+    ctx.report("Slab and edge concrete", { slabCf: units.in_(read.slabVolume, "ft3"), edgeCf: units.in_(read.thickeningVolume, "ft3"), state: read.thickenings[0]?.state });`, '{ levels: true, kinds: ["slab"] }'),
+    topics: ["slab edge", "turned down slab edge", "edge thickening", "read slab edges", "slab outline edges", "unbound edge", "concrete volume", "qto.volume_edge_thickening"],
+  },
+  {
     name: "building.wallOpening",
     summary: "A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's floor; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.",
     signature: "wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string",

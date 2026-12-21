@@ -28,6 +28,7 @@ import {
   columnVerticalSpan,
   wallBaseAtMm,
   slabTop,
+  readSlabEdgeThickenings,
   wallBodyProfile,
   fittingBody,
   fittingMesh,
@@ -1384,6 +1385,9 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       product = writeElement(el, cls, null, null, placement, geo.prism(el.outline, -el.thickness, el.thickness, holes, plane.tilt));
       // Placed at its top face, its body below: a sloped one's layers don't run straight down.
       if (!plane.tilt) layerPlace = flatLayerPlace(0);
+      // The body is the slab's own prism. Turned-down edges hang below it and aren't in the file; the slab itself is unchanged.
+      const turned = readSlabEdgeThickenings(el).resolved.length;
+      if (turned > 0) warn(`${el.id}: its ${turned} turned-down edge${turned === 1 ? "" : "s"} below the slab (concrete the model measures) ${turned === 1 ? "is" : "are"} not in the file; the slab is written at its stated thickness`);
     } else if (el.kind === "opening") {
       // Turned with its host and boxed through it, from its sill to its head, so a reader sees the door's own shape.
       const hostEl = els[el.hostId];
