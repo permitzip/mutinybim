@@ -86,13 +86,13 @@ describe("limits, with a stand-in for the renderer", () => {
     const killed = pool('process.kill(process.pid, "SIGKILL")');
     for (let i = 0; i < 2; i++) {
       const { files, persist } = exporting(killed);
-      await expect(files).rejects.toThrow("Printing the PDF ran out of memory and was stopped. Nothing was written.");
+      await expect(files).rejects.toThrow("The system stopped the view renderer (SIGKILL), possibly because of memory pressure. Nothing was written.");
       expect(persist).not.toHaveBeenCalled();
     }
     expect(children).toHaveLength(2);
     expect(killed.stats()).toEqual({ running: 0, waiting: 0, idle: 0 });
     for (const [then, words] of [
-      ['process.kill(process.pid, "SIGSEGV")', "stopped early (SIGSEGV)"],
+      ['process.kill(process.pid, "SIGSEGV")', "stopped early (SIGSEGV). Nothing was written."],
       ["process.send({ done: true })", "left a drawing out"],
       ['process.send({ index: 1, refused: "Choose existing sheets. Nothing was written." }, () => process.send({ done: true }))', /^Choose existing sheets\. Nothing was written\.$/],
     ] as const) {
@@ -205,7 +205,7 @@ export default defineScript({ kind: "layout", reads: { kinds: ["sheet"] }, param
     try {
       const raw = await server.client.callTool({ name: "bim_run_script", arguments: { model_id: "demo", script } }) as { content: { type: string; text?: string }[] };
       const text = raw.content.find((p) => p.type === "text")!.text!;
-      expect(text).toContain("Printing the PDF ran out of memory and was stopped. Nothing was written.");
+      expect(text).toContain("The system stopped the view renderer (SIGKILL), possibly because of memory pressure. Nothing was written.");
       expect(text).toContain("Sheets");
       expect(server.written).toEqual([]);
     } finally {

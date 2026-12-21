@@ -913,7 +913,7 @@
   },
   "packages/bim-ifc/src/geometry.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 8
+      "count": 7
     }
   },
   "packages/bim-ifc/src/import-score.ts": {

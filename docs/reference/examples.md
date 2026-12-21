@@ -426,6 +426,50 @@ export default defineScript({
 });
 ```
 
+## Slab types, legend and top of structural concrete notes
+
+Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
+
+Run it: `npm run example -- slab-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-types.ts`](../../packages/bim-script/examples/slab-types.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Slab types: thickness and reinforcement on the type, the TOSC elevation on each slab, one tag style that prints
+// either the direct note (default) or the type key, and a legend. Values are the engineer's
+// entries; nothing is inferred from thickness. Slab notes cover solid concrete only; set
+// "struct.slab_concrete_material" to a custom concrete's "material.id" on the type or slab. Layered floors are not noted.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+/** Kernel commands take plain millimetres. */
+const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
+const at = (xFt: number, yFt: number) => ({ x: mm((2400 + xFt) * 12), y: mm((1800 + yFt) * 12) });
+const rect = (x: number, y: number, w: number, d: number) => [at(x, y), at(x + w, y), at(x + w, y + d), at(x, y + d)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Demonstrate per-slab elevations and a shared annotation style on two synthetic slabs of one type." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-SLAB-TYPES-L1", name: "Slab types example", elevation: units.ft(100) });
+    // A slab type is an element type for slabs. Its size is the thickness; its values are what the engineer entered.
+    ctx.edit({
+      type: "create_element_type", typeId: "EXAMPLE-SLAB-S1", name: "Slab S1", forKinds: ["slab"], size: { thicknessMm: mm(5) },
+      values: { "struct.slab_mark": "S1", "struct.slab_rebar_size": "#4", "struct.slab_rebar_spacing": mm(12), "struct.slab_rebar_direction": "EW", "struct.slab_rebar_layer": "top", "struct.slab_notes": "TYPICAL SLAB" },
+    });
+    // Two slabs of one type: the type owns the thickness and bars, each slab owns its own elevation.
+    for (const [id, x, dropIn] of [["EXAMPLE-SLAB-A", 0, 0], ["EXAMPLE-SLAB-B", 24, -6]] as const) {
+      ctx.edit({ type: "create_element", elementId: id, kind: "slab", levelId: level, typeId: "EXAMPLE-SLAB-S1", placement: { kind: "area", outline: rect(x, 0, 20, 14) }, values: { "material.id": "architecture.concrete_slab" } });
+      ctx.edit({ type: "set_element_placement", elementId: id, placement: { kind: "area", levelId: level, outline: rect(x, 0, 20, 14), offsetMm: mm(dropIn), vertical: "top" } });
+    }
+    // One tag style for every slab: "struct.slab_annotation" = "mark" on a type or a slab swaps the note for the key.
+    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-SLAB-TAG", name: "Slab note or key", box: "none", lines: ["{struct.slab_tag_mark}", "{struct.slab_tag_tosc}", "{struct.slab_tag_note}", "{struct.slab_tag_custom}"] });
+    ctx.report("Slab types", { note: "Slab A prints TOSC EL = 100'-0\" and Slab B 99'-6\" from the one type S1." });
+    ctx.label("Define a slab type, two slabs and the slab note tag style");
+  },
+});
+```
+
 ## Read Structural Codes of Record
 
 Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
@@ -6651,6 +6695,39 @@ export default defineScript({
 });
 ```
 
+## Draw a pocket door beside a cased opening
+
+One wall and a schedule comparing the leafless opening with a pocket door. Set showcase to inspect A-102 and A-103 without edits.
+
+Run it: `npm run example -- pocket-and-casing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pocket-and-casing.ts`](../../packages/bim-script/examples/pocket-and-casing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Set showcase to read the pair already drawn on A-102 and listed on A-103.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a cased passage and a pocket door on one sample wall." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(9) });
+      building.opening(ctx, { wall, along: units.ft(3), width: units.in(36), height: units.in(84), mark: "CO201" });
+      building.door(ctx, { wall, along: units.ft(10), width: units.in(36), height: units.in(84), mark: "D201", pocket: true, operation: "sliding_right" });
+      schedule = documents.schedule(ctx, { name: "Doors and cased openings", classes: ["arch.door", "arch.cased_opening"],
+        columns: ["mark", "type", "width", "height", "swing"] });
+    }
+    const rows = documents.scheduleRows(ctx, schedule).rows.filter(row => row.cells.mark === "CO201" || row.cells.mark === "D201");
+    ctx.report("Opening operations", rows.map(row => ({ mark: row.cells.mark, operation: row.cells.swing })));
+  },
+});
+```
+
 ## Check sheet values in a generator
 
 Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.
@@ -11235,8 +11312,8 @@ export default defineScript({
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
     documents.setView(ctx, view, { discipline: "structure" });
     ctx.report("Structural 3D discipline", {
-      beam: beam.id,
-      architectureContext: wall.id,
+      beam,
+      architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
       note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
@@ -14834,7 +14911,8 @@ export default defineScript({
   run(ctx, values) {
     const result = building.storeyWallFacePartCopy(ctx, values.showcase ? {
       sourcePartId: "rec-remap", sourceWallId: "w-l1-studio-div", targetWallId: "w-l2-core", copyId: "rec-remap-l2",
-      targetStation: units.mm(900), targetSide: -1,
+      // Between Q-201 and the wet wall. CO201 now occupies the original 900 mm station.
+      targetStation: units.mm(5500), targetSide: -1,
       circuit: { sourceLinkId: "ckt-lp-remap", copyLinkId: "ckt-lp-remap-l2", panelId: "lp-1", position: 19 },
       ...(values.digest ? { reviewDigest: values.digest } : {}),
     } : {
@@ -18033,6 +18111,52 @@ export default defineScript({
     ctx.report("Inside the pavers", check(-1676)); // pass
     ctx.report("100 mm past the south edge", check(-1776)); // fail, 0.30 m² uncovered
     ctx.report("With a planned border", check(-1776, [strip(-1776, -1676)])); // pass
+  },
+});
+```
+
+## Roll a rectangular beam onto a sloping rafter
+
+Turns a square purlin about its bottom line with set_element_placement and rollDeg. Checks for a clash with the rafter when flat, lowered and seated flush.
+
+Run it: `npm run example -- beam-roll`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-roll.ts`](../../packages/bim-script/examples/beam-roll.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Seat a square purlin on a 3:4 slope. Run with npm run example -- beam-roll. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const rafter = building.beam(ctx, {
+      level, from: at(80000, 0), to: at(80000, 2400), width: mm(100), depth: mm(200), endOffset: mm(1800),
+    });
+    const purlin = building.beam(ctx, {
+      level, from: at(78800, 1200), to: at(81200, 1200), width: mm(120), depth: mm(120),
+    });
+    // Rotate about the bottom line, right-handed from start to end. The
+    // rafter top is at 900 mm here. A flat bottom cuts into its high side.
+    const seat = (rollDeg: number, z: number) => {
+      ctx.edit({ type: "set_element_placement", elementId: purlin, placement: {
+        kind: "line", levelId: level, start: { x: 78800, y: 1200 }, end: { x: 81200, y: 1200 },
+        vertical: "bottom", lateral: "center", startOffsetMm: z, endOffsetMm: z, rollDeg,
+      } });
+      const report = checks.clashReport(ctx, { ids: [purlin, rafter], types: ["structure"] });
+      return report.by_rule["struct.member_clash"] ?? 0;
+    };
+    const angle = Math.atan(3 / 4) * 180 / Math.PI;
+    ctx.report("Member clashes", { flat: seat(0, 900), lowered: seat(angle, 860), seated: seat(angle, 900) });
+    ctx.report("Members", { rafter, purlin });
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Seated a synthetic purlin flush with its rafter to check member clashes." });
+    }
+    ctx.label("Roll the purlin to match the rafter");
   },
 });
 ```

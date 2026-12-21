@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
@@ -21,6 +22,7 @@ import { createLocalHost, startInMemoryModelServer, starterModel } from "@permit
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
 import { loadSolidEngine } from "../src/render/solid-engine";
 import { startRenderProcess } from "../src/render/thread";
+import { viewStderr } from "../src/render/view-stderr";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const view = (targetId: string, label = targetId): ScriptRenderRequest => ({ kind: "view", targetId, label, maxPx: 700 });
@@ -28,6 +30,46 @@ const sheet = (targetId: string): ScriptRenderRequest => ({ kind: "sheet", targe
 const until = async (ready: () => boolean) => {
   while (!ready()) await new Promise((next) => setTimeout(next, 10));
 };
+
+describe("renderer diagnostics", () => {
+  it("streams long lines before EOF and preserves a final unterminated diagnostic", async () => {
+    const stream = new PassThrough();
+    const written = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const report = viewStderr(stream, 120);
+      const long = "a".repeat(8192);
+      stream.write(long);
+      expect(written).toHaveBeenCalledWith(long);
+      // The beginning of a new chunk is not necessarily the beginning of a line.
+      stream.end("FATAL ERROR: Reached heap limit\nlast warning");
+      await new Promise<void>((done) => stream.once("close", done));
+      expect(written.mock.calls.map(([text]) => String(text)).join("")).toBe(long + "FATAL ERROR: Reached heap limit\nlast warning");
+      expect(report.exhausted).toBe(false);
+    } finally {
+      written.mockRestore();
+    }
+  });
+
+  it("recognizes a fragmented heap failure even after a long stack and logs it once", async () => {
+    const stream = new PassThrough();
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const written = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const report = viewStderr(stream, 120);
+      stream.write("loading view\n<--- Last few");
+      stream.write(" GCs --->\ncollection details\nFATAL ER");
+      stream.write("ROR: Allocation failed - JavaScript heap out of mem");
+      stream.end("ory\n" + "address\n".repeat(2000));
+      await new Promise<void>((done) => stream.once("close", done));
+      expect(report.exhausted).toBe(true);
+      expect(written.mock.calls).toEqual([["loading view\n"]]);
+      expect(logged).toHaveBeenCalledTimes(1);
+    } finally {
+      written.mockRestore();
+      logged.mockRestore();
+    }
+  });
+});
 
 describe("limits, with a stand-in for the renderer", () => {
   const small = starterModel("limits");
@@ -69,12 +111,30 @@ describe("limits, with a stand-in for the renderer", () => {
     const renderers = pool('process.kill(process.pid, "SIGKILL")');
     for (let i = 0; i < 2; i++) await renderers.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) });
     expect(children).toHaveLength(2);
-    expect(notes[0]).toContain("ran out of memory and was stopped");
+    expect(notes[0]).toContain("SIGKILL");
+    expect(notes[0]).not.toContain("ran out of memory");
     expect(notes[1]).toContain("Not drawn: b.");
     const crash = await pool('process.kill(process.pid, "SIGSEGV")').render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) });
     expect(crash).toHaveLength(1);
     expect(notes[2]).toContain("stopped early (SIGSEGV)");
     expect(renderers.stats()).toEqual({ running: 0, waiting: 0, idle: 0 });
+  });
+
+  it("keeps a different fatal error intact instead of calling it a heap failure", async () => {
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const written = jest.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const notes: string[] = [];
+      const message = "FATAL ERROR: invalid renderer state";
+      const crash = pool(`process.stderr.write(${JSON.stringify(message)}, () => process.exit(1))`);
+      await crash.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) });
+      expect(notes[0]).toContain("stopped early (exit 1)");
+      expect(written).toHaveBeenCalledWith(message);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      written.mockRestore();
+      logged.mockRestore();
+    }
   });
 
   (process.platform === "linux" ? it : it.skip)("stops a renderer that takes too much memory outside JavaScript's own", async () => {
@@ -87,6 +147,19 @@ describe("limits, with a stand-in for the renderer", () => {
 
   it("refuses in words when nothing was drawn", async () => {
     await expect(pool("", { timeoutMs: 1 }).render(small, [view("a")])).rejects.toThrow(/ran past 0 s and was stopped|busy/);
+  });
+
+  it("does not blame other scripts when an immediate grant resumes late", async () => {
+    const asked = Date.now();
+    const clock = jest.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(asked);
+      const result = pool("", { timeoutMs: 1500 }).render(small, [view("a")]);
+      clock.mockReturnValue(asked + 1600);
+      await expect(result).rejects.toThrow("The drawing ran past 1.5 s and was stopped");
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("runs a few at once, keeps a few waiting, and refuses the rest", async () => {
@@ -109,7 +182,7 @@ describe("limits, with a stand-in for the renderer", () => {
     const second = renderers.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) }).catch((err: Error) => notes.push(err.message));
     await Promise.all([first, second]);
     expect(notes[0]).toContain("The drawing ran past 1.5 s");
-    expect(notes[1]).toMatch(/^These pictures waited 1(\.\d)? s of their 1\.5 s for other scripts' and were stopped\. Run the script again in a minute\./);
+    expect(notes[1]).toMatch(/^These pictures waited 1(\.\d)? s of their 1\.5 s for other scripts and were stopped\. Run the script again in a minute\./);
   });
 
   function withPlan() {
@@ -265,9 +338,17 @@ describe("the renderer itself", () => {
 
   it("refuses a view past the JavaScript memory limit in words, and the server carries on", async () => {
     const tight = new ViewRenderers({ timeoutMs: 110_000, heapMb: 120 });
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const written = jest.spyOn(process.stderr, "write");
     try {
       await expect(tight.render(model, [view("view-3d-hero")])).rejects.toThrow("ran out of memory and was stopped");
+      // One line for the operator, not Node's pages of addresses.
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(logged).toHaveBeenCalledWith("[bim-mcp] a view renderer reached its 120 MB JavaScript limit and was stopped");
+      expect(written.mock.calls.map(([text]) => String(text)).join("")).not.toMatch(/Last few GCs|FATAL ERROR|native stack/i);
     } finally {
+      written.mockRestore();
+      logged.mockRestore();
       tight.close();
     }
   }, 120_000);

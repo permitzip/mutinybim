@@ -12,6 +12,7 @@ import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/
 import type { DrawOptions, DrawnImage, DrawnPdf, ImageDrawing, SavedDrawings, ViewPdfDrawing } from "./saved-drawings";
 import { startRenderProcess } from "./thread";
 import type { RenderTask, ViewRenderAnswer, ViewRenderInput } from "./view-worker";
+import { viewStderr } from "./view-stderr";
 import { RenderJobError } from "./words";
 
 /**
@@ -67,8 +68,6 @@ export interface RenderViewsOptions extends RenderScriptRequestsOptions {
 const PIECE = 500;
 const MEMORY_WATCH_MS = 250;
 const PIPE_CLOSED_MS = 2000;
-const STDERR_KEEP = 4096;
-const HEAP_LIMIT = /Reached heap limit|JavaScript heap out of memory/;
 
 /** What a job is called, and what to do about one that took too much, in the words its caller reads. */
 interface JobWords {
@@ -81,14 +80,17 @@ interface JobWords {
   /** Refused at once: as many wait as may. */
   readonly full: (running: number, waiting: number) => string;
   readonly stopped: string;
+  /** Added to a crash, whose words are not the job's own. */
+  readonly nothing: string;
 }
 const PICTURES: JobWords = {
   drawing: "The drawing",
   smaller: "Draw less in one picture: a tighter 3D crop box, linkedModels: false, or fewer elements in the view.",
-  waited: (waitedMs, ms) => `These pictures waited ${seconds(waitedMs)} of their ${seconds(ms)} for other scripts' and were stopped. Run the script again in a minute.`,
+  waited: (waitedMs, ms) => `These pictures waited ${seconds(waitedMs)} of their ${seconds(ms)} for other scripts and were stopped. Run the script again in a minute.`,
   busy: (ms) => `The server was busy with other pictures for ${seconds(ms)}, so none were drawn. Run the script again in a minute.`,
   full: (running, waiting) => `The server is drawing ${running} other scripts' pictures and ${waiting} more are waiting, as many as it takes. Run the script again in a minute.`,
   stopped: "The pictures were stopped: nobody was waiting for them any more.",
+  nothing: "",
 };
 const PDFS: JobWords = {
   drawing: "Printing the PDF",
@@ -97,6 +99,7 @@ const PDFS: JobWords = {
   busy: (ms) => `The server was busy with other drawings for ${seconds(ms)}, so the PDF wasn't printed. Nothing was written. Run the script again in a minute.`,
   full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes. Nothing was written. Run the script again in a minute.`,
   stopped: "The PDF was stopped: nobody was waiting for it any more. Nothing was written.",
+  nothing: " Nothing was written.",
 };
 /** The opt-in drawing tools': no script to run again, and no `linkedModels` setting to offer. */
 const DRAWINGS: JobWords = {
@@ -106,12 +109,13 @@ const DRAWINGS: JobWords = {
   busy: (ms) => `The server was busy with other drawings for ${seconds(ms)}, so nothing was drawn. Try again in a minute.`,
   full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes. Try again in a minute.`,
   stopped: "The drawing was stopped: nobody was waiting for it any more.",
+  nothing: "",
 };
 
 interface Renderer {
   readonly child: ChildProcess;
   jobs: number;
-  stderr: string;
+  readonly stderr: ReturnType<typeof viewStderr>;
   idle?: NodeJS.Timeout;
 }
 
@@ -236,11 +240,10 @@ export class ViewRenderers implements SavedDrawings {
 
   /** Waits for a turn, does the work in it, and lets the next one in. */
   private async inTurn<T>(turn: Turn, work: (turn: Admitted) => Promise<T>): Promise<T> {
-    const asked = Date.now();
-    const deadline = asked + turn.timeoutMs;
-    await this.turn(turn, deadline);
+    const deadline = Date.now() + turn.timeoutMs;
+    const queuedMs = await this.turn(turn, deadline);
     try {
-      return await work({ ...turn, deadline, late: lateWords(turn, Date.now() - asked) });
+      return await work({ ...turn, deadline, late: lateWords(turn, queuedMs) });
     } finally {
       this.running -= 1;
       if (turn.printing) this.printing -= 1;
@@ -272,13 +275,18 @@ export class ViewRenderers implements SavedDrawings {
     return found;
   }
 
-  private async turn({ printing, timeoutMs, words, signal }: Turn, deadline: number): Promise<void> {
+  /** Count only time in the queue. Resuming an immediate grant can itself take a tick. */
+  private async turn({ printing, timeoutMs, words, signal }: Turn, deadline: number): Promise<number> {
     if (signal?.aborted) throw new RenderJobError(words.stopped);
-    if (this.free(printing)) return this.admit(printing);
+    if (this.free(printing)) {
+      this.admit(printing);
+      return 0;
+    }
     if (this.queue.length >= this.limits.maxQueued) {
       throw new RenderJobError(words.full(this.running, this.queue.length));
     }
-    await new Promise<void>((resolve, reject) => {
+    const queuedAt = Date.now();
+    return new Promise<number>((resolve, reject) => {
       const settle = (fn: () => void) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -290,7 +298,8 @@ export class ViewRenderers implements SavedDrawings {
         printing,
         start: () => {
           this.admit(printing);
-          settle(resolve);
+          const waited = Date.now() - queuedAt;
+          settle(() => resolve(waited));
         },
       };
       const onAbort = () => settle(() => reject(new RenderJobError(words.stopped)));
@@ -327,15 +336,17 @@ export class ViewRenderers implements SavedDrawings {
         clearTimeout(timer);
         clearInterval(memory);
         signal?.removeEventListener("abort", onAbort);
-        child.off("message", onMessage).off("exit", onExit).off("error", onError);
+        child.off("message", onMessage).off("close", onClose).off("error", onError);
         resolve(why);
       };
       const onAbort = () => finish(words.stopped);
       const onError = (err: Error) => finish(`The view renderer couldn't be reached: ${err.message}.`);
-      const onExit = (code: number | null, by: NodeJS.Signals | null) => finish(
-        HEAP_LIMIT.test(renderer.stderr) || by === "SIGKILL"
-          ? `${words.drawing} ran out of memory and was stopped. ${words.smaller}`
-          : `The view renderer stopped early (${by ?? `exit ${code}`}).`);
+      // An exit can precede the last bytes on stderr. Close waits for the pipes too.
+      const onClose = (code: number | null, by: NodeJS.Signals | null) => {
+        if (renderer.stderr.exhausted) return finish(`${words.drawing} ran out of memory and was stopped. ${words.smaller}`);
+        if (by === "SIGKILL") return finish(`The system stopped the view renderer (SIGKILL), possibly because of memory pressure. ${words.smaller}`);
+        finish(`The view renderer stopped early (${by ?? `exit ${code}`}).${words.nothing}`);
+      };
       const onMessage = (message: ViewRenderAnswer) => {
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
@@ -345,10 +356,10 @@ export class ViewRenderers implements SavedDrawings {
       const memory = setInterval(() => {
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`${words.drawing} used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${words.smaller}`);
       }, MEMORY_WATCH_MS);
-      child.on("message", onMessage).on("exit", onExit).on("error", onError);
+      child.on("message", onMessage).on("close", onClose).on("error", onError);
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) return onAbort();
-      // A renderer that dies closes its pipe a moment before its exit says why: let the exit speak first.
+      // A renderer that dies closes its pipe a moment before its exit says why: let the pipes drain first.
       this.send(child, model, task, linked, () => settled).catch((err: Error) => setTimeout(() => onError(err), PIPE_CLOSED_MS));
     });
 
@@ -404,11 +415,8 @@ export class ViewRenderers implements SavedDrawings {
       warm.jobs += 1;
       return warm;
     }
-    const renderer: Renderer = { child: this.start(this.limits.heapMb), jobs: 1, stderr: "" };
-    renderer.child.stderr?.setEncoding("utf8").on("data", (text: string) => {
-      renderer.stderr = (renderer.stderr + text).slice(-STDERR_KEEP);
-      process.stderr.write(text);
-    });
+    const child = this.start(this.limits.heapMb);
+    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb) };
     // One that ends while idle must not be handed the next job.
     renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
     return renderer;
