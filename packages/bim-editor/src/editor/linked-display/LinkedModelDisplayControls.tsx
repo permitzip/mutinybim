@@ -81,10 +81,10 @@ export function LinkedModelDisplaySelect({ display, referenceId, label, disabled
   )
 }
 
-/** The linked elements hidden one by one in a view, in words ("2 elements hidden one by one"); null when none are. */
+/** The linked elements hidden one by one in a view, in words ("2 elements hidden"); null when none are. */
 export function linkedHiddenElementsWords(count: number): string | null {
   if (count <= 0) return null
-  return `${count} ${count === 1 ? 'element' : 'elements'} hidden one by one`
+  return `${count} ${count === 1 ? 'element' : 'elements'} hidden`
 }
 
 /**
@@ -99,7 +99,7 @@ export function LinkedHiddenElementsNote({ display, referenceId, label, disabled
   if (!words) return null
   return (
     <div className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="linked-hidden-elements-note">
-      <span className="truncate" title={hidden.join(', ')}>
+      <span className="min-w-0 break-words" title={`Hidden one by one (IFC GlobalId): ${hidden.join(', ')}`}>
         {words}
       </span>
       <Button

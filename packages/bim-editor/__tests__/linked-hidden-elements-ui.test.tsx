@@ -69,10 +69,10 @@ describe('the record the menu saves is the one the script writes', () => {
 describe("the linked model's card", () => {
   it('counts what the view hides one by one and shows them all again', () => {
     expect(linkedHiddenElementsWords(0)).toBeNull()
-    expect(linkedHiddenElementsWords(1)).toBe('1 element hidden one by one')
+    expect(linkedHiddenElementsWords(1)).toBe('1 element hidden')
     const { d, sent } = planDisplay({ [LINK]: { visible: true, halftone: true, hiddenElements: [OTHER, WALL] } })
     render(<LinkedHiddenElementsNote display={d} referenceId={LINK} label="Linked classrooms" />)
-    expect(screen.getByTestId('linked-hidden-elements-note').textContent).toContain('2 elements hidden one by one')
+    expect(screen.getByTestId('linked-hidden-elements-note').textContent).toContain('2 elements hidden')
     fireEvent.click(screen.getByTestId('linked-hidden-elements-show-all'))
     expect((sent[0] as { props: { references: Record<string, ReferenceDisplay> } }).props.references[LINK]).toEqual({ visible: true, halftone: true })
   })
