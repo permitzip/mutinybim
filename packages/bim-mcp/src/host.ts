@@ -4,6 +4,7 @@ import type { ScriptPullComment, ScriptPullRequest, LinkedPointSample, Discovery
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate } from "./approvals";
 import type { BranchActions } from "./branches";
+import type { ApplyLedger } from "./scripts/apply-ledger";
 import type { ScriptPreviewStore } from "./scripts/previews";
 
 /**
@@ -305,8 +306,15 @@ export interface ScriptToolHost {
    * `snapToLinkedWall`, and `building.surfacesAt`.
    */
   linkedSurfaces?(extra: unknown, projectId: string, modelId?: string, points?: readonly { xMm: number; yMm: number }[], linkedRevisions?: readonly string[]): Promise<{
-    /** Revalidate both access and pinned registration after the untrusted runner exits. Never enters the slice. */
+    /**
+     * Revalidate both access and the registration that was read after the untrusted runner exits, and
+     * again before an approved edit saves. Never enters the slice. A host returns it for a working copy
+     * that reads its first copy's (Main's) linked models: pinned by `linkedRevisions`, or as registered now.
+     * The preview is then bound to the sources' revisions.
+     */
     readonly verify?: () => Promise<boolean>;
+    /** The registration as it stands, only for a caller the host admitted whose `linkedRevisions` no longer match it. */
+    readonly currentRevisions?: readonly string[];
     readonly sources: readonly LinkedSurfaceSource[]; readonly note: string | null; readonly samples?: readonly LinkedPointSample[];
   }>;
   now?(): Date;
@@ -316,6 +324,10 @@ export interface ScriptToolHost {
    * The apply carries on; the same call again reads its result.
    */
   readonly applyAnswerMs?: number;
+  /** Optional host-owned pending applies across transport reconnects. Bind the
+   * scope to the authenticated grant. The ledger owns timing and settlement.
+   * This does not share conversation history, approvals or branch checkouts. */
+  readonly applyResume?: { readonly ledger: ApplyLedger; readonly scopeId: string };
   /** Recheck a live connection grant after reading the model, before revealing an approval or cached result. */
   canReadApplyResult?(extra: unknown): Promise<boolean>;
   /**

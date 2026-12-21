@@ -1,3 +1,4 @@
+import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
 import { lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
@@ -9,6 +10,9 @@ import { liveLoadRate } from "./live-loads";
 import { simpleBeam, SimpleBeamInputError, type PointLoad } from "./simple-beam";
 import { carriesDeck, deckPointShares } from "./tributary";
 import { TRIBUTARY_RULE_ID } from "./tributary-zone";
+
+/** Shared by field invalidation and the script guard against incomplete frames. */
+export const LOAD_PATH_READ_KINDS = ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type"] as const;
 
 /**
  * The gravity load path (KERNEL-FOUNDATION §3.5): a `struct.gravity_load`
@@ -94,6 +98,12 @@ export interface FootingLoadResult {
   readonly load: CaseLoads;
 }
 
+/** An empty network sum gives zero even when no bearing was established.
+ * Keep zero components of an actual reaction and withhold a missing reaction. */
+export function hasFootingReaction(footing: FootingLoadResult): boolean {
+  return footing.columnIds.length > 0;
+}
+
 export interface LoadPathResult {
   readonly beams: readonly BeamLoadResult[];
   readonly columns: readonly ColumnLoadResult[];
@@ -105,10 +115,10 @@ export interface LoadPathResult {
   readonly basis: string;
 }
 
-export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Load combinations are not applied.";
+export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment, unfactored). Dead load includes self-weight only for beams and columns with catalogue sections. Deck and footing self-weight are excluded. Live load by use from ASCE 7-22 Table 4.3-1, unreduced. Only equipment with a modeled weight and a load path contributes. Load combinations are not applied. A licensed structural engineer must check the loads and supports before design use.";
 
 /** A beam end this far beyond a column's half-size, in plan, still bears on it. */
-const BEARING_SLACK_MM = 50;
+export const BEARING_SLACK_MM = 50;
 /** Heights this close are the same bearing elevation (a beam's depth below its top, a base plate). */
 const BEARING_HEIGHT_MM = 600;
 
@@ -126,6 +136,8 @@ function onBeam(beam: FrameBeam, p: Vec2): { readonly station: number; readonly 
 }
 
 function onFooting(f: FrameFooting, p: Vec2): boolean {
+  // A stated polygon footprint: the point is in it (25 mm of slack, as the rectangle has).
+  if (f.outline) return containsPoint(f.outline, toLocal(p, f.position, f.rotationDeg), 25);
   const r = (-f.rotationDeg * Math.PI) / 180;
   const q = sub(p, f.position);
   const x = q.x * Math.cos(r) - q.y * Math.sin(r);

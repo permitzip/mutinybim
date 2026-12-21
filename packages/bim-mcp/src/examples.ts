@@ -179,6 +179,8 @@ interface ScriptOptions {
   apply: boolean;
   values?: Readonly<Record<string, string | number | boolean>>;
   acceptReports?: boolean;
+  /** bim_run_script's `clashes` option, as an agent sends it (e.g. `{ scope: "touched", types: ["hard"] }`). */
+  clashes?: boolean | Readonly<Record<string, unknown>>;
   beforeApply?: () => void;
   /** Never infer permission to save a firm library script from a model apply. */
   partSaveAs?: { key: string; name: string; version: string };
@@ -188,6 +190,8 @@ interface ScriptOptions {
    * bundled once and every script still runs in a fresh capped process, as on a local tool server.
    */
   runner?: LocalHostOptions["runner"];
+  /** A rehearsal on a copy: apply only the exact output it previewed, and nothing that writes files or starts jobs. */
+  rehearsalOutputHash?: string;
 }
 
 export async function runConnectedScript(client: Client, model: { model_id: string; project_id?: string }, source: string, options: ScriptOptions): Promise<Omit<CoreToolRun, "model">> {
@@ -196,7 +200,7 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   if (checked.status === "refused" || (Array.isArray(checked.findings) && checked.findings.length)) {
     return { ok: false, stage: "bim_check_output", checked, preview: null, applied: null };
   }
-  const preview = await callCore(client, "bim_run_script", { ...input, values: options.values });
+  const preview = await callCore(client, "bim_run_script", { ...input, values: options.values, ...(options.clashes !== undefined ? { clashes: options.clashes } : {}) });
   const ok = preview.status === "previewed" || (options.acceptReports === true && preview.status === "reported");
   if (!options.apply || preview.status !== "previewed") return { ok, stage: "bim_run_script", checked, preview, applied: null };
   const args = z.object({ args: body }).safeParse(preview.apply_with).data?.args;
@@ -205,6 +209,11 @@ export async function runConnectedScript(client: Client, model: { model_id: stri
   const pinnedMain = args?.branch === "main" && preview.branch === null && !parseBranchModelId(model.model_id);
   if (!args || args.model_id !== model.model_id || (args.branch !== undefined && !pinnedMain)) {
     return { ok: false, stage: "bim_run_script", checked, preview: { status: "refused", message: "Preview target changed." }, applied: null };
+  }
+  // A rehearsal may only save the exact model change on its copy. Files and external jobs outlive the copy.
+  if (options.rehearsalOutputHash !== undefined &&
+      (args.output_hash !== options.rehearsalOutputHash || preview.export_manifest || preview.analysis_manifest)) {
+    return { ok: false, stage: "bim_run_script", checked, preview, applied: null };
   }
   if (preview.kind === "part_types") {
     const save = z.object({ tool: z.literal("bim_save_part_type") }).safeParse(preview.apply_with);

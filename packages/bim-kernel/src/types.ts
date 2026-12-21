@@ -20,6 +20,7 @@ import type { IntakeChoice } from "./part-model/intake-hood";
 import type { MountingPlane } from "./mounting-plane";
 import type { PlannedPlacement } from "./placement/types";
 import type { GeometricPlacement } from "./placement/geometric";
+import type { PlacementAnchor } from "./placement/anchor";
 import type { DrawingUnderlay, Space, SpaceSeparator, Zone } from "./spaces/types";
 import type { PackPin } from "./packs/set";
 import type { GraphElement } from "./graph/types";
@@ -378,6 +379,50 @@ export interface Slab extends ModelElementBase, ElementCore {
   readonly kind: "slab";
   readonly outline: readonly Vec2[];
   readonly thickness: number;
+  /**
+   * Turned-down or thickened edges: concrete hanging below the slab's underside
+   * along its edges (`placement/slab-edge-thickening.ts`). Absent: none, and
+   * the slab is exactly its outline and `thickness`. `thickness` stays the
+   * slab's own; an edge thickening never changes what a reader takes from it.
+   */
+  readonly edgeThickenings?: readonly SlabEdgeThickening[];
+}
+
+/** A slab edge's cross-section: a plain rectangle, or narrower at the bottom than at the slab's underside. */
+export type SlabEdgeThickeningProfile = "rectangular" | "tapered";
+
+/**
+ * Which stretch of a slab's outline a thickening follows. The slab's outline has
+ * no vertex ids, so the reference is the stretch's two end points as drawn
+ * (walking the outline counter-clockwise, `from` to `to`), with the edge's place in
+ * the outline as a fallback for a drag or move of the whole outline. Edits made
+ * through `set_element_placement` refresh it; see `readSlabEdgeThickenings`.
+ */
+export interface SlabEdgeRun {
+  readonly from: Vec2;
+  readonly to: Vec2;
+  /** Index of the first edge of the run in the counter-clockwise outline (edge i runs from vertex i to i + 1). */
+  readonly ordinal: number;
+  /** Edges in the run, at least 1 and fewer than the outline's. */
+  readonly edgeCount: number;
+  /** Vertices of the outline when the run was bound. */
+  readonly vertexCount: number;
+}
+
+/**
+ * One turned-down or thickened edge: a band `widthMm` wide inside the slab's
+ * edge along `run`, hanging `depthMm` below the slab's underside, its outer face
+ * flush with the slab's edge. A `tapered` one narrows to `bottomWidthMm` at its bottom.
+ */
+export interface SlabEdgeThickening {
+  /** Unique within the slab; the command names it. */
+  readonly id: string;
+  readonly run: SlabEdgeRun;
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly profile: SlabEdgeThickeningProfile;
+  /** Tapered only: the width at the bottom, over 0 and under `widthMm`. */
+  readonly bottomWidthMm?: number;
 }
 
 /** A door or window hosted in a wall, placed by distance along the wall from its start. */
@@ -401,6 +446,12 @@ export interface Room extends ModelElementBase, ElementCore {
   readonly name: string;
   readonly outline: readonly Vec2[];
   readonly areaSqM: number;
+  /**
+   * Floor to ceiling, mm, as the room's body was drawn (an imported space's extrusion depth). Absent: not stated; an
+   * IFC export then sweeps the room to the next storey, or a display height it names. Its floor is the area
+   * placement's `offsetMm` above its level (absent: on the level). See `roomBody`.
+   */
+  readonly heightMm?: number;
 }
 
 export interface GridLine extends ModelElementBase, ElementCore {
@@ -408,6 +459,15 @@ export interface GridLine extends ModelElementBase, ElementCore {
   readonly label: string;
   readonly start: Vec2;
   readonly end: Vec2;
+}
+
+/**
+ * A corner of a beam's or column's own cross-section outline, mm (`elements/member-section.ts`):
+ * a beam's across its line (x to its left, y up from its top), a column's in plan around its point.
+ */
+export interface SectionPoint {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface Column extends ModelElementBase, ElementCore {
@@ -418,6 +478,12 @@ export interface Column extends ModelElementBase, ElementCore {
   readonly size: Vec2;
   /** Unconnected or level-tied height, mm. Absent on older records (falls back to storey height). */
   readonly height?: number;
+  /**
+   * Its own plan section, one closed outline with no holes (an imported I or H), in its turned axes around
+   * `position`. `size` stays its outer box, which is what a reader that can't use an outline draws. Counts only
+   * while `size` matches its box (`memberSectionOutline`). Absent: a rectangle of `size`.
+   */
+  readonly sectionOutline?: readonly SectionPoint[];
 }
 
 /** Default cross-section width for a plain rectangular beam when neither the beam nor its type specifies one, mm. */
@@ -434,6 +500,12 @@ export interface Beam extends ModelElementBase, ElementCore {
   readonly widthMm?: number;
   /** Cross-section depth, mm. Absent on older records (falls back to type size or 400 mm). */
   readonly depthMm?: number;
+  /**
+   * Its own cross-section, one closed outline with no holes (an imported I, L or angle), across its line, y up. The
+   * outline's top is placed at the beam's line, whatever height it was drawn at (`beamSectionFromTop`). `widthMm` / `depthMm` stay its outer box, which is what a reader that can't use an outline draws.
+   * Counts only while they match its box (`memberSectionOutline`). Absent: a rectangle of `widthMm` × `depthMm`.
+   */
+  readonly sectionOutline?: readonly SectionPoint[];
 }
 
 /** One level's piece of a vertical riser. All pieces sharing `riserId` are one riser through the building. */
@@ -502,6 +574,17 @@ export interface Component extends ModelElementBase, ElementCore {
    * Absent: drawn at its category's height from the floor, as before (`elements/component-box.ts`).
    */
   readonly height?: number;
+  /**
+   * Placement: what its plan position follows (a column, a grid intersection, a grid line), plus an eccentric
+   * offset. Absent: placed by hand, as before. Written by `set_element_anchor`; resolved inside every edit
+   * (`placement/anchor-follow.ts`). Not a statement about what it supports or carries.
+   */
+  readonly anchor?: PlacementAnchor;
+  /**
+   * What it is built to carry: element ids (any class, imported ones included), geometry and bookkeeping only.
+   * Moves nothing and derives no load. Written by `set_element_supports`. Absent: none stated.
+   */
+  readonly supports?: readonly ElementId[];
 }
 
 /**
@@ -589,6 +672,8 @@ export interface PartInstance extends ModelElementBase, ClassifiedCore {
   readonly served?: Readonly<Record<string, ElementId>>;
   /** Served-from links this part is the source of, in the order they were made. */
   readonly feeds?: readonly ElementId[];
+  /** One straight run this hardware bears against. A contact declaration, never a network port or motion constraint. */
+  readonly supportedRunId?: ElementId;
   /** The slab or roof it stands on (spatial.ts). Authored. */
   readonly host?: PartHost;
   /** Curb or rail height between its host and its base, mm. Authored. */

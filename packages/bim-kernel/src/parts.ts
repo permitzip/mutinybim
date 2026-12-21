@@ -4,7 +4,7 @@ import type { ClassId, ParameterDef } from "./registry/types";
 import type { Discipline, ParamValue, PartInstance, PartTypeElement, Vec2 } from "./types";
 import { dimSchema, PARAM_NAME, type Dim } from "./part-dim";
 import { evaluateFormula, FormulaError, formulaNames, parseFormula, PARTS_FORMULA_INVERSE_TRIG_FEATURE, usesInverseTrig } from "./part-model/formula";
-import { modelDims, resolvePartModel } from "./part-model/resolve";
+import { featureMaterials, modelDims, resolvePartModel } from "./part-model/resolve";
 import { apply, boxCorners, modelDims2 } from "./part-model/resolve-2";
 import { posePreparedPartModel3, preparePartModel3, resolvePartModel3 } from "./part-model/resolve-3";
 import type { DetailLevel } from "./part-model/schema";
@@ -19,6 +19,7 @@ import type { PartModel3 } from "./part-model/schema-3";
 import type { PartSweep } from "./part-model/clearance";
 import type { UnitSystem } from "./display-units";
 import { canonicalJson } from "./canonical";
+import { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX } from "./text-limits";
 import { clearanceZoneIssues, clearanceZonesSchema, partPositionIssues, partPositionsSchema } from "./part-model/clearance";
 import { INTAKE_KINDS, type IntakeKind } from "./part-model/intake-hood";
 import { mountedGeometry } from "./part-mount";
@@ -116,10 +117,7 @@ export const PARAM_UNITS = LEGACY_PARAM_UNITS;
 /** @deprecated The stored v1 name; the meaning is `paramUnitBinding(unit)`. */
 export type ParamUnit = (typeof PARAM_UNITS)[number];
 
-/** Default text parameter character limit (kept for older peers without `parts:long_text_values`). */
-export const PARAM_TEXT_DEFAULT_MAX = 400;
-/** Maximum text parameter character limit for structured text payloads when a field opts into `maxLength`. */
-export const PARAM_TEXT_LONG_MAX = 65_536;
+export { PARAM_TEXT_DEFAULT_MAX, PARAM_TEXT_LONG_MAX };
 
 const paramValueSchema = z.union([z.number().finite(), z.string().max(PARAM_TEXT_LONG_MAX), z.boolean()]);
 
@@ -486,9 +484,47 @@ export const partSourceSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** A part made to share a filled opening, such as a sill pan or a frame
+ * anchor. Store this as a type parameter so the editor, schedules and
+ * scripts can all read it. The host and physical fit still need checking. */
+export const OPENING_ACCESSORY_PARAM = {
+  name: "opening_accessory", label: "Opening accessory", kind: "boolean",
+} as const satisfies ParamDef;
+
+export function isOpeningAccessory(def: PartTypeDefinition): boolean {
+  const key = OPENING_ACCESSORY_PARAM.name;
+  const param = paramNamed(def, key);
+  return param?.kind === "boolean" && def.typeParams.includes(param) && (def.typeValues[key] ?? param.default) === true;
+}
+
+/** A rectangular pocket centred at the part origin on a wall face. Its
+ * explicit type lengths describe the install, never a void for other parts. */
+export const WALL_RECESS_PARAMS = [
+  { name: "wall_recess_width", label: "Recess width", kind: "length", unit: "mm" },
+  { name: "wall_recess_height", label: "Recess height", kind: "length", unit: "mm" },
+  { name: "wall_recess_depth", label: "Recess depth", kind: "length", unit: "mm" },
+] as const satisfies readonly ParamDef[];
+
+export function wallRecessOf(def: PartTypeDefinition) {
+  if (def.hosting !== "wall_face") return null;
+  const length = ({ name }: typeof WALL_RECESS_PARAMS[number]) => {
+    const param = def.typeParams.find(p => p.name === name);
+    if (param?.kind !== "length" || param.formula) return null;
+    const value = def.typeValues[name] ?? param.default;
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
+  };
+  const [widthMm, heightMm, depthMm] = WALL_RECESS_PARAMS.map(length);
+  return widthMm && heightMm && depthMm ? { widthMm, heightMm, depthMm } : null;
+}
+
 /** Default mounting/hosting behavior declared by a part type (discipline-neutral). */
 export const PART_HOSTING_MODES = ["free", "wall_face", "ceiling", "floor"] as const;
 export type PartHostingMode = (typeof PART_HOSTING_MODES)[number];
+
+/** Maximum number of physical connectors on an authored or imported part type, regardless of load capacity. */
+export const PART_CONNECTOR_LIMIT = 96;
+export const LEGACY_PART_CONNECTOR_LIMIT = 24;
+export const PARTS_EXTENDED_CONNECTORS_FEATURE = "parts:extended_connectors";
 
 export const partTypeDefinitionSchema = z.object({
   familyName: z.string().min(1).max(200),
@@ -502,7 +538,7 @@ export const partTypeDefinitionSchema = z.object({
   typeParams: z.array(paramDefSchema).max(80),
   typeValues: z.record(z.string(), paramValueSchema),
   instanceParams: z.array(paramDefSchema).max(80),
-  connectors: z.array(connectorSchema).max(24),
+  connectors: z.array(connectorSchema).max(PART_CONNECTOR_LIMIT),
   /** Simple primitives. May be empty when `model` draws the part. */
   geometry: z.array(primitiveSchema).max(64),
   /** Plan symbol lines. May be empty when `model` draws the part in plans. */
@@ -1397,17 +1433,23 @@ export interface ResolvedConnector {
 
 /**
  * The type's 3D primitives with every parameter resolved, in the local frame.
- * A modeled part answers with one box per solid feature (its bounds), so
- * footprints, snapping and picking work without the geometry engine; drawing
- * and rendering use the real mesh (part-model/engine.ts).
+ * A modeled part answers with one box per solid feature (its bounds), in that
+ * feature's material, so footprints, snapping, picking and a stand-in drawing
+ * work without the geometry engine; drawing and rendering use the real mesh
+ * (part-model/engine.ts).
  */
 export function resolveGeometry(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}): ResolvedPrimitive[] {
   if (def.model) {
-    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b) => ({
-      kind: "box",
-      center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
-      size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
-    }));
+    const { forId } = featureMaterials(def.model);
+    return resolvePartModel(def.model, (d) => resolveDim(def, values, d)).featureBounds.map((b): ResolvedPrimitive => {
+      const material = forId(b.id);
+      return {
+        kind: "box",
+        center: [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2],
+        size: [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]],
+        ...(material ? { material } : {}),
+      };
+    });
   }
   const r = (d: Dim) => resolveDim(def, values, d);
   const v3 = (t: readonly [Dim, Dim, Dim]): Vec3 => [r(t[0]), r(t[1]), r(t[2])];
@@ -1762,6 +1804,7 @@ export function storedFormulas(def: PartTypeDefinition): string[] {
  */
 export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   const out: string[] = [];
+  if (def.connectors.length > LEGACY_PART_CONNECTOR_LIMIT) out.push(PARTS_EXTENDED_CONNECTORS_FEATURE);
   if (storedFormulas(def).some(usesInverseTrig)) out.push(PARTS_FORMULA_INVERSE_TRIG_FEATURE);
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);

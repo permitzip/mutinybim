@@ -98,6 +98,31 @@ describe("unresolved steel beam sections", () => {
     expect(beamSectionUnresolved(current, beamToCheck)).toMatchObject({ elementIds: ["B1"], message: expect.stringContaining("invalid non-text value") });
   });
 
+  it("prints the unresolved stick and name without inventing a flange width", () => {
+    const drawing = STEEL_BEAM_PLAN_GRAPHICS.planGraphics(beam, {
+      elements: model.elements, scale: 100, levelId: "L1", detail: "fine", drawing: "sheet", lookingUp: false, connectedTo: () => null,
+    });
+    expect(drawing?.filter(g => g.form === "line")).toHaveLength(1);
+    expect(drawing).toContainEqual(expect.objectContaining({ form: "tag_place", text: "SYNTHETIC-UNKNOWN-260x310" }));
+  });
+
+  it("checks a valid imported outline without requiring a matching catalogue name", () => {
+    if (beam.kind !== "beam") throw new Error("Expected a beam");
+    const own = {
+      ...beam, widthMm: 260, depthMm: 310,
+      sectionOutline: [{ x: -130, y: 0 }, { x: -130, y: -310 }, { x: 130, y: -310 }, { x: 130, y: 0 }],
+    };
+    const current = { ...model, elements: { ...model.elements, sample: own } };
+    expect(STEEL_BEAM_BODY.solids(own, { elements: current.elements, floorMm: 0 })).toBeNull();
+    expect(beamSectionUnresolved(current, own)).toBeNull();
+    expect(beamSectionUnresolved(current, { ...own, depthMm: 410 })).not.toBeNull();
+    const drawing = STEEL_BEAM_PLAN_GRAPHICS.planGraphics(own, {
+      elements: current.elements, scale: 100, levelId: "L1", detail: "fine", drawing: "sheet", lookingUp: false, connectedTo: () => null,
+    });
+    const lines = drawing?.filter(g => g.form === "line") ?? [];
+    expect(lines.map(g => g.a.y)).toEqual([0, 130, -130]);
+  });
+
   it("uses the resolved type depth even when the legacy name is unknown", () => {
     const frame = twoBayFrame({ beamSection: "W14X22" });
     const original = frame.elements.B1;

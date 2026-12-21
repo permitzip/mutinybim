@@ -2,6 +2,7 @@
 
 import {
   extractModelAnalyticalBoundaries,
+  planAzimuthToTrueAzimuthDeg,
   siteBarometricPressurePa,
   siteOf,
   type AnalyticalSubSurface,
@@ -13,6 +14,7 @@ import {
   type SpaceAnalyticalBoundaries,
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
+import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
   computeThermalInputFingerprint,
@@ -21,9 +23,9 @@ import {
   type ThermalAnalysisDiagnostic,
   type ThermalSolveRequest,
   type ThermalSolveResult,
+  type SolvedThermalSpaceLoadResult,
   type ThermalSolver,
   type ThermalSpaceLoadComponents,
-  type ThermalSpaceLoadResult,
 } from "./types";
 
 /**
@@ -317,7 +319,7 @@ function evaluateSpaceCooling(
     for (const s of sp.surfaces) {
       if (s.adjacency.kind === "outside") {
         const u = surfaceUValueSi(s);
-        const trueAz = (((s.azimuthDeg + trueNorthDeg) % 360) + 360) % 360;
+        const trueAz = planAzimuthToTrueAzimuthDeg(s.azimuthDeg, trueNorthDeg);
         const irr = incidentSolarIrradianceWPerM2(latDeg, month, hour, trueAz, s.tiltDeg, clearness, 1.0);
         const solAirDelta = (SOLAR_ABSORPTANCE_OPAQUE * irr) / H_EXTERIOR_W_PER_M2K - (s.tiltDeg < 45 ? 3.5 : 0);
         const tSolAir = outdoorT + solAirDelta;
@@ -432,7 +434,12 @@ export interface EvaluateAnalyticalDesignDayOptions {
   readonly indoorRelativeHumidity?: number;
   readonly supplyAirDeltaTC?: number;
   readonly infiltrationAch?: number;
-  /** Optional trade ventilation reader override (e.g. governing IMC / ASHRAE 62.1 Voz in m³/s). */
+  /**
+   * Optional override of a space's design outdoor air, m³/s. Without it the
+   * governing ventilation result (Voz) from the registered outdoor-air reader
+   * is used, else the space-use rates: the same figure the EnergyPlus export
+   * writes (`resolveSpaceDesignOutdoorAir`).
+   */
   readonly outdoorAirM3PerSForSpace?: (spaceId: ElementId) => number | undefined;
 }
 
@@ -441,7 +448,8 @@ export interface EvaluatedAnalyticalDesignDay {
   readonly boundaries: ModelAnalyticalBoundaries;
   readonly activeCooling: readonly SiteDesignCondition[];
   readonly activeHeating: readonly SiteDesignCondition[];
-  readonly spaces: readonly ThermalSpaceLoadResult[];
+  /** Every value solved: coil-side loads with the design outdoor air in them. */
+  readonly spaces: readonly SolvedThermalSpaceLoadResult[];
 }
 
 /**
@@ -469,7 +477,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
   const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
   const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
 
-  const spacesOut: ThermalSpaceLoadResult[] = [];
+  const spacesOut: SolvedThermalSpaceLoadResult[] = [];
 
   for (const sp of boundaries.spaces) {
     if (options.allowedSpaceIds && !options.allowedSpaceIds.has(sp.spaceId)) continue;
@@ -481,10 +489,13 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
     const hasExteriorExposure = sp.surfaces.some((s) => s.adjacency.kind === "outside");
     const baseLoads = resolveSpaceInternalLoads(options.model, spaceEl, sp.floorAreaM2, { hasExteriorExposure });
     const oaOverride = options.outdoorAirM3PerSForSpace?.(sp.spaceId);
-    const loads =
-      oaOverride !== undefined && Number.isFinite(oaOverride) && oaOverride >= 0
-        ? { ...baseLoads, totalOutdoorAirM3PerS: oaOverride }
-        : baseLoads;
+    const loads = {
+      ...baseLoads,
+      totalOutdoorAirM3PerS:
+        oaOverride !== undefined && Number.isFinite(oaOverride) && oaOverride >= 0
+          ? oaOverride
+          : resolveSpaceDesignOutdoorAir(options.model, sp.spaceId, baseLoads).m3PerS,
+    };
 
     const spaceInfiltrationAch = infiltrationOverride !== undefined ? infiltrationOverride : loads.infiltrationAch;
     const spaceCoolC = options.indoorCoolingTempC !== undefined ? indoorCoolC : (loads.coolingSetpointC ?? indoorCoolC);
@@ -539,6 +550,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
       heatingTotalW,
       supplyAirflowM3PerS,
       outdoorAirM3PerS: round6(loads.totalOutdoorAirM3PerS),
+      loadBasis: "coil_with_ventilation",
       peakCoolingConditionId: peakCool?.conditionId ?? activeCooling[0]?.id ?? "summer-design",
       peakHeatingConditionId: peakHeat?.conditionId ?? activeHeating[0]?.id ?? "winter-design",
       components: peakCool?.components ?? {
@@ -571,7 +583,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
 export class AnalyticalDesignDaySolver implements ThermalSolver {
   readonly id = "thermal.ashrae_design_day_reference";
   readonly engine = "ashrae_design_day_reference";
-  readonly engineVersion = "1.0.0";
+  readonly engineVersion = "1.0.1";
 
   async solve(request: ThermalSolveRequest): Promise<ThermalSolveResult> {
     const startMs = Date.now();

@@ -25,6 +25,11 @@ export interface ImportExtrusion {
   readonly along: ImportPoint;
   /** Set when the profile is a circle: its centre and radius. */
   readonly circle?: { readonly centre: ImportPoint; readonly radius: number };
+  /**
+   * A beam's or column's: the world point its solid is placed at, the origin of the profile's plane. Its section is
+   * drawn around it, maybe off-centre, so it is the member's line (a beam's) or point (a column's) in the file.
+   */
+  readonly origin?: ImportPoint;
   /** Set when the profile is a rectangle: its two side lengths (first along the profile's own x). */
   readonly rectangle?: { readonly x: number; readonly y: number };
   /** Holes cut through the profile, each an outline in world space on the profile's plane. Set only when every hole was read. */
@@ -43,6 +48,11 @@ export interface ImportExtrusion {
    * was read.
    */
   readonly footCuts?: readonly ImportTopCut[];
+  /**
+   * Set when the file gives the extrusion a negative depth. IFC doesn't allow one (`Depth` is a positive length), so
+   * `along` runs against the file's extrusion direction: the body as drawn, for a rule that wants to say so.
+   */
+  readonly negativeDepth?: true;
 }
 
 /**
@@ -112,7 +122,26 @@ export interface ImportGeometry {
    * piece to a solid it stores; one that doesn't match leaves the whole product linked.
    */
   readonly pieces?: readonly ImportPiece[];
+  /**
+   * The product's body as triangles, when it is one free-form mesh (a triangulated or polygonal face set, a faceted
+   * brep or a closed surface model, alone or through one mapped item): set only when `unread` says it is a mesh.
+   * In the frame of the product's own placement (`ImportProduct.placement`), millimetres, as the file's numbers give
+   * them, so the same mesh placed twice is the same triangles. The kernel keeps it as a mesh file when no exact simple
+   * solid fits (`mesh-file.ts`), after checking it is one closed solid.
+   */
+  readonly mesh?: ImportMesh;
 }
+
+/** A product's body as triangles (`ImportGeometry.mesh`). */
+export type ImportMesh =
+  | {
+    /** Nine numbers per triangle (three corners, x y z), mm, wound as the file winds its faces. */
+    readonly triangles: readonly number[];
+  }
+  | {
+    /** Why its faces couldn't be read as triangles ("a face that couldn't be read"): the product stays linked with it. */
+    readonly unread: string;
+  };
 
 /** One solid of several in a product's shape (`ImportGeometry.pieces`). */
 export interface ImportPiece {
@@ -130,6 +159,17 @@ export interface ImportFeature {
   readonly points: readonly ImportPoint[];
   /** Its body's volume when that is one closed solid the reader measured, mm³. */
   readonly volume?: number;
+  /** The file's stable id for the opening, recess or projection element (an IFC GlobalId), when it has one. */
+  readonly sourceId?: string;
+  /** Its Tag and ObjectType, as the file writes them. Absent: none. */
+  readonly tag?: string;
+  readonly objectType?: string;
+  /**
+   * Its body as the reader traced it, in world coordinates, when it could read every solid of it (`unread` null):
+   * a rule that brings in a hole of its own (a native opening in a wall, a hole in a slab) checks it is exactly that.
+   * Absent: it couldn't.
+   */
+  readonly extrusions?: readonly ImportExtrusion[];
 }
 
 /**
@@ -295,6 +335,10 @@ export interface ImportProduct {
    * exporter wrote says it for a beam). Absent: the file doesn't say.
    */
   readonly lineFace?: VerticalJustification;
+  /** The sender used a nominal profile. Verify the actual corners before restoring a catalogue member. */
+  readonly catalogueProfile?: boolean;
+  /** A verified reference line, with no solid and at most one stated section dimension. Null if claimed but unverified. */
+  readonly memberAxis?: { readonly ends: readonly [ImportPoint, ImportPoint]; readonly widthMm?: number; readonly depthMm?: number } | null;
   /** A beam's stated section, distinct from its instance name or tag. */
   readonly sectionName?: string;
   /**
@@ -355,6 +399,56 @@ export interface ImportProduct {
    * the file names no make.
    */
   readonly fittingMake?: { readonly family: string; readonly values: readonly ImportValue[] };
+  /**
+   * The material layer build-up the file gives it (`IfcMaterialLayerSetUsage` or `IfcMaterialLayerSet`), its own or
+   * its type's. Absent: the file gives it none (or another kind of material).
+   */
+  readonly materialLayers?: ImportMaterialLayers;
+}
+
+/** One layer of a build-up as the file gives it. */
+export interface ImportMaterialLayer {
+  /** Its material's name, trimmed. Null when the file names none, or gives the layer no material. */
+  readonly material: string | null;
+  /** Tells the file's materials apart where their names don't (an unnamed one): the same key, the same material. */
+  readonly materialKey: string;
+  readonly thicknessMm: number;
+  /** The file says the layer is ventilated (an air gap). */
+  readonly ventilated?: true;
+  /** The layer's category as the file writes it (IFC4 `Category`: `LoadBearing`, `Insulation`, `Finish`, …). */
+  readonly category?: string;
+}
+
+/**
+ * A build-up as the file gives it: its layers in the file's order and, when the file places them (a usage), the
+ * way they run and where they start. Lengths in mm; directions in the plan frame.
+ */
+export interface ImportMaterialLayers {
+  /** The layer set's own name (`LayerSetName`). Null: the file names none. */
+  readonly name: string | null;
+  /** Whose association it came from: the product's own, or its type's. */
+  readonly from: "occurrence" | "type";
+  readonly layers: readonly ImportMaterialLayer[];
+  /**
+   * Where the layers lie (`IfcMaterialLayerSetUsage`). Null: the file gives the layers without saying which way
+   * they run, so which face the first is on is unknown.
+   */
+  readonly usage: {
+    /** The axis of the product's own placement the layers run across (`AXIS2` for a wall, `AXIS3` for a slab). */
+    readonly direction: string;
+    /** 1: the layers are built up along the axis; -1: against it. */
+    readonly sense: 1 | -1;
+    /** The file's offset of the first layer's face from the product's reference line or plane. */
+    readonly offsetMm: number;
+    /** The way the layers are built up, a unit vector in the plan frame (the axis, turned by the sense). */
+    readonly towards: ImportPoint;
+    /** The first layer's outer face, as a distance along `towards`. */
+    readonly startMm: number;
+    /** How far the product's body reaches along `towards`, nearest and furthest. Null: it has no body to measure. */
+    readonly body: { readonly lo: number; readonly hi: number } | null;
+  } | null;
+  /** Why the build-up can't be read as layers (a layer whose thickness isn't a number). Absent: it can. */
+  readonly unread?: string;
 }
 
 export interface ImportStorey {
@@ -547,6 +641,11 @@ export interface IfcImportPlan {
   readonly objectEvidence?: ImportObjectEvidence;
   /** Source measurements to compare against the landed candidate, only for receipt rows that support them. */
   readonly fieldProbes?: ReadonlyMap<ElementId, readonly ImportFieldProbe[]>;
+  /**
+   * The mesh files the records name, by digest (`sha384:<hex>`): the caller stores every one before the records
+   * land, so no part names a file that isn't kept. Only with `PlanImportOptions.meshFiles`.
+   */
+  readonly meshFiles?: ReadonlyMap<string, Uint8Array>;
 }
 
 /** What a rule writes for one product. */
@@ -556,6 +655,11 @@ export type ImportRuleResult =
       readonly records: readonly BimElement[];
       /** Its parts (`ImportProduct.parts`) these records are made of: they come in with it, not on their own. */
       readonly madeOf?: readonly string[];
+      /**
+       * Records hosted in its own record (the last of `records`) that the file draws as elements of their own with no
+       * class here (a wall's openings nothing fills): planned right after it, each with its own provenance. Absent: none.
+       */
+      readonly hosted?: readonly BimElement[];
     }
   | { readonly ok: false; readonly reason: string };
 

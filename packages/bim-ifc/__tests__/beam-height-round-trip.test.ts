@@ -128,21 +128,33 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     expect(Math.abs(bodyHeights(after, got).bottom - want.bottom)).toBeLessThan(1);
   });
 
-  it.each([
-    ["X12x99", "this model cannot verify its section depth"],
-    ["W16x26", `its section would be 1'-3 11/16" deep here instead of 1'-0 3/16"`],
-  ])("keeps a beam whose section is labelled %s on the linked model, and says why", (section, reason) => {
-    // Keep the W12x26 sweep intact and change only the claimed section.
-    // An unresolved section could draw a placeholder exactly as deep as the sweep.
+  it.each(["X12x99", "W16x26"])("keeps a beam whose section is labelled %s on the linked model, and says why", (section) => {
+    // Keep the W12x26 corners. Both unknown and incorrectly named profiles fail before depth comparison.
     const original = exported(model);
     const text = original.replace(/IFCLABEL\('W12x26'\)/g, `IFCLABEL('${section}')`);
     expect(text).not.toBe(original);
     const { back, after } = landed(model, text);
     const line = back.report.classes.find((c) => c.label === "Steel beams");
     expect(line?.converted).toBe(3);
-    expect(line?.linked).toEqual([{ reason, count: 1 }]);
+    expect(line?.linked).toEqual([{ reason: "its drawn section does not match the stated catalogue profile", count: 1 }]);
     // The other three steel beams and the plain beam still land.
     expect(Object.values(after.elements).filter((e) => e.kind === "beam")).toHaveLength(4);
+  });
+
+  it.each([
+    ["X12x99", "this model cannot verify its section depth"],
+    ["W16x26", `its section would be 1'-3 11/16" deep here instead of 1'-0 3/16"`],
+  ])("checks the depth of a legacy rectangular steel sweep marked %s", (section, reason) => {
+    const source = readIfcSource(exported(model).replace(/IFCLABEL\('W12x26'\)/g, `IFCLABEL('${section}')`), READ);
+    // Older files carried the name and swept rectangle without an exact catalogue outline.
+    const base = [{ x: 0, y: 7925, z: 3690 }, { x: 0, y: 8075, z: 3690 }, { x: 0, y: 8075, z: 4000 }, { x: 0, y: 7925, z: 4000 }];
+    const products = source.products.map((p): ImportProduct => p.entity === "IfcBeam" && p.tag === "W12"
+      ? { ...p, catalogueProfile: false, geometry: { ...p.geometry, extrusions: [{ base, along: { x: 6000, y: 0, z: 0 } }] } }
+      : p);
+    const plan = planIfcImport({ ...source, products }, { model: emptyModel(), referenceId: "ref", sourceKey: "rt" });
+    const line = plan.report.classes.find((c) => c.label === "Steel beams");
+    expect(line?.converted).toBe(3);
+    expect(line?.linked).toEqual([{ reason, count: 1 }]);
   });
 
   it("keeps a beam whose section is turned about its own length on the linked model, and says why", () => {
@@ -163,27 +175,35 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     const plan = planIfcImport({ ...source, products: turned } satisfies ImportSource, { model: emptyModel(), referenceId: "ref", sourceKey: "rt" });
     const line = plan.report.classes.find((c) => c.label === "Steel beams");
     expect(line?.converted).toBe(3);
-    expect(line?.linked).toEqual([{ reason: "its section is turned about its own length", count: 1 }]);
+    expect(line?.linked).toEqual([{ reason: "its drawn section does not match the stated catalogue profile", count: 1 }]);
   });
 
   it("lands every showcase beam with its section, its top and its bottom where they were", () => {
     const showcase = createShowcaseDemoModel("beam-height-showcase");
-    // S-501's seven, S-202's four, S-603's two and A-202's one precast members go out as their real outline, a mesh, and come back linked: #1217.
+    // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId !== "struct.beam_precast");
     // S-503's two RB24/16 tie beams are plain beams whose type names the section; they go out as boxes and come back
     // as precast beams, since the importer reads the catalogue section they name.
     // S-601 adds two girder and two double-tee envelopes, each a plain rectangular sweep.
     const bay = originals.filter((e) => e.id.startsWith("pc-"));
     expect(bay.map((e) => e.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
-    expect(originals).toHaveLength(78);
+    // S-506 adds two steel beams with their own section outline, which go out and come back as that outline.
+    // S-508's timber frame adds a plain rectangular beam along each side (#1513).
+    const timber = originals.filter((e) => e.id.startsWith("s508-"));
+    expect(timber.map((e) => e.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
+    expect(originals).toHaveLength(84);
     const { back, after, of } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 72, linked: [] });
-    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 14 }] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 74, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }] });
     for (const before of originals) {
       const got = of(before.id);
       if (bay.includes(before)) {
         expect(got.widthMm).toBe(before.widthMm);
         expect(got.depthMm).toBe(before.depthMm);
+      }
+      if (timber.includes(before)) {
+        // 7 1/2 x 11 1/4 in. is 190.5 x 285.75 mm, and the importer keeps sizes to 0.1 mm.
+        expect([got.widthMm, got.depthMm]).toEqual([190.5, 285.8]);
       }
       if (before.id.startsWith("s501-tb")) {
         // Plain tie beams return as catalogue meshes. Verify placement as well as both body heights.

@@ -8,6 +8,9 @@
  */
 import {
   beamDimensions,
+  beamSectionMesh,
+  columnSectionPlan,
+  uprightSectionMesh,
   componentBaseMm,
   componentHeightMm,
   rectangularBeamPrism,
@@ -24,6 +27,10 @@ import {
   insulationEnvelope,
   nextStoryLevel,
   partGeometryReady,
+  partModelReady,
+  importedBodiesEpoch,
+  meshFileBodyOf,
+  meshFileLoaded,
   partMaterialMeshes,
   partMesh,
   lyingMesh,
@@ -59,6 +66,7 @@ import {
   levelOf as kernelLevelOf,
   asCeiling,
   ceilingThicknessMm,
+  isOpenToStructure,
   hostSolidBlocks,
   lineJoinsOf,
   wallBaseAtMm,
@@ -218,24 +226,13 @@ const PART_GROUP: Readonly<Record<PartCategory, RenderGroup>> = {
  */
 export function partSolids(part: PartInstance, type: PartTypeElement, levelElevationMm: number): Solid[] {
   const group = PART_GROUP[type.definition.category];
-  // Check Schema-1/Schema-2 feature material names so scripted parts inherit real materials automatically.
-  let featureMaterialId: string | undefined;
-  const defModel = type.definition.model;
-  if (defModel && "features" in defModel && Array.isArray(defModel.features)) {
-    for (const f of defModel.features) {
-      if (f && typeof f === "object" && "material" in f && typeof f.material === "string") {
-        const resolved = materialOf(f.material);
-        if (resolved) {
-          featureMaterialId = resolved.id;
-          break;
-        }
-      }
-    }
-  }
-  const base = { elementId: part.id, version: part.version, group, ...(featureMaterialId ? { materialId: featureMaterialId } : {}) };
+  // Keep unnamed pieces unpainted so elementSolids can apply the type's finish.
+  const base = { elementId: part.id, version: part.version, group };
   // Until the geometry engine has loaded, a modeled part draws as its features' bounding boxes (below); the session says so and redraws once it is ready.
+  // A part shaped by a mesh file this host hasn't loaded draws nothing (the session says which), never a box.
+  if (meshFileBodyOf(type.definition) && !meshFileLoaded(type.definition)) return [];
   const out =
-    type.definition.model && partGeometryReady()
+    type.definition.model && partModelReady(type.definition)
       ? [...modeledPartSolids(part, type, levelElevationMm, base), ...primitiveSolids(part, placedIntakePrimitives(type, part), levelElevationMm, base)]
       : primitiveSolids(part, placedGeometry(type, part), levelElevationMm, base);
   const visualAsset = type.definition.visualAsset;
@@ -1004,6 +1001,11 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
         }
       }
       const rotDeg = el.placement?.kind === "point" ? el.placement.rotationDeg : 0;
+      // A column with its own section (an imported I or H) is that outline over the same span; picked by its box.
+      const ownPlan = columnSectionPlan(el);
+      const ownMesh = ownPlan && uprightSectionMesh(ownPlan, baseZ, baseZ + colH);
+      const ownSolid = ownMesh && kindShapeSolids(el, { form: "mesh", ...ownMesh, category: "structure", role: "architecture" }, "structure")[0];
+      if (ownSolid) return [{ ...ownSolid, planFootprint: { halfLength: (el.size.x / 2) * MM, halfWidth: (el.size.y / 2) * MM, yaw: ((rotDeg ?? 0) * Math.PI) / 180 } }];
       return [
         {
           ...base,
@@ -1023,6 +1025,10 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
       const { widthMm: width, depthMm: depth } = beamDimensions(model?.elements ?? {}, el);
       const p = el.placement?.kind === "line" ? el.placement : null;
       const yaw = planAngleToSceneYaw(dx, dy);
+      // A beam with its own section (an imported I, L or angle) is that outline swept along its line; picked by its box.
+      const ownMesh = beamSectionMesh(el, floor);
+      const ownSolid = ownMesh && kindShapeSolids(el, { form: "mesh", ...ownMesh, category: "structure", role: "architecture" }, "structure")[0];
+      if (ownSolid) return [{ ...ownSolid, planFootprint: { halfLength: (planLen / 2) * MM, halfWidth: (width / 2) * MM, yaw } }];
       if (p && Math.abs(p.endOffsetMm - p.startOffsetMm) > 1e-6) {
         // Pitching a box would rotate the end faces and change the vertical depth.
         const block = rectangularBeamPrism(el, { elements: model?.elements ?? {}, floorMm: floor });
@@ -1092,7 +1098,7 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
     case "ceiling": {
       const c = asCeiling(el);
       const level = c ? model?.elements[c.levelId] : undefined;
-      if (!c) return [];
+      if (!c || isOpenToStructure(c)) return [];
       const baseZ = level?.kind === "level" ? level.elevationMm : floor;
       const z = baseZ + c.heightMm;
       // From its underside up, as thick as it is (an imported ceiling keeps the file's; else 20 mm as before).
@@ -1820,7 +1826,7 @@ function cachedElementSolids(
     if (typeEl?.kind !== "part_type") return [];
     const floor = fastFloorOf(el, rules, model, levelElevByKey, hasLevels);
     const matId = fastMaterialId(model, el);
-    const ready = partGeometryReady();
+    const ready = `${partGeometryReady()}:${importedBodiesEpoch()}`;
     const hit = elementSolidsMemo.get(el);
     if (
       hit &&
@@ -1930,7 +1936,7 @@ interface ModelSolidsSnapshot {
   readonly classRegistry: unknown;
   readonly fittingFamilies: readonly FittingFamilyRow[];
   readonly hasClass: boolean;
-  readonly partReady: boolean;
+  readonly partReady: string;
   readonly byId: Map<string, readonly Solid[]>;
 }
 
@@ -2006,7 +2012,7 @@ function modelSolidsInScope(model: ModelState, rules: ElevationRules, levels: Re
   const classRegistry = activeClassRegistry();
   // Fitting-only add-ons can share a class registry. PackSet caches these rows until the base changes.
   const fittingFamilies = activePackSet().packItems(FITTING_FAMILY_POINT);
-  const partReady = partGeometryReady();
+  const partReady = `${partGeometryReady()}:${importedBodiesEpoch()}`;
   const elements = model.elements;
 
   const snap = lastModelSolids;

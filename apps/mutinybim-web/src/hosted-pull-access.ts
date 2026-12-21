@@ -12,7 +12,23 @@ export interface AgentMergeLogin {
 }
 
 export class MergeRefusal extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  /** `pullId`: the pull request the refusal is about, for a caller that can read it. */
+  constructor(readonly status: number, message: string, readonly pullId?: string) { super(message); }
+}
+
+/** What an unexpected merge failure logs: its kind, its words and, for a
+ * contract failure, which fields broke. Never request bodies or headers. */
+export function errorSummary(err: unknown) {
+  if (!(err instanceof Error)) return { name: typeof err, message: String(err).slice(0, 500) };
+  const issues = "issues" in err && Array.isArray(err.issues)
+    ? (err.issues as { code?: unknown; path?: unknown }[]).slice(0, 5).map(issue => ({
+      code: String(issue.code), path: Array.isArray(issue.path) ? issue.path.map(String).join(".") : "",
+    }))
+    : undefined;
+  return {
+    name: err.name, message: err.message.slice(0, 500), ...(issues ? { issues } : {}),
+    stack: err.stack?.split("\n").slice(1, 6).map(line => line.trim()),
+  };
 }
 
 export const unavailable = () => new MergeRefusal(404, "This merge isn't available to you.");

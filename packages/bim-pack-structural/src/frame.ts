@@ -1,8 +1,9 @@
+import { readFootingOutline } from "./footing-outline";
 import { elementsOfKind, kindsWrittenSince, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, type Quantity } from "@permitzip/bim-units";
-import { memberSectionById, type MemberSection } from "./sections";
+import { memberSectionById, sectionById, type MemberSection } from "./sections";
 import { withFlangeWidth } from "./sections-precast";
 
 /**
@@ -22,6 +23,8 @@ export const STRUCT_KEYS = {
   section: "struct.section",
   /** A double tee's flange width, mm, where it isn't its section's nominal width. */
   flangeWidth: "struct.flange_width",
+  /** A precast beam's blockouts: compact JSON in mm on the beam itself (`blockouts.ts`). */
+  blockouts: "struct.blockouts",
   elasticModulus: "struct.elastic_modulus",
   occupancy: "struct.occupancy",
   /** The baseline Structural set's operating weight (bim-library parameter-sets.ts), stored on the part as `weight` in pounds. */
@@ -81,6 +84,8 @@ export interface FrameFooting {
   readonly rotationDeg: number;
   /** Top of footing, mm. */
   readonly topZMm: number;
+  /** A stated polygon footprint (`struct.footing_outline`), in the footing's own frame; absent for a plain rectangle. */
+  readonly outline?: readonly Vec2[];
 }
 
 export interface FrameDeck {
@@ -148,8 +153,12 @@ export function sectionNameOf(elements: Elements, el: BimElement): string | null
   // Stored values can be any scalar, even though new section choices must be text.
   if (value !== undefined && typeof value !== "string") return null;
   if (typeof value === "string" && value.trim()) return value.trim();
-  if (el.kind === "beam") return el.sectionName?.trim() || null;
-  return null;
+  if (el.kind !== "beam") return null;
+  const label = el.sectionName?.trim() || null;
+  // On a plain rectangular beam a free label does not select a steel profile.
+  // Classified steel and validated outlines can retain their legacy section names.
+  if (label && !el.sectionOutline && el.classId !== "struct.beam_steel" && sectionById(label)) return null;
+  return label;
 }
 
 const nameOf = (el: BimElement & { readonly values?: Readonly<Record<string, unknown>> }, fallback: string) => textValue(el, "mark") ?? fallback;
@@ -213,7 +222,8 @@ function readFooting(placementOf: PlacementOf, k: ComponentElement): FrameFootin
   const at = placementOf(k);
   const p = at?.p;
   if (!at || p?.kind !== "point") return null;
-  return { id: k.id, label: nameOf(k, k.typeName || k.id), levelId: p.levelId, position: k.position, size: k.size, rotationDeg: k.rotationDeg, topZMm: at.z0 + p.offsetMm };
+  const stated = readFootingOutline(k.values);
+  return { id: k.id, label: nameOf(k, k.typeName || k.id), levelId: p.levelId, position: k.position, size: k.size, rotationDeg: k.rotationDeg, topZMm: at.z0 + p.offsetMm, ...(stated.kind === "ok" ? { outline: stated.points } : {}) };
 }
 
 function read(elements: Elements): Frame {

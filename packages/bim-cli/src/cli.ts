@@ -11,7 +11,7 @@ import { runExample, runScriptThroughCoreTools, type CoreToolRun } from "@permit
 import { parseArgs as parseMcpArgs, startCli, starterModel, startInMemoryModelServer, type LocalPacksFactory } from "@permitzip/bim-mcp/local";
 import { evaluateClashReport, KIT_EXAMPLES, kitExample } from "@permitzip/bim-script";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
-import { queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { elementKindRefusal, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
 import { DrawingArchiveError, reviewArchivedDrawingPairs } from "./drawing-archive";
 import { ModelFileError, modelFileText, modelIdForPath, parseModelFile } from "./model-file";
 import { runLocalSourceIntake } from "./source-intake";
@@ -53,6 +53,13 @@ export interface MutinyIo {
   readonly packsFor?: LocalPacksFactory;
   /** Resolves when `mutiny mcp` should stop (Ctrl+C in the bin). */
   untilStopped?(): Promise<void>;
+  /** Cancellation and incremental agent progress. JSON stays on stdout. */
+  readonly agentSignal?: AbortSignal;
+  agentText?(text: string): void;
+  /** The environment `mutiny agent` reads its endpoint file path and keys from (never argv). */
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Asks the person at the terminal (`mutiny agent --approve ask`); "unavailable" when there is no terminal. */
+  ask?(question: string): Promise<"yes" | "no" | "unavailable">;
 }
 
 export const USAGE = `usage: mutiny <command> [options]   (add --json to any command for one JSON answer on stdout)
@@ -114,6 +121,9 @@ export const USAGE = `usage: mutiny <command> [options]   (add --json to any com
   intake help                                   read the project intake board or preview a discipline brief
   mcp <file> [mutinybim-mcp options: --http --port --approve --read-only --no-scripts --runner --packs]
                                                 the tool server on this file; each saved change is written to it
+  agent "<task>" --model-server ws://host:port/sync --model <id> [--endpoint <ai-endpoint.json>] [--approve ask|checks]
+    [--max-steps n]                             an AI works on a running model through the core tools; keys come from
+                                                the environment variable the endpoint file names; ask: you approve each edit
   audience-preflight <request.json> [--receipt <digest> --out <new-local-dir>]
   title-block-review <original.pdf> --expect <review.json>
   examples                                      the example scripts \`new --example\` and \`run\` take`;
@@ -250,6 +260,8 @@ async function cmdInfo(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
 async function cmdQuery(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
   const options = queryOptions(p.named);
   const model = await readModel(io, p.positional[0]);
+  const unknownKinds = options.kinds ? elementKindRefusal(model, options.kinds) : null;
+  if (unknownKinds) throw new Refusal(unknownKinds);
   const result = queryElements(model, options);
   const rows = result.rows.map((r) => `  ${r.id}  ${r.kind}  ${r.area}  ${Object.entries(r.facts).map(([k, v]) => `${k}=${String(v)}`).join(" ")}`);
   out(result, [`${plural(result.total, "element")} match; showing ${result.rows.length}.`, ...rows].join("\n"));
@@ -593,6 +605,16 @@ export async function runMutiny(argv: readonly string[], io: MutinyIo): Promise<
     // The kernel carries no trade: duct, pipe and wire are first-party add-ons, installed before any model is read.
     installFirstPartyAddOns();
     if (command === "mcp") return await cmdMcp(io, rest);
+    if (command === "agent") {
+      const { AgentRefusal, AgentUsageError, runAgentCommand } = await import("./agent-command");
+      try {
+        return await runAgentCommand(rest, io);
+      } catch (err) {
+        if (err instanceof AgentUsageError) throw new UsageError(err.message);
+        if (err instanceof AgentRefusal) throw new Refusal(err.message);
+        throw err;
+      }
+    }
     if (command === "template") return await runProjectTemplate(rest, io);
     if (command === "variants") return await runIssueVariantsCommand(rest, io);
     if (command === "intake") return await runProjectIntake(rest, io);

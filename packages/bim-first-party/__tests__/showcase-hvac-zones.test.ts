@@ -44,6 +44,32 @@ describe("Showcase M-305: HVAC systems in the energy model", () => {
     for (const e of mapped) expect(e.sizing).toBeDefined();
   });
 
+  it("lists room 219 as held by its sub-rooms 219A and 219B, never a zone of its own", () => {
+    const { splitRooms, zoneCount, roomOfZone } = showcaseHvacZones(model);
+    const room219 = splitRooms.find((r) => r.spaceId === "sp-219");
+    expect(room219?.zoneNames.map((z) => roomOfZone.get(z))).toEqual(["219A OPS OFFICE & BREAK", "219B OPS OFFICE & BREAK"]);
+    expect([...roomOfZone.values()]).not.toContain("219 OPS OFFICE & BREAK");
+    expect(zoneCount).toBe(roomOfZone.size);
+    const note = JSON.stringify(model.elements[HVAC_ZONES_NOTE]);
+    expect(note).toContain(`ROOMS SPLIT INTO SUB-ROOMS (${splitRooms.length})`);
+    expect(note).toContain("219 OPS OFFICE & BREAK: zones of 219A OPS OFFICE & BREAK and 219B OPS OFFICE & BREAK; not a zone of its own.");
+    expect(note).toContain(`${zoneCount} zones, one per room or sub-room`);
+  });
+
+  it("states the outdoor air the export carries and what a native run's loads cover", () => {
+    const { outdoorAir, zoneCount } = showcaseHvacZones(model);
+    // Nearly every Showcase room has a governing ventilation rate, and the export writes it.
+    expect(outdoorAir.fromVentilationCalc).toBeGreaterThan(zoneCount / 2);
+    expect(outdoorAir.fromVentilationCalc).toBeLessThanOrEqual(zoneCount);
+    expect(outdoorAir.totalCfm).toBeGreaterThan(0);
+    const note = JSON.stringify(model.elements[HVAC_ZONES_NOTE]);
+    expect(note).toContain("LOADS FROM A NATIVE ENERGYPLUS RUN");
+    expect(note).toContain(`Outdoor air: ${outdoorAir.fromVentilationCalc} of ${zoneCount} zones take the governing ventilation result (Voz)`);
+    expect(note).toContain(`${outdoorAir.totalCfm.toLocaleString("en-US")} cfm in all`);
+    expect(note).toContain("loadBasis coil_with_ventilation");
+    expect(note).toContain("never estimated");
+  });
+
   it("carries the roof assemblies as roof types", () => {
     for (const id of ["type-roof-flat-concrete", "type-roof-standing-seam"]) {
       expect(model.elements[id]).toMatchObject({ forKinds: ["architecture.roof"] });

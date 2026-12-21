@@ -7,9 +7,10 @@ import {
   type ExportedArtifact,
   type ExportScope,
 } from "@permitzip/bim-kernel/formats";
-import type { ScriptExportRequest } from "@permitzip/bim-script";
+import { pdfExportIssue, type ScriptExportRequest } from "@permitzip/bim-script";
 import type { ScriptExportedFile } from "../host";
-import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions } from "../render/job";
+import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "../render/job";
+import { reportLongCallProgress } from "./apply-ledger";
 
 export interface ExportArtifactToPersist {
   readonly request: ScriptExportRequest;
@@ -39,6 +40,11 @@ export interface ExportScriptRequestsOptions {
   readonly timeStamp?: string;
   /** Threads and time limit for render requests (`rendering.renderStill` / `renderFlythrough`). */
   readonly render?: PresentationRenderOptions;
+  /**
+   * Who makes render requests: a render machine's client (`renderServiceRenderer`)
+   * or, by default, a render job on this machine (`renderPresentation`).
+   */
+  readonly renderer?: PresentationRenderer;
 }
 
 const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -105,6 +111,8 @@ function toKernelScope(scope: ScriptExportRequest["scope"]): ExportScope {
   if (scope.kind === "model") return { kind: "model" };
   if (scope.kind === "level") return { kind: "level", levelId: asElementId(scope.levelId) };
   if (scope.kind === "view") return { kind: "view", viewId: asElementId(scope.viewId) };
+  // A PDF set names an ordered selection of sheet elements. Only the script printer consumes it.
+  if (scope.kind === "sheets") return { kind: "elements", ids: scope.sheetIds.map(id => asElementId(id)) };
   if (scope.kind === "sheet") return { kind: "sheet", sheetId: asElementId(scope.sheetId) };
   return { kind: "elements", ids: scope.ids.map((id) => asElementId(id)) };
 }
@@ -128,6 +136,37 @@ async function ensureTargetLoaded(target: string): Promise<void> {
       // Non-fatal: exportTo will report a clear unknown-target error if CAD export is unavailable.
     }
   }
+}
+
+/** Reuse the drawing-set printer, with only the explicitly requested saved sheets and their authorized cuts. */
+async function printSheetSet(input: ExportTargetInput, opts: ExportScriptRequestsOptions, ids: readonly string[]): Promise<ExportedArtifact> {
+  const { model, project } = input;
+  const views = new Map<string, ViewElement>();
+  let viewports = 0;
+  for (const id of ids) {
+    const sheet = model.elements[id];
+    if (!sheet || sheet.kind !== "sheet" || sheet.deleted) throw new Error("Choose existing sheets. Nothing was written.");
+    for (const { view } of sheetViewports(model, sheet)) {
+      views.set(view.id, view);
+      viewports++;
+    }
+  }
+  const backgrounds = await opts.loadBackgrounds?.([...views.values()]);
+  const { renderDrawingSet, nodeNoteFonts } = await import("@permitzip/bim-sheets");
+  const set = await renderDrawingSet(model, {
+    sheets: ids, projectName: project.name, projectNumber: project.number, backgrounds,
+    title: input.fileName ?? "Sheet review", noteFonts: nodeNoteFonts(), renderer: "mutinybim-mcp",
+    snapshotSha256: createHash("sha256").update(JSON.stringify(model)).digest("hex"),
+  });
+  if (set.sheetPdfs.length !== ids.length || set.sheetPdfs.some((page, i) => page.sheetId !== ids[i])) {
+    throw new Error("Printed sheets differ from the requested order. Nothing was written.");
+  }
+  return describeExport({ id: "pdf", label: "Sheet set PDF", mediaType: "application/pdf" }, input, {
+    bytes: set.pdf.bytes, fileName: input.fileName ?? "sheet-set.pdf",
+    summary: `Review print of ${ids.length} sheets at revision ${model.revision}.`,
+    warnings: set.printNotes,
+    counts: { sheets: ids.length, viewports, linkedPlans: Object.values(backgrounds ?? {}).filter(r => r.length > 0).length },
+  });
 }
 
 /** The printer loads fonts and linked backgrounds asynchronously. Keep this I/O outside the kernel writers. */
@@ -170,6 +209,8 @@ export async function exportScriptRequests(
   opts: ExportScriptRequestsOptions = {},
 ): Promise<readonly ScriptExportedFile[]> {
   if (requests.length === 0) return [];
+  const issue = pdfExportIssue(requests);
+  if (issue) throw new Error(issue + " Nothing was written.");
   preflightRenders(requests);
   const timeStamp = opts.timeStamp ?? new Date().toISOString();
   const project = opts.project ?? { id: model.modelId || "model", name: model.modelId || "Building Model" };
@@ -177,10 +218,19 @@ export async function exportScriptRequests(
   // Exported files leave the model's audience: export the outside-reader projection (no private notes).
   const shared = projectModelForAudience(model);
   const built: { readonly req: ScriptExportRequest; readonly artifact: ExportedArtifact; readonly render?: PresentationRenderArtifact }[] = [];
+  const renders = requests.filter((r) => r.render).length;
+  let rendered = 0;
   for (const req of requests) {
     if (req.render) {
       // A presentation render: path traced in a render job from this saved revision, not written by an export target.
-      const render = await renderPresentation(shared, req, opts.render);
+      // Its progress reaches a long tool call (pending answers, MCP progress notifications) and the host's own hook.
+      const nth = rendered++;
+      const what = `${req.render.kind} ${JSON.stringify(req.label)}${renders > 1 ? ` (${nth + 1} of ${renders})` : ""}`;
+      const onProgress = (fraction: number) => {
+        reportLongCallProgress({ done: (nth + fraction) / renders, message: `Rendering ${what} on the server: ${Math.floor(fraction * 100)}% traced.` });
+        opts.render?.onProgress?.(fraction);
+      };
+      const render = await (opts.renderer ?? renderPresentation)(shared, req, { ...opts.render, onProgress });
       built.push({ req, artifact: renderArtifact(shared, req, render, timeStamp), render });
       continue;
     }
@@ -198,9 +248,11 @@ export async function exportScriptRequests(
         ...(req.upAxis !== undefined ? { upAxis: req.upAxis } : {}),
         ...(req.version !== undefined ? { version: req.version } : {}),
         ...(req.mode !== undefined ? { mode: req.mode } : {}),
+        ...(req.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: req.indoorRelativeHumidity } : {}),
       },
     };
-    const artifact = req.target === "pdf" ? await printSheet(input, opts) : exportTo(req.target, input);
+    const artifact = req.scope.kind === "sheets" ? await printSheetSet(input, opts, req.scope.sheetIds)
+      : req.target === "pdf" ? await printSheet(input, opts) : exportTo(req.target, input);
     built.push({ req, artifact });
   }
   for (const { req, artifact, render } of built) {

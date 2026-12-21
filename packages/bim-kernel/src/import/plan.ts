@@ -1,3 +1,4 @@
+import { meshFileId, meshFileInfoOf, meshFileRecord, type MeshFileInfo } from "../part-model/mesh-file";
 import { fromSI } from "@permitzip/bim-units";
 import { distanceToOutline, dot, sub } from "../geometry";
 import { lengthText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -21,6 +22,7 @@ import { importElementId, importedAngledWalls, importedPartPortId, importedUncla
 import { unnamedValuesNote } from "./values";
 import { evidenceText, IMPORT_OBJECT_EVIDENCE_PER_OUTCOME, recordImportObjectEvidence } from "./object-evidence";
 import { openingFieldProbes, wallFieldProbes } from "./field-evidence";
+import { ImportLayerPlanner } from "./material-layers";
 import type { IfcImportPlan, IfcImportReport, ImportClassLine, ImportFieldProbe, ImportGroup, ImportJoin, ImportObjectEvidenceRow, ImportPipeSlopeReviewRow, ImportPort, ImportProduct, ImportSource } from "./types";
 
 /**
@@ -49,6 +51,12 @@ export interface PlanImportOptions {
   readonly reviewedPipeSlopeGroups?: readonly string[];
   /** Part disciplines that the destination peers cannot store, with the reason to report. */
   readonly blockedPartDisciplines?: ReadonlyMap<string, string>;
+  /**
+   * The caller can keep mesh files (`part-model/mesh-file.ts`): a product whose shape is a free-form mesh may then
+   * convert, its file handed back in `IfcImportPlan.meshFiles` to store before the records land. Absent: such a
+   * product stays linked, saying there is nowhere to keep its file.
+   */
+  readonly meshFiles?: boolean;
   /** Override the classes (tests); default: the model's set's registry. */
   readonly registry?: Registry;
   /** Override the rules (tests); default: the model's set's `kernel.ifc_import_rule` rows. */
@@ -185,6 +193,20 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     if (seenIds.has(product.sourceId)) sharedIds.add(product.sourceId);
     seenIds.add(product.sourceId);
   }
+  // Mesh files the converted parts name, by digest: one record each (unless the model has it), the bytes for the caller.
+  const meshFiles = new Map<string, Uint8Array>();
+  const meshFile = (file: { readonly info: MeshFileInfo; readonly bytes: Uint8Array }): string | null => {
+    const id = meshFileId(file.info.digest);
+    if (!meshFiles.has(file.info.digest)) {
+      const have = opts.model.elements[id];
+      if (have && meshFileInfoOf(have)?.digest !== file.info.digest) return "its mesh file's record id is taken by another record";
+      // Named and written by its content alone, with no import's provenance: two imports (two linked files, two
+      // branches) that share a shape add the very same record, so their merge has nothing to settle.
+      if (!have) push(meshFileRecord(file.info, GLOBAL_PARTITION));
+      meshFiles.set(file.info.digest, file.bytes);
+    }
+    return null;
+  };
   const push = (r: BimElement) => {
     if (exists(r.id)) throw new Error(`[bim-kernel/import] the planned id ${r.id} is already used; the import key must be unique per source`);
     records.push(r);
@@ -414,6 +436,9 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const note = (text: string) => {
     if (notes.size < 200) notes.add(text);
   };
+  // Material layer build-ups, landed on the walls, slabs and roofs they belong to (`material-layers.ts`).
+  const units = unitSystemOf(opts.model);
+  const layerPlanner = new ImportLayerPlanner({ elements: opts.model.elements, planned: (id) => byId.get(id), records: () => records, push, units });
   const lines =new Map<string, { classId: string | null; label: string; converted: number; linked: Map<string, number> }>();
   const line = (key: string, classId: string | null, label: string) => {
     let l = lines.get(key);
@@ -533,6 +558,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       continue;
     }
     const ctx: ImportRuleContext = {
+      units,
       cls,
       fields: choice.fields,
       options: choice.options,
@@ -557,6 +583,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
         shared.set(key, made);
         return made;
       },
+      ...(opts.meshFiles ? { meshFile } : {}),
       values: (p) => mappedValues(withPackParameters(registry), cls.id, p, note),
       saysClass: (p, recognisedAs) => saysClass(p, mappedValues(withPackParameters(registry), cls.id, p), cls.id, recognisedAs, registry),
       provenance: (p) => ({ ifcGlobalId: p.sourceId, ifcReferenceId: opts.referenceId, source: source.id }),
@@ -576,15 +603,18 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
       linkedEvidence(product, result.reason);
       continue;
     }
-    const made = namedClass(result.records, cls.id, product, registry, planned);
+    const named = namedClass(result.records, cls.id, product, registry, planned);
     // Never stop the whole import on one product: one whose records would take an id already planned stays linked.
-    const clash = takenId(made.records);
+    const clash = takenId([...named.records, ...(result.hosted ?? [])]);
     if (clash) {
       const reason = clashReason(clash);
       stay(cls.id, cls.id, cls.label, reason);
       linkedEvidence(product, reason);
       continue;
     }
+    // Its build-up, on its own record (the last); the layer set and materials it names are planned ahead of it.
+    const layered = layerPlanner.attach(product, named.records[named.records.length - 1]);
+    const made = layered === named.records[named.records.length - 1] || !layered ? named : { ...named, records: [...named.records.slice(0, -1), layered] };
     for (const part of result.madeOf ?? []) cameWith.set(part, product.sourceId);
     const own = made.records[made.records.length - 1];
     // Keep the rule's exact part identities on a single converted whole. When a rule
@@ -594,6 +624,8 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     } else {
       for (const r of made.records) push(r);
     }
+    // Right after their host, so they land with it or after it.
+    for (const r of result.hosted ?? []) push(r);
     if (own) converted.set(product.sourceId, own.id);
     // Counted as the class it lands as: a plain column whose file type a subclass shares is a column, not that subclass.
     const landed = made.landsAs === cls.id ? cls : (registry.getClass(made.landsAs) ?? cls);
@@ -636,7 +668,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     for (const [sourceId, wall] of angled) {
       const id = converted.get(sourceId);
       const joins = id ? lineJoinsOf(elements, id) : null;
-      const text = joins ? angledEndNote(wall.label, wall.footprint, joins, unitSystemOf(opts.model), wall.stepped === true) : null;
+      const text = joins ? angledEndNote(wall.label, wall.footprint, joins, units, wall.stepped === true) : null;
       if (text) note(text);
     }
   }
@@ -741,7 +773,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
     stayLinked: linkedCount,
     levelsAdded,
     classes,
-    notes: [...boxNotes, ...groupNotes, ...valueNotes, ...notes],
+    notes: [...boxNotes, ...groupNotes, ...valueNotes, ...notes, ...layerPlanner.notes()],
     summary,
     ...(slopeGroupCount > 0 ? {
       pipeSlopeReview: {
@@ -793,7 +825,7 @@ function planInScope(source: ImportSource, opts: PlanImportOptions): IfcImportPl
   const objectEvidence = source.unreadableObjects && convertedRows && linkedRows
     ? { total: source.products.length + source.unreadable.reduce((total, entry) => total + entry.count, 0), rows: [...convertedRows, ...linkedRows, ...source.unreadableObjects] }
     : undefined;
-  return { records, converted, ...(linked ? { linked } : {}), report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
+  return { records, converted, ...(linked ? { linked } : {}), ...(meshFiles.size > 0 ? { meshFiles } : {}), report, ...(objectEvidence ? { objectEvidence } : {}), ...(fieldProbes?.size ? { fieldProbes } : {}) };
 }
 
 /** How far a drawn corner may be from the file's before a wall's angled end is said not to come out as drawn, mm. */

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
 import { canonicalJson } from "./canonical";
 import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
+import { MESH_FILE_KIND, meshFileIdsOf } from "./part-model/mesh-file";
 import { unitSystemOf } from "./display-units";
 import { round, roundVec } from "./geometry";
 import { TrackedReader, requireKind } from "./model";
@@ -72,8 +73,13 @@ import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { partTypeFor, retypeParts } from "./part-retype";
+import { ELEMENT_ID_MAX_LENGTH } from "./ids";
 
-const idSchema = z.string().min(1).max(200);
+import { parseContentDigest } from "./authorship/canonical";
+import { copyWallFacePartCommandSchema, planWallFacePartCopy, type WallFacePartCopyPlan } from "./part-model/storey-wall-face-copy";
+import { elementClass } from "./categories/element";
+
+const idSchema = z.string().min(1).max(ELEMENT_ID_MAX_LENGTH);
 const vec2Schema = z.object({ x: z.number().finite(), y: z.number().finite() });
 const PARAM_NAME = /^[a-z][a-z0-9_]{0,47}$/;
 
@@ -132,6 +138,7 @@ export const partCommandSchemas = [
     newIds: z.array(idSchema).min(1).max(200),
     delta: vec2Schema,
   }),
+  copyWallFacePartCommandSchema,
   z.object({
     type: z.literal("delete_elements"),
     ids: z.array(idSchema).min(1).max(500),
@@ -264,6 +271,12 @@ export interface MergeLanding {
   readonly remove: readonly Connection[];
   /** Optional merged model settings landed alongside or instead of element writes (#828). */
   readonly settings?: ModelSettings;
+  /**
+   * Writes the receiving line already stores exactly as written (a rebase carrying a branch's own
+   * unchanged record): the landing starts from them, so a problem they already had stays open
+   * instead of refusing (`landMergePart`).
+   */
+  readonly asStored?: readonly ElementId[];
 }
 
 const NO_INTENTS = (): IntentPredicate[] => [];
@@ -657,6 +670,35 @@ function rotateElements(model: ModelState, command: Extract<PartCommand, { type:
   return finish(reader, working, ids, authored, fieldIntents(authored));
 }
 
+function copyWallFacePart(model: ModelState, command: Extract<PartCommand, { type: "copy_wall_face_part_to_storey" }>): ExecuteResult {
+  if (model.modelId !== command.expected.modelId || model.revision !== command.expected.revision) {
+    return { ok: false, error: { code: "stale_base", message: "The saved model or revision changed. Review the mounted-part copy again.", elementIds: [] } };
+  }
+  const plan = planWallFacePartCopy(model, command.selection, { algorithm: parseContentDigest(command.reviewDigest)?.alg });
+  if (!plan.ok) return plan;
+  if (plan.reviewDigest !== command.reviewDigest) return { ok: false, error: { code: "conflict",
+    message: "The selected part, destination or copy ID no longer matches the reviewed remap.", elementIds: [] } };
+  return placeWallFacePartCopy(model, plan);
+}
+
+/** Place a planned wall-face copy and check it landed as one isolated part. An add-on that copies more with it runs this as its first step. */
+export function placeWallFacePartCopy(model: ModelState, plan: WallFacePartCopyPlan): ExecuteResult {
+  const placed = placePart(model, plan.place);
+  if (!placed.ok) return placed;
+  const { copyId, sourcePartId, sharedTypeId, targetLevelId } = plan.basis.remap;
+  const created = placed.model.elements[copyId], source = model.elements[sourcePartId];
+  if (placed.changedIds.length !== 1 || placed.changedIds[0] !== copyId || placed.removedIds.length ||
+    placed.addedConnections.length || placed.removedConnections.length || created?.kind !== "part" || source?.kind !== "part" ||
+    created.typeId !== sharedTypeId || created.levelId !== targetLevelId || created.mark || Object.keys(created.values).length ||
+    created.groupId || created.phaseCreated || created.phaseDemolished || created.links || created.served || created.feeds ||
+    canonicalJson(created.host) !== canonicalJson(plan.place.host) || canonicalJson(created.position) !== canonicalJson(plan.basis.position) ||
+    created.rotationDeg !== plan.basis.rotationDeg || created.offsetMm !== plan.basis.offsetMm ||
+    elementClass(placed.model.elements, created) !== elementClass(model.elements, source)) {
+    refuse("unsupported_geometry", "The copy would not land as one isolated, exact mounted part. Nothing was copied.");
+  }
+  return placed;
+}
+
 /** A copy is connected to nothing and on no circuit, so it also drops the typed text that stands in for those links. */
 export function unlinkedCopyValues(values: PartInstance["values"]): PartInstance["values"] {
   const { circuit: _circuit, fed_from: _fedFrom, ...rest } = values;
@@ -675,7 +717,7 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts`, [id]);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
-    const { links: _connected, served: _served, feeds: _feeds, ...unconnected } = src;
+    const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     working[newId] = {
       ...unconnected,
@@ -813,6 +855,20 @@ function refuseNamedKeptSets(model: ModelState, removed: ReadonlySet<ElementId>)
   refuse("has_dependents", `Nothing deleted: ${plural(naming.length, "imported element")} (${names.join(", ")}${naming.length > 5 ? ", …" : ""}) still ${naming.length === 1 ? "keeps" : "keep"} ${these} from ${naming.length === 1 ? "its" : "their"} IFC file, and would lose ${sets.length === 1 ? "it" : "them"} from ${naming.length === 1 ? "its" : "their"} data and IFC export. Delete those elements first; once none keeps it, a set may go.`, [...naming.map((el) => el.id), ...sets]);
 }
 
+/**
+ * A mesh file (`mesh_file`) goes only once no part type that stays names it: its shape would be gone, and the parts
+ * of that type would draw nothing. Whatever the policy: cascading would delete a type and its parts for a file record.
+ */
+function refuseNamedMeshFiles(model: ModelState, removed: ReadonlySet<ElementId>): void {
+  const files = [...removed].filter((id) => String(model.elements[id]?.kind) === MESH_FILE_KIND);
+  if (files.length === 0) return;
+  const going = new Set<string>(files);
+  const naming = elementValues(model.elements).filter((el) => !removed.has(el.id) && el.kind === "part_type" && meshFileIdsOf(el.definition).some((id) => going.has(id)));
+  if (naming.length === 0) return;
+  const names = naming.slice(0, 5).map((el) => label(el));
+  refuse("has_dependents", `Nothing deleted: ${plural(naming.length, "part type")} (${names.join(", ")}${naming.length > 5 ? ", …" : ""}) still ${naming.length === 1 ? "takes its" : "take their"} shape from ${files.length === 1 ? "this mesh file" : "these mesh files"}. Delete ${naming.length === 1 ? "that type" : "those types"} first; once none names it, a mesh file may go.`, [...naming.map((el) => el.id), ...files]);
+}
+
 function deleteElements(model: ModelState, command: Extract<PartCommand, { type: "delete_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "delete");
@@ -826,6 +882,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
     }
   }
   refuseNamedKeptSets(model, plan.removed);
+  refuseNamedMeshFiles(model, plan.removed);
   let runPlan = planRunDelete(reader, plan.removed);
   const servicePlan = planServiceDelete(reader, plan.removed);
   const cutsOutside = [
@@ -1444,6 +1501,8 @@ export function executePartCommand(model: ModelState, command: PartCommand, cont
       return rotateElements(model, command);
     case "copy_elements":
       return copyElements(model, command);
+    case "copy_wall_face_part_to_storey":
+      return copyWallFacePart(model, command);
     case "delete_elements":
       return deleteElements(model, command);
     case "set_parameters":

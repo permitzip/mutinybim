@@ -46,6 +46,7 @@ import {
   type PartInstance,
   type PartTypeDefinition,
   type Revision,
+  meshFileIdsOf,
 } from "@permitzip/bim-kernel";
 import { activePackSet, installedFirstPartyPacks, modelPackSet, modelStatePackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { scriptReadsSchema, type ScriptReads } from "@permitzip/bim-library";
@@ -72,7 +73,7 @@ export interface SliceBranchInfo {
 }
 
 /**
- * The open merge proposal into Main on a branch, with the automated checks
+ * The open merge proposal into the parent of a branch, with the automated checks
  * the host ran over what the branch changed when it was proposed (like CI on
  * a pull request). Read on `branches.list` / `branches.current`.
  */
@@ -86,9 +87,9 @@ export interface SliceBranchProposal {
   readonly proposedAt?: string;
   /** The branch revision proposed (and checked). */
   readonly branchHead?: number;
-  /** Main's head when it was proposed; absent when the host couldn't preview the merge. */
+  /** The parent revision when the merge was proposed. Absent when the host couldn't preview the merge. */
   readonly mainHead?: number;
-  /** Clash, validation and Print Proof findings over what the branch changed. They inform the review and never block it. */
+  /** Clash, validation and Print Proof findings over what the branch changed. The target branch may require passing checks. */
   readonly checks?: MergeProposalChecks;
 }
 
@@ -281,6 +282,9 @@ const linkedPointSampleSchema = z.object({
 });
 export type LinkedPointSample = z.infer<typeof linkedPointSampleSchema>;
 
+/** Most corners one ring of a linked room's outline carries into a script. A host simplifies to fit. */
+export const MAX_LINKED_FOOTPRINT_POINTS = 64;
+
 const linkedSurfaceElementSchema = z.object({
   globalId: z.string().min(1).max(200),
   name: z.string().max(400),
@@ -298,6 +302,18 @@ const linkedSurfaceElementSchema = z.object({
   hull: z.array(z.number().finite()).max(512).optional(),
   trianglesMm: z.array(z.number().finite()).min(9).max(2048 * 9).refine(v => v.length % 9 === 0).optional(),
   wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
+  // What the linked file states, as the host read it. Absent from indexes built before a host read them.
+  number: z.string().max(200).optional(),
+  typeName: z.string().max(400).optional(),
+  isExternal: z.boolean().optional(),
+  uValueWPerM2K: z.number().finite().positive().optional(),
+  shgc: z.number().min(0).max(1).optional(),
+  hostGlobalId: z.string().min(1).max(200).optional(),
+  occupancyType: z.string().max(200).optional(),
+  occupants: z.number().finite().min(0).optional(),
+  footprint: z.array(z.number().finite()).min(6).max(MAX_LINKED_FOOTPRINT_POINTS * 2).refine(v => v.length % 2 === 0).optional(),
+  footprintHoles: z.array(z.array(z.number().finite()).min(6).max(MAX_LINKED_FOOTPRINT_POINTS * 2).refine(v => v.length % 2 === 0)).max(8).optional(),
+  footprintSource: z.string().min(1).max(40).optional(),
 });
 
 const linkedSurfaceSourceSchema = z.object({
@@ -532,6 +548,13 @@ export function sliceModel(
   const subjects = Object.values(elements);
   let wallVoidKinds: ReadonlySet<string> | undefined;
   for (const el of subjects) {
+    // A part type shaped by a mesh file brings the file's record: its digest, counts and measures (`ifc.mesh`).
+    if (el.kind === "part_type") {
+      for (const id of meshFileIdsOf(el.definition)) {
+        const file = model.elements[id];
+        if (file) elements[id] ??= file;
+      }
+    }
     // An element that kept its IFC file's sets brings the records of the sets it shares with others, and the openings in it:
     // whether its kept quantities still describe it counts them (`ifc.keptSets`).
     if (hasKeptSets(el)) {
@@ -807,6 +830,8 @@ export function sliceAsModel(slice: ModelSlice): ModelState {
 /** One raw element from a linked architectural/IFC model, enriched with its linked model id and label. */
 export interface LinkedModelElement extends LinkedSurfaceElement {
   readonly linkedModelId: string;
+  /** Stable placement identifier when it differs from the source model id. */
+  readonly linkedPlacementId?: string;
   readonly linkedModelLabel: string;
 }
 
@@ -1047,6 +1072,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
           }
           out.push({
             linkedModelId: source.modelId,
+            ...(source.linkId && source.linkId !== source.modelId ? { linkedPlacementId: source.linkId } : {}),
             linkedModelLabel: source.label,
             ...el,
           });
