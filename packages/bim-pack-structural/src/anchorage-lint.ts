@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { unitSystemOf } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { allAnchorFindings, readAnchorAssembly, type FindingSeverity } from "./anchorage";
@@ -23,7 +24,7 @@ function runFor(severity: FindingSeverity, rule: string) {
     if (!a) return;
     const level = el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : undefined;
     const at = { level: level ?? "", x_ft: a.center.x / FT, y_ft: a.center.y / FT, z_ft: 0 };
-    for (const f of allAnchorFindings(el, ctx.model.elements)) {
+    for (const f of allAnchorFindings(el, ctx.model.elements, unitSystemOf(ctx.model))) {
       if (f.severity !== severity) continue;
       ctx.emit({
         rule,

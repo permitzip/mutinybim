@@ -1,4 +1,4 @@
-import { ELEMENTS_CREATE_LONG_VALUES_FEATURE, PARAM_TEXT_DEFAULT_MAX, type BimElement } from "@permitzip/bim-kernel";
+import { unitSystemOf, type UnitSystem, ELEMENTS_CREATE_LONG_VALUES_FEATURE, PARAM_TEXT_DEFAULT_MAX, type BimElement } from "@permitzip/bim-kernel";
 import {
   ANCHOR_ASSEMBLY_CATEGORY,
   ANCHOR_ASSEMBLY_CLASS,
@@ -7,7 +7,7 @@ import {
   BASE_PLATE_SCHEDULE,
   MAX_RODS,
   anchorAssemblyFindings,
-  anchorReferenceFindings,
+  allAnchorFindings,
   encodePattern,
   encodeRods,
   plateNetVolumeMm3,
@@ -141,7 +141,7 @@ function refuse(call: string, findings: readonly AnchorFinding[]): never {
 }
 
 /** The rod list a spec asks for, in the plate frame, and the stored description of how it was made. */
-function resolveRods(call: string, widthMm: number, depthMm: number, rods: Pick<AnchorRodSpec, "pattern" | "coordinates">): { readonly rods: readonly RodPoint[]; readonly pattern: RodPattern; readonly findings: readonly AnchorFinding[] } {
+function resolveRods(call: string, widthMm: number, depthMm: number, rods: Pick<AnchorRodSpec, "pattern" | "coordinates">, units?: UnitSystem): { readonly rods: readonly RodPoint[]; readonly pattern: RodPattern; readonly findings: readonly AnchorFinding[] } {
   if (rods.pattern && rods.coordinates) throw new ScriptRunError(`${call}: give rods.pattern or rods.coordinates, not both.`);
   if (rods.coordinates) {
     return { rods: rods.coordinates.map((p, i) => ({ x: mm(p.x, `Rod ${i + 1} x`), y: mm(p.y, `Rod ${i + 1} y`) })), pattern: { kind: "custom" }, findings: [] };
@@ -155,7 +155,7 @@ function resolveRods(call: string, widthMm: number, depthMm: number, rods: Pick<
     ...(p.spacingY ? { spacingYMm: mm(p.spacingY, "Rod spacing y") } : {}),
     ...(p.edgeX ? { edgeXMm: mm(p.edgeX, "Edge distance x") } : {}),
     ...(p.edgeY ? { edgeYMm: mm(p.edgeY, "Edge distance y") } : {}),
-  });
+  }, units);
 }
 
 function inputOf(widthMm: number, depthMm: number, v: { readonly thickness: number; readonly hole: number; readonly rodDia: number; readonly rodLen: number; readonly emb: number; readonly rods: readonly RodPoint[]; readonly count?: number; readonly pattern: RodPattern }): AnchorAssemblyInput {
@@ -185,8 +185,7 @@ function elementsAround(ctx: ScriptContext, el: BimElement): Record<string, BimE
 }
 
 function findingsOf(ctx: ScriptContext, el: BimElement): AnchorFinding[] {
-  const a = readAnchorAssembly(el);
-  return a ? [...anchorAssemblyFindings(a), ...anchorReferenceFindings(el, elementsAround(ctx, el))] : [];
+  return allAnchorFindings(el, elementsAround(ctx, el), onWorkingIfAny(ctx, unitSystemOf));
 }
 
 function assemblyElement(ctx: ScriptContext, call: string, id: string): BimElement {
@@ -232,9 +231,10 @@ export const anchorage = {
     const call = "anchorage.assembly";
     const widthMm = mm(spec.plate.width, "The plate width");
     const depthMm = mm(spec.plate.depth, "The plate depth");
-    const resolved = resolveRods(call, widthMm, depthMm, spec.rods);
+    const units = onWorkingIfAny(ctx, unitSystemOf);
+    const resolved = resolveRods(call, widthMm, depthMm, spec.rods, units);
     const v = { thickness: mm(spec.plate.thickness, "The plate thickness"), hole: mm(spec.plate.holeDiameter, "The plate hole diameter"), rodDia: mm(spec.rods.diameter, "The rod diameter"), rodLen: mm(spec.rods.length, "The rod length"), emb: mm(spec.rods.embedment, "The rod embedment"), rods: resolved.rods, ...(spec.rods.count !== undefined ? { count: spec.rods.count } : {}), pattern: resolved.pattern };
-    const findings = [...resolved.findings, ...anchorAssemblyFindings(inputOf(widthMm, depthMm, v))];
+    const findings = [...resolved.findings, ...anchorAssemblyFindings(inputOf(widthMm, depthMm, v), units)];
     if (resolved.rods.length > MAX_RODS) findings.push({ code: "too-many-rods", severity: "error", message: `More than ${MAX_RODS} rods in one assembly.` });
     for (const [id, role] of [[spec.column, "column"], [spec.support, "support"]] as const) {
       if (id !== undefined && !lookup(ctx, id)) findings.push({ code: "reference-missing", severity: "error", message: `The ${role} ${id} is not in the model. Create it first, or leave it out.` });
@@ -285,10 +285,11 @@ export const anchorage = {
     const depthMm = patch.plate?.depth ? mm(patch.plate.depth, "The plate depth") : num(a.plateDepthMm, "plate depth");
     let rods: readonly RodPoint[];
     let pattern: RodPattern;
+    const units = onWorkingIfAny(ctx, unitSystemOf);
     const stated: { count?: number } = {};
     const findings: AnchorFinding[] = [];
     if (patch.rods?.pattern || patch.rods?.coordinates) {
-      const r = resolveRods(call, widthMm, depthMm, patch.rods);
+      const r = resolveRods(call, widthMm, depthMm, patch.rods, units);
       rods = r.rods;
       pattern = r.pattern;
       findings.push(...r.findings);
@@ -309,7 +310,7 @@ export const anchorage = {
       ...stated,
       pattern,
     };
-    findings.push(...anchorAssemblyFindings(inputOf(widthMm, depthMm, v)));
+    findings.push(...anchorAssemblyFindings(inputOf(widthMm, depthMm, v), units));
     for (const [given, role] of [[patch.column, "column"], [patch.support, "support"]] as const) {
       if (typeof given === "string" && !lookup(ctx, given)) findings.push({ code: "reference-missing", severity: "error", message: `The ${role} ${given} is not in the model.` });
     }

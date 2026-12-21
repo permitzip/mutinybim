@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, Vec2 } from "@permitzip/bim-kernel";
+import { fineLengthText, type UnitSystem, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 
 /**
  * Base plate and anchor rod assemblies (`struct.anchor_assembly`): a modeling
@@ -97,7 +97,6 @@ export interface AnchorFinding {
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const positive = (v: unknown): v is number => finite(v) && v > 0;
 const r3 = (v: number): number => Math.round(v * 1000) / 1000 + 0;
-const n = (v: number): string => `${r3(v)} mm`;
 
 /** The assembly as the validator reads it: any field may be absent or wrong, since a stored record may be. */
 export interface AnchorAssemblyInput {
@@ -119,7 +118,8 @@ export interface AnchorAssemblyInput {
  * Per direction: a count of one puts the rod on the centre line; more need a
  * spacing or an edge distance, and when both are given they must agree.
  */
-export function rectangularPattern(plateWidthMm: number, plateDepthMm: number, input: RectangularPatternInput): { readonly rods: readonly RodPoint[]; readonly pattern: RodPattern; readonly findings: readonly AnchorFinding[] } {
+export function rectangularPattern(plateWidthMm: number, plateDepthMm: number, input: RectangularPatternInput, units: UnitSystem = "metric"): { readonly rods: readonly RodPoint[]; readonly pattern: RodPattern; readonly findings: readonly AnchorFinding[] } {
+  const n = (v: number) => fineLengthText(v, units);
   const findings: AnchorFinding[] = [];
   const bad = (code: string, message: string) => findings.push({ code, severity: "error", message });
   const axis = (label: string, plate: number, count: number, spacing: number | undefined, edge: number | undefined): { readonly at: readonly number[]; readonly spacing: number | null } => {
@@ -223,7 +223,8 @@ export function readAnchorAssembly(el: BimElement): (AnchorAssemblyInput & { rea
  * place, an embedment longer than the rod); warnings are legal but worth a look.
  * Nothing here compares a value with a capacity or a code minimum.
  */
-export function anchorAssemblyFindings(a: AnchorAssemblyInput): AnchorFinding[] {
+export function anchorAssemblyFindings(a: AnchorAssemblyInput, units: UnitSystem = "metric"): AnchorFinding[] {
+  const n = (v: number) => fineLengthText(v, units);
   const out: AnchorFinding[] = [];
   const err = (code: string, message: string, rods?: readonly number[]) => out.push({ code, severity: "error", message, ...(rods ? { rods } : {}) });
   const warn = (code: string, message: string, rods?: readonly number[]) => out.push({ code, severity: "warning", message, ...(rods ? { rods } : {}) });
@@ -353,7 +354,8 @@ export function overhangMm(outer: Footprint, inner: Footprint): number {
  * under it, or a column that does not stand on the plate, is a warning.
  * Any class of element can be named; only a stated plan footprint is read.
  */
-export function anchorReferenceFindings(el: BimElement, elements: Readonly<Record<string, BimElement>>): AnchorFinding[] {
+export function anchorReferenceFindings(el: BimElement, elements: Readonly<Record<string, BimElement>>, units: UnitSystem = "metric"): AnchorFinding[] {
+  const n = (v: number) => fineLengthText(v, units);
   const a = readAnchorAssembly(el);
   if (!a) return [];
   const out: AnchorFinding[] = [];
@@ -377,9 +379,9 @@ export function anchorReferenceFindings(el: BimElement, elements: Readonly<Recor
 }
 
 /** Every finding for one assembly: its own geometry, then what it refers to. Empty for any other element. */
-export function allAnchorFindings(el: BimElement, elements: Readonly<Record<string, BimElement>>): AnchorFinding[] {
+export function allAnchorFindings(el: BimElement, elements: Readonly<Record<string, BimElement>>, units: UnitSystem = "metric"): AnchorFinding[] {
   const a = readAnchorAssembly(el);
-  return a ? [...anchorAssemblyFindings(a), ...anchorReferenceFindings(el, elements)] : [];
+  return a ? [...anchorAssemblyFindings(a, units), ...anchorReferenceFindings(el, elements, units)] : [];
 }
 
 /** Plate volume net of its holes (mm3): plan area x thickness, less one hole per rod. Null when the plate or its holes are not sized. */

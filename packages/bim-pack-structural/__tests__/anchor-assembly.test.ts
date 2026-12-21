@@ -70,6 +70,15 @@ describe("geometry validation", () => {
     expect(codes(good({ holeDiameterMm: 19.05 }), "error")).toEqual([]);
   });
 
+  it("describes the same overlong embedment in the project display units", () => {
+    const input = good({ rodEmbedmentMm: 508, rodLengthMm: 457.2 });
+    const warning = (units: "metric" | "imperial") =>
+      anchorAssemblyFindings(input, units).find(f => f.code === "embedment-exceeds-length")?.message;
+    expect(warning("metric")).toContain("508");
+    expect(warning("imperial")).toContain("20");
+    expect(warning("imperial")).not.toContain("mm");
+  });
+
   it("refuses embedment longer than the rod, allows equal, and says nothing projects then", () => {
     expect(codes(good({ rodEmbedmentMm: 451 }), "error")).toEqual(["embedment-exceeds-length"]);
     const equal = anchorAssemblyFindings(good({ rodEmbedmentMm: 450 }));
