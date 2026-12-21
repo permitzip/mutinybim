@@ -16,7 +16,7 @@ type Source = { name: string; blob: Blob; fileId?: string }
 async function preview(source: Blob | string, page: number, crop: Crop) {
   const [{ pdfjs }, { PDF_WORKER_SRC }] = await Promise.all([import('react-pdf'), import('@permitzip/bim-editor/assets/pdf-worker')])
   pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC
-  const data = typeof source === 'string' ? Uint8Array.from(atob(source.split(',')[1]!), c => c.charCodeAt(0)) : new Uint8Array(await source.arrayBuffer())
+  const data = typeof source === 'string' ? Uint8Array.from(atob(source.slice(source.indexOf(',') + 1)), c => c.charCodeAt(0)) : new Uint8Array(await source.arrayBuffer())
   const task = pdfjs.getDocument({ data })
   try {
     const pdf = await task.promise

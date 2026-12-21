@@ -61,7 +61,9 @@ export function useSheetImagesFrom(port: SheetImagesPort, projectId: string, mod
   }, [model])
   const [missing, setMissing] = useState<ReadonlyMap<string, string>>(new Map())
   useEffect(() => {
-    const ids = JSON.parse(pdfFiles) as string[]
+    const parsed: unknown = JSON.parse(pdfFiles)
+    if (!Array.isArray(parsed)) return
+    const ids = parsed.filter((id): id is string => typeof id === 'string')
     const controller = new AbortController()
     const check = (available: readonly { id: string }[]) => {
       if (controller.signal.aborted) return

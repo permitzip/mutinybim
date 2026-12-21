@@ -1,5 +1,6 @@
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
+import { explainPlanVisibility, type PlanVisibilityReport } from "@permitzip/bim-kernel";
 import { componentCatalogDigest, reviewComponentRatings, type ComponentRatingQuery, type PinnedComponentCatalog } from "@permitzip/bim-kernel";
 import {
   FULL_PDF_PAGE, pdfAspect, sheetPdfSchema,
@@ -764,6 +765,8 @@ export interface DimensionInViewSpec {
   /** How far the dimension line sits from the measured points (on paper). */
   readonly offset?: Measure;
   readonly kind?: "linear" | "aligned";
+  /** Linear only: measure along the page's horizontal or vertical, whichever the line runs (a grid line to a footing's centre or edge, across the grid). Default: horizontal. */
+  readonly direction?: "horizontal" | "vertical";
   readonly id?: string;
 }
 
@@ -1921,6 +1924,8 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     level: levelName(ctx, spec.level),
     ...(viewTemplateId ? { viewTemplateId } : {}),
     ...(spec.discipline ? { discipline: spec.discipline } : {}),
+    // A new structural floor plan starts on the compact notation; `documents.structuralAnnotation` turns it off or adds references.
+    ...(spec.discipline === "structure" && viewType === "floor_plan" ? { structuralAnnotation: { notation: "compact" as const, references: [] } } : {}),
     ...(spec.scale ? { scale: spec.scale } : {}),
     ...(spec.cutHeight ? { cutHeightMm: mm(spec.cutHeight, "Cut height") } : {}),
     ...(spec.viewTop !== undefined ? { viewTopMm: mm(spec.viewTop, "View top") } : {}),
@@ -2731,6 +2736,24 @@ function publicationReview(ctx: ScriptContext, input: PublicationMetadataInput) 
 
 export type { ComponentCatalog, ComponentRatingQuery, ComponentRatingReview, PinnedComponentCatalog } from "@permitzip/bim-kernel";
 
+/** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
+export interface StructuralAnnotationSpec {
+  readonly notation?: "compact" | "legacy";
+  readonly references?: readonly {
+    readonly id: string;
+    /** Where the marker sits on the plan. */
+    readonly at: { readonly x: Measure; readonly y: Measure };
+    /** The datum: a level's id with an optional offset from its floor... */
+    readonly level?: string;
+    readonly offset?: Measure;
+    /** ...or one stated elevation. */
+    readonly elevation?: Measure;
+    /** The part of the plan it governs; absent: the whole plan. */
+    readonly region?: { readonly min: { readonly x: Measure; readonly y: Measure }; readonly max: { readonly x: Measure; readonly y: Measure } };
+    readonly label?: string;
+  }[];
+}
+
 function requireConflictQuestions(ctx: ScriptContext): void {
   const slice = sliceOf(ctx);
   if (!slice || !sliceHoldsAll(slice, QUESTION_KIND)) {
@@ -2958,6 +2981,37 @@ export const documents = {
         .map((s) => sheetSummaryOf(model, s))
         .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.number.localeCompare(b.number, undefined, { numeric: true })),
     );
+  },
+  /**
+   * A framing plan's structural annotation (`view.props.structuralAnnotation`): `notation` "compact" prints each steel
+   * beam's compact key (section, studs, camber, each end's reaction, the offset from the reference TOS, a typed grade
+   * note) and each steel column's compact annotation; "legacy" keeps the older labels. `references` are the reference
+   * top-of-steel elevations the offsets are measured from: each has an `id`, a marker position `at`, a datum (a `level`
+   * id with an optional `offset`, or one stated `elevation`), an optional `region` of the plan it governs and a `label`.
+   * Replaces the view's record whole, so give every reference you want kept. Offsets are never stored: they are worked
+   * out from each beam's actual top of steel and the reference that applies to it.
+   */
+  structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void {
+    const view = ctx.model.find(viewId);
+    if (!view || view.kind !== "view") throw new ScriptRunError(`documents.structuralAnnotation: ${viewId} isn't a view in this model.`);
+    const references = (spec.references ?? []).map((r) => {
+      const datum = r.level !== undefined ? { levelId: r.level, ...(r.offset !== undefined ? { offsetMm: mm(r.offset, `Reference ${r.id} offset`) } : {}) } : r.elevation !== undefined ? { elevationMm: mm(r.elevation, `Reference ${r.id} elevation`) } : null;
+      if (!datum) throw new ScriptRunError(`documents.structuralAnnotation: reference ${r.id} needs a level (with an optional offset) or an elevation.`);
+      if ("levelId" in datum) {
+        const level = ctx.model.find(datum.levelId);
+        if (!level || level.kind !== "level") throw new ScriptRunError(`documents.structuralAnnotation: reference ${r.id}: ${datum.levelId} isn't a level in this model.`);
+      }
+      return {
+        id: r.id,
+        at: { x: mm(r.at.x, `Reference ${r.id} x`), y: mm(r.at.y, `Reference ${r.id} y`) },
+        ...datum,
+        ...(r.region ? { region: { minX: mm(r.region.min.x, "Region min x"), minY: mm(r.region.min.y, "Region min y"), maxX: mm(r.region.max.x, "Region max x"), maxY: mm(r.region.max.y, "Region max y") } } : {}),
+        ...(r.label !== undefined ? { label: r.label } : {}),
+      };
+    });
+    const record = { ...(spec.notation ? { notation: spec.notation } : {}), ...(spec.references ? { references } : {}) };
+    if (Object.keys(record).length === 0) throw new ScriptRunError("documents.structuralAnnotation: give a notation, references, or both.");
+    ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -3769,6 +3823,21 @@ export const documents = {
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
+  /**
+   * Why a plan draws what it draws, read-only: for each element on the plan's level (and each reaching in from another
+   * level) whether it is drawn, in ink or as halftone reference, or the reason it isn't; each placed tag and whether its
+   * element is drawn; and findings that name the view setting responsible (no view range, no discipline, another
+   * discipline's reference, other levels reaching in). The script must read the plan's elements and the views and
+   * placed tags: `reads.kinds` with `view`, `drawing_item` and the kinds in the plan.
+   */
+  planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport {
+    return onWorking(ctx, "documents.planVisibility", (model) => {
+      const view = viewIn(model, plan, "plan");
+      const report = explainPlanVisibility(model, view.id);
+      if (!report) throw new ScriptRunError(`${view.name} is a ${view.viewType.replace("_", " ")}, not a floor or ceiling plan.`);
+      return report;
+    });
+  },
   /** A schedule's rows as numbers and formatted display strings (the model as the script has it so far): from `offset`, at most `limit` (default 200). Pass `{ units: "display" }` to also convert numeric `cells`/`totals` into each column's display unit. */
   scheduleRows(ctx: ScriptContext, schedule: string, window: ScheduleRowsOptions = {}): ScheduleRows {
     return onWorking(ctx, "documents.scheduleRows", (model) => {
@@ -3871,6 +3940,8 @@ export const documents = {
       readonly askOf: string;
       readonly elementIds?: readonly string[];
       readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } };
+      /** Sheets, views and details the question is about ("see detail 4 on S-501"); each must exist. Not a pin: name elements or a point too. */
+      readonly documentRefs?: readonly { readonly kind: "sheet" | "view" | "detail"; readonly id: string; readonly detail?: string }[];
       readonly blocksIssue?: boolean;
       readonly closeBy?: string;
     },
@@ -3888,6 +3959,7 @@ export const documents = {
           anchor: {
             ...(spec.elementIds?.length ? { elementIds: [...spec.elementIds] } : {}),
             ...(spec.point ? { point: { levelId: spec.point.levelId, position: { x: spec.point.position.x, y: spec.point.position.y } } } : {}),
+            ...(spec.documentRefs?.length ? { documentRefs: spec.documentRefs.map((d) => ({ kind: d.kind, id: d.id, ...(d.detail ? { detail: d.detail } : {}) })) } : {}),
           },
           ...(spec.blocksIssue !== undefined ? { blocksIssue: spec.blocksIssue } : {}),
           ...(spec.closeBy ? { closeBy: spec.closeBy } : {}),
@@ -4779,7 +4851,7 @@ export const documents = {
         { x: mm(flat.from.x, "Dimension start x"), y: mm(flat.from.y, "Dimension start y") },
         { x: mm(flat.to.x, "Dimension end x"), y: mm(flat.to.y, "Dimension end y") },
       ],
-      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.refs ? { refs: flat.refs } : {}) },
+      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}) },
     });
     return itemId;
   },
