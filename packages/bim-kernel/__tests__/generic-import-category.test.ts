@@ -57,6 +57,11 @@ describe("generic imported geometry category resolution", () => {
     const withClass: ModelState = { ...model, elements: { ...model.elements, "imported-frame": classified } };
     expect(elementViewCategory(withClass.elements, classified)).toBe("structure");
     expect(elementLook(withClass, equipmentHidden, classified).visible).toBe(true);
+    expect(elementSolid(withClass, classified, 0)?.category).toBe("structure");
+    const plant = { ...imported, classId: "mep.mechanical_equipment" } as BimElement;
+    const asPlant = { ...model, elements: { ...model.elements, "imported-frame": plant } };
+    expect(elementLook(asPlant, equipmentHidden, plant).visible).toBe(false);
+    expect(elementSolid(asPlant, plant, 0)?.category).toBe("equipment");
     expect(model.elements["type-imported-frame"]?.kind === "part_type" && model.elements["type-imported-frame"].definition.category).toBe("generic");
   });
 });
