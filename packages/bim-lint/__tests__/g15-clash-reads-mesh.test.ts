@@ -8,9 +8,9 @@
  * all the way across, so the duct in the hollow was a hard clash.
  */
 import { MeshCache } from "@permitzip/bim-geometry";
-import { exampleFoldingLeaves, exampleRooftopUnit, setPartMeshProvider, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { exampleFoldingLeaves, exampleRooftopUnit, setPartMeshProvider, withUpgradePolicy, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { LintEngine } from "../src";
+import { LintEngine, mergeProposalChecksAsync } from "../src";
 import { clearanceRules } from "../src/rules/packs/spatial";
 import { config, FT, IN, Model, rulesFired, SUPPLY } from "./fixtures";
 
@@ -83,3 +83,51 @@ it("keeps a possible travel contact when the modeled obstacle's solid cannot be 
     read.mockRestore();
   }
 });
+
+// The float32 mesh rounds a local station just above 2^22 mm down by 0.2 mm.
+// Keep both parts on the same level and move only the tapered seat.
+it.each([[0, "clash-soft"], [-0.05, "clash-soft"], [7, "clash-hard"], [-60, null]] as const)(
+  "review and live clash checks agree at a seat offset of %s mm",
+  async (offsetMm, expected) => {
+    const base = 2 ** 22 + 0.2;
+    const unit = exampleRooftopUnit();
+    const model = unit.model!;
+    if ("schema" in model) throw new Error("Expected the sketch example");
+    const raised: PartTypeDefinition = {
+      ...unit,
+      model: {
+        ...model,
+        features: model.features.map(f => {
+          if (f.kind !== "extrude") return f;
+          if (f.id === "body") return { ...f, start: base + 350, end: base + 1300 };
+          if (f.id === "curb_ring") return { ...f, start: base, end: base + 350 };
+          return f;
+        }),
+      },
+    };
+    const seat: PartTypeDefinition = {
+      ...unit, typeName: "Taper", model: undefined, connectors: [],
+      geometry: [{ kind: "oriented_extrusion", axis: [1, 0, 0], profile: [[-635, base], [635, base - 42], [635, base]], z: -1143, height: 35 }],
+    };
+    const m = new Model();
+    const position = { x: 20 * FT, y: 20 * FT };
+    withUpgradePolicy(() => true, () => {
+      m.ok({ type: "place_part", partId: "unit", typeId: "raised", partType: raised, levelId: "lvl-roof", position, mark: "Unit" });
+      m.ok({ type: "place_part", partId: "seat", typeId: "taper", partType: seat, levelId: "lvl-roof", position, offsetMm, mark: "Seat" });
+    });
+    for (const provider of [null, mesh]) {
+      setPartMeshProvider(provider);
+      try {
+        const check = await mergeProposalChecksAsync(m.head, ["unit", "seat"]);
+        expect(check.top.map(f => f.rule)).toEqual(expected ? [expected] : []);
+        const engine = new LintEngine();
+        engine.build(m.head);
+        const hits = engine.check({ config: config() }).filter(f => f.rule.startsWith("clash-"));
+        expect(hits.map(f => f.rule)).toEqual(expected ? [expected] : []);
+        if (expected) expect(hits[0]!.message).toContain(provider ? "mesh hulls" : "feature boxes");
+      } finally {
+        setPartMeshProvider(mesh);
+      }
+    }
+  },
+);

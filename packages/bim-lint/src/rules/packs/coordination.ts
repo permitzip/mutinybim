@@ -134,11 +134,37 @@ function systemOf(el: BimElement | undefined): string | null {
   return el && (el.kind === "run_segment" || el.kind === "run_fitting") ? (el.systemId as string) : null;
 }
 
+/** Only native primitives and fixed extrusion assemblies with no projecting
+ * accessories can use their indexed feature bounds as a separation proof.
+ * A cut can take material away but cannot add to those bounds. */
+function hasExtrusionBounds(ctx: RuleContext, body: BodyRecord): boolean {
+  const part = body.elementId && ctx.model.elements[body.elementId];
+  if (!part || part.kind !== "part" || part.intakes) return false;
+  const type = ctx.model.elements[part.typeId];
+  if (type?.kind !== "part_type" || type.definition.connectors.some(c => c.intake)) return false;
+  const model = type.definition.model;
+  return !model || (!("schema" in model && model.schema === 3) &&
+    model.features.every(f => f.kind === "extrude" || f.kind === "mirror" || f.kind === "pattern"));
+}
+
 function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, far: number): PairMeasure {
   const a = body.pieces();
   const b = other.pieces();
   const element = b.length > 1 && other.elementId !== null ? ctx.model.elements[other.elementId] : undefined;
-  return element?.kind === "slab" ? measureSlabPair(a, b, element, other.box, far) : measurePair(a, b, far);
+  if (element?.kind === "slab") return measureSlabPair(a, b, element, other.box, far);
+  const result = measurePair(a, b, far);
+  // Hull vertices are Float32. Rounding out past a flat bearing face can
+  // turn contact into a hard clash. A separating plane in the original
+  // double-precision bounds proves there's no penetration. Keep the gap
+  // conservative so the clearance rule still reviews close pairs.
+  if (result.kind === "overlap" && (partApproximation(a) === "mesh hulls" || partApproximation(b) === "mesh hulls")) {
+    const x = body.box, y = other.box;
+    if ((x.max.x <= y.min.x || y.max.x <= x.min.x || x.max.y <= y.min.y || y.max.y <= x.min.y ||
+         x.max.z <= y.min.z || y.max.z <= x.min.z) && hasExtrusionBounds(ctx, body) && hasExtrusionBounds(ctx, other)) {
+      return { kind: "gap", gapMm: boxGap(x, y) };
+    }
+  }
+  return result;
 }
 
 /** The indexed wall box starts at its midpoint base. Preserve its world
