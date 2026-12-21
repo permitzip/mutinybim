@@ -29,7 +29,7 @@ it("models centered round bars at both axis heights without adding beams", async
       model = { ...res.model, revision: (model.revision + 1) as Revision };
     }
   });
-  const bars = Object.values(model.elements).filter(e => e.kind === "component" && e.classId === "struct.rebar");
+  const bars = Object.values(model.elements).filter(e => e.kind === "component").filter(e => e.classId === "struct.rebar");
   expect(bars).toHaveLength(5);
   const bounds = (mark: string) => {
     const bar = bars.find(b => b.values?.mark === mark)!;
