@@ -922,6 +922,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["column head", "post edges", "rafter", "timber joint", "sloped beam", "junctions"],
   },
   {
+    name: "sheet-pdf",
+    title: "Place a cropped PDF detail on a sheet",
+    builds: "Places part of a synthetic vector detail on a new sheet.",
+    topics: ["documents.placePdf", "PDF", "crop", "manufacturer detail"],
+  },
+  {
     name: "sheet-cover-logo",
     title: "Cover sheet with a logo, a title block picture and solid fills",
     builds: "Makes an ANSI B cover sheet with a custom title block whose top panel carries a made-up studio mark as a picture (PNG kept in the model), places the mark on the sheet by its top-left corner 40 mm wide (height from its shape), draws a solid black band (grey 0) and a mid-grey swatch, and lists the title block fonts the host serves.",

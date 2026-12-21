@@ -4761,6 +4761,18 @@ export interface TitleBlockGraphicSlotSpec {
 export interface TitleBlockGraphicImageSpec { readonly uri: string; readonly x: TitleBlockLength; readonly y: TitleBlockLength; readonly width?: TitleBlockLength; readonly height?: TitleBlockLength; readonly keepAspect?: boolean; readonly name?: string }
 /** A title block font face the host serves (documents.titleBlockFonts), ready for a title block definition's fonts. */
 export interface TitleBlockFontFace { readonly family: string; readonly weight: number; readonly file: string; readonly capHeight: number }
+export interface SheetPdfSpec {
+  /** Original PDF as a base64 data URI, one-based page and full displayed page width divided by height. */
+  readonly uri: string;
+  readonly page: number;
+  readonly aspect: number;
+  readonly crop?: { left: number; top: number; right: number; bottom: number };
+  readonly at: SheetPoint;
+  readonly width: Measure;
+  readonly name?: string;
+  readonly id?: string;
+}
+
 /** A picture for documents.placeImage: a PNG/JPEG data: URI (at most 200,000 characters; SVG refused), its top-left corner on the sheet (paper mm, y down), and a width and/or height. */
 export interface SheetImageSpec {
   readonly uri: string; readonly at: SheetPoint; readonly width?: Measure; readonly height?: Measure;
