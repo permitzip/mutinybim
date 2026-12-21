@@ -1610,6 +1610,19 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(footing?.args[8]).toEqual({ kind: "enum", value: "PILE_CAP" });
   }, 120_000);
 
+  it("polygon-footings-join: two overlapping footings joined into one L, written as IfcFooting with an L-shaped body", async () => {
+    const { model: m } = await run("polygon-footings-join");
+    const footings = ofKind(m, "component").filter((c) => field<string>(c, "category") === "footing");
+    // The joined footing (F1, absorbing F2) and a footing drawn as an L (F3).
+    expect(footings).toHaveLength(2);
+    for (const f of footings) expect(field<Record<string, unknown>>(f, "values")?.["struct.footing_outline"]).toEqual(expect.any(String));
+    expect(footings.map((f) => field<Record<string, unknown>>(f, "values")?.["struct.footing_joined_from"]).filter(Boolean)).toEqual(["F2"]);
+    const file = readStep(exportIfc({ model: m, project: { id: "polygon-footings-join", name: "L footing" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file)).toMatchObject({ IFCFOOTING: 2 });
+    expect(entityCounts(file).IFCARBITRARYCLOSEDPROFILEDEF ?? 0).toBeGreaterThanOrEqual(1);
+  }, 120_000);
+
   it("rooftop-unit: the unit on the roof, ducts sized from airflow down into the rooms, tagged, and scheduled", async () => {
     const { model: m, label } = await run("rooftop-unit");
     const unit = ofKind(m, "part").find((p) => field<string>(p, "mark") === "RTU-1");

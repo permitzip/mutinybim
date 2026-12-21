@@ -149,6 +149,8 @@ describe("an imported column or footing keeps its height, turn and height above 
     let checked = 0;
     for (const el of Object.values(source.elements)) {
       if (el.kind !== "column" && !(el.kind === "component" && el.category === "footing")) continue;
+      // A footing with a stored polygon outline (S-505's L) is not a level block: re-import keeps it linked, not editable.
+      if (el.kind === "component" && typeof el.values?.["struct.footing_outline"] === "string") continue;
       const got = of(el.id);
       if (!got) throw new Error(`Missing IFC placement for ${el.id}`);
       if (landedIds.has(got.id)) throw new Error(`${el.id} reused IFC placement ${got.id}`);

@@ -98,3 +98,7 @@ export { STRUCTURAL_READS, LOAD_PATH_READ_ID } from "./reads";
 export { footingUnsupported, footingUnsupportedAll, COLUMN_ON_BEAM_RULE_ID, FOOTING_UNSUPPORTED_RULE_ID, type StructFinding } from "./lint";
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
 export { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_COMPONENTS, STRUCTURAL_DETAIL_SYMBOLS, BAR_SIZES, barDiameterMm, standardHook, hookCenterline, hatchBox, type StandardHook } from "./detail-components";
+export { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, containsPoint, outlineProblem, outlineText, perimeter as footingPerimeter, polygonArea, readFootingOutline, unionPolygons, type OutlineRead, type UnionResult } from "./footing-outline";
+export { footingFootprintMm2, footingPlanOutline, statedFootingThicknessMm } from "./bodies";
+export { toLocal, toWorld } from "./footing-outline";
+export { outlineExtent } from "./footing-outline";

@@ -4,6 +4,7 @@ export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from 
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
 import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
+import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -141,7 +142,7 @@ import {
   DOOR_OPERATION_KEY, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   encodeGlazingDividers, readGlazingDividers, resolveDoorOperation, type GlazingDividers,
 } from "@permitzip/bim-pack-architecture";
-import { BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
+import { FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
@@ -2426,8 +2427,11 @@ export const building = {
     spec: {
       readonly level: string;
       readonly at: PlanPoint;
-      readonly width: Measure;
+      /** The rectangle's width; with `outline` it is not needed (the footing's size is the outline's bounding box). */
+      readonly width?: Measure;
       readonly depth?: Measure;
+      /** A simple polygon footprint (concave allowed) as corners relative to `at`, in the footing's frame, before `rotationDeg`. */
+      readonly outline?: readonly PlanPoint[];
       readonly thickness?: Measure;
       readonly rotationDeg?: number;
       readonly baseOffset?: Measure;
@@ -2440,11 +2444,24 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width });
+    let outlineValue: string | undefined;
+    let outlineSize: { widthMm: number; depthMm: number } | undefined;
+    if (spec.outline) {
+      if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
+      const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
+      const problem = outlineProblem(corners);
+      if (problem) throw new Error(`This footing outline can't be used: ${problem}. Give 3 or more corners of a simple polygon (no crossing edges, no repeated corners, some area).`);
+      outlineValue = outlineText(corners);
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      outlineSize = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
+    } else if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
+    const size = outlineSize ?? sizeMm({ width: spec.width!, depth: spec.depth ?? spec.width! });
     const mergedValues =
-      spec.material || spec.values || spec.thickness || spec.mark
+      spec.material || spec.values || spec.thickness || spec.mark || outlineValue
         ? {
             ...(spec.values ?? {}),
+            ...(outlineValue ? { [FOOTING_OUTLINE_KEY]: outlineValue } : {}),
             ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
             ...(spec.thickness ? { "struct.footing_thickness_mm": mm(spec.thickness, "Footing thickness") } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
@@ -2470,6 +2487,17 @@ export const building = {
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /**
+   * Join two or more footings into one whose footprint is the exact union of theirs (concave and L shapes kept, never a bounding
+   * rectangle). An explicit operation: nothing is merged because footings overlap. Tops, bottoms and thickness must match within
+   * `tolerance` (default 1 mm); a class, type or material difference refuses unless `onConflict: "keepSurvivor"`; tags or
+   * dimensions on a footing that goes away refuse unless `annotations: "drop"`. The survivor (the first, or `survivor`) keeps its
+   * id, mark, tags and the columns that bear on it; the others are deleted and their marks recorded in `struct.footing_joined_from`.
+   * Returns the survivor's id, the absorbed ids, the exact area and the concrete volume counted once.
+   */
+  joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFootingsResult {
+    return joinFootingsImpl(ctx, spec);
   },
   /** A round pile (`struct.pile`) of `diameter`, its top at `level` (plus optional `baseOffset`), running down by `length`; returns its id. */
   pile(

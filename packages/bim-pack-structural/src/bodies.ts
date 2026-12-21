@@ -5,6 +5,7 @@ import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
+import { polygonArea, readFootingOutline, toWorld } from "./footing-outline";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
 
 /**
@@ -178,30 +179,41 @@ export function drawnFootingThicknessMm(elements: Elements, el: BimElement): num
 
 const PAD_CLASS = "struct.footing_pad";
 
-/** A footing's block: its plan size and turn, from its top of footing down by `thickMm`. */
-function footingBlock(el: BimElement, floorMm: number, thickMm: number | null): readonly ClassSolidPart[] | null {
-  if (el.kind !== "component" || thickMm === null) return null;
-  const c = el.position;
+/**
+ * A footing's plan outline in the world: its stated polygon (`struct.footing_outline`, in its own frame) or, with none,
+ * the rectangle of its size turned by its rotation. Null when the size is no area or a stated outline can't be used.
+ */
+export function footingPlanOutline(el: BimElement): readonly Vec2[] | null {
+  if (el.kind !== "component") return null;
+  const stated = readFootingOutline("values" in el ? el.values : undefined);
+  if (stated.kind === "invalid") return null;
+  if (stated.kind === "ok") return stated.points.map((p) => toWorld(p, el.position, el.rotationDeg));
   const rad = (el.rotationDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
   const hx = el.size.x / 2;
   const hy = el.size.y / 2;
   if (!(hx > 0) || !(hy > 0)) return null;
+  return rectPoly(el.position, -hx, hx, -hy, hy, Math.cos(rad), Math.sin(rad));
+}
+
+/**
+ * A footing's footprint, mm²: the stated polygon's exact area, else its size box (as it always was). Null when a stated
+ * outline can't be used, so a footing with a broken outline reports no area or volume rather than a wrong one.
+ */
+export function footingFootprintMm2(el: BimElement): number | null {
+  if (el.kind !== "component") return null;
+  const stated = readFootingOutline("values" in el ? el.values : undefined);
+  if (stated.kind === "invalid") return null;
+  return stated.kind === "ok" ? polygonArea(stated.points) : Math.abs(el.size.x) * Math.abs(el.size.y);
+}
+
+/** A footing's block: its plan outline, from its top of footing down by `thickMm`. */
+function footingBlock(el: BimElement, floorMm: number, thickMm: number | null): readonly ClassSolidPart[] | null {
+  if (el.kind !== "component" || thickMm === null) return null;
+  const outline = footingPlanOutline(el);
+  if (!outline) return null;
   const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
   const topZ = floorMm + offMm;
-  return [
-    {
-      shape: {
-        form: "prism",
-        category: "structure",
-        role: "architecture",
-        outline: rectPoly(c, -hx, hx, -hy, hy, cos, sin),
-        z0: topZ - thickMm,
-        z1: topZ,
-      },
-    },
-  ];
+  return [{ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: topZ - thickMm, z1: topZ } }];
 }
 
 export const PAD_FOOTING_BODY: ClassSolidsRow = {

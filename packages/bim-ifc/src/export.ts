@@ -1706,7 +1706,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
         const shape = parts?.length === 1 ? parts[0]?.shape : null;
         if (shape?.form === "prism" && shape.z1 > shape.z0) {
-          body = geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: shape.z0 - offsetZ }, { x: el.size.x / 2, y: el.size.y / 2, z: shape.z1 - offsetZ });
+          // A footing with a stated polygon footprint (`struct.footing_outline`) is written as that outline extruded, in the footing's own frame.
+          const polygonal = typeof el.values?.["struct.footing_outline"] === "string" && shape.outline.length >= 3;
+          const turn = (-el.rotationDeg * Math.PI) / 180;
+          body = polygonal
+            ? geo.prism(shape.outline.map((p) => ({ x: (p.x - el.position.x) * Math.cos(turn) - (p.y - el.position.y) * Math.sin(turn), y: (p.x - el.position.x) * Math.sin(turn) + (p.y - el.position.y) * Math.cos(turn) })), shape.z0 - offsetZ, shape.z1 - shape.z0)
+            : geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: shape.z0 - offsetZ }, { x: el.size.x / 2, y: el.size.y / 2, z: shape.z1 - offsetZ });
         } else {
           warn(`${el.id}: this footing has no block to export. Check its thickness and class. The file keeps the footing without a body.`);
         }

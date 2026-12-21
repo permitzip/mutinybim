@@ -3,7 +3,8 @@ import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
-import { drawnFootingThicknessMm, precastBlockoutsOf, precastSectionOf } from "./bodies";
+import { outlineExtent } from "./footing-outline";
+import { drawnFootingThicknessMm, footingPlanOutline, precastBlockoutsOf, precastSectionOf } from "./bodies";
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
 
@@ -235,21 +236,21 @@ export const PRECAST_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
 function footingPlanGraphics(el: BimElement, ctx: PlanGraphicsContext): PlanGraphic[] | null {
   if (el.kind !== "component") return null;
   const c = el.position;
-  const rad = (el.rotationDeg * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const hx = el.size.x / 2;
-  const hy = el.size.y / 2;
+  const outline = footingPlanOutline(el);
+  if (!outline) return null;
   const out: PlanGraphic[] = [
     // Below-grade spread footing perimeter in dashed medium linework.
-    { form: "polyline", points: rectPoly(c, -hx, hx, -hy, hy, cos, sin), closed: true, pen: "medium", dash: "hidden" },
+    { form: "polyline", points: outline, closed: true, pen: "medium", dash: "hidden" },
   ];
   const mark = textVal(el, "mark");
+  const extent = outlineExtent(el.values, el.size);
   const sizeText = ctx.unitSystem === "metric"
-    ? `${lengthText(el.size.x, "metric")} × ${lengthText(el.size.y, "metric")}`
-    : `${feetInchesCompact(el.size.x)}×${feetInchesCompact(el.size.y)}`;
+    ? `${lengthText(extent.x, "metric")} × ${lengthText(extent.y, "metric")}`
+    : `${feetInchesCompact(extent.x)}×${feetInchesCompact(extent.y)}`;
   const text = mark ? `${mark} (${sizeText})` : sizeText;
-  const labelOffY = -(hy + Math.max(180, 2.4 * ctx.scale));
+  // The label sits under the footprint: below its lowest corner (a rectangle's bottom edge, as before).
+  const lowest = Math.min(...outline.map((p) => p.y));
+  const labelOffY = lowest - c.y - Math.max(180, 2.4 * ctx.scale);
   out.push({
     form: "tag_place",
     at: { x: c.x, y: c.y + labelOffY },

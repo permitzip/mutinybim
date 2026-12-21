@@ -1,4 +1,5 @@
 import type { PackClass, PackParameterSet, ServiceRow } from "@permitzip/bim-pack/runtime";
+import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, OUTLINE_MAX_VERTICES } from "./footing-outline";
 import { BLOCKOUTS_MAX_LENGTH } from "./blockouts";
 import { WIDE_FLANGE_SECTIONS } from "./sections";
 import { PRECAST_SECTIONS } from "./sections-precast";
@@ -66,6 +67,8 @@ export const STRUCT_PARAMETER_SET: PackParameterSet = {
     { key: "struct.serviceability.absolute_deflection_limit", label: "Absolute serviceability limit", classes: STRUCTURAL_BEAMS, valueType: "quantity", kind: "length", unit: "mm", group: "Structural design", description: "Explicit positive member-level absolute deflection limit. Project-wide criteria are outside this member setting.", ifc: { pset: "MutinyBIM_Structural", property: "AbsoluteDeflectionLimit" } },
     { key: "struct.occupancy", label: "Live load use", classes: DECKS, valueType: "text", group: "Structural", description: "The use the deck's live load comes from (struct.roof_ordinary, office_space).", ifc: { pset: "MutinyBIM_Structural", property: "LiveLoadUse" } },
     { key: "struct.footing_thickness_mm", label: "Footing thickness", classes: ["struct.footing"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Thickness of a concrete footing below its top of footing elevation (a pad footing without one is 18 in.).", ifc: { pset: "MutinyBIM_Structural", property: "FootingThickness" } },
+    { key: FOOTING_OUTLINE_KEY, label: "Footing outline", classes: ["struct.footing"], valueType: "text", maxLength: OUTLINE_MAX_VERTICES * 40, group: "Structural", description: "A footing's own polygon footprint as compact JSON: a list of [x, y] corners in mm in the footing's frame (relative to its position, before its rotation), a simple polygon, concave allowed. Absent: the footing is its width by depth rectangle. Set by building.footing's outline and building.joinFootings; its size stays the outline's bounding box.", ifc: { pset: "MutinyBIM_Structural", property: "FootingOutline" } },
+    { key: FOOTING_JOINED_KEY, label: "Joined from", classes: ["struct.footing"], valueType: "text", maxLength: 400, group: "Structural", description: "The marks of the footings a join absorbed into this one, kept as a record.", ifc: { pset: "MutinyBIM_Structural", property: "FootingJoinedFrom" } },
     { key: "struct.pile_length_mm", label: "Pile length", classes: ["struct.pile"], valueType: "quantity", kind: "length", unit: "mm", group: "Structural", description: "Length from the pile top to its tip. Specify a positive length on the pile or its type for takeoff and IFC export.", ifc: { pset: "MutinyBIM_Structural", property: "PileLength" } },
   ],
 };

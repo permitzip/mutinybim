@@ -192,6 +192,7 @@ From an add-on.
 | `struct.column_on_beam` | warning | 1 | `default`, `issue` | limits: Position only: it does not say the beam is strong enough. The column's base may be above the beam by up to struct.bearing_length's seat_gap_in, or below its top by up to the check's clash tolerance. | Column standing on a beam: the gravity load path does not yet carry its load into that beam |
 | `struct.column_head_contact` | warning | 1 | `default`, `coordination`, `issue` | none | A column head misses its intended underside |
 | `struct.pile_length_required` | error | 1 | `default`, `issue` | none | Pile with no valid length |
+| `struct.footing_outline_invalid` | error | 1 | `default`, `issue` | none | Footing with an outline that can't be used |
 
 ## systems
 

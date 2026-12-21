@@ -14,7 +14,7 @@ import { FOOTING_BODIES_SHEET, FOOTING_BODIES_SCHEDULE_VIEW, FOOTING_BODY_IDS, F
 const FT = 304.8;
 const IN = 25.4;
 const model: ModelState = createShowcaseDemoModel("showcase-s505");
-const [pad, strip, turned] = FOOTING_BODY_IDS as [string, string, string];
+const [pad, strip, turned, lshape] = FOOTING_BODY_IDS as [string, string, string, string];
 
 it("draws each footing from its top of footing down by its thickness", () => {
   const z = (id: string) => {
@@ -72,4 +72,13 @@ it("draws every footing's dashed outline on the plan, at its size and turn", () 
   if (s.kind !== "component") throw new Error("strip footing");
   const bare = { ...s, values: {} } as BimElement;
   expect(planGraphicsOf(bare, { ...ctx, elements: { ...model.elements, [strip]: bare } })).toBeNull();
+});
+
+it("measures the L-shaped footing from its outline, not its bounding rectangle", () => {
+  const m = measureElement(model.elements, model.elements[lshape]!);
+  const sqFt = FT * FT;
+  expect(m?.values["qto.area"]).toBeCloseTo((72 * sqFt) / 1e6, 6);
+  expect(m?.values["qto.volume"]).toBeCloseTo((72 * sqFt * Math.round(18 * IN)) / 1e9, 6);
+  const page = sceneToSvg(buildSheetSceneFor(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }));
+  expect(page).toContain("FB-L1");
 });

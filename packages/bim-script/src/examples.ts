@@ -1144,6 +1144,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
   },
   {
+    name: "polygon-footings-join",
+    title: "L-shaped footing and joined footings",
+    builds: "A 12 x 4 ft strip footing and a 4 x 10 ft footing overlapping at one end, joined with building.joinFootings into one exact L footprint (area 72 sq ft, not the 120 sq ft bounding rectangle), beside an L footing drawn directly from its corners. Two columns stand on the joined footing; a third footing at a different elevation is refused.",
+    topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "foundation", "concrete volume", "structure"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
