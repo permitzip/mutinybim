@@ -27,7 +27,7 @@ import { localBounds, paramNamed, partToWorld } from "../parts";
 import { placedGeometry } from "../part-placed";
 import { drawingHull, outlineRim } from "../view-mapping/outline";
 import { addOnAnnotationPoint, addOnRun, addOnTagCategory, addOnTagText, isAddOnRecord } from "./addon-kinds";
-import { tagFieldAliases } from "./tag-types";
+import { keepFallbackLine, tagFieldAliases } from "./tag-types";
 import { memberCategoryOf } from "./members";
 import { outlineAreaMm2, spaceAreaM2, spaceOutlines } from "../spaces/space-geometry";
 import { designOccupants } from "../spaces/space-use";
@@ -1152,10 +1152,11 @@ export function renderTagStyleLines(model: Pick<ModelState, "elements"> & { read
   const out: string[] = [];
   for (const line of lines) {
     // The shared template language: {field.path} and [optional groups] that drop when a field inside is empty.
-    const parsed = parseFieldTemplate(line);
+    const kept = keepFallbackLine(line);
+    const parsed = parseFieldTemplate(kept.template);
     if (parsed.ok) {
       const filled = fillTemplate(parsed.parts, (path) => tagFieldValue(model, el, path, opts));
-      if (filled.any && filled.text.trim()) out.push(filled.text.trim());
+      if ((filled.any || kept.keep) && filled.text.trim()) out.push(filled.text.trim());
       continue;
     }
     const fields = tagTemplateFields(line);
@@ -1223,7 +1224,7 @@ export function tagStyleResolution(model: Pick<ModelState, "elements"> & { reado
     }
   };
   for (const line of lines) {
-    const parsed = parseFieldTemplate(line);
+    const parsed = parseFieldTemplate(keepFallbackLine(line).template);
     if (parsed.ok) visit(parsed.parts);
   }
   return { omitted: [...omitted], flagged: [...flagged], unknown: [...unknown] };

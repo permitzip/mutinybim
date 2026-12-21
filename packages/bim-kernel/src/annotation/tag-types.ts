@@ -145,11 +145,20 @@ export function createTagStyleFromPreset(preset: TagStylePreset, styleId: string
   };
 }
 
+/**
+ * A style line that starts `!` right before a field or group (`!{struct.grade|GRADE ?}`) is kept when it is made only of
+ * fallbacks, so a missing value that matters shows on the sheet. Every other line drops when no field in it has a value.
+ * Returns the line without the mark, and whether it had one.
+ */
+export function keepFallbackLine(line: string): { readonly template: string; readonly keep: boolean } {
+  return /^!(?=[{[])/.test(line) ? { template: line.slice(1), keep: true } : { template: line, keep: false };
+}
+
 /** Field paths a style line names that no resolver answers: a dotted path outside every pack in force. Bare names depend on the element, so they are judged per element by `tagStyleResolution`. */
 export function unresolvableTagStyleFields(lines: readonly string[]): string[] {
   const out = new Set<string>();
   for (const line of lines) {
-    const parsed = parseFieldTemplate(line);
+    const parsed = parseFieldTemplate(keepFallbackLine(line).template);
     if (!parsed.ok) continue;
     for (const path of parsed.fields) if (path.includes(".") && !isResolvableFieldPath(path)) out.add(path);
   }

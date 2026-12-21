@@ -215,6 +215,31 @@ describe("structural tag styles: missing values and unknown fields", () => {
     inPack(() => expect(tagLines(m, tag("B1", "ts-flag"))).toEqual(["W16X26 GRADE ?"]));
   });
 
+  it("a line made only of fallbacks drops, unless it starts with ! to keep it", () => {
+    const lines = ["{struct.section}", "{struct.grade|GRADE ?}", "!{struct.grade|GRADE ?}", "!{struct.grade_note|NOTE ?}"];
+    const m = exec(frame(), { type: "create_tag_style", styleId: "ts-keep", name: "Keep", lines, appliesTo: ["beam"] });
+    inPack(() => {
+      // The plain fallback-only line drops as it always did; the marked ones stay, and only they.
+      expect(tagLines(m, tag("B1", "ts-keep"))).toEqual(["W16X26", "GRADE ?", "NOTE ?"]);
+      const graded = withValues(m, "B1", { "struct.grade": "A992" });
+      expect(tagLines(graded, tag("B1", "ts-keep"))).toEqual(["W16X26", "A992", "A992", "NOTE ?"]);
+      // A marked line with nothing to print at all (no fallback) still leaves no blank row.
+      const none = exec(frame(), { type: "create_tag_style", styleId: "ts-none", name: "None", lines: ["!{struct.camber}"], appliesTo: ["beam"] });
+      expect(tagLines(none, tag("B1", "ts-none"))).toEqual(["B1"]);
+    });
+  });
+
+  it("a ! that isn't followed by a field is text, as before", () => {
+    const m = exec(frame(), { type: "create_tag_style", styleId: "ts-bang", name: "Bang", lines: ["!NOTE {struct.section}"], appliesTo: ["beam"] });
+    inPack(() => expect(tagLines(m, tag("B1", "ts-bang"))).toEqual(["!NOTE W16X26"]));
+  });
+
+  it("a peer that can't keep fallback lines refuses them in words", () => {
+    const refused = inPack(() => withUpgradePolicy(() => false, () => executeCommand(frame(), { type: "create_tag_style", styleId: "ts-k", name: "K", lines: ["!{mark|MARK ?}"], appliesTo: ["duct"] })));
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error.message).toMatch(/older version/);
+  });
+
   it("refuses a style that names a dotted field no add-on answers", () => {
     inPack(() => {
       expect(() => exec(frame(), { type: "create_tag_style", styleId: "ts-bad", name: "Bad", lines: ["{struct.nope}"], appliesTo: ["beam"] })).toThrow(/No add-on in this model answers the field \{struct\.nope\}/);
