@@ -115,9 +115,15 @@ describe("structural tag styles: fields", () => {
       const zero = withValues(m, "B1", { "struct.camber": 0 });
       expect(tagFieldValue(zero, el(zero, "B1"), "struct.camber")).toBe("");
       expect((el(zero, "B1") as { values: Record<string, unknown> }).values["struct.camber"]).toBe(0);
-      const some = withValues(m, "B1", { "struct.camber": 0.75 * IN });
+      const some = withValues(m, "B1", { "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" });
       expect(tagFieldValue(some, el(some, "B1"), "struct.camber")).toBe("3/4");
-      const bad = withValues(m, "B1", { "struct.camber": -5 });
+      for (const raw of [0.75, 19.05]) {
+        const old = withValues(m, "B1", { "struct.camber": raw });
+        expect(tagFieldValue(old, el(old, "B1"), "struct.camber")).toBe("VERIFY UNITS");
+      }
+      const typed = withValues(m, "B1", { "struct.camber": 0.75, "struct.camber_unit": "in" });
+      expect(tagFieldValue(typed, el(typed, "B1"), "struct.camber")).toBe("3/4");
+      const bad = withValues(m, "B1", { "struct.camber": -5, "struct.camber_unit": "mm" });
       expect(tagFieldValue(bad, el(bad, "B1"), "struct.camber")).toBe("");
       const text = withValues(m, "B1", { "struct.camber": "three quarters" });
       expect(tagFieldValue(text, el(text, "B1"), "struct.camber")).toBe("");
@@ -163,7 +169,7 @@ describe("structural tag styles: presets and conditional lines", () => {
 
   it("a beam with a camber prints it after the section; a zero camber prints nothing", () => {
     const m = styleFromPreset(frame(), BEAM_PRESET, "ts-beam");
-    const cambered = withValues(m, "B1", { "struct.camber": 0.75 * IN });
+    const cambered = withValues(m, "B1", { "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" });
     const zero = withValues(m, "B1", { "struct.camber": 0 });
     inPack(() => {
       expect(tagLines(cambered, tag("B1", "ts-beam"))).toEqual(['W16X26 C=3/4"']);
@@ -282,7 +288,7 @@ describe("structural tag styles: drawing", () => {
   const words = (prims: Primitive[]) => prims.flatMap((p) => (p.kind === "text" ? [p.text] : []));
 
   it("draws the beam's words at the same paper size at 1/8\" and 1/4\" scale", () => {
-    const m = withValues(styleFromPreset(frame(), "structural.beam_size_camber", "ts-beam"), "B1", { "struct.camber": 0.75 * IN });
+    const m = withValues(styleFromPreset(frame(), "structural.beam_size_camber", "ts-beam"), "B1", { "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" });
     for (const scale of [48, 96]) {
       const texts = drawn(m, tag("B1", "ts-beam"), scale).filter((p) => p.kind === "text");
       expect(texts.map((t) => (t.kind === "text" ? t.text : ""))).toEqual(['W16X26 C=3/4"']);

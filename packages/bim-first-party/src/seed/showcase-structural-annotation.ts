@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import { quantityValues, type Command } from "@permitzip/bim-kernel";
 
 /**
  * S-509: the compact structural annotation on one framing plan.
@@ -46,8 +46,8 @@ interface BeamSample {
 }
 
 const BEAMS: readonly BeamSample[] = [
-  { mark: "G-1", section: "W18X35", topOffsetIn: 0, values: { "struct.camber": 0.75 * IN, "struct.stud_count": 24, "struct.grade_note": "65 KSI", "struct.reaction_start": 15 * KIP, "struct.reaction_end": 12.5 * KIP, "struct.reaction_source": SAMPLE_SOURCE, "struct.connection_start": "moment", "struct.connection_end": "moment" } },
-  { mark: "G-2", section: "W16X26", topOffsetIn: 0, values: { "struct.camber": 0, "struct.reaction_start": 8 * KIP, "struct.reaction_end": 9 * KIP, "struct.reaction_source": SAMPLE_SOURCE, "struct.connection_start": "moment", "struct.connection_end": "shear" } },
+  { mark: "G-1", section: "W18X35", topOffsetIn: 0, values: { ...quantityValues("struct.camber", 0.75 * IN, "mm"), "struct.stud_count": 24, "struct.grade_note": "65 KSI", "struct.reaction_start": 15 * KIP, "struct.reaction_end": 12.5 * KIP, "struct.reaction_source": SAMPLE_SOURCE, "struct.connection_start": "moment", "struct.connection_end": "moment" } },
+  { mark: "G-2", section: "W16X26", topOffsetIn: 0, values: { ...quantityValues("struct.camber", 0, "mm"), "struct.reaction_start": 8 * KIP, "struct.reaction_end": 9 * KIP, "struct.reaction_source": SAMPLE_SOURCE, "struct.connection_start": "moment", "struct.connection_end": "shear" } },
   { mark: "G-3", section: "W16X26", topOffsetIn: -6, values: { "struct.reaction_start": 11 * KIP, "struct.reaction_end": 11 * KIP, "struct.reaction_source": SAMPLE_SOURCE, "struct.connection_start": "shear", "struct.connection_end": "moment" } },
   { mark: "G-4", section: "W14X22", topOffsetIn: 0, values: {} },
 ];
