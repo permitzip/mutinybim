@@ -163,7 +163,7 @@ describe("structural detail components in the script kit", () => {
     expect(planNoteOf(options, "metric").split("\n").slice(1)).toEqual(planNoteOf(stored, "metric").split("\n").slice(1));
     expect(planNoteOf(options, "metric")).toContain("76 mm");
     expect(after.elements[manual.id]).toEqual(before.elements[manual.id]);
-    await expect(run((ctx) => drafting.structuralSymbolLinks(ctx), before)).rejects.toThrow(/every drawing item, slab and level/);
+    await expect(run((ctx) => { drafting.structuralSymbolLinks(ctx); }, before)).rejects.toThrow(/every drawing item, slab and level/);
   });
 
   it("refuses ambiguous links and protects managed options against raw overrides", async () => {
