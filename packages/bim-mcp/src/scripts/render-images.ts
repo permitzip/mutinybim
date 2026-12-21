@@ -416,10 +416,19 @@ function collectTargetViews(model: ModelState, requests: readonly ScriptRenderRe
   return [...seen.values()];
 }
 
+/** The linked-plan backgrounds these requests draw: the ones given, and the ones the host loads for their views. */
+export async function renderBackgrounds(model: ModelState, requests: readonly ScriptRenderRequest[], opts: Pick<RenderScriptRequestsOptions, "backgrounds" | "loadBackgrounds">): Promise<ViewBackgrounds> {
+  const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests.filter(r => r.linkedModels !== false)) : [];
+  const loaded = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
+  return { ...loaded, ...opts.backgrounds };
+}
+
 /**
  * Default host-side image renderer for `bim_run_script` (`ctx.render` / `markups.renderSheet`).
  * Renders each requested sheet or view at the requested region/DPI using `@permitzip/bim-kernel`
- * SVG output + `@resvg/resvg-js` when available.
+ * SVG output + `@resvg/resvg-js` when available. It draws on the calling
+ * thread: a server calls `renderViewsApart` (`../render/views`) instead, which
+ * runs this in a process with limits.
  */
 export async function renderScriptRequests(
   model: ModelState,
@@ -429,11 +438,7 @@ export async function renderScriptRequests(
   if (requests.length === 0) return [];
   const fontDirs = opts.fontDirs ?? [];
   const fontFiles = resolveRenderFontFiles({ fontFiles: opts.fontFiles, fontDirs });
-  const targetViews = opts.loadBackgrounds ? collectTargetViews(model, requests.filter(r => r.linkedModels !== false)) : [];
-  const loadedBackgrounds = opts.loadBackgrounds && targetViews.length > 0 ? await opts.loadBackgrounds(targetViews) : undefined;
-  const backgrounds: ViewBackgrounds = loadedBackgrounds
-    ? { ...loadedBackgrounds, ...(opts.backgrounds ?? {}) }
-    : (opts.backgrounds ?? {});
+  const backgrounds = await renderBackgrounds(model, requests, opts);
   const hasBackgrounds = Object.keys(backgrounds).length > 0;
   const linked3d = opts.linked3d ?? [];
   const out: ScriptRenderedImage[] = [];
