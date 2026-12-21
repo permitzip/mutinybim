@@ -1767,6 +1767,7 @@ export interface ScriptPullRequest {
   threads: { id: string; anchor?: ScriptPullAnchor & { label?: string }; resolved: boolean; comments: ScriptPullCommentView[] }[];
   events: (ScriptPullCommentView & { kind: string; branchHead: number; mainHead: number })[];
 }
+/** On a stale hosted pull request, a refresh records the summary as activity and keeps the discussion intact. */
 export interface BranchProposeMergeSpec { readonly summary?: string }
 export interface MergeCheckCounts { readonly error: number; readonly warning: number; readonly info: number }
 /** ran: false when the check couldn't run (note says why). */
