@@ -154,7 +154,7 @@ export type PlanSymbolLinkState = "current" | "stale" | "slab_missing" | "no_ele
  */
 export function planSymbolLinkState(elements: Readonly<Record<string, BimElement>>, note: string, slabId: string, units: UnitSystem): { readonly state: PlanSymbolLinkState; readonly current: string | null; readonly stated: string | null } {
   const elevations = note.split("\n").filter((l) => l.startsWith(TOSC_PREFIX));
-  const stated = elevations.length === 1 ? elevations[0]!.slice(TOSC_PREFIX.length) : null;
+  const stated = elevations.length === 1 ? elevations[0]?.slice(TOSC_PREFIX.length) ?? null : null;
   const slab = elements[slabId];
   if (!slab || slab.kind !== "slab" || ("deleted" in slab && slab.deleted)) return { state: "slab_missing", current: null, stated };
   const current = slabToscFigure(elements, slabId, units);
