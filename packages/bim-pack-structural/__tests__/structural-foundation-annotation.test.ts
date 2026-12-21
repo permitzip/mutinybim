@@ -5,6 +5,7 @@
  */
 import type { BimElement, ModelState, PlanGraphic, PlanGraphicsContext } from "@permitzip/bim-kernel";
 import { installedFirstPartyPacks, PackSet, withPackSet } from "@permitzip/bim-pack";
+import { FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, outlineText, stepsText } from "../src/footing-outline";
 import { footingCandidates, footingFor, foundationCallout } from "../src/foundation-annotation";
 import { STEEL_COLUMN_PLAN_GRAPHICS } from "../src/graphics";
 import { FT, twoBayFrame } from "./two-bay-frame";
@@ -38,6 +39,27 @@ describe("column to footing", () => {
   it("a column with nothing under it has no footing: none, not a nearby one", () => {
     const m = twoBayFrame({ withoutFooting: "C2B" }) as ModelState;
     inPack(() => expect(footingFor(m, m.elements["C2B"] as BimElement)).toEqual({ kind: "none" }));
+  });
+
+  it("checks the actual L footprint and prints its extents and variable thickness", () => {
+    const l = [{ x: -FT, y: -FT }, { x: 5 * FT, y: -FT }, { x: 5 * FT, y: FT },
+      { x: FT, y: FT }, { x: FT, y: 3 * FT }, { x: -FT, y: 3 * FT }];
+    const m = withValues(m0, "F1A", { [FOOTING_OUTLINE_KEY]: outlineText(l), [FOOTING_STEPS_KEY]: stepsText([
+      { thicknessMm: FT, outlines: [l] },
+      { thicknessMm: 2 * FT, outlines: [[l[0]!, l[1]!, l[2]!, { x: -FT, y: FT }]] },
+    ]) });
+    inPack(() => {
+      const col = m.elements.C1A as BimElement;
+      expect(footingFor(m, col)).toMatchObject({ kind: "ok", footingId: "F1A" });
+      expect(foundationCallout(m, col, "W8X10", "imperial").footing[0]).toBe(`F1A EXTENTS 6'-0"X4'-0" THK VARIES`);
+      const notch = patch(m, "C1A", { position: { x: 2 * FT, y: 2 * FT } });
+      expect(footingCandidates(notch, "C1A")).toEqual([]);
+    });
+  });
+
+  it("flags a named component that is no longer a footing", () => {
+    const m = withValues(patch(m0, "F1A", { category: "casework", classId: undefined }), "C1A", { "struct.footing": "F1A" });
+    inPack(() => expect(footingFor(m, m.elements.C1A as BimElement)).toEqual({ kind: "named_missing", name: "F1A" }));
   });
 
   it("two footings under a column is ambiguous until the engineer names one", () => {

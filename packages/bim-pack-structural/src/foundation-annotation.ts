@@ -1,4 +1,5 @@
 import { lengthText, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { outlineExtent, readFootingSteps } from "./footing-outline";
 import { drawnFootingThicknessMm } from "./bodies";
 import { frameSupportsOf, type FrameFooting } from "./frame";
 import { BEARING_HEIGHT_MM, onFooting } from "./load-path";
@@ -14,7 +15,7 @@ import { BEARING_HEIGHT_MM, onFooting } from "./load-path";
  * 3. no answer: "none" when nothing is under it, "ambiguous" when two or more footings qualify. Proximity alone
  *    is never enough, and an ambiguous column is left for a person to settle.
  *
- * There is no native base-plate object yet, so the base plate is what the engineer states on the column
+ * The compact key uses the base plate notes the engineer states on the column
  * (`struct.base_plate` for the mark, `struct.base_plate_size`), each printed as typed.
  */
 
@@ -39,7 +40,7 @@ export function footingFor(model: Pick<ModelState, "elements">, column: BimEleme
   const named = textOf(own(column, "struct.footing"));
   if (named) {
     const f = model.elements[named];
-    return f && f.kind === "component" && !("deleted" in f && f.deleted) ? { kind: "ok", footingId: named, how: "named" } : { kind: "named_missing", name: named };
+    return f?.kind === "component" && !("deleted" in f && f.deleted) && frameSupportsOf(model).footings.some((pad) => pad.id === named) ? { kind: "ok", footingId: named, how: "named" } : { kind: "named_missing", name: named };
   }
   const found = footingCandidates(model, column.id);
   if (found.length === 1) return { kind: "ok", footingId: found[0]!.id, how: "geometry" };
@@ -70,9 +71,14 @@ export function foundationCallout(model: Pick<ModelState, "elements">, column: B
     const frame = frameSupportsOf(model).footings.find((x) => x.id === choice.footingId);
     if (f && f.kind === "component") {
       const mark = textOf(own(f, "mark")) || textOf((f as { readonly mark?: unknown }).mark);
-      const thickness = drawnFootingThicknessMm(model.elements, f);
-      const dims = [f.size.x, f.size.y, thickness].filter((n): n is number => typeof n === "number" && n > 0).map((n) => lengthText(n, units).replace(/ /g, "")).join("X");
-      const head = [mark, dims].filter((x) => x).join(" ");
+      // A polygon's schedule dimensions describe its extents. The original
+      // rectangular size can be stale, and stepped bottoms have no single depth.
+      const extent = outlineExtent(f.values, f.size);
+      const steps = readFootingSteps(f.values);
+      const thickness = steps.kind === "none" ? drawnFootingThicknessMm(model.elements, f) : null;
+      const dims = [extent.x, extent.y, thickness].filter((n): n is number => typeof n === "number" && n > 0).map((n) => lengthText(n, units).replace(/ /g, "")).join("X");
+      const depth = steps.kind === "ok" ? "THK VARIES" : steps.kind === "invalid" ? "CHECK THK" : "";
+      const head = [mark, frame?.outline ? "EXTENTS" : "", dims, depth].filter((x) => x).join(" ");
       if (head) footing.push(head);
       if (frame) footing.push(lengthText(frame.topZMm, units));
     }
