@@ -1147,6 +1147,48 @@ export default defineScript({
     topics: ["acoustics", "acoustic treatment", "absorption", "cut list", "BOM", "takeoff"],
   },
   {
+    name: "anchorage.assembly",
+    summary: "Model one base plate with its anchor rods as one element (struct.anchor_assembly): plate width, depth, thickness and hole diameter; rod diameter, length and embedment; rods by rectangular pattern (nx, ny, spacing and/or edge distance) or an explicit coordinate list in the plate frame; plate rotation and placement; optional ids of the supported column and the concrete under it. Everything is stored as given. Nothing is designed, defaulted or computed from a capacity. Refuses in words on invalid geometry; a plate larger than its support is only a warning. Draws plan, section and 3D; feeds anchorage.schedules.",
+    signature: "assembly(ctx: ScriptContext, spec: AnchorAssemblySpec): string",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["anchor rod", "anchor bolt", "base plate", "anchorage", "embedment", "rod pattern", "rod coordinates", "column base", "pedestal", "struct.anchor_assembly"],
+  },
+  {
+    name: "anchorage.update",
+    summary: "Change an assembly: placement, rotation, plate or rod values, rod pattern or coordinates, or the column and support it names (null clears). The same checks as assembly. A new plate width or depth recreates the element under the same id.",
+    signature: "update(ctx: ScriptContext, id: string, patch: AnchorAssemblyUpdate): void",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["anchor rod", "base plate", "edit", "move", "rotate", "resize"],
+  },
+  {
+    name: "anchorage.read",
+    summary: "Read an assembly back: placement, plate and rod values, rod coordinates in the plate frame and in plan, projection, net plate volume and weight (geometry only, at steel's nominal density), the names it carries and its findings.",
+    signature: "read(ctx: ScriptContext, id: string): AnchorAssemblyRead",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["anchor rod", "base plate", "plate weight", "plate volume", "rod coordinates"],
+  },
+  {
+    name: "anchorage.findings",
+    summary: "The geometric findings for one assembly: errors (non-positive sizes, hole smaller than rod, rods off the plate or overlapping, duplicate coordinates, count mismatch, embedment over length, missing referenced element) and warnings (plate larger than its support, column larger than plate, no projection). Capacity is never judged.",
+    signature: "findings(ctx: ScriptContext, id: string): AnchorFinding[]",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["anchor rod", "base plate", "validation", "edge distance", "overlap", "duplicate rods"],
+  },
+  {
+    name: "anchorage.patternCoordinates",
+    summary: "The rod centres a rectangular pattern gives on a plate, in the plate frame (origin at its centre), from counts and spacing and/or edge distance, so a custom list can start from one.",
+    signature: "patternCoordinates(plate: { width: Measure; depth: Measure }, pattern: AnchorRectangularPattern): { x: Measure; y: Measure }[]",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["rod pattern", "rod coordinates", "edge distance", "spacing"],
+  },
+  {
+    name: "anchorage.schedules",
+    summary: "Create the Anchor Rod Schedule and the Base Plate Schedule as two live schedule views. Plate volume and weight are geometry-derived; material columns are free labels. Rows update when an assembly is edited.",
+    signature: "schedules(ctx: ScriptContext, ids: { anchorRods: string; basePlates: string }): { anchorRods: string; basePlates: string }",
+    example: KIT_EXAMPLE_SOURCES["anchor-base-plates"]!,
+    topics: ["anchor rod schedule", "base plate schedule", "schedule", "anchorage"],
+  },
+  {
     name: "parts.part",
     summary: "Build a part with optional sizes, plan graphics and an assembly of components. Define internal ports, section links, a schematic, performance curves and an operating schedule in assembly. See the equipment-assembly example. Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.",
     signature: "part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[]; sizes?: {name: string; values: Record<string, number | string | boolean>}[]; planDisplay?: \"model\" | \"symbol\" | \"both\"; visualAsset?: PartTypeDefinition[\"visualAsset\"]; assembly?: Pick<PartTypeDefinition, \"sections\" | \"sectionLinks\" | \"schematic\" | \"curves\" | \"scheduleKey\"> }): PartBuilder",
@@ -1712,6 +1754,15 @@ export default defineScript({
     signature: "compareWallAlternatives(ctx: ScriptContext, spec: WallAlternativesSpec): WallAlternativesResult",
     example: layout(`    // On the saved sample-office revision 7, wall-a-1 runs from (0, 0) to (4000, 0) mm.\n    const base = { modelId: "sample-office", revision: 7 };\n    const result = building.compareWallAlternatives(ctx, { wallIds: ["wall-a-1"], alternatives: [\n      { label: "Extend to the east", base, command: { type: "move_line_end", elementId: "wall-a-1", end: "end", to: { x: 5000, y: 0 } } },\n      { label: "Shorten to the west", base, command: { type: "move_line_end", elementId: "wall-a-1", end: "end", to: { x: 3000, y: 0 } } },\n    ] });\n    // The changes from the same 4 m wall are +1 m and -1 m. Nothing is applied.\n    ctx.report("Wall alternatives", result);`, '{ levels: true, kinds: ["wall"] }'),
     topics: ["design alternatives", "compare proposed edits", "wall centreline", "saved base", "dry run"],
+  },
+  {
+    name: "building.resizeOpening",
+    summary: "Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.",
+    signature: "resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(8), width: units.in(36) });\n    building.resizeOpening(ctx, door, { width: units.in(40) });`),
+    topics: ["set_opening_size", "resize opening", "architecture"],
+    // Keep edits discoverable without displacing placement queries about a dimension.
+    searchPhrases: ["resize door", "resize window", "resize existing window", "resize existing door", "change door width", "change door height", "change window width", "change window height", "set opening size"],
   },
   {
     name: "building.moveOpening",
@@ -4883,10 +4934,10 @@ export default defineScript({
   },
   {
     name: "branches.proposeMerge",
-    summary: "Request a merge proposal for the current hosted branch. Check its parent before proposing. A nested branch targets its parent branch. A top-level branch targets Main. Once a nested branch's parent has merged into Main, it targets Main (re-parent on merge), compared from where the branch started on that parent: the parent's work is already on Main, so only this branch's own edits are proposed and Main changing a field it changed is listed in `conflicts`. The preview submits nothing: on hosted MutinyBIM it shows the proposal the editor's Propose merge would save (`proposal`: target, both heads, parts, conflicts). The person approves every apply; the branch approval rule never covers it. The apply then saves that proposal for the person, naming the assistant, or refuses it as stale. Proposing an unchanged branch again refreshes it (`refreshed`). It needs edit access to the branch and its target. A proposal does not approve or apply changes. Where available, read `proposal.checks` in `branches.list` or `branches.current` for clashes, validation and Print Proof on changed sheets. The target branch can require complete checks with no errors on the latest revision. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.",
+    summary: "Request a merge proposal for the current hosted branch. Check its parent before proposing. A nested branch targets its parent branch. A top-level branch targets Main. Once a nested branch's parent has merged into Main, it targets Main (re-parent on merge), compared from where the branch started on that parent: the parent's work is already on Main, so only this branch's own edits are proposed and Main changing a field it changed is listed in `conflicts`. The preview submits nothing: on hosted MutinyBIM it shows the proposal the editor's Propose merge would save (`proposal`: target, both heads, parts, conflicts). The person approves every apply; the branch approval rule never covers it. The apply then saves that proposal for the person, naming the assistant, or refuses it as stale. For a stale open pull request, the author or owner can submit the latest revisions with the same operation. The preview names the discussion (`proposal.refreshes`) and version (`proposal.pull_version`). A refresh keeps the title, body, reviewers and threads, and adds the summary to the activity log. If the discussion changes during approval, preview again. It needs edit access to the branch and its target. A proposal does not approve or apply changes. Where available, read `proposal.checks` in `branches.list` or `branches.current` for clashes, validation and Print Proof on changed sheets. The target branch can require complete checks with no errors on the latest revision. On a model server that doesn't review merges (no approval provider), it is refused at the preview and no proposal is made. Run in its own script without model edits.",
     signature: "proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void",
     example: layout(`    branches.proposeMerge(ctx, { summary: "Ready for review" });\n    ctx.label("Propose merge for review");`, "{}"),
-    searchPhrases: ["merge branch", "merge a branch into main", "propose branch merge", "send branch for review", "request review before merging to main", "submit branch for approval", "merge to main", "propose after parent merged"],
+    searchPhrases: ["merge branch", "merge a branch into main", "propose branch merge", "send branch for review", "request review before merging to main", "submit branch for approval", "merge to main", "refresh pull request", "refresh stale pull request", "resubmit updated branch", "submit latest revisions for review", "update merge proposal"],
     topics: ["branch", "branches", "merge", "propose merge", "pull request", "hosted branch"],
   },
   {
@@ -5013,6 +5064,14 @@ export default defineScript({
     example: KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "",
     searchPhrases: ["fire rating from the IFC file", "one imported IFC property", "imported net side area"],
     topics: ["ifc", "import", "imported", "property", "quantity", "pset", "qto", "fire rating", "net side area"],
+  },
+  {
+    name: "ifc.mesh",
+    summary: "The mesh file a part (or part type) takes its shape from, when it came in from an IFC file as a free-form mesh (a triangulated or polygonal face set, a faceted brep): `digest` (sha384, the file is kept beside the model under it, never inline), `fileId` (its `mesh_file` record), `vertices`, `triangles`, `bounds` in the part's own frame (mm), `volumeMm3` and `areaMm2` measured from the mesh, `bytes`, and `loaded` (whether this host has the file, so the part draws). Parts of one shape share one file. Such a part can be moved, copied, deleted and scheduled; `shapeEditable` is always false. Null for any other element. Read-only.",
+    signature: "mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null",
+    example: KIT_EXAMPLE_SOURCES["ifc-mesh"] ?? "",
+    searchPhrases: ["imported mesh object", "what mesh file does this part use", "volume of an imported mesh", "triangle count of an imported object", "object imported as triangles", "IFC faceted brep imported as a part"],
+    topics: ["ifc", "import", "imported", "mesh", "mesh file", "triangulated face set", "faceted brep", "tessellation", "volume", "surface area", "digest", "free-form"],
   },
   {
     name: "ifc.holes",
