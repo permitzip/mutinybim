@@ -5079,6 +5079,14 @@ export default defineScript({
     topics: ["ifc", "import", "imported", "property", "quantity", "pset", "qto", "fire rating", "net side area"],
   },
   {
+    name: "ifc.mesh",
+    summary: "The mesh file a part (or part type) takes its shape from, when it came in from an IFC file as a free-form mesh (a triangulated or polygonal face set, a faceted brep): `digest` (sha384, the file is kept beside the model under it, never inline), `fileId` (its `mesh_file` record), `vertices`, `triangles`, `bounds` in the part's own frame (mm), `volumeMm3` and `areaMm2` measured from the mesh, `bytes`, and `loaded` (whether this host has the file, so the part draws). Parts of one shape share one file. Such a part can be moved, copied, deleted and scheduled; `shapeEditable` is always false. Null for any other element. Read-only.",
+    signature: "mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null",
+    example: KIT_EXAMPLE_SOURCES["ifc-mesh"] ?? "",
+    searchPhrases: ["imported mesh object", "what mesh file does this part use", "volume of an imported mesh", "triangle count of an imported object", "object imported as triangles", "IFC faceted brep imported as a part"],
+    topics: ["ifc", "import", "imported", "mesh", "mesh file", "triangulated face set", "faceted brep", "tessellation", "volume", "surface area", "digest", "free-form"],
+  },
+  {
     name: "ifc.holes",
     summary: "The holes in a wall or slab, each with where it came from: a wall's doors, windows and openings (an imported IFC opening nothing fills is a plain `opening` with the file's GlobalId), `from`/`to` along the wall and `bottom`/`top` above its base; a slab's holes as `corners` and `areaM2`. For walls include `opening` in `reads.kinds`. Read-only.",
     signature: "holes(ctx: ScriptContext, hostId: string): IfcHolesRead",
