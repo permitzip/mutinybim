@@ -4501,7 +4501,7 @@ export default defineScript({
     summary: "Check each linked composite deck note against its slab's current top elevation. Read all slabs, drawing items and levels. Manual notes are omitted. A missing slab or an ambiguous elevation line needs review.",
     signature: "structuralSymbolLinks(ctx: ScriptContext): readonly StructuralSymbolLink[]",
     example: layout(`    ctx.report("Slab elevations on deck notes", drafting.structuralSymbolLinks(ctx));`, '{ levels: true, kinds: ["drawing_item", "slab"] }'),
-    searchPhrases: ["stale slab elevation", "check deck notes", "find linked deck symbols"],
+    searchPhrases: ["stale slab elevation", "check deck notes", "find linked deck symbols", "slab note no longer matches"],
     topics: ["structural", "slab elevation", "linked notes", "TOSC", "stale"],
   },
   {
@@ -4509,7 +4509,10 @@ export default defineScript({
     summary: "Update only the TOSC line on a linked composite deck symbol. Keep the other words, leader and note layout. A missing or sloped slab, manual note or ambiguous elevation line cannot be refreshed.",
     signature: "refreshStructuralSymbol(ctx: ScriptContext, itemId: string): void",
     example: layout(`    const stale = drafting.structuralSymbolLinks(ctx).find((link) => link.state === "stale");
-    if (stale) drafting.refreshStructuralSymbol(ctx, stale.itemId);
+    if (stale) {
+      ctx.note({ publicNote: "Match the linked deck note to its slab elevation." });
+      drafting.refreshStructuralSymbol(ctx, stale.itemId);
+    }
     ctx.report("Refreshed deck note", stale?.itemId ?? "None needed");`, '{ levels: true, kinds: ["drawing_item", "slab"] }'),
     searchPhrases: ["refresh TOSC", "update slab elevation note", "refresh linked deck symbol"],
     topics: ["structural", "deck", "slab elevation", "refresh", "TOSC"],

@@ -130,7 +130,7 @@ describe("structural detail components in the script kit", () => {
 
   it("refreshes one linked elevation without changing note placement, measurements or manual text", async () => {
     const reads = planSymbols.manifest.reads;
-    const start = emptyModel();
+    const start = { ...emptyModel(), settings: { ...DEFAULT_SETTINGS, strictProvenance: true } };
     const output = await runScript(planSymbols, { slice: sliceModel(start, reads, [], FEATURES), values: {}, scriptHash: "symbols" });
     const before = applyOutput(start, output);
     const level = before.elements["EXAMPLE-PLAN-SYMBOLS-L1"];
@@ -149,6 +149,7 @@ describe("structural detail components in the script kit", () => {
       kind: "layout", reads, parameters: {},
       run(ctx) {
         expect(drafting.structuralSymbolLinks(ctx)).toEqual([expect.objectContaining({ itemId: linked.id, state: "stale" })]);
+        ctx.note({ publicNote: "Refresh the linked elevation in the test detail." });
         drafting.refreshStructuralSymbol(ctx, linked.id);
         expect(drafting.structuralSymbolLinks(ctx)).toEqual([expect.objectContaining({ itemId: linked.id, state: "current" })]);
       },
