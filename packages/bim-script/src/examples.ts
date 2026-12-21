@@ -385,6 +385,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "title block", "long project name", "text fit", "wrap", "shrink", "overflow", "print proof", "drawing area", "viewport overhang", "issuable"],
   },
   {
+    name: "sheet-guides",
+    title: "Use a four-column title block grid",
+    builds: "Places a two-column note using nonprinting alignment guides.",
+    topics: ["documents.alignmentGuides", "sheet guides", "column span"],
+  },
+  {
     name: "sheet-layout-edits",
     title: "Move a viewport, edit a table's rows and note the sheet frame",
     builds: "One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",

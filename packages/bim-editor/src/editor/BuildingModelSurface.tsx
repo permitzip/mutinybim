@@ -6429,11 +6429,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               const old = request.sheet.props?.fields ?? {}
               const fields: Record<string, string> = { ...input.fields }
               for (const key of Object.keys(old)) if (!(key in fields)) fields[key] = ''
-              return submitWithUndo({ type: 'set_sheet_properties', sheetId: request.sheet.id, number: input.number, name: input.name, titleBlock: input.titleBlock, titleBlockRow: input.titleBlockRow, fields, ...sheetCategoryCommandFields(input, 'edit') }, `update sheet ${input.number}`)
+              return submitWithUndo({ type: 'set_sheet_properties', sheetId: request.sheet.id, number: input.number, name: input.name, titleBlock: input.titleBlock, ...(input.showAlignmentGuides !== undefined ? { showAlignmentGuides: input.showAlignmentGuides } : {}), titleBlockRow: input.titleBlockRow, fields, ...sheetCategoryCommandFields(input, 'edit') }, `update sheet ${input.number}`)
             }
             const id = newId('sheet')
             const fields = Object.fromEntries(Object.entries(input.fields).filter(([, v]) => v.trim() !== ''))
-            const refusal = submitWithUndo({ type: 'create_sheet', sheetId: id, number: input.number, name: input.name, titleBlock: input.titleBlock, ...(input.titleBlockRow ? { titleBlockRow: input.titleBlockRow } : {}), fields, ...sheetCategoryCommandFields(input, 'create') }, `create sheet ${input.number}`)
+            const refusal = submitWithUndo({ type: 'create_sheet', sheetId: id, number: input.number, name: input.name, titleBlock: input.titleBlock, ...(input.showAlignmentGuides !== undefined ? { showAlignmentGuides: input.showAlignmentGuides } : {}), ...(input.titleBlockRow ? { titleBlockRow: input.titleBlockRow } : {}), fields, ...sheetCategoryCommandFields(input, 'create') }, `create sheet ${input.number}`)
             if (!refusal) openItem({ kind: 'sheet', id })
             return refusal
           }}

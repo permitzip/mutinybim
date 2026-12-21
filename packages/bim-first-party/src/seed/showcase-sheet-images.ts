@@ -37,6 +37,7 @@ export function showcaseSheetImagesTitleBlock(): TitleBlockRow {
     name: "Sample Studio ANSI B",
     definition: {
       schema: 1,
+      alignmentGuides: { columns: 4, rows: 2, centerlines: true },
       paperName: "ANSI B",
       paperMm: { x: 17 * 25.4, y: 11 * 25.4 },
       marginsMm: { top: 10, right: 10, bottom: 10, left: 12.7 },
@@ -82,6 +83,7 @@ export function showcaseSheetImagesSheet(): readonly Command[] {
       type: "create_sheet",
       sheetId: SHEET_IMAGES_SHEET,
       number: "G-075",
+      showAlignmentGuides: true,
       // Short enough for one line of the 68 mm SHEET TITLE at its own 3 mm size.
       name: "COVER: PICTURES AND FILLS",
       titleBlockRow: showcaseSheetImagesTitleBlock(),

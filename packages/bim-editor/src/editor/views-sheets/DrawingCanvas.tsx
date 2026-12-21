@@ -1,5 +1,7 @@
 'use client'
 
+import { AlignmentGuides } from './AlignmentGuides'
+import { sheetAlignmentGuides, snapSheetDelta, viewportFrameSize } from '@permitzip/bim-kernel'
 import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { clientOnly as dynamic } from '@permitzip/bim-editor/client-only'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -557,6 +559,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   }, [model, sheet])
 
   const active = activeId ? placed.find((p) => p.viewport.id === activeId) ?? null : null
+  const grid = useMemo(() => sheet?.kind === 'sheet' && !active ? sheetAlignmentGuides(sheet) : null, [sheet, active])
   const activeDrafting = active?.view.viewType === 'detail'
   const targetView = target.kind === 'detail' ? model.elements[target.viewId] : undefined
   const openView = targetView?.kind === 'view' && !targetView.deleted ? targetView : null
@@ -644,6 +647,10 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const [hoverSnap, setHoverSnap] = useState<SnapPoint | null>(null)
   const [tagHover, setTagHover] = useState<{ readonly hit: TagTargetHit; readonly head: Vec2; readonly label: string } | null>(null)
   const snapReach = SNAP_REACH_MM / Math.max(zoom, 0.25)
+  const snapTravel = (box: Rect, from: Vec2, to: Vec2): Vec2 => {
+    const delta = snapSheetDelta(grid, box, { x: to.x - from.x, y: to.y - from.y }, snapReach)
+    return { x: from.x + delta.x, y: from.y + delta.y }
+  }
   /** Drawn items picked besides the selection (Shift+click), for modify operations on several. */
   const [alsoPicked, setAlsoPicked] = useState<readonly string[]>([])
   /** Sheet viewports picked besides the selection (Shift+click), for moving or removing several together. */
@@ -1813,6 +1820,11 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
       case 'note-new':
         setDrag({ ...drag, b: at })
         break
+      case 'move': {
+        const box = grid && !e.altKey && dragStarted(drag.from, at, pxPerMm) ? placed.find(p => p.viewport.id === drag.id)?.rect : null
+        setDrag({ ...drag, to: box ? snapTravel(box, drag.from, at) : at })
+        break
+      }
       case 'items-move': {
         if (!drag.started && !dragStarted(drag.from, at, pxPerMm)) break
         if (!canEdit) {
@@ -1829,13 +1841,30 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
           if (Math.abs(dy) < 1.5 && Math.abs(dx) > 3) snappedTo = { x: snappedTo.x, y: drag.from.y }
           else if (Math.abs(dx) < 1.5 && Math.abs(dy) > 3) snappedTo = { x: drag.from.x, y: snappedTo.y }
         }
+        if (grid && !e.altKey) {
+          const firstId = drag.ids[0]
+          const item = firstId === undefined ? undefined : model.elements[firstId]
+          const box = item?.kind === 'drawing_item' && item.shape !== 'markup' ? itemHitBox(item) : null
+          if (box) {
+            const snapped = snapTravel({ min: box, max: { x: box.x + box.w, y: box.y + box.h } }, drag.from, snappedTo)
+            if (!orthoOn || trackBaseDeg === 0) snappedTo = {
+              x: orthoOn && snappedTo.x === drag.from.x ? drag.from.x : snapped.x,
+              y: orthoOn && snappedTo.y === drag.from.y ? drag.from.y : snapped.y,
+            }
+          }
+        }
         setDrag({ ...drag, started: true, to: snappedTo })
         break
       }
       case 'note-size':
         setDrag({ ...drag, frame: resizeFrame(drag.start, drag.edge, { x: at.x - drag.from.x, y: at.y - drag.from.y }) })
         break
-      case 'frame':
+      case 'frame': {
+        const grip = handlePoint(drag.start, drag.handle, false)
+        const delta = snapSheetDelta(e.altKey ? null : grid, { min: grip, max: grip }, { x: at.x - drag.from.x, y: at.y - drag.from.y }, snapReach)
+        setDrag({ ...drag, rect: dragRect(drag.start, drag.handle, delta, MIN_FRAME_MM, false) })
+        break
+      }
       case 'crop':
         setDrag({ ...drag, rect: dragRect(drag.start, drag.handle, { x: at.x - drag.from.x, y: at.y - drag.from.y }, MIN_FRAME_MM, false) })
         break
@@ -2157,7 +2186,8 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     const view = model.elements[viewId]
     if (!at || view?.kind !== 'view') return
     const id = newId('vp')
-    if (send({ type: 'place_viewport', viewportId: id, sheetId: target.sheetId, viewId, center: at }, `place ${view.name}`)) {
+    const center = grid && !e.altKey ? snapTravel(rectFromCenter(at, viewportFrameSize(model, view, view.props?.scale ?? DEFAULT_PLAN_SCALE)), at, at) : at
+    if (send({ type: 'place_viewport', viewportId: id, sheetId: target.sheetId, viewId, center }, `place ${view.name}`)) {
       setSelection({ kind: 'viewport', id })
       toast.success(`${view.name} placed at ${scaleLabel(view.props?.scale ?? DEFAULT_PLAN_SCALE, unitSystemOf(model))}. Double-click it to edit the view on the sheet.`)
     }
@@ -2756,6 +2786,11 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
                   frame={`${zoomControl.paperStyle.left}:${zoomControl.paperStyle.top}:${zoomControl.paperStyle.width}`}
                 />
               </div>
+            )}
+            {grid && (
+              <svg className="pointer-events-none absolute inset-0 h-full w-full print:hidden" viewBox={`0 0 ${paper.x} ${paper.y}`}>
+                <AlignmentGuides grid={grid} />
+              </svg>
             )}
             {target.kind === 'sheet' && (
               <SheetMarkupLayer
