@@ -119,7 +119,7 @@ export const LOAD_PATH_BASIS = "One service-level case (dead + live + equipment,
 /** A beam end this far beyond a column's half-size, in plan, still bears on it. */
 export const BEARING_SLACK_MM = 50;
 /** Heights this close are the same bearing elevation (a beam's depth below its top, a base plate). */
-const BEARING_HEIGHT_MM = 600;
+export const BEARING_HEIGHT_MM = 600;
 
 const sub = (a: Vec2, b: Vec2) => ({ x: a.x - b.x, y: a.y - b.y });
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -134,7 +134,7 @@ function onBeam(beam: FrameBeam, p: Vec2): { readonly station: number; readonly 
   return { station, off, length };
 }
 
-function onFooting(f: FrameFooting, p: Vec2): boolean {
+export function onFooting(f: FrameFooting, p: Vec2): boolean {
   const r = (-f.rotationDeg * Math.PI) / 180;
   const q = sub(p, f.position);
   const x = q.x * Math.cos(r) - q.y * Math.sin(r);

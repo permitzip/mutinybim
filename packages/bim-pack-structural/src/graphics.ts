@@ -8,6 +8,7 @@ import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
 import { structuralAnnotationOf, relativeOffsetText, tosOffsetFor, type StructuralAnnotationViewProps, type TosReference } from "./annotation-model";
 import { camberInchesText, kipsText } from "./tag-fields";
+import { foundationCallout } from "./foundation-annotation";
 
 /**
  * Structural framing, column, footing, and one-way deck plan graphics
@@ -111,7 +112,10 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
         { form: "polyline", points: rectPoly(c, -hx, hx, -hy, -hy + tfMm, cos, sin), closed: true, pen: "cut", fill: "#222222" },
       ];
     const mark = textVal(el, "mark");
-    if (mark && ctx.discipline === "structure") {
+    const annotation = structuralAnnotationOf(ctx.viewHints?.structuralAnnotation);
+    if (columnKeyActive(el, annotation)) {
+      out.push(...compactColumnKey(el, ctx, { c, hx, hy, mark, secName }));
+    } else if (mark && ctx.discipline === "structure") {
       const off = Math.max(hx, hy) + Math.max(180, 2.2 * ctx.scale);
       out.push({ form: "tag_place", at: { x: c.x + off, y: c.y + off * 0.65 }, rotationDeg: 0, text: mark, heightMm: 2.0, anchor: "start", bold: true });
     }
@@ -129,6 +133,40 @@ export function momentTriangle(end: Vec2, inward: Vec2, size: number, _which: "s
   const n = { x: -inward.y, y: inward.x };
   const half = size * 0.5;
   return { form: "polyline", points: [add(end, mul(n, half)), add(end, mul(n, -half)), add(end, mul(inward, size))], closed: true, pen: "thin", fill: "#000000" };
+}
+
+/** Values on a column that opt it into the compact column and foundation annotation. */
+const COLUMN_OPT_IN_KEYS = ["struct.footing", "struct.base_plate", "struct.base_plate_size", "struct.base_note", "struct.grade_note"] as const;
+
+/** Whether a steel column prints the compact key: its view asks for it, or the column carries annotation values of its own. */
+export function columnKeyActive(el: BimElement, annotation: StructuralAnnotationViewProps | null): boolean {
+  if (annotation?.notation === "legacy") return false;
+  if (annotation?.notation === "compact") return true;
+  return COLUMN_OPT_IN_KEYS.some((k) => elementValue(el, k) !== undefined);
+}
+
+/**
+ * The compact column annotation: leg 1 is the mark, the section (with a typed grade note) and the base plate;
+ * leg 2 the footing's mark and size over its top of footing. Each leg hangs off the column on its own leader; a
+ * line with no value is not printed. A footing in question is one `?`, never a guess.
+ */
+export function compactColumnKey(el: BimElement, ctx: PlanGraphicsContext, k: { readonly c: Vec2; readonly hx: number; readonly hy: number; readonly mark: string | null; readonly secName: string | null }): PlanGraphic[] {
+  const units = ctx.unitSystem === "metric" ? "metric" : "imperial";
+  const callout = foundationCallout({ elements: ctx.elements }, el, k.secName, units);
+  const leg1 = [...(k.mark ? [k.mark] : []), ...callout.column];
+  const leg2 = callout.footing;
+  const out: PlanGraphic[] = [];
+  const off = Math.max(k.hx, k.hy) + Math.max(180, 2.2 * ctx.scale);
+  const step = 2.8 * ctx.scale;
+  let y = k.c.y + off * 0.65;
+  for (const [lines, anchorY] of [[leg1, k.c.y + k.hy], [leg2, k.c.y - k.hy]] as const) {
+    if (lines.length === 0) continue;
+    const x = k.c.x + off;
+    out.push({ form: "line", a: { x: k.c.x + k.hx, y: anchorY }, b: { x: x - 0.6 * ctx.scale, y: y - 0.5 * ctx.scale }, pen: "thin" });
+    lines.forEach((text, i) => out.push({ form: "tag_place", at: { x, y: y - i * step }, rotationDeg: 0, text, heightMm: KEY_TEXT_MM, anchor: "start", bold: i === 0 }));
+    y -= (lines.length + 0.6) * step;
+  }
+  return out;
 }
 
 /** The member's own annotation values, the ones that opt a beam into the compact key wherever it is drawn. */

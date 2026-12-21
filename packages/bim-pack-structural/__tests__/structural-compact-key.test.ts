@@ -174,10 +174,10 @@ describe("reference top of steel", () => {
     expect(words(tosMarkerPrimitives({ x: 0, y: 0 }, null))).toEqual(["TOS EL", "?"]);
     expect(tosMarkerPrimitives({ x: 0, y: 0 }, "x").filter((x) => x.kind === "fill")).toHaveLength(2);
     const prims: Primitive[] = [];
-    STRUCTURAL_ANNOTATION_VIEW_GRAPHICS.draw({ model: m0, toPaper: (p) => ({ x: p.x / 50, y: p.y / 50 }), prims } as never, { references: [roofRef] });
+    STRUCTURAL_ANNOTATION_VIEW_GRAPHICS.draw({ model: m0, toPaper: (p: { x: number; y: number }) => ({ x: p.x / 50, y: p.y / 50 }), prims } as never, { references: [roofRef] });
     expect(words(prims)).toEqual(["TOS EL", `15'-0"`]);
     prims.length = 0;
-    STRUCTURAL_ANNOTATION_VIEW_GRAPHICS.draw({ model: m0, toPaper: (p) => p, prims } as never, undefined);
+    STRUCTURAL_ANNOTATION_VIEW_GRAPHICS.draw({ model: m0, toPaper: (p: { x: number; y: number }) => p, prims } as never, undefined);
     expect(prims).toHaveLength(0);
   });
 });
