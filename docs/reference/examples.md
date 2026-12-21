@@ -6695,6 +6695,39 @@ export default defineScript({
 });
 ```
 
+## Draw a pocket door beside a cased opening
+
+One wall and a schedule comparing the leafless opening with a pocket door. Set showcase to inspect A-102 and A-103 without edits.
+
+Run it: `npm run example -- pocket-and-casing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pocket-and-casing.ts`](../../packages/bim-script/examples/pocket-and-casing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Set showcase to read the pair already drawn on A-102 and listed on A-103.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a cased passage and a pocket door on one sample wall." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(9) });
+      building.opening(ctx, { wall, along: units.ft(3), width: units.in(36), height: units.in(84), mark: "CO201" });
+      building.door(ctx, { wall, along: units.ft(10), width: units.in(36), height: units.in(84), mark: "D201", pocket: true, operation: "sliding_right" });
+      schedule = documents.schedule(ctx, { name: "Doors and cased openings", classes: ["arch.door", "arch.cased_opening"],
+        columns: ["mark", "type", "width", "height", "swing"] });
+    }
+    const rows = documents.scheduleRows(ctx, schedule).rows.filter(row => row.cells.mark === "CO201" || row.cells.mark === "D201");
+    ctx.report("Opening operations", rows.map(row => ({ mark: row.cells.mark, operation: row.cells.swing })));
+  },
+});
+```
+
 ## Check sheet values in a generator
 
 Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.
@@ -11279,8 +11312,8 @@ export default defineScript({
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
     documents.setView(ctx, view, { discipline: "structure" });
     ctx.report("Structural 3D discipline", {
-      beam: beam.id,
-      architectureContext: wall.id,
+      beam,
+      architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
       note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
@@ -14878,7 +14911,8 @@ export default defineScript({
   run(ctx, values) {
     const result = building.storeyWallFacePartCopy(ctx, values.showcase ? {
       sourcePartId: "rec-remap", sourceWallId: "w-l1-studio-div", targetWallId: "w-l2-core", copyId: "rec-remap-l2",
-      targetStation: units.mm(900), targetSide: -1,
+      // Between Q-201 and the wet wall. CO201 now occupies the original 900 mm station.
+      targetStation: units.mm(5500), targetSide: -1,
       circuit: { sourceLinkId: "ckt-lp-remap", copyLinkId: "ckt-lp-remap-l2", panelId: "lp-1", position: 19 },
       ...(values.digest ? { reviewDigest: values.digest } : {}),
     } : {
@@ -17638,6 +17672,44 @@ export default defineScript({
       ctx.note({ publicNote: "Demonstrated the wall-base clearance check on a raised slab and corrected the wall head while preserving the designed offset." });
     }
     ctx.label("Check and correct a wall-to-slab junction");
+  },
+});
+```
+
+## Refusal repair hints
+
+Probes a known occupied level ID on the synthetic Showcase and reports one scoped repair hint without saving edits.
+
+Run it: `npm run example -- refusal-repair-hints --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/refusal-repair-hints.ts`](../../packages/bim-script/examples/refusal-repair-hints.ts).
+
+```ts
+/**
+ * Read an exact repair hint from a refused edit on a synthetic Showcase.
+ * The caller sees the remedy and revision basis. This example does not retry.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"] },
+  parameters: {},
+  notes: { publicNote: "Probe a level ID already in use on the synthetic Showcase and report the suggested action. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    const sheet = ctx.model.find("sheet-s101");
+    if (!level || sheet?.kind !== "sheet") {
+      ctx.report("Refusal repair hint", { note: "Open the synthetic Showcase to try a known level ID." });
+      return;
+    }
+    try {
+      ctx.edit({ type: "create_level", levelId: level.id, name: "Synthetic refusal witness", elevationMm: 0 });
+    } catch (error) {
+      const refusal = scriptRefusalOf(error, { repairHint: true });
+      if (refusal?.repair_hint?.action !== "use_fresh_id") throw error;
+      ctx.report("Refusal repair hint", { sheet: sheet.number, ...refusal });
+      return;
+    }
+    throw new Error("The ID was expected to be in use. No edits are returned.");
   },
 });
 ```

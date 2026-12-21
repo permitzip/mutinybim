@@ -363,6 +363,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
+    name: "pocket-and-casing",
+    title: "Draw a pocket door beside a cased opening",
+    builds: "One wall and a schedule comparing the leafless opening with a pocket door. Set showcase to inspect A-102 and A-103 without edits.",
+    topics: ["door", "pocket door", "cased opening", "trim", "passage", "no leaf", "sliding", "schedule"],
+  },
+  {
     name: "sheet-values",
     title: "Check sheet values in a generator",
     builds: "Read the G-025 cover on Showcase and report an assumed margin. Remove the ASSUMED comment to see the warning.",
@@ -1290,6 +1296,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall-to-slab junction",
     builds: "Checks a 150 mm difference from the intended wall-base height when a raised slab cannot be followed, then verifies the repair with the 40 mm planned offset preserved.",
     topics: ["wall", "floor", "slab", "wall base", "junctions", "surface binding", "coordination", "clearance", "offset"],
+  },
+  {
+    name: "refusal-repair-hints",
+    title: "Refusal repair hints",
+    fixture: "showcase",
+    builds: "Probes a known occupied level ID on the synthetic Showcase and reports one scoped repair hint without saving edits.",
+    topics: ["refusal", "repair hint", "saved revision", "reads", "Showcase"],
   },
   {
     name: "insulation-fit",

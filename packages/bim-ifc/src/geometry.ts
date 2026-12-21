@@ -285,8 +285,8 @@ export class GeometryWriter {
   }
 
   /** Registered rectangular frame and glass parts in the opening's local coordinates. */
-  glazedOpening(parts: readonly ClassSolidPart[], origin: Vec3, angleDeg: number): StepRef | null {
-    if (!parts.some((p) => p.look === "glazing")) return null;
+  openingParts(parts: readonly ClassSolidPart[], origin: Vec3, angleDeg: number): StepRef | null {
+    if (!parts.length) return null;
     const a = angleDeg * Math.PI / 180;
     const c = Math.cos(a), s = Math.sin(a);
     const boxes = [];
@@ -301,6 +301,7 @@ export class GeometryWriter {
       if (xs.some((x) => between(x, min.x, max.x)) || ys.some((y) => between(y, min.y, max.y))) return null;
       boxes.push({ min, max, glass: look === "glazing" });
     }
+    const glazed = boxes.some(box => box.glass);
     // The native look distinguishes clear and opaque parts. These presentation
     // styles carry that distinction without inventing optical property values.
     const style = (rgb: number[], transparency: number) => {
@@ -308,13 +309,17 @@ export class GeometryWriter {
       const shade = this.g.add("IFCSURFACESTYLESHADING", [colour, real(transparency)]);
       return this.g.add("IFCSURFACESTYLE", [$, en("BOTH"), list([shade])]);
     };
-    const glass = style([0.55, 0.8, 0.92], 0.72);
-    const frame = style([0.12, 0.12, 0.12], 0);
-    return this.shape(...boxes.map((box) => {
-      const item = this.boxItem(box.min, box.max)!;
-      this.g.add("IFCSTYLEDITEM", [item, list([box.glass ? glass : frame]), $]);
-      return item;
-    }));
+    const glass = glazed ? style([0.55, 0.8, 0.92], 0.72) : null;
+    const frame = glazed ? style([0.12, 0.12, 0.12], 0) : null;
+    const items: StepRef[] = [];
+    for (const box of boxes) {
+      const item = this.boxItem(box.min, box.max);
+      if (!item) return null;
+      const appearance = box.glass ? glass : frame;
+      if (appearance) this.g.add("IFCSTYLEDITEM", [item, list([appearance]), $]);
+      items.push(item);
+    }
+    return this.shape(...items);
   }
 
   /** A plan outline's distinct corners, without a repeated closing point. Null for fewer than three. */
