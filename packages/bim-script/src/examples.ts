@@ -1208,6 +1208,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "stepped footing", "different thickness footings", "foundation", "concrete volume", "structure"],
   },
   {
+    name: "foundation-pedestals",
+    title: "Foundation pedestals on pad footings",
+    builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
+    topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
