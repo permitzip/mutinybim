@@ -44,8 +44,8 @@ it("schedules each footing's concrete from its thickness, with a grand total", (
   for (const text of ["FOOTING CONCRETE TAKEOFF", "FB-P1", "FB-S1", "FB-T1", "GRAND TOTAL"]) expect(page).toContain(text);
 });
 
-it("keeps S-505's labels clear", () => {
-  expect(sheetProof(model, FOOTING_BODIES_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
+it("keeps S-505 labels clear and the full plan and sections inside the printed border", () => {
+  expect(sheetProof(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
 });
 
 it("draws every footing's dashed outline on the plan, at its size and turn", () => {
