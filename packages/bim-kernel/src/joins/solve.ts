@@ -1,3 +1,4 @@
+import { wallSpan } from "../placement/wall-span";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { registerRevisionCarry } from "../revision-carry";
@@ -295,6 +296,14 @@ function meetingWith(half: number, p: Vec2, other: JoinLine, el: BimElement | un
   return t > JOIN_TOLERANCE_MM && t < f.length - JOIN_TOLERANCE_MM && off <= f.half + JOIN_TOLERANCE_MM ? { frame: f, end: null } : null;
 }
 
+/** Walls on the same level can be stacked. Mere contact at a horizontal face
+ * must not trim the other wall's plan outline or carry its ends on a move. */
+function verticallyApart(a: BimElement | undefined, b: BimElement | undefined): boolean {
+  if (a?.kind !== "wall" || b?.kind !== "wall") return false;
+  const one = wallSpan(a), two = wallSpan(b);
+  return one.top <= two.base || two.top <= one.base;
+}
+
 function meetingsAt(ctx: Ctx, me: Frame, p: Vec2): Meeting[] {
   const out: Meeting[] = [];
   for (const id of lookupCell(ctx.layer, pointKey(me.line.levelId, p))) {
@@ -302,21 +311,21 @@ function meetingsAt(ctx: Ctx, me: Frame, p: Vec2): Meeting[] {
     const other = lookupLine(ctx.layer, id);
     if (!other || other.levelId !== me.line.levelId || !canJoin(ctx.table, me.line.kind, other.kind)) continue;
     const meeting = meetingWith(me.half, p, other, ctx.elements[id]);
-    if (meeting) out.push(meeting);
+    if (meeting && !verticallyApart(ctx.elements[me.line.id], ctx.elements[id])) out.push(meeting);
   }
   return out.sort((a, b) => (a.frame.line.id < b.frame.line.id ? -1 : 1));
 }
 
 /**
  * How a wall end stands to the wall part it names. When they do not meet, `why` says what is in the way:
- * the named wall is gone (`target`) or on another level (`level`), "Disallow join" is on at this end
+ * the named wall is gone (`target`) or on another level (`level`), their heights do not overlap (`elevation`), "Disallow join" is on at this end
  * (`own_end_disallowed`) or at the named end (`target_end_disallowed`), the end meets another part of
  * the named wall (`other_part`), the two are apart in plan by `gapMm` (`apart`), or one of the two has
  * no line to measure (`geometry`).
  */
 export type WallEndAttachmentContact =
   | { readonly met: true }
-  | { readonly met: false; readonly why: "target" | "level" | "own_end_disallowed" | "target_end_disallowed" | "geometry" }
+  | { readonly met: false; readonly why: "target" | "level" | "elevation" | "own_end_disallowed" | "target_end_disallowed" | "geometry" }
   | { readonly met: false; readonly why: "other_part"; readonly meets: End | "face"; readonly joinDisabled: boolean }
   | { readonly met: false; readonly why: "apart"; readonly gapMm: number };
 
@@ -347,6 +356,7 @@ export function wallEndAttachmentContact(elements: Elements, wall: Wall, end: En
   // Locate the counterpart within join tolerance before applying either wall's join settings.
   const touching = meetingWith(half, p, targetLine, undefined);
   if (!touching) return { met: false, why: "apart", gapMm: gapToPart(p, targetLine, target.part) };
+  if (verticallyApart(wall, other)) return { met: false, why: "elevation" };
   const part = touching.end ?? "face";
   const ownDisabled = instanceTrue(wall, DISALLOW_JOIN_KEYS[end]);
   const targetDisabled = touching.end !== null && instanceTrue(other, DISALLOW_JOIN_KEYS[touching.end]);
@@ -517,6 +527,7 @@ export function lineMeetingsOf(elements: Elements, id: string, set: PackSet = ac
       seen.add(otherId);
       const other = lookupLine(layer, otherId);
       if (!other || other.levelId !== line.levelId || !canJoin(table, line.kind, other.kind)) continue;
+      if (verticallyApart(elements[id], elements[otherId])) continue;
       const f = frameOf(other);
       const reach = Math.max(JOIN_TOLERANCE_MM, Math.min(me.half, f.half));
       for (const end of ["start", "end"] as const) {
