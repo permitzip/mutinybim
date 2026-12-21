@@ -264,6 +264,7 @@ import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
+import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
 import { showcaseSchematicFitSheet, showcaseSchematicFitViews } from "./showcase-schematic-fit";
@@ -4669,10 +4670,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-e001", number: "E-001", name: "ELECTRICAL GENERAL NOTES & STANDARDS", discipline: "electrical", group: "Electrical", sortOrder: 500 },
 
     { type: "create_sheet", sheetId: "sheet-e101", number: "E-101", name: "POWER PLANS & PANEL SCHEDULES", discipline: "electrical", group: "Electrical", sortOrder: 501 },
-    { type: "create_text_note", itemId: "note-e101-remap", ownerId: "sheet-e101", at: { x: 486, y: 318 }, width: 250, textSize: 2.5,
+    { type: "create_text_note", itemId: "note-e101-remap", ownerId: "sheet-e101", at: { x: 486, y: 302 }, width: 250, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "R-17 / DEDICATED BRANCH REMAP", bold: true }] },
         { runs: [{ text: "Run storey-wall-face-part-copy with showcase=true to review LP-1 position 17 to 19. Only the receptacle and its branch copy to Level 2." }] },
+        { runs: [{ text: "R-01 / WALL RECESS", bold: true }] },
+        { runs: [{ text: "Preview wall-recess with showcase=true and the Studio IFC. Check the linked wall in section even when the box fits its native recess." }] },
       ] },
     // The wall-symbol-under-run example reuses R-01 from this plan for
     // a side-by-side proof with and without a double-line overhead run.
@@ -8256,6 +8259,10 @@ function buildShowcase(modelId: string): ModelState {
   // A-1097: printed 3D views draw the pavilion's floors, roof and ceiling as solids that hide what is behind them.
   m = runCmds(m, showcasePrinted3dFloors());
   m = runCmds(m, showcasePrinted3dFloorsSheet());
+  // M-219: a locked isometric of RTU-1 that owns its dimensions, note and tags; they print with the view wherever it is placed.
+  m = runCmds(m, showcaseAnnotated3dView(m));
+  m = runCmds(m, showcaseAnnotated3dViewSheet(m));
+  m = runCmds(m, showcaseAnnotated3dViewTags(m));
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
   m = runCmds(m, showcaseWindowTrim());
   m = runCmds(m, showcaseWindowTrimSheet(m));

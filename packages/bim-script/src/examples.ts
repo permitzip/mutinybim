@@ -1281,8 +1281,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth", "linked wall recess", "linked wall clash"],
   },
   {
     name: "window-trim-on-wall-face",
@@ -1331,6 +1331,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Pipe iso in the context of the building",
     builds: "Fits a saved 3D view to three cold-water pipes (`fitElements`), looks from the south-east and renders it: the camera aims at the fitted box, the picture clips to it, and linked architectural IFC draws as halftone context. Pipes in the next bay and on the floor above stay out. `regionMm` on a render is paper mm, not model mm.",
     topics: ["3d view", "iso", "isometric", "pipe iso", "coordination", "fit elements", "zoom to pipes", "linked IFC walls", "crop box", "render view", "linked model", "ifc", "context", "construction documents", "paper mm"],
+  },
+  {
+    name: "annotated-3d-detail",
+    title: "Annotated isometric equipment detail",
+    builds: "Draws a rooftop unit on its curb as a locked isometric (`documents.setView(ctx, view, { locked: true })`), tags its four parts (`documents.autoTag`), adds two notes whose leaders follow model points (`drafting.note` with `to: { element, at }`, text placed with `documents.pointIn3dView`) and two dimensions that read true model length (`documents.dimension` with `along: { element, edge }`). Places the view on a sheet at 1/2\" = 1'-0\", takes it off (`documents.removeViewport`) and places it again at 3/4\" = 1'-0\": the annotation belongs to the view and comes back with it at the new scale, the same size on paper.",
+    topics: ["3d view", "annotate 3d view", "annotated isometric", "isometric detail", "equipment detail", "axonometric", "lock view", "locked view", "tag 3d view", "dimension 3d view", "note on 3d view", "leader", "true length", "rooftop unit", "roof curb", "remove viewport", "place again at another scale", "construction documents"],
   },
   {
     name: "printed-3d-floors",
