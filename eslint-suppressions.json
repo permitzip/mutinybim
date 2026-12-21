@@ -1006,7 +1006,7 @@
   },
   "packages/bim-kernel/src/branches/history-graph.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 22
+      "count": 20
     }
   },
   "packages/bim-kernel/src/branches/merge-deps.ts": {
@@ -1278,7 +1278,7 @@
   },
   "packages/bim-kernel/src/drawing/sheet-proof.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 19
+      "count": 12
     }
   },
   "packages/bim-kernel/src/drawing/solids.ts": {
