@@ -105,14 +105,20 @@ export function useSheetImagesFrom(port: SheetImagesPort, projectId: string, mod
   const upload = useCallback(
     async (file: File) => {
       if (!port) return { error: unavailableWords('Adding pictures to the project') }
-      const res = await port.upload({ projectId, file })
+      let res: Awaited<ReturnType<typeof port.upload>>
+      try {
+        res = await port.upload({ projectId, file })
+      } catch (err) {
+        console.error('[use-sheet-images] uploading a sheet picture failed', { projectId, err })
+        return { error: "Couldn't reach the app to upload the picture. Check your connection and try again." }
+      }
       const body = (await res.json().catch((err: unknown) => {
         console.error('[use-sheet-images] reading the upload reply failed', { err })
         return {}
-      })) as { results?: Array<{ ok: boolean; id?: string; error?: string }>; error?: string }
-      const first = body.results?.[0]
+      })) as { results?: Array<{ ok: boolean; id?: string; error?: string }>; error?: string } | null
+      const first = body?.results?.[0]
       if (!res.ok || !first?.ok || !first.id) {
-        const error = first?.error ?? body.error ?? `The upload failed (HTTP ${res.status})`
+        const error = first?.error ?? body?.error ?? `The upload failed (HTTP ${res.status})`
         console.error('[use-sheet-images] uploading a sheet picture failed', { projectId, status: res.status, error })
         return { error: res.status === 403 ? "You can't add files to this project's workspace; ask a project lead." : error }
       }

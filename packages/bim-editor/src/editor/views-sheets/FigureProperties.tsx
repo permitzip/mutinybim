@@ -124,7 +124,12 @@ export function FigureProperties({ item, canEdit, blockedReason, images, send, o
       ) : (
         <Field>
           <FieldLabel htmlFor="figure-replace">Replace picture</FieldLabel>
-          <Input id="figure-replace" type="file" accept={SHEET_IMAGE_MIMES.join(',')} disabled={disabled || !images} onChange={(e) => void replace(e.target.files?.[0])} />
+          <Input id="figure-replace" type="file" accept={SHEET_IMAGE_MIMES.join(',')} disabled={disabled || !images} onChange={(e) => {
+            const file = e.target.files?.[0]
+            // Cleared so that picking the same file again after a failed upload counts as a change.
+            e.target.value = ''
+            void replace(file)
+          }} />
         </Field>
       )}
       {error && (
