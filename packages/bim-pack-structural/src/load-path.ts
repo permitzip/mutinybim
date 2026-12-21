@@ -231,13 +231,21 @@ function footingBuckets(footings: readonly FrameFooting[]): FootingIndex {
   return index;
 }
 
+/** The geometric bearing test is shared by the lint and the gravity analysis.
+ * Only the analysis requires a unique receiving column to transfer a reaction. */
+function columnBearingDistanceMm(c: FrameSupportColumn, beam: Pick<FrameBeam, "levelId">, at: Vec2, z: number): number | null {
+  const reaches = c.topLevelId === beam.levelId || Math.abs(c.topZMm - z) <= BEARING_HEIGHT_MM || (c.baseZMm < z - 100 && z <= c.topZMm + BEARING_HEIGHT_MM);
+  if (!reaches) return null;
+  const distance = dist(c.position, at);
+  return distance <= c.radiusMm + BEARING_SLACK_MM ? distance : null;
+}
+
 function bearingColumn<C extends FrameSupportColumn>(columns: Buckets<C>, beam: Pick<FrameBeam, "levelId">, at: Vec2, z: number): C | null {
   let best: C | null = null;
   let bestD = Infinity;
   for (const c of columns.near(at)) {
-    const reaches = c.topLevelId === beam.levelId || Math.abs(c.topZMm - z) <= BEARING_HEIGHT_MM || (c.baseZMm < z - 100 && z <= c.topZMm + BEARING_HEIGHT_MM);
-    const d = dist(c.position, at);
-    if (reaches && d <= c.radiusMm + BEARING_SLACK_MM && d < bestD) {
+    const d = columnBearingDistanceMm(c, beam, at, z);
+    if (d !== null && d < bestD) {
       best = c;
       bestD = d;
     }
@@ -250,10 +258,9 @@ export type Bearing = { readonly kind: "footing" | "pedestal" | "column"; readon
 const supportBucketCache = new WeakMap<FrameSupports, Buckets<FrameSupportColumn>>();
 
 /**
- * The column the load path finds a beam end bearing on (its plan point within
- * the column's half-size + 50 mm, at a bearing height), from the columns alone
- * (`frameSupportsOf`). The same test the gravity walk makes, so a check that
- * reports a beam end bearing on nothing never disagrees with the load path.
+ * The closest geometric column candidate for checking the physical gap at
+ * a beam end. When several columns qualify, gravity analysis flags the
+ * ambiguity and withholds the transfer until the support is resolved.
  * Null for an end no column carries, or an element that is not a placed beam.
  */
 export function beamEndColumn(model: Pick<ModelState, "elements">, beamId: string, end: "start" | "end"): FrameSupportColumn | null {
@@ -524,10 +531,7 @@ class BeamBuckets {
 }
 
 function columnSupportCandidates(columns: Buckets<FrameColumn>, beam: FrameBeam, at: Vec2, z: number): FrameColumn[] {
-  return columns.near(at).filter((c) => {
-    const reaches = c.topLevelId === beam.levelId || Math.abs(c.topZMm - z) <= BEARING_HEIGHT_MM || (c.baseZMm < z - 100 && z <= c.topZMm + BEARING_HEIGHT_MM);
-    return reaches && dist(c.position, at) <= c.radiusMm + BEARING_SLACK_MM;
-  });
+  return columns.near(at).filter((c) => columnBearingDistanceMm(c, beam, at, z) !== null);
 }
 
 function beamSupportAt(

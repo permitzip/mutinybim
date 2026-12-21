@@ -3,7 +3,7 @@ import { PackSet, packFieldRegistry, runPackCalc, withPackSet } from "@permitzip
 import { to } from "@permitzip/bim-units";
 import { asElementId, asRevision, DEFAULT_SETTINGS, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel/types";
 import { installedFirstPartyPacks } from "@permitzip/bim-pack";
-import { structuralLoadPath, type LoadPathResult } from "../src";
+import { beamEndColumn, structuralLoadPath, type LoadPathResult } from "../src";
 
 const FT = 304.8;
 const at = (x: number, y: number): Vec2 => ({ x: x * FT, y: y * FT });
@@ -383,6 +383,9 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
     if (duplicate.kind !== "column") throw new Error("C3 is not a column");
     const duplicateColumn = { ...duplicate, id: id("C3-DUP"), values: { ...duplicate.values, mark: "C3-DUP" } };
     const changed: ModelState = { ...model, elements: { ...model.elements, "C3-DUP": duplicateColumn } };
+    expect(inPack(() => beamEndColumn(model, "B1", "end"))?.id).toBe("C3");
+    expect(inPack(() => beamEndColumn(model, "B1", "start"))).toBeNull();
+    expect(inPack(() => beamEndColumn(changed, "B1", "end"))).not.toBeNull();
     const result = resultOf(changed);
     expect(byId(result.beams, "B1").endSupport).toBeNull();
     expect(result.problems.some((p) => p.includes("within bearing range of multiple columns"))).toBe(true);

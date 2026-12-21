@@ -81,8 +81,9 @@ ctx.edit({
 Use `struct.start_support` or `struct.end_support` only for an explicit
 beam-to-girder support. The referenced record must be a placed beam on the
 same level; the beam endpoint must lie on the girder centerline and at its
-elevation within the Structural pack's 0.5 mm support tolerance. Direct column
-supports continue to use the existing beam-end bearing geometry. A crossing
+elevation within the model's connector tolerance (0.5 mm by default).
+The geometric lint can measure the gap to the closest eligible column.
+Gravity analysis requires one unambiguous support for each reaction. A crossing
 beam without a named end support is reported as unsupported; it is never
 promoted to a support from geometry alone. Invalid ids, self-support, multiple
 candidate supports and elevation mismatches are reported and excluded.
