@@ -50,7 +50,19 @@ it("draws the plan with the edges dashed and cuts them in the section", () => {
   const dashed = (viewId: string) => buildViewScene(model, viewId).scene.primitives.filter((p) => p.kind === "line" && p.dash !== undefined).length;
   // L slab: ts1 and ts2 (rectangular) draw 3 + 3 dashed lines (two bands' inner sides and the two end caps), ts3 (tapered) 3 more; ET-2 likewise.
   expect(dashed(SLAB_EDGES_PLAN_VIEW)).toBeGreaterThanOrEqual(12);
-  expect(dashed(SLAB_EDGES_SECTION_EW_VIEW)).toBeGreaterThanOrEqual(0);
+  // At 1:48 the cut has a 6 in. slab and two separate 24 in. drops, one rectangular and one tapered.
+  const section = buildViewScene(model, SLAB_EDGES_SECTION_EW_VIEW).scene;
+  const fills = section.primitives.flatMap((p) => {
+    if (p.kind !== "fill" || p.points.length !== 4) return [];
+    const ys = p.points.map((point) => point.y);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    return [{ top, bottom, depthMm: Math.round((bottom - top) * 48) }];
+  });
+  // Exclude annotation fills. Both drops must start at the slab's underside.
+  const slab = fills.find((fill) => fill.depthMm === 152);
+  expect(slab).toBeDefined();
+  expect(fills.filter((fill) => fill.top === slab?.bottom).map((fill) => fill.depthMm)).toEqual([610, 610]);
 });
 
 it("keeps S-514 labels, title and viewport frames inside the sheet", () => {
