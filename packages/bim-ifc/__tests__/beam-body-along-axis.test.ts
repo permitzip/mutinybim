@@ -124,7 +124,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(2);
   });
 
-  it("lands every level Showcase beam, including the S-604 secondary framing, on its original axis", () => {
+  it("lands every level Showcase beam, including the S-605 secondary framing, on its original axis", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
     // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     // S-503's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
