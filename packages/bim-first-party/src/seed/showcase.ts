@@ -699,6 +699,9 @@ const STRUCT_FND_HIDE = {
 
 const STRUCT_FRAMING_HIDE = {
   ...STRUCT_FND_HIDE,
+  // Architectural labels and guardrails otherwise overprint the framing and deck loads.
+  "arch.railing": { visible: false },
+  space_labels: { visible: false },
   "struct.footing": { visible: false },
   "struct.pile": { visible: false },
   "mep.mechanical_equipment": { visible: true, halftone: true },
@@ -1008,6 +1011,7 @@ function buildShowcase(modelId: string): ModelState {
     // A small illustrative settings example: the other design inputs stay unset, and no calculation consumes these two entries.
     { type: "create_element_type", typeId: "type-bm-w16x26", name: "Steel Beam — W16×26 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W16x26", "struct.grade": "A992", "struct.elastic_modulus": 29000, "struct.section_behavior": "Non-composite", "struct.boundary_condition": "Pinned–Pinned", "material.id": "architecture.charcoal_metal" } },
     { type: "create_element_type", typeId: "type-bm-w14x22", name: "Steel Roof Beam — W14×22 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W14x22", "struct.grade": "A992", "struct.elastic_modulus": 29000, "material.id": "architecture.charcoal_metal" } },
+    { type: "create_element_type", typeId: "type-bm-w8x10", name: "Steel Tie Beam — W8×10 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W8x10", "struct.grade": "A992", "struct.elastic_modulus": 29000, "material.id": "architecture.charcoal_metal" } },
     { type: "create_element_type", typeId: "type-bm-w12x26", name: "Steel Tie Beam — W12×26 (ASTM A992)", forKinds: ["beam"], values: { "struct.section": "W12x26", "struct.grade": "A992", "struct.elastic_modulus": 29000, "material.id": "architecture.charcoal_metal" } },
     { type: "create_element_type", typeId: "type-bm-conc-300x500", name: "Concrete Beam — 300 × 500", forKinds: ["beam"], size: { widthMm: 300, depthMm: 500 }, values: { "material.id": "architecture.concrete_slab" } },
     { type: "create_element_type", typeId: "type-pile-cap-6x6", name: `Pile Cap — 6'-0" × 6'-0" × 20" (4000 PSI)`, forKinds: ["component"], values: { "struct.footing_thickness_mm": Math.round(20 * IN), "material.id": "architecture.concrete_slab" } },
@@ -1239,8 +1243,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "bm-l2-3n", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_MAIN, 14 * FT), end: pt(W_MAIN, D_ALL) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-3N" } },
     { type: "create_element", elementId: "bm-l2-4s", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_ALL, 0), end: pt(W_ALL, 14 * FT) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-4S" } },
     { type: "create_element", elementId: "bm-l2-4n", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_ALL, 14 * FT), end: pt(W_ALL, D_ALL) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-4N" } },
-    { type: "create_element", elementId: "bm-l2-bal-w", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_WEST, -4.5 * FT), end: pt(W_WEST, 0) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-BW" } },
-    { type: "create_element", elementId: "bm-l2-bal-e", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w12x26", label: "W12x26", placement: { kind: "line", start: pt(W_MAIN, -4.5 * FT), end: pt(W_MAIN, 0) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-BE" } },
+    { type: "create_element", elementId: "bm-l2-bal-w", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w8x10", label: "W8x10", placement: { kind: "line", start: pt(W_WEST, -4.5 * FT), end: pt(W_WEST, 0) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-BW" } },
+    { type: "create_element", elementId: "bm-l2-bal-e", levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w8x10", label: "W8x10", placement: { kind: "line", start: pt(W_MAIN, -4.5 * FT), end: pt(W_MAIN, 0) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "T2-BE" } },
 
     // Roof Level West Wing Framing (supporting deck-roof-west)
     { type: "create_element", elementId: "bm-rf-a1", levelId: "ROOF", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w14x22", label: "W14x22", placement: { kind: "line", start: pt(0, 0), end: pt(W_WEST, 0) }, baseOffsetMm: -Math.round(4 * IN), values: { mark: "BR-A1" } },
@@ -3778,7 +3782,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-struct-roof",
       name: "Upper Roof Framing Plan",
       viewType: "floor_plan",
-      crop: { min: pt(-7 * FT, -7 * FT), max: pt(W_MAIN + 9 * FT, D_ALL + 7 * FT) },
+      crop: { min: pt(-7 * FT, -10 * FT), max: pt(W_MAIN + 9 * FT, D_ALL + 7 * FT) },
       props: { level: "Roof", scale: 64, discipline: "structure", categoryOverrides: STRUCT_FRAMING_HIDE },
     },
     {
@@ -3804,7 +3808,8 @@ function buildShowcase(modelId: string): ModelState {
         scale: 48,
         discipline: "structure",
         categoryOverrides: STRUCT_FND_HIDE,
-        section: { start: pt(W_MAIN, -7 * FT), end: pt(W_MAIN, D_ALL + 4 * FT), depthMm: Math.round(18 * FT), direction: 1, referencingViewId: "view-struct-fnd", showInDisciplines: ["structure"] },
+        // Extend only the annotation beyond the grid bubble, with no stem through the balcony tie.
+        section: { start: pt(W_MAIN, -7 * FT), end: pt(W_MAIN, D_ALL + 4 * FT), depthMm: Math.round(18 * FT), direction: 1, referencingViewId: "view-struct-fnd", showInDisciplines: ["structure"], splitGap: true, headExtMm: Math.round(2.9 * FT) },
       },
     },
     {
