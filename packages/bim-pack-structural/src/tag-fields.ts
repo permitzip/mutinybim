@@ -25,7 +25,7 @@ const PATHS: readonly FieldPathInfo[] = [
   { path: "struct.grade_note", label: "Special grade note you typed", on: "any", example: "65 KSI" },
 ];
 
-const N_PER_KIP = 4448.2216152605;
+export const N_PER_KIP = 4448.2216152605;
 
 /** Kips as the shortest plain number: 15 → "15", 12.5 → "12.5", 7.349 → "7.3". Unit and load case stay out of it. */
 export function kipsText(newtons: number): string {
