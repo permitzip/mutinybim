@@ -22,6 +22,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asRevision, elementTypeValue, elementsAabb, landImport, planIfcImport, type Beam, type BimElement, type ImportProduct, type ImportSource, type Level, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, importIfc, readIfcSource } from "../src";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { expectedShowcaseSteelCount } from "./showcase-beams-support";
 
 const PROJECT = { id: "6c1f0a52-7d3e-4b89-9a60-1e2d3c4b5a69", name: "Synthetic beam heights" };
 const READ = { sourceId: "rt", label: "Round trip", disciplines: ["architecture", "structure"] } as const;
@@ -171,9 +172,9 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     // S-508's timber frame adds a plain rectangular beam along each side (#1513).
     const timber = originals.filter((e) => e.id.startsWith("s508-"));
     expect(timber.map((e) => e.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-    expect(originals).toHaveLength(84);
+    const steel = expectedShowcaseSteelCount(originals);
     const { back, after, of } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 74, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steel, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }] });
     for (const before of originals) {
       const got = of(before.id);

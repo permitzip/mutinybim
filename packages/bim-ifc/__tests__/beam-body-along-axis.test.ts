@@ -13,6 +13,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asRevision, landImport, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, importIfc, readStep, type ReadEntity, type StepFile } from "../src";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { expectedShowcaseSteelCount } from "./showcase-beams-support";
 import { num, ofType, ref, refs, text } from "./a13a-ifc-support";
 
 const PROJECT = { id: "3f6b2d18-9c4e-4a71-8e05-b2d7c9a1e640", name: "Synthetic beams" };
@@ -123,7 +124,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(2);
   });
 
-  it("lands all 72 campus beams, two S-503 tie beams, two S-506 steel beams, four S-601 envelopes and four S-508 timber beams on their original axes", () => {
+  it("lands every level Showcase beam, including the S-604 secondary framing, on its original axis", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
     // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     // S-503's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
@@ -133,7 +134,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     // S-506 adds two steel beams with their own section outline: they go out and come back as that outline.
     // S-508's timber frame: a plain rectangular beam along each side (#1513).
     expect(level.map((b) => b.id).filter((id) => id.startsWith("s508-")).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-    expect(level).toHaveLength(84);
+    const steel = expectedShowcaseSteelCount(level);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");
@@ -151,7 +152,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
       expect(bodyItems(file, product).map((item) => item.type)).toEqual(["IFCTRIANGULATEDFACESET"]);
       expect(of(beam)).toBeUndefined();
     }
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 74, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steel, linked: [] });
     // The tie beams come back as precast beams: the importer reads the catalogue section they name.
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }] });
     for (const el of level) {
