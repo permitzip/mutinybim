@@ -96,6 +96,21 @@ npm run typecheck      # TypeScript for everything
 npm run lint           # TypeScript, React Hooks, boundaries and licenses
 ```
 
+For a short feedback loop, fetch `origin/main` and run `npm run check:changed`.
+It compares the working tree with the common ancestor of HEAD and
+`origin/main`, including committed, staged, unstaged and untracked files
+that Git does not ignore. It checks the contents on disk. Use
+`npm run check:changed -- --base HEAD` for local edits only, or add
+`--dry-run` after `--` to see the inputs without running checks.
+
+For JS and TS edits it runs ESLint on those paths, Jest on changed tests
+and suites related by imports (one worker), then `npm run typecheck:fast`.
+Jest can miss runtime file reads and dynamic imports. A file with no related
+tests still gets lint and type checks. Markdown alone skips code checks.
+For deletions, renames, manifests, shared configuration or other unscoped
+inputs the command exits unsuccessfully and prints the full checks below.
+Keep running those checks and `npm test` before review. CI is unchanged.
+
 Run `npm run check:quality` for the lint and TypeScript checks together.
 Fetch `origin/main` first. Local checks compare with the common ancestor of
 your branch and `origin/main`. CI uses the base of the PR or merge group.

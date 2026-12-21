@@ -33,6 +33,7 @@
     "typecheck:thermal-worker": "node node_modules/@typescript/native/bin/tsc -p services/thermal-worker",
     "typecheck:authority": "node node_modules/@typescript/native/bin/tsc -p services/bim-authority",
     "check:quality": "node eslint/check-suppressions.mjs && npm run lint && npm run typecheck",
+    "check:changed": "node scripts/check-changed.mjs",
     "lint": "eslint packages services apps && node eslint/plugins/mutinybim-oss-boundary-licenses.mjs",
     "example": "node packages/bim-mcp/bin/mutinybim-example.mjs",
     "mutinybim-script": "node packages/bim-script/bin/mutinybim-script.mjs",
