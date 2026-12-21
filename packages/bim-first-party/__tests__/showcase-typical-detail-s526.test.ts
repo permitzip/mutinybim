@@ -19,6 +19,8 @@ describe("Showcase S-526: a typical detail saved and reused", () => {
     expect(source.length).toBeGreaterThan(4);
     expect(copy.map((i) => i.shape).sort()).toEqual(source.map((i) => i.shape).sort());
     expect(copy.some((i) => source.some((s) => s.id === i.id))).toBe(false);
+    // This is a paper width. An 800 mm note would spill out of a 180 mm viewport.
+    expect(copy.find((i) => i.shape === "text")?.note?.box.width).toBe(65);
     expect(copy.some((i) => i.shape === "text" && ((i.note?.leaders?.length ?? 0) > 0 || i.note?.leader))).toBe(true);
   });
 

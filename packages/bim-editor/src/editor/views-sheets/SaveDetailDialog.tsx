@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { BookmarkPlus } from 'lucide-react'
-import { DEFAULT_DETAIL_SCALE, disciplineLabel, listDisciplines, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
+import { DEFAULT_DETAIL_SCALE, disciplineLabel, listDisciplines, unitSystemOf, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../ui/dialog'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Textarea } from '../../ui/textarea'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
-import { loadDetailLibrary, saveReusableDetail, type DetailLibraryAccess, type LibraryScopeState } from './detail-library-client'
+import { DrawingScaleSelect } from './DrawingScaleSelect'
+import { detailLibraryScopes, saveReusableDetail, type DetailLibraryAccess, type LibraryScopeState } from './detail-library-client'
 
 export interface SaveDetailDialogProps {
   readonly model: ModelState
@@ -19,8 +20,6 @@ export interface SaveDetailDialogProps {
   readonly onSaved: (message: string) => void
 }
 
-const SCALES = [1, 2, 5, 10, 20, 50]
-
 function scopeLabel(scope: LibraryScopeState): string {
   return scope.kind === 'project' ? `This project · ${scope.name}` : scope.kind === 'firm' ? `Firm library · ${scope.name}` : scope.name
 }
@@ -29,14 +28,15 @@ function scopeLabel(scope: LibraryScopeState): string {
 export function SaveDetailDialog({ model, view, library, onClose, onSaved }: SaveDetailDialogProps) {
   const disciplines = useMemo(() => listDisciplines().map((d) => d.id), [])
   const [name, setName] = useState(view.name)
-  const [discipline, setDiscipline] = useState<string>(disciplines[0] ?? 'general')
+  const [discipline, setDiscipline] = useState<string>(view.props?.discipline ?? disciplines[0] ?? 'general')
   const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
   const [scale, setScale] = useState<number>(() => {
-    const raw = (view.props as { scale?: unknown } | undefined)?.scale
+    const raw = view.props?.scale
     return typeof raw === 'number' && raw > 0 ? raw : DEFAULT_DETAIL_SCALE
   })
-  const [scopes, setScopes] = useState<readonly LibraryScopeState[] | null>(null)
+  const [resolved, setResolved] = useState<{ library: DetailLibraryAccess | undefined; scopes: readonly LibraryScopeState[] } | null>(null)
+  const scopes = resolved && resolved.library === library ? resolved.scopes : null
   const [notes, setNotes] = useState<readonly string[]>([])
   const [scopeId, setScopeId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -45,12 +45,12 @@ export function SaveDetailDialog({ model, view, library, onClose, onSaved }: Sav
 
   useEffect(() => {
     let live = true
-    void loadDetailLibrary(library).then((loaded) => {
+    void detailLibraryScopes(library).then((loaded) => {
       if (!live) return
-      setScopes(loaded.scopes)
+      setResolved({ library, scopes: loaded.scopes })
       setNotes(loaded.notes)
       const writable = loaded.scopes.filter((s) => s.canPublish)
-      setScopeId((cur) => cur || (writable.find((s) => s.kind === 'firm') ?? writable[0])?.id || '')
+      setScopeId((writable.find((s) => s.kind === 'project') ?? writable[0])?.id ?? '')
     })
     return () => {
       live = false
@@ -124,17 +124,8 @@ export function SaveDetailDialog({ model, view, library, onClose, onSaved }: Sav
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field>
-              <FieldLabel>Default scale</FieldLabel>
-              <Select value={String(scale)} onValueChange={(v) => setScale(Number(v))}>
-                <SelectTrigger data-testid="save-detail-scale"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {[...new Set([...SCALES, scale])].sort((a, b) => a - b).map((s) => (
-                      <SelectItem key={s} value={String(s)}>1:{s}</SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <FieldLabel htmlFor="save-detail-scale">Default scale</FieldLabel>
+              <DrawingScaleSelect id="save-detail-scale" value={scale} units={unitSystemOf(model)} onChange={setScale} />
             </Field>
             <Field>
               <FieldLabel>Save to</FieldLabel>

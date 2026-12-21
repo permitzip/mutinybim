@@ -246,6 +246,7 @@ import {
   builtinLibraryBundle,
   decisionTemplateFromDetermination,
   detailAssemblyItemSchema,
+  detailAssemblyOf,
   specSheetItemSchema,
   standardLegendItemSchema,
   type DecisionTemplateItem,
@@ -622,20 +623,6 @@ function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPagi
     ...(spec.sheetNumbers !== undefined ? { sheetNumbers: [...spec.sheetNumbers] } : {}),
   };
   return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
-function isInlineAssemblyDef(value: unknown): value is DetailAssemblyDef {
-  if (typeof value !== "object" || value === null) return false;
-  const r = value as Readonly<Record<string, unknown>>;
-  return (
-    typeof r.id === "string" &&
-    typeof r.name === "string" &&
-    typeof r.discipline === "string" &&
-    typeof r.category === "string" &&
-    typeof r.widthMm === "number" &&
-    typeof r.heightMm === "number" &&
-    Array.isArray(r.items)
-  );
 }
 
 function detailOwnerIdIn(model: Pick<ModelState, "elements">, ownerRef: string): string {
@@ -4729,6 +4716,11 @@ export const documents = {
   captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly {
     return onWorking(ctx, "documents.captureDetailAssembly", (model) => {
       const viewId = detailOwnerIdIn(model, viewRef);
+      const slice = sliceOf(ctx);
+      // Views created here are complete even when the script starts with no reads.
+      if (slice?.elements[viewId] && !opts.itemIds && !sliceHoldsAll(slice, "drawing_item")) {
+        throw new ScriptReadError('Include "drawing_item" in reads.kinds to save the whole detail, or select specific itemIds.');
+      }
       const out = captureDetailAssembly(model, viewId, opts);
       if (out.ok) return { ok: true, definition: out.definition, itemCount: out.itemCount };
       return { ok: false, message: out.message, unsupported: out.unsupported.map((u) => ({ itemId: u.itemId, shape: u.shape, message: u.reason })) };
@@ -4818,9 +4810,7 @@ export const documents = {
         const parsed = detailAssemblyItemSchema.safeParse(raw);
         if (!parsed.success || parsed.data.deprecated) continue;
         const item = parsed.data;
-        const assembly =
-          (item.assemblyId ? detailAssemblyById(item.assemblyId) : undefined) ??
-          (isInlineAssemblyDef(item.definition) ? item.definition : undefined);
+        const assembly = detailAssemblyOf(item, detailAssemblyById);
         if (!assembly) continue;
         seenAssemblyIds.add(assembly.id);
         entries.push({

@@ -120,6 +120,24 @@ describe("captureDetailAssembly", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("refuses a partial selection or an invalid scale instead of saving a subset", () => {
+    const m = placed({ x: 0, y: 0 });
+    expect(captureDetailAssembly(m, "v1", { ...OPTS, itemIds: ["d-wire", "missing"] })).toMatchObject({ ok: false, message: expect.stringContaining("missing") });
+    expect(captureDetailAssembly(m, "v1", { ...OPTS, defaultScale: 0 }).ok).toBe(false);
+    expect(captureDetailAssembly(m, "v1", { ...OPTS, defaultScale: NaN }).ok).toBe(false);
+  });
+
+  it("preserves paper text sizes at a new scale while scaling only model geometry", () => {
+    const m = placed({ x: 0, y: 0 });
+    const result = captureDetailAssembly(m, "v1", { ...OPTS, defaultScale: 24 });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.definition.defaultScale).toBe(24);
+    const commands = detailAssemblyCommands(result.definition, { ownerId: "v2", idPrefix: "e", scale: 2 });
+    expect(commands.find((c) => c.type === "create_text_note")).toMatchObject({
+      at: { x: 1040, y: 520 }, width: 50, textSize: 2.5, leaders: [{ to: { x: 960, y: 240 } }, { to: { x: 600, y: 40 }, elbow: { x: 800, y: 400 } }],
+    });
+  });
+
   it("ignores deleted items", () => {
     let m = placed({ x: 0, y: 0 });
     const victim = itemsOf(m, "v1").find((i) => i.shape === "line")!;
@@ -131,6 +149,16 @@ describe("captureDetailAssembly", () => {
 });
 
 describe("detailAssemblyDefProblems", () => {
+  it("refuses colliding implicit and normalized ids and unplaceable notes", () => {
+    const line = { kind: "line", points: [{ x: 0, y: 0 }, { x: 1, y: 2 }] };
+    expect(detailAssemblyDefProblems({ ...SOURCE, items: [line, { ...line, id: "001" }] })[0]).toMatch(/share the id/);
+    expect(detailAssemblyDefProblems({ ...SOURCE, items: [{ ...line, id: "a b" }, { ...line, id: "a-b" }] })[0]).toMatch(/share the id/);
+    const note = { kind: "text_note", at: { x: 0, y: 0 }, width: 50, text: "Note" };
+    for (const bad of [{ height: -1 }, { lineSpacing: 0 }, { textSize: -1 }, { text: " " }]) {
+      expect(detailAssemblyDefProblems({ ...SOURCE, items: [{ ...note, ...bad }] }).length).toBeGreaterThan(0);
+    }
+  });
+
   it("accepts a good definition and says in words what is wrong with a bad one", () => {
     expect(detailAssemblyDefProblems(SOURCE)).toEqual([]);
     expect(detailAssemblyDefProblems({ ...SOURCE, items: [] })[0]).toMatch(/items/);

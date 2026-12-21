@@ -20,6 +20,7 @@ import {
   type NoteParagraph,
 } from "./rich-text";
 import { derivedId } from "../derived-id";
+import { DETAIL_GROUP_MAX_LENGTH } from "../ids";
 
 /**
  * Reusable 2D detail assemblies (`kernel.detail_assembly` v1).
@@ -218,7 +219,8 @@ function cleanLineStyle(style: DetailAssemblyLineStyle | undefined): DetailAssem
   };
 }
 
-function makeItemId(prefix: string, suffix: string | undefined, index: number): string {
+/** Shared by validation and expansion so inferred and sanitized suffixes cannot collide. */
+export function detailAssemblyItemId(prefix: string, suffix: string | undefined, index: number): string {
   const cleanSuffix = suffix?.trim().replace(/[^A-Za-z0-9._:-]+/g, "-") || String(index + 1).padStart(3, "0");
   const full = `${prefix}-${cleanSuffix}`;
   return derivedId(full);
@@ -284,11 +286,12 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
     });
   };
   const isRightAngle = Math.abs(rotationDeg % 90) < 1e-6;
-  const detailGroup = opts.detailGroup?.trim() || undefined;
+  const group = opts.detailGroup?.trim();
+  const detailGroup = group ? derivedId(group, DETAIL_GROUP_MAX_LENGTH) : undefined;
   const out: ViewCommand[] = [];
 
   assembly.items.forEach((spec, index) => {
-    const itemId = makeItemId(prefix, spec.id, index);
+    const itemId = detailAssemblyItemId(prefix, spec.id, index);
     if (spec.kind === "text_note") {
       const paragraphs = spec.paragraphs ?? paragraphsFromPlain(spec.text ?? "");
       const leaders = spec.leaders?.map((l) => {

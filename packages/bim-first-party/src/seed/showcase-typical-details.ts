@@ -42,7 +42,7 @@ export function showcaseTypicalDetailSource(): readonly Command[] {
       itemId: "s526-src-note",
       ownerId: TYPICAL_DETAIL_SOURCE_VIEW,
       at: { x: 1900, y: 650 },
-      width: 800,
+      width: 65, // Note boxes use paper millimetres at every view scale.
       textSize: 3,
       paragraphs: [{ runs: [{ text: "#5 BARS EACH WAY, BOTTOM" }] }],
       leaders: [{ to: { x: 1640, y: 80 }, arrow: "dot" }, { to: { x: 1700, y: 300 }, arrow: "dot" }],
@@ -71,7 +71,7 @@ export function showcaseTypicalDetailSheet(model: ModelState): readonly Command[
     ...detailAssemblyCommands(definition, { ownerId: TYPICAL_DETAIL_REUSED_VIEW, idPrefix: "s526-reuse", origin: { x: 0, y: 0 }, detailGroup: TYPICAL_DETAIL_ID }),
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_SOURCE_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_REUSED_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
-    { type: "create_sheet", sheetId: TYPICAL_DETAIL_SHEET, number: "S-526", name: "TYPICAL DETAIL SAVED AND REUSED", discipline: "structure", group: "Structural", sortOrder: 366.6 },
+    { type: "create_sheet", sheetId: TYPICAL_DETAIL_SHEET, number: "S-526", name: "TYPICAL DETAIL SAVED AND REUSED", discipline: "structure", group: "Structural", sortOrder: 370 },
     { type: "place_viewport", viewportId: "vp-s526-source", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_SOURCE_VIEW, center: { x: 200, y: 280 } },
     { type: "place_viewport", viewportId: "vp-s526-reused", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_REUSED_VIEW, center: { x: 520, y: 280 } },
     {
