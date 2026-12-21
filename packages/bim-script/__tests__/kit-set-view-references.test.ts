@@ -12,16 +12,12 @@ import {
   asRevision,
   executeCommand,
   withUpgradePolicy,
-  type LinkedSurfaceSource,
   type ModelState,
   type Revision,
   type ViewElement,
 } from "@permitzip/bim-kernel";
 import { defineScript, runScript, sliceModel, type ScriptOutput } from "../src";
 import { documents } from "../src/kit-documents";
-
-const OLD_UNIT = "1Rtu0old0Proxy00000001";
-const OTHER_UNIT = "1Rtu0old0Proxy00000002";
 
 function modelWithViews(): ModelState {
   let model: ModelState = { modelId: "hide-linked-kit", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
