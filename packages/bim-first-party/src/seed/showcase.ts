@@ -244,6 +244,7 @@ import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
+import { ANCHORAGE_GROUP, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -3802,7 +3803,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep the S-601, S-505, S-508 and S-603 studies off S-101 even if their footing marks change.
+        // Keep the S-601, S-505, S-508, S-603 and S-521 studies off S-101 even if their footing marks change.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -3811,6 +3812,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: FOOTING_BODIES_GROUP },
             { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
+            { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
           ],
         },
       },
@@ -8172,6 +8174,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseColumnResectionSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
+  // S-521: base plates with anchor rods from stated sizes: plan, section, 3D, an anchor rod schedule and a base plate schedule.
+  m = runCmds(m, showcaseAnchorage());
+  m = runCmds(m, showcaseAnchorageSheet(m));
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());

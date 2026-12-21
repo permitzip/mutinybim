@@ -2430,6 +2430,88 @@ export type AcousticTakeoff = {
   cuts: (AcousticCut & { typeId: string; product: string; count: number })[];
   faceArea: Measure;
 };
+export interface AnchorFinding { readonly code: string; readonly severity: "error" | "warning"; readonly message: string; readonly rods?: readonly number[] }
+export type AnchorRodPattern = { readonly kind: "rectangular"; readonly nx: number; readonly ny: number; readonly spacingXMm: number | null; readonly spacingYMm: number | null } | { readonly kind: "custom" };
+/** Rods in a rectangular pattern centred on the plate: counts, and per direction a spacing, an edge distance or both. */
+export interface AnchorRectangularPattern {
+  readonly nx: number;
+  readonly ny: number;
+  /** Rod centre to rod centre along the plate's width / depth. */
+  readonly spacingX?: Measure;
+  readonly spacingY?: Measure;
+  /** Plate edge to the nearest rod centre along the plate's width / depth. */
+  readonly edgeX?: Measure;
+  readonly edgeY?: Measure;
+}
+
+export interface AnchorRodSpec {
+  readonly diameter: Measure;
+  /** Overall rod length. */
+  readonly length: Measure;
+  /** Embedment below the plate's bearing surface; at most length. */
+  readonly embedment: Measure;
+  /** Either a rectangular pattern or an explicit list; not both. */
+  readonly pattern?: AnchorRectangularPattern;
+  /** Rod centres in the plate frame: origin at the plate centre, x along its width, y along its depth, before its rotation. */
+  readonly coordinates?: readonly PlanPoint[];
+  /** The count meant, checked against the pattern or the list. */
+  readonly count?: number;
+  readonly mark?: string;
+  /** A free label; no strength is read from it. */
+  readonly material?: string;
+}
+
+export interface AnchorPlateSpec {
+  readonly width: Measure;
+  readonly depth: Measure;
+  readonly thickness: Measure;
+  /** Diameter of every rod hole. */
+  readonly holeDiameter: Measure;
+  readonly mark?: string;
+  readonly material?: string;
+}
+
+export interface AnchorAssemblySpec {
+  readonly id?: string;
+  readonly level: string;
+  /** The plate's centre. */
+  readonly at: PlanPoint;
+  readonly rotationDeg?: number;
+  /** The plate's underside (the bearing surface) above the level; 0 when left out. */
+  readonly baseOffset?: Measure;
+  readonly plate: AnchorPlateSpec;
+  readonly rods: AnchorRodSpec;
+  /** Id of the column that stands on the plate: any element, its class is not read. */
+  readonly column?: string;
+  /** Id of the pedestal or footing under the plate: any element, its class is not read. */
+  readonly support?: string;
+}
+
+export interface AnchorAssemblyUpdate {
+  readonly at?: PlanPoint;
+  readonly rotationDeg?: number;
+  readonly baseOffset?: Measure;
+  readonly plate?: Partial<AnchorPlateSpec>;
+  readonly rods?: Partial<AnchorRodSpec>;
+  /** An id, or null to clear. */
+  readonly column?: string | null;
+  readonly support?: string | null;
+}
+
+export interface AnchorAssemblyRead {
+  readonly id: string;
+  readonly mark: string | null;
+  readonly center: { readonly x: Measure; readonly y: Measure };
+  readonly rotationDeg: number;
+  readonly plate: { readonly width: Measure; readonly depth: Measure; readonly thickness: Measure | null; readonly holeDiameter: Measure | null; readonly material: string | null };
+  readonly rods: { readonly diameter: Measure | null; readonly length: Measure | null; readonly embedment: Measure | null; readonly projection: Measure | null; readonly count: number; readonly mark: string | null; readonly material: string | null; readonly coordinates: readonly { readonly x: Measure; readonly y: Measure }[]; readonly planCoordinates: readonly { readonly x: Measure; readonly y: Measure }[]; readonly pattern: AnchorRodPattern | null };
+  readonly column: string | null;
+  readonly support: string | null;
+  /** Geometry-derived, at nominal steel density; null when the plate is not fully sized. */
+  readonly plateVolume: Measure | null;
+  readonly plateWeight: Measure | null;
+  readonly findings: readonly AnchorFinding[];
+}
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
