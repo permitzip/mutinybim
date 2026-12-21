@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import {
   detailItemBounds,
+  unitSystemOf,
   documentIndex,
   elementsAabb,
   frameForViewport,
@@ -146,8 +147,8 @@ export function rasterizeSceneImage(
 }
 
 /** A drawn item's paper box: a symbol's whole box, else the extent of its points. */
-function drawnItemBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2): PaperBox | null {
-  return detailItemBounds(item, toPaper) ?? unionBoxes(item.points.map((p) => toPaper(p)).map((p) => ({ min: p, max: p })));
+function drawnItemBox(model: ModelState, item: DrawingItem, toPaper: (p: Vec2) => Vec2): PaperBox | null {
+  return detailItemBounds(item, toPaper, unitSystemOf(model)) ?? unionBoxes(item.points.map((p) => toPaper(p)).map((p) => ({ min: p, max: p })));
 }
 
 function corners(box: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } }) {
@@ -172,7 +173,7 @@ export function highlightInView(model: ModelState, view: ViewElement, frame: Vie
   for (const id of ids) {
     const item = drawn.get(id);
     if (item && !item.deleted && item.points.length > 0) {
-      const box = drawnItemBox(item, (p) => modelToPaper(frame, p));
+      const box = drawnItemBox(model, item, (p) => modelToPaper(frame, p));
       if (box) {
         boxes.push(box);
         found.push(id);
@@ -210,7 +211,7 @@ export function highlightOnSheet(model: ModelState, sheetId: string, ids: readon
   for (const id of ids) {
     const item = own.get(id);
     if (item && !item.deleted && item.points.length > 0) {
-      const box = drawnItemBox(item, (p) => p);
+      const box = drawnItemBox(model, item, (p) => p);
       if (box) {
         boxes.push(box);
         found.add(id);
