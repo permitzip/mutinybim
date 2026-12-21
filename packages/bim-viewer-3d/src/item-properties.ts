@@ -132,7 +132,9 @@ function assemble(item: ItemData, related: Related): ReferenceItemProperties {
 
   const attributes: PropertyRow[] = [];
   for (const key of OWN_ATTRIBUTES) {
-    const value = text(item, key);
+    // Fragments keeps an element's IFC GlobalId as `_guid`, not as a `GlobalId` attribute: without this a linked
+    // element had no GlobalId, so right-click › Hide in this view and its Revit parameters were never offered.
+    const value = text(item, key) ?? (key === "GlobalId" ? text(item, "_guid") : null);
     if (value !== null) attributes.push({ name: key, value });
   }
 

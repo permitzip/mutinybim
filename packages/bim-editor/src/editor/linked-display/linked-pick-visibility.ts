@@ -47,7 +47,7 @@ export function linkedPickVisibility(
         if (!id || !globalId || elementBlocked) return
         display.setElementsHidden(id, pick.referenceLabel, [globalId], true)
         clearSelection()
-        notify(`Hidden in ${display.targetLabel}. The rest of its category still shows; show it again from the view's properties.`)
+        notify(`Hidden in ${display.targetLabel}. The rest of its category still shows; Show all on the linked model's card brings it back.`)
       },
     },
     hideCategory: {

@@ -118,6 +118,11 @@ describe("linked IFC properties survive conversion and read back grouped", () =>
     expect(props.attributes).toContainEqual({ name: "Tag", value: "7405481" });
   });
 
+  it("carries the element's IFC GlobalId, which Fragments keeps as _guid", () => {
+    // The editor hides a linked element in a view by this GlobalId (right-click › Hide in this view).
+    expect(props.attributes).toContainEqual({ name: "GlobalId", value: "2CwS2GsarBRvnoKhdQGITK" });
+  });
+
   it("keeps instance values, including enumerated ones", () => {
     expect(rows(props, "Identity Data", "instance")).toEqual({ Mark: "F-1", Status: "NEW" });
     expect(rows(props, "Mechanical", "instance")).toEqual({ "GAS INPUT": "60000" });
