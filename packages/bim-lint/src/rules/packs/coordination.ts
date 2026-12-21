@@ -647,6 +647,8 @@ function footprintOf(ctx: RuleContext, el: BimElement, box: BodyRecord["box"]): 
 }
 
 function duplicateFootprints(ctx: RuleContext, el: BimElement): void {
+  // Either member can report the pair. Keep standing errors in the edit's open_errors count.
+  if (ctx.pairsFrom !== null && !ctx.pairsFrom.has(el.id) && ctx.config.rule_overrides?.["duplicate-footprint"]?.severity !== "error") return;
   const group = duplicateGroup(ctx, el);
   const body = ctx.body(el.id);
   if (group === null || !body) return;
@@ -917,8 +919,6 @@ export const coordinationRules: readonly RuleDef[] = [
   {
     // When several agents build one model, one thing gets built twice: a device on its symbol and again on its label, two steps' bollards.
     id: "duplicate-footprint",
-    // Either member finds the pair. Untouched pairs cannot be new or resolved by an edit.
-    pairsOnly: true,
     version: 1,
     pack: "coordination",
     severity: "warning",
