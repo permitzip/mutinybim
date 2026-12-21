@@ -23,7 +23,7 @@ const actor = { id: "avery", name: "Avery", kind: "human" as const };
 type Ctx = Parameters<typeof building.joinFootings>[0];
 
 async function batches(model: ModelState, run: (ctx: Ctx) => void): Promise<Command[]> {
-  const script = defineScript({ kind: "layout", reads: { levels: true, kinds: ["column", "component", "drawing_item", "view", "sheet"] }, parameters: {}, run });
+  const script = defineScript({ kind: "layout", reads: { levels: true, kinds: ["column", "component", "drawing_item", "dimension", "view", "sheet"] }, parameters: {}, run });
   const out = await runScript(script, { slice: sliceModel(model, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE]), values: {}, scriptHash: "sha256:polygon-footings-join" });
   if (out.kind !== "edits") throw new Error(`Expected edits, got ${out.kind}`);
   return out.batches as Command[];
@@ -218,13 +218,15 @@ describe("polygon footings and join", () => {
           building.footing(ctx, { id: "B", level, at: p(4, 0), width: units.ft(6), depth: units.ft(4), thickness: units.in(thickIn), baseOffset: units.in(offIn), mark: "B" });
           void tol;
         });
-      await expect(join(await mk(-6, 18), { footings: ["A", "B"] })).rejects.toThrow(/top is at .* more than the 1 mm tolerance/);
+      const offset = await mk(-6, 18);
+      await expect(join(offset, { footings: ["A", "B"] })).rejects.toThrow(/top is at .* more than the 0\.039" tolerance/);
+      await expect(join({ ...offset, settings: { ...offset.settings, unitSystem: "metric" } }, { footings: ["A", "B"] })).rejects.toThrow(/top is at .* more than the 1 mm tolerance/);
       // A different thickness at the same top is a stepped bottom now, not a refusal (see "stepped bottoms" below).
       expect((await join(await mk(0, 24), { footings: ["A", "B"] })).result.depthsMm).toHaveLength(2);
       await expect(join(await mk(-0.05, 18), { footings: ["A", "B"] })).rejects.toThrow(/tolerance/);
       const near = await join(await mk(-0.05, 18), { footings: ["A", "B"], tolerance: units.mm(2) });
       expect(near.result.id).toBe("A");
-      await expect(join(await mk(0, 18), { footings: ["A", "B"], tolerance: units.mm(80) })).rejects.toThrow(/at most 50 mm|between 0 and 50/);
+      await expect(join(await mk(0, 18), { footings: ["A", "B"], tolerance: units.mm(80) })).rejects.toThrow(/between 0 and 1\.969"/);
     });
 
     it("reports class, type and material conflicts and only overrides them when told to", async () => {
@@ -286,6 +288,7 @@ describe("polygon footings and join", () => {
       let m0 = await twoFootings();
       m0 = applyAll(m0, [
         { type: "create_view", viewId: "v1", name: "Plan", viewType: "floor_plan", props: { level: "Level 1", scale: 48 } } as Command,
+        { type: "add_drawing_item", itemId: "note", ownerId: "v1", shape: "text", points: [{ x: 10, y: 50 }], text: "F2", textSize: 2.5 } as Command,
         { type: "add_drawing_item", itemId: "tag-f2", ownerId: "v1", shape: "tag", points: [{ x: 0, y: 0 }], tag: { elementId: "F2", template: "fields", leader: true } } as Command,
         { type: "add_drawing_item", itemId: "tag-f1", ownerId: "v1", shape: "tag", points: [{ x: 0, y: 1000 }], tag: { elementId: "F1", template: "fields", leader: true } } as Command,
         { type: "add_drawing_item", itemId: "dim-f2", ownerId: "v1", shape: "dimension", points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }], dim: { kind: "linear", direction: "horizontal", refs: [{ elementId: "F1", anchor: "center" }, { elementId: dimAt === "other" ? "F2" : "F1", anchor: "center" }], offsetMm: 6 } } as Command,
@@ -294,6 +297,27 @@ describe("polygon footings and join", () => {
     };
     const tagOf = (m: ModelState, id: string) => (m.elements[id] as { tag?: { elementId: string } } | undefined)?.tag?.elementId;
     const refsOf = (m: ModelState, id: string) => (m.elements[id] as { dim?: { refs?: ({ elementId: string } | null)[] } } | undefined)?.dim?.refs?.map((r) => r?.elementId);
+
+    it("requires explicit release of live cuts before joining either side", async () => {
+      const initial = await twoFootings((ctx, level) => {
+        building.footing(ctx, { id: "F3", level, at: p(4, 2), width: units.ft(4), depth: units.ft(4), thickness: units.in(18), baseOffset: units.in(-12) });
+      });
+      const linked = await apply(initial, (ctx) => { building.buttFooting(ctx, { strip: "F1", to: ["F2"] }); });
+      for (const id of ["F1", "F2"]) {
+        await expect(join(linked, { footings: [id, "F3"] })).rejects.toThrow(/building.unbuttFooting/);
+      }
+    });
+
+    it("refuses partial reads before consuming a footing with unknown dimension references", async () => {
+      const m = await twoFootings();
+      const script = defineScript({
+        kind: "layout", reads: { levels: true, kinds: ["component", "drawing_item"] }, parameters: {},
+        run(ctx) { building.joinFootings(ctx, { footings: ["F1", "F2"] }); },
+      });
+      const slice = sliceModel(m, script.manifest.reads, [], [ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE]);
+      await expect(runScript(script, { slice, values: {}, scriptHash: "sha256:partial" })).rejects.toThrow(/Add "dimension" to reads.kinds/);
+      expect(m.elements.F2).toBeDefined();
+    });
 
     it("moves a tag on an absorbed footing to the survivor and says what it now reads", async () => {
       const m0 = await annotated("same");
@@ -330,6 +354,7 @@ describe("polygon footings and join", () => {
       const m0 = await annotated("other");
       const { model: m, result } = await join(m0, { footings: ["F1", "F2"], annotations: "drop" });
       expect(result.droppedAnnotations).toEqual(["dim-f2"]);
+      expect(m.elements.note).toMatchObject({ text: "F2" });
       expect(m.elements["dim-f2"]).toBeUndefined();
       expect(tagOf(m, "tag-f2")).toBe("F1");
       expect(m.elements["tag-f1"]).toBeDefined();
@@ -505,6 +530,15 @@ describe("polygon footings and join", () => {
       expect(parts(m, "B")).toHaveLength(3);
       // 16 ft × 4 ft at 18 in., plus the two 6 × 4 ft end footings, whole, 6 in. deeper (their overlap with B is theirs).
       expect(result.volumeMm3).toBeCloseTo((64 * 18 + 48 * 6) * SQ_FT_MM2 * IN, -1);
+    });
+
+    it("does not accumulate tolerance across a chain of small depth changes", async () => {
+      const m0 = await mkSteps([{ id: "A", x: 0, thickIn: 18 }, { id: "B", x: 4, thickIn: 18.05 }, { id: "C", x: 8, thickIn: 18.1 }]);
+      const { model, result } = await join(m0, { footings: ["A", "B", "C"], tolerance: units.mm(2) });
+      expect(result.depthsMm).toHaveLength(2);
+      expect(result.depthsMm[1]).toBeCloseTo(18.1 * IN, 6);
+      expect(readField(model, "A", "bottom_steps")).toContain('18.1"');
+      expect(field("bottom_steps").read!(comp(model, "A"), { elements: model.elements, unitSystem: "metric" })).toContain("459.7 mm");
     });
 
     it("clusters depths within the tolerance into one depth and writes no steps", async () => {

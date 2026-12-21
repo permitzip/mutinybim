@@ -16256,7 +16256,7 @@ import { building, defineScript, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["column", "component", "drawing_item", "view", "sheet"] },
+  reads: { levels: true, kinds: ["column", "component", "drawing_item", "dimension", "view", "sheet"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Demonstrate an L-shaped footing and an explicit footing join. Geometry and quantities only; no bearing or capacity check is implied." });

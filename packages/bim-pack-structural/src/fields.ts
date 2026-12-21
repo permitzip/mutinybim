@@ -1,4 +1,4 @@
-import { columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
+import { fineLengthText, columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
 import { readFootingButts } from "./footing-butt";
@@ -288,11 +288,11 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       valueType: "text",
       writer: locked("Join footings of different thickness (building.joinFootings) to make a stepped bottom."),
       group: "Dimensions",
-      read: (el) => {
+      read: (el, ctx) => {
         if (el.kind !== "component") return null;
         const st = readFootingSteps(el.values);
         if (st.kind === "invalid") return "Steps can't be used";
-        return st.kind === "ok" ? `Stepped: ${st.steps.map((s) => `${Math.round(s.thicknessMm)} mm`).join(", ")}` : "One thickness";
+        return st.kind === "ok" ? `Stepped: ${st.steps.map((s) => fineLengthText(s.thicknessMm, ctx.unitSystem)).join(", ")}` : "One thickness";
       },
     },
     {

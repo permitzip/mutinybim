@@ -1,5 +1,6 @@
 import { FOOTING_BUTTS_KEY, buttsText, footingButt, readFootingButts } from "@permitzip/bim-pack-structural";
-import type { BimElement, Command } from "@permitzip/bim-kernel";
+import { fineLengthText, unitSystemOf, type BimElement, type Command } from "@permitzip/bim-kernel";
+import { onWorkingIfAny } from "./working";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 
@@ -79,8 +80,10 @@ export function buttFooting(ctx: ScriptContext, spec: ButtFootingSpec): ButtFoot
   const fail = (m: string): never => {
     throw new ScriptRunError(`building.buttFooting: ${m}`);
   };
+  const units = onWorkingIfAny(ctx, unitSystemOf);
+  const length = (mm: number) => fineLengthText(mm, units);
   const tolMm = spec.tolerance === undefined ? 1 : spec.tolerance.kind === "length" ? measureIn(spec.tolerance, "mm") : Number.NaN;
-  if (!(tolMm >= 0) || !Number.isFinite(tolMm) || tolMm > MAX_TOLERANCE_MM) fail(`the top tolerance must be between 0 and ${MAX_TOLERANCE_MM} mm.`);
+  if (!(tolMm >= 0) || !Number.isFinite(tolMm) || tolMm > MAX_TOLERANCE_MM) fail(`the top tolerance must be between 0 and ${length(MAX_TOLERANCE_MM)}.`);
   const strip = footingOf(ctx, spec.strip, fail);
   const targets = [...new Set(spec.to)];
   if (targets.length === 0) fail("name the pad footing or footings the strip butts to.");

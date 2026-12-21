@@ -3,7 +3,8 @@
  *
  * Simple-polygon rules and the exact union behind footing outlines and the footing join.
  */
-import { outlineProblem, outlineText, polygonArea, readFootingOutline, unionPolygons, containsPoint, FOOTING_OUTLINE_KEY } from "../src/footing-outline";
+import { computeButt } from "../src/footing-butt";
+import { stepsProblem, outlineProblem, outlineText, readFootingOutline, FOOTING_OUTLINE_KEY } from "../src/footing-outline";
 
 const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 
@@ -31,40 +32,29 @@ describe("outline validation", () => {
   });
 });
 
-describe("unionPolygons", () => {
-  const ok = (r: ReturnType<typeof unionPolygons>) => {
-    if (!r.ok) throw new Error(r.message);
-    return r.points;
-  };
-  it("joins two overlapping rectangles into an exact L (area, not a bounding box)", () => {
-    const u = ok(unionPolygons(rect(0, 0, 6000, 2000), rect(0, 0, 2000, 6000)));
-    expect(u).toHaveLength(6);
-    expect(polygonArea(u)).toBeCloseTo(6000 * 2000 + 2000 * 6000 - 2000 * 2000, 3);
-    expect(containsPoint(u, { x: 5000, y: 5000 })).toBe(false);
-    expect(containsPoint(u, { x: 1000, y: 5000 })).toBe(true);
+describe("strip concrete clipped at the physical pad faces", () => {
+  const strip = { outline: rect(0, 0, 1000, 1000), topMm: 0, thicknessMm: 1000, stepped: false };
+  const a = { ...strip, id: "A", exists: true, outline: rect(0, 0, 600, 1000), thicknessMm: 200 };
+  const b = { ...strip, id: "B", exists: true, outline: rect(400, 0, 1000, 1000), thicknessMm: 600 };
+  it("subtracts the union once at every depth, independent of pad order", () => {
+    for (const pads of [[a, b], [b, a]]) {
+      // Remaining concrete: 400 x 1000 x 400 below A plus a full 400 mm bottom.
+      expect(computeButt({ strip, pads, tolMm: 0 }).volumeMm3).toBe(560_000_000);
+    }
   });
-  it("is order and winding independent", () => {
-    const a = rect(0, 0, 6000, 2000);
-    const b = rect(1000, 1000, 3000, 5000);
-    const x = ok(unionPolygons(a, b));
-    const y = ok(unionPolygons([...b].reverse(), a));
-    expect(polygonArea(x)).toBeCloseTo(polygonArea(y), 6);
-    expect(polygonArea(x)).toBeCloseTo(12_000_000 + 8_000_000 - 2_000_000, 3);
+  it("leaves 50 mm of strip above a lower pad even at the tolerance limit", () => {
+    const low = { ...a, outline: rect(0, 0, 500, 1000), topMm: -50, thicknessMm: 1000 };
+    const far = { ...b, outline: rect(1200, 0, 2000, 1000) };
+    const result = computeButt({ strip, pads: [low, far], tolMm: 50 });
+    expect(result).toMatchObject({ volumeMm3: 525_000_000, areaMm2: 1_000_000, active: ["A"], inactive: [{ id: "B" }] });
   });
-  it("joins three in turn, area counted once", () => {
-    let u = ok(unionPolygons(rect(0, 0, 4000, 2000), rect(3000, 0, 7000, 2000)));
-    u = ok(unionPolygons(u, rect(3000, 1000, 5000, 5000)));
-    expect(polygonArea(u)).toBeCloseTo(14_000_000 + 2000 * 3000, 3);
-  });
-  it("joins footprints that only share an edge, and one fully inside another", () => {
-    expect(polygonArea(ok(unionPolygons(rect(0, 0, 2000, 2000), rect(2000, 0, 5000, 2000))))).toBeCloseTo(10_000_000, 3);
-    expect(polygonArea(ok(unionPolygons(rect(0, 0, 5000, 5000), rect(1000, 1000, 2000, 2000))))).toBeCloseTo(25_000_000, 3);
-  });
-  it("refuses separate, corner-touching and hole-making footprints in words", () => {
-    expect(unionPolygons(rect(0, 0, 1000, 1000), rect(5000, 5000, 6000, 6000))).toMatchObject({ ok: false, reason: "disjoint" });
-    expect(unionPolygons(rect(0, 0, 1000, 1000), rect(1000, 1000, 2000, 2000))).toMatchObject({ ok: false, reason: "touch_at_point" });
-    const u = [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }, { x: 6000, y: 9000 }, { x: 6000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 9000 }, { x: 0, y: 9000 }];
-    expect(unionPolygons(u, rect(2000, 8000, 7000, 10000))).toMatchObject({ ok: false, reason: "hole" });
-    expect(unionPolygons([{ x: 0, y: 0 }, { x: 1, y: 1 }], rect(0, 0, 1, 1))).toMatchObject({ ok: false, reason: "invalid" });
-  });
+});
+
+it("rejects a deep rectangle bridging a notch even when all its corners are supported", () => {
+  const u = [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 1000 }, { x: 700, y: 1000 },
+    { x: 700, y: 500 }, { x: 300, y: 500 }, { x: 300, y: 1000 }, { x: 0, y: 1000 }];
+  expect(stepsProblem([
+    { thicknessMm: 200, outlines: [u] },
+    { thicknessMm: 400, outlines: [rect(150, 600, 850, 900)] },
+  ])).toMatch(/outside the shallower/);
 });
