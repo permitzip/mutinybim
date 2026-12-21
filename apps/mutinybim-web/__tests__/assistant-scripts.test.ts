@@ -2275,13 +2275,18 @@ test("a native proposal PDF needs a verified empty Main registration through pub
   await app?.close();
   let model = "";
   let registration: unknown = [];
-  const fetchImpl = jest.fn(async (input: string) => {
+  const probe = jest.fn(async () => Response.json(registration));
+  const fetchImpl = async (input: string) => {
     const url = new URL(input);
     if (!url.pathname.endsWith("/web_ifc_references") || url.searchParams.get("model_id") !== "eq." + model) {
       throw new Error("Unexpected IFC read");
     }
-    return Response.json(registration);
-  });
+    // A full model read also lists IFC surfaces. Only advance the race fixture
+    // for the bounded registration probes made by the PDF publisher.
+    if (url.searchParams.get("select") === "id" && url.searchParams.get("limit") === "1") return probe();
+    if (url.searchParams.get("order") === "id") return Response.json([]);
+    throw new Error("Unexpected IFC query");
+  };
   const backend = { url: "https://example.test", secretKey: "test", fetchImpl };
   const db = webRest(backend), managed = managedFiles(backend);
   const ifc = ifcReferences(db, createUploads(db, { id: "test", managed }), managed);
@@ -2342,12 +2347,12 @@ test("a native proposal PDF needs a verified empty Main registration through pub
     expect((await run(pdf)).exported_files).toBeUndefined();
     expect((await run(pdf, child)).exported_files).toBeUndefined();
     // A link appears after the cut and before the copy receipt is published.
-    fetchImpl.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
+    probe.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
     const changed = await run(pdf);
     expect(changed.exported_files).toBeUndefined();
     expect(changed.export_note).toMatch(/source changed/);
 
-    fetchImpl.mockImplementationOnce(async () => {
+    probe.mockImplementationOnce(async () => {
       await app!.db.deleteAssistantGrantsOf(principal.id);
       return Response.json([]);
     });
