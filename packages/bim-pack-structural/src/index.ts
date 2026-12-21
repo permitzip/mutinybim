@@ -51,6 +51,7 @@ export { LIVE_LOAD_RATES, LIVE_LOAD_RATE_KEY, LIVE_LOAD_RATE_TARGET, ROOF_ORDINA
 export { simpleBeam, simpleBeamCalcInputSchema, SimpleBeamInputError, SIMPLE_BEAM_CALC_ID, SIMPLE_BEAM_CALC_VERSION, type PointLoad, type SimpleBeamInput, type SimpleBeamResult, type SimpleBeamCalcInput } from "./simple-beam";
 export { SIMPLE_BEAM_CALC, SIMPLE_BEAM_METHOD, runSimpleBeam } from "./calc";
 export { GRAVITY_LOAD_PATH_CALC, GRAVITY_LOAD_PATH_CALC_ID, GRAVITY_LOAD_PATH_CALC_VERSION } from "./gravity-load-path-calc";
+export { straightBarMat, type RebarMatSpec } from "./rebar";
 export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, slabMinSteelRatio, factoredFromService, LICENSED_REVIEW_NOTICE, type BarSize } from "./aci-concrete";
 export { spreadFooting, runSpreadFooting, spreadFootingInputSchema, SPREAD_FOOTING_CALC, SPREAD_FOOTING_CALC_ID, SPREAD_FOOTING_EXAMPLE, type SpreadFootingInput, type SpreadFootingResult, type FootingDirection } from "./spread-footing";
 export { wallFooting, runWallFooting, wallFootingInputSchema, WALL_FOOTING_CALC, WALL_FOOTING_CALC_ID, WALL_FOOTING_EXAMPLE, type WallFootingInput, type WallFootingResult } from "./wall-footing";
