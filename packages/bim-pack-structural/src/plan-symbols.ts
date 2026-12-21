@@ -315,6 +315,11 @@ function markerGeometry(o: ComponentOptions): Geo {
   return { ...geo, cap: num(o, "textSize") };
 }
 
+/** Printed mm: four marks, 5.5 apart and 16 long, centred across the girder; the first at the leader tip, the rest stepping away from the note. */
+export const REBAR_MARK_COUNT = 4;
+export const REBAR_MARK_PITCH = 5.5;
+export const REBAR_MARK_LENGTH = 16;
+
 function negativeMomentGeometry(o: ComponentOptions): Geo {
   const geo = { lines: [] as Seg[], fills: [] as (readonly P[])[], texts: [] as Geo["texts"] };
   const noteLines = linesOf(o);
@@ -325,7 +330,16 @@ function negativeMomentGeometry(o: ComponentOptions): Geo {
   for (const t of targets) {
     const ex = Math.abs(t[0]) - bw / 2;
     const ey = Math.abs(t[1]) - bh / 2;
-    if (ex <= 0 && ey <= 0) continue; // the point is inside the box: no leader
+    // Hide the entire group if its first stroke would run through the note.
+    // The other strokes extend away from the box.
+    if (ey <= 0 && ex <= REBAR_MARK_LENGTH / 2) continue;
+    // Symbolic top-bar marks: four parallel lines across the girder, the first at this leader's tip. They show
+    // that bars are there; they do not give the count, spacing or length (the note does).
+    const away = t[1] >= 0 ? 1 : -1;
+    for (let i = 0; i < REBAR_MARK_COUNT; i++) {
+      const y = t[1] + i * REBAR_MARK_PITCH * away;
+      geo.lines.push({ pts: [[t[0] - REBAR_MARK_LENGTH / 2, y], [t[0] + REBAR_MARK_LENGTH / 2, y]], pen: "medium" });
+    }
     const m = base / 2 + 1;
     if (ey >= ex) {
       const s = Math.sign(t[1]);

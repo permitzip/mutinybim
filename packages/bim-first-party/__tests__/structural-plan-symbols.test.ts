@@ -7,8 +7,8 @@
  * print their words on the sheet, and Showcase S-525 holds a slab-linked
  * and a manual composite-deck symbol, a bare deck and a two-leader note.
  */
-import { buildSheetSceneFor, canonicalJson, sceneToSvg, sheetProof, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
-import { DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOMENT_SYMBOL, planNoteOf, planSymbolLinkState } from "@permitzip/bim-pack-structural";
+import { buildSheetSceneFor, canonicalJson, detailComponent, shapedComponent, sceneToSvg, sheetProof, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { REBAR_MARK_LENGTH, DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOMENT_SYMBOL, planNoteOf, planSymbolLinkState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { PLAN_SYMBOLS_SHEET, PLAN_SYMBOL_IDS, PLAN_SYMBOL_SLABS } from "../src/seed/showcase-plan-symbols";
 import { installFirstPartyAddOns } from "../src";
@@ -74,6 +74,14 @@ describe("Showcase S-525", () => {
   const model = createShowcaseDemoModel("showcase-s525");
   const opt = (id: string, key: string) => (model.elements[id] as unknown as DrawingItem).component?.options?.[key];
 
+  it("draws the negative-moment note with four top-bar marks at each of its two leader tips", () => {
+    const item = model.elements[PLAN_SYMBOL_IDS.negative] as unknown as DrawingItem;
+    const shaped = shapedComponent(detailComponent(NEGATIVE_MOMENT_SYMBOL)!, { options: item.component?.options });
+    const w = shaped.sym.widthMm;
+    const marks = shaped.sym.prims.filter((p) => p.k === "line" && p.pts.length === 2 && p.pts[0]![1] === p.pts[1]![1] && Math.abs(Math.abs(p.pts[1]![0] - p.pts[0]![0]) * w - REBAR_MARK_LENGTH * 48) < 1);
+    expect(marks).toHaveLength(8);
+  });
+
   it("holds the four symbols, two composite variants among them", () => {
     expect((model.elements[PLAN_SYMBOL_IDS.bare] as unknown as DrawingItem).component?.symbolId).toBe(DECK_BARE_SYMBOL);
     expect((model.elements[PLAN_SYMBOL_IDS.negative] as unknown as DrawingItem).component?.symbolId).toBe(NEGATIVE_MOMENT_SYMBOL);
@@ -97,18 +105,22 @@ describe("Showcase S-525", () => {
     expect(planNoteOf((model.elements[PLAN_SYMBOL_IDS.manual] as unknown as DrawingItem).component?.options)).toContain("TOSC EL = 114'-0\"");
   });
 
-  it.each(["imperial", "metric"] as const)("prints cleanly in %s with both leader tips on the drawn girders", (units) => {
+  it.each(["imperial", "metric"] as const)("prints cleanly in %s with both leader tips centered on the top-bar marks", (units) => {
     const m = showcaseInUnits(model, units);
     const opts = { projectName: "Showcase" };
     expect(sheetProof(m, PLAN_SYMBOLS_SHEET, opts).findings).toEqual([]);
     const { primitives } = buildSheetSceneFor(m, PLAN_SYMBOLS_SHEET, opts);
-    const girders = primitives.filter(p => p.kind === "line" && p.pen === "wide" && p.a.x === p.b.x && p.b.y > p.a.y + 60);
-    expect(girders).toHaveLength(2);
-    for (const girder of girders) {
-      if (girder.kind !== "line") throw new Error("Missing girder");
-      expect(primitives.some(p => p.kind === "fill" && p.grey === 0 && p.points.length === 3
-        && Math.hypot(p.points[2]!.x - girder.a.x, p.points[2]!.y - girder.a.y) < 0.01)).toBe(true);
-    }
+    const centers = primitives.flatMap((p) =>
+      p.kind === "line" && p.pen === "medium" && Math.abs(p.a.y - p.b.y) < 0.01
+        && Math.abs(Math.abs(p.a.x - p.b.x) - REBAR_MARK_LENGTH) < 0.01
+        ? [{ x: (p.a.x + p.b.x) / 2, y: p.a.y }] : []);
+    expect(centers).toHaveLength(8);
+    const hits = centers.filter((c) => primitives.some((p) => {
+      if (p.kind !== "fill" || p.grey !== 0 || p.points.length !== 3) return false;
+      const tip = p.points[2];
+      return tip !== undefined && Math.hypot(tip.x - c.x, tip.y - c.y) < 0.01;
+    }));
+    expect(hits).toHaveLength(2);
     if (units === "metric") {
       const words = primitives.flatMap(p => p.kind === "text" ? [p.text] : []).join(" ").replace(/\s+/g, " ");
       expect(words).toContain("TOSC EL = 3 658 mm");

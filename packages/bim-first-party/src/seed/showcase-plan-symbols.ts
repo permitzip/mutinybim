@@ -11,8 +11,8 @@ import { planNoteOptions, DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOME
  *   manual: every word typed, no slab behind it.
  * - The roof deck outline carries the bare-deck symbol (note above, horizontal hatch). It is a
  *   drawn outline, not a model element.
- * - The negative-moment note has two leaders, one to each girder line it applies to; the girder
- *   lines are drawn lines, and no reinforcement is modeled.
+ * - The negative-moment note has two leaders, each ending in four symbolic top-bar marks. No girder
+ *   and no reinforcement is modeled or drawn.
  *
  * No deck, rib, slab design or bar is modeled; every figure in a note is the engineer's. Synthetic,
  * in its own group, shown only on S-525.
@@ -46,9 +46,6 @@ export function showcasePlanSymbolSlab(): readonly Command[] {
 const symbol = (itemId: string, symbolId: string, x: number, y: number, { note, ...options }: Record<string, string | number | boolean>): Command =>
   ({ type: "add_drawing_item", itemId, ownerId: PLAN_SYMBOLS_VIEW, shape: "component", points: [at(x, y)], component: { symbolId, options: { viewScale: PLAN_SYMBOLS_SCALE, ...planNoteOptions(String(note ?? "")), ...options } } });
 
-const line = (itemId: string, a: { x: number; y: number }, b: { x: number; y: number }): Command =>
-  ({ type: "add_drawing_item", itemId, ownerId: PLAN_SYMBOLS_VIEW, shape: "line", points: [a, b], lineStyle: { weight: "wide" } });
-
 /** Read the actual seeded slab, so the note records the same top that the model shows. */
 export function showcasePlanSymbols(model: ModelState): readonly Command[] {
   const noteUnits = unitSystemOf(model);
@@ -58,16 +55,6 @@ export function showcasePlanSymbols(model: ModelState): readonly Command[] {
   const manualNote = compositeDeckNote({ tosc: planLengthToken(114 * FT), topping: planLengthToken(3 * IN), wwr: "6x6 W2.1xW2.1 WWF", profile: "3VLI", gauge: "20", reference: "S5.02" });
   const bareNote = bareDeckNote({ profile: "1.5WR", gauge: "22", deckType: 'TYPE "B"', reference: "S0.02" });
   const negativeNote = negativeMomentNote({ barSize: "#3", barLength: planLengthToken(8 * FT), spacing: planLengthToken(12 * IN), cover: planLengthToken(IN), location: "OVER EVERY GIRDER EXCEPT WHERE LONGER BARS ARE INDICATED" });
-  // Both tips sit at the bottom of the symbol box. Start each girder at
-  // the same offset from the insertion, measured in printed millimetres.
-  const noteWidth = 70;
-  const leader1X = -25;
-  const leader2X = 25;
-  const origin = at(38.5, -13.5);
-  const girder = (id: string, tip: number) => {
-    const x = origin.x + (noteWidth / 2 + tip) * PLAN_SYMBOLS_SCALE;
-    return line(id, { x, y: origin.y }, { x, y: at(0, -24).y });
-  };
   return [
     { type: "create_view", viewId: PLAN_SYMBOLS_VIEW, name: "Structural plan symbols", viewType: "floor_plan", crop: { min: at(-4, -26), max: at(68, 42) }, props: { level: "Level 2", scale: PLAN_SYMBOLS_SCALE, discipline: "structure", detailLevel: "fine", groupDisplay: { [PLAN_SYMBOLS_GROUP]: "show" } } },
     // The roof deck outline (a drawn outline) with its bare-deck symbol.
@@ -76,10 +63,8 @@ export function showcasePlanSymbols(model: ModelState): readonly Command[] {
     symbol(PLAN_SYMBOL_IDS.bare, DECK_BARE_SYMBOL, 8, 29, { note: bareNote, notePos: "above", leaderGap: 8, hatch: "horizontal" }),
     symbol(PLAN_SYMBOL_IDS.linked, DECK_COMPOSITE_SYMBOL, 5, 6, { note: linkedNote, noteUnits, notePos: "right", leaderGap: 30, hatch: "vertical", linkedSlab: PLAN_SYMBOL_SLABS.linked }),
     symbol(PLAN_SYMBOL_IDS.manual, DECK_COMPOSITE_SYMBOL, 44, 3, { note: manualNote, noteUnits, notePos: "above", leaderGap: 6, hatch: "horizontal" }),
-    // Two girder lines and the negative-moment note that points at both.
-    girder("s525-girder-1", leader1X),
-    girder("s525-girder-2", leader2X),
-    symbol(PLAN_SYMBOL_IDS.negative, NEGATIVE_MOMENT_SYMBOL, 38.5, -13.5, { note: negativeNote, noteUnits, noteWidth, leader1X, leader1Y: -16, leader2X, leader2Y: -16 }),
+    // Each leader ends at a symbolic group of four top-bar marks.
+    symbol(PLAN_SYMBOL_IDS.negative, NEGATIVE_MOMENT_SYMBOL, 38.5, -13.5, { note: negativeNote, noteUnits, noteWidth: 70, leader1X: -25, leader1Y: -16, leader2X: 25, leader2Y: -16 }),
     { type: "create_sheet", sheetId: PLAN_SYMBOLS_SHEET, number: "S-525", name: "DECK AND REINFORCEMENT PLAN SYMBOLS", discipline: "structure", group: "Structural", sortOrder: 369 },
     { type: "place_viewport", viewportId: "vp-s525-plan", sheetId: PLAN_SYMBOLS_SHEET, viewId: PLAN_SYMBOLS_VIEW, center: { x: 330, y: 300 } },
     {
@@ -94,7 +79,7 @@ export function showcasePlanSymbols(model: ModelState): readonly Command[] {
         { runs: [{ text: "1. TOP LEFT. BARE ROOF DECK. THE HATCH SHOWS THE DIRECTION SELECTED BY THE DRAFTER." }] },
         { runs: [{ text: "2. CENTRE LEFT. ONLY THE TOP OF STRUCTURAL CONCRETE (TOSC) ELEVATION COMES FROM SLAB SL-525. CHECK AND REFRESH IT IF THE SLAB MOVES." }] },
         { runs: [{ text: "3. CENTRE RIGHT. THE DASHED OUTLINE IS A SEPARATE MANUAL EXAMPLE WITH NO MODEL LINK." }] },
-        { runs: [{ text: "4. BELOW. THE TWO LEADERS POINT TO DRAWN GIRDER LINES. THE NOTE DOES NOT MODEL OR DESIGN REINFORCEMENT." }] },
+        { runs: [{ text: "4. BELOW. THE FOUR MARKS AT EACH LEADER ARE SYMBOLIC. READ BAR SPACING AND LENGTH FROM THE NOTE. DO NOT COUNT THE MARKS." }] },
         { runs: [{ text: "ILLUSTRATIVE FIGURES AND SHEET REFERENCES ONLY. NO DESIGN CHECKS. NOT FOR CONSTRUCTION." }] },
       ],
     },
