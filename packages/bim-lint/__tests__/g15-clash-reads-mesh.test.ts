@@ -131,3 +131,43 @@ it.each([[0, "clash-soft"], [-0.05, "clash-soft"], [7, "clash-hard"], [-60, null
     }
   },
 );
+
+// The hood extends 450 mm down from a connector 280 mm above the base.
+// The obstacle is 80 mm below the base, outside the bare housing's search range.
+it.each(["primitive", "prism", "mesh"])("clashes follow the resolved intake on a %s housing", async kind => {
+  const unit = exampleRooftopUnit();
+  const model = unit.model!;
+  if ("schema" in model) throw new Error("Expected the sketch example");
+  const housing: PartTypeDefinition = {
+    ...unit,
+    model: kind === "mesh" ? model : kind === "prism" ? { ...model, features: model.features.filter(f => f.id === "body") } : undefined,
+    geometry: kind === "primitive" ? [{ kind: "box", center: [0, 0, 500], size: [1200, 1200, 1000] }] : [],
+    connectors: [{
+      id: "outside", label: "Outside air", domain: "duct", systemKind: "outside_air", shape: "rect",
+      position: [0, 0, 280], direction: [0, 0, -1], widthAxis: [1, 0, 0], width: 600, height: 400,
+      intake: "hood", flowDirection: "in",
+    }],
+  };
+  const obstacle: PartTypeDefinition = {
+    ...unit, model: undefined, typeName: "Plate", connectors: [],
+    geometry: [{ kind: "box", center: [0, 0, -100], size: [100, 100, 40] }],
+  };
+  const m = new Model();
+  const position = { x: 20 * FT, y: 20 * FT };
+  m.ok({ type: "place_part", partId: "unit", typeId: "housing", partType: housing, levelId: "lvl-roof", position, mark: "Unit" });
+  m.ok({ type: "place_part", partId: "plate", typeId: "plate-type", partType: obstacle, levelId: "lvl-roof", position, mark: "Plate" });
+  for (const intake of [undefined, "none", "louver", "hood"] as const) {
+    if (intake) m.ok({ type: "set_parameters", id: "unit", scope: "instance", intakes: { outside: intake } });
+    for (const provider of [null, mesh]) {
+      setPartMeshProvider(provider);
+      try {
+        const check = await mergeProposalChecksAsync(m.head, ["unit", "plate"]);
+        expect(check.top.filter(f => f.rule.startsWith("clash-")).map(f => f.rule)).toEqual(
+          !intake || intake === "hood" ? ["clash-hard"] : [],
+        );
+      } finally {
+        setPartMeshProvider(mesh);
+      }
+    }
+  }
+});

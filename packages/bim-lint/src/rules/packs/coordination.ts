@@ -134,14 +134,14 @@ function systemOf(el: BimElement | undefined): string | null {
   return el && (el.kind === "run_segment" || el.kind === "run_fitting") ? (el.systemId as string) : null;
 }
 
-/** Only native primitives and fixed extrusion assemblies with no projecting
- * accessories can use their indexed feature bounds as a separation proof.
+/** Native primitives and fixed extrusion assemblies include the placed
+ * intake accessories in their bounds, so those bounds can prove separation.
  * A cut can take material away but cannot add to those bounds. */
 function hasExtrusionBounds(ctx: RuleContext, body: BodyRecord): boolean {
   const part = body.elementId && ctx.model.elements[body.elementId];
-  if (!part || part.kind !== "part" || part.intakes) return false;
+  if (!part || part.kind !== "part") return false;
   const type = ctx.model.elements[part.typeId];
-  if (type?.kind !== "part_type" || type.definition.connectors.some(c => c.intake)) return false;
+  if (type?.kind !== "part_type") return false;
   const model = type.definition.model;
   return !model || (!("schema" in model && model.schema === 3) &&
     model.features.every(f => f.kind === "extrude" || f.kind === "mirror" || f.kind === "pattern"));
