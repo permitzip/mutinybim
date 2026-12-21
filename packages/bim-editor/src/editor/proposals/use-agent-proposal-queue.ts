@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { BimElement, ModelDiffSummary, RebaseConflict } from '@permitzip/bim-kernel'
+import { readAnswer } from '../../contracts/read-answer'
+import { proposalQueueSchema } from './schemas'
 
 export interface QueuedAgentProposal {
   readonly id: string
@@ -44,7 +46,8 @@ export function useAgentProposalQueue(modelId: string | null, enabled = false, p
   const [proposals, setProposals] = useState<readonly QueuedAgentProposal[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const lastJsonRef = useRef<string>('')
+  /** The answer on screen, or null when there is none to compare the next one with. */
+  const lastJsonRef = useRef<string | null>(null)
   const missingRef = useRef(false)
   // Each visit has its own identity, even after A -> B -> A with identical model IDs.
   const visit = useMemo(() => ({ projectScope, modelId, enabled }), [projectScope, modelId, enabled])
@@ -72,10 +75,20 @@ export function useAgentProposalQueue(modelId: string | null, enabled = false, p
       setAvailable(true)
       // Avoid replacing React state on identical 5s polls so sheet diff views keep zoom/pan intact.
       if (raw !== lastJsonRef.current) {
-        lastJsonRef.current = raw
-        const data = JSON.parse(raw) as { proposals?: QueuedAgentProposal[] }
-        // Only this model's proposals: one for another model must never be drawn over this one.
-        setProposals(Array.isArray(data.proposals) ? data.proposals.filter((p) => p.modelId === asked) : [])
+        try {
+          const answer = { ok: res.ok, status: res.status, text: async () => raw, json: async (): Promise<unknown> => JSON.parse(raw) }
+          const queue = await readAnswer(answer, proposalQueueSchema, 'load the agent proposals')
+          if (!isCurrent()) return
+          lastJsonRef.current = raw
+          // Only this model's proposals: one for another model must never be drawn over this one.
+          setProposals(queue.proposals.filter((p) => p.modelId === asked))
+        } catch (err) {
+          if (!isCurrent()) return
+          // Forget the last answer too, so the same bad one fails again and the last good one brings the queue back.
+          lastJsonRef.current = null
+          setProposals([])
+          throw err
+        }
       }
       setError(null)
     } catch (err) {
@@ -89,7 +102,7 @@ export function useAgentProposalQueue(modelId: string | null, enabled = false, p
     // Opening another model drops the last one's proposals at once, before its first reply.
     currentRef.current = visit
     setAvailable(false)
-    lastJsonRef.current = ''
+    lastJsonRef.current = null
     setProposals([])
     setError(null)
     return () => { currentRef.current = null }
