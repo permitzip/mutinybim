@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { DEFAULT_SETTINGS, partDefinition, type PartInstance, type Revision } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, asElementId, asRevision, partDefinition, type PartInstance } from '@permitzip/bim-kernel'
 import { WorkingSpaceForm } from '../src/editor/electrical/WorkingSpaceForm'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost, jsonAnswer } from '../src/host/local'
@@ -10,7 +10,7 @@ it('preserves the working face, shift and custom depth until the engineer change
   const host = { ...local, data: { ...local.data, codeAdoption: { read: async () => jsonAnswer({
     adopted_codes: [{ discipline: 'electrical', instrument: 'NEC', code_name: 'NEC', edition: '2023', status: 'confirmed' }],
   }) } } }
-  const model = { modelId: 'demo', revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }
+  const model = { modelId: 'demo', revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }
   const type = partDefinition('Test panel', {
     typeName: 'Wide', category: 'electrical_equipment', geometry: [{ kind: 'box', center: [0, 0, 0], size: [1200, 300, 900] }],
     typeParams: [], typeValues: {}, instanceParams: [], tagFields: ['mark'], connectors: [],
@@ -18,8 +18,11 @@ it('preserves the working face, shift and custom depth until the engineer change
     clearances: [{ id: 'working_space', name: 'Access', purpose: 'working_space', face: 'left', depth: 914.4 }],
   })
   const basis = { code: 'nec_110_26', edition: '2023', voltageToGround: 120, condition: 1, depthMultiplier: 3 } as const
-  const part = { id: 'panel', typeId: 'panel-type', values: {}, kind: 'part', version: 1,
-    clearances: { working_space: { basis, depth: 2743.2, offset: 45 } } } as PartInstance
+  const part: PartInstance = {
+    id: asElementId('panel'), typeId: asElementId('panel-type'), levelId: asElementId('L1'), values: {}, kind: 'part',
+    version: 1, authoredRev: {}, position: { x: 0, y: 0 }, rotationDeg: 0, offsetMm: 0, mark: 'P1',
+    clearances: { working_space: { basis, depth: 2743.2, offset: 45 } },
+  }
   const send = jest.fn()
   render(<EditorHostProvider host={host}><TooltipProvider>
     <WorkingSpaceForm projectId="demo" model={model} part={part} type={type} disabledReason={null} send={send} />
