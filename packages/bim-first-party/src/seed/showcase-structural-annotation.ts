@@ -71,7 +71,7 @@ export function showcaseStructuralAnnotationMembers(): readonly Command[] {
         placement: { kind: "point", position: at(x, y) }, baseOffsetMm: 0, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${i + 1}` },
       });
       // Two columns carry the typed base plate; the rest print mark, section and footing only.
-      const plate = i === 0 ? { "struct.base_plate": "BP1", "struct.base_plate_size": 'PL 14"X14"X1"' } : i === 4 ? { "struct.base_plate": "BP2", "struct.base_plate_size": 'PL 12"X12"X1"', "struct.grade_note": "65 KSI" } : {};
+      const plate: Record<string, string> = i === 0 ? { "struct.base_plate": "BP1", "struct.base_plate_size": 'PL 14"X14"X1"' } : i === 4 ? { "struct.base_plate": "BP2", "struct.base_plate_size": 'PL 12"X12"X1"', "struct.grade_note": "65 KSI" } : {};
       out.push({
         type: "create_element", elementId: STRUCTURAL_ANNOTATION_COLUMNS[i]!, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel",
         placement: { kind: "point", position: at(x, y) }, size: { widthMm: 8 * IN, depthMm: 8 * IN }, topLevelId: "ROOF", topOffsetMm: 0,

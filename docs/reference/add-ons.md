@@ -228,6 +228,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rates | 1 |
 | Symbols | 13 |
 | Tag style presets | 3 |
+| View graphics | 1 |
 | Zone purposes | 1 |
 
 ### Civil
