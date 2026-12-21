@@ -89,6 +89,19 @@ describe("limits, with a stand-in for the renderer", () => {
     await expect(pool("", { timeoutMs: 1 }).render(small, [view("a")])).rejects.toThrow(/ran past 0 s and was stopped|busy/);
   });
 
+  it("does not blame other scripts when an immediate grant resumes late", async () => {
+    const asked = Date.now();
+    const clock = jest.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(asked);
+      const result = pool("", { timeoutMs: 1500 }).render(small, [view("a")]);
+      clock.mockReturnValue(asked + 1600);
+      await expect(result).rejects.toThrow("The drawing ran past 1.5 s and was stopped");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("runs a few at once, keeps a few waiting, and refuses the rest", async () => {
     const renderers = pool("setTimeout(() => process.send({ done: true }), 400)", { maxRunning: 1, maxQueued: 1 });
     const first = renderers.render(small, [view("a")]);
@@ -109,7 +122,7 @@ describe("limits, with a stand-in for the renderer", () => {
     const second = renderers.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) }).catch((err: Error) => notes.push(err.message));
     await Promise.all([first, second]);
     expect(notes[0]).toContain("The drawing ran past 1.5 s");
-    expect(notes[1]).toMatch(/^These pictures waited 1(\.\d)? s of their 1\.5 s for other scripts' and were stopped\. Run the script again in a minute\./);
+    expect(notes[1]).toMatch(/^These pictures waited 1(\.\d)? s of their 1\.5 s for other scripts and were stopped\. Run the script again in a minute\./);
   });
 
   function withPlan() {

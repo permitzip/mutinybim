@@ -99,8 +99,8 @@ export class ViewRenderers {
     if (requests.length === 0) return [];
     const asked = Date.now();
     const deadline = asked + this.limits.timeoutMs;
-    await this.turn(deadline, opts.signal);
-    const late = lateDrawing(this.limits.timeoutMs, Date.now() - asked);
+    const queuedMs = await this.turn(deadline, opts.signal);
+    const late = lateDrawing(this.limits.timeoutMs, queuedMs);
     try {
       if (!opts.loadBackgrounds) return await this.draw(model, requests, opts, deadline, late);
       // Loading a hosted plan can open several linked files. It takes the
@@ -129,16 +129,18 @@ export class ViewRenderers {
     for (const r of this.idle.splice(0)) this.end(r);
   }
 
-  private async turn(deadline: number, signal: AbortSignal | undefined): Promise<void> {
+  /** Count only time in the queue. Resuming an immediate grant can itself take a tick. */
+  private async turn(deadline: number, signal: AbortSignal | undefined): Promise<number> {
     if (signal?.aborted) throw new RenderJobError(STOPPED);
     if (this.running < this.limits.maxRunning) {
       this.running += 1;
-      return;
+      return 0;
     }
     if (this.queue.length >= this.limits.maxQueued) {
       throw new RenderJobError(`The server is drawing ${this.running} other scripts' pictures and ${this.queue.length} more are waiting, as many as it takes. Run the script again in a minute.`);
     }
-    await new Promise<void>((resolve, reject) => {
+    const queuedAt = Date.now();
+    return new Promise<number>((resolve, reject) => {
       const settle = (fn: () => void) => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -149,7 +151,8 @@ export class ViewRenderers {
       const waiting: Waiting = {
         start: () => {
           this.running += 1;
-          settle(resolve);
+          const waited = Date.now() - queuedAt;
+          settle(() => resolve(waited));
         },
       };
       const onAbort = () => settle(() => reject(new RenderJobError(STOPPED)));
@@ -297,7 +300,7 @@ export class ViewRenderers {
 
 /** Why a job ran out of time: the pictures themselves, or the wait for others'. */
 const lateDrawing = (ms: number, waitedMs: number) => waitedMs > ms / 2
-  ? `These pictures waited ${seconds(waitedMs)} of their ${seconds(ms)} for other scripts' and were stopped. Run the script again in a minute.`
+  ? `These pictures waited ${seconds(waitedMs)} of their ${seconds(ms)} for other scripts and were stopped. Run the script again in a minute.`
   : `The drawing ran past ${seconds(ms)} and was stopped. ${SMALLER}`;
 const STOPPED = "The pictures were stopped: nobody was waiting for them any more.";
 const seconds = (ms: number) => `${Number((ms / 1000).toFixed(ms < 10_000 ? 1 : 0))} s`;
