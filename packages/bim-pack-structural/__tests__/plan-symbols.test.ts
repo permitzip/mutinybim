@@ -8,7 +8,7 @@
  * words, and say nothing for a figure that is missing.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { componentFormOf, componentOptionProblems, detailComponent, detailComponents, shapedComponent, type BimElement, type ComponentOptions } from "@permitzip/bim-kernel";
+import { componentFormOf, componentOptionProblems, detailComponent, detailComponents, paperTextWidth, shapedComponent, type BimElement, type ComponentOptions } from "@permitzip/bim-kernel";
 import {
   DECK_BARE_SYMBOL,
   DECK_COMPOSITE_SYMBOL,
@@ -18,7 +18,10 @@ import {
   compositeDeckNote,
   formatPlanLength,
   negativeMomentNote,
+  planLengthToken,
   planNoteOf,
+  rawPlanNoteOf,
+  slabToscToken,
   planNoteOptions,
   PLAN_NOTE_MAX,
   planSymbolLinkState,
@@ -144,6 +147,21 @@ describe("drawing", () => {
     expect(componentOptionProblems(DECK_COMPOSITE_SYMBOL, form ?? null, parts)).toEqual([]);
   });
 
+  it("preserves every separator at field boundaries and wraps wide identifiers within the print width", () => {
+    for (const note of ["X".repeat(120), "X".repeat(120) + " Y", "A  B\n\nC", "A B ".repeat(120)]) {
+      const options = planNoteOptions(note);
+      expect(rawPlanNoteOf(options)).toBe(note);
+      expect(Object.values(options).every(part => part.length <= 120)).toBe(true);
+    }
+    const note = "W".repeat(36);
+    const { labels } = shaped(DECK_BARE_SYMBOL, { note, noteWidth: 20, textSize: 6 });
+    expect(labels.map(l => l.text).join("")).toBe(note);
+    for (const label of labels) {
+      expect(paperTextWidth(label.text, label.sizeMm)).toBeLessThanOrEqual(20 - 2 * 1.4);
+      expect(label).toMatchObject({ rotateWithComponent: true });
+    }
+  });
+
   it("refuses an option the symbol does not take, or a value out of range, in words", () => {
     const form = componentFormOf(DECK_BARE_SYMBOL);
     expect(componentOptionProblems(DECK_BARE_SYMBOL, form ?? null, { notePos: "diagonal" }).join(" ")).toMatch(/notePos/);
@@ -205,6 +223,18 @@ describe("model link", () => {
     expect(slabToscFigure(els(), "nope", "imperial")).toBeNull();
     expect(slabToscFigure(els(slab({ placement: { kind: "area", levelId: "L1", outline: [], offsetMm: 0, vertical: "top", slope: { directionDeg: 0, rise: 0.02 } } })), "s1", "imperial")).toBeNull();
     expect(slabToscFigure({ s1: slab() }, "s1", "imperial")).toBeNull();
+  });
+
+  it("reformats the snapshot in a new unit system without interpreting a written designation", () => {
+    const text = compositeDeckNote({ tosc: slabToscToken(els(), "s1")!, topping: planLengthToken(76.2), instructions: 'TYPE 4" @ GRID 6' });
+    const options = { ...planNoteOptions(text), noteUnits: "imperial" };
+    expect(planNoteOf(options)).toContain('3" CONC SLAB');
+    const metric = planNoteOf(options, "metric");
+    expect(metric).toContain('76 mm CONC SLAB TYPE 4" @ GRID 6');
+    expect(planSymbolLinkState(els(), metric, "s1", "metric").state).toBe("current");
+    expect(planNoteOf({ note: "{mm:76.2}" }, "metric")).toBe("{mm:76.2}");
+    expect(slabToscToken({ ...els(), L1: { ...level, deleted: true } } as unknown as Record<string, BimElement>, "s1")).toBeNull();
+    expect(withToscFigure("TOSC EL = A\nTOSC EL = B", "NEW")).toBeNull();
   });
 
   it("flags a stale elevation line, never touching the engineer's words", () => {

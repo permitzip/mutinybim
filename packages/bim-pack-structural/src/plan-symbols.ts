@@ -1,4 +1,4 @@
-import { fineLengthText, lengthText, slabTop, symbolOfComponent, type BimElement, type Slab, type Symbol2D, type SymbolDef, type UnitSystem } from "@permitzip/bim-kernel";
+import { fineLengthText, lengthText, paperTextWidth, slabTop, symbolOfComponent, type BimElement, type Symbol2D, type SymbolDef, type UnitSystem } from "@permitzip/bim-kernel";
 import type { ComponentDraft, ComponentFormDef, ComponentOptionDef, ComponentOptions, ComponentSize } from "@permitzip/bim-pack/runtime";
 import { Sketch } from "./detail-components";
 
@@ -80,7 +80,7 @@ export interface CompositeDeckFields extends BareDeckFields {
 export function compositeDeckNote(f: CompositeDeckFields): string {
   const desc = deckDescription(f);
   const ref = clean(f.reference);
-  const slab = [clean(f.topping) ? `${clean(f.topping)} CONC SLAB` : "", clean(f.wwr) ? `${clean(f.topping) ? "REINF WITH" : "REINF WITH"} ${clean(f.wwr)}` : ""].filter(Boolean).join(" ");
+  const slab = [clean(f.topping) ? `${clean(f.topping)} CONC SLAB` : "", clean(f.wwr) ? `REINF WITH ${clean(f.wwr)}` : ""].filter(Boolean).join(" ");
   const deck = [desc ? `ON ${desc} MTL DECK` : "", ref ? `REF GENERAL NOTES ON SHT ${ref}` : ""].filter(Boolean).join(" ");
   const total = clean(f.total) ? `(TOTAL SLAB THICKNESS = ${clean(f.total)})` : "";
   const body = [slab, deck, clean(f.instructions), total].filter(Boolean).join(" ");
@@ -116,15 +116,33 @@ export function formatPlanLength(mm: number, units: UnitSystem): string {
 
 export const TOSC_PREFIX = "TOSC EL = ";
 
-/** The elevation of a slab's top face from its level, or null when it has none one number can state (sloped, no level, not an area slab). */
-export function slabToscFigure(elements: Readonly<Record<string, BimElement>>, slabId: string, units: UnitSystem): string | null {
+/** Store generated dimensions in mm in the note template. Only an explicit
+ * noteUnits setting opts into substitution. Freehand text is always literal. */
+export function planLengthToken(mm: number): string {
+  if (!Number.isFinite(mm)) throw new Error("A plan dimension must be a finite length.");
+  return `{mm:${mm}}`;
+}
+
+function slabToscMm(elements: Readonly<Record<string, BimElement>>, slabId: string): number | null {
   const slab = elements[slabId];
-  if (!slab || slab.kind !== "slab" || ("deleted" in slab && slab.deleted)) return null;
-  const p = (slab as Slab).placement;
+  if (slab?.kind !== "slab" || ("deleted" in slab && slab.deleted)) return null;
+  const p = slab.placement;
   if (p?.kind !== "area" || (p.slope && p.slope.rise !== 0)) return null;
   const level = elements[p.levelId];
-  if (level?.kind !== "level") return null;
-  return lengthText(level.elevationMm + slabTop(slab as Slab).topMm, units);
+  if (level?.kind !== "level" || ("deleted" in level && level.deleted)) return null;
+  const elevation = level.elevationMm + slabTop(slab).topMm;
+  return Number.isFinite(elevation) ? elevation : null;
+}
+
+/** Elevations use the same level datum and display precision as the model. */
+export function slabToscToken(elements: Readonly<Record<string, BimElement>>, slabId: string): string | null {
+  const mm = slabToscMm(elements, slabId);
+  return mm === null ? null : `{tosc:${mm}}`;
+}
+
+export function slabToscFigure(elements: Readonly<Record<string, BimElement>>, slabId: string, units: UnitSystem): string | null {
+  const mm = slabToscMm(elements, slabId);
+  return mm === null ? null : lengthText(mm, units);
 }
 
 export type PlanSymbolLinkState = "current" | "stale" | "slab_missing" | "no_elevation" | "no_tosc_line";
@@ -135,7 +153,8 @@ export type PlanSymbolLinkState = "current" | "stale" | "slab_missing" | "no_ele
  * or rewritten here.
  */
 export function planSymbolLinkState(elements: Readonly<Record<string, BimElement>>, note: string, slabId: string, units: UnitSystem): { readonly state: PlanSymbolLinkState; readonly current: string | null; readonly stated: string | null } {
-  const stated = note.split("\n").find((l) => l.startsWith(TOSC_PREFIX))?.slice(TOSC_PREFIX.length) ?? null;
+  const elevations = note.split("\n").filter((l) => l.startsWith(TOSC_PREFIX));
+  const stated = elevations.length === 1 ? elevations[0]!.slice(TOSC_PREFIX.length) : null;
   const slab = elements[slabId];
   if (!slab || slab.kind !== "slab" || ("deleted" in slab && slab.deleted)) return { state: "slab_missing", current: null, stated };
   const current = slabToscFigure(elements, slabId, units);
@@ -148,7 +167,7 @@ export function planSymbolLinkState(elements: Readonly<Record<string, BimElement
 export function withToscFigure(note: string, figure: string): string | null {
   const lines = note.split("\n");
   const i = lines.findIndex((l) => l.startsWith(TOSC_PREFIX));
-  if (i < 0) return null;
+  if (i < 0 || lines.some((line, index) => index !== i && line.startsWith(TOSC_PREFIX))) return null;
   lines[i] = `${TOSC_PREFIX}${figure}`;
   return lines.join("\n");
 }
@@ -169,16 +188,26 @@ const CHAR_W = 0.95;
 const LINE_H = 1.5;
 
 /** Word-wrapped lines; a paragraph break (a new line in the note) always starts a new line. */
-export function wrapPlanNote(note: string, maxChars: number): string[] {
+export function wrapPlanNote(note: string, maxChars: number, cap?: number, width?: number): string[] {
   const out: string[] = [];
+  const fits = (text: string) => text.length <= maxChars && (cap === undefined || width === undefined || paperTextWidth(text, cap) <= width);
   for (const para of note.split("\n")) {
-    const words = para.split(/\s+/).filter(Boolean);
     let line = "";
-    for (const w of words) {
-      if (line && line.length + 1 + w.length > maxChars) {
-        out.push(line);
-        line = w;
-      } else line = line ? `${line} ${w}` : w;
+    for (const word of para.split(/\s+/).filter(Boolean)) {
+      if (line && fits(`${line} ${word}`)) {
+        line += ` ${word}`;
+        continue;
+      }
+      if (line) out.push(line);
+      line = "";
+      // Long designations and wide glyphs must still fit the printed box.
+      for (const char of word) {
+        if (line && !fits(line + char)) {
+          out.push(line);
+          line = "";
+        }
+        line += char;
+      }
     }
     if (line) out.push(line);
   }
@@ -191,41 +220,37 @@ export const PLAN_NOTE_KEYS = ["note", "note2", "note3", "note4"] as const;
 /** The longest note a symbol keeps: four options of 120 characters. */
 export const PLAN_NOTE_MAX = PLAN_NOTE_KEYS.length * PLAN_NOTE_PART_MAX;
 
-/**
- * A note split across the symbol's note options, each within the option length limit, at spaces
- * (a new line in the note starts the next part with it). Refused in words when it is too long.
- */
+/** Split for storage only, preserving separators and line breaks exactly. */
 export function planNoteOptions(note: string): Record<string, string> {
-  const parts: string[] = [];
-  let current = "";
-  const flush = (): void => {
-    parts.push(current);
-    current = "";
-  };
-  const paragraphs = note.split("\n");
-  paragraphs.forEach((para, pi) => {
-    if (pi > 0) {
-      if (current.length + 1 > PLAN_NOTE_PART_MAX) flush();
-      current += "\n";
-    }
-    for (const word of para.split(" ")) {
-      const piece = current === "" || current.endsWith("\n") ? word : ` ${word}`;
-      if (current.length + piece.length + 1 > PLAN_NOTE_PART_MAX) {
-        if (word.length > PLAN_NOTE_PART_MAX) throw new Error(`A word in the note is longer than ${PLAN_NOTE_PART_MAX} characters. Break it up.`);
-        if (current !== "" && !current.endsWith("\n")) current += " ";
-        flush();
-        current = word;
-      } else current += piece;
-    }
-  });
-  if (current !== "" || parts.length === 0) flush();
-  if (parts.length > PLAN_NOTE_KEYS.length) throw new Error(`The note is ${note.length} characters; a plan symbol keeps at most ${PLAN_NOTE_MAX}. Shorten it, or put the rest in a general note.`);
-  return Object.fromEntries(parts.map((p, i) => [PLAN_NOTE_KEYS[i]!, p]));
+  if (note.length > PLAN_NOTE_MAX) throw new Error(`The note is ${note.length} characters; a plan symbol keeps at most ${PLAN_NOTE_MAX}. Shorten it, or put the rest in a general note.`);
+  if (note.split(/\s+/).some((word) => word.length > PLAN_NOTE_PART_MAX)) throw new Error(`A word in the note is longer than ${PLAN_NOTE_PART_MAX} characters. Break it up.`);
+  const parts: Record<string, string> = {};
+  let start = 0;
+  for (const key of PLAN_NOTE_KEYS) {
+    let end = Math.min(start + PLAN_NOTE_PART_MAX, note.length);
+    if (end < note.length && note.charCodeAt(end - 1) >= 0xd800 && note.charCodeAt(end - 1) <= 0xdbff) end--;
+    parts[key] = note.slice(start, end);
+    if (end === note.length) return parts;
+    start = end;
+  }
+  throw new Error("Shorten the note to fit four text fields without splitting a character.");
 }
 
-/** The note a symbol's options spell out (its parts joined in order). */
-export function planNoteOf(options: Readonly<Record<string, string | number | boolean>> | undefined): string {
+export function rawPlanNoteOf(options: ComponentOptions | undefined): string {
   return PLAN_NOTE_KEYS.map((k) => (typeof options?.[k] === "string" ? String(options[k]) : "")).join("");
+}
+
+/** Resolve only typed mm placeholders. Never parse engineering prose or round a formatted measurement twice. */
+export function planNoteOf(options: ComponentOptions | undefined, units?: UnitSystem): string {
+  const note = rawPlanNoteOf(options);
+  const original = options?.["noteUnits"];
+  if (original !== "metric" && original !== "imperial") return note;
+  const display = units ?? original;
+  return note.replace(/\{(mm|tosc):(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\}/g, (literal, kind: string, value: string) => {
+    const mm = Number(value);
+    if (!Number.isFinite(mm)) return literal;
+    return kind === "tosc" ? lengthText(mm, display) : formatPlanLength(mm, display);
+  });
 }
 
 const num = (o: ComponentOptions, k: string): number => Number(o[k]);
@@ -248,7 +273,8 @@ function noteBox(o: ComponentOptions, cx: number, cy: number, geo: { lines: Seg[
 
 function linesOf(o: ComponentOptions): string[] {
   const cap = num(o, "textSize");
-  return wrapPlanNote(planNoteOf(o), Math.max(6, Math.floor((num(o, "noteWidth") - 2 * PAD) / (CHAR_W * cap))));
+  const width = num(o, "noteWidth") - 2 * PAD;
+  return wrapPlanNote(planNoteOf(o), Math.max(1, Math.floor(width / (CHAR_W * cap))), cap, width);
 }
 
 function markerGeometry(o: ComponentOptions): Geo {
@@ -334,7 +360,7 @@ function drawGeo(g: Geo, scale: number, size: ComponentSize): ComponentDraft {
     const [x, y] = at([t.x, t.y]);
     k.label(x, y, t.text, "middle", false, g.cap);
   }
-  return k.draft();
+  return { prims: k.prims, labels: k.labels.map((label) => ({ ...label, rotateWithComponent: true })) };
 }
 
 // ── Options and forms ─────────────────────────────────────────────────────────
@@ -345,6 +371,7 @@ const ln = (name: string, label: string, min: number, max: number, def: number, 
 const NOTE_OPTIONS = (help: string): readonly ComponentOptionDef[] =>
   PLAN_NOTE_KEYS.map((name, i) => ({ name, label: i === 0 ? "Note text" : `Note text, continued (${i + 1})`, kind: "text" as const, maxLength: PLAN_NOTE_PART_MAX, default: "", help: i === 0 ? `${help} Up to ${PLAN_NOTE_MAX} characters; a longer note continues in the next fields.` : "Carries on from the field above." }));
 const SHARED: readonly ComponentOptionDef[] = [
+  { name: "noteUnits", label: "Generated length units", kind: "choice", values: ["literal", "imperial", "metric"], default: "literal", help: "Leave hand-written notes literal. Generated dimensions keep the original millimetres and print in the model units." },
   { name: "viewScale", label: "View scale (1 : n)", kind: "count", min: 1, max: 1000, default: 48, help: "The scale denominator of the view it is placed in. The symbol keeps its printed size at that scale." },
   ln("textSize", "Text height (printed)", 1.5, 6, 2.4, "Capital height on the sheet."),
   ln("noteWidth", "Note box width (printed)", 20, 160, 55),
@@ -404,11 +431,16 @@ const defaults = (options: readonly ComponentOptionDef[]): ComponentOptions => O
 const SAMPLE = "NOTE TEXT";
 const sample = (o: ComponentOptions): ComponentOptions => ({ ...o, note: planNoteOf(o) === "" ? SAMPLE : o["note"] ?? "" });
 
+type DisplayContext = { readonly unitSystem: UnitSystem };
+function displayOptions(o: ComponentOptions, context?: DisplayContext): ComponentOptions {
+  return context && o["noteUnits"] !== "literal" ? { ...o, noteUnits: context.unitSystem } : o;
+}
+
 export const STRUCTURAL_PLAN_SYMBOL_FORMS: readonly ComponentFormDef[] = PLAN_SYMBOLS.map((s) => ({
   id: s.sym.id,
   options: s.options,
-  size: (o) => sizeOf(s.geometry(o), num(o, "viewScale")),
-  draw: (o, size) => drawGeo(s.geometry(o), num(o, "viewScale"), size),
+  size: (o, _given, context?: DisplayContext) => sizeOf(s.geometry(displayOptions(o, context)), num(o, "viewScale")),
+  draw: (o, size, context?: DisplayContext) => drawGeo(s.geometry(displayOptions(o, context)), num(o, "viewScale"), size),
 }));
 
 const R3 = (n: number): number => Math.round(n * 1e3) / 1e3;
