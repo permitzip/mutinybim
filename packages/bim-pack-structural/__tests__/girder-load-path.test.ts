@@ -194,6 +194,26 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
     expect(result.beams.map((b) => b.id)).toEqual(["B1", "B2", "G1"]);
   });
 
+  it("carries each girder reaction through a pedestal to its pad exactly once", () => {
+    const model = supportedGirderFrame();
+    const pad = name(model, "F1");
+    if (pad.kind !== "component" || pad.placement?.kind !== "point") throw new Error("Expected a placed F1");
+    const placement = { ...pad.placement, offsetMm: -2 * FT };
+    const pedestal: BimElement = {
+      ...pad, id: id("P1"), category: "pedestal", classId: "struct.pedestal", typeName: "Square pier",
+      size: { x: 2 * FT, y: 2 * FT }, placement, values: { mark: "P1", "struct.pedestal_height_mm": 2 * FT },
+    };
+    const result = resultOf({ ...model, elements: { ...model.elements, F1: { ...pad, placement }, P1: pedestal } });
+    expect(byId(result.columns, "C1").bearsOn).toEqual({ kind: "pedestal", id: "P1" });
+    expect(result.footings).toHaveLength(4);
+    expect(result.pedestals).toHaveLength(1);
+    for (const { load } of [byId(result.pedestals, "P1"), byId(result.footings, "F1")]) {
+      expect(to(load.dead, "lbf")).toBeCloseTo(1115, 5);
+      expect(to(load.live, "lbf")).toBeCloseTo(2000, 5);
+      expect(to(load.equipment, "lbf")).toBeCloseTo(500, 5);
+    }
+  });
+
   it("clamps tolerated secondary connections at either girder end and preserves the projected station", () => {
     for (const { girderEnd, beamEnd } of [{ girderEnd: "start", beamEnd: "end" }, { girderEnd: "end", beamEnd: "start" }] as const) {
       const result = resultOf(endpointOvershootFrame(girderEnd, beamEnd, 20));
