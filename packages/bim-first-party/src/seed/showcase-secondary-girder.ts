@@ -50,8 +50,13 @@ export function showcaseSecondaryGirder(): readonly Command[] {
     {
       type: "create_view", viewId, name: "Secondary Beam and Girder Load Path", viewType: "floor_plan",
       crop: { min: at(-5, -5), max: at(35, 25) },
-      props: { level: "Level 2", scale: 48, discipline: "structure", groupDisplay: { [groupId]: "show" } },
+      props: { level: "Level 2", scale: 32, discipline: "structure", groupDisplay: { [groupId]: "show" } },
     },
+    // Identify the members in the note with their live marks, even when all three have the same section.
+    ...([["b1", 10, 15], ["b2", 20, 15], ["g1", 6, 0]] as const).map(([id, x, y]): Command => ({
+      type: "add_drawing_item", itemId: `tag-s605-${id}`, ownerId: viewId, shape: "tag", points: [at(x, y)],
+      tag: { elementId: `s605-beam-${id}`, template: "fields", fields: ["mark", "struct.section"], leader: false, mask: true },
+    })),
     { type: "create_sheet", sheetId, number: "S-605", name: "SECONDARY BEAM REACTIONS INTO GIRDERS", discipline: "structure", group: "Structural", sortOrder: 364 },
     { type: "place_viewport", viewportId: "vp-s605-secondary-girder", sheetId, viewId, center: { x: 245, y: 250 } },
     {
@@ -60,7 +65,8 @@ export function showcaseSecondaryGirder(): readonly Command[] {
         { runs: [{ text: "SECONDARY BEAMS FRAME INTO G1", bold: true }] },
         { runs: [{ text: "B1 AND B2 NAME G1 IN THEIR INSTANCE-LEVEL struct.start_support VALUE. THE CONNECTION IS EXPLICIT; A PLAN CROSSING ALONE DOES NOT MAKE A SUPPORT." }] },
         { runs: [{ text: "THE STRUCTURAL GRAVITY LOAD PATH ANALYZES B1 AND B2 FIRST, THEN ADDS EACH END REACTION TO G1 AS A POINT LOAD AT ITS PROJECTED STATION. G1'S END REACTIONS CONTINUE TO THE SUPPORTING COLUMNS AND FOOTINGS." }] },
-        { runs: [{ text: "MEMBER SELF-WEIGHT AND OFFICE LIVE LOAD ONLY. NO DECK OR FOOTING SELF-WEIGHT. SIMPLE SPANS. NO LRFD/ASD COMBINATIONS OR FRAME ANALYSIS." }] },
+        { runs: [{ text: "MEMBER SELF-WEIGHT AND OFFICE LIVE LOAD ONLY. NO DECK OR FOOTING SELF-WEIGHT. SIMPLE SPANS." }] },
+        { runs: [{ text: "NO LRFD/ASD COMBINATIONS OR FRAME ANALYSIS." }] },
         { runs: [{ text: "RUN THE secondary-beam-girder-load-path SCRIPT FOR THE CALCULATED REACTION VALUES." }] },
       ],
     },

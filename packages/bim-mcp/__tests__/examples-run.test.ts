@@ -184,6 +184,24 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(printed).not.toContain("[specified]");
   }, 120_000);
 
+  it("part-headroom checks the E-001 wheel without saving and uses a box on an empty model", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["part-headroom"] ?? "", {
+      repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Part limits", value: expect.objectContaining({
+      source: "e001-part-outline", tightest: "polygonCorners",
+      limits: expect.arrayContaining([
+        { limit: "polygonCorners", used: 120, cap: 120, left: 0 },
+        { limit: "loopEdges", used: 120, cap: 400, left: 280 },
+        { limit: "sketches", used: 1, cap: 200, left: 199 },
+      ]),
+    }) }]);
+    const control = await run("part-headroom");
+    expect(control.steps).toBe(0);
+    expect(control.report?.[0]?.value).toMatchObject({ source: "sample box" });
+  }, 120_000);
+
   it("finds, calibrates and reopens the example plan on the starter level without duplicating it", async () => {
     const place = referenceTopic("Imports")!.example;
     const list = referenceTopic("documents.underlays")!.example;
@@ -310,6 +328,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("which-elements-changed isolates the VAV box and keeps both added parts", async () => {
+    const result = await run("which-elements-changed");
+    const [before, now, groups] = result.report ?? [];
+    expect(before?.value).toEqual({ avgFc: expect.any(Number), minFc: expect.any(Number) });
+    expect(now?.value).not.toEqual(before?.value);
+    expect(groups?.value).toEqual([
+      { group: "mechanical", value: before?.value, changes: true, restores: true },
+      { group: "devices", value: now?.value, changes: false, restores: false },
+    ]);
+    expect(ofKind(result.model, "part")).toHaveLength(3);
+  }, 120_000);
+
   it("sheet-values reads G-025 and reports the carried margin separately", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["sheet-values"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
@@ -325,10 +355,13 @@ describe("examples: every showcase script runs through the core tools", () => {
     const boxes = (buildSheetSceneFor(m, "sheet-g025-title", { projectName: "Showcase" }).textBlocks ?? [])
       .map((b) => ({ id: b.itemId, top: b.origin.y, bottom: b.origin.y + b.layout.height }))
       .sort((a, b) => a.top - b.top);
-    expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining(["note-g025-script-reads", "note-g025-sheet-values", "note-saved-edit-exercise"]));
+    expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining([
+      "note-g025-title", "note-g025-sprinklered", "note-g025-which-changed", "note-g025-script-reads", "note-saved-edit-exercise", "note-g025-sheet-values",
+    ]));
     // The notes share one column, so each must end at least 4 mm above the next one's top.
     const tight = boxes.slice(1).flatMap((b, i) => (b.top - boxes[i]!.bottom < 4 ? [{ above: boxes[i], below: b }] : []));
     expect(tight).toEqual([]);
+    expect(boxes.at(-1)!.bottom).toBeLessThanOrEqual(230 - 4); // Bottom rule of the G-025 frame.
   }, 120_000);
 
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
@@ -1249,6 +1282,26 @@ describe("examples: every showcase script runs through the core tools", () => {
 
   it.each(["pipe clearance", "nominal pipe diameter"])("%s finds the coordination check", (query) => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
+  });
+
+  it("structural-frame-parts: a frame of generic parts reports 22 hard clashes, and one once equipment.setClass classes it as structure", async () => {
+    const { report, model } = await run("structural-frame-parts");
+    expect(report?.[0]).toEqual({ label: "Frame as generic parts", value: { hardClashes: 22, againstWalls: 12 } });
+    expect(report?.[1]).toMatchObject({
+      label: "Frame classed as structure",
+      value: {
+        classId: "struct.framing_part",
+        classed: ["BP-1", "BP-2", "BP-3", "BP-4", "BR-1", "BR-2", "FC-1", "FC-2", "FC-3", "FC-4"],
+        // The duct through the brace rod is still found; the columns and plates in their walls and the frame's own joints are not.
+        hardClashes: [{ between: ["BR-1", "SA-HIGH"], message: expect.stringMatching(/^SA-HIGH .* passes .* into BR-1/) }],
+        clear: ["BP-1", "BP-2", "BP-3", "BP-4", "BR-2", "FC-1", "FC-2", "FC-3", "FC-4", "SA-LOW"],
+      },
+    });
+    expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
+  }, 120_000);
+
+  it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
+    expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);
   });
 
   it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
