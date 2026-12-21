@@ -231,9 +231,6 @@
   "packages/bim-devserver/src/local-library.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
-    },
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "packages/bim-devserver/src/server.ts": {

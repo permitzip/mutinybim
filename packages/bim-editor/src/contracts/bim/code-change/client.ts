@@ -24,7 +24,8 @@ export function markCodeChangeNoticesReadFrom(port: CodeChangePort, ids: readonl
 }
 
 export function fetchModelSignoffsFrom(port: CodeChangePort, projectId: string, modelId: string, signal?: AbortSignal): Promise<ModelSignoffsResponse> {
-  return call(port, (p) => p.signoffs({ projectId, modelId }, { signal }), modelSignoffsSchema, "load the approvals")
+  const requestedLog = modelSignoffsSchema.refine((log) => log.modelId === modelId, { path: ["modelId"] })
+  return call(port, (p) => p.signoffs({ projectId, modelId }, { signal }), requestedLog, "load the approvals")
 }
 
 /** After the code-of-record change is saved in the model: tell the people whose approvals relied on the old code. */

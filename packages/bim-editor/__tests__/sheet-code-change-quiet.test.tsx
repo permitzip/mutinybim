@@ -47,6 +47,7 @@ describe('a sheet where the host keeps no sign-off log', () => {
 
   it.each([
     ['an empty answer', {}],
+    ['a different model', { modelId: 'other', records: [], dispositions: [], departed: [] }],
     ['no list of people who left', { modelId: 'demo', records: [], dispositions: [] }],
     ['a record without its number', { modelId: 'demo', dispositions: [], departed: [], records: [{ id: 'r1', recordKind: 'merge_approved', subjectId: 's', actorUserId: 'u', actorName: 'J. Rao', payload: {}, createdAt: '2026-12-01T00:00:00.000Z' }] }],
   ])('says the approvals could not be read for %s, with Retry', async (_, body) => {

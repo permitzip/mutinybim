@@ -13,9 +13,30 @@ import { z } from "zod";
 const MAX_GLB_BYTES = 16 * 1024 * 1024;
 const MAX_TEX_BYTES = 8 * 1024 * 1024;
 
-const entries = z.array(z.record(z.string(), z.unknown())).default([]);
-const indexSchema = z.looseObject({ assets: entries, materials: entries });
+// Older libraries can have just one list and an ID without a display name.
+// Keep unknown fields, but don't turn an unrelated object into an empty index.
+const savedEntry = z.looseObject({ id: z.string().regex(/\S/), name: z.string().optional() });
+const entries = z.array(savedEntry).optional();
+const indexSchema = z.looseObject({ assets: entries, materials: entries })
+  .refine(index => index.assets !== undefined || index.materials !== undefined)
+  .transform(index => ({ ...index, assets: index.assets ?? [], materials: index.materials ?? [] }));
 type LocalLibraryIndex = z.infer<typeof indexSchema>;
+
+const definition = savedEntry.extend({ name: z.string() });
+const requestBody = z.looseObject({ scope: z.string().optional() });
+
+function readDefinition(raw: Buffer, kind: "asset" | "material") {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw.toString("utf8"));
+  } catch {
+    return null;
+  }
+  const body = requestBody.safeParse(json);
+  if (!body.success) return null;
+  const entry = definition.safeParse(kind in body.data ? body.data[kind] : body.data);
+  return entry.success ? { value: entry.data, scope: body.data.scope ?? "personal" } : null;
+}
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -137,17 +158,17 @@ export function createLocalLibraryHandler(rootDir: string) {
     if (method === "POST" && url.pathname === "/api/library/assets") {
       try {
         const raw = await readBodyBytes(req, 2 * 1024 * 1024);
-        const body = JSON.parse(raw.toString("utf8")) as { asset?: Record<string, unknown>; scope?: string };
-        const asset = body.asset ?? (body as Record<string, unknown>);
-        if (!asset || typeof asset.id !== "string" || typeof asset.name !== "string") {
-          sendJson(res, 400, { error: "Visual asset requires string id and name." });
+        const body = readDefinition(raw, "asset");
+        if (!body) {
+          sendJson(res, 400, { error: "Send a visual asset as JSON with a nonblank ID and a name." });
           return true;
         }
         const idx = await openIndex(res);
         if (!idx) return true;
+        const asset = body.value;
         idx.assets = [asset, ...idx.assets.filter((a) => a.id !== asset.id)];
         await saveIndex(idx);
-        sendJson(res, 201, { asset, scope: body.scope ?? "personal" });
+        sendJson(res, 201, { asset, scope: body.scope });
         return true;
       } catch (err) {
         sendJson(res, 400, { error: err instanceof Error ? err.message : "Invalid asset payload." });
@@ -165,17 +186,17 @@ export function createLocalLibraryHandler(rootDir: string) {
     if (method === "POST" && url.pathname === "/api/library/materials") {
       try {
         const raw = await readBodyBytes(req, 4 * 1024 * 1024);
-        const body = JSON.parse(raw.toString("utf8")) as { material?: Record<string, unknown>; scope?: string };
-        const material = body.material ?? (body as Record<string, unknown>);
-        if (!material || typeof material.id !== "string" || typeof material.name !== "string") {
-          sendJson(res, 400, { error: "Material requires string id and name." });
+        const body = readDefinition(raw, "material");
+        if (!body) {
+          sendJson(res, 400, { error: "Send a material as JSON with a nonblank ID and a name." });
           return true;
         }
         const idx = await openIndex(res);
         if (!idx) return true;
+        const material = body.value;
         idx.materials = [material, ...idx.materials.filter((m) => m.id !== material.id)];
         await saveIndex(idx);
-        sendJson(res, 201, { material, scope: body.scope ?? "personal" });
+        sendJson(res, 201, { material, scope: body.scope });
         return true;
       } catch (err) {
         sendJson(res, 400, { error: err instanceof Error ? err.message : "Invalid material payload." });

@@ -61,8 +61,12 @@ it("records a new rule's first counts, then holds them, even after they reach ze
   const tree = () => { git("add", "."); return git("write-tree"); };
   try {
     git("init", "-q");
-    save(["old"], {});
+    save(["old"], { "a.ts": { inherited: { count: 1 } } });
     const before = tree();
+    save(["old", "inherited"], { "a.ts": { inherited: { count: 2 }, unlisted: { count: 1 } } });
+    const growth = check(before);
+    expect(growth.stderr).toContain("a.ts: inherited suppressions grew from 1 to 2");
+    expect(growth.stderr).toContain("a.ts: unlisted suppressions grew from 0 to 1");
     save(["old", "new"], { "a.ts": { new: { count: 2 } } });
     expect(check(before).status).toBe(0);
     save(["old", "new"], { "a.ts": { new: { count: 2 }, old: { count: 1 } } });

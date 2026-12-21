@@ -99,7 +99,9 @@ export function removePasskeyFrom(port: SigningPort, id: string): Promise<Signin
 }
 
 export function fetchSignoffEntriesFrom(port: SigningPort, projectId: string, subjectId: string, signal?: AbortSignal): Promise<SignoffEntriesResponse> {
-  return call(port, (p) => p.entries({ projectId, subjectId }, { signal }), signoffEntriesSchema, "load the sign-off entries")
+  const requestedLog = signoffEntriesSchema.refine(({ entries }) =>
+    entries.every((entry) => entry.projectId === projectId && entry.subjectId === subjectId), { path: ["entries"] })
+  return call(port, (p) => p.entries({ projectId, subjectId }, { signal }), requestedLog, "load the sign-off entries")
 }
 
 // ---------------------------------------------------------------------------
@@ -147,7 +149,7 @@ export async function secureLatestEntryFrom(port: SigningPort, projectId: string
     const { entries } = await fetchSignoffEntriesFrom(port, projectId, subjectId)
     const entry = [...entries].reverse().find((e) => e.signableByViewer)
     if (!entry) return { level: "recorded", words: "Recorded, not verified: there was no new entry of yours to verify." }
-    const out = await call(port, (p) => p.attachVerification({ projectId, entryId: entry.id, grantId: assurance.grantId }), attachSchema, "attach the verification")
+    const out = await call(port, (p) => p.attachVerification({ projectId, entryId: entry.id, grantId: assurance.grantId }), attachSchema(entry, "code"), "attach the verification")
     return { level: "verified", seq: out.seq }
   } catch (err) {
     console.error("[bim/signing] verifying after the decision failed; the decision stays recorded", { projectId, subjectId, err })
@@ -198,7 +200,7 @@ async function signLatestEntry(port: SigningPort, projectId: string, subjectId: 
       authenticatorData: b64(response.authenticatorData),
       signature: b64(response.signature),
     }
-    const out = await call(port, (p) => p.attachSignature({ projectId, entryId: entry.id, body: signature }), attachSchema, "attach your signature")
+    const out = await call(port, (p) => p.attachSignature({ projectId, entryId: entry.id, body: signature }), attachSchema(entry, "passkey"), "attach your signature")
     return { signed: true, seq: out.seq }
   } catch (err) {
     console.error("[bim/signing] signing after the decision failed; the decision stays recorded", { projectId, subjectId, err })

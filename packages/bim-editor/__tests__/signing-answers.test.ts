@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from 'react'
 import type { EditorDataAnswer, EditorSigningPort } from '@permitzip/bim-editor-host'
 import { checkTotpCodeFrom, fetchSignoffEntriesFrom, fetchSigningKeysFrom, secureLatestEntryFrom, secureOutcomeWords } from '../src/contracts/bim/signing/client'
 import type { SignoffEntriesResponse } from '../src/contracts/bim/signing/api'
+import { attachSchema } from '../src/contracts/bim/signing/schemas'
 import { SIGNING_WORDS } from '../src/contracts/bim/signing/words'
 import { useAssuranceOffer } from '../src/editor/signing/useAssuranceOffer'
 import { EditorHostProvider } from '../src/host'
@@ -36,10 +37,32 @@ describe('answers about signing are read before a decision is called signed or v
     expect(secureOutcomeWords(await verify({ id: 'e1', seq: 7, signerKeyId: null }))).toBe('Verified with a one-time code (entry 7; not a digital signature).')
   })
 
-  it.each([[{}], [null], [{ id: 'e1', seq: '7', signerKeyId: null }], ['<html>']])('never says "verified" for %j', async (attached) => {
+  it.each([
+    [{}], [null], [{ id: 'e1', seq: '7', signerKeyId: null }], ['<html>'],
+    [{ id: 'another', seq: 7, signerKeyId: null }],
+    [{ id: 'e1', seq: 8, signerKeyId: null }],
+    [{ id: 'e1', seq: 7, signerKeyId: 'key' }],
+  ])('never says "verified" for %j', async (attached) => {
     const out = await verify(attached)
     expect(out.level).toBe('recorded')
     expect(secureOutcomeWords(out)).toBe(`Recorded, not verified: Couldn't attach the verification: ${UNREADABLE}`)
+  })
+
+  it.each([{ projectId: 'other' }, { subjectId: 'other' }])('refuses a log containing an unrelated entry %j before attaching', async (scope) => {
+    const entries = async () => jsonAnswer({ ...LOG, entries: [ENTRY, { ...ENTRY, ...scope }] })
+    const attachVerification = jest.fn()
+    const result = await secureLatestEntryFrom(port({ entries, attachVerification }), 'p', 's', { method: 'code', grantId: 'g' })
+    expect(result.level).toBe('recorded')
+    expect(attachVerification).not.toHaveBeenCalled()
+  })
+
+  it('requires a matching passkey receipt with a key', () => {
+    const receipt = attachSchema(ENTRY, 'passkey')
+    const response = { id: 'e1', seq: 7, signerKeyId: 'key' }
+    expect(receipt.safeParse(response).success).toBe(true)
+    for (const mismatch of [{ signerKeyId: null }, { signerKeyId: ' ' }, { seq: 8 }, { id: 'another' }]) {
+      expect(receipt.safeParse({ ...response, ...mismatch }).success).toBe(false)
+    }
   })
 
   it('names the wrong field in the console', async () => {

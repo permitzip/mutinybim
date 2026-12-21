@@ -39,10 +39,33 @@ it("reads a library saved before it held assets", async () => {
   await expect((await fetch(`${base}/assets`)).json()).resolves.toEqual({ assets: [] });
 });
 
+it("preserves old ID-only rows and newer metadata when adding a wrapped definition", async () => {
+  const file = path.join(dir, "index.json");
+  const saved = { materials: [{ id: "oak", texture: { future: true } }], metadata: 7 };
+  await writeFile(file, JSON.stringify(saved));
+  const asset = { id: "chair", name: "Chair", future: "still here" };
+  const result = await fetch(`${base}/assets`, { method: "POST", body: JSON.stringify({ asset }) });
+  expect(result.status).toBe(201);
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual({ ...saved, assets: [asset] });
+});
+
+it("rejects new entries that would corrupt the next read", async () => {
+  expect((await save("assets", "  ")).status).toBe(400);
+  const malformed = await fetch(`${base}/assets`, { method: "POST", body: "{" });
+  expect(malformed.status).toBe(400);
+  await expect(malformed.json()).resolves.toEqual({ error: "Send a visual asset as JSON with a nonblank ID and a name." });
+  const result = await fetch(`${base}/materials`, { method: "POST", body: JSON.stringify({ material: { id: "oak" } }) });
+  expect(result.status).toBe(400);
+  await expect((await fetch(`${base}/materials`)).json()).resolves.toEqual({ materials: [] });
+});
+
 it.each([
   ["cut off mid-save", '{"assets":[],"materials":[{"id":"oak","na'],
   ["emptied", ""],
   ["not a library", "null"],
+  ["an object without either list", '{"assetz":[{"id":"oak"}]}'],
+  ["missing an entry ID", '{"assets":[{}]}'],
+  ["holding a non-string ID", '{"materials":[{"id":7}]}'],
   ["holding a list of the wrong thing", '{"assets":[],"materials":["oak"]}'],
 ])("says so and saves nothing over a library that is %s", async (_, damaged) => {
   jest.spyOn(console, "error").mockImplementation(() => {});

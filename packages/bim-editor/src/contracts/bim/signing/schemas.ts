@@ -75,11 +75,14 @@ export const signoffEntriesSchema: z.ZodType<SignoffEntriesResponse> = z.looseOb
   })),
 })
 
-export const attachSchema: z.ZodType<AttachResponse> = z.looseObject({
-  id: z.string(),
-  seq: z.number().int(),
-  signerKeyId: z.string().nullable(),
-})
+/** A well-shaped receipt for another decision or method proves nothing about this one. */
+export function attachSchema(entry: Pick<AttachResponse, "id" | "seq">, method: "code" | "passkey"): z.ZodType<AttachResponse> {
+  return z.looseObject({
+    id: z.literal(entry.id),
+    seq: z.literal(entry.seq),
+    signerKeyId: method === "code" ? z.null() : z.string().regex(/\S/),
+  })
+}
 
 export const totpEnrolmentSchema: z.ZodType<TotpEnrolmentView> = z.looseObject({
   factorId: z.string(),
