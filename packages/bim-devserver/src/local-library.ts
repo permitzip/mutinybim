@@ -8,14 +8,14 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { z } from "zod";
 
 const MAX_GLB_BYTES = 16 * 1024 * 1024;
 const MAX_TEX_BYTES = 8 * 1024 * 1024;
 
-interface LocalLibraryIndex {
-  assets: Record<string, unknown>[];
-  materials: Record<string, unknown>[];
-}
+const entries = z.array(z.record(z.string(), z.unknown())).default([]);
+const indexSchema = z.looseObject({ assets: entries, materials: entries });
+type LocalLibraryIndex = z.infer<typeof indexSchema>;
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
   const payload = JSON.stringify(body);
@@ -89,16 +89,28 @@ export function createLocalLibraryHandler(rootDir: string) {
   const blobsDir = path.join(rootDir, "blobs");
   const indexPath = path.join(rootDir, "index.json");
 
-  async function loadIndex(): Promise<LocalLibraryIndex> {
+  async function readIndex(): Promise<LocalLibraryIndex> {
+    let raw: string;
     try {
-      const raw = await readFile(indexPath, "utf8");
-      const parsed = JSON.parse(raw) as Partial<LocalLibraryIndex>;
-      return {
-        assets: Array.isArray(parsed.assets) ? parsed.assets : [],
-        materials: Array.isArray(parsed.materials) ? parsed.materials : [],
-      };
-    } catch {
-      return { assets: [], materials: [] };
+      raw = await readFile(indexPath, "utf8");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return { assets: [], materials: [] };
+      throw err;
+    }
+    return indexSchema.parse(JSON.parse(raw));
+  }
+
+  /**
+   * The saved library, or null after answering why it can't be read. Never an
+   * empty library for a damaged file: the next save would overwrite it.
+   */
+  async function openIndex(res: ServerResponse): Promise<LocalLibraryIndex | null> {
+    try {
+      return await readIndex();
+    } catch (err) {
+      console.error("[local-library] the saved library couldn't be read", { file: indexPath, err });
+      sendJson(res, 500, { error: `The saved library at ${indexPath} can't be read, so nothing was changed. Repair that file, or move it aside to start a new library.` });
+      return null;
     }
   }
 
@@ -116,7 +128,8 @@ export function createLocalLibraryHandler(rootDir: string) {
     const method = req.method ?? "GET";
 
     if (method === "GET" && url.pathname === "/api/library/assets") {
-      const idx = await loadIndex();
+      const idx = await openIndex(res);
+      if (!idx) return true;
       sendJson(res, 200, { assets: idx.assets });
       return true;
     }
@@ -130,7 +143,8 @@ export function createLocalLibraryHandler(rootDir: string) {
           sendJson(res, 400, { error: "Visual asset requires string id and name." });
           return true;
         }
-        const idx = await loadIndex();
+        const idx = await openIndex(res);
+        if (!idx) return true;
         idx.assets = [asset, ...idx.assets.filter((a) => a.id !== asset.id)];
         await saveIndex(idx);
         sendJson(res, 201, { asset, scope: body.scope ?? "personal" });
@@ -142,7 +156,8 @@ export function createLocalLibraryHandler(rootDir: string) {
     }
 
     if (method === "GET" && url.pathname === "/api/library/materials") {
-      const idx = await loadIndex();
+      const idx = await openIndex(res);
+      if (!idx) return true;
       sendJson(res, 200, { materials: idx.materials });
       return true;
     }
@@ -156,7 +171,8 @@ export function createLocalLibraryHandler(rootDir: string) {
           sendJson(res, 400, { error: "Material requires string id and name." });
           return true;
         }
-        const idx = await loadIndex();
+        const idx = await openIndex(res);
+        if (!idx) return true;
         idx.materials = [material, ...idx.materials.filter((m) => m.id !== material.id)];
         await saveIndex(idx);
         sendJson(res, 201, { material, scope: body.scope ?? "personal" });
