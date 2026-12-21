@@ -4355,7 +4355,7 @@ Record an RFI, assumption, or field-verify question anchored to model elements o
 addQuestion(ctx: ScriptContext, spec: { readonly id?: string; readonly number?: string; readonly type?: "question" | "assumption" | "field_verify"; readonly text: string; readonly askOf: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } }; readonly documentRefs?: readonly { readonly kind: "sheet" | "view" | "detail"; readonly id: string; readonly detail?: string }[]; readonly blocksIssue?: boolean; readonly closeBy?: string }): string
 ```
 
-Topics: rfi, question, construction admin, coordination, field verify
+Topics: rfi, question, construction admin, coordination, field verify, RFI sheet, drawing reference
 
 <details><summary>Example script</summary>
 
