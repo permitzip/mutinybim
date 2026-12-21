@@ -28,6 +28,8 @@ import { BUILTIN_CONNECTOR_IDS } from "../services/builtin";
 import { PART_CATEGORIES, PART_CONNECTOR_LIMIT, connectorSchema, connectorValuesSchema, orientedExtrusionFrame, primitivePlanSymbol, type ParamDef, type PartCategory, type PartConnector, type PartPrimitive, type PartTypeDefinition } from "../parts";
 import type { ImportRuleContext, ImportRuleDef } from "./rule-point";
 import { catalogueSectionOf } from "../elements/member-catalogue";
+import { classSolidsOf } from "../kinds/class-solids-point";
+import { rolledBeamLoft } from "../elements/beam-prism";
 import { MESH_SEVERAL_PIECES, checkMesh, meshFileBodyOf, meshFileOf, meshFilePartModel, type MeshFileInfo } from "../part-model/mesh-file";
 import { elementSolid } from "../drawing/solids";
 import { COMPONENT_HEIGHT_MAX_MM, keepsOwnHeight } from "../elements/component-box";
@@ -935,6 +937,45 @@ const column: ImportRuleDef = {
   },
 };
 
+/** Restore an explicitly rolled rectangular beam only when the model reproduces the file's actual sweep.
+ * A missing angle never opts a generic rotated profile into conversion. */
+function rolledRectangle(p: ImportProduct, ctx: ImportRuleContext, level: Level): ImportRuleResult {
+  const mismatch = "its rolled placement does not match one solid rectangular sweep";
+  const [body, ...extra] = p.geometry.extrusions;
+  const roll = p.lineRoll;
+  if (!roll || !p.lineFace || !Number.isFinite(roll.degrees) || Math.abs(roll.degrees) > 360 ||
+      p.geometry.unread || p.memberAxis !== undefined || p.catalogueProfile || p.features?.length ||
+      !body?.rectangle || !body.origin || body.base.length !== 4 || extra.length || incompleteMemberSection(p) ||
+      body.circle || body.footCuts?.length || body.negativeDepth) return fail(mismatch);
+  const { origin, along, rectangle } = body;
+  const start = roundPlan(origin);
+  const end = roundPlan({ x: origin.x + along.x, y: origin.y + along.y });
+  const widthMm = steady(rectangle.x), depthMm = steady(rectangle.y);
+  const startOffsetMm = steady(origin.z - level.elevationMm), endOffsetMm = steady(origin.z + along.z - level.elevationMm);
+  if (![widthMm, depthMm].every(d => d > 0 && d <= 100_000) || Math.hypot(end.x - start.x, end.y - start.y) < 1 ||
+      ![startOffsetMm, endOffsetMm].every(d => Math.abs(d) <= PLACEMENT_MAX_OFFSET_MM)) return fail(mismatch);
+  const record: Beam = {
+    ...memberBase(ctx, p, level), kind: "beam", start, end, widthMm, depthMm,
+    sectionName: p.sectionName?.slice(0, 200) ?? typeNameOf(p, `${widthMm}×${depthMm}`),
+    placement: { kind: "line", levelId: level.id, start, end, startOffsetMm, endOffsetMm,
+      lateral: roll.lateral, vertical: p.lineFace, rollDeg: roll.degrees },
+  };
+  const landed = landBeam(p, ctx, level, depthMm, record);
+  if (!landed.ok) return landed;
+  const beam = landed.records[0];
+  if (beam?.kind !== "beam" || catalogueSectionOf(beam)) return fail(mismatch);
+  const context = { elements: { [level.id]: level, [beam.id]: beam }, floorMm: level.elevationMm };
+  if (classSolidsOf(beam, context, activeClassRegistry(), "check")) return fail(mismatch);
+  const loft = rolledBeamLoft(beam, context);
+  // Rectangle profiles start at local (-width/2, -height/2), in the same order as the kernel rings.
+  // Check both ends to the importer's 0.1 mm grid, including any longitudinal displacement.
+  if (!loft || !body.base.every((q, i) => {
+    const a = loft.r0[i], b = loft.r1[i];
+    return a && b && dist3(q, a) <= 0.1 && dist3({ x: q.x + along.x, y: q.y + along.y, z: q.z + along.z }, b) <= 0.1;
+  })) return fail(mismatch);
+  return landed;
+}
+
 const beam: ImportRuleDef = {
   id: "kernel.beam",
   label: "Straight beams",
@@ -943,6 +984,7 @@ const beam: ImportRuleDef = {
     const level = needLevel(ctx, p);
     if (typeof level === "string") return fail(level);
     if ((p.openings ?? 0) > 0) return fail(MEMBER_CUT);
+    if (p.lineRoll !== undefined) return rolledRectangle(p, ctx, level);
     if (p.memberAxis === null) return fail("the file does not verify one straight reference line without a body");
     if (p.memberAxis) {
       const { ends: [a, b], widthMm, depthMm } = p.memberAxis;

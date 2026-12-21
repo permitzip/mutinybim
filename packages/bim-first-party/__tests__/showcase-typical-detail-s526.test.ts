@@ -1,18 +1,18 @@
 /**
  * @jest-environment node
  *
- * Showcase S-523: a typical detail drawn once, read back as a reusable drawing
+ * Showcase S-526: a typical detail drawn once, read back as a reusable drawing
  * and placed again. The copy draws the same content as new, independent items.
  */
 import { buildSheetSceneFor, captureDetailAssembly, sceneToSvg, sheetProof, type DrawingItem } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { TYPICAL_DETAIL_ID, TYPICAL_DETAIL_REUSED_VIEW, TYPICAL_DETAIL_SHEET, TYPICAL_DETAIL_SOURCE_VIEW } from "../src/seed/showcase-typical-details";
 
-const model = createShowcaseDemoModel("showcase-s523");
+const model = createShowcaseDemoModel("showcase-s526");
 const itemsOf = (owner: string) => Object.values(model.elements).filter((e): e is DrawingItem => e.kind === "drawing_item" && e.ownerId === owner && !e.deleted);
 const opts = { id: TYPICAL_DETAIL_ID, name: "Typical pad footing", discipline: "structure", category: "Footings" };
 
-describe("Showcase S-523: a typical detail saved and reused", () => {
+describe("Showcase S-526: a typical detail saved and reused", () => {
   it("draws the saved detail again with the same content, as new items", () => {
     const source = itemsOf(TYPICAL_DETAIL_SOURCE_VIEW);
     const copy = itemsOf(TYPICAL_DETAIL_REUSED_VIEW);
@@ -29,7 +29,7 @@ describe("Showcase S-523: a typical detail saved and reused", () => {
     expect(b.definition.items).toEqual(a.definition.items);
   });
 
-  it("prints both details and the note on S-523", () => {
+  it("prints both details and the note on S-526", () => {
     const svg = sceneToSvg(buildSheetScene()).replace(/\u00a0/g, " ");
     expect(svg).toContain("TYPICAL DETAIL SAVED AND REUSED");
     expect(svg).toContain("#5 BARS EACH WAY, BOTTOM");

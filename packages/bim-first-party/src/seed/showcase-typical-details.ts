@@ -8,7 +8,7 @@ import {
 } from "@permitzip/bim-kernel";
 
 /**
- * S-523: a typical detail drawn once, saved as a reusable drawing and placed
+ * S-526: a typical detail drawn once, saved as a reusable drawing and placed
  * again.
  *
  * The left detail is drawn with plain drafting items: a footing, a pier, a
@@ -22,15 +22,15 @@ import {
  * Synthetic, not for construction.
  */
 
-export const TYPICAL_DETAIL_SHEET = "sheet-s523";
-export const TYPICAL_DETAIL_SOURCE_VIEW = "view-s523-source";
-export const TYPICAL_DETAIL_REUSED_VIEW = "view-s523-reused";
+export const TYPICAL_DETAIL_SHEET = "sheet-s526";
+export const TYPICAL_DETAIL_SOURCE_VIEW = "view-s526-source";
+export const TYPICAL_DETAIL_REUSED_VIEW = "view-s526-reused";
 export const TYPICAL_DETAIL_ID = "project:detail_assembly:typical-pad-footing";
 
 /** The footing drawn with plain drafting items, in a detail view at 1:20. */
 export function showcaseTypicalDetailSource(): readonly Command[] {
   const item = (id: string, shape: "polyline" | "rect" | "region", points: { x: number; y: number }[], extra: Record<string, unknown> = {}): Command =>
-    ({ type: "add_drawing_item", itemId: `s523-src-${id}`, ownerId: TYPICAL_DETAIL_SOURCE_VIEW, shape, points, ...extra }) as Command;
+    ({ type: "add_drawing_item", itemId: `s526-src-${id}`, ownerId: TYPICAL_DETAIL_SOURCE_VIEW, shape, points, ...extra }) as Command;
   return [
     { type: "create_view", viewId: TYPICAL_DETAIL_SOURCE_VIEW, name: "Typical pad footing", viewType: "detail", props: { scale: 20, discipline: "structure" } },
     item("slab", "region", [{ x: 0, y: 900 }, { x: 2400, y: 900 }, { x: 2400, y: 1050 }, { x: 0, y: 1050 }], { fill: { pattern: "concrete", spacingMm: 3 }, lineStyle: { weight: "wide" } }),
@@ -39,7 +39,7 @@ export function showcaseTypicalDetailSource(): readonly Command[] {
     item("bars", "polyline", [{ x: 760, y: 80 }, { x: 1640, y: 80 }], { lineStyle: { weight: "thin", pattern: "dashed" } }),
     {
       type: "create_text_note",
-      itemId: "s523-src-note",
+      itemId: "s526-src-note",
       ownerId: TYPICAL_DETAIL_SOURCE_VIEW,
       at: { x: 1900, y: 650 },
       width: 800,
@@ -59,24 +59,24 @@ export function showcaseTypicalDetailDefinition(model: ModelState): DetailAssemb
     category: "Footings",
     description: "Pad footing and pier with bottom bars each way.",
   });
-  if (!captured.ok) throw new Error(`Showcase S-523: ${captured.message}`);
+  if (!captured.ok) throw new Error(`Showcase S-526: ${captured.message}`);
   return captured.definition;
 }
 
-/** The reused copy, the notes and sheet S-523. Run after `showcaseTypicalDetailSource`. */
+/** The reused copy, the notes and sheet S-526. Run after `showcaseTypicalDetailSource`. */
 export function showcaseTypicalDetailSheet(model: ModelState): readonly Command[] {
   const definition = showcaseTypicalDetailDefinition(model);
   return [
     { type: "create_view", viewId: TYPICAL_DETAIL_REUSED_VIEW, name: "Pad footing at grid B (from the saved detail)", viewType: "detail", props: { scale: 20, discipline: "structure" } },
-    ...detailAssemblyCommands(definition, { ownerId: TYPICAL_DETAIL_REUSED_VIEW, idPrefix: "s523-reuse", origin: { x: 0, y: 0 }, detailGroup: TYPICAL_DETAIL_ID }),
+    ...detailAssemblyCommands(definition, { ownerId: TYPICAL_DETAIL_REUSED_VIEW, idPrefix: "s526-reuse", origin: { x: 0, y: 0 }, detailGroup: TYPICAL_DETAIL_ID }),
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_SOURCE_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
     { type: "set_view_crop", viewId: TYPICAL_DETAIL_REUSED_VIEW, crop: { min: { x: -300, y: -300 }, max: { x: 3300, y: 1500 } } },
-    { type: "create_sheet", sheetId: TYPICAL_DETAIL_SHEET, number: "S-523", name: "TYPICAL DETAIL SAVED AND REUSED", discipline: "structure", group: "Structural", sortOrder: 366.6 },
-    { type: "place_viewport", viewportId: "vp-s523-source", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_SOURCE_VIEW, center: { x: 200, y: 280 } },
-    { type: "place_viewport", viewportId: "vp-s523-reused", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_REUSED_VIEW, center: { x: 520, y: 280 } },
+    { type: "create_sheet", sheetId: TYPICAL_DETAIL_SHEET, number: "S-526", name: "TYPICAL DETAIL SAVED AND REUSED", discipline: "structure", group: "Structural", sortOrder: 366.6 },
+    { type: "place_viewport", viewportId: "vp-s526-source", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_SOURCE_VIEW, center: { x: 200, y: 280 } },
+    { type: "place_viewport", viewportId: "vp-s526-reused", sheetId: TYPICAL_DETAIL_SHEET, viewId: TYPICAL_DETAIL_REUSED_VIEW, center: { x: 520, y: 280 } },
     {
       type: "create_text_note",
-      itemId: "note-s523-basis",
+      itemId: "note-s526-basis",
       ownerId: TYPICAL_DETAIL_SHEET,
       at: { x: 80, y: 120 },
       width: 560,
