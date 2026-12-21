@@ -47,6 +47,21 @@ import {
   type ViewElement,
 } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
+import {
+  DECK_BARE_SYMBOL,
+  DECK_COMPOSITE_SYMBOL,
+  NEGATIVE_MOMENT_SYMBOL,
+  bareDeckNote,
+  compositeDeckNote,
+  formatPlanLength,
+  negativeMomentNote,
+  planNoteOf,
+  planNoteOptions,
+  planSymbolLinkState,
+  slabToscFigure,
+  withToscFigure,
+  type PlanSymbolLinkState,
+} from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { hasSliceFeature, onWorking } from "./working";
 import { isModel3dTarget, resolveModel3dTarget, view3dForAnnotation, type Model3dTarget } from "./view3d-targets";
@@ -209,6 +224,61 @@ export interface DraftComponentSpec extends DraftStyleSpec {
    */
   readonly options?: Readonly<Record<string, string | number | boolean | Measure>>;
   readonly id?: string;
+}
+
+/** A note split into the symbol's options, refused in words when it is too long. */
+function planNoteOptionsOrRefuse(note: string): Record<string, string> {
+  try {
+    return planNoteOptions(note);
+  } catch (e) {
+    throw new ScriptRunError(`drafting.structuralSymbol: ${(e as Error).message}`);
+  }
+}
+
+/** A length typed as text (`'3"'`) or measured (`units.in(3)`, printed in the project's units). */
+type SymbolText = string | Measure;
+
+export interface StructuralSymbolSpec {
+  readonly view: string;
+  readonly kind: "bare_deck" | "composite_deck" | "negative_moment";
+  /** The symbol's bottom-left corner in the view. */
+  readonly at: DraftPoint;
+  /**
+   * The note, written out. When given it is used as is (manual mode) and the fields below are ignored.
+   * Lines are separated by a new line.
+   */
+  readonly note?: string;
+  /** What the engineer states; a missing field is left out of the note, never filled in. */
+  readonly fields?: {
+    readonly profile?: string;
+    readonly gauge?: string;
+    readonly deckType?: string;
+    readonly reference?: string;
+    readonly instructions?: string;
+    readonly topping?: SymbolText;
+    readonly total?: SymbolText;
+    readonly wwr?: string;
+    readonly tosc?: SymbolText;
+    readonly barSize?: string;
+    readonly barLength?: SymbolText;
+    readonly spacing?: SymbolText;
+    readonly cover?: SymbolText;
+    readonly location?: string;
+  };
+  /** A deck slab whose top elevation the TOSC line should state (composite deck only). Only that line is linked. */
+  readonly slab?: string;
+  /** Layout and size options (printed mm lengths take a Measure); see `drafting.catalog(ctx)`. */
+  readonly options?: Readonly<Record<string, string | number | boolean | Measure>>;
+  readonly rotationDeg?: number;
+  readonly id?: string;
+}
+
+export interface StructuralSymbolLink {
+  readonly itemId: string;
+  readonly slabId: string;
+  readonly state: PlanSymbolLinkState;
+  readonly stated: string | null;
+  readonly current: string | null;
 }
 
 /** One option of a parametric detail component, as `drafting.catalog` lists it. */
@@ -922,6 +992,95 @@ export const drafting = {
       ...styleProps(spec),
     });
     return itemId;
+  },
+
+  /**
+   * Places a structural plan symbol (bare metal roof deck, concrete over metal deck, negative-moment
+   * reinforcement note) from what the engineer states. The note is the engineer's words: a missing
+   * field is left out, nothing is designed or filled in. With `slab`, the composite note's TOSC line
+   * states that slab's own top elevation at placement and the symbol remembers the slab, so
+   * `drafting.structuralSymbolLinks` can report when the elevation has moved. Without it the symbol
+   * is manual. Sizes are printed sizes at the view's scale. Returns the item id.
+   */
+  structuralSymbol(ctx: ScriptContext, spec: StructuralSymbolSpec): string {
+    const symbol = spec.kind === "bare_deck" ? DECK_BARE_SYMBOL : spec.kind === "composite_deck" ? DECK_COMPOSITE_SYMBOL : spec.kind === "negative_moment" ? NEGATIVE_MOMENT_SYMBOL : null;
+    if (!symbol) throw new ScriptRunError(`drafting.structuralSymbol: kind must be "bare_deck", "composite_deck" or "negative_moment"; got ${JSON.stringify(spec.kind)}.`);
+    const owner = ownerOf(ctx, spec.view, "drafting.structuralSymbol");
+    const { units, tosc } = onWorking(ctx, "drafting.structuralSymbol", (m) => ({ units: unitSystemOf(m), tosc: spec.slab ? slabToscFigure(m.elements, spec.slab, unitSystemOf(m)) : null }));
+    if (spec.slab && spec.kind !== "composite_deck") throw new ScriptRunError("drafting.structuralSymbol: only a composite deck symbol states a slab's elevation. Leave slab out.");
+    if (spec.slab && tosc === null && spec.note === undefined && spec.fields?.tosc === undefined) throw new ScriptRunError(`drafting.structuralSymbol: slab "${spec.slab}" has no single top elevation to state (it is missing, deleted, sloped or has no level). Give fields.tosc yourself, or leave slab out.`);
+    const text = (v: SymbolText | undefined): string | undefined => (v === undefined ? undefined : typeof v === "string" ? v : formatPlanLength(mm(v, "structuralSymbol field"), units));
+    const f = spec.fields ?? {};
+    const note =
+      spec.note ??
+      (spec.kind === "bare_deck"
+        ? bareDeckNote({ ...(f.profile !== undefined ? { profile: f.profile } : {}), ...(f.gauge !== undefined ? { gauge: f.gauge } : {}), ...(f.deckType !== undefined ? { deckType: f.deckType } : {}), ...(f.reference !== undefined ? { reference: f.reference } : {}), ...(f.instructions !== undefined ? { instructions: f.instructions } : {}) })
+        : spec.kind === "composite_deck"
+          ? compositeDeckNote({
+              ...(f.profile !== undefined ? { profile: f.profile } : {}),
+              ...(f.gauge !== undefined ? { gauge: f.gauge } : {}),
+              ...(f.deckType !== undefined ? { deckType: f.deckType } : {}),
+              ...(f.reference !== undefined ? { reference: f.reference } : {}),
+              ...(f.instructions !== undefined ? { instructions: f.instructions } : {}),
+              ...(f.wwr !== undefined ? { wwr: f.wwr } : {}),
+              ...(text(f.topping) !== undefined ? { topping: text(f.topping)! } : {}),
+              ...(text(f.total) !== undefined ? { total: text(f.total)! } : {}),
+              ...((tosc ?? text(f.tosc)) !== undefined && (tosc ?? text(f.tosc)) !== null ? { tosc: (tosc ?? text(f.tosc))! } : {}),
+            })
+          : negativeMomentNote({
+              ...(f.barSize !== undefined ? { barSize: f.barSize } : {}),
+              ...(text(f.barLength) !== undefined ? { barLength: text(f.barLength)! } : {}),
+              ...(text(f.spacing) !== undefined ? { spacing: text(f.spacing)! } : {}),
+              ...(text(f.cover) !== undefined ? { cover: text(f.cover)! } : {}),
+              ...(f.location !== undefined ? { location: f.location } : {}),
+              ...(f.instructions !== undefined ? { instructions: f.instructions } : {}),
+            }));
+    return drafting.component(ctx, {
+      view: spec.view,
+      symbol,
+      at: spec.at,
+      ...(spec.rotationDeg !== undefined ? { rotationDeg: spec.rotationDeg } : {}),
+      ...(spec.id ? { id: spec.id } : {}),
+      options: { viewScale: Math.max(1, Math.min(1000, Math.round(owner.scale))), ...planNoteOptionsOrRefuse(note), ...(spec.slab && tosc !== null ? { linkedSlab: spec.slab } : {}), ...(spec.options ?? {}) },
+    });
+  },
+
+  /** For every structural plan symbol linked to a slab: whether its TOSC line still states that slab's elevation. Reads only. */
+  structuralSymbolLinks(ctx: ScriptContext): readonly StructuralSymbolLink[] {
+    return onWorking(ctx, "drafting.structuralSymbolLinks", (m) => {
+      const units = unitSystemOf(m);
+      const out: StructuralSymbolLink[] = [];
+      for (const el of Object.values(m.elements)) {
+        if (el.kind !== "drawing_item" || el.deleted || el.shape !== "component") continue;
+        const o = el.component?.options;
+        const slabId = o?.["linkedSlab"];
+        if (el.component?.symbolId !== DECK_COMPOSITE_SYMBOL || typeof slabId !== "string" || slabId === "") continue;
+        const r = planSymbolLinkState(m.elements, planNoteOf(o), slabId, units);
+        out.push({ itemId: el.id, slabId, state: r.state, stated: r.stated, current: r.current });
+      }
+      return out;
+    });
+  },
+
+  /**
+   * Rewrites only the TOSC line of a slab-linked symbol to the slab's current elevation. Every other
+   * word of the note is the engineer's and stays as written. Refused in words when the symbol has no
+   * TOSC line, its slab is gone or has no single elevation.
+   */
+  refreshStructuralSymbol(ctx: ScriptContext, itemId: string): void {
+    const found = onWorking(ctx, "drafting.refreshStructuralSymbol", (m) => {
+      const el = m.elements[itemId];
+      if (!el || el.kind !== "drawing_item" || el.deleted || el.component?.symbolId !== DECK_COMPOSITE_SYMBOL) throw new ScriptRunError(`drafting.refreshStructuralSymbol: "${itemId}" is not a composite deck symbol in this model.`);
+      const slabId = el.component.options?.["linkedSlab"];
+      if (typeof slabId !== "string" || slabId === "") throw new ScriptRunError(`drafting.refreshStructuralSymbol: "${itemId}" is a manual symbol with no linked slab. Edit its note instead.`);
+      const figure = slabToscFigure(m.elements, slabId, unitSystemOf(m));
+      if (figure === null) throw new ScriptRunError(`drafting.refreshStructuralSymbol: slab "${slabId}" is missing, deleted, sloped or has no level, so it has no single elevation to state.`);
+      const note = withToscFigure(planNoteOf(el.component.options), figure);
+      if (note === null) throw new ScriptRunError(`drafting.refreshStructuralSymbol: the note of "${itemId}" has no "TOSC EL = " line to refresh; it was edited by hand, so nothing was changed.`);
+      const kept = Object.fromEntries(Object.entries(el.component.options ?? {}).filter(([k]) => !k.startsWith("note")));
+      return { component: { ...el.component, options: { ...kept, ...planNoteOptionsOrRefuse(note) } } };
+    });
+    ctx.edit({ type: "update_drawing_item", itemId, component: found.component } as never);
   },
 
   /** Repeats a 2D detail component along `from → to`. */
