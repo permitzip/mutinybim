@@ -11,8 +11,9 @@ import {
   detailAssemblyCommands,
   detailAssemblyPreview,
   scaleLabel,
-  unitSystemOf,
+  MAX_EDIT_BATCH_STEPS,
   detailItemBounds,
+  unitSystemOf,
   disciplineLabel,
   documentIndex,
   executeCommand,
@@ -36,6 +37,7 @@ import {
   builtinLibraryBundle,
   detailAssemblyItemSchema,
   detailAssemblyOf,
+  mergeDetailEntries,
   specSheetItemSchema,
   standardLegendItemSchema,
   type DetailAssemblyItem,
@@ -50,7 +52,7 @@ import { FieldDescription } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { newId, type SubmitCommand } from './types'
-import { loadDetailLibrary, type DetailLibraryAccess } from './detail-library-client'
+import { loadDetailLibrary, type DetailLibraryAccess, type LoadedDetailLibrary } from './detail-library-client'
 
 export type SheetContentKind = 'spec_sheet' | 'standard_legend' | 'detail_assembly'
 
@@ -155,20 +157,6 @@ export function flattenSpecSheetToTemplate(name: string, definition: Readonly<Re
   return lines.slice(0, BLOCK_MAX_LINES).join('\n')
 }
 
-function isInlineAssemblyDef(value: unknown): value is DetailAssemblyDef {
-  if (typeof value !== 'object' || value === null) return false
-  const r = value as Readonly<Record<string, unknown>>
-  return (
-    typeof r.id === 'string' &&
-    typeof r.name === 'string' &&
-    typeof r.discipline === 'string' &&
-    typeof r.category === 'string' &&
-    typeof r.widthMm === 'number' &&
-    typeof r.heightMm === 'number' &&
-    Array.isArray(r.items)
-  )
-}
-
 /** Collect every built-in, add-on, and registered sheet-content item for `model`. */
 export function collectSheetContentEntries(model: ModelState): readonly SheetContentLibraryEntry[] {
   return withModelStatePacks(model, () => {
@@ -208,9 +196,7 @@ export function collectSheetContentEntries(model: ModelState): readonly SheetCon
       const parsed = detailAssemblyItemSchema.safeParse(raw)
       if (!parsed.success || parsed.data.deprecated) continue
       const item = parsed.data
-      const assembly =
-        (item.assemblyId ? detailAssemblyById(item.assemblyId) : undefined) ??
-        (isInlineAssemblyDef(item.definition) ? item.definition : undefined)
+      const assembly = detailAssemblyOf(item, detailAssemblyById)
       if (!assembly) continue
       seenAssemblyIds.add(assembly.id)
       entries.push({
@@ -219,7 +205,7 @@ export function collectSheetContentEntries(model: ModelState): readonly SheetCon
         name: item.name,
         discipline: item.discipline ?? assembly.discipline,
         subtitle: assembly.standardRef ?? item.description ?? assembly.description ?? assembly.category,
-        assembly: item.defaultScale !== undefined ? { ...assembly, defaultScale: item.defaultScale } : assembly,
+        assembly,
         libraryItem: item,
       })
     }
@@ -250,7 +236,7 @@ function contentBoxes(model: ModelState, sheet: Sheet): Map<string, SheetItemBox
   for (const item of documentIndex(model).itemsByOwner.get(sheet.id) ?? []) {
     if (boxes.has(item.id)) continue
     const note = notes.get(item.id)
-    const bounds = note ? null : detailItemBounds(item, (point) => point)
+    const bounds = note ? null : detailItemBounds(item, (point) => point, unitSystemOf(model))
     const points = note ? textBlockCorners(note) : bounds ? [bounds.min, bounds.max] : []
     if (!points.length) continue
     const xs = points.map((p) => p.x)
@@ -390,6 +376,7 @@ export function buildSheetContentPlacementBatch(
     placedIds.push(viewportId)
   }
 
+  if (steps.length > MAX_EDIT_BATCH_STEPS) throw new Error(`These details require ${steps.length} edits. Select fewer items or split the drawing to fit the ${MAX_EDIT_BATCH_STEPS}-edit limit.`)
   // Preview on an immutable model. Only the final positions are submitted,
   // and a failed fit leaves the sheet untouched.
   const measure = (commands: BatchStep[]) => {
@@ -460,26 +447,20 @@ export function libraryDetailEntries(
 ): readonly SheetContentLibraryEntry[] {
   return withModelStatePacks(model, () => {
     const out: SheetContentLibraryEntry[] = []
-    const seen = new Set(already)
-    const order = { project: 0, firm: 1, file: 2, builtin: 3 } as const
-    for (const layer of [...layers].sort((a, b) => order[a.scope.kind] - order[b.scope.kind])) {
-      if (layer.scope.kind === 'builtin') continue
-      for (const item of layer.items) {
-        if (item.deprecated || seen.has(item.id)) continue
-        const assembly = detailAssemblyOf(item, detailAssemblyById)
-        if (!assembly) continue
-        seen.add(item.id)
-        out.push({
-          kind: 'detail_assembly',
-          id: item.id,
-          name: item.name,
-          discipline: item.discipline ?? assembly.discipline,
-          subtitle: item.description ?? assembly.description ?? assembly.category,
-          assembly: item.defaultScale !== undefined ? { ...assembly, defaultScale: item.defaultScale } : assembly,
-          libraryItem: item,
-          source: { kind: layer.scope.kind, scopeName: layer.scope.name },
-        })
-      }
+    const { entries } = mergeDetailEntries(layers, [], detailAssemblyById)
+    for (const entry of entries) {
+      const { source, item, assembly } = entry
+      if (!item || source.kind === 'builtin' || source.kind === 'pack' || already.has(entry.id)) continue
+      out.push({
+        kind: 'detail_assembly',
+        id: entry.id,
+        name: entry.name,
+        discipline: entry.discipline,
+        subtitle: entry.description ?? entry.category,
+        assembly,
+        libraryItem: item,
+        source: { kind: source.kind, scopeName: source.scopeName },
+      })
     }
     return out
   })
@@ -487,23 +468,23 @@ export function libraryDetailEntries(
 
 export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPlaced, detailLibrary }: SheetContentLibraryDialogProps) {
   const baseEntries = useMemo(() => collectSheetContentEntries(model), [model])
-  const [libraryLayers, setLibraryLayers] = useState<readonly import('@permitzip/bim-library').DetailLibraryLayer[]>([])
-  const [libraryNotes, setLibraryNotes] = useState<readonly string[]>([])
+  const [resolved, setResolved] = useState<{ access: DetailLibraryAccess; data: LoadedDetailLibrary } | null>(null)
+  const library = resolved && resolved.access === detailLibrary ? resolved.data : null
+  const libraryNotes = library?.notes ?? []
   useEffect(() => {
     if (!detailLibrary?.port) return
     let live = true
     void loadDetailLibrary(detailLibrary).then((loaded) => {
       if (!live) return
-      setLibraryLayers(loaded.layers)
-      setLibraryNotes(loaded.notes)
+      setResolved({ access: detailLibrary, data: loaded })
     })
     return () => {
       live = false
     }
   }, [detailLibrary])
   const entries = useMemo(
-    () => [...baseEntries, ...libraryDetailEntries(libraryLayers, model, new Set(baseEntries.map((e) => e.id)))],
-    [baseEntries, libraryLayers, model],
+    () => [...baseEntries, ...libraryDetailEntries(library?.layers ?? [], model, new Set(baseEntries.map((e) => e.id)))],
+    [baseEntries, library, model],
   )
   const [search, setSearch] = useState('')
   const [discipline, setDiscipline] = useState<string>(ALL_DISCIPLINES)
@@ -705,7 +686,7 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
                           </Badge>
                           {entry.kind === 'detail_assembly' && entry.source && (
                             <Badge variant="outline" className="text-[11px]" data-testid={`sheet-content-source-${entry.id}`}>
-                              {entry.source.kind === 'project' ? 'Project' : 'Firm'} · {entry.source.scopeName}
+                              {entry.source.kind === 'project' ? 'Project' : entry.source.kind === 'file' ? 'File' : 'Firm'} · {entry.source.scopeName}
                             </Badge>
                           )}
                         </div>

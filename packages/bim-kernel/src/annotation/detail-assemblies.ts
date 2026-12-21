@@ -21,7 +21,9 @@ import {
 } from "./rich-text";
 import type { DimSpec } from "./annotations";
 import { transformDetailDimension } from "./detail-dimensions";
+import { componentReuseProblem } from "./component-forms";
 import { derivedId } from "../derived-id";
+import { DETAIL_GROUP_MAX_LENGTH } from "../ids";
 
 /**
  * Reusable 2D detail assemblies (`kernel.detail_assembly` v1).
@@ -230,7 +232,8 @@ function cleanLineStyle(style: DetailAssemblyLineStyle | undefined): DetailAssem
   };
 }
 
-function makeItemId(prefix: string, suffix: string | undefined, index: number): string {
+/** Shared by validation and expansion so inferred and sanitized suffixes cannot collide. */
+export function detailAssemblyItemId(prefix: string, suffix: string | undefined, index: number): string {
   const cleanSuffix = suffix?.trim().replace(/[^A-Za-z0-9._:-]+/g, "-") || String(index + 1).padStart(3, "0");
   const full = `${prefix}-${cleanSuffix}`;
   return derivedId(full);
@@ -296,14 +299,21 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
     });
   };
   const isRightAngle = Math.abs(rotationDeg % 90) < 1e-6;
-  const detailGroup = opts.detailGroup?.trim() || undefined;
+  const group = opts.detailGroup?.trim();
+  const detailGroup = group ? derivedId(group, DETAIL_GROUP_MAX_LENGTH) : undefined;
   const out: ViewCommand[] = [];
 
   assembly.items.forEach((spec, index) => {
-    const itemId = makeItemId(prefix, spec.id, index);
+    // Definitions can also come from a file or script without going through capture.
+    if (spec.kind === "component" || spec.kind === "repeat") {
+      const problem = componentReuseProblem(spec.component);
+      if (problem) throw new Error(problem);
+    }
+    const itemId = detailAssemblyItemId(prefix, spec.id, index);
     if (spec.kind === "text_note") {
       const paragraphs = spec.paragraphs ?? paragraphsFromPlain(spec.text ?? "");
       const leaders = spec.leaders?.map((l) => {
+        if (l.anchor) throw new Error("A reusable detail cannot carry a leader anchored to a source model.");
         const bend = l.elbow ? xform(l.elbow) : undefined;
         return {
           to: xform(l.to),
@@ -408,7 +418,12 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
         });
         break;
       case "dimension": {
-        const dim = transformDetailDimension(spec.dim, rotationDeg, scale);
+        // Direct add-on definitions need the same independence as captured and imported ones.
+        const source: DimSpec = spec.dim;
+        if (source.refs || source.anchors3d || source.axis3d || source.kind === "spot_coordinate" || source.kind === "spot_elevation") {
+          throw new Error("A reusable dimension must measure the detail itself, without references to a source model.");
+        }
+        const dim = transformDetailDimension(source, rotationDeg, scale);
         if (typeof dim === "string") throw new Error(`detailAssemblyCommands: dimension "${itemId}": ${dim}`);
         out.push({ ...common, shape: "dimension", points: spec.points.map(xform), dim });
         break;

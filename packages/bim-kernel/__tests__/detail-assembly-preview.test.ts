@@ -25,6 +25,15 @@ describe("detailAssemblyPreview", () => {
     expect(out.widthMm).toBeGreaterThan(0);
   });
 
+  it("refuses source references from add-ons during direct placement as well as preview", () => {
+    const dimension = DEF.items.find((i) => i.kind === "dimension");
+    if (!dimension) throw new Error("No dimension");
+    const withRefs = { ...dimension, dim: { ...dimension.dim, refs: [null, null] } };
+    const bad = { ...DEF, items: [withRefs] };
+    expect(detailAssemblyPreview(bad).ok).toBe(false);
+    expect(() => detailAssemblyCommands(bad, { ownerId: "v", idPrefix: "test" })).toThrow(/source model/);
+  });
+
   it("uses the destination model's drawing units without changing the source definition", () => {
     const metric = detailAssemblyPreview(DEF, "metric");
     const imperial = detailAssemblyPreview(DEF, "imperial");

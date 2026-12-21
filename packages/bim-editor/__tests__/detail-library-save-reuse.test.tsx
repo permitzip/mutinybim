@@ -19,7 +19,7 @@ import { SaveDetailDialog } from '../src/editor/views-sheets/SaveDetailDialog'
 import { loadDetailLibrary, saveReusableDetail, type DetailLibraryAccess } from '../src/editor/views-sheets/detail-library-client'
 
 beforeAll(() => {
-  if (typeof globalThis.PointerEvent === 'undefined') (globalThis as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent = MouseEvent
+  if (typeof globalThis.PointerEvent === 'undefined') Object.defineProperty(globalThis, 'PointerEvent', { value: MouseEvent, configurable: true })
   Element.prototype.hasPointerCapture ??= () => false
   Element.prototype.setPointerCapture ??= () => undefined
   Element.prototype.releasePointerCapture ??= () => undefined
@@ -108,7 +108,7 @@ describe('Save as reusable detail: save, find, place and reuse', () => {
 
     // Applying it draws the same content as the original, in a new detail view on the sheet.
     let after = model
-    for (const c of batch.commands) after = run(after, c as never)
+    for (const c of batch.commands) after = run(after, { ...c })
     const created = batch.commands.find((c) => c.type === 'create_view')
     if (created?.type !== 'create_view') throw new Error('no detail view created')
     const copy = itemsOf(after, created.viewId)
@@ -130,6 +130,25 @@ describe('Save as reusable detail: save, find, place and reuse', () => {
     expect(here.layers.flatMap((l) => l.items.map((i) => i.id))).toContain(saved.itemId)
     const elsewhere = await loadDetailLibrary(access(uid('p-other'), host))
     expect(elsewhere.layers.flatMap((l) => l.items.map((i) => i.id))).not.toContain(saved.itemId)
+  })
+
+  it('rechecks read and publish capabilities, even after a successful load', async () => {
+    const { model, view } = modelWithDrawnDetail()
+    const original = access(uid('private'))
+    const { scope, all } = await writable(original, 'project')
+    const form = { name: uid('Confidential'), discipline: 'structure', category: 'Footings', scope }
+    const saved = await saveReusableDetail(original, model, view.id, form, all)
+    if (!saved.ok || !original.port) throw new Error('setup')
+    expect((await loadDetailLibrary(original)).layers.flatMap((l) => l.items.map((i) => i.id))).toContain(saved.itemId)
+    const publish = jest.fn()
+    const get = jest.fn().mockRejectedValue(new Error('permission revoked'))
+    const changed = { ...original, port: { ...original.port, get, publish } }
+    const again = await loadDetailLibrary(changed)
+    expect(again.layers.flatMap((l) => l.items.map((i) => i.id))).not.toContain(saved.itemId)
+    expect(get).toHaveBeenCalled()
+    const elsewhere = { ...changed, projectId: uid('elsewhere') }
+    expect((await saveReusableDetail(elsewhere, model, view.id, form, all)).ok).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
   })
 
   it('never reuses an id: saving the same name twice keeps both', async () => {

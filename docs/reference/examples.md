@@ -426,6 +426,104 @@ export default defineScript({
 });
 ```
 
+## Slab types, legend and top of structural concrete notes
+
+Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
+
+Run it: `npm run example -- slab-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-types.ts`](../../packages/bim-script/examples/slab-types.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Slab types: thickness and reinforcement on the type, the TOSC elevation on each slab, one tag style that prints
+// either the direct note (default) or the type key, and a legend. Values are the engineer's
+// entries; nothing is inferred from thickness. Slab notes cover solid concrete only; set
+// "struct.slab_concrete_material" to a custom concrete's "material.id" on the type or slab. Layered floors are not noted.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+/** Kernel commands take plain millimetres. */
+const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
+const at = (xFt: number, yFt: number) => ({ x: mm((2400 + xFt) * 12), y: mm((1800 + yFt) * 12) });
+const rect = (x: number, y: number, w: number, d: number) => [at(x, y), at(x + w, y), at(x + w, y + d), at(x, y + d)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Demonstrate per-slab elevations and a shared annotation style on two synthetic slabs of one type." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-SLAB-TYPES-L1", name: "Slab types example", elevation: units.ft(100) });
+    // A slab type is an element type for slabs. Its size is the thickness; its values are what the engineer entered.
+    ctx.edit({
+      type: "create_element_type", typeId: "EXAMPLE-SLAB-S1", name: "Slab S1", forKinds: ["slab"], size: { thicknessMm: mm(5) },
+      values: { "struct.slab_mark": "S1", "struct.slab_rebar_size": "#4", "struct.slab_rebar_spacing": mm(12), "struct.slab_rebar_direction": "EW", "struct.slab_rebar_layer": "top", "struct.slab_notes": "TYPICAL SLAB" },
+    });
+    // Two slabs of one type: the type owns the thickness and bars, each slab owns its own elevation.
+    for (const [id, x, dropIn] of [["EXAMPLE-SLAB-A", 0, 0], ["EXAMPLE-SLAB-B", 24, -6]] as const) {
+      ctx.edit({ type: "create_element", elementId: id, kind: "slab", levelId: level, typeId: "EXAMPLE-SLAB-S1", placement: { kind: "area", outline: rect(x, 0, 20, 14) }, values: { "material.id": "architecture.concrete_slab" } });
+      ctx.edit({ type: "set_element_placement", elementId: id, placement: { kind: "area", levelId: level, outline: rect(x, 0, 20, 14), offsetMm: mm(dropIn), vertical: "top" } });
+    }
+    // One tag style for every slab: "struct.slab_annotation" = "mark" on a type or a slab swaps the note for the key.
+    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-SLAB-TAG", name: "Slab note or key", box: "none", lines: ["{struct.slab_tag_mark}", "{struct.slab_tag_tosc}", "{struct.slab_tag_note}", "{struct.slab_tag_custom}"] });
+    ctx.report("Slab types", { note: "Slab A prints TOSC EL = 100'-0\" and Slab B 99'-6\" from the one type S1." });
+    ctx.label("Define a slab type, two slabs and the slab note tag style");
+  },
+});
+```
+
+## Structural deck and reinforcement plan symbols
+
+Places a bare metal roof deck note, a composite deck note whose TOSC line states a slab's own elevation (linked), a hand-written composite note (manual) and a negative-moment note with two tapered leaders. Drafting notes only: nothing is modeled or designed, and a missing figure is left out.
+
+Run it: `npm run example -- structural-plan-symbols`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/structural-plan-symbols.ts`](../../packages/bim-script/examples/structural-plan-symbols.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Structural plan symbols: a bare metal roof deck note, a composite deck note linked to a slab's own
+// elevation, and a negative-moment note with two leaders. These are drafting notes. No deck, rib, slab
+// design or reinforcing is modeled; every figure is what you state, and a missing one is left out.
+import { building, defineScript, drafting, units } from "@permitzip/bim-script";
+
+const at = (xFt: number, yFt: number) => ({ x: units.ft(3200 + xFt), y: units.ft(2400 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["slab", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare manual notes with a deck note tied to a synthetic slab. All dimensions and reinforcement are illustrative." });
+    const level = building.level(ctx, { id: "EXAMPLE-PLAN-SYMBOLS-L1", name: "Plan symbols example", elevation: units.ft(114) });
+    const slab = building.floor(ctx, { id: "EXAMPLE-PLAN-SYMBOLS-SLAB", level, points: [at(0, 0), at(28, 0), at(28, 18), at(0, 18)], thickness: units.in(6) });
+    const plan = drafting.view(ctx, { id: "EXAMPLE-PLAN-SYMBOLS-VIEW", name: "Plan symbols example", scale: 48 });
+
+    // Bare metal roof deck: only the fields you give are written.
+    drafting.structuralSymbol(ctx, { view: plan, kind: "bare_deck", at: at(4, 24), fields: { profile: "1.5WR", gauge: "22", deckType: 'TYPE "B"', reference: "S0.02" } });
+
+    // Composite deck, note beside the circle. With `slab`, the TOSC line states that slab's own top elevation.
+    const linked = drafting.structuralSymbol(ctx, {
+      view: plan, kind: "composite_deck", at: at(4, 6), slab,
+      fields: { topping: units.in(3), wwr: "6x6 W2.9xW2.9 WWF", profile: "3VL", gauge: "20", reference: "S0.01", instructions: "(TYP, UNO)" },
+      options: { notePos: "right", leaderGap: units.mm(30), hatch: "vertical" },
+    });
+
+    // Composite deck, note above the circle on a short leader, written by hand: no slab behind it.
+    drafting.structuralSymbol(ctx, { view: plan, kind: "composite_deck", at: at(36, 4), note: "TOSC EL = 114'-0\"\n3\" CONC SLAB REINF WITH 6x6 W2.1xW2.1 WWF ON 3VLI 20 GA MTL DECK", options: { notePos: "above", leaderGap: units.mm(6), hatch: "horizontal" } });
+
+    // Negative-moment bars: two illustrative leaders, each with four symbolic top-bar marks.
+    drafting.structuralSymbol(ctx, {
+      view: plan, kind: "negative_moment", at: at(38.5, -12),
+      fields: { barSize: "#3", barLength: units.ft(8), spacing: units.in(12), cover: units.in(1), location: "OVER EVERY GIRDER EXCEPT WHERE LONGER BARS ARE INDICATED" },
+      options: { leader1X: -25, leader1Y: -16, leader2X: 25, leader2Y: -16 },
+    });
+
+    // Later: which linked notes no longer state their slab's elevation, and refresh only that line.
+    const links = drafting.structuralSymbolLinks(ctx);
+    ctx.report("Linked plan symbols", links);
+    if (links.some((l) => l.itemId === linked && l.state === "stale")) drafting.refreshStructuralSymbol(ctx, linked);
+    ctx.label("Place deck and reinforcement plan symbols, one linked to a slab's elevation");
+  },
+});
+```
+
 ## Read Structural Codes of Record
 
 Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
@@ -18113,6 +18211,52 @@ export default defineScript({
     ctx.report("Inside the pavers", check(-1676)); // pass
     ctx.report("100 mm past the south edge", check(-1776)); // fail, 0.30 m² uncovered
     ctx.report("With a planned border", check(-1776, [strip(-1776, -1676)])); // pass
+  },
+});
+```
+
+## Roll a rectangular beam onto a sloping rafter
+
+Turns a square purlin about its bottom line with set_element_placement and rollDeg. Checks for a clash with the rafter when flat, lowered and seated flush.
+
+Run it: `npm run example -- beam-roll`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/beam-roll.ts`](../../packages/bim-script/examples/beam-roll.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Seat a square purlin on a 3:4 slope. Run with npm run example -- beam-roll. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const rafter = building.beam(ctx, {
+      level, from: at(80000, 0), to: at(80000, 2400), width: mm(100), depth: mm(200), endOffset: mm(1800),
+    });
+    const purlin = building.beam(ctx, {
+      level, from: at(78800, 1200), to: at(81200, 1200), width: mm(120), depth: mm(120),
+    });
+    // Rotate about the bottom line, right-handed from start to end. The
+    // rafter top is at 900 mm here. A flat bottom cuts into its high side.
+    const seat = (rollDeg: number, z: number) => {
+      ctx.edit({ type: "set_element_placement", elementId: purlin, placement: {
+        kind: "line", levelId: level, start: { x: 78800, y: 1200 }, end: { x: 81200, y: 1200 },
+        vertical: "bottom", lateral: "center", startOffsetMm: z, endOffsetMm: z, rollDeg,
+      } });
+      const report = checks.clashReport(ctx, { ids: [purlin, rafter], types: ["structure"] });
+      return report.by_rule["struct.member_clash"] ?? 0;
+    };
+    const angle = Math.atan(3 / 4) * 180 / Math.PI;
+    ctx.report("Member clashes", { flat: seat(0, 900), lowered: seat(angle, 860), seated: seat(angle, 900) });
+    ctx.report("Members", { rafter, purlin });
+    if (ctx.decisions.storybook({ limit: 1 }).strictProvenance) {
+      ctx.note({ publicNote: "Seated a synthetic purlin flush with its rafter to check member clashes." });
+    }
+    ctx.label("Roll the purlin to match the rafter");
   },
 });
 ```

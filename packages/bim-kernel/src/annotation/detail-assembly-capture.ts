@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { round } from "../geometry";
 import type { DrawingItem } from "../documents";
-import type { ModelState, Vec2, ViewElement } from "../types";
+import type { ModelState, Vec2 } from "../types";
 import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
-import type { DetailAssemblyDef, DetailAssemblyItemSpec } from "./detail-assemblies";
 import { dimensionPointRange, dimensionPoints, dimSpecSchema } from "./annotations";
-import { noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
+import { componentReuseProblem } from "./component-forms";
+import { detailAssemblyItemId, type DetailAssemblyDef, type DetailAssemblyItemSpec } from "./detail-assemblies";
+import { lineSpacingSchema, noteBoxSchema, noteContentProblem, paragraphsFromPlain, noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
 
 /**
  * Detail assemblies in both directions: the definition's validation, and the
@@ -25,12 +26,12 @@ const base = { id: z.string().min(1).max(80).optional(), lineStyle: lineStyleSch
 
 const itemSchema = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("line"), points: pair }).strict(),
-  z.object({ ...base, kind: z.literal("polyline"), points: z.array(vec2).min(2).max(5000), closed: z.boolean().optional() }).strict(),
+  z.object({ ...base, kind: z.literal("polyline"), points: z.array(vec2).min(2).max(500), closed: z.boolean().optional() }).strict(),
   z.object({ ...base, kind: z.literal("rect"), points: pair }).strict(),
   z.object({ ...base, kind: z.literal("arc"), points: z.tuple([vec2, vec2, vec2]), ccw: z.boolean().optional() }).strict(),
   z.object({ ...base, kind: z.literal("circle"), points: pair }).strict(),
-  z.object({ ...base, kind: z.literal("spline"), points: z.array(vec2).min(2).max(5000), closed: z.boolean().optional() }).strict(),
-  z.object({ ...base, kind: z.literal("region"), points: z.array(vec2).min(3).max(5000), fill: regionFillSchema }).strict(),
+  z.object({ ...base, kind: z.literal("spline"), points: z.array(vec2).min(2).max(500), closed: z.boolean().optional() }).strict(),
+  z.object({ ...base, kind: z.literal("region"), points: z.array(vec2).min(3).max(500), fill: regionFillSchema }).strict(),
   z.object({ ...base, kind: z.literal("component"), at: vec2, component: componentPlacementSchema }).strict(),
   z.object({ ...base, kind: z.literal("repeat"), points: pair, component: componentPlacementSchema }).strict(),
   z.object({ ...base, kind: z.literal("batt"), points: pair, batt: battSpecSchema }).strict(),
@@ -40,16 +41,16 @@ const itemSchema = z.discriminatedUnion("kind", [
       id: z.string().min(1).max(80).optional(),
       kind: z.literal("text_note"),
       at: vec2,
-      width: z.number().finite().min(NOTE_LIMITS.minWidthMm).max(NOTE_LIMITS.maxWidthMm),
-      height: z.number().finite().nullable().optional(),
+      width: noteBoxSchema.shape.width,
+      height: noteBoxSchema.shape.height.optional(),
       rotation: num.optional(),
-      textSize: num.optional(),
-      lineSpacing: num.optional(),
+      textSize: num.min(NOTE_LIMITS.minSizeMm).max(NOTE_LIMITS.maxSizeMm).optional(),
+      lineSpacing: lineSpacingSchema.optional(),
       mask: z.boolean().optional(),
       paragraphs: noteParagraphsSchema.optional(),
       text: z.string().max(20000).optional(),
       leader: vec2.optional(),
-      leaders: z.array(noteLeaderSchema).max(9).optional(),
+      leaders: z.array(noteLeaderSchema.omit({ anchor: true })).max(9).optional(),
     })
     .strict(),
 ]);
@@ -79,11 +80,21 @@ export const detailAssemblyDefSchema = z
         if (item.points.length < min || item.points.length > max) ctx.addIssue({ code: "custom", path: ["items", i, "points"], message: "Wrong number of points for this dimension." });
         if (item.dim.kind === "spot_coordinate" || item.dim.kind === "spot_elevation") ctx.addIssue({ code: "custom", path: ["items", i, "dim"], message: "Spot dimensions refer to the source model." });
       }
-      if (item.id === undefined) return;
-      if (seen.has(item.id)) ctx.addIssue({ code: "custom", path: ["items", i, "id"], message: `Two items share the id "${item.id}". Each item id appears once.` });
-      seen.add(item.id);
+      const id = detailAssemblyItemId("detail", item.id, i);
+      if (seen.has(id)) ctx.addIssue({ code: "custom", path: ["items", i, "id"], message: `Two items share the id "${id}". Each item id appears once.` });
+      seen.add(id);
+      if (item.kind === "text_note") {
+        const content = item.paragraphs ?? paragraphsFromPlain(item.text ?? "");
+        const problem = noteParagraphsSchema.safeParse(content).success ? noteContentProblem(content) : "The note exceeds the drawing text limits.";
+        if (problem) ctx.addIssue({ code: "custom", path: ["items", i], message: problem });
+      }
     });
   });
+
+/** Narrow untrusted, deserialized definitions before passing them to the drafting engine. */
+export function isDetailAssemblyDef(value: unknown): value is DetailAssemblyDef {
+  return detailAssemblyDefSchema.safeParse(value).success;
+}
 
 /** Problems with a definition, in words a person can act on (empty when it is usable). */
 export function detailAssemblyDefProblems(value: unknown): string[] {
@@ -128,12 +139,15 @@ const SHAPE_WORDS: Readonly<Record<string, string>> = {
 function unsupportedReason(item: DrawingItem): string | null {
   if (item.lineStyle?.tone !== undefined || item.lineStyle?.endDot !== undefined) return "it has a line tone or end dot that a reusable detail does not store";
   switch (item.shape) {
-    case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "component": case "repeat": case "batt":
+    case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "batt":
       return null;
     case "dimension":
       if (item.dim?.kind === "spot_coordinate" || item.dim?.kind === "spot_elevation") return "it states coordinates or elevation in the source model";
       return item.dim && !item.dim.anchors3d && !item.dim.axis3d ? null : "it measures the 3D model, which a drawn detail does not carry";
+    case "component": case "repeat":
+      return item.component ? componentReuseProblem(item.component) : "it has no component definition";
     case "text":
+      if (item.note?.leader?.anchor || item.note?.leaders?.some((l) => l.anchor)) return "its leader is attached to the source model";
       return item.note ? null : "it is an old plain-text note; retype it as a note so its box and wrapping are kept";
     default: {
       const word = SHAPE_WORDS[item.shape] ?? item.shape;
@@ -149,34 +163,38 @@ function itemSpecOf(item: DrawingItem, origin: Vec2, id: string): DetailAssembly
   const t = (p: Vec2): Vec2 => ({ x: r2(p.x - origin.x), y: r2(p.y - origin.y) });
   const styled = {
     id,
-    ...(item.lineStyle && (item.lineStyle.weight || item.lineStyle.pattern) ? { lineStyle: { ...(item.lineStyle.weight ? { weight: item.lineStyle.weight as never } : {}), ...(item.lineStyle.pattern ? { pattern: item.lineStyle.pattern } : {}) } } : {}),
+    ...(item.lineStyle && (item.lineStyle.weight || item.lineStyle.pattern) ? { lineStyle: { ...(item.lineStyle.weight ? { weight: item.lineStyle.weight } : {}), ...(item.lineStyle.pattern ? { pattern: item.lineStyle.pattern } : {}) } } : {}),
     ...(item.category && item.category !== categoryOf({ shape: item.shape, fill: item.fill }) ? { category: item.category } : {}),
   };
   const p = item.points;
+  function required<T>(value: T | undefined): T {
+    if (value === undefined) throw new Error(`Drawing item "${item.id}" is incomplete.`);
+    return value;
+  }
   switch (item.shape) {
-    case "line": return { ...styled, kind: "line", points: [t(p[0]!), t(p[1]!)] };
-    case "rect": return { ...styled, kind: "rect", points: [t(p[0]!), t(p[1]!)] };
-    case "circle": return { ...styled, kind: "circle", points: [t(p[0]!), t(p[1]!)] };
-    case "arc": return { ...styled, kind: "arc", points: [t(p[0]!), t(p[1]!), t(p[2]!)], ...(item.ccw !== undefined ? { ccw: item.ccw } : {}) };
+    case "line": return { ...styled, kind: "line", points: [t(required(p[0])), t(required(p[1]))] };
+    case "rect": return { ...styled, kind: "rect", points: [t(required(p[0])), t(required(p[1]))] };
+    case "circle": return { ...styled, kind: "circle", points: [t(required(p[0])), t(required(p[1]))] };
+    case "arc": return { ...styled, kind: "arc", points: [t(required(p[0])), t(required(p[1])), t(required(p[2]))], ...(item.ccw !== undefined ? { ccw: item.ccw } : {}) };
     case "polyline": return { ...styled, kind: "polyline", points: p.map(t), ...(item.closed !== undefined ? { closed: item.closed } : {}) };
     case "spline": return { ...styled, kind: "spline", points: p.map(t), ...(item.closed !== undefined ? { closed: item.closed } : {}) };
-    case "region": return { ...styled, kind: "region", points: p.map(t), fill: { ...item.fill! } };
-    case "component": return { ...styled, kind: "component", at: t(p[0]!), component: { ...item.component! } };
-    case "repeat": return { ...styled, kind: "repeat", points: [t(p[0]!), t(p[1]!)], component: { ...item.component! } };
-    case "batt": return { ...styled, kind: "batt", points: [t(p[0]!), t(p[1]!)], batt: { ...item.batt! } };
+    case "region": return { ...styled, kind: "region", points: p.map(t), fill: { ...required(item.fill) } };
+    case "component": return { ...styled, kind: "component", at: t(required(p[0])), component: { ...required(item.component) } };
+    case "repeat": return { ...styled, kind: "repeat", points: [t(required(p[0])), t(required(p[1]))], component: { ...required(item.component) } };
+    case "batt": return { ...styled, kind: "batt", points: [t(required(p[0])), t(required(p[1]))], batt: { ...required(item.batt) } };
     case "dimension": {
       if (!item.dim) throw new Error("Missing dimension specification.");
       const { refs: _followed, anchors3d: _a, axis3d: _x, ...dim } = item.dim;
       return { ...styled, kind: "dimension", points: p.map(t), dim };
     }
     default: {
-      const note = item.note!;
+      const note = required(item.note);
       const all: NoteLeader[] = [...(note.leader ? [note.leader] : []), ...(note.leaders ?? [])];
       const leaders = all.map((l) => ({ to: t(l.to), ...(l.elbow ? { elbow: t(l.elbow) } : {}), ...(l.arrow ? { arrow: l.arrow } : {}) }));
       return {
         id,
         kind: "text_note",
-        at: t(p[0]!),
+        at: t(required(p[0])),
         width: note.box.width,
         ...(note.box.height !== null ? { height: note.box.height } : {}),
         ...(note.box.rotation ? { rotation: note.box.rotation } : {}),
@@ -208,6 +226,8 @@ export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewI
   }
   const wanted = opts.itemIds ? new Set(opts.itemIds) : null;
   const items = detailViewItems(model, viewId).filter((i) => !wanted || wanted.has(i.id));
+  if (wanted && items.length !== wanted.size) return { ok: false, message: "Some selected items are missing or outside this detail view. Nothing was saved.", unsupported: [] };
+  if (items.length > MAX_DETAIL_ASSEMBLY_ITEMS) return { ok: false, message: `Choose at most ${MAX_DETAIL_ASSEMBLY_ITEMS} items to save as a reusable detail.`, unsupported: [] };
   if (items.length === 0) return { ok: false, message: "That detail has nothing in it to save.", unsupported: [] };
   const unsupported: CaptureProblem[] = [];
   for (const [index, item] of items.entries()) {
@@ -229,34 +249,45 @@ export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewI
     }
     if (reason) unsupported.push({ itemId: item.id, shape: item.shape, reason });
   }
-  if (unsupported.length > 0) {
-    const first = unsupported[0]!;
+  const first = unsupported[0];
+  if (first) {
     return {
       ok: false,
       message: `${unsupported.length} item${unsupported.length === 1 ? "" : "s"} can't go into a reusable detail yet (${first.shape}: ${first.reason}). Nothing was saved. Delete ${unsupported.length === 1 ? "it" : "them"} from the detail or save a selection without ${unsupported.length === 1 ? "it" : "them"}.`,
       unsupported,
     };
   }
-  const pts: Vec2[] = [];
-  for (const item of items) {
-    pts.push(...item.points);
-    if (item.note) pts.push(...[...(item.note.leader ? [item.note.leader] : []), ...(item.note.leaders ?? [])].flatMap((l) => [l.to, ...(l.elbow ? [l.elbow] : [])]));
-    const b = detailItemBounds(item, (p) => p);
-    if (b) pts.push(b.min, b.max);
+  // One drawing can have many thousands of vertices. Bound them without
+  // collecting the whole drawing or spreading it into a function call.
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  function include(p: Vec2) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
   }
-  const minX = Math.min(...pts.map((p) => p.x));
-  const minY = Math.min(...pts.map((p) => p.y));
-  const maxX = Math.max(...pts.map((p) => p.x));
-  const maxY = Math.max(...pts.map((p) => p.y));
+  for (const item of items) {
+    for (const p of item.points) include(p);
+    if (item.note) {
+      for (const l of [...(item.note.leader ? [item.note.leader] : []), ...(item.note.leaders ?? [])]) {
+        include(l.to);
+        if (l.elbow) include(l.elbow);
+      }
+    }
+    const b = detailItemBounds(item, (p) => p);
+    if (b) {
+      include(b.min);
+      include(b.max);
+    }
+  }
   const origin = { x: minX, y: minY };
-  const used = new Set<string>();
-  const specs = items.map((item, i) => {
-    let id = String(i + 1).padStart(3, "0");
-    while (used.has(id)) id += "x";
-    used.add(id);
-    return itemSpecOf(item, origin, id);
-  });
-  const scale = opts.defaultScale ?? (view as ViewElement).props?.scale;
+  let specs: DetailAssemblyItemSpec[];
+  try {
+    specs = items.map((item, i) => itemSpecOf(item, origin, String(i + 1).padStart(3, "0")));
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "A drawing item is incomplete.", unsupported: [] };
+  }
+  const scale = opts.defaultScale ?? view.props?.scale;
   const definition: DetailAssemblyDef = {
     id: opts.id,
     name: opts.name.trim(),
@@ -264,7 +295,7 @@ export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewI
     category: opts.category,
     ...(opts.description ? { description: opts.description } : {}),
     ...(opts.standardRef ? { standardRef: opts.standardRef } : {}),
-    ...(scale ? { defaultScale: scale } : {}),
+    ...(scale !== undefined ? { defaultScale: scale } : {}),
     widthMm: Math.max(1, r2(maxX - minX)),
     heightMm: Math.max(1, r2(maxY - minY)),
     items: specs,
