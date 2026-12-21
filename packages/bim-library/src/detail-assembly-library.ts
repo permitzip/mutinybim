@@ -1,4 +1,4 @@
-import { detailAssemblyDefProblems, type DetailAssemblyDef } from "@permitzip/bim-kernel";
+import { detailAssemblyDefProblems, isDetailAssemblyDef, type DetailAssemblyDef } from "@permitzip/bim-kernel";
 import type { DetailAssemblyItem } from "./items/sheet-items";
 import type { LibraryFileSystem } from "./file-provider";
 import type { LibraryScope } from "./provider";
@@ -46,11 +46,10 @@ export function detailSlug(name: string): string {
 export function newDetailItemId(scope: Pick<LibraryScope, "kind">, name: string, taken: ReadonlySet<string>): string {
   const base = `${scope.kind}:detail_assembly:${detailSlug(name)}`;
   if (!taken.has(base)) return base;
-  for (let n = 2; n < 10_000; n++) {
+  for (let n = 2; ; n++) {
     const id = `${base}-${n}`;
     if (!taken.has(id)) return id;
   }
-  return `${base}-${taken.size + 1}`;
 }
 
 export interface NewDetailItemInput {
@@ -66,7 +65,7 @@ export interface NewDetailItemInput {
 
 /** A new library item (revision 1) carrying an inline drawing. Throws in words when the drawing is not valid. */
 export function buildDetailAssemblyItem(input: NewDetailItemInput): DetailAssemblyItem {
-  const definition: DetailAssemblyDef = { ...input.definition, id: input.id, name: input.name.trim(), discipline: input.discipline, category: input.category, ...(input.defaultScale ? { defaultScale: input.defaultScale } : {}), ...(input.description ? { description: input.description } : {}) };
+  const definition: DetailAssemblyDef = { ...input.definition, id: input.id, name: input.name.trim(), discipline: input.discipline, category: input.category, ...(input.defaultScale !== undefined ? { defaultScale: input.defaultScale } : {}), ...(input.description ? { description: input.description } : {}) };
   const problems = detailAssemblyDefProblems(definition);
   if (problems.length > 0) throw new Error(`The detail drawing is not valid: ${problems[0]}`);
   return {
@@ -77,15 +76,15 @@ export function buildDetailAssemblyItem(input: NewDetailItemInput): DetailAssemb
     discipline: input.discipline,
     category: input.category,
     ...(input.description ? { description: input.description } : {}),
-    ...(input.defaultScale ? { defaultScale: input.defaultScale } : {}),
-    definition: definition as unknown as Record<string, unknown>,
+    ...(input.defaultScale !== undefined ? { defaultScale: input.defaultScale } : {}),
+    definition: { ...definition },
   };
 }
 
 /** The drawing a library item stands for: its inline one, or the pack's registered assembly it names. */
 export function detailAssemblyOf(item: DetailAssemblyItem, registered: (id: string) => DetailAssemblyDef | undefined): DetailAssemblyDef | undefined {
   const base = item.assemblyId !== undefined ? registered(item.assemblyId) : undefined;
-  const inline = item.definition !== undefined && detailAssemblyDefProblems(item.definition).length === 0 ? (item.definition as unknown as DetailAssemblyDef) : undefined;
+  const inline = isDetailAssemblyDef(item.definition) ? item.definition : undefined;
   const assembly = base ?? inline;
   if (!assembly) return undefined;
   return item.defaultScale !== undefined ? { ...assembly, defaultScale: item.defaultScale } : assembly;
@@ -117,6 +116,7 @@ export function mergeDetailEntries(
         continue;
       }
       seenIds.add(item.id);
+      const description = item.description ?? assembly.description;
       // An item that only names a pack assembly hides that assembly's own entry; an inline drawing never does.
       if (item.assemblyId !== undefined) seenAssemblies.add(item.assemblyId);
       entries.push({
@@ -124,7 +124,7 @@ export function mergeDetailEntries(
         name: item.name,
         discipline: item.discipline ?? assembly.discipline,
         category: item.category ?? assembly.category,
-        ...(item.description ?? assembly.description ? { description: (item.description ?? assembly.description)! } : {}),
+        ...(description ? { description } : {}),
         assembly,
         source: { kind: layer.scope.kind, scope: layer.scope.id, scopeName: layer.scope.name },
         item,
@@ -169,12 +169,14 @@ export interface LibraryStorage {
  * survives closing the tab.
  */
 export function storageLibraryFileSystem(storage: LibraryStorage, prefix = "mutinybim.library:"): LibraryFileSystem {
+  const snapshots = new Map<string, string>();
   const keyOf = (path: string): string => `${prefix}${path}`;
   const folderOf = (path: string): string => (path.endsWith("/") ? path : `${path}/`);
   return {
     async readText(path) {
       const text = storage.getItem(keyOf(path));
       if (text === null) throw new Error(`${path} is not saved on this computer.`);
+      snapshots.set(path, text);
       return text;
     },
     async listDir(path) {
@@ -187,7 +189,13 @@ export function storageLibraryFileSystem(storage: LibraryStorage, prefix = "muti
       return names;
     },
     async writeText(path, text) {
+      // A folder write replaces the complete file. A stale provider must not
+      // erase unrelated details another editor saved after this one loaded.
+      if (storage.getItem(keyOf(path)) !== (snapshots.get(path) ?? null)) {
+        throw new Error("This library changed. Reopen it before saving your detail.");
+      }
       storage.setItem(keyOf(path), text);
+      snapshots.set(path, text);
     },
     async canWrite() {
       return true;

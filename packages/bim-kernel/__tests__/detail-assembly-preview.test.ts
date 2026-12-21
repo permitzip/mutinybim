@@ -25,6 +25,24 @@ describe("detailAssemblyPreview", () => {
     expect(out.widthMm).toBeGreaterThan(0);
   });
 
+  it("refuses source references from add-ons during direct placement as well as preview", () => {
+    const dimension = DEF.items.find((i) => i.kind === "dimension");
+    if (!dimension) throw new Error("No dimension");
+    const withRefs = { ...dimension, dim: { ...dimension.dim, refs: [null, null] } };
+    const bad = { ...DEF, items: [withRefs] };
+    expect(detailAssemblyPreview(bad).ok).toBe(false);
+    expect(() => detailAssemblyCommands(bad, { ownerId: "v", idPrefix: "test" })).toThrow(/source model/);
+  });
+
+  it("uses the destination model's drawing units without changing the source definition", () => {
+    const metric = detailAssemblyPreview(DEF, "metric");
+    const imperial = detailAssemblyPreview(DEF, "imperial");
+    if (!metric.ok || !imperial.ok) throw new Error("No preview");
+    expect(metric.svg).toContain("1000");
+    expect(imperial.svg).not.toEqual(metric.svg);
+    expect(DEF.items.find((i) => i.kind === "dimension")?.dim.style).toBeUndefined();
+  });
+
   it("prints the same note text and primitive count as the detail placed on a sheet", () => {
     let m: ModelState = { modelId: "s", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
     const run = (c: Record<string, unknown> & { type: string }) => {

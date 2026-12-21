@@ -75,10 +75,8 @@ async function attempt(call: () => Promise<EditorDataAnswer>): Promise<EditorDat
   }
 }
 
-const fetched = new Map<string, DetailAssemblyItem>()
-
-/** Reads the scopes the host offers and every reusable detail in them (built-in details come from the bundled catalog, not here). */
-export async function loadDetailLibrary(access: DetailLibraryAccess | undefined): Promise<LoadedDetailLibrary> {
+/** Resolve current permissions without fetching drawings just to show a save destination. */
+export async function detailLibraryScopes(access: DetailLibraryAccess | undefined): Promise<LoadedDetailLibrary> {
   const port = access?.port
   if (!access || !port) return NONE
   const notes: string[] = []
@@ -93,8 +91,19 @@ export async function loadDetailLibrary(access: DetailLibraryAccess | undefined)
     if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') return []
     const kind = raw.kind === 'builtin' || raw.kind === 'firm' || raw.kind === 'project' || raw.kind === 'file' ? raw.kind : 'file'
     const cap = rawCaps.find((c): c is Record<string, unknown> => isRecord(c) && c.scope === raw.id)
-    return [{ id: raw.id, kind, name: raw.name, canPublish: cap?.publish === true, ...(typeof cap?.reason === 'string' ? { reason: cap.reason } : {}) }]
+    if (cap?.read !== true) return []
+    return [{ id: raw.id, kind, name: raw.name, canPublish: kind !== 'builtin' && cap.publish === true, ...(typeof cap?.reason === 'string' ? { reason: cap.reason } : {}) }]
   })
+  return { scopes, layers: [], notes }
+}
+
+/** Resolve drawings through the current host on every open. Credentials and grants can change even if item revisions do not. */
+export async function loadDetailLibrary(access: DetailLibraryAccess | undefined): Promise<LoadedDetailLibrary> {
+  const port = access?.port
+  if (!access || !port) return NONE
+  const resolved = await detailLibraryScopes(access)
+  const { scopes } = resolved
+  const notes = [...resolved.notes]
   const layers: DetailLibraryLayer[] = []
   for (const scope of scopes) {
     if (scope.kind === 'builtin') continue
@@ -109,12 +118,6 @@ export async function loadDetailLibrary(access: DetailLibraryAccess | undefined)
     for (const raw of summaries) {
       if (!isRecord(raw) || typeof raw.id !== 'string' || raw.deprecated === true) continue
       const revision = typeof raw.revision === 'number' ? raw.revision : undefined
-      const key = `${scope.id}|${raw.id}|${String(revision)}|${typeof raw.contentHash === 'string' ? raw.contentHash : ''}`
-      const cached = fetched.get(key)
-      if (cached) {
-        items.push(cached)
-        continue
-      }
       if (!port.get) {
         notes.push(`${scope.name} lists "${typeof raw.name === 'string' ? raw.name : raw.id}", but this host cannot hand over its drawing.`)
         continue
@@ -127,12 +130,12 @@ export async function loadDetailLibrary(access: DetailLibraryAccess | undefined)
       }
       const oneBody = await bodyOf(one)
       const stored = isRecord(oneBody) ? oneBody.item : undefined
-      const parsed = isRecord(stored) ? detailAssemblyItemSchema.safeParse(stored.body) : null
-      if (!parsed?.success) {
+      const parsed = isRecord(stored) && stored.scope === scope.id && stored.type === 'detail_assembly' ? detailAssemblyItemSchema.safeParse(stored.body) : null
+      if (!parsed?.success || parsed.data.id !== raw.id || (revision !== undefined && parsed.data.revision !== revision) ||
+        (raw.contentHash && parsed.data.contentHash !== raw.contentHash)) {
         notes.push(`"${typeof raw.name === 'string' ? raw.name : raw.id}" in ${scope.name} is not a valid detail, so it is not listed.`)
         continue
       }
-      fetched.set(key, parsed.data)
       items.push(parsed.data)
     }
     layers.push({ scope: { id: scope.id, kind: scope.kind, name: scope.name }, items })
@@ -151,7 +154,7 @@ export interface SaveDetailForm {
 }
 
 export type SaveDetailOutcome =
-  | { readonly ok: true; readonly itemId: string; readonly scopeName: string }
+  | { readonly ok: true; readonly itemId: string; readonly scopeName: string; readonly notices: readonly string[] }
   | { readonly ok: false; readonly message: string; readonly unsupported?: readonly CaptureProblem[] }
 
 /** Every id a new detail must not reuse: items in every scope, the built-in ones and the add-ons' registered assemblies. */
@@ -190,20 +193,23 @@ export async function saveReusableDetail(access: DetailLibraryAccess, model: Mod
     discipline: form.discipline,
     category: form.category,
     ...(form.description ? { description: form.description } : {}),
-    ...(form.defaultScale ? { defaultScale: form.defaultScale } : {}),
+    ...(form.defaultScale !== undefined ? { defaultScale: form.defaultScale } : {}),
   })
   if (!captured.ok) return { ok: false, message: captured.message, unsupported: captured.unsupported }
-  const id = newDetailItemId(form.scope, name, await takenIds(access, allScopes))
+  const current = await detailLibraryScopes(access)
+  const allowed = (scope: LibraryScopeState) => scope.id === form.scope.id && scope.kind === form.scope.kind && scope.canPublish
+  if (!allScopes.some(allowed) || !current.scopes.some(allowed)) return { ok: false, message: 'This destination is no longer writable. Reopen the library and choose a destination.' }
+  const id = newDetailItemId(form.scope, name, await takenIds(access, current.scopes))
   let item: DetailAssemblyItem
   try {
-    item = buildDetailAssemblyItem({ id, name, discipline: form.discipline, category: form.category, ...(form.description ? { description: form.description } : {}), ...(form.defaultScale ? { defaultScale: form.defaultScale } : {}), definition: captured.definition })
+    item = buildDetailAssemblyItem({ id, name, discipline: form.discipline, category: form.category, ...(form.description ? { description: form.description } : {}), ...(form.defaultScale !== undefined ? { defaultScale: form.defaultScale } : {}), definition: captured.definition })
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : 'The detail could not be prepared.' }
   }
   const answer = await attempt(() => port.publish({ scope: form.scope.id, item: { type: 'detail_assembly', body: item }, baseRevision: 0 }))
   if (answer instanceof Error) return { ok: false, message: answer.message }
   const body = await bodyOf(answer)
-  if (answer.ok && isRecord(body) && body.ok !== false) return { ok: true, itemId: id, scopeName: form.scope.name }
+  if (answer.ok && isRecord(body) && body.ok === true) return { ok: true, itemId: id, scopeName: form.scope.name, notices: captured.notices }
   return { ok: false, message: messageOf(body, `${form.scope.name} did not accept the detail.`) }
 }
 

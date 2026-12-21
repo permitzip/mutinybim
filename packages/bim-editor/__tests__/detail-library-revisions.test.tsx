@@ -2,6 +2,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   DEFAULT_SETTINGS,
+  DETAIL_SOURCE_FEATURE,
   asRevision,
   commandSchema,
   detailAssemblyCommands,
@@ -77,7 +78,7 @@ async function saveAndPlace(lib: DetailLibraryAccess): Promise<{ model: ModelSta
   if (!saved.ok) throw new Error(saved.message)
   const submitted: Command[] = []
   const { unmount } = render(
-    <SheetContentLibraryDialog sheet={sheet} model={model} submit={(c) => (submitted.push(c), null)} onClose={jest.fn()} onPlaced={jest.fn()} detailLibrary={lib} />,
+    <SheetContentLibraryDialog getServerFeatures={() => [DETAIL_SOURCE_FEATURE]} sheet={sheet} model={model} submit={(c) => (submitted.push(c), null)} onClose={jest.fn()} onPlaced={jest.fn()} detailLibrary={lib} />,
   )
   await screen.findByTestId(`sheet-content-row-${saved.itemId}`)
   fireEvent.click(screen.getByTestId(`sheet-content-check-${saved.itemId}`))

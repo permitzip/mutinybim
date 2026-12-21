@@ -65,6 +65,18 @@ describe("saving a detail into a library", () => {
     expect(stored.body).toMatchObject({ name: "Step", revision: 1 });
   });
 
+  it("refuses a stale file write instead of erasing a detail added by another provider", async () => {
+    const storage = new MemoryStorage();
+    const first = providerOver(storage, "A");
+    const stale = providerOver(storage, "A");
+    await Promise.all([first.load(), stale.load()]);
+    const saved = itemIn("project", "One");
+    expect((await first.publish("project:A", makeItem("detail_assembly", saved), 0)).ok).toBe(true);
+    await expect(stale.publish("project:A", makeItem("detail_assembly", itemIn("project", "Two")), 0)).rejects.toThrow(/library changed/);
+    const fresh = providerOver(storage, "A");
+    expect((await fresh.list("project:A")).map((i) => i.id)).toEqual([saved.id]);
+  });
+
   it("refuses an invalid drawing at publish, naming what is wrong", async () => {
     const p = providerOver(new MemoryStorage(), "A");
     await p.load();
