@@ -382,6 +382,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.questionsThreads,
   PROTOCOL_FEATURES.questionsCustody,
   PROTOCOL_FEATURES.questionsForwardPerson,
+  PROTOCOL_FEATURES.questionsDocumentRefs,
   PROTOCOL_FEATURES.submittalsRecords,
   PROTOCOL_FEATURES.submittalsDivergence,
   PROTOCOL_FEATURES.validityReliance,
@@ -470,7 +471,6 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.elementsCreatePolyline,
   PROTOCOL_FEATURES.elementsCreateLongValues,
   PROTOCOL_FEATURES.slabsEdgeThickening,
-  PROTOCOL_FEATURES.questionsDocumentRefs,
   PROTOCOL_FEATURES.placementAnchors,
 ];
 
@@ -496,6 +496,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.questionsThreads,
   PROTOCOL_FEATURES.questionsCustody,
   PROTOCOL_FEATURES.questionsForwardPerson,
+  PROTOCOL_FEATURES.questionsDocumentRefs,
   PROTOCOL_FEATURES.submittalsRecords,
   PROTOCOL_FEATURES.submittalsDivergence,
   PROTOCOL_FEATURES.validityReliance,
@@ -583,7 +584,6 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.elementsCreatePolyline,
   PROTOCOL_FEATURES.elementsCreateLongValues,
   PROTOCOL_FEATURES.slabsEdgeThickening,
-  PROTOCOL_FEATURES.questionsDocumentRefs,
   PROTOCOL_FEATURES.placementAnchors,
 ];
 
