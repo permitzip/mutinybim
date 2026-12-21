@@ -247,6 +247,7 @@ import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges
 import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcasePlanSymbols } from "./showcase-plan-symbols";
+import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { STRUCTURAL_ANNOTATION_GROUP, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
@@ -3668,7 +3669,7 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
     {
-      type: "create_text_note", itemId: "note-a103-rating-durations", ownerId: "sheet-a103", at: { x: 347, y: 400 }, width: 100, textSize: 2.5,
+      type: "create_text_note", itemId: "note-a103-rating-durations", ownerId: "sheet-a103", at: { x: 376, y: 110 }, width: 100, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "FIRE RATINGS AS DURATIONS", bold: true }] },
         ...["60 min", "1 h", "1-hour", "90"].map(source => {
@@ -7396,6 +7397,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "AUTHOR PDF REVIEW  •  THIS SHEET IS NOT AN AUTHOR PLOT", bold: true }] },
         { runs: [{ text: "" }] },
         { runs: [{ text: "RECEIVED PLOT SCALE & METADATA CHECKLIST", bold: true }] },
+        { runs: [{ text: "Run print-proof on a demo copy. Compare scene hashes with documents.pageRevisionSet and verify the issued files separately." }] },
         { runs: [{ text: "• Compare the received page itself: A1 is 841 × 594 mm in landscape. A paper that opens is not necessarily to scale." }] },
         { runs: [{ text: "• At 1:100 the 10 m control interval is 100 mm on paper. A 90 mm interval needs review even when the page is A1." }] },
         { runs: [{ text: "• Check sheet number, title and revision in the selected title block. Pin the original PDF bytes and keep the result separate from native sheet receipts." }] },
@@ -7531,7 +7533,7 @@ function buildShowcase(modelId: string): ModelState {
     paragraphs: [
       { runs: [{ text: "CHECK A SAVED SCRIPT EDIT", bold: true }] },
       { runs: [{ text: "Preview verify-saved-edit on a disposable copy. It adds one draft note below and a Storybook entry. After approval, compare the response’s saved and read revisions, inspect any differences and reopen this sheet to check the note." }] },
-      { runs: [{ text: "If code tries to create an ID already in the model, the check leaves the model unchanged. Read that ID before deciding whether to reuse, edit or replace it." }] },
+      { runs: [{ text: "If code tries to create an ID already in the model, the check leaves the model unchanged. Read that ID before deciding whether to reuse, edit or replace it. Run refusal-repair-hints to see the suggested action and the revision it read." }] },
     ],
   }]);
   m = runCmds(m, [{
@@ -8264,6 +8266,10 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseColumnResectionMembers());
   m = runCmds(m, showcaseColumnResection());
   m = runCmds(m, showcaseColumnResectionSheet(m));
+  // S-522: beams stretched and shortened from one end, as dragging the end grips (building.moveBeamEnd) does.
+  m = runCmds(m, showcaseBeamEndStretchMembers());
+  m = runCmds(m, showcaseBeamEndStretch(m));
+  m = runCmds(m, showcaseBeamEndStretchSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
   // S-509: the compact structural annotation (beam keys, reference TOS, moment ends, column and footing annotations).
