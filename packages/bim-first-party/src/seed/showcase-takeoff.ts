@@ -2,6 +2,7 @@
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
+import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
 import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category";
@@ -13,6 +14,7 @@ export const EXCLUDE_WALL_DEVICE_TRIAL = { path: "group_id", op: "not_equals", v
 const EXCLUDE_SHOWCASE_STUDIES = [
   EXCLUDE_WALL_DEVICE_TRIAL,
   EXCLUDE_FOOTING_BODIES,
+  EXCLUDE_STRUCTURAL_ANNOTATION,
   EXCLUDE_FOUNDATION_ANCHORS,
   EXCLUDE_ANCHORAGE,
   EXCLUDE_SECONDARY_GIRDER,

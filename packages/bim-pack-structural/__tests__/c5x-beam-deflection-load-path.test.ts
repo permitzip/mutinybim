@@ -119,12 +119,12 @@ describe("structural load-path elastic deflection integration", () => {
     for (const invalidE of [-1, "bad"] as const) {
       const result = structuralLoadPath(frameWithBeamValues({ "struct.elastic_modulus": invalidE }));
       const beam = result.beams.find((item) => item.id === "B2");
-      expect(beam).toBeDefined();
-      expect(beam!.startReaction).toEqual(baselineBeam.startReaction);
-      expect(beam!.endReaction).toEqual(baselineBeam.endReaction);
-      expect(beam!.maxMoment).toEqual(baselineBeam.maxMoment);
-      expect(beam!.maxDeflection).toBeUndefined();
-      expect(beam!.maxLiveDeflection).toBeUndefined();
+      if (!beam) throw new Error("Missing B2 after invalid modulus");
+      expect(beam.startReaction).toEqual(baselineBeam.startReaction);
+      expect(beam.endReaction).toEqual(baselineBeam.endReaction);
+      expect(beam.maxMoment).toEqual(baselineBeam.maxMoment);
+      expect(beam.maxDeflection).toBeUndefined();
+      expect(beam.maxLiveDeflection).toBeUndefined();
       expect(result.columns.map((column) => [column.id, column.load])).toEqual(baseline.columns.map((column) => [column.id, column.load]));
       expect(result.footings.map((footing) => [footing.id, footing.load])).toEqual(baseline.footings.map((footing) => [footing.id, footing.load]));
       const diagnostics = result.problems.filter((problem) => problem.startsWith("B2:") && problem.includes("deflection omitted"));

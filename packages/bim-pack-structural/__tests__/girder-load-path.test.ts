@@ -185,8 +185,10 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
     expect(byId(result.beams, "G1").maxShear / 4.4482216152605).toBeCloseTo(3150, 5);
     expect(to(byId(result.beams, "G1").maxMoment, "lbf.ft")).toBeCloseTo(30200, 4);
     expect(to(byId(result.beams, "G1").maxMomentAt, "ft")).toBeCloseTo(10, 5);
-    expect(to(byId(result.beams, "G1").maxDeflection!, "in")).toBeCloseTo(0.5542685525, 7);
-    expect(to(byId(result.beams, "G1").maxDeflectionAt!, "ft")).toBeCloseTo(14.8222235, 6);
+    const { maxDeflection, maxDeflectionAt } = byId(result.beams, "G1");
+    if (maxDeflection === undefined || maxDeflectionAt === undefined) throw new Error("Missing G1 deflection or peak station");
+    expect(to(maxDeflection, "in")).toBeCloseTo(0.5542685525, 7);
+    expect(to(maxDeflectionAt, "ft")).toBeCloseTo(14.8222235, 6);
     const footings = Object.fromEntries(result.footings.map((f) => [f.id, [to(f.load.dead, "lbf"), to(f.load.live, "lbf"), to(f.load.equipment, "lbf")].map((x) => Math.round(x * 1e5) / 1e5)]));
     expect(footings).toEqual({ F1: [1115, 2000, 500], F2: [1115, 2000, 250], F3: [725, 2000, 250], F4: [725, 2000, 0] });
     const sum = result.footings.reduce((acc, f) => ({ dead: acc.dead + to(f.load.dead, "lbf"), live: acc.live + to(f.load.live, "lbf"), equipment: acc.equipment + to(f.load.equipment, "lbf") }), { dead: 0, live: 0, equipment: 0 });
@@ -227,8 +229,8 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
       expect(support).toMatchObject({ kind: "girder", id: "G1" });
       if (support?.kind !== "girder") throw new Error(`B1 ${beamEnd} connection was not accepted`);
       expect(to(support.station, "mm")).toBeCloseTo(expectedStationMm, 8);
-      expect(support.projectedStation).toBeDefined();
-      expect(to(support.projectedStation!, "mm")).toBeCloseTo(expectedProjectedMm, 8);
+      if (support.projectedStation === undefined) throw new Error("Missing projected station");
+      expect(to(support.projectedStation, "mm")).toBeCloseTo(expectedProjectedMm, 8);
       expect(result.beams.map((beam) => beam.id)).toContain("G1");
       expect(to(girder.uniformDead, "plf")).toBeGreaterThan(0); // The receiving girder's own load remains analyzed.
       expect(result.unsupportedBeamEnds).toEqual([]);
@@ -236,8 +238,8 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
 
       const transferred = girder.pointLoads.filter((point) => point.sourceMemberId === "B1" && point.sourceEnd === beamEnd);
       const deadTransfer = transferred.find((point) => point.loadCase === "dead");
-      expect(deadTransfer).toBeDefined();
-      expect(to(deadTransfer!.at, "mm")).toBeCloseTo(expectedStationMm, 8);
+      if (!deadTransfer) throw new Error("Missing dead load transfer");
+      expect(to(deadTransfer.at, "mm")).toBeCloseTo(expectedStationMm, 8);
       for (const loadCase of ["dead", "live", "equipment"] as const) {
         const transferTotal = transferred.filter((point) => point.loadCase === loadCase).reduce((sum, point) => sum + point.load, 0);
         expect(transferTotal).toBeCloseTo(reaction[loadCase], 8);
