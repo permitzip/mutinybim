@@ -10,11 +10,11 @@
  * Fails on the code before it: the class, its parameters, body, quantity, plan graphics, fields, schedule and
  * load path did not exist.
  */
-import { DEFAULT_SETTINGS, asElementId, classSolidsOf, executeCommand, measureElement, planGraphicsContext, planGraphicsOf, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, renderCalcBlock, asElementId, classSolidsOf, executeCommand, measureElement, planGraphicsContext, planGraphicsOf, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { activeClassRegistry, buildClassIndex } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { to } from "@permitzip/bim-units";
-import { FOOTING_SCHEDULE, PEDESTAL_SCHEDULE, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
+import { FOOTING_SCHEDULE, SPREAD_FOOTING_SHEET_ID, PEDESTAL_SCHEDULE, STRUCTURAL_BODIES, STRUCTURAL_CLASSES, STRUCTURAL_FIELD_PROVIDER, STRUCTURAL_SCHEDULE_TEMPLATES, STRUCT_PARAMETER_SET, structuralLoadPath } from "../src";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -207,14 +207,45 @@ describe("foundation pedestals: plan graphics", () => {
 describe("foundation pedestals: relationships and load path", () => {
   it("lets a column bear on the pedestal and passes its load to the footing under it", () => {
     const r = inPack(() => structuralLoadPath(model));
-    expect(r.columns.find((c) => c.id === "c1")?.bearsOn).toEqual({ kind: "footing", id: "pd1" });
+    expect(r.columns.find((c) => c.id === "c1")?.bearsOn).toEqual({ kind: "pedestal", id: "pd1" });
     const f = r.footings.find((x) => x.id === "f1");
-    const p = r.footings.find((x) => x.id === "pd1");
+    const p = r.pedestals.find((x) => x.id === "pd1");
     expect(f?.columnIds).toEqual(["c1"]);
     expect(p?.columnIds).toEqual(["c1"]);
     const column = r.columns.find((c) => c.id === "c1")!;
     expect(to(f!.load.total, "lbf")).toBeCloseTo(to(column.load.total, "lbf"), 6);
     expect(to(f!.load.total, "lbf")).toBeGreaterThan(0);
+  });
+
+  it("routes a short pier through the contact at the column base, independent of insertion order", () => {
+    const short = base.map((cmd) => {
+      if (cmd.type !== "create_element") return cmd;
+      if (cmd.elementId === "f1") return { ...cmd, baseOffsetMm: -300 };
+      if (cmd.elementId === "pd1") return { ...cmd, baseOffsetMm: -300, values: { mark: "PD1", "struct.pedestal_height_mm": 300 } };
+      return cmd;
+    });
+    for (const commands of [short, [...short.slice(0, 2), ...short.slice(2).reverse()]]) {
+      const m = run(commands);
+      const path = inPack(() => structuralLoadPath(m));
+      expect(path.columns.find(c => c.id === "c1")?.bearsOn?.id).toBe("pd1");
+      expect(read("supported_columns", "pd1", m)).toContain("c1");
+      expect(path.footings.map(f => f.id)).toEqual(["f1"]);
+    }
+  });
+
+  it("keeps a pedestal without a footing from clearing the missing support warning", () => {
+    const floating = run(base.filter(c => c.type !== "create_element" || c.elementId !== "f1"));
+    expect(runPackLint(floating, SET).filter(f => f.rule === "struct.footing_unsupported")).toHaveLength(1);
+    expect(inPack(() => structuralLoadPath(floating)).columns.find(c => c.id === "c1")?.bearsOn).toBeNull();
+  });
+
+  it("refuses a direct-column spread footing check where a pedestal carries the reaction", () => {
+    const result = inPack(() => renderCalcBlock(model, {
+      template: SPREAD_FOOTING_SHEET_ID,
+      options: { allowable_bearing_psf: 2000, bars_x_size: "#5", bars_x_count: 6 },
+    }, asElementId("f1")));
+    expect(result.unresolved).toContain(SPREAD_FOOTING_SHEET_ID);
+    expect(result.text).toMatch(/pedestal/i);
   });
 
   it("does not report a column on a pedestal as having no footing", () => {

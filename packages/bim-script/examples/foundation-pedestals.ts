@@ -6,9 +6,9 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Demonstrate concrete foundation pedestals on a pad footing: one rectangular, one round. Geometry and quantities only; no capacity check is implied." });
-    const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-    const top = building.level(ctx, { name: "Level 2", elevation: units.ft(14) });
+    const p = (x: number, y: number) => ({ x: units.ft(1000 + x), y: units.ft(y) });
+    const level = building.level(ctx, { name: "Sample Pier Base", elevation: units.ft(0) });
+    const top = building.level(ctx, { name: "Sample Pier Top", elevation: units.ft(14) });
     // Pad footings 18 in. thick, their tops 30 in. under the floor.
     const footingTop = units.in(-30);
     const f1 = building.footing(ctx, { level, at: p(10, 10), width: units.ft(6), thickness: units.in(18), baseOffset: footingTop, mark: "F1" });

@@ -2,7 +2,7 @@ import { columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTIN
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
 import { drawnFootingThicknessMm, pedestalHeightMm, pedestalIsRound, pileLengthMm, precastSectionOf } from "./bodies";
-import { frameSupportsOf, sectionNameOf } from "./frame";
+import { frameSupportsOf, sectionNameOf, type FrameSupports, type FrameFooting } from "./frame";
 import { hasFootingReaction, LOAD_PATH_READ_KINDS, pedestalFootings, supportBearings, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { memberSectionById } from "./sections";
 
@@ -28,7 +28,30 @@ const deflectionRatio = (span: Quantity<"length">, deflection: Quantity<"length"
 
 const READS_TYPE = { elementKinds: ["element_type"] } as const;
 const READS_PEDESTAL = { elementKinds: ["level", "column", "component", "element_type"] } as const;
-const pedestalSupport = (els: Elements, el: BimElement) => frameSupportsOf({ elements: els }).footings.find((f) => f.id === el.id);
+// One index per support set, reused for every pedestal schedule row.
+const foundationRows = new WeakMap<FrameSupports, {
+  byId: ReadonlyMap<string, FrameFooting>;
+  columns: ReadonlyMap<string, string[]>;
+  pads: ReadonlyMap<string, string>;
+}>();
+function foundationIndex(elements: Elements) {
+  const supports = frameSupportsOf({ elements });
+  const hit = foundationRows.get(supports);
+  if (hit) return hit;
+  const byId = new Map(supports.footings.map(f => [f.id, f]));
+  const columns = new Map<string, string[]>();
+  for (const [id, on] of supportBearings(supports)) {
+    if (on?.kind !== "pedestal") continue;
+    const row = columns.get(on.id) ?? [];
+    row.push(supports.columnById.get(id)?.label ?? id);
+    columns.set(on.id, row);
+  }
+  for (const names of columns.values()) names.sort();
+  const index = { byId, columns, pads: pedestalFootings(supports.footings) };
+  foundationRows.set(supports, index);
+  return index;
+}
+const pedestalSupport = (els: Elements, el: BimElement) => foundationIndex(els).byId.get(el.id);
 const READS_FRAME = { elementKinds: LOAD_PATH_READ_KINDS } as const;
 
 interface LoadPathIndex {
@@ -47,7 +70,7 @@ function loadPathFor(elements: Elements): LoadPathIndex {
   const idx: LoadPathIndex = {
     beams: new Map(result.beams.map((b) => [b.id, b] as const)),
     columns: new Map(result.columns.map((c) => [c.id, c] as const)),
-    footings: new Map(result.footings.filter(hasFootingReaction).map((f) => [f.id, f] as const)),
+    footings: new Map([...result.footings, ...result.pedestals].filter(hasFootingReaction).map((f) => [f.id, f] as const)),
   };
   loadPathCache.set(elements, idx);
   return idx;
@@ -292,9 +315,9 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       group: "Relationships",
       deps: READS_PEDESTAL,
       read: (el, ctx) => {
-        const supports = frameSupportsOf({ elements: ctx.elements });
-        const footingId = pedestalFootings(supports.footings).get(el.id);
-        return footingId ? (supports.footings.find((f) => f.id === footingId)?.label ?? footingId) : null;
+        const index = foundationIndex(ctx.elements);
+        const footingId = index.pads.get(el.id);
+        return footingId ? index.byId.get(footingId)?.label ?? footingId : null;
       },
     },
     {
@@ -306,9 +329,7 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       group: "Relationships",
       deps: READS_PEDESTAL,
       read: (el, ctx) => {
-        const supports = frameSupportsOf({ elements: ctx.elements });
-        const on = [...supportBearings(supports)].filter(([, b]) => b?.id === el.id).map(([id]) => supports.columnById.get(id)?.label ?? id);
-        return on.length > 0 ? on.sort().join(", ") : null;
+        return foundationIndex(ctx.elements).columns.get(el.id)?.join(", ") ?? null;
       },
     },
 
