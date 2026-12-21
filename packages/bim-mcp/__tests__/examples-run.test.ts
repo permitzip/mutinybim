@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
 import { runExample as runExampleWith, runScriptThroughCoreTools as runScriptWith, type ExampleRun } from "../src/examples";
@@ -366,12 +366,27 @@ describe("examples: every showcase script runs through the core tools", () => {
       .map((b) => ({ id: b.itemId, top: b.origin.y, bottom: b.origin.y + b.layout.height }))
       .sort((a, b) => a.top - b.top);
     expect(boxes.map((b) => b.id)).toEqual(expect.arrayContaining([
-      "note-g025-title", "note-g025-sprinklered", "note-g025-which-changed", "note-g025-script-reads", "note-saved-edit-exercise", "note-g025-sheet-values",
+      "note-g025-title", "note-g025-sprinklered", "note-g025-which-changed", "note-g025-script-reads", "note-saved-edit-exercise", "note-g025-sheet-values", "note-g025-ai-check",
     ]));
     // The notes share one column, so each must end at least 4 mm above the next one's top.
     const tight = boxes.slice(1).flatMap((b, i) => (b.top - boxes[i]!.bottom < 4 ? [{ above: boxes[i], below: b }] : []));
     expect(tight).toEqual([]);
-    expect(boxes.at(-1)!.bottom).toBeLessThanOrEqual(230 - 4); // Bottom rule of the G-025 frame.
+    // Check both rules of the actual frame, which must itself fit inside the drawing area.
+    const sheet = m.elements["sheet-g025-title"];
+    const frame = m.elements["g025-frame"];
+    if (sheet?.kind !== "sheet" || frame?.kind !== "drawing_item" || frame.shape !== "rect" || frame.ownerId !== sheet.id) {
+      throw new Error("Missing G-025 or its drawing frame");
+    }
+    const { min, max } = sheetDrawingArea(sheet);
+    for (const point of frame.points) {
+      expect(point.x).toBeGreaterThanOrEqual(min.x);
+      expect(point.y).toBeGreaterThanOrEqual(min.y);
+      expect(point.x).toBeLessThanOrEqual(max.x);
+      expect(point.y).toBeLessThanOrEqual(max.y);
+    }
+    const ys = frame.points.map((point) => point.y);
+    expect(boxes[0]!.top).toBeGreaterThanOrEqual(Math.min(...ys) + 4);
+    expect(boxes.at(-1)!.bottom).toBeLessThanOrEqual(Math.max(...ys) - 4);
   }, 120_000);
 
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
@@ -709,6 +724,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(json.extensionsRequired).toContain("KHR_draco_mesh_compression");
     expect(result.report).toEqual([{ label: "Coffee table", value: { typeId: table.id, format: "glb", solids: 4 } }]);
   });
+
+  it("ai-summary-check compares against the saved Showcase without any provider", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ai-summary-check"] ?? "", {
+      repoRoot: REPO_ROOT, start: freshShowcase(),
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toEqual([{ label: "Check the AI summary", value: {
+      levelNames: ofKind(result.model, "level").map((l) => field<string>(l, "name")).sort(),
+      walls: ofKind(result.model, "wall").length,
+    } }]);
+  }, 120_000);
 
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {

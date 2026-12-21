@@ -5349,6 +5349,30 @@ export default defineScript({
 });
 ```
 
+## Check an Ask AI summary
+
+Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.
+
+Run it: `npm run example -- ai-summary-check --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/ai-summary-check.ts`](../../packages/bim-script/examples/ai-summary-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check an Ask AI answer against the same saved Main revision without contacting any provider.
+import { defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall"] },
+  parameters: {},
+  run(ctx) {
+    ctx.report("Check the AI summary", {
+      levelNames: ctx.model.levels().map((level) => level.name).sort(),
+      walls: ctx.model.ofKind("wall").length,
+    });
+  },
+});
+```
+
 ## Door schedule category
 
 Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.

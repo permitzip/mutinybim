@@ -837,7 +837,7 @@ export default defineScript({
     summary: "Shows a value the script read or worked out to the agent: it comes back as `report` in bim_run_script's answer, beside the preview. Plain data only (numbers, text, lists, objects); at most 50 reports and 16 KB a run. A script that only reports and makes no edits still runs (nothing to apply), and a run that stops says what it reported so far. Use it instead of throwing an error to see a value.",
     signature: "report(label: string, value: unknown): void",
     example: layout(`    const levels = ctx.model.levels().map((l) => ({ id: l.id, name: l.name, elevationMm: l.elevationMm }));\n    ctx.report("Levels (use the id as a level argument)", levels);`),
-    topics: ["report", "see values", "debug", "print", "inspect", "what is in the model", "level ids", "return data"],
+    topics: ["report", "AI summary", "ai-summary-check", "see values", "debug", "print", "inspect", "what is in the model", "level ids", "return data"],
   },
   {
     name: "ctx.render",
