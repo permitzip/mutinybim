@@ -79,3 +79,36 @@ it("records a new rule's first counts, then holds them, even after they reach ze
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+it("holds type-aware allowances and rules to the base too", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "typed-baseline-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  const save = (rules: string[], counts: Record<string, Record<string, { count: number }>>) => {
+    writeFileSync(join(cwd, ".oxlintrc.json"), JSON.stringify({ rules: Object.fromEntries(rules.map((rule) => [rule, "error"])) }));
+    writeFileSync(join(cwd, "typed-lint-suppressions.json"), JSON.stringify(counts));
+  };
+  const check = (base: string) => spawnSync(process.execPath, [resolve("eslint/check-suppressions.mjs"), base], { cwd, encoding: "utf8" });
+  try {
+    git("init", "-q");
+    const empty = git("write-tree");
+    save(["unsafe", "fixed"], { "a.ts": { unsafe: { count: 2 } } });
+    expect(check(empty).status).toBe(0);
+    git("add", ".");
+    const base = git("write-tree");
+    save(["unsafe", "fixed", "promise"], { "a.ts": { unsafe: { count: 1 } } });
+    expect(check(base).status).toBe(0);
+    save(["unsafe", "fixed"], { "a.ts": { unsafe: { count: 3 }, fixed: { count: 1 } } });
+    const result = check(base);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("a.ts: unsafe suppressions grew from 2 to 3");
+    expect(result.stderr).toContain("a.ts: fixed suppressions grew from 0 to 1");
+    save(["unsafe"], { "a.ts": { unsafe: { count: 1 } } });
+    expect(check(base)).toMatchObject({ status: 1, stderr: expect.stringContaining(".oxlintrc.json: fixed was removed") });
+    // Without the counts, the rules still have to stay.
+    save([], {});
+    rmSync(join(cwd, "typed-lint-suppressions.json"));
+    expect(check(base)).toMatchObject({ status: 1, stderr: expect.stringContaining(".oxlintrc.json: unsafe was removed") });
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

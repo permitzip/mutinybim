@@ -1,9 +1,8 @@
-// ESLint checks the working tree against its own counts. Also compare them
-// with the PR base so regenerating the file can't hide a new violation.
+// Lint checks the working tree against its own counts. Also compare them
+// with the PR base so regenerating a file can't hide a new violation.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
-const file = "eslint-suppressions.json";
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
 function branchBase() {
@@ -17,8 +16,22 @@ function branchBase() {
 
 const base = process.argv[2] ?? branchBase();
 
-// The PR introducing bulk suppressions has no earlier counts to compare.
-if (git("ls-tree", "--name-only", base, "--", file).trim() && existsSync(file)) {
+const inBase = (file) => git("ls-tree", "--name-only", base, "--", file).trim() !== "";
+
+// Dropping a type-aware rule would also drop its counts.
+const oxlint = ".oxlintrc.json";
+if (inBase(oxlint)) {
+  const current = existsSync(oxlint) ? JSON.parse(readFileSync(oxlint, "utf8")).rules : {};
+  for (const rule of Object.keys(JSON.parse(git("show", `${base}:${oxlint}`)).rules)) {
+    if (rule in current) continue;
+    console.error(`${oxlint}: ${rule} was removed. Put it back.`);
+    process.exitCode = 1;
+  }
+}
+
+for (const file of ["eslint-suppressions.json", "typed-lint-suppressions.json"]) {
+  // The PR introducing a file has no earlier counts to compare.
+  if (!inBase(file) || !existsSync(file)) continue;
   const previous = JSON.parse(git("show", `${base}:${file}`));
   const current = JSON.parse(readFileSync(file, "utf8"));
   const config = "eslint.config.mjs";
