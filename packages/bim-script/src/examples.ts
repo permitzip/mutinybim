@@ -1269,8 +1269,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth", "linked wall recess", "linked wall clash"],
   },
   {
     name: "window-trim-on-wall-face",
