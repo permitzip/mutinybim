@@ -1146,7 +1146,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "rfi-drawing-references",
     title: "RFI that names the detail it is about",
-    builds: "A footing pinned to an RFI that also names detail 4 on sheet S-501 (documentRefs). The RFI stays a native question in the model (number, text, who it is asked of, threads, status); it lists on the sheet's linked records, and nothing is submitted to anyone.",
+    builds: "A footing pinned to an RFI that also names detail 4 on sheet S-RFI-501 (documentRefs). The RFI stays a native question in the model (number, text, who it is asked of, threads, status); it lists on the sheet's linked records, and nothing is submitted to anyone.",
     topics: ["rfi", "question", "construction admin", "sheet reference", "detail reference", "document refs", "coordination", "linked records"],
   },
   {
