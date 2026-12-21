@@ -8151,15 +8151,20 @@ function buildShowcase(modelId: string): ModelState {
     { key: "ask", label: "ASK OF", widthMm: 29 },
     { key: "status", label: "STATUS", widthMm: 22 },
   ];
-  const source = (key: string) => `${refs.get("conflict." + key)} — ${refs.get("conflict." + key + ".says")}`;
+  const conflictRef = (key: string) => {
+    const value = refs.get("conflict." + key);
+    if (!value) throw new Error("Missing A-103 conflict reference: " + key);
+    return value;
+  };
+  const source = (key: string) => `${conflictRef(key)} — ${conflictRef(key + ".says")}`;
   m = runCmds(m, [
     {
       type: "create_view", viewId: "view-a103-conflict", name: "Door width RFI", viewType: "schedule",
       props: { discipline: "architecture", scheduleV2: {
         name: "DOCUMENT CONFLICTS AT ISSUE",
         source: { kind: "static", columns, rows: [{
-          number: conflict.number, about: refs.get("conflict.about")!, plan: source("a"), schedule: source("b"),
-          follows: refs.get("conflict." + refs.get("conflict.follows"))!, ask: conflict.askOf, status: conflict.status,
+          number: conflict.number, about: conflictRef("about"), plan: source("a"), schedule: source("b"),
+          follows: conflictRef(conflictRef("follows")), ask: conflict.askOf, status: conflict.status,
         }] },
         columns: columns.map(c => ({ kind: "field" as const, id: c.key, path: c.key, heading: c.label, widthMm: c.widthMm })),
         filters: [], sort: [], groups: [], grandTotals: false, itemize: true,

@@ -2642,15 +2642,15 @@ export const building = {
   setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
+    const sec = typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);
       if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
-      const named = typeof section === "string" ? memberSectionById(section) : null;
-      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(named) ? named.member : "column";
+      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(sec) ? sec.member : "column";
       const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
       if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
     }
-    const sec = memberSectionById(section)!;
+    if (!sec) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
     const tee = isPrecastSection(sec) && sec.family === "double_tee";
     if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
     editElementValues(ctx, ids, {
@@ -2689,7 +2689,7 @@ export const building = {
     },
   ): string {
     let outlineValue: string | undefined;
-    let outlineSize: { widthMm: number; depthMm: number } | undefined;
+    let size: ElementSize | undefined;
     if (spec.outline) {
       if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
       const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
@@ -2698,9 +2698,11 @@ export const building = {
       outlineValue = outlineText(corners);
       const xs = corners.map((c) => c.x);
       const ys = corners.map((c) => c.y);
-      outlineSize = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
-    } else if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
-    const size = outlineSize ?? sizeMm({ width: spec.width!, depth: spec.depth ?? spec.width! });
+      size = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
+    } else {
+      if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
+      size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width });
+    }
     const mergedValues =
       spec.material || spec.values || spec.thickness || spec.mark || outlineValue
         ? {
