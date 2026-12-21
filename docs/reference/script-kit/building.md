@@ -78,6 +78,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.setOpeningSill`](#buildingsetopeningsill): Give a door, window or opening its own sill above its wall's base, stored as `opening.sill_mm` (the only sill key any reader takes; a value such as `architecture.sill_height` is no sill). null clears it, so the opening takes its type's sill again, else the default (0 for a door, 900 mm otherwise).
 - [`building.glazingDividers`](#buildingglazingdividers): Read the horizontal and vertical divider positions of a glazed single swing door, including values inherited from its type.
 - [`building.setGlazingDividers`](#buildingsetglazingdividers): Divide the glass in a glazed single swing door.
+- [`building.sectionalDoor`](#buildingsectionaldoor): Create a sectional overhead door, a persisted element type with derived fixed headroom, backroom, sideroom, and operator service zones, then return the hosted door id.
 - [`building.flipDoor`](#buildingflipdoor): Flips an existing door's swing face (`"swing"`), hinge/hand (`"hinge"`, works on single swing, double-acting, swing+fixed, sliding, and folding doors), or both (`"both"`).
 - [`building.floorOpening`](#buildingflooropening): Cut a through-hole in an existing floor slab.
 - [`building.planArea`](#buildingplanarea): Read only.
@@ -2557,14 +2558,14 @@ export default defineScript({
 
 ## building.assemblyThermal
 
-Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities. Layers alone read the add-ons' materials; with `ctx` first it also reads the model's own (`project.…`), and takes a saved layer set id (an add-on's or the model's). A missing conductivity gives null R and U, with missingLayers naming the gaps.
+Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities. Layers alone read the add-ons' materials; with `ctx` first it also reads the model's own (`project.…`), and takes a saved layer set id (an add-on's or the model's). A missing conductivity gives null R and U, with missingLayers naming the gaps; `requireComplete: true` stops the script instead, naming every such layer.
 
 ```ts
-assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean }): AssemblyThermalSummary;
-  assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean }): AssemblyThermalSummary
+assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary;
+  assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary
 ```
 
-Topics: envelope, thermal, r-value, u-value, insulation, energy, architecture
+Topics: envelope, thermal, r-value, u-value, insulation, energy, architecture, requireComplete, incomplete
 
 <details><summary>Example script</summary>
 
@@ -2943,6 +2944,33 @@ export default defineScript({
     const door = building.door(ctx, { wall: walls.element(1), along: units.ft(5), width: units.in(36), glazedLeaf: true });
     building.setGlazingDividers(ctx, door, { horizontal: [0.4], vertical: [0.5] });
     ctx.report("Door dividers", building.glazingDividers(ctx, door));
+  },
+});
+```
+
+</details>
+
+## building.sectionalDoor
+
+Create a sectional overhead door, a persisted element type with derived fixed headroom, backroom, sideroom, and operator service zones, then return the hosted door id. Its generic clearances need project review against the selected manufacturer.
+
+```ts
+sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
+```
+
+Topics: sectional door, overhead door, garage door, high lift, headroom, backroom, sideroom, operator service
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });
   },
 });
 ```

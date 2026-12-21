@@ -4,6 +4,54 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Require thermal data on every layer
+
+Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.
+
+Run it: `npm run example -- thermal-coverage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/thermal-coverage.ts`](../../packages/bim-script/examples/thermal-coverage.ts).
+
+```ts
+/**
+ * Require thermal data on every layer before using an assembly's R-value.
+ *
+ * The first proposal mixes add-on materials with one of the project's own, so
+ * `ctx` comes first. `requireComplete` stops the script if any layer has no
+ * conductivity. The second proposal is still being picked: without the option
+ * it comes back with null R and U and the layers that need data.
+ *
+ * Run it: `npm run example -- thermal-coverage`.
+ */
+import { building, defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  notes: { publicNote: "Add a sample wood fibre board to compare wall thermal coverage with an unrated finish." },
+  reads: { levels: true },
+  run(ctx) {
+    const board = rendering.defineMaterial(ctx, {
+      id: "project.coverage_wood_fibre", name: "Wood fibre board", category: "insulation",
+      color: "#b99b6b", thermalConductivityWPerMK: 0.04,
+    });
+    const batt = { materialId: "architecture.batt_insulation", thickness: units.mm(90) };
+
+    const rated = building.assemblyThermal(ctx, [
+      { materialId: "architecture.brick_red", thickness: units.mm(100) },
+      { materialId: board, thickness: units.mm(40) },
+      batt,
+      { materialId: "architecture.gypsum_partition", thickness: units.mm(15) },
+    ], { requireComplete: true });
+    ctx.report("Proposed wall", { rImperial: rated.rImperial, uValueImperial: rated.uValueImperial });
+
+    const undecided = building.assemblyThermal(ctx, [
+      { materialId: "example.unrated_finish", thickness: units.mm(10) },
+      batt,
+    ]);
+    ctx.report("Alternative finish", { complete: undecided.complete, rImperial: undecided.rImperial, missingLayers: undecided.missingLayers });
+  },
+});
+```
+
 ## Generic imported geometry visibility
 
 Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.
@@ -6160,6 +6208,71 @@ export default defineScript({
 });
 ```
 
+## High-lift sectional door clearance
+
+A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.
+
+Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
+
+```ts
+/**
+ * A generic high-lift sectional door with a supply duct passing the overhead
+ * track. Its bare body clears the track body by 70 mm and intrudes 200 mm into the
+ * headroom zone. The clearances are synthetic planning values, not manufacturer data.
+ *
+ * Run it with `npm run example -- sectional-door`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type", "duct_segment", "run_segment", "run_fitting", "mep_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { id: "dock-level", name: "Dock Level", elevation: units.mm(0) });
+    const wall = building.wall(ctx, {
+      id: "dock-wall",
+      level,
+      thickness: units.mm(200),
+      height: units.mm(5000),
+      from: { x: units.mm(200000), y: units.mm(100000) },
+      to: { x: units.mm(212000), y: units.mm(100000) },
+    });
+    const door = building.sectionalDoor(ctx, {
+      id: "dock-door-high-lift",
+      wall,
+      along: units.mm(6000),
+      width: units.mm(3000),
+      height: units.mm(2400),
+      mark: "OH-1",
+      trackRadiusIn: 15,
+      liftType: "high_lift",
+      highLift: units.mm(457),
+      sections: 6,
+      operator: "jackshaft",
+      operatorSide: "right",
+    });
+    const duct = routes.rect(units.mm(600), units.mm(400));
+    routes.along(ctx, {
+      id: "duct-overhead-door",
+      level,
+      domain: "duct",
+      size: duct,
+      system: { id: "supply", kind: "supply_air", name: "Supply air" },
+      height: units.mm(3289),
+      insulation: null,
+      points: [
+        { x: units.mm(204300), y: units.mm(101000) },
+        { x: units.mm(207700), y: units.mm(101000) },
+      ],
+    });
+    ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
+    ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
+    ctx.label("High-lift sectional door clearances");
+  },
+});
+```
+
 ## Technical room fit
 
 One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.
@@ -7077,6 +7190,37 @@ export default defineScript({
       fits: { sheet: ok.sheetNumber, findings: ok.findings.map((f) => f.kind) },
       tooLong: { sheet: bad.sheetNumber, counts: bad.counts, findings: bad.findings.map((f) => f.kind), messages: bad.findings.map((f) => f.message) },
     });
+  },
+});
+```
+
+## Use a four-column title block grid
+
+Places a two-column note using nonprinting alignment guides.
+
+Run it: `npm run example -- sheet-guides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-guides.ts`](../../packages/bim-script/examples/sheet-guides.ts).
+
+```ts
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const titleBlockRow = documents.titleBlockDefinition({
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
+    const grid = documents.alignmentGuides(ctx, sheet);
+    if (!grid) throw new Error("Show alignment guides on the sheet.");
+    const x = grid.columns[1]!;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    ctx.report("Column boundaries", grid.columns);
+    ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
+    ctx.label("Place a note across two columns");
   },
 });
 ```
@@ -9564,6 +9708,10 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * A person confirms the exact post in MutinyBIM. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
  *
+ * The inspect step includes destination merge roles when available. An
+ * owner can configure them in Pull requests under Branch rules. The flags
+ * describe the rule only. Check the current approvals and access in the editor.
+ *
  * Step "conflicts" (with one id in reads, as for the discussion step)
  * answers a request whose blocker says "Resolve the merge conflicts on the
  * branch": it reports each conflicting element (id, record
@@ -9599,7 +9747,7 @@ export default defineScript({
     if (step === "inspect") {
       const rows = pullRequests.list(ctx);
       ctx.report("Model pull requests", rows === null ? "This host has no model review service." :
-        rows.map(p => ({ id: p.id, number: p.number, title: p.title, status: p.status, version: p.version, blockers: p.blockers })));
+        rows.map(p => ({ id: p.id, number: p.number, title: p.title, status: p.status, version: p.version, mergePolicy: p.mergePolicy ?? null, blockers: p.blockers })));
       return;
     }
     const pull = pullRequests.get(ctx);
@@ -9893,6 +10041,7 @@ export default defineScript({
       const office = building.walls(ctx, { level, points: [at(24, 15), at(40, 15)], thickness: units.in(5), height: ft(11) });
 
       // Doors are placed along a wall, from its start. The entry is on the ground floor only.
+      // A misspelt option such as widht stops the script and suggests width.
       if (floor.name === "Level 1") building.door(ctx, { wall: outside.element(1), along: ft(10), width: units.in(36), mark: "101A" });
       building.door(ctx, { wall: split.element(1), along: ft(22), width: units.in(36) });
       building.door(ctx, { wall: office.element(1), along: ft(4), width: units.in(36) });
@@ -12565,6 +12714,37 @@ export default defineScript({
       ctx.note({ publicNote: "Compared the whole column head with the sloping roof underside." });
     }
     ctx.label("Check both edges of a post under a sloping rafter");
+  },
+});
+```
+
+## Place a cropped PDF detail on a sheet
+
+Places part of a synthetic vector detail on a new sheet.
+
+Run it: `npm run example -- sheet-pdf`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-pdf.ts`](../../packages/bim-script/examples/sheet-pdf.ts).
+
+```ts
+// Synthetic 300 by 150 point vector detail.
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const uri = "data:application/pdf;base64,JVBERi0xLjcKJYGBgYEKCjUgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCAxNzUKPj4Kc3RyZWFtCnicZU7LCsJADLznK3IWxGw2a7cgHlpfBy/q3sSD1PqiPVREf99s0SpIYGY2yeykgSwAYazbCQaLsnqU90ux7yeUevGU+BSNx3AEFgxLMO2qQfZoSPs1jJwVIxNHkotj0ppFFBHnRCep5EyWrBljuELowTTACppvKOMTtjvVh+53SyiMRd01Iv4/I0UUwkrv+xGRz5D9BK3n6tYgj/LOcjhktX+YfSsq2KjrBS4ROIIKZW5kc3RyZWFtCmVuZG9iagoKNiAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvT2JqU3RtCi9OIDQKL0ZpcnN0IDIwCi9MZW5ndGggMjMxCj4+CnN0cmVhbQp4nFWP0WoCMRBF3/MV8wNlEt1lVxBBpbVQiqKFFqQPcXdYUiQRM1v0782kW0Tykrn3znCuAQ0jKAoYQ1VDAaOygulU4cf1RIAb21FU+ObaCPsU0bCFb4XL0HsGo2Yzdc8uLdtj6NTfEhgJPybEEPtMsp193FIM/blJC5J7CcmRzysdf4ldY58qPamLWlf1JNENJ/FrffihJkdlfL7waseWaRBEe6fW2UW4JG6d3lhrMKUW+rn3gaVPbuI50chUDu0ekAVI4a4/cB5FNAoXNlJGvXMmCN+E1vkO8NP5uY/uX5CLN/DZYtIKZW5kc3RyZWFtCmVuZG9iagoKNyAwIG9iago8PAovU2l6ZSA4Ci9Sb290IDIgMCBSCi9GaWx0ZXIgL0ZsYXRlRGVjb2RlCi9UeXBlIC9YUmVmCi9MZW5ndGggMzkKL1cgWyAxIDIgMiBdCi9JbmRleCBbIDAgOCBdCj4+CnN0cmVhbQp4nGNgYPj/n4mBjYEBRDCCCCYQwczIIMDAwMjIASSYQhkYAE7RApgKZW5kc3RyZWFtCmVuZG9iagoKc3RhcnR4cmVmCjU5NwolJUVPRg==";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const sheet = documents.sheet(ctx, { number: "G-PDF", name: "Sample detail" });
+    const id = documents.placePdf(ctx, sheet, {
+      uri, page: 1, aspect: 2, name: "Sample detail.pdf",
+      crop: { left: 0, top: 0, right: 0, bottom: 0.2 },
+      at: { x: mm(40), y: mm(40) }, width: mm(160),
+    });
+    ctx.report("PDF figure", id);
+    ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
+    ctx.label("Place a vector PDF page");
   },
 });
 ```
