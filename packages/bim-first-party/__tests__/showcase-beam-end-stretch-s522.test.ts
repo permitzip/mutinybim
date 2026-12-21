@@ -48,6 +48,8 @@ describe("Showcase S-522: beam ends stretched and shortened", () => {
     expect(svg).toContain("BEAM ENDS STRETCHED AND SHORTENED");
     expect(svg).toContain("BEAM LENGTHS AFTER END EDITS");
     expect(svg).toContain("BUILDING.MOVEBEAMEND");
+    // Each live mark appears on the plan and in the schedule, apart from the explanatory note.
+    for (const mark of ["EN-J1", "EN-J2", "EN-G1"]) expect(svg.split(`>${mark}<`).length - 1).toBe(2);
     expect(sheetProof(model, BEAM_END_STRETCH_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0 });
   });
 });

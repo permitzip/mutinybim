@@ -62,6 +62,10 @@ describe("building.moveBeamEnd", () => {
     expect([beam(after).start, beam(after).end]).toEqual([{ x: -2000, y: 500 }, { x: 6000, y: 0 }]);
   });
 
+  it("rejects an unknown endpoint instead of writing to another placement key", async () => {
+    await expect(run(fixture(), (ctx) => building.moveBeamEnd(ctx, "b1", "rollDeg" as "end", { x: mm(1), y: mm(1) }))).rejects.toThrow(/start or end/);
+  });
+
   it("is refused in words for a wall, a missing id and a zero-length result", async () => {
     await expect(run(fixture(), (ctx) => building.moveBeamEnd(ctx, "w1", "end", { x: mm(1), y: mm(1) }))).rejects.toThrow(/not a beam/);
     await expect(run(fixture(), (ctx) => building.moveBeamEnd(ctx, "nope", "end", { x: mm(1), y: mm(1) }))).rejects.toThrow(/isn't in the script's model/);

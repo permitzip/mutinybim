@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { unitSystemOf, type Command, type ModelState, type Vec2 } from '@permitzip/bim-kernel'
+import { lineLengthsMm, unitSystemOf, type Command, type ModelState, type Vec2 } from '@permitzip/bim-kernel'
 import { feetInches } from '../placement'
 import { ToolHintBar } from '../ToolHintBar'
 import { beamEndDropCommand, snapBeamEnd, type BeamEnd, type BeamLine, type BeamSnap } from './beam-ends'
@@ -27,6 +27,13 @@ interface Props {
   readonly hintClassName?: string
 }
 
+interface Grip {
+  readonly pointerId: number
+  readonly x: number
+  readonly y: number
+  readonly end: BeamEnd
+}
+
 interface Drag {
   readonly end: BeamEnd
   readonly at: Vec2 | null
@@ -44,10 +51,16 @@ interface Drag {
 export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, submit, notify, hintClassName }: Props): ReactNode {
   const [drag, setDrag] = useState<Drag | null>(null)
   const [hover, setHover] = useState<BeamEnd | null>(null)
-  const dragRef = useRef<Drag | null>(null)
+  const active = useRef<Grip | null>(null)
+  const cancel = () => {
+    active.current = null
+    setDrag(null)
+  }
+  // Capture belongs to one selection and one immutable model snapshot. A
+  // collaborator's edit must not transplant an old drag onto another line.
   useLayoutEffect(() => {
-    dragRef.current = drag
-  })
+    cancel()
+  }, [beam.id, levelId, model.modelId, model.revision, model.elements])
   // The camera moves under still grips (wheel zoom, pan): redraw on the next frame.
   const [, setFrame] = useState(0)
   useEffect(() => {
@@ -71,7 +84,7 @@ export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, 
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       e.stopPropagation()
-      setDrag(null)
+      cancel()
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
@@ -81,29 +94,36 @@ export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, 
   const aim = (end: BeamEnd, clientX: number, clientY: number): Drag => {
     const raw = pickPlanPointAt(clientX, clientY)
     if (!raw) return { end, at: null, snap: null }
-    const beside = pickPlanPointAt(clientX + BEAM_SNAP_PX, clientY)
-    const toleranceMm = beside ? Math.hypot(beside.x - raw.x, beside.y - raw.y) : 300
+    const beside = pickPlanPointAt(clientX + BEAM_SNAP_PX, clientY) ?? pickPlanPointAt(clientX - BEAM_SNAP_PX, clientY)
+    const toleranceMm = beside ? Math.hypot(beside.x - raw.x, beside.y - raw.y) : 0
     const snap = snapBeamEnd({ model, levelId, beamId: beam.id, raw, toleranceMm })
     return { end, at: snap.point, snap }
   }
 
   const down = (end: BeamEnd) => (e: ReactPointerEvent<SVGCircleElement>) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || active.current) return
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
-    setDrag(aim(end, e.clientX, e.clientY))
+    active.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, end }
+    setDrag({ end, at: beam[end], snap: null })
   }
   const move = (e: ReactPointerEvent<SVGCircleElement>) => {
-    const d = dragRef.current
-    if (!d) return
+    const grip = active.current
+    if (!grip || grip.pointerId !== e.pointerId) return
     e.stopPropagation()
-    setDrag(aim(d.end, e.clientX, e.clientY))
+    setDrag(aim(grip.end, e.clientX, e.clientY))
+  }
+  const interrupted = (e: ReactPointerEvent<SVGCircleElement>) => {
+    if (active.current?.pointerId === e.pointerId) cancel()
   }
   const up = (e: ReactPointerEvent<SVGCircleElement>) => {
-    const d = dragRef.current
-    if (!d) return
+    const grip = active.current
+    if (!grip || grip.pointerId !== e.pointerId) return
     e.stopPropagation()
-    setDrag(null)
+    cancel()
+    // A click off the centre of the grip must not stretch or snap a beam.
+    if (grip.x === e.clientX && grip.y === e.clientY) return
+    const d = aim(grip.end, e.clientX, e.clientY)
     if (!d.at) {
       notify("That is off the plan; the beam's end stayed where it was.", 'info')
       return
@@ -124,7 +144,7 @@ export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, 
   const fixed = drag ? toScreen(fixedOf(drag.end)) : null
   const tip = drag?.at ? toScreen(drag.at) : null
   const shown = drag?.end ?? hover
-  const lengthMm = drag?.at ? Math.hypot(drag.at.x - fixedOf(drag.end).x, drag.at.y - fixedOf(drag.end).y) : null
+  const lengthMm = drag?.at ? lineLengthsMm({ start: fixedOf(drag.end), end: drag.at, placement: beam.placement }).lengthMm : null
   return (
     <>
       <svg className="pointer-events-none absolute inset-0 z-10 size-full overflow-visible" data-testid="architecture-beam-end-grips" data-beam={beam.id} data-dragging={drag?.end ?? ''}>
@@ -143,7 +163,7 @@ export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, 
               aria-label={`Drag the beam's ${end === 'start' ? 'first' : 'second'} end`}
               className="cursor-grab fill-background stroke-primary"
               strokeWidth={2}
-              style={{ pointerEvents: 'auto' }}
+              style={{ pointerEvents: 'auto', touchAction: 'none' }}
               data-testid="architecture-beam-end-grip"
               data-end={end}
               onPointerEnter={() => setHover(end)}
@@ -151,6 +171,8 @@ export function BeamEndGrips({ model, levelId, beam, toScreen, pickPlanPointAt, 
               onPointerDown={down(end)}
               onPointerMove={move}
               onPointerUp={up}
+              onPointerCancel={interrupted}
+              onLostPointerCapture={interrupted}
               onClick={(e) => e.stopPropagation()}
             />
           )

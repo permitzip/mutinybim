@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
+import { withMovedLineEnd, type Command, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 
 /**
  * S-522: stretching and shortening a beam from one end.
  *
- * A girder runs north-south. Two joists are drawn short of it and one is
+ * A girder runs north-south. One joist is drawn short of it and one is
  * drawn long. The first joist is stretched to meet the girder, the second is
  * shortened back, each with the one edit that dragging the beam's end grip in
  * the plan sends (`set_element_placement` with the beam's own line and one
@@ -40,7 +40,7 @@ export const BEAM_END_STRETCH_SCHEDULE: ScheduleDefinitionV2 = {
   grandTotals: true,
   itemize: true,
   presentation: { kind: "list" },
-  display: { textSizeMm: 2.3, emptyText: "NONE" },
+  display: { textSizeMm: 3.5, emptyText: "NONE" },
 };
 
 /** The girder and the two joists as first drawn: one 6 ft short of the girder, one 8 ft past where it should end. */
@@ -60,7 +60,9 @@ export function showcaseBeamEndStretch(model: ModelState): readonly Command[] {
   const edit = (id: string, end: { x: number; y: number }): Command => {
     const el = model.elements[id];
     if (el?.kind !== "beam" || el.placement?.kind !== "line") throw new Error(`Showcase S-522 expects ${id} to be a straight beam`);
-    return { type: "set_element_placement", elementId: id, placement: { ...el.placement, end } } as Command;
+    const placement = withMovedLineEnd(el.placement, "end", end);
+    if (typeof placement === "string") throw new Error(`Showcase S-522: ${placement}`);
+    return { type: "set_element_placement", elementId: id, placement };
   };
   return [edit(BEAM_END_STRETCH_IDS.short, at(20, 4)), edit(BEAM_END_STRETCH_IDS.long, at(20, 16))];
 }
@@ -69,6 +71,10 @@ export function showcaseBeamEndStretch(model: ModelState): readonly Command[] {
 export function showcaseBeamEndStretchSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(BEAM_END_STRETCH_IDS).filter((id) => model.elements[id] !== undefined);
   const show = { [BEAM_END_STRETCH_GROUP]: "show" as const };
+  const mark = (elementId: string, x: number, y: number): Command => ({
+    type: "add_drawing_item", itemId: `tag-${elementId}`, ownerId: BEAM_END_STRETCH_PLAN_VIEW,
+    shape: "tag", points: [at(x, y)], tag: { elementId, template: "mark", leader: false, mask: true },
+  });
   return [
     { type: "create_group", groupId: BEAM_END_STRETCH_GROUP, name: "S-522 Beam end edits", description: "Beams stretched and shortened from one end, shown only on S-522.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: BEAM_END_STRETCH_GROUP },
@@ -77,20 +83,23 @@ export function showcaseBeamEndStretchSheet(model: ModelState): readonly Command
       viewId: BEAM_END_STRETCH_PLAN_VIEW,
       name: "Beam end edits plan",
       viewType: "floor_plan",
-      crop: { min: at(-6, -6), max: at(34, 28) },
-      props: { level: "Level 1", scale: 48, discipline: "structure", detailLevel: "fine", groupDisplay: show },
+      crop: { min: at(-3, -5), max: at(28, 25) },
+      props: { level: "Level 1", scale: 24, discipline: "structure", detailLevel: "fine", groupDisplay: show },
     },
+    mark(BEAM_END_STRETCH_IDS.short, 10, 5.5),
+    mark(BEAM_END_STRETCH_IDS.long, 10, 17.5),
+    mark(BEAM_END_STRETCH_IDS.girder, 23, 10),
     { type: "create_view", viewId: BEAM_END_STRETCH_SCHEDULE_VIEW, name: "Beam Lengths After End Edits", viewType: "schedule", props: { discipline: "structure", scheduleV2: BEAM_END_STRETCH_SCHEDULE } },
     { type: "create_sheet", sheetId: BEAM_END_STRETCH_SHEET, number: "S-522", name: "BEAM ENDS STRETCHED AND SHORTENED", discipline: "structure", group: "Structural", sortOrder: 366.5 },
-    { type: "place_viewport", viewportId: "vp-s522-plan", sheetId: BEAM_END_STRETCH_SHEET, viewId: BEAM_END_STRETCH_PLAN_VIEW, center: { x: 220, y: 250 } },
-    { type: "place_viewport", viewportId: "vp-s522-schedule", sheetId: BEAM_END_STRETCH_SHEET, viewId: BEAM_END_STRETCH_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s522-plan", sheetId: BEAM_END_STRETCH_SHEET, viewId: BEAM_END_STRETCH_PLAN_VIEW, center: { x: 245, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-s522-schedule", sheetId: BEAM_END_STRETCH_SHEET, viewId: BEAM_END_STRETCH_SCHEDULE_VIEW, center: { x: 615, y: 240 } },
     {
       type: "create_text_note",
       itemId: "note-s522-basis",
       ownerId: BEAM_END_STRETCH_SHEET,
-      at: { x: 450, y: 440 },
+      at: { x: 495, y: 345 },
       width: 250,
-      textSize: 2.3,
+      textSize: 3,
       paragraphs: [
         { runs: [{ text: "DRAGGING A BEAM'S END", bold: true }] },
         { runs: [{ text: "1. EN-J1 WAS DRAWN 6 FT SHORT OF THE GIRDER AND EN-J2 8 FT PAST IT. EACH WAS EDITED BY ITS END ONLY, LIKE DRAGGING THE END GRIP IN THE PLAN OR BUILDING.MOVEBEAMEND IN A SCRIPT." }] },

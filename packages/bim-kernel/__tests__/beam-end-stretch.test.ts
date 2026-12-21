@@ -7,7 +7,7 @@
  * end agree with the placement; a zero-length beam is refused; one Undo puts
  * it back; length and quantities follow; the result survives a save.
  */
-import { canonicalJson, measureElement, type BimElement, type Beam } from "../src";
+import { canonicalJson, measureElement, withMovedLineEnd, type BimElement, type Beam } from "../src";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
 const beamOf = (m: Log, id = "b1"): Beam => {
@@ -38,6 +38,14 @@ function frame(): Log {
 }
 
 describe("stretching one end of a beam", () => {
+  it("makes a precise plan edit and rejects invalid, unchanged or collapsed endpoints before submission", () => {
+    const source = line(frame());
+    expect(withMovedLineEnd(source, "end", { x: 7123.456, y: 600 })).toEqual({ ...source, end: { x: 7123.456, y: 600 } });
+    expect(withMovedLineEnd(source, "end", { x: NaN, y: 0 })).toMatch(/finite/);
+    expect(withMovedLineEnd(source, "start", { x: 6000.0001, y: 0 })).toMatch(/no length/);
+    expect(withMovedLineEnd(source, "end", source.end)).toMatch(/where it was/);
+  });
+
   it("the start moves; the end stays; elevations, roll, size and values are kept", () => {
     const m = frame();
     const before = beamOf(m);

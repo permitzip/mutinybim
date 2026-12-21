@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Vec2 } from '@permitzip/bim-kernel'
+import { feetInches } from '../src/editor/placement'
+import { DEFAULT_SETTINGS, unitSystemOf, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Vec2 } from '@permitzip/bim-kernel'
 import { BeamEndGrips, BEAM_SNAP_PX } from '../src/editor/architecture/BeamEndGrips'
 import { beamEndDropCommand, beamLine, snapBeamEnd } from '../src/editor/architecture/beam-ends'
 
@@ -43,6 +44,14 @@ describe('beam end snapping', () => {
     let two = run(m, { type: 'create_element', elementId: 'x1', kind: 'beam', levelId: 'L1', placement: line({ x: 1000, y: 7000 }, { x: 5000, y: 9000 }), size: { widthMm: 203, depthMm: 457 } })
     two = run(two, { type: 'create_element', elementId: 'x2', kind: 'beam', levelId: 'L1', placement: line({ x: 1000, y: 9000 }, { x: 5000, y: 7000 }), size: { widthMm: 203, depthMm: 457 } })
     expect(snap(two, { x: 3030, y: 8020 })).toMatchObject({ kind: 'crossing', point: { x: 3000, y: 8000 } })
+  })
+
+  it('keeps fractional mm at snapped ends and along a run and never extends a run to invent a crossing', () => {
+    const precise = run(m, { type: 'create_element', elementId: 'fraction', kind: 'beam', levelId: 'L1',
+      placement: line({ x: 1200.125, y: 6800.25 }, { x: 4300, y: 6800.25 }), size: { widthMm: 100, depthMm: 150 } })
+    expect(snap(precise, { x: 1200, y: 6800 }).point).toEqual({ x: 1200.125, y: 6800.25 })
+    expect(snap(precise, { x: 3500.062, y: 6800 }).point).toEqual({ x: 3500.062, y: 6800.25 })
+    expect(snap(precise, { x: 9000, y: 6800 }).kind).toBe('free')
   })
 
   it('snaps to a grid intersection', () => {
@@ -118,13 +127,16 @@ describe('BeamEndGrips', () => {
   const toScreen = (p: Vec2) => ({ x: 100 + p.x / MM_PER_PX, y: 300 + p.y / MM_PER_PX })
   const pick = (cx: number, cy: number): Vec2 => ({ x: (cx - 100) * MM_PER_PX, y: (cy - 300) * MM_PER_PX })
 
-  function setup() {
+  function setup(initial = m) {
     const submit = jest.fn<string | null, [Command, string]>(() => null)
     const notify = jest.fn()
-    const beam = beamLine(m.elements, 'b1', 'L1')
-    if (!beam) throw new Error('no beam')
-    render(<BeamEndGrips model={m} levelId="L1" beam={beam} toScreen={toScreen} pickPlanPointAt={pick} submit={submit} notify={notify} />)
-    return { submit, notify }
+    const grips = (model: ModelState, id: string) => {
+      const beam = beamLine(model.elements, id, 'L1')
+      if (!beam) throw new Error('no beam')
+      return <BeamEndGrips model={model} levelId="L1" beam={beam} toScreen={toScreen} pickPlanPointAt={pick} submit={submit} notify={notify} />
+    }
+    const { rerender } = render(grips(initial, 'b1'))
+    return { submit, notify, change: (model: ModelState, id = 'b1') => rerender(grips(model, id)) }
   }
   const grip = (end: 'start' | 'end') => screen.getAllByTestId('architecture-beam-end-grip').find((g) => g.getAttribute('data-end') === end) as Element
 
@@ -160,6 +172,56 @@ describe('BeamEndGrips', () => {
     fireEvent.pointerUp(grip('start'), { pointerId: 1, clientX: col.x + 8, clientY: col.y })
     const [cmd] = submit.mock.calls[0]!
     expect(cmd).toMatchObject({ placement: { start: { x: 9000, y: 0 }, end: { x: 6000, y: 0 } } })
+  })
+
+  it('keeps the elevated endpoints and reports sloped length instead of plan length', () => {
+    const elevated = run(m, { type: 'set_element_placement', elementId: 'b1', placement: {
+      ...line({ x: 0, y: 0 }, { x: 6000, y: 0 }), levelId: 'L1', startOffsetMm: 500, endOffsetMm: 4500, rollDeg: 15, lateral: 'center', vertical: 'top',
+    } })
+    const { submit } = setup(elevated)
+    fireEvent.pointerDown(grip('end'), { button: 0, pointerId: 1, clientX: 700, clientY: 300 })
+    fireEvent.pointerMove(grip('end'), { pointerId: 1, clientX: 400, clientY: 300 })
+    expect(screen.getByTestId('architecture-beam-end-hint')).toHaveTextContent(feetInches(5000, unitSystemOf(elevated)))
+    fireEvent.pointerUp(grip('end'), { pointerId: 1, clientX: 400, clientY: 300 })
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({ placement: {
+      startOffsetMm: 500, endOffsetMm: 4500, rollDeg: 15, start: { x: 0, y: 0 }, end: { x: 3000, y: 0 },
+    } })
+  })
+
+  it('does not transfer a drag to another selected beam or a new model revision', () => {
+    const { submit, change } = setup()
+    const begin = () => {
+      fireEvent.pointerDown(grip('end'), { button: 0, pointerId: 1, clientX: 700, clientY: 300 })
+      fireEvent.pointerMove(grip('end'), { pointerId: 1, clientX: 900, clientY: 300 })
+    }
+    const drop = () => fireEvent.pointerUp(grip('end'), { pointerId: 1, clientX: 900, clientY: 300 })
+    begin()
+    change(m, 'b2')
+    drop()
+    change(m)
+    begin()
+    change({ ...m, revision: (m.revision + 1) as Revision })
+    drop()
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('architecture-beam-end-preview')).toBeNull()
+  })
+
+  it('ignores a click off centre and a cancelled drag, then uses the owning pointer’s release coordinates', () => {
+    const { submit } = setup()
+    const begin = () => fireEvent.pointerDown(grip('end'), { button: 0, pointerId: 1, clientX: 705, clientY: 300 })
+    const drop = (pointerId: number, clientX: number) => fireEvent.pointerUp(grip('end'), { pointerId, clientX, clientY: 300 })
+    begin()
+    drop(1, 705)
+    begin()
+    fireEvent.pointerCancel(grip('end'), { pointerId: 1 })
+    drop(1, 800)
+    begin()
+    fireEvent.pointerMove(grip('end'), { pointerId: 1, clientX: 800, clientY: 300 })
+    drop(2, 850)
+    expect(submit).not.toHaveBeenCalled()
+    drop(1, 1001)
+    expect(submit).toHaveBeenCalledTimes(1)
+    expect(submit.mock.calls[0]?.[0]).toMatchObject({ placement: { end: { x: 9000, y: 0 } } })
   })
 
   it('Escape cancels without a command', () => {
