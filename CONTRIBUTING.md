@@ -107,8 +107,8 @@ server in turn, and stops at the first one with errors. To check one, run
 
 TypeScript 7 (`@typescript/native` in `package.json`) does all the type
 checking. The package named `typescript` is version 6, installed only because
-ESLint's TypeScript parser and some tests need the older compiler library.
-Don't use it for anything else. When typescript-eslint has stable TypeScript 7 support, remove
+ESLint's TypeScript parser needs the older compiler library. Don't use it for
+anything else. When typescript-eslint has stable TypeScript 7 support, remove
 version 6 and rename `@typescript/native` to `typescript`.
 
 Mark class members that override a base member with `override`. In product
