@@ -253,8 +253,8 @@ function fitsWallRecess(ctx: RuleContext, pieces: readonly Convex[], wall: Extra
   if (linkedWall) {
     if (linkedWall.box.min.z > z0 || linkedWall.box.max.z < z1) return false;
     const bounds = linkedWall.pieces();
-    if (bounds.length !== 1) return false;
-    const points = bounds[0]!.points;
+    if (bounds.length !== 1 || !bounds[0]) return false;
+    const points = bounds[0].points;
     const normal = points.map(across);
     const stations = points.map(along);
     if (Math.abs(Math.min(...normal) + half) > SERVICE_OVERLAP_EPS_MM ||
