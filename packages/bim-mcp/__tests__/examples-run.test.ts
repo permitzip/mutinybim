@@ -1284,6 +1284,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
+  it("structural-frame-parts: a frame of generic parts reports 22 hard clashes, and one once equipment.setClass classes it as structure", async () => {
+    const { report, model } = await run("structural-frame-parts");
+    expect(report?.[0]).toEqual({ label: "Frame as generic parts", value: { hardClashes: 22, againstWalls: 12 } });
+    expect(report?.[1]).toMatchObject({
+      label: "Frame classed as structure",
+      value: {
+        classId: "struct.framing_part",
+        classed: ["BP-1", "BP-2", "BP-3", "BP-4", "BR-1", "BR-2", "FC-1", "FC-2", "FC-3", "FC-4"],
+        // The duct through the brace rod is still found; the columns and plates in their walls and the frame's own joints are not.
+        hardClashes: [{ between: ["BR-1", "SA-HIGH"], message: expect.stringMatching(/^SA-HIGH .* passes .* into BR-1/) }],
+        clear: ["BP-1", "BP-2", "BP-3", "BP-4", "BR-2", "FC-1", "FC-2", "FC-3", "FC-4", "SA-LOW"],
+      },
+    });
+    expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.framing_part"));
+  }, 120_000);
+
+  it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
+    expect(searchReference(query, 5).map(hit => hit.name).some((name) => name === "equipment.setClass" || name === "structural-frame-parts")).toBe(true);
+  });
+
   it("clashes-near-ids finds the crossing at the new pipes and not the one between them (#1240)", async () => {
     const { report } = await run("clashes-near-ids");
     const [west, east] = report?.[0]?.value as string[];

@@ -35,6 +35,17 @@ import { bearsOnThisWall } from "./footprint";
  *   A crossing outside such an opening stays clash-hard; one that clips its
  *   rim says the opening is too small or off-centre.
  *
+ * Services and equipment start a clash (`INITIATORS`); architecture and
+ * structure are what they are tested against. A part is a service or
+ * equipment by its type's category, unless it is building structure (a frame
+ * column, a base plate, a brace rod drawn as parts and classed as structure:
+ * `partBodyRole`, the kernel's `elementViewCategory`). Such a part is an
+ * obstacle like a native column or beam: a duct through it is clash-hard, it
+ * is held to the structure clearance, and it starts nothing itself, so
+ * standing in a wall or bolting to the next frame piece is not a clash here.
+ * Structure against structure belongs to the structural add-on
+ * (`struct.member_clash`), which reads members with an axis and ends.
+ *
  * A part mounted on a face of its wall meets that wall by design: no soft
  * clash with it, only a hard one when its body passes into the wall
  * beyond a declared one-sided recess. So

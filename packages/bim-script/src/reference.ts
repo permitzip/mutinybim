@@ -1628,7 +1628,7 @@ export interface TitleBlockReview {
   readonly fields: readonly { readonly field: TitleReviewField; readonly status: "match" | "mismatch" | "unobserved" | "required_blank" | "required_text_present" | "exception_blank" | "unexpected_text"; readonly reason?: string }[];
   readonly evidenceOrigin: "supplied_observations_only";
 }
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap";
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
@@ -4296,6 +4296,18 @@ export interface ClarificationEvidenceReview {
   readonly differences: readonly { readonly leftId: string; readonly rightId: string; readonly kind: "disagreement" | "units_uncomparable" }[];
   readonly sourceBytes: "not_opened"; readonly signatures: "not_checked";
 }
+export interface ConflictSource { readonly source: string; readonly says: string }
+export interface ConflictSpec {
+  readonly id?: string; readonly number?: string; readonly about: string;
+  readonly a: ConflictSource; readonly b: ConflictSource; readonly follows?: "a" | "b";
+  readonly askOf: string; readonly elementIds: readonly string[];
+}
+export interface ConflictRow {
+  readonly questionId: string; readonly number: string; readonly about: string;
+  readonly a: ConflictSource; readonly b: ConflictSource; readonly follows: "a" | "b" | null;
+  readonly askOf: string; readonly status: string; readonly elementIds: readonly string[]; readonly elements: readonly string[];
+}
+export interface ConflictTable { readonly rows: readonly ConflictRow[]; readonly text: string }
 export interface UnderlayControlReviewSpec {
   readonly underlayId: string; readonly crsCode: string; readonly horizontalDatum: string; readonly verticalDatum: string;
   readonly tolerance: Measure;
