@@ -2,10 +2,11 @@ import { elementLook } from "../categories/element";
 import { elementMarkText } from "../annotation/annotations";
 import { documentIndex } from "../commands/views";
 import { disciplineCovers } from "../disciplines/registry";
+import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { planAutoTopDescription, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
+import { planTagDrawn, planToneResolver, planAutoTopDescription, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
  * Why a plan draws what it draws: a read-only report for a person asking "why is roof bracing, or an MEP tag, on my
@@ -67,27 +68,27 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   if (raw?.kind !== "view" || (raw.viewType !== "floor_plan" && raw.viewType !== "ceiling_plan")) return null;
   const view: ViewElement = resolveViewElement(model.elements, raw);
   const props = view.props ?? {};
-  const drawn = new Set(visibleViewLevelElements(model, view).map((e) => e.id));
+  const drawn = new Set<string>(visibleViewLevelElements(model, view).map((e) => e.id));
   const outside = planViewRangeExcludes(model, view);
   const reach = planReachRange(model, view);
   const candidates = planElements(model, view);
   const names = viewLevelNames(model, props.level, props.levelElevationMm);
   const standsOnLevel = (el: BimElement) => names === null || names.has((el.partition ?? DEFAULT_PARTITION).level);
 
+  const tone = planToneResolver(model, view);
   const elements: PlanVisibilityElement[] = [];
   for (const el of candidates) {
     if (el.kind === "view" || el.kind === "drawing_item") continue;
     const discipline = (el.partition ?? DEFAULT_PARTITION).discipline;
     const isDrawn = drawn.has(el.id);
     const fromOtherLevel = !standsOnLevel(el);
-    const halftone = props.discipline !== undefined && !disciplineCovers(props.discipline, discipline);
     elements.push({
       id: el.id,
       kind: el.kind,
       mark: markOf(el),
       discipline,
       drawn: isDrawn,
-      tone: isDrawn ? (halftone ? "halftone" : "ink") : null,
+      tone: isDrawn ? tone(el) : null,
       fromOtherLevel,
       reason: isDrawn ? "drawn" : hiddenReason(model, view, el, outside, fromOtherLevel),
     });
@@ -97,13 +98,12 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
     if (!item.tag || item.deleted) continue;
     const host = model.elements[item.tag.elementId];
-    const hostDrawn = !host || drawn.has(host.id);
-    // Only a tag on a beam, column or component follows its host off the plan (see drawItemsInModel).
-    const followsHost = host !== undefined && (host.kind === "beam" || host.kind === "column" || host.kind === "component");
-    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: followsHost ? hostDrawn : true });
+    const hostDrawn = drawn.has(item.tag.elementId);
+    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: planTagDrawn(host, drawn) });
   }
 
   const range = planHeightRange(view, 0, model);
+  const length = (mm: number) => lengthText(mm, unitSystemOf(model));
   const unset = range.lowMm === null && range.highMm === null;
   const findings: PlanVisibilityFinding[] = [];
   if (!props.level) {
@@ -112,8 +112,8 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     findings.push({
       code: "view_range_unset",
       severity: "setting",
-      message: `This plan sets no view range. It draws everything filed on its level, whatever height it stands at${reach ? ` and reaches other levels' work up to ${Math.round(reach.highMm)} mm (${planAutoTopDescription(model, view) ?? "automatic top"})` : ""}.`,
-      fix: "Set cutHeightMm, viewBottomMm and viewTopMm. A foundation plan might use a 600 mm cut, a bottom of -1500 mm and a top of 1200 mm.",
+      message: `This plan sets no view range. It draws everything filed on its level, whatever height it stands at${reach ? ` and reaches other levels' work up to ${length(reach.highMm)} (${planAutoTopDescription(model, view) ?? "automatic top"})` : ""}.`,
+      fix: `Set cutHeightMm, viewBottomMm and viewTopMm. A foundation plan might use a ${length(600)} cut, a bottom of ${length(-1500)} and a top of ${length(1200)}.`,
     });
   }
   if (props.level && reach && elements.some((e) => e.drawn && e.fromOtherLevel)) {
@@ -123,7 +123,8 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   if (props.discipline === undefined && new Set(elements.filter((e) => e.drawn).map((e) => e.discipline)).size > 1) {
     findings.push({ code: "discipline_unset", severity: "setting", message: "This plan has no discipline, so every discipline's runs print in ink.", fix: "Set the plan's discipline (for a foundation plan, structure)." });
   }
-  const foreign = elements.filter((e) => e.drawn && e.tone === "halftone");
+  const selected = props.discipline;
+  const foreign = selected ? elements.filter((e) => e.drawn && e.tone === "halftone" && !disciplineCovers(selected, e.discipline)) : [];
   if (foreign.length > 0) {
     const names = [...new Set(foreign.map((e) => e.discipline))].sort().join(", ");
     findings.push({

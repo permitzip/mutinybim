@@ -126,6 +126,18 @@ describe("explainPlanVisibility: which setting is the reason", () => {
     expect(r.elements.find((e) => e.id === "brace-raised")).toMatchObject({ drawn: true, tone: "ink", reason: "drawn" });
   });
 
+  it("uses category overrides and the model's display units in the explanation", () => {
+    const m = withPlan(warehouse(), "v-tone", { discipline: "structure", categoryOverrides: { air_terminal: { halftone: false } } });
+    const read = (model: ModelState) => explainPlanVisibility(model, "v-tone")!;
+    const report = read(m);
+    expect(report.elements.find(e => e.id === "sd-1")?.tone).toBe("ink");
+    const advice = (model: ModelState) => read(model).findings.find(f => f.code === "view_range_unset")!.fix;
+    expect(advice(m)).not.toContain("600 mm");
+    const metric = run(m, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    expect(advice(metric)).toContain("600 mm");
+    expect(read(metric).range.auto).toContain(" mm");
+  });
+
   it("lists what the foundation range hides, with the reason", () => {
     const m = withPlan(warehouse(), "v-fnd", FOUNDATION);
     const r = explainPlanVisibility(m, "v-fnd")!;

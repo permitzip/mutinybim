@@ -451,7 +451,7 @@ function organizationDisplay(model: ModelState, view: ViewElement): DisplayResol
   return displayResolver(model, displayContextOf(view));
 }
 
-function disciplineTone(view: ViewElement, el: BimElement): Tone {
+export function disciplineTone(view: Pick<ViewElement, "props">, el: BimElement): "ink" | "halftone" {
   const discipline = view.props?.discipline;
   if (!discipline) return "ink";
   // A view of a parent discipline (Fire protection) keeps its children (fire alarm and the rest) in ink.
@@ -727,8 +727,10 @@ export function planAutoTopDescription(
   if (!isPlan || !view.props?.level) return null;
   const floor = viewFloorMm(model, view.props.level, view.props.levelElevationMm) ?? 0;
   const auto = planAutoTopLimit(model, floor);
-  const deltaFt = Math.round(((auto.elevationMm - floor) / 304.8) * 10) / 10;
-  return auto.levelName ? `Auto (to ${auto.levelName}, ${deltaFt} ft)` : `Auto (${deltaFt} ft)`;
+  const delta = auto.elevationMm - floor;
+  const units = unitSystemOf(model);
+  const reach = units === "metric" ? lengthText(delta, units) : `${Math.round((delta / 304.8) * 10) / 10} ft`;
+  return auto.levelName ? `Auto (to ${auto.levelName}, ${reach})` : `Auto (${reach})`;
 }
 
 /**
@@ -886,6 +888,21 @@ function planVisibility(model: ModelState, rawView: ViewElement, listed?: PlanLi
  * roof is above a foundation plan's top, and a beam below its bottom is under it.
  */
 const RANGE_CLIPPED_MEMBER_KINDS: ReadonlySet<string> = new Set(["beam", "column", "component"]);
+
+/** The plan and its script report suppress the same member tags. Other tags retain their independent display. */
+export function planTagDrawn(host: BimElement | undefined, hostsDrawn: ReadonlySet<string>): boolean {
+  return !host || !RANGE_CLIPPED_MEMBER_KINDS.has(host.kind) || hostsDrawn.has(host.id);
+}
+
+/** Resolve phase, group, category and discipline tone once per plan traversal. */
+export function planToneResolver(model: ModelState, view: ViewElement): (el: BimElement) => "ink" | "halftone" {
+  const shownAs = organizationDisplay(model, view);
+  return el => planElementTone(view, el, elementLook(model, view, el), shownAs(el).halftone);
+}
+
+function planElementTone(view: ViewElement, el: BimElement, look: ReturnType<typeof elementLook>, halftone: boolean): "ink" | "halftone" {
+  return halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
+}
 
 /** Lowest and highest point of an element with a body, mm; null for drafting-like kinds that always draw on their level. */
 function elementHeightRange(model: ModelState, el: BimElement, floorMm: number): [number, number] | null {
@@ -1518,7 +1535,7 @@ function drawPlan(
     if (excluded && !isUnderlayBelow) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const baseTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, el));
+    const baseTone = planElementTone(view, el, look, shown.halftone);
     const tone: Tone = isUnderlayBelow ? "screened" : baseTone;
     p.dash = shown.dashed ? PHASE_DASH : patternDash(look);
     const category = elementViewCategory(model.elements, el);
@@ -2667,7 +2684,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     const rs = resolveTextStyle(model, "space_label");
     const positioned = spaceLabelLines(model, space, anchor, p.scale);
     if (positioned.length === 0) continue;
-    const spaceTone = shown.halftone ? "halftone" : lookTone(look, disciplineTone(view, space));
+    const spaceTone = planElementTone(view, space, look, shown.halftone);
     const styleObj = rs
       ? { bold: rs.bold, italic: rs.italic, fontFamily: rs.fontFamily, mask: rs.mask ?? true, color: rs.color }
       : { mask: true };
@@ -3389,7 +3406,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
     // A tag on a beam, column or component that this plan doesn't draw stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.
     if (hostsDrawn && item.shape === "tag" && item.tag) {
       const tagged = model.elements[item.tag.elementId];
-      if (tagged && RANGE_CLIPPED_MEMBER_KINDS.has(tagged.kind) && !hostsDrawn.has(tagged.id)) continue;
+      if (!planTagDrawn(tagged, hostsDrawn)) continue;
     }
     if (item.shape === "tag" && item.tag && explicitTagsHidden(view)) {
       const host = model.elements[item.tag.elementId];
