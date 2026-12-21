@@ -9,3 +9,13 @@ The editor saves the full selected page, including its resources, in the model. 
 The display uses a bitmap preview. Print PDF and script exports embed the original page content as a clipped PDF form. Existing raster content retains its source resolution. Flatten interactive fields and annotations first. Use an unencrypted document.
 
 Try **G-075** in Showcase. Run `npm run example -- sheet-pdf` for a synthetic script. `documents.placePdf` takes the source PDF data URI, one-based page, full displayed width divided by height, paper position, printed width and optional fractional crop margins. A script embeds its entire supplied file, so extract only pages suitable for sharing. Print the saved sheet with `documents.exportModel(ctx, { format: "pdf", scope: { sheet: "G-PDF" } })`.
+
+## Example on G-075
+
+The second page of this synthetic PDF has a 20% bottom crop.
+
+![Page 2 selected in the sheet dialog](guide/images/sheet-pdf-light.png)
+
+Setting the printed width to 4 inches keeps the crop and gives a height of 1.6 inches.
+
+![Selected PDF with its printed size and crop margins](guide/images/sheet-pdf-dark.png)
