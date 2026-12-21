@@ -256,6 +256,34 @@ export class GeometryWriter {
     return this.shape(this.extrude(profile, this.axis({ x: 0, y: 0, z: base.z }), height));
   }
 
+  /** Upright class bodies are in storey coordinates. Transform every profile into
+   * the product's own frame so placement and rotation are applied exactly once.
+   * A partial assembly would misrepresent the model, so reject it as a whole. */
+  classPrisms(parts: readonly ClassSolidPart[], origin: Vec3, angleDeg: number): StepRef | null {
+    const a = angleDeg * Math.PI / 180;
+    const c = Math.cos(a), s = Math.sin(a);
+    const solids: StepRef[] = [];
+    for (const { shape } of parts) {
+      if (shape.form !== "prism" && shape.form !== "prisms") return null;
+      const blocks: readonly Block[] = shape.form === "prism" ? [shape] : shape.blocks;
+      if (!blocks.length) return null;
+      for (const block of blocks) {
+        const depth = block.z1 - block.z0;
+        if (block.tilt0 || block.tilt1 || !(depth > EPS)) return null;
+        const ring = this.ring(block.outline.map(({ x, y }) => ({
+          x: (x - origin.x) * c + (y - origin.y) * s,
+          y: (y - origin.y) * c - (x - origin.x) * s,
+        })));
+        const first = ring?.[0];
+        if (!ring || !first) return null;
+        const item = this.uprightPrism(ring, first, block.z0 - origin.z, depth, { x: 0, y: 0 });
+        if (!item) return null;
+        solids.push(item);
+      }
+    }
+    return solids.length ? this.shape(...solids) : null;
+  }
+
   /** Registered rectangular frame and glass parts in the opening's local coordinates. */
   glazedOpening(parts: readonly ClassSolidPart[], origin: Vec3, angleDeg: number): StepRef | null {
     if (!parts.some((p) => p.look === "glazing")) return null;
