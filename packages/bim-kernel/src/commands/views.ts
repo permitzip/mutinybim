@@ -44,7 +44,6 @@ import {
   VIEW_SITE_IMAGERY_FEATURE,
   VIEW_3D_ANNOTATIONS_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
-  MAX_VIEW_HIDDEN_ELEMENTS,
   VIEW_PROFILE_FEATURE,
   VIEW_RANGE_AND_BROWSER_FEATURE,
   VIEW_TEMPLATE_LOCK_GROUP_KEYS,
@@ -101,7 +100,8 @@ import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CAT
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
 import { carryRevision } from "../revision-carry";
-import { LINKED_HIDDEN_ELEMENTS_UNREAD, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, hidesLinkedElements, referenceDisplaySchema } from "../reference-display";
+import { LINKED_HIDDEN_ELEMENTS_UNREAD, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, hidesLinkedElements } from "../reference-display";
+import { viewVisibilityFields } from "../view-visibility";
 import { boxFollowingPlanCrop, view3dPropsProblem, view3dPropsShape, withDefault3d, withoutWorking } from "../view3d";
 import { MIN_MEASURABLE_RATIO, dimension3d, lockedViewWords, unmeasurableWords, view3dAnnotationProblem, view3dDimensionProblem } from "../annotation/view3d-anchors";
 import { executeView3dCommand, isView3dCommand, view3dCommandSchemas } from "./view3d";
@@ -410,13 +410,13 @@ const viewPropsPatchObject = z
     sortOrder: z.number().finite().nullable(),
     discipline: disciplineSchema.nullable(),
     hiddenCategories: z.array(z.enum(VIEW_CATEGORIES)).max(VIEW_CATEGORIES.length),
-    hiddenElementIds: z.array(id).max(MAX_VIEW_HIDDEN_ELEMENTS),
+    hiddenElementIds: viewVisibilityFields.hiddenElementIds,
     showClearanceLabels: z.boolean(),
     hideDeviceMarks: z.boolean(),
     hiddenDraftingCategories: z.array(z.enum(DRAFTING_CATEGORIES)).max(DRAFTING_CATEGORIES.length),
     hiddenDrafting: z.array(z.enum(GRANULAR_HIDE_DRAFTING)).max(GRANULAR_HIDE_DRAFTING.length),
     hideDrafting: z.array(z.enum(HIDE_DRAFTING)).max(HIDE_DRAFTING.length),
-    references: z.record(id, referenceDisplaySchema),
+    references: viewVisibilityFields.references,
     linkedHiddenLines: z.boolean(),
     linkedMinObjectMm: z.number().finite().min(0).max(3000),
     detailLevel: z.enum(["coarse", "medium", "fine"]),

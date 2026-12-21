@@ -23,6 +23,7 @@ import { currentSchemaVersion, schemaSteps, schemaVersionOf } from "../schema-ve
 import { draftElements } from "../store";
 import { treeNetwork } from "../tree-network";
 import { MAX_VIEW_HIDDEN_ELEMENTS, type DrawingItem, type Viewport } from "../documents";
+import { viewVisibilitySchema } from "../view-visibility";
 import { noteText } from "../annotation/rich-text";
 import { textBlockFor } from "../annotation/text-note";
 import { parseStructuredBlockTable } from "../drawing/table-blocks";
@@ -870,6 +871,14 @@ export function resolveMergeConflicts(
     const ours = main(conflict.elementId);
     const theirs = branch(conflict.elementId);
 
+    const invalidVisibility = (props: unknown) => {
+      if (props === undefined || viewVisibilitySchema.safeParse(props).success) return false;
+      remainingConflicts.push({
+        ...conflict,
+        words: `View ${conflict.elementId} needs valid linked display settings and at most ${MAX_VIEW_HIDDEN_ELEMENTS} hidden element IDs. Correct the custom choice or keep one side.`,
+      });
+      return true;
+    };
     const whole = resList.find((r) => !r.field);
     if (whole) {
       if (whole.choose === "ours") {
@@ -878,6 +887,7 @@ export function resolveMergeConflicts(
         writes.push({ elementId: conflict.elementId, record: theirs });
       } else if (whole.choose === "custom") {
         const record = (whole.value ?? null) as BimElement | null;
+        if (record?.kind === "view" && invalidVisibility(record.props)) continue;
         if (conflict.kind === "duplicate_document" && record !== null) {
           // A whole-record replacement must identify the same document. Reject
           // incomplete edits before the overlap check reads a name or frame.
@@ -925,6 +935,7 @@ export function resolveMergeConflicts(
         merged = setFieldAtPath(merged, fc.path, chosen);
       }
       if (unresolvedFields.length === 0) {
+        if (merged.kind === "view" && resList.some(r => r.choose === "custom") && invalidVisibility(merged.props)) continue;
         autoMerged.push(conflict.elementId);
         writes.push({ elementId: conflict.elementId, record: merged as unknown as BimElement });
       } else {

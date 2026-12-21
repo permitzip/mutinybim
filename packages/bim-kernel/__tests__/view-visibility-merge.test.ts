@@ -47,3 +47,26 @@ test("the merged list cannot exceed the view command limit", () => {
   expect(result.writes).toEqual([]);
   expect(result.conflicts[0]?.fields?.map(f => f.path)).toEqual(["props.hiddenElementIds"]);
 });
+
+test("a custom field or whole-view resolution cannot write a list the view command rejects", () => {
+  const full = Array.from({ length: 5000 }, (_, i) => String(i));
+  const main = at({ hiddenElementIds: full });
+  const branch = at({ hiddenElementIds: ["more"] });
+  const resolve = (value: unknown, field?: string) => resolveThreeWayMerge(at({}), main, branch, [id], [id],
+    [{ elementId: id, field, choose: "custom", value }]);
+  const tooMany = [...full, "more"];
+  for (const proposed of [resolve(tooMany, "props.hiddenElementIds"), resolve(at({ hiddenElementIds: tooMany })())]) {
+    expect(proposed.conflicts).toHaveLength(1);
+    expect(proposed.writes).toEqual([]);
+  }
+  expect(resolve(full, "props.hiddenElementIds").conflicts).toEqual([]);
+});
+
+test("custom linked display choices use the same visibility limits as a view edit", () => {
+  const resolve = (transparencyPct: number) => resolveThreeWayMerge(
+    at({ references: { link: visible } }), at({ references: { link: screened } }), at({ references: { link: hidden } }),
+    [id], [id], [{ elementId: id, field: "props.references", choose: "custom", value: { link: { ...visible, transparencyPct } } }],
+  );
+  expect(resolve(91).conflicts).toHaveLength(1);
+  expect(resolve(90).conflicts).toEqual([]);
+});
