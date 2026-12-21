@@ -242,7 +242,7 @@ describe('Typical detail revisions and provenance', () => {
     const lib = access(uid('p'))
     const { model, placedViewId } = await saveAndPlace(lib)
     const edited = run(model, { type: 'add_drawing_item', itemId: 'mine', ownerId: placedViewId, shape: 'line', points: [{ x: 0, y: 0 }, { x: 300, y: 300 }] })
-    const publish = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }))
+    const publish = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }), text: async () => JSON.stringify({ ok: true }) }))
     const stale = { ...lib, port: { ...lib.port!, publish } }
     const source = (edited.elements[placedViewId] as ViewElement).props!.detailSource!
     const conflicting = run(edited, { type: 'set_view_properties', viewId: placedViewId, props: { detailSource: { ...source, contentHash: 'sha256:' + '0'.repeat(64) } } })
