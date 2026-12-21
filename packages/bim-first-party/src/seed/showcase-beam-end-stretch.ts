@@ -34,7 +34,7 @@ export const BEAM_END_STRETCH_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "mark", kind: "field", path: "mark", heading: "MARK" },
     { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH", total: true },
   ],
-  filters: [{ path: "mark", op: "contains", value: "EN-" }],
+  filters: [{ path: "group_id", op: "equals", value: BEAM_END_STRETCH_GROUP }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: true,

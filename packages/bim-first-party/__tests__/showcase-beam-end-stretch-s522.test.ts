@@ -43,6 +43,19 @@ describe("Showcase S-522: beam ends stretched and shortened", () => {
     expect(result.elementIds.flat().sort()).toEqual(Object.values(BEAM_END_STRETCH_IDS).sort());
   });
 
+  it("keeps the edited members on S-522 when marks change and rejects matching marks from other groups", () => {
+    const joist = beam(BEAM_END_STRETCH_IDS.short);
+    const outsider = beam("s509-g1");
+    const renamed = { ...model, elements: {
+      ...model.elements,
+      [joist.id]: { ...joist, values: { ...joist.values, mark: "J-101" } },
+      [outsider.id]: { ...outsider, values: { ...outsider.values, mark: "EN-OTHER" } },
+    } };
+    const rows = withModelStatePacks(renamed, () => buildRowSet(renamed, BEAM_END_STRETCH_SCHEDULE, { viewId: "s522", revision: renamed.revision, registry: fieldProviderRegistry() }));
+    const result = evaluateScheduleV2(rows, BEAM_END_STRETCH_SCHEDULE);
+    expect(result.elementIds.flat().sort()).toEqual(Object.values(BEAM_END_STRETCH_IDS).sort());
+  });
+
   it("prints the plan, the schedule and the note on S-522", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, BEAM_END_STRETCH_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("BEAM ENDS STRETCHED AND SHORTENED");
