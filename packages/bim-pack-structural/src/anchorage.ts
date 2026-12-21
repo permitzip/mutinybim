@@ -387,7 +387,11 @@ export function allAnchorFindings(el: BimElement, elements: Readonly<Record<stri
 /** Plate volume net of its holes (mm3): plan area x thickness, less one hole per rod. Null when the plate or its holes are not sized. */
 export function plateNetVolumeMm3(a: AnchorAssemblyInput): number | null {
   if (!positive(a.plateWidthMm) || !positive(a.plateDepthMm) || !positive(a.plateThicknessMm)) return null;
-  const holes = a.rods && positive(a.holeDiameterMm) ? a.rods.length * (Math.PI / 4) * a.holeDiameterMm * a.holeDiameterMm : 0;
+  // Never label a gross plate as net, or deduct overlapping holes twice.
+  // Read the same geometry errors as the lint, including for direct model edits.
+  if (!positive(a.holeDiameterMm) || !a.rods?.length || a.rods.length > MAX_RODS) return null;
+  if (anchorAssemblyFindings(a).some(f => f.severity === "error")) return null;
+  const holes = a.rods.length * (Math.PI / 4) * a.holeDiameterMm * a.holeDiameterMm;
   const net = a.plateWidthMm * a.plateDepthMm - holes;
   return net > 0 ? net * a.plateThicknessMm : null;
 }

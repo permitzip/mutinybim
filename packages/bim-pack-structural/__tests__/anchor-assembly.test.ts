@@ -240,6 +240,21 @@ describe("plan, section and 3D geometry come from the stored record", () => {
 });
 
 describe("quantities are geometry only", () => {
+  it("withholds net volume and mass for missing or invalid holes without losing the plate count", () => {
+    expect(plateNetVolumeMm3(good({ holeDiameterMm: undefined }))).toBeNull();
+    expect(plateNetVolumeMm3(good({ rods: null }))).toBeNull();
+    expect(plateNetVolumeMm3(good({ rods: [{ x: 0, y: 0 }, { x: 21, y: 0 }] }))).toBeNull();
+    expect(plateNetVolumeMm3(good({ rods: [{ x: 195, y: 0 }] }))).toBeNull();
+    const { elements } = model().head;
+    const el = elements["ab1"]!;
+    if (el.kind !== "component") throw new Error("expected assembly");
+    const edited = { ...el, values: { ...el.values, [ANCHOR_KEYS.holeDiameter]: 0 } };
+    const q = measureElement({ ...elements, [el.id]: edited }, edited)!.values;
+    expect(q["qto.count"]).toBe(1);
+    expect(q["qto.volume"]).toBeUndefined();
+    expect(q["qto.mass"]).toBeUndefined();
+  });
+
   it("nets the holes out of the plate volume and weighs it at nominal steel density", () => {
     const a = readAnchorAssembly(model().head.elements["ab1"]!)!;
     const expected = 400 * 300 * 25 - 4 * (Math.PI / 4) * 22 * 22 * 25;
