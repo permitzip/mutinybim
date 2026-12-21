@@ -9,6 +9,7 @@ import type { ScriptRenderedImage } from "../host";
 import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/render-images";
 import { startRenderProcess } from "./thread";
 import type { ViewRenderAnswer, ViewRenderInput } from "./view-worker";
+import { viewStderr } from "./view-stderr";
 import { RenderJobError } from "./words";
 
 /**
@@ -50,16 +51,12 @@ export interface RenderViewsOptions extends RenderScriptRequestsOptions {
 const PIECE = 500;
 const MEMORY_WATCH_MS = 250;
 const PIPE_CLOSED_MS = 2000;
-const STDERR_KEEP = 4096;
-const HEAP_LIMIT = /Reached heap limit|JavaScript heap out of memory/;
-/** How Node starts that report. */
-const HEAP_DUMP = /^<--- Last few GCs|^FATAL ERROR/;
 const SMALLER = "Draw less in one picture: a tighter 3D crop box, linkedModels: false, or fewer elements in the view.";
 
 interface Renderer {
   readonly child: ChildProcess;
   jobs: number;
-  stderr: string;
+  readonly stderr: ReturnType<typeof viewStderr>;
   idle?: NodeJS.Timeout;
 }
 
@@ -181,15 +178,17 @@ export class ViewRenderers {
         clearTimeout(timer);
         clearInterval(memory);
         signal?.removeEventListener("abort", onAbort);
-        child.off("message", onMessage).off("exit", onExit).off("error", onError);
+        child.off("message", onMessage).off("close", onClose).off("error", onError);
         resolve(why);
       };
       const onAbort = () => finish(STOPPED);
       const onError = (err: Error) => finish(`The view renderer couldn't be reached: ${err.message}.`);
-      const onExit = (code: number | null, by: NodeJS.Signals | null) => finish(
-        HEAP_LIMIT.test(renderer.stderr) || by === "SIGKILL"
-          ? `The drawing ran out of memory and was stopped. ${SMALLER}`
-          : `The view renderer stopped early (${by ?? `exit ${code}`}).`);
+      // An exit can precede the last bytes on stderr. Close waits for the pipes too.
+      const onClose = (code: number | null, by: NodeJS.Signals | null) => {
+        if (renderer.stderr.exhausted) return finish(`The drawing ran out of memory and was stopped. ${SMALLER}`);
+        if (by === "SIGKILL") return finish(`The system stopped the view renderer (SIGKILL), possibly because of memory pressure. ${SMALLER}`);
+        finish(`The view renderer stopped early (${by ?? `exit ${code}`}).`);
+      };
       const onMessage = (message: ViewRenderAnswer) => {
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
@@ -201,10 +200,10 @@ export class ViewRenderers {
       const memory = setInterval(() => {
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`The drawing used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${SMALLER}`);
       }, MEMORY_WATCH_MS);
-      child.on("message", onMessage).on("exit", onExit).on("error", onError);
+      child.on("message", onMessage).on("close", onClose).on("error", onError);
       signal?.addEventListener("abort", onAbort, { once: true });
       if (signal?.aborted) return onAbort();
-      // A renderer that dies closes its pipe a moment before its exit says why: let the exit speak first.
+      // A renderer that dies closes its pipe a moment before its exit says why: let the pipes drain first.
       this.send(child, model, requests, opts, () => settled).catch((err: Error) => setTimeout(() => onError(err), PIPE_CLOSED_MS));
     });
 
@@ -269,22 +268,8 @@ export class ViewRenderers {
       warm.jobs += 1;
       return warm;
     }
-    const renderer: Renderer = { child: this.start(this.limits.heapMb), jobs: 1, stderr: "" };
-    // Its own words go on to the server's log. Out of memory, Node prints pages of addresses: the log gets one line instead.
-    let line = "";
-    let dumping = false;
-    renderer.child.stderr?.setEncoding("utf8").on("data", (text: string) => {
-      renderer.stderr = (renderer.stderr + text).slice(-STDERR_KEEP);
-      const lines = (line + text).split("\n");
-      line = lines.pop() ?? "";
-      for (const said of lines) {
-        if (!dumping && HEAP_DUMP.test(said)) {
-          dumping = true;
-          console.error(`[bim-mcp] a view renderer reached its ${this.limits.heapMb} MB JavaScript limit and was stopped`);
-        }
-        if (!dumping) process.stderr.write(`${said}\n`);
-      }
-    });
+    const child = this.start(this.limits.heapMb);
+    const renderer: Renderer = { child, jobs: 1, stderr: viewStderr(child.stderr, this.limits.heapMb) };
     // One that ends while idle must not be handed the next job.
     renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
     return renderer;
