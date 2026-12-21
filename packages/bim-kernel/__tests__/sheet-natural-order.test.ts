@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, executeCommand, setOrder, sheetsByNumber, compareSheetNumbers, documentIndex, withUpgradePolicy, type Command, type ModelState, type Revision } from "../src";
+import { DEFAULT_SETTINGS, executeCommand, setOrder, sheetsByNumber, compareSheetNumbers, compareSheetReportOrder, documentIndex, withUpgradePolicy, type Command, type ModelState, asRevision } from "../src";
 
 const numbers = (sheets: readonly { readonly number: string }[]): string[] => sheets.map((s) => s.number);
 const sorted = (list: string[]): string[] => numbers(sheetsByNumber(list.map((number, i) => ({ number, id: `s${i}` }))));
@@ -8,7 +8,7 @@ function run(model: ModelState, cmd: Command): ModelState {
   if (!res.ok) throw new Error(res.error.message);
   return res.model;
 }
-const empty: ModelState = { modelId: "m", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+const empty: ModelState = { modelId: "m", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
 
 describe("natural sheet-number order", () => {
   test("the order the owner expects, whatever the creation order", () => {
@@ -55,6 +55,21 @@ describe("natural sheet-number order", () => {
     expect(numbers(setOrder(list))).toEqual(numbers(sheetsByNumber(list)));
   });
 
+  test("reports honor all explicit ranks, then use binding order for ties and unranked rows", () => {
+    const rows = [
+      { number: "A-1", sortOrder: null },
+      { number: "S-10", sortOrder: 10000, sheetId: "z" },
+      { number: "S-1", sortOrder: null },
+      { number: "S-10", sortOrder: 10000, sheetId: "a" },
+      { number: "S-9", sortOrder: 10000 },
+      { number: "M-5", sortOrder: 0 },
+    ];
+    const report = [...rows].sort(compareSheetReportOrder);
+    expect(numbers(report)).toEqual(["M-5", "S-9", "S-10", "S-10", "S-1", "A-1"]);
+    expect(report.map((s) => s.sheetId).filter(Boolean)).toEqual(["a", "z"]);
+    expect(numbers(setOrder(rows))).toEqual(["S-1", "S-9", "S-10", "S-10", "A-1", "M-5"]);
+  });
+
   test("sheets re-sort after create, rename and delete; sortOrder is stored but does not reorder", () => {
     let m = empty;
     m = run(m, { type: "create_level", levelId: "l1", name: "L1", elevationMm: 0 });
@@ -62,10 +77,10 @@ describe("natural sheet-number order", () => {
     m = run(m, { type: "create_sheet", sheetId: "d", number: "S-001", name: "late", sortOrder: 500 });
     const order = (): string[] => numbers(sheetsByNumber(documentIndex(m).sheets));
     expect(order()).toEqual(["S-001", "S-100", "S-107", "S-201"]);
-    expect((m.elements["d" as keyof typeof m.elements] as { props?: { sortOrder?: number } }).props?.sortOrder).toBe(500);
-    m = run(m, { type: "set_sheet_properties", sheetId: "a", number: "S-300" } as Command);
+    expect(documentIndex(m).sheets.find((sheet) => sheet.id === "d")?.props?.sortOrder).toBe(500);
+    m = run(m, { type: "set_sheet_properties", sheetId: "a", number: "S-300" });
     expect(order()).toEqual(["S-001", "S-100", "S-201", "S-300"]);
-    m = run(m, { type: "delete_sheet", sheetId: "b" } as Command);
+    m = run(m, { type: "delete_sheet", sheetId: "b" });
     expect(order()).toEqual(["S-001", "S-100", "S-300"]);
   });
 });

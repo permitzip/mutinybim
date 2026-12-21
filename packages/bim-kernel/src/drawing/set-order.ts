@@ -4,18 +4,23 @@ import type { Sheet } from "../types";
 const DISCIPLINE_ORDER = ["G", "H", "V", "B", "C", "L", "S", "A", "I", "Q", "F", "FP", "P", "D", "M", "E", "T", "R", "X", "Z", "O"];
 
 function designator(number: string): string {
-  return /^[A-Za-z]+/.exec(number.trim())?.[0]?.toUpperCase() ?? "";
+  return /^[A-Za-z]+/.exec(number)?.[0]?.toUpperCase() ?? "";
 }
 
 /** One collator, built once: a comparer per comparison was most of a 30k-row sort. Digit runs compare by value, so S-9 comes before S-10. */
 const NATURAL = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-const rank = (number: string): number => {
-  const i = DISCIPLINE_ORDER.indexOf(designator(number));
+const rank = (prefix: string): number => {
+  const i = DISCIPLINE_ORDER.indexOf(prefix);
   return i < 0 ? DISCIPLINE_ORDER.length : i;
 };
 
-type Ordered = { readonly number: string; readonly id?: string };
+type Ordered = { readonly number: string; readonly id?: string; readonly sheetId?: string };
+type ReportSheet = Ordered & { readonly sortOrder: number | null };
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 /**
  * The one order sheets are listed in, wherever a person sees a list of sheets: discipline designator in binding order
@@ -28,12 +33,17 @@ export function compareSheetNumbers(a: Ordered, b: Ordered): number {
   const an = a.number.trim();
   const bn = b.number.trim();
   if ((an === "") !== (bn === "")) return an === "" ? 1 : -1;
-  const byDiscipline = rank(an) - rank(bn);
-  if (byDiscipline !== 0) return byDiscipline;
   const da = designator(an);
   const db = designator(bn);
-  if (da !== db) return da < db ? -1 : 1;
-  return NATURAL.compare(an, bn) || (an < bn ? -1 : an > bn ? 1 : 0) || ((a.id ?? "") < (b.id ?? "") ? -1 : (a.id ?? "") > (b.id ?? "") ? 1 : 0);
+  if (da !== db) return rank(da) - rank(db) || compareText(da, db);
+  return NATURAL.compare(an, bn) || compareText(an, bn) || compareText(a.id ?? a.sheetId ?? "", b.id ?? b.sheetId ?? "");
+}
+
+/** Reports honor an explicit rank first, even above 9999. Ties and unranked rows follow the printed set. */
+export function compareSheetReportOrder(a: ReportSheet, b: ReportSheet): number {
+  if (a.sortOrder === null && b.sortOrder !== null) return 1;
+  if (a.sortOrder !== null && b.sortOrder === null) return -1;
+  return (a.sortOrder ?? 0) - (b.sortOrder ?? 0) || compareSheetNumbers(a, b);
 }
 
 /** Sheets in natural number order (a new array). The printer, the sheet browser and every sheet picker share it, so a person's sheet list is the page order. */
