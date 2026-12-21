@@ -1,3 +1,5 @@
+import { listDisciplines } from "../disciplines/registry";
+import { activePackSet } from "../packs/scope";
 import type { Sheet } from "../types";
 
 /** Discipline designators in the order a set binds them (National CAD Standard order), unknown prefixes last. */
@@ -10,10 +12,38 @@ function designator(number: string): string {
 /** One collator, built once: a comparer per comparison was most of a 30k-row sort. Digit runs compare by value, so S-9 comes before S-10. */
 const NATURAL = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
-const rank = (prefix: string): number => {
-  const i = DISCIPLINE_ORDER.indexOf(prefix);
-  return i < 0 ? DISCIPLINE_ORDER.length : i;
-};
+/** Resolve aliases once per active set. A registered secondary designator binds with its first standard prefix. */
+function sheetPrefixes() {
+  const set = activePackSet();
+  return set.memo("kernel.sheet#prefixes", () => {
+    const ranks = new Map(DISCIPLINE_ORDER.map((prefix, i) => [prefix, i]));
+    const owners = new Map<string, string>();
+    let longest = 0;
+    for (const row of listDisciplines(set)) {
+      const prefixes = (row.sheetPrefixes ?? []).map((raw) => raw.trim().toUpperCase()).filter(Boolean);
+      const primary = prefixes.find((prefix) => DISCIPLINE_ORDER.includes(prefix));
+      const rank = primary === undefined ? undefined : ranks.get(primary);
+      for (const prefix of prefixes) {
+        if (owners.has(prefix)) continue;
+        owners.set(prefix, row.id);
+        longest = Math.max(longest, prefix.length);
+        if (typeof rank === "number" && !ranks.has(prefix)) ranks.set(prefix, rank);
+      }
+    }
+    return { ranks, owners, longest };
+  });
+}
+
+/** Use the longest registered prefix for the browser heading and new sheet suggestions. */
+export function suggestSheetDiscipline(number: string): string | null {
+  const letters = designator(number.trim());
+  const { owners, longest } = sheetPrefixes();
+  for (let size = Math.min(letters.length, longest); size > 0; size--) {
+    const owner = owners.get(letters.slice(0, size));
+    if (owner !== undefined) return owner;
+  }
+  return null;
+}
 
 type Ordered = { readonly number: string; readonly id?: string; readonly sheetId?: string };
 type ReportSheet = Ordered & { readonly sortOrder: number | null };
@@ -35,7 +65,10 @@ export function compareSheetNumbers(a: Ordered, b: Ordered): number {
   if ((an === "") !== (bn === "")) return an === "" ? 1 : -1;
   const da = designator(an);
   const db = designator(bn);
-  if (da !== db) return rank(da) - rank(db) || compareText(da, db);
+  if (da !== db) {
+    const { ranks } = sheetPrefixes();
+    return (ranks.get(da) ?? DISCIPLINE_ORDER.length) - (ranks.get(db) ?? DISCIPLINE_ORDER.length) || compareText(da, db);
+  }
   return NATURAL.compare(an, bn) || compareText(an, bn) || compareText(a.id ?? a.sheetId ?? "", b.id ?? b.sheetId ?? "");
 }
 

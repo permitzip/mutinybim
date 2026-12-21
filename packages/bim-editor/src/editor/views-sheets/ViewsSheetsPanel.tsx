@@ -281,22 +281,23 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
   }, [model, viewSortBy, effectivePropsOf])
   const customViewGroups = useMemo(() => {
     if (!model || viewGroupBy === 'type') return null
-    const buckets = new Map<string, { readonly label: string; minSort: number; readonly items: ViewElement[] }>()
+    const buckets = new Map<string, { readonly label: string; readonly number: string; minSort: number; readonly items: ViewElement[] }>()
     for (const v of visibleViews) {
       const ep = effectivePropsOf(v)
       let label: string
+      let number = ''
       if (viewGroupBy === 'discipline') {
         label = ep.browserGroup?.trim() || disciplineDisplayLabel(ep.discipline)
       } else if (viewGroupBy === 'level') {
         label = viewLevelLabel(model, v) ?? 'Unassociated (Diagrams / Schedules)'
       } else {
-        const sh = sheetNumberOf.get(v.id)
-        label = sh ? `Sheet ${sh}` : 'Unplaced views'
+        number = sheetNumberOf.get(v.id) ?? ''
+        label = number ? `Sheet ${number}` : 'Unplaced views'
       }
       const sort = ep.sortOrder ?? Number.MAX_SAFE_INTEGER
       let b = buckets.get(label)
       if (!b) {
-        b = { label, minSort: sort, items: [] }
+        b = { label, number, minSort: sort, items: [] }
         buckets.set(label, b)
       }
       b.minSort = Math.min(b.minSort, sort)
@@ -305,6 +306,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
     for (const b of buckets.values()) b.items.sort(sortViews)
     return [...buckets.values()]
       .sort((a, b) => {
+        if (viewGroupBy === 'sheet') return compareSheetNumbers(a, b)
         if (viewGroupBy === 'discipline') {
           const da = DISCIPLINE_ORDER[a.label] ?? 80
           const db = DISCIPLINE_ORDER[b.label] ?? 80
@@ -346,7 +348,7 @@ export function ViewsSheetsPanel({ model, canEdit, blockedReason, open, onOpen, 
       b.items.push(s)
     }
     // Groups follow their first sheet in number order; the sheets inside are already in it.
-    return [...buckets.values()].sort((a, b) => compareSheetNumbers(a.items[0]!, b.items[0]!) || a.label.localeCompare(b.label))
+    return [...buckets.values()]
   }, [sheets])
 
   // On large projects, mount just the group headings and the active branch.

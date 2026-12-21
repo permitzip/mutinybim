@@ -30,6 +30,10 @@ describe("natural sheet-number order", () => {
     expect(sorted(["M-101", "A-001", "S-201", "G-001", "Z9-1", "S-001"])).toEqual(["G-001", "S-001", "S-201", "A-001", "M-101", "Z9-1"]);
   });
 
+  test("registered secondary prefixes stay with their discipline and unregistered prefixes stay last", () => {
+    expect(sorted(["M-1", "AD-1", "A-2", "AAA-1", "S-2"])).toEqual(["S-2", "A-2", "AD-1", "M-1", "AAA-1"]);
+  });
+
   test("equal, duplicate, missing and odd numbers give one stable answer", () => {
     expect(sorted(["S-1", "S-001"])).toEqual(sorted(["S-001", "S-1"]));
     expect(sorted(["", "S-1", "A-1"])).toEqual(["S-1", "A-1", ""]);
