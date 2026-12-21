@@ -1,3 +1,4 @@
+import { DEFAULT_UNIT_SYSTEM, fineLengthText, lengthText, type UnitSystem } from "../display-units";
 import { distanceToOutline } from "../geometry";
 import { pointInPolygon } from "../drawing/polygon-clip";
 import type { Slab, SlabEdgeRun, SlabEdgeThickening, Vec2 } from "../types";
@@ -157,11 +158,11 @@ function resolveRun(ring: readonly Vec2[], run: SlabEdgeRun): Resolution | null 
 }
 
 /** A thickening's own dimension problem, in words, or null. Checked before any geometry. */
-export function edgeThickeningDimensionProblem(t: Pick<SlabEdgeThickening, "widthMm" | "depthMm" | "profile" | "bottomWidthMm">): string | null {
+export function edgeThickeningDimensionProblem(t: Pick<SlabEdgeThickening, "widthMm" | "depthMm" | "profile" | "bottomWidthMm">, units: UnitSystem = DEFAULT_UNIT_SYSTEM): string | null {
   const dim = (v: unknown, name: string): string | null => {
     if (typeof v !== "number" || !Number.isFinite(v)) return `${name} must be a number`;
-    if (v <= 0) return `${name} must be more than 0 mm`;
-    if (v > EDGE_THICKENING_MAX_MM) return `${name} can be at most ${EDGE_THICKENING_MAX_MM} mm`;
+    if (v <= 0) return `${name} must be more than 0`;
+    if (v > EDGE_THICKENING_MAX_MM) return `${name} can be at most ${lengthText(EDGE_THICKENING_MAX_MM, units, { round: "down" })}`;
     return null;
   };
   if (t.profile !== "rectangular" && t.profile !== "tapered") return `Its profile "${String(t.profile)}" isn't one this version draws (rectangular or tapered)`;
@@ -307,6 +308,7 @@ function build(
   edges: readonly number[],
   startCap: Cap,
   endCap: Cap,
+  units: UnitSystem,
 ): Built | string {
   const n = ring.length;
   const outer: Vec2[] = [];
@@ -328,7 +330,7 @@ function build(
         const at1 = innerPoints(ring, edges, startCap, endCap, 1);
         const shrink = typeof at1 === "string" ? null : e.len - dot(sub(at1[i + 1]!, at1[i]!), { x: (e.b.x - e.a.x) / e.len, y: (e.b.y - e.a.y) / e.len });
         const most = shrink && shrink > 0 ? Math.floor(((e.len - MIN_INNER_MM) / shrink) * 10) / 10 : null;
-        return `${w} mm is too wide for edge ${edges[i]! + 1}: its inner side closes up${most !== null && most > 0 ? ` (at most ${most} mm there)` : ""}`;
+        return `${fineLengthText(w, units)} is too wide for edge ${edges[i]! + 1}: its inner side closes up${most !== null && most > 0 ? ` (at most ${lengthText(most, units, { round: "down" })} there)` : ""}`;
       }
     }
   }
@@ -374,24 +376,26 @@ function slabHoles(slab: Slab): readonly (readonly Vec2[])[] {
   return slab.placement?.kind === "area" && slab.placement.holes ? slab.placement.holes : [];
 }
 
-const cache = new WeakMap<Slab, SlabEdgeThickeningRead>();
+// Refusal text depends on display units even when the slab itself is unchanged.
+const cache = new WeakMap<Slab, Partial<Record<UnitSystem, SlabEdgeThickeningRead>>>();
 
 /**
  * Every thickening a slab keeps, resolved against its current outline: the
  * ones with a body and a volume, and the dormant ones with why. A slab with
  * none (every slab drawn before this) answers an empty read.
  */
-export function readSlabEdgeThickenings(slab: Slab): SlabEdgeThickeningRead {
+export function readSlabEdgeThickenings(slab: Slab, units: UnitSystem = DEFAULT_UNIT_SYSTEM): SlabEdgeThickeningRead {
   const list = slab.edgeThickenings;
   if (!list || list.length === 0) return EMPTY;
-  const hit = cache.get(slab);
+  const prior = cache.get(slab);
+  const hit = prior?.[units];
   if (hit) return hit;
-  const read = compute(slab, list);
-  cache.set(slab, read);
+  const read = compute(slab, list, units);
+  cache.set(slab, { ...prior, [units]: read });
   return read;
 }
 
-function compute(slab: Slab, list: readonly SlabEdgeThickening[]): SlabEdgeThickeningRead {
+function compute(slab: Slab, list: readonly SlabEdgeThickening[], units: UnitSystem): SlabEdgeThickeningRead {
   const dormant: DormantEdgeThickening[] = [];
   const ring = outlineCcw(slab.outline);
   const holes = slabHoles(slab);
@@ -404,7 +408,7 @@ function compute(slab: Slab, list: readonly SlabEdgeThickening[]): SlabEdgeThick
   const claimed = new Map<number, string>();
   const found: Array<{ t: SlabEdgeThickening; res: Resolution }> = [];
   for (const t of list) {
-    const problem = edgeThickeningDimensionProblem(t);
+    const problem = edgeThickeningDimensionProblem(t, units);
     if (problem) {
       gone(t, "invalid", problem);
       continue;
@@ -430,7 +434,7 @@ function compute(slab: Slab, list: readonly SlabEdgeThickening[]): SlabEdgeThick
     const last = res.edges[res.edges.length - 1]!;
     const startCap: Cap = claimed.has((first - 1 + n) % n) ? "mitre" : "square";
     const endCap: Cap = claimed.has((last + 1) % n) ? "mitre" : "square";
-    const built = build(ring, holes, t, res.edges, startCap, endCap);
+    const built = build(ring, holes, t, res.edges, startCap, endCap, units);
     if (typeof built === "string") {
       gone(t, "invalid", built);
       continue;

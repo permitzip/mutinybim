@@ -117,8 +117,8 @@ describe("slab edge thickenings: validation", () => {
     ["depth 0", { depthMm: 0 }, /more than 0/],
     ["negative depth", { depthMm: -1 }, /more than 0/],
     ["not a number", { widthMm: Number.NaN }, /.+/],
-    ["wider than the limit", { widthMm: 5001 }, /at most 5000/],
-    ["deeper than the limit", { depthMm: 5001 }, /at most 5000/],
+    ["wider than the limit", { widthMm: 5001 }, /at most 16'/],
+    ["deeper than the limit", { depthMm: 5001 }, /at most 16'/],
     ["tapered without a bottom width", { profile: "tapered" }, /needs a bottom width/],
     ["tapered wider at the bottom", { profile: "tapered", bottomWidthMm: 300 }, /less than its width/],
     ["tapered with a zero bottom", { profile: "tapered", bottomWidthMm: 0 }, /more than 0/],
@@ -160,7 +160,10 @@ describe("slab edge thickenings: validation", () => {
     const m = slabLog([{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 400 }, { x: 0, y: 400 }]);
     const message = m.refused(thicken(0, { edgeCount: 3, widthMm: 250 }));
     expect(message).toMatch(/too wide for edge 2/);
-    expect(message).toMatch(/at most 199\./);
+    expect(message).toMatch(/at most 0'[- ]*7 13\/16/);
+    m.ok({ type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" });
+    expect(m.refused(thicken(0, { edgeCount: 3, widthMm: 250 }))).toContain("at most 199 mm");
+    expect(m.refused(thicken(0, { widthMm: 5001 }))).toMatch(/at most 5\s000 mm/);
     m.ok(thicken(0, { edgeCount: 3, widthMm: 150 }));
   });
 

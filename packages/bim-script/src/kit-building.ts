@@ -1812,7 +1812,7 @@ export const building = {
     const reversed = ccw.length === n && n > 0 && ccw[0] !== slab.outline[0];
     // A counter-clockwise outline edge as the stored edge it is: a clockwise outline is walked backwards.
     const stored = (e: number): number => (reversed ? (((n - 2 - e) % n) + n) % n : e);
-    const read = readSlabEdgeThickenings(slab);
+    const read = readSlabEdgeThickenings(slab, onWorkingIfAny(ctx, unitSystemOf) ?? "imperial");
     const rows = slab.outline.map((from, edge) => {
       const to = slab.outline[(edge + 1) % n]!;
       return { edge, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y }, length: len(Math.hypot(to.x - from.x, to.y - from.y)) };

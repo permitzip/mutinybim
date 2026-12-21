@@ -942,6 +942,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
       writable(slab);
       if (!peerReads(SLABS_EDGE_THICKENING_FEATURE)) refuse("invalid_value", "This model server does not support turned-down slab edges yet.", [slab.id]);
       const base = current(slab);
+      const units = unitSystemOf(model);
       const list = [...(base.edgeThickenings ?? [])];
       const at = list.findIndex((t) => t.id === command.thickeningId);
       const name = coreElementName(slab);
@@ -953,7 +954,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         const spec = command.thickening;
         const profile = spec.profile ?? "rectangular";
         const dims = { widthMm: roundDim(spec.widthMm), depthMm: roundDim(spec.depthMm), profile, ...(spec.bottomWidthMm !== undefined ? { bottomWidthMm: roundDim(spec.bottomWidthMm) } : {}) } as const;
-        const problem = edgeThickeningDimensionProblem(dims);
+        const problem = edgeThickeningDimensionProblem(dims, units);
         if (problem) refuse("invalid_value", `${name}'s edge thickening ${command.thickeningId}: ${problem}`, [slab.id]);
         let run = at >= 0 ? list[at]!.run : null;
         if (spec.edge !== undefined) {
@@ -967,13 +968,13 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         else if (list.length >= EDGE_THICKENINGS_MAX) refuse("invalid_value", `${name} already has ${EDGE_THICKENINGS_MAX} edge thickenings`, [slab.id]);
         else list.push(next);
         // It must fit: dormant at once means its edge is gone, it is too wide, or it overlaps another band.
-        const after = readSlabEdgeThickenings({ ...base, edgeThickenings: list });
+        const after = readSlabEdgeThickenings({ ...base, edgeThickenings: list }, units);
         const bad = after.dormant.find((d) => d.thickening.id === next!.id);
         if (bad) refuse("invalid_value", `${name}'s edge thickening ${next.id} can't be drawn: ${bad.reason}`, [slab.id]);
       }
       // Whatever worked before still must: an edit may not quietly switch another thickening off.
-      const was = readSlabEdgeThickenings(base).resolved;
-      const now = readSlabEdgeThickenings({ ...base, edgeThickenings: list });
+      const was = readSlabEdgeThickenings(base, units).resolved;
+      const now = readSlabEdgeThickenings({ ...base, edgeThickenings: list }, units);
       const lost = was.find((r) => now.dormant.some((d) => d.thickening.id === r.thickening.id));
       if (lost) refuse("invalid_value", `${name}'s edge thickening ${lost.thickening.id} would stop fitting after this change: ${now.dormant.find((d) => d.thickening.id === lost.thickening.id)!.reason}`, [slab.id]);
       const out: Record<string, unknown> = { ...base };
