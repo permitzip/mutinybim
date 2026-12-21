@@ -1,6 +1,7 @@
 /** @jest-environment node */
-import { anchorStatus, anchoredTo, foundationsOf, supportedBy, type BimElement } from "../src";
+import { asElementId, commandSchema, executeCommand, withUpgradePolicy, anchorStatus, anchoredTo, foundationsOf, supportedBy, type BimElement } from "../src";
 import { readCoreElement } from "../src/elements/read";
+import { placementIndex } from "../src/placement/anchor-index";
 import { Log, element, twoLevels } from "./a13a-fixtures";
 
 /** A synthetic frame: grids 1 and 2 (vertical) and A and B (horizontal), columns C1 and C2, pad footings F1 and F2. */
@@ -75,6 +76,50 @@ describe("set_element_anchor: the footing follows its anchor", () => {
     m.ok(moveGrid("gB", -2000, 5400, 8000, 5400));
     expect(footingPos(m, "F2").flat).toEqual({ x: 6500, y: 5400 });
     expect(anchoredTo(m.head.elements, "g2" as never)).toEqual(["F2"]);
+  });
+
+  it("tracks the source chain and supports for concurrent previews", () => {
+    const m = frame();
+    m.ok({ type: "set_element_anchor", elementId: "F1", anchor: { kind: "element", id: "C1" } });
+    const preview = (command: unknown) => withUpgradePolicy(() => true, () => executeCommand(m.head, commandSchema.parse(command)));
+    const anchor = preview({ type: "set_element_anchor", elementId: "F2", anchor: { kind: "element", id: "F1" } });
+    const supports = preview({ type: "set_element_supports", elementId: "F2", supports: ["C2"] });
+    if (!anchor.ok || !supports.ok) throw new Error("Placement preview refused");
+    expect(anchor.readSet).toMatchObject({ F1: element(m.head, "F1").version, C1: element(m.head, "C1").version });
+    expect(supports.readSet).toMatchObject({ C2: element(m.head, "C2").version });
+  });
+
+  it("prints grid offsets in the selected units without changing coordinates", () => {
+    const m = frame();
+    const command = commandSchema.parse({ type: "set_element_anchor", elementId: "F1", anchor: { kind: "grid_offset", gridId: "gB", alongMm: 609.6, offsetMm: 304.8 } });
+    const run = () => withUpgradePolicy(() => true, () => executeCommand(m.head, command));
+    const imperial = run();
+    m.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const metric = run();
+    if (!imperial.ok || !metric.ok) throw new Error("Grid anchor refused");
+    expect(imperial.summary?.[0]).toContain(`2'-0" along grid line gB, 1'-0" off it`);
+    expect(metric.summary?.[0]).toContain("610 mm along grid line gB, 305 mm off it");
+    expect(element(imperial.model, "F1")).toEqual(element(metric.model, "F1"));
+  });
+
+  it("carries reverse links through moves, re-anchoring and undo without changing previous snapshots", () => {
+    const m = frame();
+    const c1 = asElementId("C1");
+    const c2 = asElementId("C2");
+    m.ok({ type: "set_element_anchor", elementId: "F1", anchor: { kind: "element", id: c1 } });
+    m.ok({ type: "set_element_supports", elementId: "F1", supports: [c1] });
+    const before = m.head.elements;
+    const cached = placementIndex(before);
+    m.ok(place("C1", 200, 500));
+    expect(placementIndex(m.head.elements)).toBe(cached);
+    const edit = m.ok({ type: "set_element_anchor", elementId: "F1", anchor: { kind: "element", id: c2 } });
+    expect(anchoredTo(m.head.elements, c1)).toEqual([]);
+    expect(anchoredTo(m.head.elements, c2)).toEqual(["F1"]);
+    expect(anchoredTo(before, c1)).toEqual(["F1"]);
+    expect(foundationsOf(m.head.elements, c1)).toEqual(["F1"]);
+    m.ok({ type: "undo", revision: edit.revision });
+    expect(anchoredTo(m.head.elements, c1)).toEqual(["F1"]);
+    expect(anchoredTo(m.head.elements, c2)).toEqual([]);
   });
 
   it("grid_offset sits along and off one grid line, and follows it", () => {

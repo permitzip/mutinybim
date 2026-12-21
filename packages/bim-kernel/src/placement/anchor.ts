@@ -207,13 +207,18 @@ export function supportsOfElement(el: BimElement | undefined): readonly ElementI
  * The chain of anchored components from `sources` that reaches `target`, as ids (target last), or null when none
  * does. Used to refuse an anchor that would make a component follow something that follows it.
  */
-export function anchorCycle(elements: Elements, target: ElementId, sources: readonly ElementId[]): readonly ElementId[] | null {
+export function anchorCycle(
+  elements: Elements,
+  target: ElementId,
+  sources: readonly ElementId[],
+  read: (id: ElementId) => BimElement | undefined = id => elements[id],
+): readonly ElementId[] | null {
   const seen = new Set<ElementId>();
   const walk = (id: ElementId, path: readonly ElementId[]): readonly ElementId[] | null => {
     if (id === target) return [...path, id];
     if (seen.has(id)) return null;
     seen.add(id);
-    const anchor = anchorOfElement(elements[id]);
+    const anchor = anchorOfElement(read(id));
     if (!isAttached(anchor)) return null;
     for (const next of anchorSources(anchor)) {
       const found = walk(next, [...path, id]);

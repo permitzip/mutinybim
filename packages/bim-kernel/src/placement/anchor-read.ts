@@ -1,6 +1,6 @@
-import { elementsOfKind } from "../store";
+import { placementIndex } from "./anchor-index";
 import type { BimElement, ElementId, Vec2 } from "../types";
-import { anchorOfElement, anchorSources, isAttached, resolvePlacementAnchor, supportsOfElement, unresolvedSupports, type PlacementAnchor } from "./anchor";
+import { anchorOfElement, isAttached, resolvePlacementAnchor, supportsOfElement, unresolvedSupports, type PlacementAnchor } from "./anchor";
 
 /**
  * Reads of the two relationships, both ways. Neither read derives a load or says anything about analytical support:
@@ -18,19 +18,12 @@ export function supportedBy(elements: Elements, componentId: ElementId): { reado
 
 /** The components that record `elementId` among what they support (footings under a column, pedestals under a plate), by id. */
 export function foundationsOf(elements: Elements, elementId: ElementId): readonly ElementId[] {
-  const out: ElementId[] = [];
-  for (const c of elementsOfKind(elements, "component")) if (supportsOfElement(c).includes(elementId)) out.push(c.id);
-  return out.sort();
+  return [...(placementIndex(elements).supports.get(elementId) ?? [])].sort();
 }
 
 /** The components whose position follows `elementId` (attached anchors only), by id. */
 export function anchoredTo(elements: Elements, elementId: ElementId): readonly ElementId[] {
-  const out: ElementId[] = [];
-  for (const c of elementsOfKind(elements, "component")) {
-    const anchor = anchorOfElement(c);
-    if (isAttached(anchor) && anchorSources(anchor).includes(elementId)) out.push(c.id);
-  }
-  return out.sort();
+  return [...(placementIndex(elements).anchors.get(elementId) ?? [])].sort();
 }
 
 export interface AnchorStatus {

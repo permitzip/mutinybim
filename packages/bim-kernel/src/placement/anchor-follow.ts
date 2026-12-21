@@ -1,6 +1,6 @@
 import { refuse, registerEditHook } from "../command-core";
 import { decidingUndo } from "../elements/feature";
-import { elementsOfKind } from "../store";
+import { placementsAfterEdit } from "./anchor-index";
 import type { BimElement, Component, ElementId, ModelState, Vec2 } from "../types";
 import { anchorOfElement, anchorSources, isAttached, resolvePlacementAnchor, holdingPosition, type PlacementAnchor } from "./anchor";
 
@@ -16,7 +16,7 @@ import { anchorOfElement, anchorSources, isAttached, resolvePlacementAnchor, hol
  * - an edit that leaves an anchor unresolvable for any other reason (two grid lines moved parallel, a source that is
  *   no longer a point) is refused in words naming the component, so an attached component is always resolvable.
  *
- * Cost: one pass over the model's components when the edit changed or removed an existing element. An edit that only
+ * Cost: one cold component lookup, then changed anchor links and reachable followers. An edit that only
  * adds elements, or whose changes touch no anchored component's source, writes nothing.
  */
 
@@ -71,20 +71,8 @@ export function followAnchors(base: ModelState, working: Record<string, BimEleme
     if (held.ok) write(el, withAnchor(el, held.anchor));
   }
 
-  // Reverse map of what follows what, once: source id -> components anchored to it.
-  const dependents = new Map<ElementId, ElementId[]>();
-  let anyAnchored = false;
-  for (const c of elementsOfKind(working, "component")) {
-    const anchor = anchorOfElement(c);
-    if (!isAttached(anchor)) continue;
-    anyAnchored = true;
-    for (const s of anchorSources(anchor)) {
-      const list = dependents.get(s);
-      if (list) list.push(c.id);
-      else dependents.set(s, [c.id]);
-    }
-  }
-  if (!anyAnchored) return;
+  // Overlay this command's relationships without caching the mutable draft.
+  const dependents = placementsAfterEdit(base.elements, working, touchedIds).anchors;
 
   // Everything that follows a changed element, directly or down a chain.
   const affected = new Set<ElementId>();

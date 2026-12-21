@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import { finish, refuse, type ExecuteResult } from "../command-core";
+import { lengthText, unitSystemOf } from "../display-units";
 import { PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { elementCoreWritable, peerReads } from "../elements/feature";
 import { ELEMENT_ID_MAX_LENGTH } from "../ids";
@@ -62,14 +63,14 @@ function checkSources(reader: TrackedReader, self: Component, anchor: PlacementA
   if (new Set(ids).size !== ids.length) refuse("invalid_value", `An anchor names each element once; ${ids.join(", ")} repeats one`, [self.id]);
   for (const sourceId of ids) {
     if (sourceId === self.id) refuse("invalid_value", `${self.id} can't be anchored to itself`, [self.id]);
-    const el = elements[sourceId];
+    const el = reader.find(sourceId);
     if (!el || ("deleted" in el && el.deleted)) refuse("element_not_found", `${sourceId} doesn't exist, so ${self.id} can't be anchored to it. An element from a linked model can't be followed; bring it into this model first`, [self.id]);
     if (anchor.kind.startsWith("grid") && el.kind !== "grid") refuse("wrong_kind", `${sourceId} is a ${el.kind.replace(/_/g, " ")}, not a grid line`, [sourceId as ElementId]);
     if ((anchor.kind === "element" || anchor.kind === "centroid") && anchorPointOf(el) === null) {
       refuse("wrong_kind", `${sourceId} is a ${el.kind.replace(/_/g, " ")} with no single plan point to follow; anchor to a grid intersection, or to a point-placed element such as a column`, [sourceId as ElementId]);
     }
   }
-  const loop = anchorCycle(elements, self.id, ids);
+  const loop = anchorCycle(elements, self.id, ids, id => reader.find(id));
   if (loop) refuse("invalid_value", `That would make ${self.id} follow something that follows it (${[self.id, ...loop].join(" -> ")}). Break the loop by anchoring one of them to something else or to free`, [self.id]);
 }
 
@@ -84,6 +85,7 @@ export function executeAnchorCommand(reader: TrackedReader, working: Record<stri
     if (new Set(list).size !== list.length) refuse("invalid_value", "A support is named once; the list repeats one", [el.id]);
     for (const sid of list) {
       if (sid === el.id) refuse("invalid_value", `${el.id} can't support itself`, [el.id]);
+      reader.find(asElementId(sid));
       if (!isSupportReference(reader.model.elements, sid)) refuse("element_not_found", `${sid} isn't an element of this model (or a linked model's element key), so ${el.id} can't be recorded as supporting it`, [el.id]);
     }
     const { supports: _old, ...rest } = el;
@@ -122,6 +124,7 @@ export function executeAnchorCommand(reader: TrackedReader, working: Record<stri
   }
   working[el.id] = { ...next, anchor } as Component;
   const edit = { elementId: el.id, field: "anchor", value: canonicalJson(anchor) };
-  const words = anchor.kind === "free" ? "free (placed by hand)" : anchor.kind === "element" ? `to ${anchor.id}` : anchor.kind === "centroid" ? `to the centroid of ${anchor.ids.join(", ")}` : anchor.kind === "grid_intersection" ? `to the intersection of grid lines ${anchor.gridIds.join(" and ")}` : `${anchor.alongMm} mm along grid line ${anchor.gridId}, ${anchor.offsetMm} mm off it`;
+  const units = unitSystemOf(reader.model);
+  const words = anchor.kind === "free" ? "free (placed by hand)" : anchor.kind === "element" ? `to ${anchor.id}` : anchor.kind === "centroid" ? `to the centroid of ${anchor.ids.join(", ")}` : anchor.kind === "grid_intersection" ? `to the intersection of grid lines ${anchor.gridIds.join(" and ")}` : `${lengthText(anchor.alongMm, units)} along grid line ${anchor.gridId}, ${lengthText(anchor.offsetMm, units)} off it`;
   return finish(reader, working, [el.id], [edit], () => [{ kind: "field_equals", ...edit }], { summary: [`Anchored ${el.id} ${words}${command.holdPosition ? ", where it stands" : ""}`] });
 }
