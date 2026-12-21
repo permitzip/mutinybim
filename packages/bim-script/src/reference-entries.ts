@@ -48,6 +48,12 @@ export interface KitRecipe {
 const KIT = 'import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";';
 
 const layout = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "layout",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
+/** One grid line pair, a column and a footing at 1/A: the setup the foundation-anchor entries share. */
+const FOUNDATION_GRID = `    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });`;
+
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
@@ -1711,6 +1717,62 @@ export default defineScript({
     topics: ["pile", "piles", "pile cap", "deep foundation", "foundation", "drilled shaft", "concrete", "structure"],
   },
   {
+    name: "building.anchor",
+    summary: "Make a footing's (or any placed component's) plan position follow an anchor, kept apart from what it supports. `to` is `{ kind: \"element\", id }` (a column, a pedestal, an imported member: any class, by id), `{ kind: \"centroid\", ids }` (the middle of elements you choose), `{ kind: \"grid_intersection\", grids: [a, b] }`, `{ kind: \"grid_offset\", grid, along, offset }` (along a grid line from its start, offset to its left) or `{ kind: \"free\" }` (deliberately attached to nothing: a combined footing placed by hand). `dx`/`dy` (model x and y) are an eccentric offset from the anchor point. The footing moves there at once, unless `hold: true`: it stays where it stands and the offset is worked out, so an existing footing is attached in place. After that, moving the column or a grid line moves the footing in the same edit (one undo restores both), and so on down a chain (a pedestal anchored to a footing anchored to a column). Moving the footing by hand keeps the anchor and becomes its offset. Deleting what it follows leaves it where it was, marked detached (`building.anchorStatus` says `detached` and which ids were lost; anchor it again to re-attach). Refused, in words: an id that doesn't exist or is a linked model's element (bring it into this model first), a line element (a wall or beam has no single point), the same element twice, parallel grid lines, a cycle (an element that follows it back), a locked footing that would have to move, and a model server that doesn't store element fields yet. An edit that would turn an anchored pair of grid lines parallel is refused too. An anchor derives no load and states no support: use `building.supports` for what a footing carries.",
+    signature: "anchor(ctx: ScriptContext, element: string, to: AnchorSpec, opts?: { readonly hold?: boolean }): void",
+    example: KIT_EXAMPLE_SOURCES["foundation-anchors"]!,
+    topics: ["anchor", "anchor footing", "associative placement", "footing follows column", "footing at grid intersection", "grid intersection", "eccentric footing", "footing offset", "attach footing", "follow grid", "detached", "dependency cycle", "foundation placement", "combined footing", "centroid"],
+  },
+  {
+    name: "building.unanchor",
+    summary: "Clear an element's anchor; it stays where it is and follows nothing. Refused when it has none.",
+    signature: "unanchor(ctx: ScriptContext, element: string): void",
+    example: layout(`${FOUNDATION_GRID}\n    building.anchor(ctx, ftg, { kind: "element", id: col });\n    building.unanchor(ctx, ftg);`),
+    topics: ["unanchor", "detach footing", "clear anchor", "stop following"],
+  },
+  {
+    name: "building.supports",
+    summary: "Record what a footing (or any component) is built to carry: all of them, replacing the list (`[]` clears). Any element id, imported ones included, with no reclassification; an id from a linked model (`linked:<model>:<GlobalId>`) is kept as the reference it is. Geometry and bookkeeping only: it moves nothing, derives no load, and is not a statement of analytical support, load transfer or an engineer's check (the Structural add-on works out which column bears on which footing from plan geometry alone, and neither reads the other). A combined footing under two columns lists both and is anchored `free` (or to the centroid you choose), so it does not follow one column just because it supports it. A deleted support stays in the list and reads as unresolved in `building.supportedBy`.",
+    signature: "supports(ctx: ScriptContext, element: string, supports: readonly string[]): void",
+    example: layout(`${FOUNDATION_GRID}\n    building.supports(ctx, ftg, [col]);`),
+    topics: ["supports", "footing supports column", "combined footing", "supported elements", "foundation relationship", "imported column", "pedestal supports", "bearing record"],
+  },
+  {
+    name: "building.supportedBy",
+    summary: "What a component is recorded as supporting: `supports` (ids that name an element, or a linked model's key) and `unresolved` (ids that no longer name an element). Reads the record; derives nothing.",
+    signature: "supportedBy(ctx: ScriptContext, element: string): { readonly supports: readonly string[]; readonly unresolved: readonly string[] }",
+    example: layout(`${FOUNDATION_GRID}\n    building.supports(ctx, ftg, [col]);\n    ctx.report("Supports", building.supportedBy(ctx, ftg));`),
+    topics: ["supported by", "what does this footing support", "footing supports", "unresolved support"],
+  },
+  {
+    name: "building.foundationsOf",
+    summary: "The footings (components) that record `element` among what they support, by id, sorted: which footing is under this column. Needs the whole model (`reads: { all: true }`). It reads what was recorded with `building.supports`; a column that merely stands on a footing in plan has no record until you add one.",
+    signature: "foundationsOf(ctx: ScriptContext, element: string): readonly string[]",
+    example: layout(`${FOUNDATION_GRID}\n    building.supports(ctx, ftg, [col]);\n    ctx.report("Footings under the column", building.foundationsOf(ctx, col));`, "{ all: true }"),
+    topics: ["foundations of", "footing under column", "which footing", "reverse lookup", "footings of a column"],
+  },
+  {
+    name: "building.anchoredTo",
+    summary: "The components whose position follows `element` (attached anchors only, not detached or free), by id, sorted: what moves when this column or grid line moves. Needs the whole model (`reads: { all: true }`).",
+    signature: "anchoredTo(ctx: ScriptContext, element: string): readonly string[]",
+    example: layout(`${FOUNDATION_GRID}\n    building.anchor(ctx, ftg, { kind: "element", id: col });\n    ctx.report("Follows the column", building.anchoredTo(ctx, col));`, "{ all: true }"),
+    topics: ["anchored to", "what follows this column", "dependents", "what moves with a grid line"],
+  },
+  {
+    name: "building.anchorStatus",
+    summary: "One component's anchor: `state` is none (no anchor), free, attached (with `resolved`, where the anchor puts it, and `position`) or detached (with `lost`, the deleted ids). `problem` explains an attached anchor that can't be resolved (old or merged data; edits that cause it are refused).",
+    signature: "anchorStatus(ctx: ScriptContext, element: string): AnchorRead",
+    example: layout(`${FOUNDATION_GRID}\n    building.anchor(ctx, ftg, { kind: \"element\", id: col });\n    ctx.report("Anchor", building.anchorStatus(ctx, ftg));`),
+    topics: ["anchor status", "detached anchor", "is this footing attached", "footing drift"],
+  },
+  {
+    name: "building.gridIntersection",
+    summary: "Where two grid lines cross, as infinite lines, as a plan point (lengths). Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, or the two lines are parallel. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: \"grid_intersection\", grids }`.",
+    signature: "gridIntersection(ctx: ScriptContext, a: string, b: string): { readonly x: Measure; readonly y: Measure }",
+    example: layout(`${FOUNDATION_GRID}\n    ctx.report("1/A", building.gridIntersection(ctx, g1, gA));`),
+    topics: ["grid intersection", "where grids cross", "grid crossing point", "column at grid", "grid point"],
+  },
+  {
     name: "building.furniture",
     summary: "A piece of furniture or casework (`category`): a `width` by `depth` box centred at `at` on `level`, `height` tall from `baseOffset` above the floor (an upper cabinet starts above it); returns its id. It is drawn in 3D and exported to IFC at that height. Without `height` it is drawn at its category's usual height (furniture 760 mm, casework 900 mm). Furniture and casework brought in from an IFC file keep the file's height and base.",
     signature: "furniture(ctx: ScriptContext, spec: { readonly level: string; readonly at: PlanPoint; readonly width: Measure; readonly depth?: Measure; readonly height?: Measure; readonly baseOffset?: Measure; readonly category?: \"furniture\" | \"casework\"; readonly rotationDeg?: number; readonly label?: string; readonly typeId?: string; readonly values?: Readonly<Record<string, number | string | boolean>>; readonly id?: string }): string",
@@ -2716,8 +2778,8 @@ export default defineScript({
   },
   {
     name: "documents.dimension",
-    summary: "A dimension between two points in a view, tied to elements with refs so it follows them; returns its id. On a locked, orthographic saved 3D view give `from` and `to` as model points (`{ x, y, z }`) or points on elements (`{ element, at? }`, which follow the element), or `along: { element, edge: \"length\" | \"width\" | \"height\" }` for one edge of its body: it prints the true distance in the model, never the shortened length on paper (`axis` measures along one model axis). Refused, in words, on a perspective view and along a direction the view looks straight down. See the annotated-3d-detail example.",
-    signature: "dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: \"linear\" | \"aligned\"; id?: string } | Dimension3dSpec): string",
+    summary: "A dimension between two points in a view, tied to elements with refs so it follows them; returns its id. A ref names an element id and a point on it, worked out again each time the view draws, so the dimension follows a moved, resized, turned or re-anchored element: a line's `start`, `end`, `mid`; a point-placed element's `center`; and a footing's, pedestal's or column's plan sides `edge_minx`, `edge_maxx`, `edge_miny`, `edge_maxy` (the middle of each side, in its own turned axes). For a grid line to a footing across the grid, give `kind: \"linear\"` and `direction`. A ref to a deleted element reads as orphaned and keeps its drawn point; a ref to a point the element lacks (an edge of a grid line) is orphaned too. On a locked, orthographic saved 3D view give `from` and `to` as model points (`{ x, y, z }`) or points on elements (`{ element, at? }`, which follow the element), or `along: { element, edge: \"length\" | \"width\" | \"height\" }` for one edge of its body: it prints the true distance in the model, never the shortened length on paper (`axis` measures along one model axis). Refused, in words, on a perspective view and along a direction the view looks straight down. See the annotated-3d-detail example.",
+    signature: "dimension(ctx: ScriptContext, spec: { view: string; from: PlanPoint; to: PlanPoint; refs?: ({ elementId: string; anchor: string } | null)[]; offset?: Measure; kind?: \"linear\" | \"aligned\"; direction?: \"horizontal\" | \"vertical\"; id?: string } | Dimension3dSpec): string",
     example: layout(`${WALLS}\n${PLAN}\n    documents.dimension(ctx, { view: plan, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) }, refs: [{ elementId: walls.element(1), anchor: "start" }, { elementId: walls.element(1), anchor: "end" }] });`),
     topics: ["dimension", "dimensions", "measure", "annotate", "dimension in 3d view", "isometric dimension", "true length", "locked 3d view", "edge length", "along edge"],
   },
