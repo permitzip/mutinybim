@@ -1144,6 +1144,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
   },
   {
+    name: "structural-tag-styles",
+    title: "Structural tag styles: beam section and camber",
+    builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",
+    topics: ["tag style", "structural tag", "beam tag", "beam size", "camber", "conditional field", "optional field", "documents.tagStyle", "documents.tagStylePresets", "documents.assignTagStyle", "struct.section", "struct.camber", "preset", "structure"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",

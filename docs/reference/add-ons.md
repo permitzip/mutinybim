@@ -210,6 +210,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Element classes | 13 |
 | Element kinds | 1 |
 | Field providers | 1 |
+| Field resolvers | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
 | Lint rules | 7 |
@@ -226,6 +227,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Space-use rate values | 4 |
 | Space-use rates | 1 |
 | Symbols | 13 |
+| Tag style presets | 3 |
 | Zone purposes | 1 |
 
 ### Civil

@@ -1,6 +1,8 @@
 import type { Command } from "../commands";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
+import { isResolvableFieldPath } from "../fields/resolver";
+import { parseFieldTemplate } from "../fields/template";
 import type { TagLeaderEnd, TagStyleArrow, TagStyleBox, TagStyleCategory, TagStyleOrientation, TagStyleUnits } from "../organization/model";
 
 /**
@@ -25,7 +27,7 @@ export interface TagStylePreset {
   /** The name the style gets (a number is added if the project already has one). */
   readonly name: string;
   /** Which trade offers it, for grouping in the picker. */
-  readonly trade: "general" | "mechanical" | "plumbing" | "electrical" | "gas" | "fire";
+  readonly trade: "general" | "mechanical" | "plumbing" | "electrical" | "gas" | "fire" | "structural";
   /** One sentence a person reads in the picker. */
   readonly description: string;
   readonly lines: readonly string[];
@@ -141,4 +143,15 @@ export function createTagStyleFromPreset(preset: TagStylePreset, styleId: string
     ...(preset.arrow ? { arrow: preset.arrow } : {}),
     ...(preset.columns && preset.columns.length > 0 ? { columns: [...preset.columns] } : {}),
   };
+}
+
+/** Field paths a style line names that no resolver answers: a dotted path outside every pack in force. Bare names depend on the element, so they are judged per element by `tagStyleResolution`. */
+export function unresolvableTagStyleFields(lines: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const line of lines) {
+    const parsed = parseFieldTemplate(line);
+    if (!parsed.ok) continue;
+    for (const path of parsed.fields) if (path.includes(".") && !isResolvableFieldPath(path)) out.add(path);
+  }
+  return [...out];
 }

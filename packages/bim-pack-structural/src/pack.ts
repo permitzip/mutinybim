@@ -26,6 +26,8 @@ import {
   contribute,
   definePack,
   FIELD_PROVIDER_POINT,
+  FIELD_RESOLVER_POINT,
+  TAG_STYLE_PRESET_POINT,
   type RuleDef,
 } from "@permitzip/bim-pack/runtime";
 import { CATALOG_ENTRY_POINT, MEASURE_RULE_POINT } from "@permitzip/bim-kernel";
@@ -43,6 +45,8 @@ import { STRUCTURAL_CLASSES } from "./classes";
 import { COLUMN_HEAD_CONTACT_COMMAND, COLUMN_HEAD_CONTACT_ROW } from "./column-head-contact";
 import { COLUMN_HEAD_CONTACT_RULE } from "./column-head-check";
 import { STRUCTURAL_FIELD_PROVIDER } from "./fields";
+import { STRUCTURAL_TAG_FIELD_RESOLVER } from "./tag-fields";
+import { STRUCTURAL_TAG_PRESETS } from "./tag-styles";
 import { STRUCTURAL_PLAN_GRAPHICS } from "./graphics";
 import { STRUCT_LIBRARY_ROWS } from "./library-rows";
 import { PRESTRESSED_MEMBER_CALC } from "./prestressed-calc";
@@ -144,6 +148,8 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(CATALOG_ENTRY_POINT, STRUCTURAL_CATALOG_ENTRY_ROWS),
   contribute(PACK_READ_POINT, [STRUCTURAL_LOAD_CRITERIA_READ]),
   contribute(FIELD_PROVIDER_POINT, [{ id: "struct.members", provider: STRUCTURAL_FIELD_PROVIDER, rank: 10 }]),
+  contribute(FIELD_RESOLVER_POINT, [STRUCTURAL_TAG_FIELD_RESOLVER]),
+  contribute(TAG_STYLE_PRESET_POINT, STRUCTURAL_TAG_PRESETS),
   contribute(PARAMETER_SET_POINT, [STRUCT_PARAMETER_SET]),
   contribute(SERVICE_POINT, [GRAVITY_LOAD_SERVICE]),
   contribute(NETWORK_ADAPTER_POINT, [LOAD_PATH_ADAPTER]),

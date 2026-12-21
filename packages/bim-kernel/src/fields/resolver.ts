@@ -133,6 +133,11 @@ export function fieldText(elements: Elements, elementId: string, path: string, o
   return resolveFieldAt(elements, elementId, path, opts, 0).text;
 }
 
+/** Whether a pack lists this path, so its resolver owns the answer: an empty one is final, not a cue to read a stored value of the same name. */
+export function isListedFieldPath(path: string): boolean {
+  return table().listed.has(path);
+}
+
 /** Whether a tag or column field name is a relationship or computed field a resolver answers (not a plain parameter). */
 export function isRelationshipField(name: string): boolean {
   if (name.includes(".")) return true;
