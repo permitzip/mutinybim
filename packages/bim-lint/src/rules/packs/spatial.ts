@@ -49,6 +49,11 @@ function depthOf(z: PlacedClearance): number {
   return z.face === "front" || z.face === "back" ? z.max[0] - z.min[0] : z.face === "left" || z.face === "right" ? z.max[1] - z.min[1] : z.max[2] - z.min[2];
 }
 
+function obstacleName(ctx: RuleContext, body: BodyRecord): string {
+  if (body.linked) return `${body.linked.name} (linked)`;
+  return body.elementId === null ? "An unidentified obstacle" : ctx.name(body.elementId);
+}
+
 function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[] {
   return ctx.bodiesNear(box).filter((b) => {
     if (b.elementId === part.id || b.kind === "roof") return false;
@@ -206,7 +211,7 @@ function checkSweptClearance(ctx: RuleContext, part: PartInstance, def: PartType
         }
       }
     }
-    const other = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId ?? "");
+    const other = obstacleName(ctx, body);
     const motion = result.uncertified ? "uncertified travel" : "travel";
     const message = witness
       ? `Tested pose ${sweep.param} = ${Math.round(witness.value * 1e6) / 1e6} (${motion}): ${other} is ${lengthText(witness.depth, units)} into ${owner}'s ${name}`
@@ -232,7 +237,7 @@ function checkOpeningZones(ctx: RuleContext, opening: Opening): void {
       const hit = measurePair([solid.convex], body.pieces(), 0);
       if (hit.kind !== "overlap" || hit.depthMm <= ctx.config.tolerance_in * MM_PER_IN) continue;
       const [a, , c] = zone.corners;
-      const obstacle = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId!);
+      const obstacle = obstacleName(ctx, body);
       ctx.emit({
         rule: "clearance-intrusion", severity: "warning", subject: zone.id,
         elementIds: body.elementId ? [opening.id, body.elementId] : [opening.id],
@@ -295,7 +300,7 @@ export const clearanceRules: readonly RuleDef[] = [
           if (body.linkedKind && LINKED_SHEETS.has(body.linkedKind) && body.trianglesMm &&
               linkedClearanceMiss(solid.convex, body.box, body.trianglesMm)) continue;
           reported.add(body.key);
-          const other = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId ?? "");
+          const other = obstacleName(ctx, body);
           const hard = clearancePurpose(zone.purpose)?.severity === "error" && relation !== "surrounds";
           const cx = (zone.corners[0].x + zone.corners[2].x) / 2;
           const cy = (zone.corners[0].y + zone.corners[2].y) / 2;
@@ -351,7 +356,7 @@ export const clearanceRules: readonly RuleDef[] = [
           const m = measurePair([solid.convex], body.pieces(), 0);
           if (m.kind !== "overlap") continue;
           reported.add(body.key);
-          const other = body.linked ? `${body.linked.name} (linked)` : ctx.name(body.elementId ?? "");
+          const other = obstacleName(ctx, body);
           const depth = lengthText(depthOf(zone), units);
           const space = zone.fromFloor ? `dedicated space for ${owner}` : `dedicated space above ${owner}`;
           const reach =
