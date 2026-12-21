@@ -101,7 +101,7 @@ describe("kernel field providers", () => {
   });
 
   it("registers the whole tag vocabulary of the shared resolver", () => {
-    const on: Readonly<Record<FieldPathInfo["on"], string>> = {
+    const on: Readonly<Record<Exclude<FieldPathInfo["on"], "class">, string>> = {
       any: "mep.mechanical_equipment",
       device: "mep.electrical_device",
       panel: "mep.electrical_equipment",
@@ -110,7 +110,12 @@ describe("kernel field providers", () => {
       load_point: "mep.load_point",
       pipe: "mep.pipe",
     };
-    const missing = fieldPaths().filter((p) => p.path !== "type_name" && !registry.field(on[p.on], p.path)).map((p) => `${p.path} on ${on[p.on]}`);
+    const missing = fieldPaths().flatMap((p) => {
+      if (p.path === "type_name") return [];
+      const classes = p.on === "class" ? p.classes : [on[p.on]];
+      const source = p.on === "class" ? p.sourcePath ?? p.path : p.path;
+      return classes.filter((id) => !registry.field(id, source)).map((id) => `${p.path} on ${id}`);
+    });
     expect(missing).toEqual([]);
     expect(registry.field("mep.mechanical_equipment", "type_name")?.source).toMatch(/^provider:base:/);
   });

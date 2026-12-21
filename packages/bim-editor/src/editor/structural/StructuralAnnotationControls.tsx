@@ -1,6 +1,6 @@
 'use client'
 
-import { elementClass, type BimElement, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
+import { elementClass, elementsOfKind, type BimElement, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
 import { footingCandidates, footingFor, N_PER_KIP, STRUCTURAL_ANNOTATION_HINTS_KEY, structuralAnnotationOf, type TosReference } from '@permitzip/bim-pack-structural/annotation'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NativeSelect } from '@permitzip/bim-ui'
@@ -57,8 +57,7 @@ export function commonValue(members: readonly BimElement[], key: string): { read
 /** Every reference on every view of the model, so a beam can be told which one it is measured from. */
 export function tosReferencesOf(model: ModelState): readonly { readonly viewName: string; readonly reference: TosReference }[] {
   const out: { viewName: string; reference: TosReference }[] = []
-  for (const el of Object.values(model.elements)) {
-    if (el.kind !== 'view') continue
+  for (const el of elementsOfKind(model.elements, 'view')) {
     const record = structuralAnnotationOf((el.props as Record<string, unknown> | undefined)?.[STRUCTURAL_ANNOTATION_HINTS_KEY])
     for (const reference of record?.references ?? []) out.push({ viewName: el.name, reference })
   }

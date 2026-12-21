@@ -16,13 +16,13 @@ import { sectionNameOf } from "./frame";
 const IN_MM = 25.4;
 
 const PATHS: readonly FieldPathInfo[] = [
-  { path: "struct.section", label: "Member section", on: "any", example: "W14X22" },
-  { path: "struct.grade", label: "Steel grade as stored on the member", on: "any", example: "A992" },
-  { path: "struct.camber", label: "Beam camber, inches (nothing when zero or unset)", on: "any", example: "3/4" },
-  { path: "struct.reaction_start", label: "Reaction at the start end, kips", on: "any", example: "15" },
-  { path: "struct.reaction_end", label: "Reaction at the end end, kips", on: "any", example: "15" },
-  { path: "struct.studs", label: "Shear stud count", on: "any", example: "24" },
-  { path: "struct.grade_note", label: "Special grade note you typed", on: "any", example: "65 KSI" },
+  { path: "struct.section", label: "Member section", on: "class", classes: ["struct.beam_steel", "struct.column_steel", "struct.beam_precast", "struct.column_precast"], example: "W14X22" },
+  { path: "struct.grade", label: "Steel grade as stored on the member", on: "class", classes: ["struct.beam_steel", "struct.column_steel"], example: "A992" },
+  { path: "struct.camber", label: "Beam camber, inches (nothing when zero or unset)", on: "class", classes: ["struct.beam"], example: "3/4" },
+  { path: "struct.reaction_start", label: "Reaction at the start end, kips", on: "class", classes: ["struct.beam_steel"], example: "15" },
+  { path: "struct.reaction_end", label: "Reaction at the end end, kips", on: "class", classes: ["struct.beam_steel"], example: "15" },
+  { path: "struct.studs", label: "Shear stud count", on: "class", classes: ["struct.beam_steel"], sourcePath: "struct.stud_count", example: "24" },
+  { path: "struct.grade_note", label: "Special grade note you typed", on: "class", classes: ["struct.beam_steel", "struct.column_steel"], example: "65 KSI" },
 ];
 
 export const N_PER_KIP = 4448.2216152605;

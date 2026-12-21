@@ -42,13 +42,15 @@ export interface FieldOptions {
   readonly supplyFrom?: string;
 }
 
-export interface FieldPathInfo {
+export type FieldPathInfo = {
   readonly path: string;
   readonly label: string;
-  /** What the path starts from. */
-  readonly on: "device" | "panel" | "circuit" | "feeder" | "any" | "load_point" | "pipe";
   readonly example: string;
-}
+} & (
+  | { readonly on: "device" | "panel" | "circuit" | "feeder" | "any" | "load_point" | "pipe" }
+  /** Pack-owned fields only apply to the stated classes. A formatted tag can name its underlying field. */
+  | { readonly on: "class"; readonly classes: readonly [string, ...string[]]; readonly sourcePath?: string }
+);
 
 /**
  * One family of field paths (v1). `resolve` answers a path on an element, or

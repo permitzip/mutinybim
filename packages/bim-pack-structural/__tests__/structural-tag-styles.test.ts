@@ -7,6 +7,7 @@
  * Fails on the code before it: `beam`, `column` and `footing` were not tag style kinds (the command schema refused
  * them), `{struct.section}` and `{struct.camber}` resolved to nothing on any element, and no structural preset existed.
  */
+import { blockFieldChoices } from "@permitzip/bim-kernel/blocks";
 import {
   TAG_STYLE_CATEGORIES,
   commandSchema,
@@ -292,5 +293,16 @@ describe("structural tag styles: drawing", () => {
   it("draws no words for a beam whose style prints nothing it can resolve, instead of a placeholder", () => {
     const m = exec(frame(), { type: "create_tag_style", styleId: "ts-empty", name: "Empty", lines: ["{struct.camber}"], appliesTo: ["beam"] });
     expect(words(drawn(m, tag("B1", "ts-empty"), 96))).not.toContain("?");
+  });
+});
+
+it("offers class-specific tag fields only on applicable members", () => {
+  const m = frame();
+  inPack(() => {
+    const paths = (id: string) => blockFieldChoices(m, el(m, id).id).map((field) => field.path);
+    expect(paths("B1")).toEqual(expect.arrayContaining(["struct.camber", "struct.studs", "struct.section"]));
+    expect(paths("C1A")).toContain("struct.section");
+    expect(paths("C1A")).not.toContain("struct.camber");
+    expect(paths("DECK-1")).not.toContain("struct.studs");
   });
 });

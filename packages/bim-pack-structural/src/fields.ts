@@ -108,6 +108,10 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
     mmLength("depth", "Depth", ["struct.column", "struct.footing"], (el) => (el.kind === "column" || el.kind === "component" ? el.size.y : null)),
     { path: "material", label: "Material", classes: ["struct.column"], valueType: "choice", choices: ["concrete", "steel"], writer: locked("Edit it in the model."), group: "Identity", read: (el) => (el.kind === "column" ? el.material : null) },
 
+    mmLength("struct.camber", "Camber", ["struct.beam"], (el, elements) =>
+      el.kind === "beam" ? finite(elementTypeValue(elements, el, "struct.camber")) : null,
+      locked("Set camber on the beam or its type."), READS_TYPE),
+
     // Column height, level constraints & section metadata
     mmLength("height", "Height", ["struct.column"], (el, els) => (el.kind === "column" ? columnVerticalSpan(els, el, 0).heightMm : null), locked("Edit the column's top level or height in the model."), { elementKinds: ["level"] }),
     { path: "top_level", label: "Top level", classes: ["struct.column"], valueType: "text", writer: locked("Edit the column's top level in the model."), group: "Location", deps: { elementKinds: ["level"] }, read: (el, ctx) => columnTopLevelName(ctx.elements, el) },
