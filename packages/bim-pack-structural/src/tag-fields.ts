@@ -10,7 +10,7 @@ import { sectionNameOf } from "./frame";
  * A field with no value answers nothing, so a style line or `[ … ]` group
  * around it drops with no gap. Nothing here is guessed: a missing section,
  * grade or camber is missing, never a default. A camber of 0 is a value (the
- * designer chose none), not an unknown one, and prints as "0".
+ * designer chose none): it stays stored but prints nothing, like an unset one.
  */
 
 const IN_MM = 25.4;
@@ -18,8 +18,23 @@ const IN_MM = 25.4;
 const PATHS: readonly FieldPathInfo[] = [
   { path: "struct.section", label: "Member section", on: "any", example: "W14X22" },
   { path: "struct.grade", label: "Steel grade as stored on the member", on: "any", example: "A992" },
-  { path: "struct.camber", label: "Beam camber, inches", on: "any", example: "3/4" },
+  { path: "struct.camber", label: "Beam camber, inches (nothing when zero or unset)", on: "any", example: "3/4" },
+  { path: "struct.reaction_start", label: "Reaction at the start end, kips", on: "any", example: "15" },
+  { path: "struct.reaction_end", label: "Reaction at the end end, kips", on: "any", example: "15" },
+  { path: "struct.studs", label: "Shear stud count", on: "any", example: "24" },
+  { path: "struct.grade_note", label: "Special grade note you typed", on: "any", example: "65 KSI" },
 ];
+
+const N_PER_KIP = 4448.2216152605;
+
+/** Kips as the shortest plain number: 15 → "15", 12.5 → "12.5", 7.349 → "7.3". Unit and load case stay out of it. */
+export function kipsText(newtons: number): string {
+  const kips = Math.round((newtons / N_PER_KIP) * 10) / 10;
+  return String(Object.is(kips, -0) ? 0 : kips);
+}
+
+/** What this one member itself stores (reactions and notes belong to the member, never to its type). */
+const ownValue = (el: BimElement, key: string): unknown => (el as { readonly values?: Readonly<Record<string, unknown>> }).values?.[key];
 
 /** Inches to the nearest 1/16 as a plain fraction: 0.75 → "3/4", 1.5 → "1 1/2", 0 → "0". */
 export function camberInchesText(inches: number): string {
@@ -55,9 +70,29 @@ function resolveStructuralTagField(elements: Readonly<Record<string, BimElement>
     case "struct.camber": {
       if (el.kind !== "beam") return null;
       const raw = elementTypeValue(elements, el, "struct.camber");
-      if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return null;
+      if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return null;
+      // A stored 0 is a known "no camber" and stays in the model; it prints nothing.
       const inches = raw / IN_MM;
+      if (Math.round(inches * 16) === 0) return null;
       return { value: inches, text: camberInchesText(inches) };
+    }
+    case "struct.reaction_start":
+    case "struct.reaction_end": {
+      if (el.kind !== "beam") return null;
+      const raw = ownValue(el, path === "struct.reaction_start" ? "struct.reaction_start" : "struct.reaction_end");
+      // Unknown stays unknown: only a number somebody stored prints, and a stored 0 is a real 0.
+      if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return null;
+      return { value: raw / N_PER_KIP, text: kipsText(raw) };
+    }
+    case "struct.studs": {
+      if (el.kind !== "beam") return null;
+      const raw = ownValue(el, "struct.stud_count");
+      if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) return null;
+      return { value: raw, text: String(raw) };
+    }
+    case "struct.grade_note": {
+      const text = textOf(ownValue(el, "struct.grade_note"));
+      return text ? { value: text, text } : null;
     }
     default:
       return null;

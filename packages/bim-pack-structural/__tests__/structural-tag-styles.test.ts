@@ -107,12 +107,13 @@ describe("structural tag styles: fields", () => {
     });
   });
 
-  it("camber: unknown prints nothing, 0 is a known zero, a value prints as an inch fraction", () => {
+  it("camber: unknown and a stored zero print nothing, a value prints as an inch fraction", () => {
     const m = frame();
     inPack(() => {
       expect(tagFieldValue(m, el(m, "B1"), "struct.camber")).toBe("");
       const zero = withValues(m, "B1", { "struct.camber": 0 });
-      expect(tagFieldValue(zero, el(zero, "B1"), "struct.camber")).toBe("0");
+      expect(tagFieldValue(zero, el(zero, "B1"), "struct.camber")).toBe("");
+      expect((el(zero, "B1") as { values: Record<string, unknown> }).values["struct.camber"]).toBe(0);
       const some = withValues(m, "B1", { "struct.camber": 0.75 * IN });
       expect(tagFieldValue(some, el(some, "B1"), "struct.camber")).toBe("3/4");
       const bad = withValues(m, "B1", { "struct.camber": -5 });
@@ -159,13 +160,13 @@ describe("structural tag styles: presets and conditional lines", () => {
     inPack(() => expect(tagLines(m, tag("B1", "ts-beam"))).toEqual(["W16X26"]));
   });
 
-  it("a beam with a camber prints it after the section; a zero camber prints as zero", () => {
+  it("a beam with a camber prints it after the section; a zero camber prints nothing", () => {
     const m = styleFromPreset(frame(), BEAM_PRESET, "ts-beam");
     const cambered = withValues(m, "B1", { "struct.camber": 0.75 * IN });
     const zero = withValues(m, "B1", { "struct.camber": 0 });
     inPack(() => {
       expect(tagLines(cambered, tag("B1", "ts-beam"))).toEqual(['W16X26 C=3/4"']);
-      expect(tagLines(zero, tag("B1", "ts-beam"))).toEqual(['W16X26 C=0"']);
+      expect(tagLines(zero, tag("B1", "ts-beam"))).toEqual(["W16X26"]);
     });
   });
 
