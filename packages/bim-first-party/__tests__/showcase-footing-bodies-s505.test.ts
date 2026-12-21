@@ -85,7 +85,13 @@ describe("S-505 foundation pedestals", () => {
     expect(volume("s505-ped-sq")).toBeCloseTo(Math.round(24 * IN) ** 3 * 1e-9, 9);
     expect(volume("s505-ped-rd")).toBeCloseTo(Math.PI * (Math.round(24 * IN) / 2) ** 2 * Math.round(24 * IN) * 1e-9, 9);
     const page = sceneToSvg(buildSheetSceneFor(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }));
-    for (const text of ["FOUNDATION PEDESTAL SCHEDULE", "PD-1", "PD-2", "PF-1"]) expect(page).toContain(text);
+    for (const text of ["FOUNDATION PEDESTAL SCHEDULE", "PD-1", "PD-2", "PF-1", "PF-2"]) expect(page).toContain(text);
+    // The reinforcing mat belongs to FB-P1. Its ten bars cannot inflate either printed concrete total.
+    const bars = Object.values(model.elements).filter((e) => e.id.startsWith("s505-rebar-"));
+    expect(bars).toHaveLength(10);
+    const printed = page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(printed).toContain("GRAND TOTAL 208.1 ft³");
+    expect(printed).toContain("GRAND TOTAL 14.3 ft³");
   });
 
   it("keeps pedestals and their pads out of the footing takeoff", () => {
