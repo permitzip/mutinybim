@@ -14,6 +14,7 @@ import {
   type PullRules,
 } from "@permitzip/bim-kernel";
 import {
+  assertLineageAncestry,
   lineageChain,
   lineageLookup,
   lineageModelId,
@@ -459,9 +460,10 @@ export class InMemoryBranchHost {
           const current = (await this.registry.get(modelId)) ?? ref;
           const allRows = await this.registry.rows(base);
           // Validate full ancestry even when the preview could see only part of it.
-          const lookup = lineageLookup(allRows.map(row => row.lineage));
-          const links = allRows.map(({ lineage }) => {
-            if (lineage.state === "open" && lineage.parent) lineageChain(lookup, lineage.id);
+          const lineages = allRows.map(row => row.lineage);
+          const starts = lineages.filter(l => l.state === "open" && l.parent).map(l => l.id);
+          assertLineageAncestry(lineageLookup(lineages), starts);
+          const links = lineages.map(lineage => {
             // The lineage reader folds both closed and merged branches into "closed".
             const state: BranchState = lineage.state === "open" ? "open"
               : this.registry.stateOf(lineageModelId(base, lineage)) === "merged" ? "merged" : "closed";
