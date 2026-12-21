@@ -74,6 +74,15 @@ describe("structural detail components", () => {
     }
   });
 
+  it("draws the step with optional cross line and text, including an unlabelled symbol", () => {
+    const step = shaped("structural.step_symbol");
+    expect(step.labels).toMatchObject([{ text: "STEP", orientation: "along", mask: true }]);
+    expect(step.sym.prims).toMatchObject([{ pen: "medium" }, { pen: "thin", pattern: "dashed" }]);
+    const bare = shaped("structural.step_symbol", { label: "", crossLine: false });
+    expect(bare.labels).toHaveLength(0);
+    expect(bare.sym.prims).toEqual([step.sym.prims[0]]);
+  });
+
   it("bar diameters and ACI standard hooks: 6/8/10 db bends, 12 db and max(4 db, 2-1/2\") extensions", () => {
     expect(barDiameterMm("#5")).toBeCloseTo(0.625 * IN, 9);
     expect(barDiameterMm("#18")).toBeCloseTo(2.257 * IN, 9);

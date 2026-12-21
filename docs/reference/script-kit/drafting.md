@@ -367,6 +367,8 @@ component(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; symbol: str
 
 Topics: detail component, symbol, louver, diffuser, exhaust fan, damper, roof curb, flow arrow, component options, structural detail, precast connection, rebar, rebar hook, standard hook, prestressing strand, bearing pad, embed plate, headed stud, weld symbol, fillet weld, double tee flange connector, anchor rod, base plate, grout pad, sealant backer rod, hss section
 
+Search phrases: footing step, footing step symbol, structural step
+
 <details><summary>Example script</summary>
 
 ```ts
@@ -376,11 +378,13 @@ export default defineScript({
   reads: { levels: true },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Show structural drafting symbols without changing the model geometry." });
     const detail = drafting.view(ctx, { name: "Ledge Bearing", scale: 8 });
     drafting.component(ctx, { view: detail, symbol: "structural.bearing_pad", at: { x: units.in(0), y: units.in(0) }, width: units.in(4.5), height: units.in(0.5), options: { pad: "random_fiber" } });
     drafting.component(ctx, { view: detail, symbol: "structural.rebar_hook", at: { x: units.in(0), y: units.in(4) }, width: units.in(18), options: { bar: "#5", hook: "180" } });
     drafting.component(ctx, { view: detail, symbol: "structural.weld_symbol", at: { x: units.in(6), y: units.in(8) }, width: units.in(8), height: units.in(4), options: { size: "1/4", length: "3", fieldWeld: true } });
     drafting.component(ctx, { view: detail, symbol: "structural.hss_section", at: { x: units.in(24), y: units.in(0) }, width: units.in(6), height: units.in(6), options: { wall: units.in(0.375) } });
+    drafting.component(ctx, { view: detail, symbol: "structural.step_symbol", at: { x: units.in(48), y: units.in(0) }, rotationDeg: 90, options: { label: "STEP", crossLine: false } });
   },
 });
 ```

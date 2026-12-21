@@ -7,7 +7,7 @@ import { DetailBuilder } from "./showcase-details";
  *
  * A plan detail of two footing runs meeting at a corner. The step symbol is placed
  * on each run where the drafter says the footing steps, once as it comes, once
- * turned to lie along the other run with its text changed. It is a symbol only:
+ * turned to lie along the other run without the cross line. It is a symbol only:
  * the footing outlines are plain detail lines, and nothing here models, levels
  * or checks a step.
  */
@@ -26,7 +26,8 @@ function plan(): DetailBuilder {
   b.regionRect(0, 0, 360, 24, { hatch: "concrete", boundary: true });
   b.regionRect(336, 24, 24, 240, { hatch: "concrete", boundary: true });
   b.component("structural.step_symbol", pt(60, 6), { widthIn: 24, heightIn: 12, options: { label: "STEP" } });
-  b.component("structural.step_symbol", pt(342, 100), { widthIn: 24, heightIn: 12, rotationDeg: 90, options: { label: "STEP", crossLine: false } });
+  // A quarter turn extends the 12-inch symbol left from its insertion point.
+  b.component("structural.step_symbol", pt(354, 100), { widthIn: 24, heightIn: 12, rotationDeg: 90, options: { label: "STEP", crossLine: false } });
   return b;
 }
 

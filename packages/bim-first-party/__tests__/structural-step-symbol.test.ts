@@ -7,11 +7,10 @@
  * reopen, draws its text on the sheet (what a PDF carries), and models no
  * step: no element is added and no elevation is set.
  */
-import { buildSheetSceneFor, canonicalJson, detailComponent, detailComponents, sceneToSvg, type DrawingItem } from "@permitzip/bim-kernel";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { STEP_SYMBOL_PREFIX, STEP_SYMBOL_SHEET, STEP_SYMBOL_VIEW } from "../src/seed/showcase-step-symbol";
+import { buildSheetSceneFor, canonicalJson, detailComponent, detailComponents, detailItemBounds, sceneToSvg, withUpgradePolicy, type DrawingItem } from "@permitzip/bim-kernel";
+import { appendShowcaseStepSymbol, STEP_SYMBOL_PREFIX, STEP_SYMBOL_SHEET, STEP_SYMBOL_VIEW } from "../src/seed/showcase-step-symbol";
 import { installFirstPartyAddOns } from "../src";
-import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
+import { ALL, Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 
 installFirstPartyAddOns();
 
@@ -80,17 +79,27 @@ describe("structural step symbol", () => {
 });
 
 describe("Showcase S-523", () => {
-  const model = createShowcaseDemoModel("showcase-s523");
+  const model = withUpgradePolicy(ALL, () => appendShowcaseStepSymbol(twoLevels("showcase-s523").head));
   it("holds two step symbols on the footing plan, one turned and without the cross line", () => {
     const steps = Object.values(model.elements).filter((e): e is DrawingItem => e.kind === "drawing_item" && e.ownerId === STEP_SYMBOL_VIEW && e.component?.symbolId === ID);
     expect(steps).toHaveLength(2);
     expect(steps.every((s) => s.id.startsWith(`${STEP_SYMBOL_PREFIX}-cmp-`))).toBe(true);
     expect(steps.map((s) => s.component?.rotationDeg ?? 0).sort()).toEqual([0, 90]);
     expect(steps.find((s) => s.component?.rotationDeg === 90)?.component).toMatchObject({ options: { crossLine: false } });
+    // Both symbols sit centred across the 24-inch runs, including after rotation.
+    for (const step of steps) {
+      const bounds = detailItemBounds(step, (p) => p);
+      if (!bounds) throw new Error("No bounds for the step symbol");
+      const vertical = step.component?.rotationDeg === 90;
+      const axis = vertical ? "x" : "y";
+      const centreIn = vertical ? 348 : 12;
+      expect((bounds.min[axis] + bounds.max[axis]) / 2).toBeCloseTo(centreIn * 25.4);
+    }
   });
 
   it("prints the word STEP and the note on the sheet", () => {
-    const svg = sceneToSvg(buildSheetSceneFor(model, STEP_SYMBOL_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+    const scene = buildSheetSceneFor(model, STEP_SYMBOL_SHEET, { projectName: "Showcase" });
+    const svg = sceneToSvg(scene).replace(/\u00a0/g, " ");
     expect(svg).toContain("STEP SYMBOL (DRAFTING NOTE)");
     expect((svg.match(/>STEP</g) ?? []).length).toBeGreaterThanOrEqual(2);
     expect(svg).toContain("NO ELEVATION IS SET, CHECKED OR CALCULATED");

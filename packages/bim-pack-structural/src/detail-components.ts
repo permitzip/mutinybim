@@ -342,7 +342,8 @@ const STEP_SYMBOL: StructuralComponent = {
       const high = h * 0.6;
       k.line([[0, low], [w / 2, low], [w / 2, high], [w, high]], "medium");
       if (o["crossLine"] === true) k.line([[w / 2, 0], [w / 2, h * 0.8]], "thin", "dashed");
-      k.label(w / 2, h * 0.88, String(o["label"] ?? ""), "middle", false, 3);
+      const text = str(o, "label");
+      if (text) k.labels.push({ at: [0.5, 0.92], text, sizeMm: 3, anchor: "middle", orientation: "along", mask: true });
       return k.draft();
     },
   },
