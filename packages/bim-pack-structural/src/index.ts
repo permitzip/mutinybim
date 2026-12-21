@@ -99,3 +99,8 @@ export { footingUnsupported, footingUnsupportedAll, COLUMN_ON_BEAM_RULE_ID, FOOT
 export { STRUCTURAL_MATERIAL, STRUCTURAL_MATERIALS } from "./materials";
 export { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_COMPONENTS, STRUCTURAL_DETAIL_SYMBOLS, BAR_SIZES, barDiameterMm, standardHook, hookCenterline, hatchBox, type StandardHook } from "./detail-components";
 export * from "./annotation-public";
+export * from "./anchorage";
+export { ANCHOR_ASSEMBLY_BODY, ANCHOR_ASSEMBLY_PLAN_GRAPHICS } from "./anchorage-views";
+export { ANCHOR_FIELD_PROVIDER, ANCHOR_ASSEMBLY_MEASURE_RULE, ANCHOR_ROD_SCHEDULE, BASE_PLATE_SCHEDULE, ANCHOR_SCHEDULE_TEMPLATES } from "./anchorage-fields";
+export { ANCHOR_GEOMETRY_RULE_ID, ANCHOR_REVIEW_RULE_ID } from "./anchorage-lint";
+export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";

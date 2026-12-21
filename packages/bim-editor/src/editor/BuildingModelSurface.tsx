@@ -5391,6 +5391,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     }}
                     branchChannel={syncChannel}
                     connected={socketLive}
+                    saving={save.pending > 0}
                     branches={knownBranches}
                     currentBranch={onBranch}
                     versions={(versionEntries ?? []).flatMap((e) =>
