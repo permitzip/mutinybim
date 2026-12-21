@@ -90,11 +90,13 @@ export function joinParts(model: ModelState, cmd: Pick<JoinPartsCommand, "a" | "
     const ia = portInfoIn(working, ra, heightFrameOf(a));
     const ib = portInfoIn(working, rb, heightFrameOf(a));
     if (!ia || !ib) refuse("element_not_found", "One of those connectors doesn't exist", [a.id, b.id]);
-    const member = ia.domain === "member" || ib.domain === "member";
-    if (member && (ia.domain !== ib.domain || ia.systemKind !== ib.systemKind)) {
+    const pa = integrityPortsOf(working, a).find(p => p.ref.port === ra.port);
+    const pb = integrityPortsOf(working, b).find(p => p.ref.port === rb.port);
+    const member = pa?.domain === "member" || pb?.domain === "member";
+    if (member && (pa?.domain !== pb?.domain || pa?.systemKind !== pb?.systemKind)) {
       refuse("invalid_value", "A bearing needs two member faces on the same service", [a.id, b.id]);
     }
-    const gap = member ? len3(sub3(ia.absolute, ib.absolute)) : len3(sub3(ia.position, ib.position));
+    const gap = len3(sub3(ia.position, ib.position));
     if (gap > model.settings.connectorToleranceMm) refuse("disconnected", `${wa} and ${wb} are ${lengthText(gap, unitSystemOf(model))} apart; move one onto the other, or route a run between them`, [a.id, b.id]);
     if (dot3(ia.direction, ib.direction) > -0.999) refuse("unsupported_geometry", `${wa} and ${wb} don't face each other; turn one, or route between them with an elbow`, [a.id, b.id]);
   }

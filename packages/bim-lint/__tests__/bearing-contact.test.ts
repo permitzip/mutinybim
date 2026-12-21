@@ -1,12 +1,12 @@
 /** @jest-environment node */
-import { BUILTIN_SERVICE_REGISTRY, withUpgradePolicy, isKnownSystemKind, partConnectorServiceProblems, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { connectorSchema, BUILTIN_SERVICE_REGISTRY, withUpgradePolicy, isKnownSystemKind, partConnectorServiceProblems, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { config, engineFor, Model } from "./fixtures";
 
 const service = "struct.gravity_load";
 function body(sign: number, depth = 0, pointX = 0): PartTypeDefinition {
   return {
     familyName: "Support", typeName: "Rail", category: "generic", typeParams: [], typeValues: {}, instanceParams: [],
-    connectors: [{ id: "face", label: "Bearing", domain: "member", shape: "none", systemKind: service, position: [pointX, 0, 0], direction: [0, 0, sign] }],
+    connectors: [connectorSchema.parse({ id: "face", label: "Bearing", domain: "member", shape: "none", systemKind: service, position: [pointX, 0, 0], direction: [0, 0, sign] })],
     geometry: [{ kind: "box", center: [0, 0, -sign * (20 - depth)], size: [200, 100, 40] }],
     symbol: [{ kind: "rect", center: [0, 0], size: [200, 100] }], tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "test" },

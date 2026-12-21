@@ -1,4 +1,4 @@
-import { documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { isMemberPort, documentIndex, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
 import { IndexState, pointInPolygon, surfaceHoldsUp, type BodyRecord, type Surface } from "./index-state";
@@ -112,7 +112,7 @@ function neighbours(el: BimElement | undefined, elements: Elements): string[] {
     case "part": {
       // Bearing links prove intent only. Still check solid interference and access.
       const type = elements[el.typeId];
-      const members = type?.kind === "part_type" ? type.definition.connectors.filter(c => c.domain === "member") : [];
+      const members = type?.kind === "part_type" ? type.definition.connectors.filter(isMemberPort) : [];
       return Object.entries(el.links ?? {}).filter(([port]) => !members.some(c => c.id === port)).map(([, r]) => r.elementId as string);
     }
     default:
