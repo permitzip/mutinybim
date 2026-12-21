@@ -7,6 +7,7 @@
  */
 import { DEFAULT_SETTINGS, executeCommand, straightPiece, type Command, type ModelState, type PartTypeDefinition, type Revision, type RunInsulation } from "@permitzip/bim-kernel";
 import { CalcRegistry } from "@permitzip/bim-calc";
+import { pathAttenuation } from "../src/calc/acoustics/engine";
 import { DUCT_ACOUSTIC_CALCS, type DuctAcousticsDetail } from "../src/calc/acoustics";
 import { pieceFromModel } from "../src/calc/acoustics/model";
 
@@ -35,14 +36,14 @@ function returnRun(insulation: RunInsulation | null): ModelState {
 }
 
 /** A 14 x 14 lined elbow made in the shop: a mouth facing down and one facing forward. */
-function elbowPart(connector: { readonly width: number; readonly height: number }, liner?: number): PartTypeDefinition {
-  const end = (id: string, position: [number, number, number], direction: [number, number, number]): PartTypeDefinition["connectors"][number] => ({
-    id, label: id, domain: "duct", systemKind: "return_air", position, direction, shape: "rect", width: connector.width * IN, height: connector.height * IN,
+function elbowPart(connector: { readonly width: number; readonly height: number }, liner?: number, leaving = connector): PartTypeDefinition {
+  const end = (id: string, position: [number, number, number], direction: [number, number, number], size = connector): PartTypeDefinition["connectors"][number] => ({
+    id, label: id, domain: "duct", systemKind: "return_air", position, direction, shape: "rect", width: size.width * IN, height: size.height * IN,
   });
   return {
     familyName: "Lined return elbow", typeName: "Shop built", category: "duct_accessory", description: "Shop-built lined elbow",
     typeParams: liner === undefined ? [] : [{ name: "liner_thickness", label: "Liner", kind: "length", unit: "mm" }], typeValues: liner === undefined ? {} : { liner_thickness: liner * IN },
-    instanceParams: [], tagFields: ["mark"], connectors: [end("grille", [0, 0, -300], [0, 0, -1]), end("open", [300, 0, 0], [1, 0, 0])],
+    instanceParams: [], tagFields: ["mark"], connectors: [end("grille", [0, 0, -300], [0, 0, -1]), end("open", [300, 0, 0], [1, 0, 0], leaving)],
     geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 356, 600] }], symbol: [{ kind: "rect", center: [0, 0], size: [600, 356] }], source: { kind: "builtin", libraryVersion: "test" },
   };
 }
@@ -63,7 +64,8 @@ describe("a duct run read for sound", () => {
 
   it("reads the elbow's clear dimension in the plane of the turn, with lined duct on both sides", () => {
     const elbow = pieceFromModel(model, { elementId: "ra-f1" });
-    expect(elbow).toMatchObject({ kind: "elbow", shape: "rect", angleDeg: expect.closeTo(90, 6), linerIn: 1, ductLinedBothSides: true });
+    expect(elbow).toMatchObject({ kind: "elbow", shape: "rect", angleDeg: expect.closeTo(90, 6), linerIn: 1, ductLinedBothSides: true, linedBesideFt: expect.any(Number) });
+    expect(elbow).not.toHaveProperty("sizeChange");
     // The level leg lies flat, 20 wide by 14 high, so a rise turns it on the 14 in. height: 12 in. clear.
     expect(elbow).toMatchObject({ turnIn: expect.closeTo(12, 6) });
   });
@@ -110,5 +112,12 @@ describe("a shop-built elbow part read for sound", () => {
     const model = withPart(elbowPart({ width: 20, height: 14 }, 1));
     expect(pieceFromModel(model, { elementId: "p1" })).toMatchObject({ kind: "elbow", turnIn: null });
     expect(pieceFromModel(model, { elementId: "p1", turnIn: 12 })).toMatchObject({ kind: "elbow", turnIn: 12 });
+  });
+  it("says when the part leaves at another size than it enters", () => {
+    const boot = pieceFromModel(withPart(elbowPart({ width: 22, height: 22 }, 1, { width: 22, height: 14 })), { elementId: "p1", ductLinedBothSides: true });
+    expect(boot).toMatchObject({ kind: "elbow", sizeChange: "20 x 20 in. to 20 x 12 in." });
+    const r = pathAttenuation([boot]).pieces[0];
+    expect(r?.db.every((v) => v === null)).toBe(true);
+    expect(r?.withheld.join(" ")).toMatch(/table is for one size through the turn/);
   });
 });

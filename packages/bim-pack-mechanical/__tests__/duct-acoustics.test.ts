@@ -208,6 +208,27 @@ describe("what is withheld, and why", () => {
     expect(why(end, [duct(12, 12, 2), duct(12, 12, 2)]).db[0]).toBe(14);
   });
 
+  // A short lined boot: a 20 x 20 clear throat that turns into a shallower leg open to the ceiling space.
+  it.each([
+    [6, 5, 12],
+    [12, 6, 16],
+    [16, 6, 20],
+  ])("a short lined elbow from 20 x 20 to 20 x %i, open at the end", (outlet, rise, leg) => {
+    const open: PathPiece = { kind: "end_reflection", label: "Open end", size: { widthIn: 20, heightIn: outlet }, mounting: "acoustic_ceiling" };
+    const p = pathAttenuation([duct(20, 20, rise / 12), elbow(20, { ductLinedBothSides: undefined }), duct(20, outlet, leg / 12), open]);
+    expect(p.db).toEqual(nothing);
+    expect(p.pieces[1]?.withheld.join(" ")).toMatch(/changes size, 20 x 20 in\. to 20 x \d+ in\. clear/);
+    expect(p.pieces[3]?.withheld.join(" ")).toMatch(/at least 3 diameters of straight duct/);
+  });
+
+  it("an elbow with too little lined duct beside it, unless the call says both sides are lined", () => {
+    const at = (rise: number, more: Partial<ElbowPiece> = {}) => pathAttenuation([duct(20, 20, rise), elbow(20, { ductLinedBothSides: undefined, ...more }), duct(20, 20, 4)]).pieces[1];
+    expect(at(0.5)?.db).toEqual(nothing);
+    expect(at(0.5)?.withheld.join(" ")).toMatch(/only 6 in\. of it, less than the 20 in\. clear width/);
+    expect(at(20 / 12)?.db[4]).toBe(4);
+    expect(at(0.5, { ductLinedBothSides: true })?.db[4]).toBe(4);
+  });
+
   it("8000 Hz in lined duct, with only the sheet metal counted toward the limit", () => {
     const p = pathAttenuation([duct(12, 12, 10)]);
     expect(p.db[7]).toBeNull();

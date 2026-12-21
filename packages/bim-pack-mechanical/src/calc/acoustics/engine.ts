@@ -70,6 +70,10 @@ export interface ElbowPiece extends PieceBase {
   readonly vanes: boolean;
   /** Whether the duct on both sides is lined. Left out: read from the pieces before and after it. */
   readonly ductLinedBothSides?: boolean;
+  /** The shorter length of lined duct beside it. Left out with `ductLinedBothSides` left out: read from the pieces before and after it. */
+  readonly linedBesideFt?: number;
+  /** In words, when the duct leaves at another size than it enters. Left out: read from the pieces before and after it. */
+  readonly sizeChange?: string;
   readonly velocityFpm?: number;
 }
 export interface BranchPiece extends PieceBase {
@@ -135,6 +139,9 @@ export interface PathResult {
   /** Bands where the 50 dB flanking limit took over. */
   readonly flankingLimited: readonly number[];
 }
+
+/** Drawn lengths are rounded to the millimeter. */
+const LINED_BESIDE_TOLERANCE_IN = 0.1;
 
 const none = (): (number | null)[] => eachBand(() => null);
 const zeros = (): number[] => eachBand(() => 0);
@@ -253,9 +260,46 @@ function ductResult(piece: DuctPiece, run: RunSoFar): PieceResult {
   });
 }
 
-function elbowResult(piece: ElbowPiece, linedBefore: boolean, linedAfter: boolean): PieceResult {
+/** What the path says of the duct on each side of an elbow. */
+interface Beside {
+  readonly lined: boolean;
+  readonly linedFt: number;
+  readonly sizeChange?: string;
+}
+const sides = (size: ClearSize): readonly number[] => ("diameterIn" in size ? [size.diameterIn] : [size.widthIn, size.heightIn].sort((a, b) => a - b));
+/** "20 x 20 in. to 20 x 6 in.", or undefined when both are one size, whichever way each is written. */
+export function sizeChangeText(from: ClearSize, to: ClearSize): string | undefined {
+  const a = sides(from);
+  const b = sides(to);
+  const same = a.length === b.length && a.every((v, i) => near(v, b[i] ?? 0, 0.5));
+  return same ? undefined : `${clearSizeText(from)} to ${clearSizeText(to)}`;
+}
+function besideElbow(path: readonly PathPiece[], i: number): Beside {
+  /** Lined duct in a row from the elbow outward; another lined elbow carries the lining on. */
+  const linedFt = (step: 1 | -1): number => {
+    let ft = 0;
+    for (let k = i + step; ; k += step) {
+      const p = path[k];
+      if (!isLinedDuct(p)) return ft;
+      if (p?.kind !== "duct") return Number.POSITIVE_INFINITY;
+      ft += p.lengthFt;
+    }
+  };
+  const before = path[i - 1];
+  const after = path[i + 1];
+  const change = before?.kind === "duct" && after?.kind === "duct" ? sizeChangeText(before.size, after.size) : undefined;
+  return {
+    lined: isLinedDuct(before) && isLinedDuct(after),
+    linedFt: Math.min(linedFt(-1), linedFt(1)),
+    ...(change !== undefined ? { sizeChange: change } : {}),
+  };
+}
+
+function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
   const cite = [SOUND_CITES.elbow];
   if (!near(piece.angleDeg, 90, 2)) return withheld(piece, `The elbow table is for 90° turns; this one turns ${Math.round(piece.angleDeg)}°.`, cite);
+  const change = piece.sizeChange ?? beside.sizeChange;
+  if (change !== undefined) return withheld(piece, `This elbow changes size, ${change} clear. The elbow table is for one size through the turn. Give a tested insertion loss for the piece.`, cite);
   if (piece.linerIn <= 0) {
     if (piece.shape === "rect" && !piece.vanes) return withheld(piece, "The unlined elbow values are for round elbows and rectangular elbows with turning vanes; this one is rectangular with no vanes.", cite);
     return known(piece, UNLINED_ELBOW_DB, cite);
@@ -264,10 +308,15 @@ function elbowResult(piece: ElbowPiece, linedBefore: boolean, linedAfter: boolea
   if (piece.velocityFpm !== undefined && piece.velocityFpm >= LINED_MAX_VELOCITY_FPM) {
     return withheld(piece, `The liner data is for airflow under 2,000 fpm; this elbow runs at ${Math.round(piece.velocityFpm).toLocaleString("en-US")} fpm.`, cite);
   }
-  if (!(piece.ductLinedBothSides ?? (linedBefore && linedAfter))) {
+  if (!(piece.ductLinedBothSides ?? beside.lined)) {
     return withheld(piece, "The lined elbow values need a 1 in. liner in the duct on both sides of the elbow as well. Line both legs, or add them to the path.", cite);
   }
   if (piece.turnIn === null) return withheld(piece, "Give the clear dimension in the plane of the turn; the part's connectors don't say which side turns.", cite);
+  // Ends said to be lined, with no length given, are taken at their word.
+  const linedFt = piece.linedBesideFt ?? (piece.ductLinedBothSides === undefined ? beside.linedFt : Number.POSITIVE_INFINITY);
+  if (linedFt * 12 < piece.turnIn - LINED_BESIDE_TOLERANCE_IN) {
+    return withheld(piece, `The lined elbow values are for lined duct on both sides, and one side has only ${inches(linedFt * 12)} of it, less than the ${inches(piece.turnIn)} clear width of the turn (a limit this calc sets; the source gives no length). Give a tested insertion loss for the piece.`, cite);
+  }
   const turn = Math.round(piece.turnIn);
   const row = LINED_ELBOW.find((r) => turn >= r.minIn && turn <= r.maxIn);
   if (!row) return withheld(piece, `${inches(piece.turnIn)} clear in the plane of the turn is outside the lined elbow table (5 to 80 in.).`, cite);
@@ -353,7 +402,7 @@ export function pathAttenuation(path: readonly PathPiece[]): PathResult {
         flexBefore = piece.flex === true;
         break;
       case "elbow":
-        r = elbowResult(piece, isLinedDuct(path[i - 1]), isLinedDuct(path[i + 1]));
+        r = elbowResult(piece, besideElbow(path, i));
         run = { shadedFt: 0 };
         straightFt = 0;
         flexBefore = false;

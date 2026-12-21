@@ -27,7 +27,7 @@ import {
 import { convert } from "@permitzip/bim-units";
 import { ductPerformance } from "../../routing/pressure";
 import { partPressureLabel } from "../../routing/part-pressure";
-import type { ClearSize, PathPiece } from "./engine";
+import { sizeChangeText, type ClearSize, type PathPiece } from "./engine";
 
 const MM_PER_IN = 25.4;
 const MM_PER_FT = 304.8;
@@ -102,6 +102,10 @@ function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceI
   if (!frame || !size || !clear(size)) return { kind: "unread", ...base, why: "This elbow's shape can't be read. Enter it by size." };
   const linerIn = linerOf(fitting);
   const legs = fitting.ports.map((p) => (p.link ? elements[p.link.elementId] : undefined)).filter((e): e is RunSegment => e?.kind === "run_segment");
+  const leaving = fitting.ports[1]?.size;
+  const from = clear(ductAirway(size, fitting.insulation));
+  const to = leaving ? clear(ductAirway(leaving, fitting.insulation)) : null;
+  const sizeChange = from && to ? sizeChangeText(from, to) : undefined;
   const speeds = legs.flatMap((s) => velocityOf(elements, s).velocityFpm ?? []);
   return {
     kind: "elbow", ...base,
@@ -110,10 +114,11 @@ function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceI
     angleDeg: frame.turnDeg,
     linerIn,
     vanes: resolved?.family.loss === "vaned_elbow",
+    ...(sizeChange !== undefined ? { sizeChange } : {}),
     ...(speeds.length > 0 ? { velocityFpm: Math.max(...speeds) } : {}),
     ...(item.ductLinedBothSides !== undefined
       ? { ductLinedBothSides: item.ductLinedBothSides }
-      : legs.length === 2 ? { ductLinedBothSides: legs.every((s) => Math.abs(linerOf(s) - linerIn) < 0.05) } : {}),
+      : legs.length === 2 ? { ductLinedBothSides: legs.every((s) => Math.abs(linerOf(s) - linerIn) < 0.05), linedBesideFt: Math.min(...legs.map((s) => straightPiece(elements, s).lengthMm / MM_PER_FT)) } : {}),
   };
 }
 
@@ -133,8 +138,16 @@ function elbowFromPart(elements: Elements, part: PartInstance, item: ModelPieceI
   if (linerIn === null) return unread(`This part doesn't say whether it is lined. Give its liner thickness here, or add a "${LINER_THICKNESS_PARAM}" length to the part.`);
   // Connector sizes are the sheet metal; round and square ones turn the same either way.
   const metal = a.shape === "round" ? a.diameter : a.width !== undefined && a.width === a.height ? a.width : undefined;
+  const inside = (c: typeof a): ClearSize | null => {
+    if (c.shape === "round") return c.diameter === undefined ? null : { diameterIn: c.diameter / MM_PER_IN - 2 * linerIn };
+    return c.width === undefined || c.height === undefined ? null : { widthIn: c.width / MM_PER_IN - 2 * linerIn, heightIn: c.height / MM_PER_IN - 2 * linerIn };
+  };
+  const from = inside(a);
+  const to = inside(b);
+  const sizeChange = from && to ? sizeChangeText(from, to) : undefined;
   return {
     kind: "elbow", ...base,
+    ...(sizeChange !== undefined ? { sizeChange } : {}),
     shape: a.shape === "round" ? "round" : "rect",
     turnIn: item.turnIn ?? (metal === undefined ? null : metal / MM_PER_IN - 2 * linerIn),
     angleDeg: 90,
