@@ -27,6 +27,7 @@ import {
   definePack,
   FIELD_PROVIDER_POINT,
   FIELD_RESOLVER_POINT,
+  VIEW_GRAPHICS_POINT,
   TAG_STYLE_PRESET_POINT,
   type RuleDef,
 } from "@permitzip/bim-pack/runtime";
@@ -46,6 +47,7 @@ import { COLUMN_HEAD_CONTACT_COMMAND, COLUMN_HEAD_CONTACT_ROW } from "./column-h
 import { COLUMN_HEAD_CONTACT_RULE } from "./column-head-check";
 import { STRUCTURAL_FIELD_PROVIDER } from "./fields";
 import { STRUCTURAL_TAG_FIELD_RESOLVER } from "./tag-fields";
+import { STRUCTURAL_ANNOTATION_VIEW_GRAPHICS } from "./annotation-view-graphics";
 import { STRUCTURAL_TAG_PRESETS } from "./tag-styles";
 import { STRUCTURAL_PLAN_GRAPHICS } from "./graphics";
 import { STRUCT_LIBRARY_ROWS } from "./library-rows";
@@ -149,6 +151,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(PACK_READ_POINT, [STRUCTURAL_LOAD_CRITERIA_READ]),
   contribute(FIELD_PROVIDER_POINT, [{ id: "struct.members", provider: STRUCTURAL_FIELD_PROVIDER, rank: 10 }]),
   contribute(FIELD_RESOLVER_POINT, [STRUCTURAL_TAG_FIELD_RESOLVER]),
+  contribute(VIEW_GRAPHICS_POINT, [STRUCTURAL_ANNOTATION_VIEW_GRAPHICS]),
   contribute(TAG_STYLE_PRESET_POINT, STRUCTURAL_TAG_PRESETS),
   contribute(PARAMETER_SET_POINT, [STRUCT_PARAMETER_SET]),
   contribute(SERVICE_POINT, [GRAVITY_LOAD_SERVICE]),

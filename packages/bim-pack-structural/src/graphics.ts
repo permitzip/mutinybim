@@ -6,6 +6,8 @@ import { liveLoadRate } from "./live-loads";
 import { drawnFootingThicknessMm, precastBlockoutsOf, precastSectionOf } from "./bodies";
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
+import { structuralAnnotationOf, relativeOffsetText, tosOffsetFor, type StructuralAnnotationViewProps, type TosReference } from "./annotation-model";
+import { camberInchesText, kipsText } from "./tag-fields";
 
 /**
  * Structural framing, column, footing, and one-way deck plan graphics
@@ -129,6 +131,83 @@ export function momentTriangle(end: Vec2, inward: Vec2, size: number, _which: "s
   return { form: "polyline", points: [add(end, mul(n, half)), add(end, mul(n, -half)), add(end, mul(inward, size))], closed: true, pen: "thin", fill: "#000000" };
 }
 
+/** The member's own annotation values, the ones that opt a beam into the compact key wherever it is drawn. */
+const COMPACT_OPT_IN_KEYS = ["struct.reaction_start", "struct.reaction_end", "struct.stud_count", "struct.grade_note"] as const;
+
+/**
+ * Whether a steel beam prints the compact key: the view asks for it (`notation: "compact"`), or the beam carries
+ * annotation values of its own (a reaction, a stud count, a grade note), which only a deliberate edit can add.
+ * A beam in a view that says "legacy" always keeps the older label. Older drawings have neither, so they print as before.
+ */
+export function compactKeyActive(el: BimElement, annotation: StructuralAnnotationViewProps | null): boolean {
+  if (annotation?.notation === "legacy") return false;
+  if (annotation?.notation === "compact") return true;
+  return COMPACT_OPT_IN_KEYS.some((k) => elementValue(el, k) !== undefined);
+}
+
+interface CompactKeyInput {
+  readonly a: Vec2;
+  readonly b: Vec2;
+  readonly u: Vec2;
+  readonly n: Vec2;
+  readonly len: number;
+  readonly secName: string | null;
+  readonly refs: readonly TosReference[];
+}
+
+/** Paper mm: a beam end's reaction sits this far in from the end, and the key's lines this far off the beam. */
+const KEY_TEXT_MM = 2;
+const REACTION_INSET_MM = 1.2;
+
+/**
+ * The compact beam key, in the owner's order, each part printed only when it has a value:
+ * - above the beam at midspan: section, studs, camber (`W18X35 24 ST C=3/4"`);
+ * - above the beam at each end: that end's reaction (`15`, `12.5`) in kips, read along the beam;
+ * - below the beam at midspan: the offset from its reference (`[-6"]`) and the grade note typed for it (`[65 KSI]`).
+ * Reactions belong to the physical end: the start value is always at the start end, whichever way the beam runs.
+ */
+export function compactBeamKey(el: BimElement, ctx: PlanGraphicsContext, k: CompactKeyInput): PlanGraphic[] {
+  if (el.kind !== "beam") return [];
+  const out: PlanGraphic[] = [];
+  const units = ctx.unitSystem === "metric" ? "metric" : "imperial";
+  const dx = k.b.x - k.a.x;
+  const dy = k.b.y - k.a.y;
+  const deg = uprightDeg(Math.atan2(dy, dx));
+  const up = k.n.y < -0.01 || (Math.abs(k.n.y) <= 0.01 && k.n.x < 0) ? mul(k.n, -1) : k.n;
+  const lift = Math.max(160, 2.2 * ctx.scale);
+  const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
+
+  const main: string[] = [];
+  if (k.secName) main.push(k.secName);
+  const studs = elementValue(el, "struct.stud_count");
+  if (typeof studs === "number" && Number.isInteger(studs) && studs > 0) main.push(`${studs} ST`);
+  const rawCamber = elementTypeValue(ctx.elements, el, "struct.camber");
+  if (typeof rawCamber === "number" && Number.isFinite(rawCamber) && rawCamber > 0) {
+    const text = camberInchesText(rawCamber / IN);
+    // A camber under a thirty-second of an inch rounds to nothing: print nothing rather than "C=0".
+    if (text !== "0") main.push(`C=${text}"`);
+  }
+  if (main.length > 0 && k.len > 1000) out.push({ form: "tag_place", at: add(mid, mul(up, lift)), rotationDeg: deg, ref: "centerline_mid", text: main.join(" "), heightMm: KEY_TEXT_MM, anchor: "middle", bold: true });
+
+  const below: string[] = [];
+  const offsetText = relativeOffsetText(tosOffsetFor(ctx.elements, k.refs, el), units);
+  if (offsetText) below.push(`[${offsetText}]`);
+  const note = elementValue(el, "struct.grade_note");
+  if (typeof note === "string" && note.trim() !== "") below.push(`[${note.trim()}]`);
+  if (below.length > 0 && k.len > 1000) out.push({ form: "tag_place", at: add(mid, mul(up, -lift * 1.35)), rotationDeg: deg, ref: "centerline_mid", text: below.join(" "), heightMm: KEY_TEXT_MM, anchor: "middle" });
+
+  // Reactions: each end's own value, just inside that end, on the same side as the key.
+  const inset = REACTION_INSET_MM * ctx.scale;
+  for (const [key, end, inward] of [["struct.reaction_start", k.a, k.u], ["struct.reaction_end", k.b, mul(k.u, -1)]] as const) {
+    const raw = elementValue(el, key);
+    if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) continue;
+    // The text hangs from its end inward: anchored "start" when that end is the left of the reading direction, "end" otherwise.
+    const endIsLeft = (inward.x * Math.cos((deg * Math.PI) / 180) + inward.y * Math.sin((deg * Math.PI) / 180)) > 0;
+    out.push({ form: "tag_place", at: add(add(end, mul(inward, inset)), mul(up, lift)), rotationDeg: deg, text: kipsText(raw), heightMm: KEY_TEXT_MM, anchor: endIsLeft ? "start" : "end" });
+  }
+  return out;
+}
+
 export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: "struct.beam_steel",
   label: "Steel beam framing",
@@ -163,6 +242,11 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     for (const [which, key, at, dir] of [["start", "struct.connection_start", a, u], ["end", "struct.connection_end", b, mul(u, -1)]] as const) {
       if (elementValue(el, key) !== "moment") continue;
       out.push(momentTriangle(at, dir, MOMENT_SYMBOL_PAPER_MM * ctx.scale, which));
+    }
+    const annotation = structuralAnnotationOf(ctx.viewHints?.structuralAnnotation);
+    if (compactKeyActive(el, annotation)) {
+      out.push(...compactBeamKey(el, ctx, { a, b, u, n, len, secName, refs: annotation?.references ?? [] }));
+      return out;
     }
     const labelParts: string[] = [];
     const secDisplay = sec?.label ?? secName;
