@@ -379,8 +379,9 @@ function HistoryBrowser({
   // A merge needs both endpoints and the forks that lead back to the base.
   // Walk only recorded links. A parent outside this page isn't Main.
   const display = useMemo(() => {
-    if (!mergesOnly) return graph
+    if (!mergesOnly) return { nodes: graph.nodes, edges: graph.edges, firstMatch: null }
     const ids = new Set<string>()
+    let firstMatch: HistoryGraphNode | null = null
     for (const node of graph.nodes) {
       if (!node.isMergeCommit) continue
       const source = merges.incoming.get(node.id)
@@ -388,6 +389,8 @@ function HistoryBrowser({
       const sourceId = node.commit.mergedFromBranchId
       if (node.laneIndex === 0 && (trace || query.trim() || scope === 'Watching' || scope === 'Merged' || scope === 'Closed')
         && (!sourceId || !laneMap.has(sourceId))) continue
+      // The Main tip and fork anchors added below may be unrelated merges.
+      firstMatch ??= node
       ids.add(node.id)
       if (source) ids.add(source.id)
     }
@@ -402,7 +405,7 @@ function HistoryBrowser({
     }
     const nodes = graph.nodes.filter(n => ids.has(n.id) || (lanes.has(0) && n.laneIndex === 0 && n.branchTips.length))
     const edges = graph.edges.filter(e => e.kind !== 'commit' && ids.has(e.fromNodeId) && ids.has(e.toNodeId))
-    return { nodes, edges }
+    return { nodes, edges, firstMatch }
   }, [graph, laneMap, merges, mergesOnly, query, scope, trace])
   const firstByLane = useMemo(() => {
     const first = new Map<string, HistoryGraphNode>()
@@ -416,10 +419,10 @@ function HistoryBrowser({
   const selectedNode = useMemo(() => {
     const hit = selectedNodeId && display.nodes.find(n => n.id === selectedNodeId)
     if (hit) return hit
-    if (mergesOnly) return display.nodes.find(n => n.isMergeCommit) ?? null
+    if (mergesOnly) return display.firstMatch
     if (query.trim() && !trace && pageBranches.length) return firstByLane.get(pageBranches[0]!.branchId) ?? null
     return display.nodes.find(n => n.isActiveHead) ?? firstByLane.get(rootId ?? HISTORY_MAIN_LINEAGE_ID) ?? null
-  }, [display.nodes, selectedNodeId, mergesOnly, pageBranches, query, rootId, firstByLane, trace])
+  }, [display, selectedNodeId, mergesOnly, pageBranches, query, rootId, firstByLane, trace])
 
   const sourceId = selectedNode?.isMergeCommit ? selectedNode.commit.mergedFromBranchId : undefined
   const sourceNode = selectedNode && merges.incoming.get(selectedNode.id)

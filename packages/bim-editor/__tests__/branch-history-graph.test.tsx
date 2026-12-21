@@ -725,6 +725,33 @@ describe('Tracing a merge across branch filters', () => {
     await waitFor(() => expect(requests.at(-1)).toEqual(['Detail']))
   })
 
+  it('selects the matching merge while keeping an unrelated Main tip visible for context', async () => {
+    const channel: BranchChannel = {
+      branchesAvailable: () => false, branch: () => null,
+      request: async msg => {
+        if (msg.type !== 'history_log') throw new Error(msg.type)
+        return {
+          type: 'history_log_result', requestId: 'r', mainHead: 7, hasOlder: false,
+          mainCommits: [
+            { ...edit('main', 6), commandType: 'merge_branch_part', mergedFromBranchId: 'Detail', mergedFromRevision: 6 },
+            { ...edit('main', 7), commandType: 'merge_branch_part', mergedFromBranchId: 'Other', mergedFromRevision: 6 },
+          ],
+          branchCommits: { Detail: [edit('Detail', 6)] },
+        }
+      },
+    }
+    render(<BranchHistoryGraph model={initialModel()} connected channel={channel}
+      branches={[ref('Detail', 'merged'), ref('Other', 'merged')]} currentBranch={null}
+      versions={[]} canEdit={false} onShowInModel={jest.fn()} />)
+    search('detail')
+    click('Merged')
+    await screen.findByTestId('graph-node-Detail@6')
+    click('Merges only')
+    expect(screen.getByTestId('graph-node-main@7')).toBeVisible()
+    expect(screen.getByTestId('graph-node-main@6')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('graph-node-inspector')).toHaveTextContent('Merged from Detail Rev 6')
+  })
+
   it('keeps a missing source disconnected until the exact revision is loaded', async () => {
     const channel: BranchChannel = {
       branchesAvailable: () => false, branch: () => null,
