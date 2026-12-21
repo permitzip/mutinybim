@@ -1769,6 +1769,15 @@ export default defineScript({
     topics: ["design alternatives", "compare proposed edits", "wall centreline", "saved base", "dry run"],
   },
   {
+    name: "building.resizeOpening",
+    summary: "Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.",
+    signature: "resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(8), width: units.in(36) });\n    building.resizeOpening(ctx, door, { width: units.in(40) });`),
+    topics: ["set_opening_size", "resize opening", "architecture"],
+    // Keep edits discoverable without displacing placement queries about a dimension.
+    searchPhrases: ["resize door", "resize window", "resize existing window", "resize existing door", "change door width", "change door height", "change window width", "change window height", "set opening size"],
+  },
+  {
     name: "building.moveOpening",
     summary: "Slide a hosted door or window along its host wall by a plan delta (without moving the host wall).",
     signature: "moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void",

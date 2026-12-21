@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "resize-door", title: "Resize door",
+    builds: "Widen a sample door in place. Set showcase to true to resize D102 on A-103.",
+    topics: ["resizeOpening", "door width", "A-103"] },
   { name: "document-conflicts", title: "Record a drawing discrepancy",
     builds: "Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.",
     topics: ["conflict", "discrepancy", "request for information", "question", "rfi", "door schedule"] },
