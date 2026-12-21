@@ -66,9 +66,9 @@ describe("structural annotation lifecycle", () => {
   });
 
   it("draws no reference marker and no offset for a view that carries no record, rather than a guess", () => {
-    const bare = JSON.parse(JSON.stringify(start)) as ModelState & { elements: Record<string, { props?: Record<string, unknown> }> };
+    const bare = JSON.parse(JSON.stringify(start)) as { elements: Record<string, { props?: Record<string, unknown> }> };
     delete bare.elements[STRUCTURAL_ANNOTATION_PLAN_VIEW]!.props!.structuralAnnotation;
-    const out = svg(bare as ModelState);
+    const out = svg(bare as unknown as ModelState);
     expect(out).not.toContain("TOS EL");
     expect(out).not.toContain("[-6&quot;]");
   });

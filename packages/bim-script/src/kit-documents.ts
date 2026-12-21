@@ -1870,6 +1870,8 @@ function view(ctx: ScriptContext, viewType: CreateView["viewType"], spec: Ceilin
     level: levelName(ctx, spec.level),
     ...(viewTemplateId ? { viewTemplateId } : {}),
     ...(spec.discipline ? { discipline: spec.discipline } : {}),
+    // A new structural floor plan starts on the compact notation; `documents.structuralAnnotation` turns it off or adds references.
+    ...(spec.discipline === "structure" && viewType === "floor_plan" ? { structuralAnnotation: { notation: "compact" as const, references: [] } } : {}),
     ...(spec.scale ? { scale: spec.scale } : {}),
     ...(spec.cutHeight ? { cutHeightMm: mm(spec.cutHeight, "Cut height") } : {}),
     ...(spec.viewTop !== undefined ? { viewTopMm: mm(spec.viewTop, "View top") } : {}),

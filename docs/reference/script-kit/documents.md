@@ -270,7 +270,7 @@ export default defineScript({
 
 ## documents.structuralAnnotation
 
-Sets a plan view's structural annotation: `notation` (`"compact"` prints each steel beam and column with the compact key; `"legacy"` keeps the earlier labels) and `references`, the engineer's reference tops of steel. Each reference has an `id`, a marker position `at`, a datum (`level` with an optional `offset`, or a stated `elevation`), an optional `region` it governs (absent: the whole plan) and a `label`. Beams print their offset from the reference, `[-6"]`, worked out at draw time and never stored; none when at the reference. Two references that could both apply print nothing rather than a guess. Replaces the view's whole record.
+Sets a plan view's structural annotation: `notation` (`"compact"` prints each steel beam and column with the compact key; `"legacy"` keeps the earlier labels) and `references`, the engineer's reference tops of steel. Each reference has an `id`, a marker position `at`, a datum (`level` with an optional `offset`, or a stated `elevation`), an optional `region` it governs (absent: the whole plan) and a `label`. Beams print their offset from the reference, `[-6"]`, worked out at draw time and never stored; none when at the reference. Two references that could both apply print nothing rather than a guess. Replaces the view's whole record. A new floor plan made with `discipline: "structure"` starts on `"compact"` with no references.
 
 ```ts
 structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void

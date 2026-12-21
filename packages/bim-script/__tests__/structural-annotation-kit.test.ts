@@ -103,4 +103,13 @@ describe("structural annotation in the script kit", () => {
     expect(await plan({ references: [{ id: "r", at: p(0, 0), level: "nope" }] })).toMatch(/isn't a level/);
     expect(await plan({})).toMatch(/give a notation/);
   });
+  it("starts a new structural floor plan on the compact notation, and leaves other plans alone", async () => {
+    const m = await run((ctx) => {
+      documents.planView(ctx, { id: "v-struct", level: "L1", name: "Framing", scale: 96, discipline: "structure" });
+      documents.planView(ctx, { id: "v-arch", level: "L1", name: "Plan", scale: 96, discipline: "architecture" });
+    }, await frame());
+    const props = (id: string) => (m.elements[id] as unknown as { props?: { structuralAnnotation?: { notation: string } } }).props;
+    expect(props("v-struct")?.structuralAnnotation?.notation).toBe("compact");
+    expect(props("v-arch")?.structuralAnnotation).toBeUndefined();
+  });
 });
