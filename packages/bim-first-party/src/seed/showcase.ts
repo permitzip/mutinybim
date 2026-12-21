@@ -242,7 +242,7 @@ import { UNIT_DROP_SCHEMATIC_HIDDEN, showcaseUnitDrops, showcaseUnitDropSheet } 
 import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTypicalFloorRejoinSheet, showcaseTypicalFloorRejoinUnit } from "./showcase-typical-floor-rejoin";
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
-import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
+import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
@@ -3823,7 +3823,7 @@ function buildShowcase(modelId: string): ModelState {
           filters: [
             ...FOOTING_SCHEDULE.filters,
             { path: "group_id", op: "not_equals", value: SHOWCASE_PRECAST_GROUP },
-            { path: "group_id", op: "not_equals", value: FOOTING_BODIES_GROUP },
+            EXCLUDE_FOOTING_BODIES,
             { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
             EXCLUDE_FOUNDATION_ANCHORS,

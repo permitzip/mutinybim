@@ -27,7 +27,7 @@ import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { showcaseDataHall } from "../src/seed/showcase-data-hall";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
-import { FOOTING_BODY_IDS } from "../src/seed/showcase-footing-bodies";
+import { FOOTING_BODY_IDS, FOOTING_BODIES_SCHEDULE_VIEW } from "../src/seed/showcase-footing-bodies";
 import { FOUNDATION_ANCHORS_IDS } from "../src/seed/showcase-foundation-anchors";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
@@ -1813,8 +1813,8 @@ describe("createShowcaseDemoModel", () => {
     }
   });
 
-  it("keeps five isolated studies out of campus quantities, handoff and the linked plan", () => {
-    const studies = ["group-g030-visibility", "group-g058-trial", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder"];
+  it("keeps isolated studies out of campus quantities, handoff and the linked plan", () => {
+    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder"];
     const members = new Set<string>();
     for (const group of studies) {
       const ids = Object.values(model.elements).filter(el => el.groupId === group).map(el => el.id);
@@ -1844,6 +1844,12 @@ describe("createShowcaseDemoModel", () => {
       expect(measured).not.toContain("g030-generic-proxy");
       expect(measured).not.toContain("g030-explicit-rtu");
     }
+    // The dedicated S-505 takeoff must still list each footing, including the stepped and joined examples.
+    const local = model.elements[FOOTING_BODIES_SCHEDULE_VIEW];
+    if (local?.kind !== "view" || !local.props?.scheduleV2) throw new Error("Missing S-505 schedule");
+    const study = scheduleV2Paper(model, local.props.scheduleV2);
+    if (study.kind !== "list") throw new Error("Missing S-505 rows");
+    expect(study.table.evaluated.elementIds.flat().sort()).toEqual([...FOOTING_BODY_IDS].sort());
   });
 
   it("distinguishes the pile cap from adjacent pads in the S-101 footing schedule", () => {

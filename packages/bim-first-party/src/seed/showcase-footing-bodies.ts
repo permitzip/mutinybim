@@ -38,7 +38,7 @@ import { FOOTING_BUTTS_KEY, FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STE
  * A footing of the general class with no thickness has no body, as before
  * (the `footing-concrete-volume` example shows its blank volume).
  *
- * Sheet S-505 holds a plan, a section through all three, a section across
+ * Sheet S-505 holds a plan, a section through the footings, a section across
  * the strip footing and a FOOTING
  * CONCRETE TAKEOFF schedule (thickness and volume, with a grand total).
  *
@@ -52,6 +52,7 @@ const Y0 = 380_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 
 export const FOOTING_BODIES_GROUP = "group-s505-footings";
+export const EXCLUDE_FOOTING_BODIES = { path: "group_id", op: "not_equals", value: FOOTING_BODIES_GROUP } as const;
 export const FOOTING_BODIES_SHEET = "sheet-s505";
 export const FOOTING_BODIES_PLAN_VIEW = "view-s505-plan";
 export const FOOTING_BODIES_SECTION_VIEW = "view-s505-section";
@@ -66,7 +67,7 @@ const padBars = straightBarMat("L1", {
   spacing: mm(14 * IN), diameter: mm(IN / 2), lower: "x", bottomCenter: mm(-28 * IN), clearGap: mm(0), mark: "FB-R",
 }, suffix => "s505-rebar-" + suffix);
 
-/** The three footings, by mark. */
+/** The study footings, by mark. */
 export const FOOTING_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
   name: "FOOTING CONCRETE TAKEOFF",
   source: { kind: "classes", classes: ["struct.footing"], includeSubclasses: true },
