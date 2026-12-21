@@ -4,6 +4,7 @@ export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from 
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
 import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
+import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
@@ -2498,6 +2499,21 @@ export const building = {
    */
   joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFootingsResult {
     return joinFootingsImpl(ctx, spec);
+  },
+  /**
+   * Link a strip footing to the pad footings it runs into (`struct.footing_butts_to`): an explicit, reversible
+   * association, not a merge. Each footing keeps its own id, type, mark, tags and schedule row; the strip's body and
+   * concrete leave out the part under each pad (counted once, in the pad) and keep any part deeper than the pad's
+   * bottom. Editing a pad moves the strip's end. Tops must match within `tolerance` (default 1 mm, at most 50 mm);
+   * outlines must be convex and not stepped; no chains. States nothing about structural continuity. Returns the strip,
+   * every pad it now butts to, and its own area and concrete after the pads are taken out.
+   */
+  buttFooting(ctx: ScriptContext, spec: ButtFootingSpec): ButtFootingResult {
+    return buttFootingImpl(ctx, spec);
+  },
+  /** Release a strip footing from some or all of the pads it butts to; it is drawn and counted whole again. */
+  unbuttFooting(ctx: ScriptContext, spec: UnbuttFootingSpec): UnbuttFootingResult {
+    return unbuttFootingImpl(ctx, spec);
   },
   /** A round pile (`struct.pile`) of `diameter`, its top at `level` (plus optional `baseOffset`), running down by `length`; returns its id. */
   pile(

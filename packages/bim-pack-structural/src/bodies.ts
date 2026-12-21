@@ -5,6 +5,7 @@ import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
+import { computeButt, readFootingButts, type ButtResult } from "./footing-butt";
 import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld } from "./footing-outline";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
 
@@ -212,6 +213,8 @@ export function footingFootprintMm2(el: BimElement): number | null {
  */
 export function footingVolumeMm3(elements: Elements, el: BimElement, thicknessMm: number | null): number | null {
   if (el.kind !== "component") return null;
+  const butt = footingButt(elements, el);
+  if (butt && butt.active.length > 0) return butt.volumeMm3;
   const footprint = footingFootprintMm2(el);
   if (footprint === null) return null;
   const steps = readFootingSteps("values" in el ? el.values : undefined);
@@ -226,7 +229,7 @@ export function footingVolumeMm3(elements: Elements, el: BimElement, thicknessMm
  * (`struct.footing_steps`) is the stack of slabs its steps describe instead: each depth's pieces from the one above's
  * bottom down to its own, so the pieces never overlap and a section cuts every step where it really is.
  */
-function footingBlock(el: BimElement, floorMm: number, thickMm: number | null): readonly ClassSolidPart[] | null {
+function footingBlock(elements: Elements, el: BimElement, floorMm: number, thickMm: number | null): readonly ClassSolidPart[] | null {
   if (el.kind !== "component") return null;
   const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
   const topZ = floorMm + offMm;
@@ -246,13 +249,73 @@ function footingBlock(el: BimElement, floorMm: number, thickMm: number | null): 
   if (thickMm === null) return null;
   const outline = footingPlanOutline(el);
   if (!outline) return null;
+  // A strip that butts to pads: its own concrete only, the part under each pad being the pad's (`struct.footing_butts_to`).
+  const butt = footingButt(elements, el);
+  if (butt && butt.active.length > 0) return butt.slabs.map((sl) => ({ shape: { form: "prism" as const, category: "structure" as const, role: "architecture" as const, outline: sl.outline, z0: topZ - sl.toMm, z1: topZ - sl.fromMm } }));
   return [{ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: topZ - thickMm, z1: topZ } }];
+}
+
+/** A footing's top of footing, mm: its level's elevation plus its offset. Null without a point placement on a level in `elements`. */
+export function footingTopMm(elements: Elements, el: BimElement): number | null {
+  if (el.kind !== "component" || el.placement?.kind !== "point") return null;
+  const level = elements[el.placement.levelId];
+  return level?.kind === "level" ? level.elevationMm + el.placement.offsetMm : null;
+}
+
+/**
+ * A strip footing's concrete with the pad footings it butts to taken out (`struct.footing_butts_to`), live from the
+ * pads' current outlines, depths and tops. Null when it butts to nothing or can't be worked out; `inactive` names each
+ * pad left out and why. `override` tries a list before it is stored.
+ */
+export function footingButt(elements: Elements, el: BimElement, override?: { readonly pads: readonly string[]; readonly tolMm: number }): ButtResult | null {
+  if (el.kind !== "component") return null;
+  let stated = override ?? null;
+  if (!stated) {
+    const r = readFootingButts(el.values);
+    if (r.kind !== "ok") return null;
+    stated = r.butts;
+  }
+  const outline = footingPlanOutline(el);
+  const thickness = drawnFootingThicknessMm(elements, el);
+  const top = footingTopMm(elements, el);
+  if (!outline || thickness === null || top === null) return null;
+  const pads = stated.pads.map((id) => {
+    const pad = elements[id];
+    const exists = pad?.kind === "component" && pad.category === "footing" && pad.classId !== "struct.pile_cap";
+    return { id, exists, outline: exists ? footingPlanOutline(pad) : null, thicknessMm: exists ? drawnFootingThicknessMm(elements, pad) : null, topMm: exists ? footingTopMm(elements, pad) : null, stepped: exists ? readFootingSteps(pad.values).kind !== "none" : false };
+  });
+  return computeButt({ strip: { outline, thicknessMm: thickness, topMm: top, stepped: readFootingSteps(el.values).kind !== "none" }, pads, tolMm: stated.tolMm });
+}
+
+/** The elements a strip footing's concrete reads besides itself: each pad it butts to, those pads' types, and the levels their tops come from. */
+export function footingButtReads(elements: Elements, el: BimElement): string[] {
+  if (el.kind !== "component") return [];
+  const r = readFootingButts(el.values);
+  if (r.kind !== "ok") return [];
+  const ids = new Set<string>();
+  const levelOf = (e: BimElement | undefined) => (e?.kind === "component" && e.placement?.kind === "point" ? e.placement.levelId : null);
+  const own = levelOf(el);
+  if (own) ids.add(own);
+  for (const id of r.butts.pads) {
+    ids.add(id);
+    const pad = elements[id];
+    if (pad && "typeId" in pad && typeof pad.typeId === "string") ids.add(pad.typeId);
+    const lv = levelOf(pad);
+    if (lv) ids.add(lv);
+  }
+  return [...ids];
+}
+
+/** The plan area a footing is measured at, mm²: a strip that butts to pads counts only what lies outside them; any other, its footprint. */
+export function footingMeasuredAreaMm2(elements: Elements, el: BimElement, footprintMm2: number): number {
+  const butt = footingButt(elements, el);
+  return butt && butt.active.length > 0 ? butt.areaMm2 : footprintMm2;
 }
 
 export const PAD_FOOTING_BODY: ClassSolidsRow = {
   classId: "struct.footing_pad",
   label: "Concrete pad footing",
-  solids: (el, ctx) => footingBlock(el, ctx.floorMm, footingThicknessMm(ctx.elements, el)),
+  solids: (el, ctx) => footingBlock(ctx.elements, el, ctx.floorMm, footingThicknessMm(ctx.elements, el)),
 };
 
 /**
@@ -263,7 +326,7 @@ export const PAD_FOOTING_BODY: ClassSolidsRow = {
 export const FOOTING_BODY: ClassSolidsRow = {
   classId: "struct.footing",
   label: "Concrete footing",
-  solids: (el, ctx) => footingBlock(el, ctx.floorMm, statedFootingThicknessMm(ctx.elements, el)),
+  solids: (el, ctx) => footingBlock(ctx.elements, el, ctx.floorMm, statedFootingThicknessMm(ctx.elements, el)),
 };
 
 /** A pile cap is drawn as every footing but a pad is: a concrete block below its top by its stated `struct.footing_thickness_mm`. */

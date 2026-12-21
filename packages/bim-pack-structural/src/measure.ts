@@ -1,7 +1,7 @@
 import { catalogueSectionOf, columnVerticalSpan, lineLengthsMm, elementsOfKind, memberSectionAreaMm2, QTO_MASS_PER_LENGTH_KEY, QTO_UNIT_MASS_KEY, type BimElement, type MeasureDef, type MeasureRuleDef } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { footingFootprintMm2, footingThicknessMm, footingVolumeMm3, pileLengthMm, precastBlockoutsOf, precastSectionOf, statedFootingThicknessMm } from "./bodies";
+import { footingButtReads, footingFootprintMm2, footingMeasuredAreaMm2, footingThicknessMm, footingVolumeMm3, pileLengthMm, precastBlockoutsOf, precastSectionOf, statedFootingThicknessMm } from "./bodies";
 import { blockedOutVolumeMm3 } from "./blockouts";
 import { sectionNameOf, STANDARD_GRAVITY } from "./frame";
 import { sectionById } from "./sections";
@@ -147,14 +147,15 @@ export const PAD_FOOTING_MEASURE_RULE: MeasureRuleDef = {
   measures: [
     { ...COUNT, primary: true },
     { key: "qto.area", kind: "area", unit: "m2", from: "plan footprint", label: "Footprint" },
-    { key: "qto.volume", kind: "volume", unit: "m3", from: `plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, else 18 in.); a stepped bottom is the sum of its depth slabs`, label: "Volume" },
+    { key: "qto.volume", kind: "volume", unit: "m3", from: `plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, else 18 in.); a stepped bottom is the sum of its depth slabs; a strip that butts to pads counts only the concrete outside them`, label: "Volume" },
     { key: "qto.mass", kind: "mass", unit: "kg", from: `count × the type's unit weight (${QTO_UNIT_MASS_KEY})`, label: "Weight" },
   ],
+  reads: (el, elements) => footingButtReads(elements, el),
   measure(el, elements) {
     if (el.kind !== "component") return {};
     const footprint = footingFootprintMm2(el);
     if (footprint === null) return {};
-    const areaM2 = footprint / MM2_PER_M2;
+    const areaM2 = footingMeasuredAreaMm2(elements, el, footprint) / MM2_PER_M2;
     const volumeMm3 = footingVolumeMm3(elements, el, footingThicknessMm(elements, el));
     const out: Record<string, number> = { "qto.count": 1, "qto.area": areaM2, ...(volumeMm3 !== null ? { "qto.volume": volumeMm3 / MM3_PER_M3 } : {}) };
     const unit = num(elementTypeValue(elements, el, QTO_UNIT_MASS_KEY));
@@ -197,14 +198,15 @@ export const FOOTING_MEASURE_RULE: MeasureRuleDef = {
   measures: [
     { ...COUNT, primary: true },
     { key: "qto.area", kind: "area", unit: "m2", from: "plan footprint", label: "Footprint" },
-    { key: "qto.volume", kind: "volume", unit: "m3", from: "plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, when stated); a stepped bottom is the sum of its depth slabs", label: "Volume" },
+    { key: "qto.volume", kind: "volume", unit: "m3", from: "plan footprint (width × depth, or the exact outline area) × thickness (struct.footing_thickness_mm, when stated); a stepped bottom is the sum of its depth slabs; a strip that butts to pads counts only the concrete outside them", label: "Volume" },
     { key: "qto.mass", kind: "mass", unit: "kg", from: `count × the type's unit weight (${QTO_UNIT_MASS_KEY})`, label: "Weight" },
   ],
+  reads: (el, elements) => footingButtReads(elements, el),
   measure(el, elements) {
     if (el.kind !== "component") return {};
     const footprint = footingFootprintMm2(el);
     if (footprint === null) return {};
-    const areaM2 = footprint / MM2_PER_M2;
+    const areaM2 = footingMeasuredAreaMm2(elements, el, footprint) / MM2_PER_M2;
     const volumeMm3 = footingVolumeMm3(elements, el, statedFootingThicknessMm(elements, el));
     const out: Record<string, number> = { "qto.count": 1, "qto.area": areaM2, ...(volumeMm3 !== null ? { "qto.volume": volumeMm3 / MM3_PER_M3 } : {}) };
     const unit = num(elementTypeValue(elements, el, QTO_UNIT_MASS_KEY));

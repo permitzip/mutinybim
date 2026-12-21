@@ -82,3 +82,27 @@ it("measures the L-shaped footing from its outline, not its bounding rectangle",
   const page = sceneToSvg(buildSheetSceneFor(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }));
   expect(page).toContain("FB-L1");
 });
+
+it("measures the stepped footing as its depth slabs, not one thickness", () => {
+  const m = measureElement(model.elements, model.elements["s505-stepped"]!);
+  const sqFt = FT * FT;
+  // 10 × 4 ft at 18 in. plus the 6 × 4 ft that is a further 6 in. deep.
+  const expected = (40 * sqFt * Math.round(18 * IN) + 24 * sqFt * (Math.round(24 * IN) - Math.round(18 * IN))) / 1e9;
+  expect(m?.values["qto.volume"]).toBeCloseTo(expected, 6);
+  expect(m?.values["qto.area"]).toBeCloseTo((40 * sqFt) / 1e6, 6);
+});
+
+it("measures a strip linked to a pad without the part under the pad, and the pad whole", () => {
+  // Sizes are stored in whole millimetres: the pad is 1829 × 1829 and the strip 6096 × 610, 305 mm thick.
+  const padSide = Math.round(6 * FT);
+  const stripW = Math.round(20 * FT);
+  const stripD = Math.round(2 * FT);
+  const overlapX = 130 * FT + padSide / 2 - (141 * FT - stripW / 2);
+  const stripArea = stripW * stripD - overlapX * stripD;
+  const strip = measureElement(model.elements, model.elements["s505-butt-strip"]!);
+  const pad = measureElement(model.elements, model.elements["s505-butt-pad"]!);
+  expect(overlapX).toBeGreaterThan(0.9 * 2 * FT);
+  expect(strip?.values["qto.area"]).toBeCloseTo(stripArea / 1e6, 6);
+  expect(strip?.values["qto.volume"]).toBeCloseTo((stripArea * Math.round(12 * IN)) / 1e9, 6);
+  expect(pad?.values["qto.volume"]).toBeCloseTo((padSide * padSide * Math.round(24 * IN)) / 1e9, 6);
+});

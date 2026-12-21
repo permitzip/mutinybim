@@ -1,6 +1,7 @@
 import { columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
+import { readFootingButts } from "./footing-butt";
 import { outlineExtent, readFootingOutline, readFootingSteps, perimeter, polygonArea } from "./footing-outline";
 import { drawnFootingThicknessMm, pileLengthMm, precastSectionOf } from "./bodies";
 import { sectionNameOf } from "./frame";
@@ -260,6 +261,23 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
         if (el.kind !== "component") return null;
         const o = readFootingOutline(el.values);
         return o.kind === "ok" ? `Polygonal (${o.points.length} corners)` : o.kind === "invalid" ? "Outline can't be used" : "Rectangular";
+      },
+    },
+    // The pads a strip footing runs into (a link: each keeps its own row).
+    {
+      path: "butts_to",
+      label: "Butts to",
+      classes: ["struct.footing"],
+      valueType: "text",
+      writer: locked("Use building.buttFooting or building.unbuttFooting."),
+      group: "Identity",
+      deps: { elementKinds: ["component"] },
+      read: (el, ctx) => {
+        if (el.kind !== "component") return null;
+        const b = readFootingButts(el.values);
+        if (b.kind === "none") return "";
+        if (b.kind === "invalid") return "Link can't be used";
+        return b.butts.pads.map((id) => { const e = ctx.elements[id]; const m = e && "values" in e ? (e.values as Record<string, unknown> | undefined)?.mark : undefined; return typeof m === "string" && m ? m : id; }).join(", ");
       },
     },
     // A stepped bottom: the depths a joined footing of different thicknesses keeps, mm below its top.

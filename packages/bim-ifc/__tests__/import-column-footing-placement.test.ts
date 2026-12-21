@@ -158,6 +158,8 @@ describe("an imported column or footing keeps its height, turn and height above 
       const want = pointOf(el);
       expect([el.id, pointOf(got)?.offsetMm, pointOf(got)?.rotationDeg ?? 0]).toEqual([el.id, want?.offsetMm ?? 0, want?.rotationDeg ?? 0]);
       expect([el.id, drawn(after, got.id)]).toEqual([el.id, drawn(source, el.id)]);
+      // A strip's butt link names element ids, which re-import replaces: it is not written, and the trimmed body stands alone.
+      if (el.kind === "component" && el.values?.["struct.footing_butts_to"] !== undefined) expect(got.kind === "component" ? got.values?.["struct.footing_butts_to"] : undefined).toBeUndefined();
       checked += 1;
     }
     // 48 steel columns (24 Building A + 24 Building B) and 39 pad footings (15 Building A + 24 Building B),
@@ -167,6 +169,7 @@ describe("an imported column or footing keeps its height, turn and height above 
     // S-506 adds two steel columns with their own section outline.
     // The two precast columns on S-507 keep their placement after re-sectioning.
     // S-508 adds nine timber posts on four pad footings (#1513).
-    expect(checked).toBe(128);
+    // S-505's FB-P2 pad and the FB-S2 strip that butts to it: the strip is written as its trimmed outline and lands as drawn.
+    expect(checked).toBe(130);
   }, 180_000);
 });

@@ -1625,6 +1625,17 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(entityCounts(file).IFCARBITRARYCLOSEDPROFILEDEF ?? 0).toBeGreaterThanOrEqual(1);
   }, 120_000);
 
+  it("strip-to-pad-footing: three strips linked to one pad, each keeping its own footing and none counting the concrete under the pad", async () => {
+    const { model: m } = await run("strip-to-pad-footing");
+    const footings = ofKind(m, "component").filter((c) => field<string>(c, "category") === "footing");
+    expect(footings.map((f) => field<Record<string, unknown>>(f, "values")?.mark).sort()).toEqual(["F1", "WF1", "WF2", "WF3"]);
+    const linked = footings.filter((f) => field<Record<string, unknown>>(f, "values")?.["struct.footing_butts_to"] !== undefined);
+    expect(linked).toHaveLength(3);
+    const file = readStep(exportIfc({ model: m, project: { id: "strip-to-pad-footing", name: "Strip to pad" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
+    expect(danglingReferences(file)).toEqual([]);
+    expect(entityCounts(file)).toMatchObject({ IFCFOOTING: 4 });
+  }, 120_000);
+
   it("rooftop-unit: the unit on the roof, ducts sized from airflow down into the rooms, tagged, and scheduled", async () => {
     const { model: m, label } = await run("rooftop-unit");
     const unit = ofKind(m, "part").find((p) => field<string>(p, "mark") === "RTU-1");
