@@ -158,10 +158,12 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     const sweep = extrusionOf(file, edgeProduct);
     const profile = file.entities.get(ref(sweep, 0))!;
     expect([num(profile, 3), num(profile, 4)]).toEqual([305, 457]);
-    expect(num(sweep, 3)).toBeCloseTo(Math.hypot(edge.end.y - edge.start.y, 305), 3);
+    const sweepLength = num(sweep, 3);
+    if (sweepLength === null) throw new Error("Missing S-601 extrusion length");
+    expect(sweepLength).toBeCloseTo(Math.hypot(edge.end.y - edge.start.y, 305), 3);
     const ratios = file.entities.get(ref(sweep, 2))?.args[0];
     if (ratios?.kind !== "list" || ratios.items[1]?.kind !== "number") throw new Error("Missing fall direction");
-    expect(ratios.items[1].value * num(sweep, 3)).toBeCloseTo(-305, 2);
+    expect(ratios.items[1].value * sweepLength).toBeCloseTo(-305, 2);
     expect(of(edge)).toBeUndefined();
     for (const beam of edited) {
       const product = products.get(out.report.globalIds[beam.id] ?? "");
