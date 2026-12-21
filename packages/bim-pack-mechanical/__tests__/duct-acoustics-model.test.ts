@@ -100,6 +100,14 @@ describe("a duct run read for sound", () => {
     expect(ask([{ ...source, path: [leg, { ...leg, label: "Again" }] }]).ok).toBe(false);
   });
 
+  it("prints the same acoustic refusal in the model's display units", () => {
+    const registry = new CalcRegistry();
+    for (const c of DUCT_ACOUSTIC_CALCS) registry.register(c);
+    const path = [{ kind: "duct", clear_width_in: 12, clear_height_in: 12, length_ft: 1, liner_in: 2 }];
+    const r = registry.run({ calc: "mech.duct_acoustics", inputs: { path }, model: { ...model, settings: { ...model.settings, unitSystem: "metric" } } });
+    expect(r.ok && r.run.issues.map((i) => i.message).join(" ")).toMatch(/this one is 51 mm/);
+  });
+
   it("does not infer glass fiber from a generic exterior wrap", () => {
     const wrapped = returnRun({ kind: "wrap", thicknessMm: IN, material: "Elastomeric foam" });
     expect(pieceFromModel(wrapped, { elementId: "ra-s1" })).not.toMatchObject({ wrapped: true });
@@ -133,7 +141,7 @@ describe("a shop-built elbow part read for sound", () => {
   });
   it("says when the part leaves at another size than it enters", () => {
     const boot = pieceFromModel(withPart(elbowPart({ width: 22, height: 22 }, 1, { width: 22, height: 14 })), { elementId: "p1", ductLinedBothSides: true });
-    expect(boot).toMatchObject({ kind: "elbow", sizeChange: "20 x 20 in. to 20 x 12 in." });
+    expect(boot).toMatchObject({ kind: "elbow", sizeChange: '20" x 20" to 20" x 12"' });
     const r = pathAttenuation([boot]).pieces[0];
     expect(r?.db.every((v) => v === null)).toBe(true);
     expect(r?.withheld.join(" ")).toMatch(/table is for one size through the turn/);

@@ -190,7 +190,7 @@ describe("what is withheld, and why", () => {
   const nothing = [null, null, null, null, null, null, null, null];
 
   it.each([
-    ["a 2 in. liner", duct(12, 12, 5, 2), /1 in\. liner; this one is 2 in\./],
+    ["a 2 in. liner", duct(12, 12, 5, 2), /1 in\. liner; this one is 2"/],
     ["a size off the table", duct(12, 60, 5), /outside the lined duct table/],
     ["fast air", { ...duct(12, 12, 5), velocityFpm: 2400 }, /under 2,000 fpm; this duct runs at 2,400 fpm/],
     ["round duct", { kind: "duct", label: "Round", size: { diameterIn: 10 }, lengthFt: 5, linerIn: 0 }, /rectangular duct only/],
@@ -208,7 +208,7 @@ describe("what is withheld, and why", () => {
 
   it("end reflection behind a short or flexible connection", () => {
     const end: PathPiece = { kind: "end_reflection", label: "Grille", size: { widthIn: 12, heightIn: 12 }, mounting: "acoustic_ceiling" };
-    expect(why(end, [duct(12, 12, 2)]).words).toMatch(/3 ft here, and there is 2 ft/);
+    expect(why(end, [duct(12, 12, 2)]).words).toMatch(/3'-0" here, and there is 2'-0"/);
     expect(why(end, [{ ...duct(12, 12, 8, 0), flex: true }]).words).toMatch(/flexible duct/);
     expect(why(end, [duct(12, 12, 2), duct(12, 12, 2)]).db[0]).toBe(14);
   });
@@ -233,14 +233,14 @@ describe("what is withheld, and why", () => {
     const open: PathPiece = { kind: "end_reflection", label: "Open end", size: { widthIn: 20, heightIn: outlet }, mounting: "acoustic_ceiling" };
     const p = pathAttenuation([duct(20, 20, rise / 12), elbow(20, { ductLinedBothSides: undefined }), duct(20, outlet, leg / 12), open]);
     expect(p.db).toEqual(nothing);
-    expect(p.pieces[1]?.withheld.join(" ")).toMatch(/changes size, 20 x 20 in\. to 20 x \d+ in\. clear/);
+    expect(p.pieces[1]?.withheld.join(" ")).toMatch(/changes size, 20" x 20" to 20" x \d+" clear/);
     expect(p.pieces[3]?.withheld.join(" ")).toMatch(/at least 3 diameters of straight duct/);
   });
 
   it("an elbow with too little lined duct beside it, even if both sides are lined", () => {
     const at = (rise: number, more: Partial<ElbowPiece> = {}) => pathAttenuation([duct(20, 20, rise), elbow(20, { ductLinedBothSides: undefined, ...more }), duct(20, 20, 4)]).pieces[1];
     expect(at(0.5)?.db).toEqual(nothing);
-    expect(at(0.5)?.withheld.join(" ")).toMatch(/only 6 in\. of it, less than the 20 in\. clear width/);
+    expect(at(0.5)?.withheld.join(" ")).toMatch(/only 6" of it, less than the 20" clear width/);
     expect(at(20 / 12)?.db[4]).toBe(4);
     expect(at(0.5, { ductLinedBothSides: true })?.db).toEqual(nothing);
     expect(pathAttenuation([elbow(20)]).db[4]).toBe(4);
@@ -260,7 +260,7 @@ describe("what is withheld, and why", () => {
     const at2k = (p: ReturnType<typeof pathAttenuation>) => p.pieces.filter((r) => r.kind === "duct").reduce((sum, r) => sum + (r.db[5] ?? 0), 0);
     expect(at2k(straight)).toBeCloseTo(10 * 4.52 + 12 * 0.1, 6);
     expect(at2k(turned)).toBeCloseTo(12 * 4.52 + 12 * 0.1, 6);
-    expect(straight.pieces[1]?.notes[0]).toMatch(/count 4 ft of 6 ft/);
+    expect(straight.pieces[1]?.notes[0]).toMatch(/count 4'-0" of 6'-0"/);
   });
 
   it("a plenum below the frequency its opening can take", () => {

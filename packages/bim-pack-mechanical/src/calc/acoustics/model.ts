@@ -16,6 +16,8 @@ import {
   resolveFitting,
   runLabel,
   straightPiece,
+  unitSystemOf,
+  type UnitSystem,
   type BimElement,
   type ElementId,
   type ModelState,
@@ -84,12 +86,12 @@ export function pieceFromModel(model: ModelState, item: ModelPieceItem): PathPie
       ...(el.insulation?.kind === "wrap" && /^(?:fiber[ -]?glass|glass[ -]?fi(?:ber|bre))(?: blanket)?$/i.test(el.insulation.material?.trim() ?? "") ? { wrapped: true } : {}),
     };
   }
-  if (el.kind === "run_fitting") return elbowFromRun(elements, el, item);
-  if (el.kind === "part") return elbowFromPart(elements, el, item);
+  if (el.kind === "run_fitting") return elbowFromRun(elements, el, item, unitSystemOf(model));
+  if (el.kind === "part") return elbowFromPart(elements, el, item, unitSystemOf(model));
   return unread("Sound is read from duct runs, duct elbows and elbow parts. Enter this piece's size or its insertion loss instead.");
 }
 
-function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceItem): PathPiece {
+function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceItem, units: UnitSystem): PathPiece {
   const label = item.label ?? runLabel(elements, fitting);
   const base = { label, elementId: fitting.id };
   if (fitting.domain !== "duct") return { kind: "unread", ...base, why: "This fitting is pipe, not duct." };
@@ -106,7 +108,7 @@ function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceI
   const leaving = fitting.ports[1]?.size;
   const from = clear(ductAirway(size, fitting.insulation));
   const to = leaving ? clear(ductAirway(leaving, fitting.insulation)) : null;
-  const sizeChange = from && to ? sizeChangeText(from, to) : undefined;
+  const sizeChange = from && to ? sizeChangeText(from, to, units) : undefined;
   const speeds = legs.flatMap((s) => velocityOf(elements, s).velocityFpm ?? []);
   return {
     kind: "elbow", ...base,
@@ -124,7 +126,7 @@ function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceI
   };
 }
 
-function elbowFromPart(elements: Elements, part: PartInstance, item: ModelPieceItem): PathPiece {
+function elbowFromPart(elements: Elements, part: PartInstance, item: ModelPieceItem, units: UnitSystem): PathPiece {
   const label = item.label ?? partPressureLabel(elements, part);
   const base = { label, elementId: part.id };
   const unread = (why: string): PathPiece => ({ kind: "unread", ...base, why });
@@ -146,7 +148,7 @@ function elbowFromPart(elements: Elements, part: PartInstance, item: ModelPieceI
   };
   const from = inside(a);
   const to = inside(b);
-  const sizeChange = from && to ? sizeChangeText(from, to) : undefined;
+  const sizeChange = from && to ? sizeChangeText(from, to, units) : undefined;
   return {
     kind: "elbow", ...base,
     ...(sizeChange !== undefined ? { sizeChange } : {}),

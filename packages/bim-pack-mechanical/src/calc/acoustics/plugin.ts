@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { defineCalc, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
-import type { ModelState } from "@permitzip/bim-kernel";
+import { unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { BAND_COUNT, bandAt, bandWords, eachBand, OCTAVE_BANDS_HZ, round1OrNull, type BandValues } from "./bands";
 import {
@@ -328,14 +328,14 @@ export const ductAcoustics = defineCalc({
   },
   run(input, ctx) {
     if (input.path) {
-      const p = pathAttenuation(piecesOf(input.path, ctx.model));
+      const p = pathAttenuation(piecesOf(input.path, ctx.model), unitSystemOf(ctx.model));
       const detail: DuctAcousticsDetail = { bandsHz: OCTAVE_BANDS_HZ, basis: BASIS, path: pathDetail(p), sources: [], room: null, notCovered: NOT_IN_PATH };
       return { values: bandValues("attenuation", "Path attenuation", p.db, citesOf(p)), steps: pieceSteps(p), issues: once([ESTIMATE, ...pathIssues(p)]), detail };
     }
     const roomInput = input.room;
     const r = roomInput ? roomOf(roomInput) : null;
     const sources = (input.sources ?? []).map((s) => {
-      const p = pathAttenuation(piecesOf(s.path, ctx.model));
+      const p = pathAttenuation(piecesOf(s.path, ctx.model), unitSystemOf(ctx.model));
       const levels = r ? levelsInRoom(s.power_db, p, r.factors.db, s.count) : null;
       return { s, p, levels };
     });
@@ -406,7 +406,7 @@ export const roomCrosstalk = defineCalc({
     to: { name: "Office B", distance_ft: 5, room_constant_ft2: [150, 200, 250, 300, 300, 300, 300, 250] },
   },
   run(input, ctx) {
-    const p = pathAttenuation(piecesOf(input.path, ctx.model));
+    const p = pathAttenuation(piecesOf(input.path, ctx.model), unitSystemOf(ctx.model));
     const r = roomOf(input.to);
     const opening = levelsInRoom(openingPower(input.from.level_db, input.from.opening_ft2), p, r.factors.db);
     const partition = input.partition ? throughArea(input.from.level_db, input.partition.area_ft2, input.partition.transmission_loss_db, r.constant) : null;

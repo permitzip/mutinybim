@@ -9,13 +9,13 @@
  * Missing manufacturer data could hide a gain. Without a minimum there is
  * no upper bound on the sound reaching the room.
  */
+import { DEFAULT_UNIT_SYSTEM, lengthText, paperLengthText, paperSizeText, type UnitSystem } from "@permitzip/bim-kernel";
 import type { Citation } from "@permitzip/bim-calc";
 import {
   bandAt,
   bandWords,
   eachBand,
   OCTAVE_BANDS_HZ,
-  round1,
   SPEECH_BAND_INDEXES,
   sumDb,
   type BandValues,
@@ -143,7 +143,8 @@ export interface PathResult {
 const LINED_BESIDE_TOLERANCE_IN = 0.1;
 
 const none = (): (number | null)[] => eachBand(() => null);
-const inches = (v: number) => `${Math.round(v * 100) / 100} in.`;
+const MM_PER_IN = 25.4;
+const MM_PER_FT = 304.8;
 const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
 
 function withheld(piece: PathPiece, why: string, cite: readonly Citation[] = []): PieceResult {
@@ -168,8 +169,10 @@ function result(
 }
 const known = (piece: PathPiece, db: readonly number[], cite: readonly Citation[], notes: readonly string[] = []) => result(piece, db, db, { cite, notes });
 
-export function clearSizeText(size: ClearSize): string {
-  return "diameterIn" in size ? `${inches(size.diameterIn)} round` : `${inches(size.widthIn).replace(" in.", "")} x ${inches(size.heightIn)}`;
+export function clearSizeText(size: ClearSize, units: UnitSystem): string {
+  return "diameterIn" in size
+    ? `${paperLengthText(size.diameterIn * MM_PER_IN, units)} round`
+    : paperSizeText(size.widthIn * MM_PER_IN, size.heightIn * MM_PER_IN, units);
 }
 
 interface LinedLookup {
@@ -214,9 +217,9 @@ interface RunSoFar {
   shadedFt: number;
 }
 
-function ductResult(piece: DuctPiece, run: RunSoFar): PieceResult {
-  const size = clearSizeText(piece.size);
-  if (piece.flex) return withheld(piece, `Flexible duct: no published value here. Give the manufacturer's insertion loss for ${size} by ${round1(piece.lengthFt)} ft.`);
+function ductResult(piece: DuctPiece, run: RunSoFar, units: UnitSystem): PieceResult {
+  const size = clearSizeText(piece.size, units);
+  if (piece.flex) return withheld(piece, `Flexible duct: no published value here. Give the manufacturer's insertion loss for ${size} by ${lengthText(piece.lengthFt * MM_PER_FT, units)}.`);
   if ("diameterIn" in piece.size) {
     return withheld(
       piece,
@@ -232,7 +235,7 @@ function ductResult(piece: DuctPiece, run: RunSoFar): PieceResult {
 
   const cite = [SOUND_CITES.natural, SOUND_CITES.lined];
   if (!near(piece.linerIn, TABLE_LINER_IN, 0.05)) {
-    return withheld(piece, `The published lined duct table is for a 1 in. liner; this one is ${inches(piece.linerIn)}. Give the liner manufacturer's insertion loss.`, cite);
+    return withheld(piece, `The published lined duct table is for a 1 in. liner; this one is ${paperLengthText(piece.linerIn * MM_PER_IN, units)}. Give the liner manufacturer's insertion loss.`, cite);
   }
   if (piece.velocityFpm !== undefined && piece.velocityFpm >= LINED_MAX_VELOCITY_FPM) {
     return withheld(piece, `The lined duct table is for airflow under 2,000 fpm; this duct runs at ${Math.round(piece.velocityFpm).toLocaleString("en-US")} fpm.`, cite);
@@ -250,7 +253,7 @@ function ductResult(piece: DuctPiece, run: RunSoFar): PieceResult {
     const shaded = b >= 5 || (b === 4 && lookup.shaded1k);
     return (natural[b] ?? 0) + perFt * (shaded ? shadedFt : piece.lengthFt);
   });
-  const notes = shadedFt < piece.lengthFt - 1e-6 ? [`High bands count ${round1(shadedFt)} ft of ${round1(piece.lengthFt)} ft: the table allows 10 ft between turns.`] : [];
+  const notes = shadedFt < piece.lengthFt - 1e-6 ? [`High bands count ${lengthText(shadedFt * MM_PER_FT, units)} of ${lengthText(piece.lengthFt * MM_PER_FT, units)}: the table allows 10 ft between turns.`] : [];
   return result(piece, db, db.map((v, b) => v ?? natural[b] ?? 0), {
     cite,
     notes,
@@ -267,13 +270,13 @@ interface Beside {
 }
 const sides = (size: ClearSize): readonly number[] => ("diameterIn" in size ? [size.diameterIn] : [size.widthIn, size.heightIn].sort((a, b) => a - b));
 /** "20 x 20 in. to 20 x 6 in.", or undefined when both are one size, whichever way each is written. */
-export function sizeChangeText(from: ClearSize, to: ClearSize): string | undefined {
+export function sizeChangeText(from: ClearSize, to: ClearSize, units: UnitSystem): string | undefined {
   const a = sides(from);
   const b = sides(to);
   const same = a.length === b.length && a.every((v, i) => near(v, b[i] ?? 0, 0.5));
-  return same ? undefined : `${clearSizeText(from)} to ${clearSizeText(to)}`;
+  return same ? undefined : `${clearSizeText(from, units)} to ${clearSizeText(to, units)}`;
 }
-function besideElbow(path: readonly PathPiece[], i: number): Beside {
+function besideElbow(path: readonly PathPiece[], i: number, units: UnitSystem): Beside {
   /** Lined duct in a row from the elbow outward; another lined elbow carries the lining on. */
   const linedFt = (step: 1 | -1): number => {
     // A declaration can describe an omitted leg, never overrule a known one.
@@ -289,7 +292,7 @@ function besideElbow(path: readonly PathPiece[], i: number): Beside {
   };
   const before = path[i - 1];
   const after = path[i + 1];
-  const change = before?.kind === "duct" && after?.kind === "duct" ? sizeChangeText(before.size, after.size) : undefined;
+  const change = before?.kind === "duct" && after?.kind === "duct" ? sizeChangeText(before.size, after.size, units) : undefined;
   return {
     lined: isLinedDuct(before) && isLinedDuct(after),
     linedFt: Math.min(linedFt(-1), linedFt(1)),
@@ -298,7 +301,7 @@ function besideElbow(path: readonly PathPiece[], i: number): Beside {
   };
 }
 
-function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
+function elbowResult(piece: ElbowPiece, beside: Beside, units: UnitSystem): PieceResult {
   const cite = [SOUND_CITES.elbow];
   if (!near(piece.angleDeg, 90, 2)) return withheld(piece, `The elbow table is for 90° turns; this one turns ${Math.round(piece.angleDeg)}°.`, cite);
   const change = piece.sizeChange ?? beside.sizeChange;
@@ -307,7 +310,7 @@ function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
     if (piece.shape === "rect" && !piece.vanes) return withheld(piece, "The unlined elbow values are for round elbows and rectangular elbows with turning vanes; this one is rectangular with no vanes.", cite);
     return known(piece, UNLINED_ELBOW_DB, cite);
   }
-  if (!near(piece.linerIn, TABLE_LINER_IN, 0.05)) return withheld(piece, `The lined elbow values are for a 1 in. liner; this one is ${inches(piece.linerIn)}.`, cite);
+  if (!near(piece.linerIn, TABLE_LINER_IN, 0.05)) return withheld(piece, `The lined elbow values are for a 1 in. liner; this one is ${paperLengthText(piece.linerIn * MM_PER_IN, units)}.`, cite);
   const speed = Math.max(piece.velocityFpm ?? 0, beside.velocityFpm);
   if (speed >= LINED_MAX_VELOCITY_FPM) {
     return withheld(piece, `The liner data is for airflow under 2,000 fpm; the turn or an adjacent duct runs at ${Math.round(speed).toLocaleString("en-US")} fpm.`, cite);
@@ -318,21 +321,21 @@ function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
   if (piece.turnIn === null) return withheld(piece, "Give the clear dimension in the plane of the turn; the part's connectors don't say which side turns.", cite);
   const linedFt = Math.min(piece.linedBesideFt ?? Number.POSITIVE_INFINITY, beside.linedFt);
   if (linedFt * 12 < piece.turnIn - LINED_BESIDE_TOLERANCE_IN) {
-    return withheld(piece, `The lined elbow values are for lined duct on both sides, and one side has only ${inches(linedFt * 12)} of it, less than the ${inches(piece.turnIn)} clear width of the turn (a limit this calc sets; the source gives no length). Give a tested insertion loss for the piece.`, cite);
+    return withheld(piece, `The lined elbow values are for lined duct on both sides, and one side has only ${paperLengthText(linedFt * MM_PER_FT, units)} of it, less than the ${paperLengthText(piece.turnIn * MM_PER_IN, units)} clear width of the turn (a limit this calc sets; the source gives no length). Give a tested insertion loss for the piece.`, cite);
   }
   const turn = Math.round(piece.turnIn);
   const row = LINED_ELBOW.find((r) => turn >= r.minIn && turn <= r.maxIn);
-  if (!row) return withheld(piece, `${inches(piece.turnIn)} clear in the plane of the turn is outside the lined elbow table (5 to 80 in.).`, cite);
-  return known(piece, row.db, cite, [`${inches(piece.turnIn)} clear in the plane of the turn`]);
+  if (!row) return withheld(piece, `${paperLengthText(piece.turnIn * MM_PER_IN, units)} clear in the plane of the turn is outside the lined elbow table (5 to 80 in.).`, cite);
+  return known(piece, row.db, cite, [`${paperLengthText(piece.turnIn * MM_PER_IN, units)} clear in the plane of the turn`]);
 }
 
-function endReflectionResult(piece: EndReflectionPiece, path: readonly PathPiece[], i: number): PieceResult {
+function endReflectionResult(piece: EndReflectionPiece, path: readonly PathPiece[], i: number, units: UnitSystem): PieceResult {
   // A split, turn or size transition ends the straight leg. A stated length
   // can describe an omitted leg, but cannot lengthen one already in the path.
   let straightBeforeFt = 0;
   for (let k = i - 1; k >= 0; k--) {
     const leg = path[k];
-    if (leg?.kind !== "duct" || leg.flex || sizeChangeText(leg.size, piece.size)) break;
+    if (leg?.kind !== "duct" || leg.flex || sizeChangeText(leg.size, piece.size, units)) break;
     straightBeforeFt += leg.lengthFt;
   }
   const prev = path[i - 1];
@@ -343,16 +346,16 @@ function endReflectionResult(piece: EndReflectionPiece, path: readonly PathPiece
   const straight = prev?.kind === "duct" ? Math.min(stated, straightBeforeFt) : stated;
   const least = (END_REFLECTION_MIN_DIAMETERS * d) / 12;
   if (straight < least - 1e-6) {
-    return withheld(piece, `End reflection needs at least 3 diameters of straight duct before the opening: ${round1(least)} ft here, and there is ${round1(straight)} ft.`, cite);
+    return withheld(piece, `End reflection needs at least 3 diameters of straight duct before the opening: ${lengthText(least * MM_PER_FT, units, { round: "up" })} here, and there is ${lengthText(straight * MM_PER_FT, units)}.`, cite);
   }
   const hit = between(END_REFLECTION[piece.mounting].map(([at, db]) => ({ at, db })), d);
-  if (!hit) return withheld(piece, `${inches(d)} mean width is outside the end reflection table (6 to 72 in.).`, cite);
+  if (!hit) return withheld(piece, `${paperLengthText(d * MM_PER_IN, units)} mean width is outside the end reflection table (6 to 72 in.).`, cite);
   const share = piece.linearDiffuser ? 0.5 : 1;
   return known(piece, eachBand((b) => mix(hit.low.db[b] ?? 0, hit.high.db[b] ?? 0, hit.t) * share), cite, piece.linearDiffuser ? ["Half the table value, for a linear diffuser"] : []);
 }
 
 /** NASA SP-5108 7.3.4.1. Printed there without its minus sign; the attenuation is positive. */
-function plenumResult(piece: PlenumPiece): PieceResult {
+function plenumResult(piece: PlenumPiece, units: UnitSystem): PieceResult {
   const cite = [SOUND_CITES.plenum];
   const total = piece.surfaces.reduce((sum, s) => sum + s.areaFt2, 0);
   const lowestHz = (SPEED_OF_SOUND_FPS * 12) / (2 * piece.outletLongestIn);
@@ -381,7 +384,7 @@ function plenumResult(piece: PlenumPiece): PieceResult {
     return loss;
   });
   const why: string[] = [];
-  if (low.length > 0) why.push(`${bandWords(low)}: the wavelength is more than twice the ${inches(piece.outletLongestIn)} opening, where the chamber equation isn't reliable (a limit this calc sets; the source gives none).`);
+  if (low.length > 0) why.push(`${bandWords(low)}: the wavelength is more than twice the ${paperLengthText(piece.outletLongestIn * MM_PER_IN, units)} opening, where the chamber equation isn't reliable (a limit this calc sets; the source gives none).`);
   if (noData.length > 0) why.push(`${bandWords(noData)}: a plenum surface has no absorption value.`);
   if (nothing.length > 0) why.push(`${bandWords(nothing)}: the plenum absorbs too little for the equation to give an attenuation.`);
   return result(piece, db, db, { cite, withheld: why });
@@ -406,7 +409,7 @@ function sumLosses(values: BandValues): number | null {
 }
 
 /** Attenuation along a path, in the order the sound meets the pieces. */
-export function pathAttenuation(path: readonly PathPiece[]): PathResult {
+export function pathAttenuation(path: readonly PathPiece[], units: UnitSystem = DEFAULT_UNIT_SYSTEM): PathResult {
   let run: RunSoFar = { shadedFt: 0 };
   /** Attenuation in each connected length of duct; a plenum starts another. */
   const stretches: PieceResult[][] = [[]];
@@ -414,20 +417,20 @@ export function pathAttenuation(path: readonly PathPiece[]): PathResult {
     let r: PieceResult;
     switch (piece.kind) {
       case "duct":
-        r = ductResult(piece, run);
+        r = ductResult(piece, run, units);
         break;
       case "elbow":
-        r = elbowResult(piece, besideElbow(path, i));
+        r = elbowResult(piece, besideElbow(path, i, units), units);
         run = { shadedFt: 0 };
         break;
       case "branch":
         r = known(piece, eachBand(() => 10 * Math.log10(piece.totalAreaIn2 / piece.branchAreaIn2)), [SOUND_CITES.branch]);
         break;
       case "end_reflection":
-        r = endReflectionResult(piece, path, i);
+        r = endReflectionResult(piece, path, i, units);
         break;
       case "plenum":
-        r = plenumResult(piece);
+        r = plenumResult(piece, units);
         run = { shadedFt: 0 };
         break;
       case "data":
