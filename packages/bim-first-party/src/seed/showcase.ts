@@ -313,9 +313,12 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 // schedules, even when a demonstration unit uses a building mark or type.
 const EXCLUDE_PART_LEVEL_STUDY = { path: "group_id", op: "not_equals", value: PART_LEVEL_GROUP } as const;
 
+const OVERHEAD_DOOR_SUPPLY_SYSTEM = "showcase-ohdoor-supply";
+
 // These detail sheets illustrate isolated runs without equipment. Keep them out of
 // the building air schematics while preserving normal disconnected-unit checks.
 const STANDALONE_AIR_SYSTEMS = [
+  OVERHEAD_DOOR_SUPPLY_SYSTEM,
   RISER_TAKEOFF_SYSTEM,
   RISER_DATUM_SYSTEM,
   RISER_CAP_SYSTEM,
@@ -8936,13 +8939,11 @@ function buildShowcase(modelId: string): ModelState {
 
   // M-404: a supply fan's external static pressure with the sound attenuator, balancing damper and diffuser on
   // the path counted from the pressure drop entered for each, and the diffuser with nothing entered named instead.
-  // After every other duct system, so the sheet's own air schematic can leave them all out.
   m = runCmds(m, showcaseDuctPressureRuns(m));
   m = runCmds(m, showcaseDuctPressureBranch(m));
   m = runCmds(m, showcaseDuctPressureAttenuator(m));
   m = runCmds(m, showcaseDuctPressureDamper(m));
   m = runCmds(m, showcaseDuctPressureValues());
-  m = runCmds(m, showcaseDuctPressureSheet(m));
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.
   m = runCmds(m, showcaseSightlines(m));
@@ -9040,7 +9041,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_element", elementId: "showcase-ohdoor-wall", kind: "wall", levelId: "OH-DOOR", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: pt(100000, 50000), end: pt(112000, 50000) } },
     { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
     { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "arch.sectional_door" },
-    { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "OH-DOOR", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: "showcase-ohdoor-supply", kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
+    { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "OH-DOOR", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: OVERHEAD_DOOR_SUPPLY_SYSTEM, kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
     // A coordination plan must show the overhead run. The architectural
     // floor-plan template deliberately hides it. Cut through the right track.
     { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Overhead duct at door OH-1", viewType: "floor_plan",
@@ -9065,7 +9066,9 @@ function buildShowcase(modelId: string): ModelState {
     ] },
   ]);
 
-  return m;
+  // Build M-404 last so its SF-1 schematic can exclude every other duct system,
+  // including standalone coordination studies such as A-109.
+  return runCmds(m, showcaseDuctPressureSheet(m));
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

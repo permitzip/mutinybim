@@ -846,6 +846,12 @@ describe("createShowcaseDemoModel", () => {
     if (door?.kind !== "opening" || duct?.kind !== "run_segment" || duct.size.shape !== "rect" || doorType?.kind !== "element_type") {
       throw new Error("A-109 door, supply duct, or type is missing");
     }
+    // The A-109 trial duct is isolated from the building's air systems.
+    for (const id of ["view-diag-air", "view-diag-hvac-system"]) {
+      const view = model.elements[id];
+      if (view?.kind !== "view") throw new Error("Missing building air schematic");
+      expect(view.props?.diagram?.hints?.hidden).toContain(duct.systemId);
+    }
     const zones = openingKeepOutZones(model, door);
     const headroom = zones.find((zone) => zone.id === "headroom");
     if (!headroom) throw new Error("A-109 sectional door has no headroom zone");
