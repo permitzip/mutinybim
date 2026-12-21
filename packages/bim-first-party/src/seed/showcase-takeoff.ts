@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
+import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_WALL_DEVICE_TRIAL = { path: "group_id", op: "not_equals", value: WALL_DEVICE_TRIAL_GROUP } as const;
 
 /** Keep isolated examples out of campus CAD linework and both quantity schedules. */
-const EXCLUDE_SHOWCASE_STUDIES = [EXCLUDE_WALL_DEVICE_TRIAL, EXCLUDE_SECONDARY_GIRDER];
+const EXCLUDE_SHOWCASE_STUDIES = [EXCLUDE_WALL_DEVICE_TRIAL, EXCLUDE_ANCHORAGE, EXCLUDE_SECONDARY_GIRDER];
 
 export function isShowcaseStudyGroup(groupId: string | undefined): boolean {
   return EXCLUDE_SHOWCASE_STUDIES.some((filter) => filter.value === groupId);
