@@ -3678,6 +3678,14 @@ export default defineScript({
     topics: ["lint coverage", "grouped findings", "clash report", "coordination", "unchecked", "unsupported"],
   },
   {
+    name: "documents.planVisibility",
+    summary: "Why a plan draws what it draws, read-only: every element on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view range, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (a tag on an element the plan doesn't draw stays off it); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. Use it before blaming the software when a foundation plan shows roof bracing or MEP tags.",
+    signature: "planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport",
+    example: layout(`    const report = documents.planVisibility(ctx, "Foundation plan");
+    ctx.report("Why it shows", { range: report.range, findings: report.findings.map((f) => [f.code, f.fix]), hidden: report.elements.filter((e) => !e.drawn).map((e) => [e.id, e.reason]) });`),
+    topics: ["view range", "plan view range", "foundation plan shows roof", "roof bracing in foundation plan", "mep tags in structural plan", "why is this element on my plan", "plan visibility", "discipline filter", "cut plane", "view top", "view bottom", "tags on hidden elements", "reference halftone"],
+  },
+  {
     name: "documents.scheduleRows",
     summary: "A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: \"display\" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`. Form schedules (panels, feeders) are add-on reads (`electrical.loads`).",
     signature: "scheduleRows(ctx: ScriptContext, schedule: string, window?: ScheduleRowsOptions): ScheduleRows",
