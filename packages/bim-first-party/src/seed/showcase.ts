@@ -238,6 +238,7 @@ import { REJOIN_GROUP, REJOIN_SYSTEM, showcaseTypicalFloorRejoinCopy, showcaseTy
 import { showcasePrecastBay, showcasePrecastBeam, showcasePrecastSheet, showcasePrecastTags } from "./showcase-precast";
 import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-beam-concrete";
 import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
+import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
@@ -3731,7 +3732,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep the S-601, S-505, S-508 and S-603 studies off S-101 even if their footing marks change.
+        // Keep the S-601, S-505, S-508, S-603 and S-520 studies off S-101 even if their footing marks change.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -3740,6 +3741,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: FOOTING_BODIES_GROUP },
             { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
+            { path: "group_id", op: "not_equals", value: FOUNDATION_ANCHORS_GROUP },
           ],
         },
       },
@@ -8031,6 +8033,9 @@ function buildShowcase(modelId: string): ModelState {
   // S-505: a pad, a strip and a turned footing drawn at their thickness, with their concrete takeoff.
   m = runCmds(m, showcaseFootingBodies());
   m = runCmds(m, showcaseFootingBodiesSheet(m));
+  // S-520: footings anchored to a column and a grid intersection (a combined footing left free), with dimensions that follow them.
+  m = runCmds(m, showcaseFoundationAnchors());
+  m = runCmds(m, showcaseFoundationAnchorsSheet(m));
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // S-507: a precast column and tee re-sectioned in place (struct.section redraws the member; building.setSection).

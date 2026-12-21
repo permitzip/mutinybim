@@ -78,7 +78,7 @@ function anchorsFor(kind: string): readonly AnchorName[] {
   return ['insertion']
 }
 
-const ANCHOR_WORDS: Record<AnchorName, string> = { start: 'end', end: 'end', mid: 'middle', center: 'centre', insertion: 'insertion point', edge_left: 'edge', edge_right: 'edge' }
+const ANCHOR_WORDS: Record<AnchorName, string> = { start: 'end', end: 'end', mid: 'middle', center: 'centre', insertion: 'insertion point', edge_left: 'edge', edge_right: 'edge', edge_minx: 'side', edge_maxx: 'side', edge_miny: 'side', edge_maxy: 'side' }
 
 /** Every point a dimension can follow in this drawing. */
 export function snapPoints(model: ModelState, view: ViewElement, items: readonly DrawingItem[], toPaper: (p: Vec2) => Vec2): SnapPoint[] {

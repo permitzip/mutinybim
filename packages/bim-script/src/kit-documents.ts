@@ -755,6 +755,8 @@ export interface DimensionSpec {
   /** How far the dimension line sits from the measured points (on paper). */
   readonly offset?: Measure;
   readonly kind?: "linear" | "aligned";
+  /** Linear only: measure along the page's horizontal or vertical, whichever the line runs (a grid line to a footing's centre or edge, across the grid). Default: horizontal. */
+  readonly direction?: "horizontal" | "vertical";
   readonly id?: string;
 }
 type CreateTagStyle = Extract<Command, { type: "create_tag_style" }>;
@@ -4595,7 +4597,7 @@ export const documents = {
         { x: mm(spec.from.x, "Dimension start x"), y: mm(spec.from.y, "Dimension start y") },
         { x: mm(spec.to.x, "Dimension end x"), y: mm(spec.to.y, "Dimension end y") },
       ],
-      dim: { kind: spec.kind ?? "aligned", offsetMm: spec.offset ? mm(spec.offset, "Dimension offset") : -8, ...(spec.refs ? { refs: spec.refs } : {}) },
+      dim: { kind: spec.kind ?? "aligned", offsetMm: spec.offset ? mm(spec.offset, "Dimension offset") : -8, ...(spec.direction ? { direction: spec.direction } : {}), ...(spec.refs ? { refs: spec.refs } : {}) },
     });
     return itemId;
   },
