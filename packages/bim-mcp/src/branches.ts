@@ -571,6 +571,30 @@ export function parentLineMergedIntoMain(branch: BranchRef, known: readonly Bran
   return true;
 }
 
+/**
+ * Find a visible copy that still depends on this fork, including through merged
+ * intermediates. The authority still checks the full lineage when saving.
+ */
+export function rebaseChildRefusal(branch: BranchRef, known: readonly BranchRef[]): string | null {
+  const children = new Map<string, BranchRef[]>();
+  for (const ref of known) {
+    if (ref.baseModelId !== branch.baseModelId || ref.parentBranchId === undefined) continue;
+    const siblings = children.get(ref.parentBranchId) ?? [];
+    siblings.push(ref);
+    children.set(ref.parentBranchId, siblings);
+  }
+  const parents = new Set([branch.branchId]);
+  for (const id of parents) {
+    for (const child of children.get(id) ?? []) {
+      if (child.state === "merged") parents.add(child.branchId);
+      if (branchAcceptsEdits(child.state)) {
+        return `Cannot rebase while the open child copy ${JSON.stringify(child.name)} (${child.branchId}) depends on this branch's history. Review its changes, then merge it or close it if unneeded before rebasing.`;
+      }
+    }
+  }
+  return null;
+}
+
 export const REBASE_ONTO_MAIN_NESTED_WORDS =
   "This branch was started from another branch, so it rebases onto that branch. Merge it into its parent (branches.mergeInto), or start a branch from Main for work that goes straight to Main.";
 export const MERGE_INTO_UNAVAILABLE_WORDS =

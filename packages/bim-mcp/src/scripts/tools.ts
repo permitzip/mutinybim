@@ -94,6 +94,7 @@ import {
   resolveMergeIntoTargets,
   REBASE_ONTO_MAIN_NESTED_WORDS,
   parentLineMergedIntoMain,
+  rebaseChildRefusal,
   type AgentBranchResult,
   type BranchProposalPlan,
   type BranchProposalPlanResult,
@@ -1638,7 +1639,7 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
     if (!branchAcceptsEdits(current.state)) return `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be rebased.`;
     const listed = known.find((b) => b.branchId === current.branchId) ?? current;
     if (action.onto === "main" && !parentLineMergedIntoMain(listed, known)) return REBASE_ONTO_MAIN_NESTED_WORDS;
-    return null;
+    return rebaseChildRefusal(current, known);
   }
   if (action.action === "rebase_from_main") {
     const current = run.branchRef ?? null;
@@ -1648,7 +1649,7 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
     if (!branchAcceptsEdits(current.state)) {
       return `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be rebased.`;
     }
-    return null;
+    return rebaseChildRefusal(current, known);
   }
   const current = run.branchRef ?? null;
   if (!current) {
@@ -1874,13 +1875,14 @@ function withSavedFields(result: ToolResult, fields: Record<string, unknown>): T
   }
 }
 
-function checkLines(check: OutputCheck) {
+function checkLines(check: OutputCheck, liveProblem?: string | null) {
   if (check.kind === "branch_action") {
+    const problems = liveProblem ? [...check.problems, liveProblem] : check.problems;
     return [
       {
         action: check.action.action,
-        status: check.ok ? "checked" : "refused",
-        ...(check.problems.length > 0 ? { problems: check.problems } : {}),
+        status: check.ok && !liveProblem ? "checked" : "refused",
+        ...(problems.length > 0 ? { problems } : {}),
       },
     ];
   }
@@ -3671,7 +3673,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(mergePreview ? mergeIntoFields(mergePreview.result) : {}),
             ...(proposalPlan ? proposalPlanFields(proposalPlan) : {}),
             ...branchMeta,
-            checks: checkLines(got.check),
+            checks: checkLines(got.check, liveProblem),
             ...report,
             approval,
             ...branchRuleFields(previewRule),
