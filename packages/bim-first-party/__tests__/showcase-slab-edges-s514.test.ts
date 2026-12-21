@@ -53,6 +53,6 @@ it("draws the plan with the edges dashed and cuts them in the section", () => {
   expect(dashed(SLAB_EDGES_SECTION_EW_VIEW)).toBeGreaterThanOrEqual(0);
 });
 
-it("keeps S-514's labels clear", () => {
-  expect(sheetProof(model, SLAB_EDGES_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
+it("keeps S-514 labels, title and viewport frames inside the sheet", () => {
+  expect(sheetProof(model, SLAB_EDGES_SHEET).findings).toEqual([]);
 });
