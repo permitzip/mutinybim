@@ -83,6 +83,12 @@ export const detailAssemblyDefSchema = z
       const id = detailAssemblyItemId("detail", item.id, i);
       if (seen.has(id)) ctx.addIssue({ code: "custom", path: ["items", i, "id"], message: `Two items share the id "${id}". Each item id appears once.` });
       seen.add(id);
+      // Library publication can receive an inline definition without going
+      // through capture. Reject model references before sharing the drawing.
+      if (item.kind === "component" || item.kind === "repeat") {
+        const problem = componentReuseProblem(item.component);
+        if (problem) ctx.addIssue({ code: "custom", path: ["items", i, "component"], message: problem });
+      }
       if (item.kind === "text_note") {
         const content = item.paragraphs ?? paragraphsFromPlain(item.text ?? "");
         const problem = noteParagraphsSchema.safeParse(content).success ? noteContentProblem(content) : "The note exceeds the drawing text limits.";

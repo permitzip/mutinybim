@@ -7,7 +7,7 @@
  * print their words on the sheet, and Showcase S-525 holds a slab-linked
  * and a manual composite-deck symbol, a bare deck and a two-leader note.
  */
-import { buildSheetSceneFor, canonicalJson, captureDetailAssembly, detailAssemblyCommands, detailComponent, shapedComponent, sceneToSvg, sheetProof, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, canonicalJson, captureDetailAssembly, detailAssemblyCommands, detailAssemblyDefProblems, detailComponent, shapedComponent, sceneToSvg, sheetProof, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { REBAR_MARK_LENGTH, DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOMENT_SYMBOL, planNoteOf, planSymbolLinkState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { PLAN_SYMBOLS_SHEET, PLAN_SYMBOL_IDS, PLAN_SYMBOL_SLABS } from "../src/seed/showcase-plan-symbols";
@@ -39,9 +39,16 @@ it("keeps links to this model out of reusable details, preserving manual text an
   if (!manual.ok) throw new Error(manual.message);
   const target = { ownerId: "other-detail", idPrefix: "copy" };
   expect(detailAssemblyCommands(manual.definition, target)).toMatchObject([{ component: { options: { note: "VERIFY DECK" } } }]);
+  expect(detailAssemblyDefProblems(manual.definition)).toEqual([]);
   const component = { symbolId: DECK_COMPOSITE_SYMBOL, options };
-  expect(() => detailAssemblyCommands({ ...manual.definition, items: [{ kind: "component", at: { x: 0, y: 0 }, component }] }, target)).toThrow(/source model/);
-  expect(() => detailAssemblyCommands({ ...manual.definition, items: [{ kind: "repeat", points: [{ x: 0, y: 0 }, { x: 40, y: 0 }], component }] }, target)).toThrow(/source model/);
+  for (const spec of [
+    { kind: "component", at: { x: 0, y: 0 }, component },
+    { kind: "repeat", points: [{ x: 0, y: 0 }, { x: 40, y: 0 }], component },
+  ] as const) {
+    const linked = { ...manual.definition, items: [spec] };
+    expect(detailAssemblyDefProblems(linked)).toEqual([expect.stringMatching(/items\.0\.component: .*source model/)]);
+    expect(() => detailAssemblyCommands(linked, target)).toThrow(/source model/);
+  }
 });
 
 describe.each([DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOMENT_SYMBOL])("%s as a drawing item", (symbolId) => {
