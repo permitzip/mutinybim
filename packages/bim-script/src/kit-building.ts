@@ -3744,7 +3744,6 @@ export const building = {
   /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
   editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void {
     const use = changes.use === undefined ? undefined : changes.use === null ? null : resolveSpaceUse(ctx, changes.use);
-    if (changes.retrace) onCompleteWorking(ctx, "building.editSpace retrace", () => undefined);
     const command: EditSpace = {
       type: "edit_space",
       spaceId,

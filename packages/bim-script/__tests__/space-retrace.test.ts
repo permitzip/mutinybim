@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import { building, checkScriptOutput, defineScript, runScript, sliceModel, units, type ScriptDefinition } from "../src";
 
@@ -21,6 +21,7 @@ it("repairs the same bounded space from its saved seed and follows later edits w
     kind: "layout", reads: { all: true }, parameters: {},
     run(ctx) {
       const level = building.level(ctx, { id: "L", name: "Entry", elevation: units.m(0) });
+      building.level(ctx, { id: "L2", name: "Upper", elevation: units.m(4) });
       building.walls(ctx, { level, points: [at(0, 0), at(6, 0), at(6, 4), at(0, 4)], closed: true, height: units.m(3), thickness: units.mm(200) });
       building.wall(ctx, { level, from: at(3, 0), to: at(3, 4), thickness: units.mm(250), height: units.mm(500), base: { offset: units.mm(-500) } });
       building.spaceInWalls(ctx, { level, id: "studio", inside: at(1, 2), name: "Studio", number: "101", occupants: 3 });
@@ -49,4 +50,12 @@ it("repairs the same bounded space from its saved seed and follows later edits w
     kind: "layout", reads: { kinds: ["space"] }, parameters: {},
     run(ctx) { building.editSpace(ctx, "studio", { retrace: true }); },
   }))).rejects.toThrow(/complete working model/);
+  // A raw step can see the room and walls yet omit other bounding kinds. It needs the same guard as the helper.
+  await expect(execute(stale, defineScript({
+    kind: "layout", reads: { kinds: ["space", "wall", "level"] }, parameters: {},
+    run(ctx) { ctx.edit({ type: "edit_space", spaceId: "studio", retrace: true }); },
+  }))).rejects.toThrow(/complete working model/);
+  const wrongLevel = { ...stale, elements: { ...stale.elements, studio: { ...stale.elements.studio, levelId: asElementId("L2") } } };
+  const mismatch = withUpgradePolicy(() => true, () => executeCommand(wrongLevel, { type: "edit_space", spaceId: "studio", retrace: true }));
+  expect(mismatch).toMatchObject({ ok: false, error: { code: "invalid_value", message: expect.stringContaining("level") } });
 });

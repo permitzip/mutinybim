@@ -556,7 +556,11 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
     if (s.parentId || childrenOf(model.elements, s.id).length) {
       refuse("invalid_value", "Review the split before changing a nested room's boundary", [s.id]);
     }
-    const found = previewRoomFromWalls(model.elements, bounds.levelId, bounds.seed);
+    if (s.levelId !== undefined && s.levelId !== bounds.levelId) {
+      refuse("invalid_value", "The room and its saved boundary are on different levels. Resolve the level before retracing", [s.id]);
+    }
+    const savedLevel = requireLevel(e, bounds.levelId);
+    const found = previewRoomFromWalls(model.elements, savedLevel, bounds.seed);
     if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : [s.id]);
     for (const ref of found.boundary) e.reader.find(ref.elementId);
     const { open: _closed, ...kept } = bounds;

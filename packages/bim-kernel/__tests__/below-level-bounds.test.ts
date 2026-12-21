@@ -50,6 +50,22 @@ describe("walls finishing at the level", () => {
     expect(lineJoinsOf(m.elements, "outside-w")).toEqual(lineJoinsOf(modelWith(shell).elements, "outside-w"));
   }));
 
+  it("joins a sloping wall only where its height overlaps the other wall", () => withPackSet(BUILTINS, () => {
+    // The top rises from -300 to +300. It is 200 below the floor at the west tee and 200 above at the east tee.
+    const ramp = wall("ramp", { x: 0, y: 0 }, { x: 6000, y: 0 }, {
+      height: 500, bodyProfile: [{ atMm: 0, baseMm: -800, topMm: -300 }, { atMm: 6000, baseMm: -200, topMm: 300 }],
+    });
+    const west = wall("west", { x: 1000, y: 0 }, { x: 1000, y: 4000 });
+    const east = wall("east", { x: 5000, y: 0 }, { x: 5000, y: 4000 });
+    const m = modelWith([ramp, west, east]);
+    if (west.kind !== "wall") throw Error("expected a wall");
+    expect(wallEndAttachmentContact(m.elements, west, "start", { wallId: ramp.id, part: "face" }))
+      .toEqual({ met: false, why: "elevation" });
+    expect(lineMeetingsOf(m.elements, "west")?.atEnds).toEqual([]);
+    expect(lineMeetingsOf(m.elements, "ramp")?.onFace).toEqual([{ otherId: "east", otherEnd: "start" }]);
+    expect(lineMeetingsOf(m.elements, "east")?.atEnds).toEqual([{ end: "start", otherId: "ramp", otherEnd: null }]);
+  }));
+
   it("uses profiled elevations and retains joins between lower walls", () => withPackSet(BUILTINS, () => {
     const under = wall("lower", { x: 0, y: 0 }, { x: 6000, y: 0 }, {
       height: 500, bodyProfile: [{ atMm: 0, baseMm: -500, topMm: 0 }, { atMm: 6000, baseMm: -700, topMm: -200 }],

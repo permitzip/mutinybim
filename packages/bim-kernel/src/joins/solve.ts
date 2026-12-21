@@ -298,9 +298,9 @@ function meetingWith(half: number, p: Vec2, other: JoinLine, el: BimElement | un
 
 /** Walls on the same level can be stacked. Mere contact at a horizontal face
  * must not trim the other wall's plan outline or carry its ends on a move. */
-function verticallyApart(a: BimElement | undefined, b: BimElement | undefined): boolean {
+function verticallyApart(a: BimElement | undefined, b: BimElement | undefined, at: Vec2): boolean {
   if (a?.kind !== "wall" || b?.kind !== "wall") return false;
-  const one = wallSpan(a), two = wallSpan(b);
+  const one = wallSpan(a, at), two = wallSpan(b, at);
   return one.top <= two.base || two.top <= one.base;
 }
 
@@ -311,7 +311,7 @@ function meetingsAt(ctx: Ctx, me: Frame, p: Vec2): Meeting[] {
     const other = lookupLine(ctx.layer, id);
     if (!other || other.levelId !== me.line.levelId || !canJoin(ctx.table, me.line.kind, other.kind)) continue;
     const meeting = meetingWith(me.half, p, other, ctx.elements[id]);
-    if (meeting && !verticallyApart(ctx.elements[me.line.id], ctx.elements[id])) out.push(meeting);
+    if (meeting && !verticallyApart(ctx.elements[me.line.id], ctx.elements[id], p)) out.push(meeting);
   }
   return out.sort((a, b) => (a.frame.line.id < b.frame.line.id ? -1 : 1));
 }
@@ -356,7 +356,7 @@ export function wallEndAttachmentContact(elements: Elements, wall: Wall, end: En
   // Locate the counterpart within join tolerance before applying either wall's join settings.
   const touching = meetingWith(half, p, targetLine, undefined);
   if (!touching) return { met: false, why: "apart", gapMm: gapToPart(p, targetLine, target.part) };
-  if (verticallyApart(wall, other)) return { met: false, why: "elevation" };
+  if (verticallyApart(wall, other, p)) return { met: false, why: "elevation" };
   const part = touching.end ?? "face";
   const ownDisabled = instanceTrue(wall, DISALLOW_JOIN_KEYS[end]);
   const targetDisabled = touching.end !== null && instanceTrue(other, DISALLOW_JOIN_KEYS[touching.end]);
@@ -527,7 +527,6 @@ export function lineMeetingsOf(elements: Elements, id: string, set: PackSet = ac
       seen.add(otherId);
       const other = lookupLine(layer, otherId);
       if (!other || other.levelId !== line.levelId || !canJoin(table, line.kind, other.kind)) continue;
-      if (verticallyApart(elements[id], elements[otherId])) continue;
       const f = frameOf(other);
       const reach = Math.max(JOIN_TOLERANCE_MM, Math.min(me.half, f.half));
       for (const end of ["start", "end"] as const) {
@@ -537,7 +536,10 @@ export function lineMeetingsOf(elements: Elements, id: string, set: PackSet = ac
         if (dist(p, line.start) <= reach || dist(p, line.end) <= reach) continue;
         const t = dot(sub(p, line.start), me.u);
         const off = Math.abs(cross(me.u, sub(p, line.start)));
-        if (t > JOIN_TOLERANCE_MM && t < me.length - JOIN_TOLERANCE_MM && off <= me.half + JOIN_TOLERANCE_MM) onFace.push({ otherId: asElementId(otherId), otherEnd: end });
+        if (t > JOIN_TOLERANCE_MM && t < me.length - JOIN_TOLERANCE_MM && off <= me.half + JOIN_TOLERANCE_MM &&
+            !verticallyApart(elements[id], elements[otherId], p)) {
+          onFace.push({ otherId: asElementId(otherId), otherEnd: end });
+        }
       }
     }
   }
