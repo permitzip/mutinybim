@@ -25,6 +25,7 @@ import {
   textBlockCorners,
   viewportHasTitle,
   viewportTitleLayout,
+  withUpgradePolicy,
   type Command,
   type DetailAssemblyDef,
   type ModelState,
@@ -93,6 +94,8 @@ export interface SheetContentLibraryDialogProps {
   readonly onPlaced: (placedIds: readonly string[]) => void
   /** The host's library port and open project, so firm and project details are listed too. */
   readonly detailLibrary?: DetailLibraryAccess
+  /** Read at placement time, including after a reconnect while the dialog is open. */
+  readonly getServerFeatures?: () => readonly string[] | undefined
 }
 
 type BatchStep = Extract<Command, { readonly type: 'batch_edits' }>['commands'][number]
@@ -291,6 +294,7 @@ export function buildSheetContentPlacementBatch(
   model: ModelState,
   entries: readonly SheetContentLibraryEntry[],
   makeId: (prefix: string) => string = newId,
+  serverFeatures: readonly string[] = [],
 ): { readonly command: Extract<Command, { readonly type: 'batch_edits' }>; readonly placedIds: readonly string[] } | null {
   if (entries.length === 0) return null
   const area = sheetDrawingArea(sheet)
@@ -380,7 +384,10 @@ export function buildSheetContentPlacementBatch(
   // Preview on an immutable model. Only the final positions are submitted,
   // and a failed fit leaves the sheet untouched.
   const measure = (commands: BatchStep[]) => {
-    const preview = executeCommand(model, { type: 'batch_edits', commands })
+    const preview = withUpgradePolicy(
+      (feature) => serverFeatures.includes(feature),
+      () => executeCommand(model, { type: 'batch_edits', commands }),
+    )
     if (!preview.ok) throw new Error(preview.error.message)
     return withModelStatePacks(preview.model, () => contentBoxes(preview.model, sheet))
   }
@@ -466,7 +473,7 @@ export function libraryDetailEntries(
   })
 }
 
-export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPlaced, detailLibrary }: SheetContentLibraryDialogProps) {
+export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPlaced, detailLibrary, getServerFeatures }: SheetContentLibraryDialogProps) {
   const baseEntries = useMemo(() => collectSheetContentEntries(model), [model])
   const [resolved, setResolved] = useState<{ access: DetailLibraryAccess; data: LoadedDetailLibrary } | null>(null)
   const library = resolved && resolved.access === detailLibrary ? resolved.data : null
@@ -534,7 +541,7 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
     setError(null)
     let built
     try {
-      built = buildSheetContentPlacementBatch(sheet, model, selectedEntries)
+      built = buildSheetContentPlacementBatch(sheet, model, selectedEntries, newId, getServerFeatures?.())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not measure the selected items.')
       return

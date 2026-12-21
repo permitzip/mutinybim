@@ -6513,6 +6513,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           {(shown) =>
             shown && (
               <SheetContentLibraryDialog
+                getServerFeatures={() => sessionRef.current?.serverFeatures()}
                 detailLibrary={detailLibrary}
                 sheet={openSheet}
                 model={shown}
