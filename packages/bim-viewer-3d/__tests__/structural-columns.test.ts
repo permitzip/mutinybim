@@ -131,6 +131,17 @@ describe("bim-viewer-3d structural columns and beams", () => {
     expect(s.planFootprint?.halfWidth).toBeCloseTo(0.08);
   });
 
+  it("picks the longitudinal overhang of a rising beam about its rolled top", () => {
+    const s = beam("top", 1000, 1750, 90);
+    // With a 3:4 slope, width projects 0.60 and depth 0.48 along the plan axis.
+    // The centroid moves 80 mm opposite the rolled up vector (0.928, -0.096, 0.36).
+    expect(s.center[0] / MM).toBeCloseTo(225.76);
+    expect(-s.center[2] / MM).toBeCloseTo(407.68);
+    expect(s.center[1] / MM).toBeCloseTo(Math.round(12 * FT) + 1346.2);
+    expect(s.planFootprint?.halfLength).toBeCloseTo((1000 + 80 * 0.6 + 160 * 0.48) * MM / 2, 6);
+    expect(s.planFootprint?.halfWidth).toBeCloseTo(0.064, 6);
+  });
+
   it("keeps a level beam as an instanced box", () => {
     const s = beam("center", 1000, 1000);
     expect(s.shape).toBe("box");
