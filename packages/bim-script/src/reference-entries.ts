@@ -784,6 +784,13 @@ export default defineScript({
     topics: ["random", "deterministic"],
   },
   {
+    name: "ctx.history",
+    summary: "Try a placement in a layout or route script. Call begin() before the trial, then commit() to keep the edits for approval or undo() to discard them. This checkpoint only affects the working copy.",
+    signature: "readonly history: { begin(): void; commit(): void; undo(): void }",
+    example: kitExampleSource("wall-device-trial"),
+    topics: ["working copy", "local history", "trial placement", "checkpoint"],
+  },
+  {
     name: "ctx.history.begin",
     summary: "Start a single working-copy checkpoint for layout or route edits. A new trial replaces the prior committed checkpoint. Close it before returning.",
     signature: "history.begin(): void",
@@ -1223,7 +1230,7 @@ export default defineScript({
   },
   {
     name: "parts.part",
-    summary: "Build a part with optional sizes, plan graphics and an assembly of components. Define internal ports, section links, a schematic, performance curves and an operating schedule in assembly. See the equipment-assembly example. Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.",
+    summary: "Build a part such as a rooftop unit with optional sizes, plan graphics and an assembly of components. Define internal ports, section links, a schematic, performance curves and an operating schedule in assembly. See the equipment-assembly example. Start one size of a custom part (equipment, a fixture, a device): declare optional `hosting` (`\"wall_face\"` snaps flush onto walls and auto-rotates, `\"ceiling\"`, `\"floor\"`, `\"free\"`), add bodies, connectors and annotative plan symbols, then build(). The runnable `inverse-trig-part-formulas` example reads formula results in degrees: atan2 45°/135°, asin 30°, acos 60°, atan 45°.",
     signature: "part(name: string, start: { type: string; category: PartCategory; typeMark?: string; description?: string; hosting?: \"free\" | \"wall_face\" | \"ceiling\" | \"floor\"; tagFields?: string[]; sizes?: {name: string; values: Record<string, number | string | boolean>}[]; planDisplay?: \"model\" | \"symbol\" | \"both\"; visualAsset?: PartTypeDefinition[\"visualAsset\"]; assembly?: Pick<PartTypeDefinition, \"sections\" | \"sectionLinks\" | \"schematic\" | \"curves\" | \"scheduleKey\"> }): PartBuilder",
     example: part(`${BOX}\n    ctx.parts.define("acme.box.24", b.build());`),
     topics: ["component", "assembly", "internal port", "section links", "equipment-assembly", "performance curve", "schedule", "sizes", "custom part", "equipment", "rooftop unit", "rtu", "water heater", "panel", "family", "wall_face", "hosting", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "degrees", "atan2 quadrants", "inverse-trig-part-formulas"],
