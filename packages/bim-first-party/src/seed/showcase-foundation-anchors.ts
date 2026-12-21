@@ -18,7 +18,10 @@ import type { Command, ModelState } from "@permitzip/bim-kernel";
 
 const FT = 304.8;
 const IN = 25.4;
-const X0 = 330_000;
+const PLAN_SCALE = 48;
+const PAPER_FT = FT / PLAN_SCALE;
+// Keep the crop clear of the S-507 section cut, even when all its members are hidden.
+const X0 = 390_000;
 const Y0 = 430_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 
@@ -79,15 +82,15 @@ export function showcaseFoundationAnchorsSheet(model: ModelState): readonly Comm
       name: "Anchored footings plan",
       viewType: "floor_plan",
       crop: { min: at(-14, -14), max: at(62, 36) },
-      props: { level: "Level 1", scale: 96, discipline: "structure", groupDisplay: { [FOUNDATION_ANCHORS_GROUP]: "show" as const } },
+      props: { level: "Level 1", scale: PLAN_SCALE, discipline: "structure", groupDisplay: { [FOUNDATION_ANCHORS_GROUP]: "show" as const } },
     },
-    // Grid X1 to X-F1's centre; X-F1's own width; X-C1's west face to X-F1's west edge; X2 to X-F2's centre (zero: it sits on the grid).
-    dim("x-dim-grid-f1", at(0, -6), at(-1.5, -6), [{ elementId: "x-g1", anchor: "start" }, { elementId: "x-f1", anchor: "center" }], "horizontal", 8),
-    dim("x-dim-f1-width", at(-4, -4.5), at(1, -4.5), [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-f1", anchor: "edge_maxx" }], "horizontal", 8),
-    dim("x-dim-c1-f1", at(-4, 4.5), at(-0.7, 4.5), [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-c1", anchor: "edge_minx" }], "horizontal", -8),
-    dim("x-dim-f2-grid", at(24, -4.5), at(24, -4.5 - 1), [{ elementId: "x-f2", anchor: "edge_miny" }, { elementId: "x-gA", anchor: "mid" }], "vertical", 8),
+    // Grid X1 to X-F1's centre; X-F1's own width; X-C1's west face to X-F1's west edge; X-F2's south face to XA.
+    dim("x-dim-grid-f1", at(0, 8), at(-1.5, 8), [{ elementId: "x-g1", anchor: "mid" }, { elementId: "x-f1", anchor: "center" }], "horizontal", 4 * PAPER_FT),
+    dim("x-dim-f1-width", at(-4, -4.5), at(1, -4.5), [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-f1", anchor: "edge_maxx" }], "horizontal", 4.5 * PAPER_FT),
+    dim("x-dim-c1-f1", at(-4, 4.5), at(-0.7, 4.5), [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-c1", anchor: "edge_minx" }], "horizontal", -4.5 * PAPER_FT),
+    dim("x-dim-f2-grid", at(19.5, -2.5), at(19.5, 0), [{ elementId: "x-f2", anchor: "edge_miny" }, { elementId: "x-gA", anchor: "mid" }], "vertical", 4.5 * PAPER_FT),
     { type: "create_sheet", sheetId: FOUNDATION_ANCHORS_SHEET, number: "S-520", name: "ANCHORED FOOTINGS, GRIDS AND DIMENSIONS", discipline: "structure", group: "Structural", sortOrder: 365 },
-    { type: "place_viewport", viewportId: "vp-s520-plan", sheetId: FOUNDATION_ANCHORS_SHEET, viewId: FOUNDATION_ANCHORS_PLAN_VIEW, center: { x: 300, y: 260 } },
+    { type: "place_viewport", viewportId: "vp-s520-plan", sheetId: FOUNDATION_ANCHORS_SHEET, viewId: FOUNDATION_ANCHORS_PLAN_VIEW, center: { x: 350, y: 205 } },
     {
       type: "create_text_note",
       itemId: "note-s520-basis",

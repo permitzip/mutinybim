@@ -48,13 +48,14 @@ it("dimensions follow the footings and read their values", () => {
   const [gridToFooting, width, columnToEdge, edgeToGrid] = FOUNDATION_ANCHORS_DIMENSIONS.map((id) => dimensionValues(model, view, item(id))[0]);
   expect(gridToFooting).toBeCloseTo(18 * IN, 0);
   expect(width).toBeCloseTo(5 * FT, 0);
-  // X-C1's west face is 8 in. from its centre; X-F1's west edge is 18 in. + 30 in. from the grid: 22 in. past the column face.
+  // X-F1 extends 48 in. west of the grid and X-C1 extends 8 in. west, leaving 40 in. between the west faces.
   expect(columnToEdge).toBeCloseTo((18 + 30 - 8) * IN, 0);
   expect(edgeToGrid).toBeCloseTo(2.5 * FT, 0);
 });
 
 it("draws S-520 with its dimension values and keeps its labels clear", () => {
   const page = sceneToSvg(buildSheetSceneFor(model, FOUNDATION_ANCHORS_SHEET, { projectName: "Showcase" }));
-  for (const text of ["S-520", "X-F1", "1'-6&quot;", "5'-0&quot;", "2'-6&quot;"]) expect(page).toContain(text);
+  expect(page).not.toContain("S-507");
+  for (const text of ["S-520", "X-F1", "1'-6&quot;", "5'-0&quot;", "3'-4&quot;", "2'-6&quot;"]) expect(page).toContain(text);
   expect(sheetProof(model, FOUNDATION_ANCHORS_SHEET, { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });
