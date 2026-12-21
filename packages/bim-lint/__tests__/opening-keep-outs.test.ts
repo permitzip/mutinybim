@@ -39,6 +39,14 @@ it("flags a 200 mm high-lift headroom intrusion when the real duct and track sol
     expect(findings(m)).toEqual([expect.objectContaining({ subject: "headroom", elementIds: ["air-s1", "door"] })]);
   }));
 
+it("ignores a duct removed before the door is installed", () => withUpgradePolicy(() => true, () => {
+  const m = garage();
+  m.duct("air", SUPPLY, [[4500 / FT, 3000 / FT], [5500 / FT, 3000 / FT]], 4200 / FT, { shape: "rect", width: 150, height: 150 });
+  expect(findings(m).map(f => f.subject)).toEqual(["headroom"]);
+  m.ok({ type: "set_element_phases", ids: ["air-s1"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+  expect(findings(m)).toEqual([]);
+}));
+
 it("keeps two findings for one obstacle in the operator and right jamb zones", () => withUpgradePolicy(() => true, () => {
   const m = garage();
   // The right sideroom ends at 6800 and the operator service zone starts there: this duct straddles both.
@@ -119,4 +127,26 @@ it("tests a sloping roof at the zone's position, including the empty space benea
   const across = (x: number) => [prismConvex(rectangle(x, 400, 100, 200), 450, 600)];
   expect(measurePair(across(900), roof!.pieces(), 0).kind).toBe("overlap");
   expect(measurePair(across(3300), roof!.pieces(), 0).kind).toBe("gap");
+}));
+
+it("refiles a door after a host-only thickness edit before a distant duct moves", () => withUpgradePolicy(() => true, () => {
+  const m = garage();
+  m.duct("air", SUPPLY, [[4500 / FT, 6000 / FT], [5500 / FT, 6000 / FT]], 4200 / FT, { shape: "rect", width: 150, height: 150 });
+  const engine = engineFor(m.head);
+  const before = m.head;
+  const wall = before.elements.wall;
+  if (wall?.kind !== "wall") throw new Error("Missing host wall");
+  m.put({ ...wall, thickness: 600 });
+  lintEdit(engine, { before, after: m.head, changedIds: ["wall"], options: { config: cfg }, budgetMs: 5000 });
+  const move = (dy: number) => {
+    const previous = m.head;
+    const changedIds = m.ok({ type: "move_elements", ids: ["air-s1"], delta: { x: 0, y: dy } });
+    return lintEdit(engine, { before: previous, after: m.head, changedIds, options: { config: cfg }, budgetMs: 5000 });
+  };
+  const added = move(-1300);
+  const cold = findings(m);
+  expect(cold.map(f => f.subject)).toEqual(["headroom"]);
+  expect(added.new).toContainEqual(expect.objectContaining({ rule: "clearance-intrusion", ids: ["air-s1", "door"] }));
+  expect(move(1300).resolved).toContain(cold[0]!.id);
+  expect(findings(m)).toEqual([]);
 }));

@@ -1,12 +1,12 @@
 /**
  * @jest-environment node
  */
-import { useShowcaseFixture } from "../../bim-first-party/testing/showcase";
+import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, sheetViewports, type SheetReference, type ViewBackgrounds, type ViewElement } from "@permitzip/bim-kernel";
 import { defineScript, documents, markups, parseScriptOutput, runScript, sliceModel } from "@permitzip/bim-script";
 import { renderScriptRequests, resolveRenderFontFiles } from "../src/scripts/render-images";
 
-const freshShowcase = useShowcaseFixture();
+const freshShowcase = withShowcaseFixture();
 
 describe("bim_run_script sheet markup PNG rendering", () => {
   it("keeps a displaced note inside a partial-read auto crop and leaves a manual crop untouched", async () => {
@@ -173,6 +173,14 @@ describe("bim_run_script sheet markup PNG rendering", () => {
     // Background linework must produce visibly different rasterized PNG bytes for both sheet and view renders
     expect(Buffer.compare(plainImages[0]!.png, bgImages[0]!.png)).not.toBe(0);
     expect(Buffer.compare(plainImages[1]!.png, bgImages[1]!.png)).not.toBe(0);
+
+    const hidden = requests.map(r => ({ ...r, linkedModels: false }));
+    const mixed = await renderScriptRequests(model, [...requests, ...hidden], { loadBackgrounds });
+    expect(mixed[2]!.png.equals(plainImages[0]!.png)).toBe(true);
+    expect(mixed[3]!.png.equals(plainImages[1]!.png)).toBe(true);
+    const unused = jest.fn(async () => ({}));
+    await renderScriptRequests(model, hidden, { loadBackgrounds: unused });
+    expect(unused).not.toHaveBeenCalled();
 
     // Direct `backgrounds` option also works without `loadBackgrounds`
     const directImages = await renderScriptRequests(model, [requests[1]!], {

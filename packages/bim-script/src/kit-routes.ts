@@ -1,3 +1,5 @@
+import { tracePath, type PathTrace } from "./kit-trace-path";
+export type { PathTrace, PathPiece } from "./kit-trace-path";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   asElementId,
@@ -17,8 +19,11 @@ import {
   unitSystemOf,
   reviewRouteSelection,
   routeFittingSlotsFor,
+  segmentWidthAxis,
+  collectHeightChange,
   type BranchCollection,
   type Command,
+  type HeightChangeSet,
   type ConduitType,
   type ElementId,
   type FittingFamily,
@@ -86,7 +91,13 @@ export interface RouteSpec {
   readonly turnAtStart?: boolean;
   readonly capEnd?: boolean;
   readonly zone?: string;
-  readonly fittings?: RouteRun["fittings"];
+  /**
+   * A family per slot over the system's defaults: `{ elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }`.
+   * A family's id alone is shorthand for `{ family }` (its parameters at their defaults): `{ elbow_round: "duct.elbow.round_smooth" }`.
+   * `{ transition: { family: "duct.transition.eccentric", params: { flat: "top" } } }` where a duct continues at a new size keeps
+   * that side flat (read looking from the duct already there into the new one) and puts the new run on the shifted centreline.
+   */
+  readonly fittings?: RouteFittingsSpec;
   /**
    * Gravity drains and vents: the fall of level legs (`{ rise: units.in(0.25), per: units.ft(1) }` is 1/4 in per foot).
    * Absent: a drain takes the system's minimum for the size (the kernel's slope rule); a vent stays level.
@@ -132,6 +143,18 @@ export interface HostedFittingInfo {
   readonly openings: readonly { readonly port: string; readonly joinedTo: { readonly elementId: string; readonly port: string } | null }[];
 }
 
+/** A straight piece's cross-section as the model draws it (`routes.section`). */
+export interface RunSectionRead {
+  readonly segmentId: string;
+  readonly size: RunSize;
+  /** The piece stands plumb (a riser or a drop), so its width has no level of its own. */
+  readonly plumb: boolean;
+  /** Unit direction its width lies along, on the model's axes. A round section has one too; it means nothing there. */
+  readonly widthAxis: { readonly x: number; readonly y: number; readonly z: number };
+  /** Unit direction its height (depth) lies along, square to the width and to the piece. */
+  readonly heightAxis: { readonly x: number; readonly y: number; readonly z: number };
+}
+
 export interface RouteHandle {
   readonly prefix: string;
   /** The kernel names segments `<prefix>-s1`, `-s2`, …: the first one is the start of the run. */
@@ -143,6 +166,17 @@ export interface RouteHandle {
 function mm(m: Measure, what: string): number {
   if (m.kind !== "length") throw new Error(`${what} is a length; the value given is a ${m.kind}.`);
   return Math.round(measureIn(m, "mm") * 1000) / 1000;
+}
+
+/** A route's `fittings` as a script writes them: per slot, `{ family, params? }`, or the family's id alone. */
+export type RouteFittingsSpec = Partial<Record<FittingSlot, NonNullable<RouteRun["fittings"]>[FittingSlot] | string>>;
+
+/**
+ * The route command's `fittings`: a family id given alone becomes `{ family }` (the shorthand the refusals used to
+ * print, and what agents send), so it routes rather than being refused as "expected object, received string".
+ */
+function routeFittings(fittings: RouteFittingsSpec): RouteRun["fittings"] {
+  return Object.fromEntries(Object.entries(fittings).map(([slot, choice]) => [slot, typeof choice === "string" ? { family: choice } : choice])) as RouteRun["fittings"];
 }
 
 function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRun> = {}): RouteRun {
@@ -162,7 +196,7 @@ function command(ctx: ScriptContext, spec: RouteSpec, overrides: Partial<RouteRu
     ...(spec.turnAtStart ? { turnAtStart: true } : {}),
     ...(spec.capEnd ? { capEnd: true } : {}),
     ...(spec.zone ? { zone: spec.zone } : {}),
-    ...(spec.fittings ? { fittings: spec.fittings } : {}),
+    ...(spec.fittings ? { fittings: routeFittings(spec.fittings) } : {}),
     ...(spec.slope ? { slopeInPerFt: slopeInPerFt(spec.slope) } : {}),
     ...(spec.flow ? { flow: spec.flow } : {}),
     ...(spec.pumped !== undefined ? { pumped: spec.pumped } : {}),
@@ -223,7 +257,8 @@ export interface DuctBankSpec {
   /** Cap the far end of every way (spares). */
   readonly capEnds?: boolean;
   readonly zone?: string;
-  readonly fittings?: RouteRun["fittings"];
+  /** As `routes.along`'s: a family per slot, or its id alone as shorthand for `{ family }`. */
+  readonly fittings?: RouteFittingsSpec;
   /** New ids start with this; each way is `<id>-r<row>c<col>`. */
   readonly id?: string;
 }
@@ -343,7 +378,12 @@ export interface ResizeRunsOptions {
    */
   readonly from?: Measure;
   readonly to?: Measure;
-  /** The transition placed where a neighbour keeps its size; absent: the system's default. */
+  /**
+   * The transition placed where a neighbour keeps its size; absent: the system's default.
+   * An eccentric one (`{ family: "duct.transition.eccentric", params: { flat: "top" } }`) keeps one side flat:
+   * `flat` is read looking from the piece that keeps its size into the resized one, and the resized pieces move
+   * onto the reducer's shifted centreline with what is joined to them (flat on top keeps the top of duct level).
+   */
   readonly transition?: Extract<Command, { type: "resize_stretch" }>["transition"];
   /** Pipe: slide hosted fittings (branch tees and wyes, valves, cleanouts) the least they need to clear the fittings beside them at the new size. */
   readonly slideHosted?: boolean;
@@ -412,6 +452,28 @@ export interface MovedRiser extends RiserCollection {
 
 const MOVE_RISER_OPTIONS = knownOptionKeys<MoveRiserSpec>({ riser: true, to: true, by: true });
 
+export interface ChangeHeightSpec {
+  /**
+   * The runs to raise or lower (run segment ids; fittings and parts may be named too). Their fittings and taps go
+   * with them, and so do the parts whose every connector joins something that moves.
+   */
+  readonly ids?: readonly string[];
+  /** Also every run segment, run fitting and part the script reads or made whose id starts with one of these (`"sa-3c-"`). */
+  readonly prefixes?: readonly string[];
+  /** How far: positive raises, negative lowers (`units.mm(-250)`, `units.in(-10)`). */
+  readonly by: Measure;
+}
+
+export interface ChangedHeight extends HeightChangeSet {
+  /** The change in height applied, mm (0 when `by` was 0 and nothing moved). */
+  readonly by: number;
+}
+
+const CHANGE_HEIGHT_OPTIONS = knownOptionKeys<ChangeHeightSpec>({ ids: true, prefixes: true, by: true });
+const HEIGHT_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
+/** `move_elements` takes at most this many ids in one edit. */
+const MAX_HEIGHT_CHANGE_IDS = 500;
+
 function riserSeed(ctx: ScriptContext, ref: RiserRef, helper: string): RiserCollection {
   const collected = onWorking(ctx, helper, (m) => {
     if (typeof ref === "string") return collectRiserElements(m.elements, asElementId(ref));
@@ -448,6 +510,16 @@ export const routes = {
   reachableFrom(ctx: ScriptContext, options: ReachableFromOptions): RunReachability {
     return onWorking(ctx, "routes.reachableFrom", (model) => runReachability(model, options));
   },
+  /** Declare the segment a placed saddle, hanger or rack supports. Null clears it. */
+  setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void {
+    ctx.edit({ type: "set_run_support", partId, segmentId });
+  },
+  /** Read the declared run id, even when the target is outside this read. */
+  supportedRun(ctx: ScriptContext, partId: string): string | null {
+    const part = ctx.model.get(partId);
+    if (part.kind !== "part") throw new ScriptRunError(`Expected a support part ID, got ${part.kind} ${partId}.`);
+    return part.supportedRunId ?? null;
+  },
   /** Replace a service link's physical segment list. An empty list clears the assignment. */
   assignServiceRuns(ctx: ScriptContext, linkId: string, segmentIds: readonly string[]): void {
     ctx.edit({ type: "edit_service_link", linkId, realizedBy: [...segmentIds] });
@@ -455,6 +527,10 @@ export const routes = {
   /** Read the current assignment, including this script's edits. A partial route may be assigned. */
   serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
     return [...(serviceLink(ctx, linkId).realizedBy ?? [])];
+  },
+  /** Trace the physical centerline of an ordered series of runs including their radius elbows. */
+  tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace {
+    return onWorking(ctx, "routes.tracePath", model => tracePath(ctx, model, segmentIds));
   },
   /** Compare service catalogue names with the same rules as the model. */
   catalogKey,
@@ -516,6 +592,38 @@ export const routes = {
         });
       }
       return out.sort((a, b) => a.stationMm - b.stationMm || (a.id < b.id ? -1 : 1));
+    });
+  },
+  /**
+   * Which way a straight piece's cross-section lies, as every view draws it
+   * (3D, plan, sections, clash checks, exports): its size and the unit
+   * directions of its width and height. A level or sloped piece carries its
+   * width level and square to travel. A plumb piece (a riser, a drop) takes
+   * its width from the run it continues or the elbow that turns into it;
+   * where neither decides, from the rectangular opening of the part it
+   * reaches (a drop straight out of a unit into the piece below lies on the
+   * openings: `parts.connectorAt(...).widthAxis`); else north-south. Reads
+   * `run_segment`, `run_fitting`, `part` and `part_type`, and sees the
+   * script's own edits.
+   */
+  section(ctx: ScriptContext, segmentId: string): RunSectionRead {
+    return onWorking(ctx, "routes.section", (model) => {
+      const seg = model.elements[segmentId];
+      if (seg?.kind !== "run_segment") throw new ScriptRunError(`routes.section: ${segmentId} is not a straight piece of a run`);
+      const along = sub3(seg.end, seg.start);
+      const length = Math.hypot(along.x, along.y, along.z);
+      if (!(length > 0)) throw new ScriptRunError(`routes.section: ${segmentId} has no length, so its section faces no way`);
+      const t = { x: along.x / length, y: along.y / length, z: along.z / length };
+      const w = segmentWidthAxis(model.elements, seg);
+      const tidy = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
+      const axis = (v: { x: number; y: number; z: number }) => ({ x: tidy(v.x), y: tidy(v.y), z: tidy(v.z) });
+      return {
+        segmentId: seg.id,
+        size: seg.size,
+        plumb: isPlumbLeg(along),
+        widthAxis: axis(w),
+        heightAxis: axis({ x: t.y * w.z - t.z * w.y, y: t.z * w.x - t.x * w.z, z: t.x * w.y - t.y * w.x }),
+      };
     });
   },
   /** Sizes as the kernel stores them. */
@@ -812,6 +920,45 @@ export const routes = {
     if (Math.hypot(delta.x, delta.y) < 0.001) return { ...collected, movedIds: [], delta: { x: 0, y: 0 } };
     ctx.edit({ type: "move_elements", ids: [...collected.elementIds], delta });
     return { ...collected, movedIds: collected.elementIds, delta };
+  },
+
+  /**
+   * Raise or lower a connected duct or pipe network together with its fittings, taps and terminal parts, in one
+   * undo step (#1377): a supply tree dropped under a bulkhead, a copied floor set lower than the one above.
+   * The named runs, the fittings in line at their ends, the taps hosted on them and every part whose connectors
+   * all join something that moves (a register at a branch's end, a bullhead tee part between trunks) move by
+   * `by`. A named plumb piece joined to something outside the set (a riser down to an air handler that stays)
+   * stays and stretches, and so does any plumb piece the set meets outside itself; level runs it meets move
+   * with it. The kernel refuses only when a plumb piece would shrink below its shortest straight piece, naming
+   * that piece, or when the move would pull a fixed part or a tap on a level trunk outside the set.
+   * One `move_elements` with `dzMm`, the same move the editor's Move makes. Reads: `run_segment`, `run_fitting`, `part`.
+   */
+  changeHeight(ctx: ScriptContext, spec: ChangeHeightSpec): ChangedHeight {
+    assertKnownOptions(spec, CHANGE_HEIGHT_OPTIONS, "routes.changeHeight");
+    const by = mm(spec.by, "routes.changeHeight by");
+    const prefixes = (spec.prefixes ?? []).filter((p) => p.length > 0);
+    const picked = prefixes.length === 0 ? [] : onWorking(ctx, "routes.changeHeight", (m) =>
+      Object.values(m.elements).filter((el) => HEIGHT_KINDS.has(el.kind) && prefixes.some((p) => el.id.startsWith(p))).map((el) => el.id as string),
+    );
+    const ids = [...new Set([...(spec.ids ?? []), ...picked])];
+    if (ids.length === 0) {
+      throw new ScriptRunError(prefixes.length > 0
+        ? `routes.changeHeight found nothing starting with ${prefixes.map((p) => `"${p}"`).join(", ")}. Read the kinds to move (reads.kinds: ["run_segment", "run_fitting", "part"]) or give ids.`
+        : "routes.changeHeight needs ids or prefixes: the runs to raise or lower.");
+    }
+    const set = onWorking(ctx, "routes.changeHeight", (m) => collectHeightChange(m.elements, ids));
+    if (set.unmovableIds.length > 0) {
+      throw new ScriptRunError(`routes.changeHeight moves run segments, run fittings and parts; ${set.unmovableIds.map((id) => `"${id}"`).join(", ")} ${set.unmovableIds.length === 1 ? "isn't one (or isn't in reads.kinds)" : "aren't (or aren't in reads.kinds)"}.`);
+    }
+    if (set.elementIds.length === 0) {
+      throw new ScriptRunError(`routes.changeHeight: every piece named is a plumb piece joined to something that stays (${set.stretchIds.join(", ")}), so it stretches rather than moves. Name the level runs it meets.`);
+    }
+    if (set.elementIds.length > MAX_HEIGHT_CHANGE_IDS) {
+      throw new ScriptRunError(`routes.changeHeight would move ${set.elementIds.length} pieces; one edit moves at most ${MAX_HEIGHT_CHANGE_IDS}. Change the height of one branch or floor at a time.`);
+    }
+    if (Math.abs(by) < 0.001) return { ...set, by: 0 };
+    ctx.edit({ type: "move_elements", ids: [...set.elementIds], delta: { x: 0, y: 0 }, dzMm: by });
+    return { ...set, by };
   },
 
   /**

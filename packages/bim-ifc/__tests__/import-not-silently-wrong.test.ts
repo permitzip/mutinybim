@@ -111,7 +111,11 @@ describe("a mapped item with a different scale on each axis", () => {
     const turned = (t: IfcText) => t.rect(300, 300, [0, 0], [Math.SQRT1_2, Math.SQRT1_2]);
     const [rhombus] = mapped("1.,$,2.,1.", true, turned, true).products;
     expect(rhombus?.geometry.extrusions[0]?.rectangle).toBeUndefined();
-    expect(ofKind(mapped("1.,$,2.,1.", true, turned).records, "column")).toHaveLength(0);
+    // Read as what it is: a rhombus, the column's own section outline (#923), never a rectangle.
+    const rhombi = ofKind(mapped("1.,$,2.,1.", true, turned).records, "column");
+    expect(rhombi).toHaveLength(1);
+    expect(rhombi[0]).toMatchObject({ sectionOutline: expect.any(Array) });
+    expect(rhombi[0]?.kind === "column" ? rhombi[0].sectionOutline : []).toHaveLength(4);
     // Unturned, the same map still gives a 300 x 600 rectangle, read from its corners.
     const [c] = ofKind(mapped("1.,$,2.,1.").records, "column");
     expect(c).toMatchObject({ size: { x: 300, y: 600 }, height: 1500 });
@@ -162,7 +166,8 @@ describe("wall features after a top cut", () => {
     t.storey("Level 1", 0);
     const wall = t.product("Level 1", "IFCWALL", "W", [0, 0, 0], t.body([cut(t, 4000, height, 0)], "Body", "Clipping"), ".STANDARD.");
     const p = t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([2000, 0, 100]));
-    const hole = t.body([t.extrude(t.rect(300, 400), 300)]);
+    // A niche 190 deep into the 200 wall: one it can't hold as an opening, 2.85% of the shorter wall, 0.71% of the taller.
+    const hole = t.body([t.extrude(t.rect(300, 190, [0, -5]), 300)]);
     const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Void',$,$,#${p},#${hole},$,.OPENING.`);
     t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
     const plan = importIfc(t.text(), opts);
@@ -213,15 +218,17 @@ describe("a wall with an opening nothing fills, a recess or a projection", () =>
     feature(t, wall);
     return importIfc(t.text(), opts);
   }
-  const opening = (t: IfcText, wall: number, kind: string) => {
-    const shape = t.body([t.extrude(t.rect(900, 400), 2100)]);
+  const opening = (t: IfcText, wall: number, kind: string, depth = 400, across = 0) => {
+    const shape = t.body([t.extrude(t.rect(900, depth, [0, across]), 2100)]);
     const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Opening',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([2000, 0, 0]))},#${shape},$,${kind}`);
     t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
     return o;
   };
 
   it.each([
-    ["an empty opening", (t: IfcText, w: number) => void opening(t, w, ".OPENING."), /1 opening with nothing in it/],
+    // Right through the wall, an empty box opening comes in as the wall's own (import-empty-openings.test.ts); one
+    // that stops part way can't, and at 6% of the wall it can't be left out either.
+    ["an empty opening part way through", (t: IfcText, w: number) => void opening(t, w, ".OPENING.", 100, 50), /1 opening with nothing in it \(it stops part way through the wall\)/],
     ["a recess", (t: IfcText, w: number) => void opening(t, w, ".RECESS."), /1 recess/],
     ["a projection", (t: IfcText, w: number) => {
       // A 600 x 300 mm pilaster the wall's full height: 9% of the wall's volume.
@@ -236,12 +243,12 @@ describe("a wall with an opening nothing fills, a recess or a projection", () =>
     expect(Object.keys(linked(plan)).join()).toMatch(reason);
   });
 
-  it("a small penetration (under 2% of the wall) leaves the wall to come in, and the report says so", () => {
+  it("a small pocket (under 2% of the wall) leaves the wall to come in, and the report says so", () => {
     const t = IfcText.start();
     t.storey("Level 1", 0);
     const wall = t.wall("Level 1", "W", [0, 0], 5000, 200, 3000);
-    // 150 x 150 mm through the 200 mm wall: about 0.15% of its volume.
-    const shape = t.body([t.extrude(t.rect(150, 200), 150)]);
+    // 150 x 150 mm, 150 into the 200 mm wall: about 0.11% of its volume, and not right through, so not an opening of its own.
+    const shape = t.body([t.extrude(t.rect(150, 150, [0, 25]), 150)]);
     const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Duct hole',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([2000, 0, 2400]))},#${shape},$,.OPENING.`);
     t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
     const plan = importIfc(t.text(), opts);
@@ -277,22 +284,29 @@ describe("a building element proxy that isn't a box", () => {
     return importIfc(t.text(), opts);
   };
 
-  it("a round post stays linked", () => {
+  it("a round post comes in as an upright cylinder, not as the square around it", () => {
     const plan = proxy((t) => t.body([t.extrude(t.circle(150), 1000)]));
-    expect(ofKind(plan.records, "part")).toHaveLength(0);
-    expect(Object.keys(linked(plan)).join()).toMatch(/isn't a rectangular solid/);
+    expect(ofKind(plan.records, "part").map((p) => [p.position.x, p.position.y, p.offsetMm])).toEqual([[1000, 1000, 0]]);
+    expect(ofKind(plan.records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "cylinder", center: [0, 0, 500], radius: 150, height: 1000, axis: "z" }]);
   });
 
-  it("a thin bar drawn on the diagonal of its placement stays linked", () => {
-    // A 4 m x 50 mm bar at 45° in its own placement: its box is about 2.9 m square, 60 times its volume.
+  it("a thin bar drawn on the diagonal of its placement comes in as itself, turned, not as the box around it", () => {
+    // A 4 m x 50 mm bar at 45° in its own placement: its envelope is (4.05 ÷ √2) m square, about 41 times the bar’s volume.
     const plan = proxy((t) => t.body([t.extrude(t.rect(4000, 50, [0, 0], [Math.SQRT1_2, Math.SQRT1_2]), 100)]));
-    expect(ofKind(plan.records, "part")).toHaveLength(0);
-    expect(Object.keys(linked(plan)).join()).toMatch(/isn't a rectangular solid/);
+    const [part] = ofKind(plan.records, "part");
+    expect(part?.rotationDeg).toBeCloseTo(45, 9);
+    expect(part?.position.x).toBeCloseTo(1000, 6);
+    expect(part?.position.y).toBeCloseTo(1000, 6);
+    expect(part?.offsetMm).toBeCloseTo(0, 6);
+    const [box] = ofKind(plan.records, "part_type")[0]?.definition.geometry ?? [];
+    expect(box).toEqual({ kind: "box", center: [0, 0, 50], size: [4000, 50, 100] });
   });
 
-  it("an L-shaped piece stays linked", () => {
+  it("an L-shaped piece comes in as its own outline, not as the square around it", () => {
     const plan = proxy((t) => t.body([t.extrude(t.polygon([[0, 0], [1000, 0], [1000, 200], [200, 200], [200, 1000], [0, 1000]]), 500)]));
-    expect(ofKind(plan.records, "part")).toHaveLength(0);
+    // Its point the middle of its plan box: the L from there.
+    expect(ofKind(plan.records, "part").map((p) => [p.position.x, p.position.y])).toEqual([[1500, 1500]]);
+    expect(ofKind(plan.records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "extrusion", z: 0, height: 500, profile: [[-500, -500], [500, -500], [500, -300], [-300, -300], [-300, 500], [-500, 500]] }]);
   });
 
   /** A 600 x 400 x 900 mm box as a face set whose bottom is split into four triangles. */
@@ -316,11 +330,10 @@ describe("a building element proxy that isn't a box", () => {
     expect(ofKind(proxy(meshBox(".T.", change)).records, "part")).toHaveLength(0);
   });
 
-  it("does not fill a 500 mm deep notch even when the solid fills 99% of its box", () => {
-    const plan = proxy((t) => t.body([t.extrude(t.polygon([
-      [0, 0], [1000, 0], [1000, 1000], [510, 1000], [510, 500], [490, 500], [490, 1000], [0, 1000],
-    ]), 1000)]));
-    expect(ofKind(plan.records, "part")).toHaveLength(0);
+  it("keeps a 500 mm deep notch even when the solid fills 99% of its box: it comes in as the notched outline", () => {
+    const notched: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [510, 1000], [510, 500], [490, 500], [490, 1000], [0, 1000]];
+    const plan = proxy((t) => t.body([t.extrude(t.polygon(notched), 1000)]));
+    expect(ofKind(plan.records, "part_type")[0]?.definition.geometry).toEqual([{ kind: "extrusion", z: 0, height: 1000, profile: notched.map(([x, y]) => [x - 500, y - 500]) }]);
   });
 
   it("does not prove a proxy by its extrusion before a separate through cut", () => {
@@ -340,7 +353,7 @@ describe("a building element proxy that isn't a box", () => {
   it("the same mesh the file doesn't say is closed stays linked", () => {
     const plan = proxy(meshBox(".F."));
     expect(ofKind(plan.records, "part")).toHaveLength(0);
-    expect(Object.keys(linked(plan))).toEqual(["its shape is a mesh, and a generic model here is the box around it"]);
+    expect(Object.keys(linked(plan))).toEqual(["its shape is a mesh, and a generic model here can only be a box, upright prism or cylinder"]);
   });
 
   it("keeps all three scales on a mapped box, but refuses an invalid axis", () => {
@@ -390,7 +403,7 @@ describe("trying to break it", () => {
     expect(c?.height).toBeCloseTo(3048, 6);
   });
 
-  it("a box drawn as a mesh turned inside an unturned placement stays linked: the box around it is bigger", () => {
+  it("a box drawn as a mesh turned inside an unturned placement comes in at its own turn, not as the bigger box around it", () => {
     const t = IfcText.start();
     t.storey("Level 1", 0);
     const c = Math.cos(Math.PI / 6), sn = Math.sin(Math.PI / 6);
@@ -399,7 +412,15 @@ describe("trying to break it", () => {
     const coords = t.add("IFCCARTESIANPOINTLIST3D", `(${corners.map(([x, y, z]) => at(x, y, z)).join(",")})`);
     const sides = "(1,9,2),(2,9,3),(3,9,4),(4,9,1),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(2,3,7),(2,7,6),(3,4,8),(3,8,7),(4,1,5),(4,5,8)";
     t.product("Level 1", "IFCBUILDINGELEMENTPROXY", "Turned", [0, 0, 0], t.body([t.add("IFCTRIANGULATEDFACESET", `#${coords},$,.T.,(${sides}),$`)], "Body", "Tessellation"), "$");
-    expect(ofKind(importIfc(t.text(), opts).records, "part")).toHaveLength(0);
+    const plan = importIfc(t.text(), opts);
+    const [part] = ofKind(plan.records, "part");
+    // Its middle: (300, 200) in the file's own frame, turned 30 degrees.
+    expect(part?.rotationDeg).toBeCloseTo(30, 6);
+    expect(part?.position.x).toBeCloseTo(300 * c - 200 * sn, 5);
+    expect(part?.position.y).toBeCloseTo(300 * sn + 200 * c, 5);
+    expect(part?.offsetMm).toBeCloseTo(0, 6);
+    const [box] = ofKind(plan.records, "part_type")[0]?.definition.geometry ?? [];
+    expect(box?.kind === "box" && box.size.map((n) => Math.round(Number(n) * 1000) / 1000)).toEqual([600, 400, 900]);
   });
 
   it("a thin opening running 10 m on through the wall counts only what it cuts from the wall", () => {
@@ -457,7 +478,8 @@ describe("trying to break it", () => {
         t.body([t.extrude(t.rect(width, depth, [0, 0], [1, turn]), up)]);
       const wall = t.product("Level 1", "IFCWALL", "W", [0, 0, 0], shape(20000, 200, 3000), ".STANDARD.");
       const p = t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([0, 0, 500]));
-      const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Slot',$,$,#${p},#${shape(150, 220, height)},$,.OPENING.`);
+      // 150 deep, inside the 200 wall: not right through it, so not an opening the wall can hold.
+      const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Slot',$,$,#${p},#${shape(150, 150, height)},$,.OPENING.`);
       t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
       return importIfc(t.text(), opts);
     };
@@ -471,11 +493,12 @@ describe("trying to break it", () => {
     expect(small.report.notes.some((n) => n.includes("came in without"))).toBe(true);
   });
 
-  it("a 1 m x 1 m hatch in a 20 m wall keeps it linked, though it is under 2% of the wall's volume", () => {
+  it("a 1 m x 1 m niche in a 20 m wall keeps it linked, though it is under 2% of the wall's volume", () => {
     const t = IfcText.start();
     t.storey("Level 1", 0);
     const wall = t.wall("Level 1", "W", [0, 0], 20000, 300, 4000);
-    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Hatch',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([10000, 0, 1500]))},#${t.body([t.extrude(t.rect(1000, 400), 1000)])},$,.OPENING.`);
+    // 200 into the 300 wall from one face: not right through, so not an opening of its own.
+    const o = t.add("IFCOPENINGELEMENT", `${t.guid()},$,'Hatch',$,$,#${t.place(t.storeyPlacements.get("Level 1") ?? null, t.axis3([10000, 0, 1500]))},#${t.body([t.extrude(t.rect(1000, 200, [0, 50]), 1000)])},$,.OPENING.`);
     t.add("IFCRELVOIDSELEMENT", `${t.guid()},$,$,$,#${wall},#${o}`);
     const plan = importIfc(t.text(), opts);
     expect(ofKind(plan.records, "wall")).toHaveLength(0);

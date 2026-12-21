@@ -12,6 +12,7 @@ import {
   type PartTravelContact,
   dependsOn,
   directTouchedIdsOf,
+  lastResortFittingWords,
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
@@ -52,6 +53,7 @@ import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_EXPORTS,
+  pdfExportIssue,
   MAX_SCRIPT_RENDERS,
   MAX_SCRIPT_REPORT_BYTES,
   MAX_SCRIPT_REPORTS,
@@ -70,6 +72,7 @@ import {
 } from "./output";
 import type { WorkNotes } from "./provenance";
 import { markScriptRefusal } from "./refusal";
+import { presentationRenderSchema, renderExportIssue } from "./render-job";
 import { ScriptReadError, calcReadIssue, scriptCalcs, sliceAsModel, sliceHoldsAll, sliceReader, type ModelSlice, type ScriptAddOn, type SliceReader } from "./slice";
 import { ScriptBuildError, bindWorking } from "./working";
 
@@ -492,7 +495,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ) as Readonly<Record<string, BimElement>>,
       };
   let working: ModelState = initialModel;
-  const calcKeys = new Map<string, CalcModelKey>();
+  let calcKeys = new Map<string, CalcModelKey>();
   const steps: EditStep[] = [];
   const touched = new Set<string>();
   const modifiedOrDeleted = new Set<string>();
@@ -504,6 +507,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   let branchAction: ScriptBranchAction | null = null;
   const BRANCH_MIXED_ERROR = "Create, switch, merge or close a branch in its own script first, then run your edit script on that branch.";
   let label = "";
+  // checks.whichChanged: while a result runs on the model with or without a group, the run only reads.
+  let without: string | null = null;
+  const readsOnly = (what: string) => {
+    if (without !== null) throw new ScriptRunError(`${what} can't run inside checks.whichChanged's result: it only reads ${without}. Report or edit after it returns.`);
+  };
   let publicNote = definition.notes?.publicNote?.trim() ?? "";
   let privateNote = definition.notes?.privateNote?.trim() ?? "";
   const reports: ScriptReport[] = [];
@@ -531,12 +539,20 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (!sweep || part?.kind !== "part") return { kind: "not-checked", reason: "The placed part or travel position is unavailable." };
       return partTravelContact(working, part, sweep, target);
     },
-    id: (prefix) => deterministicId(seed, counter++, prefix),
-    random,
+    id(prefix) {
+      readsOnly("ctx.id");
+      return deterministicId(seed, counter++, prefix);
+    },
+    random() {
+      readsOnly("ctx.random");
+      return random();
+    },
     label(text) {
+      readsOnly("ctx.label");
       label = text.trim().slice(0, 160);
     },
     note(notes) {
+      readsOnly("ctx.note");
       if (notes.publicNote !== undefined) {
         publicNote = notes.publicNote.trim().slice(0, 1000);
       }
@@ -709,13 +725,21 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       },
     },
     report(text, value) {
+      readsOnly("ctx.report");
       const words = typeof text === "string" ? text.trim().slice(0, 120) : "";
       if (!words) throw new ScriptRunError('ctx.report takes a label first: ctx.report("Levels", ctx.model.levels()).');
       const plain = plainData(words, value);
       if (reportsCut) return;
       const entry = { label: words, value: plain };
-      const bytes = jsonBytes(entry) + 1;
-      if (reports.length >= MAX_SCRIPT_REPORTS - 1 || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES - jsonBytes(REPORTS_CUT) - 1) {
+      const bytes = jsonBytes(entry) + (reports.length ? 1 : 0);
+      if (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + bytes > MAX_SCRIPT_REPORT_BYTES) {
+        // Reserve space for a notice only once a report actually overflows.
+        // Keep a complete prefix, counting commas only between entries.
+        const noticeBytes = jsonBytes(REPORTS_CUT);
+        while (reports.length && (reports.length >= MAX_SCRIPT_REPORTS || reportBytes + 1 + noticeBytes > MAX_SCRIPT_REPORT_BYTES)) {
+          const removed = reports.pop();
+          reportBytes -= jsonBytes(removed) + (reports.length ? 1 : 0);
+        }
         reports.push(REPORTS_CUT);
         reportsCut = true;
         return;
@@ -724,10 +748,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       reportBytes += bytes;
     },
     reviewActions() {
+      readsOnly("ctx.reviewActions");
       if (kind === "part") throw new ScriptRunError("ctx.reviewActions is for model scripts. A part script uses the library approval workflow.");
       reviewActions = true;
     },
     render(request) {
+      readsOnly("ctx.render");
       if (renders.length >= MAX_SCRIPT_RENDERS) {
         throw new ScriptRunError(`A script can request at most ${MAX_SCRIPT_RENDERS} rendered images per run.`);
       }
@@ -738,6 +764,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       renders.push({ ...request, targetId: request.targetId.trim(), label: cleanLabel });
     },
     export(request) {
+      readsOnly("ctx.export");
       if (exportsList.length >= MAX_SCRIPT_EXPORTS) {
         throw new ScriptRunError(`A script can request at most ${MAX_SCRIPT_EXPORTS} file exports per run.`);
       }
@@ -746,8 +773,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       }
       const target = request.target.trim();
       const scope = request.scope;
-      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements" && scope.kind !== "view" && scope.kind !== "sheet")) {
-        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids } | { kind: "view", viewId } | { kind: "sheet", sheetId }.');
+      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements" && scope.kind !== "view" && scope.kind !== "sheet" && scope.kind !== "sheets")) {
+        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids } | { kind: "view", viewId } | { kind: "sheet", sheetId } | { kind: "sheets", sheetIds }.');
       }
       if (scope.kind === "level" && !scope.levelId?.trim()) {
         throw new ScriptRunError('ctx.export level scope requires a non-empty levelId.');
@@ -761,6 +788,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (scope.kind === "elements" && (!Array.isArray(scope.ids) || scope.ids.length === 0)) {
         throw new ScriptRunError('ctx.export elements scope requires at least one element or part type id.');
       }
+      const pdfIssue = pdfExportIssue([...exportsList, { target, scope }]);
+      if (pdfIssue) throw new ScriptRunError(pdfIssue);
       const cleanScope =
         scope.kind === "level"
           ? { kind: "level" as const, levelId: scope.levelId.trim() }
@@ -768,12 +797,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
             ? { kind: "view" as const, viewId: scope.viewId.trim() }
             : scope.kind === "sheet"
               ? { kind: "sheet" as const, sheetId: scope.sheetId.trim() }
-              : scope.kind === "elements"
-                ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
-                : { kind: "model" as const };
+              : scope.kind === "sheets"
+                ? { kind: "sheets" as const, sheetIds: [...scope.sheetIds] }
+                : scope.kind === "elements"
+                  ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
+                  : { kind: "model" as const };
       if (cleanScope.kind === "elements" && cleanScope.ids.length === 0) {
         throw new ScriptRunError('ctx.export elements scope requires at least one non-empty id.');
       }
+      const parsed = request.render === undefined ? undefined : presentationRenderSchema.safeParse(request.render);
+      if (parsed && !parsed.success) throw new ScriptRunError(`ctx.export render: ${parsed.error.issues.map((i) => `${i.path.join(".") || "render"}: ${i.message}`).join("; ")}.`);
+      const render = parsed?.data;
+      const issue = renderExportIssue({ target, scope: cleanScope, ...(render ? { render } : {}) }, exportsList.filter((r) => r.render).length);
+      if (issue) throw new ScriptRunError(issue);
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `Export ${target.toUpperCase()}`;
       exportsList.push({
         target,
@@ -786,9 +822,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
+        ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
+        ...(render ? { render } : {}),
       });
     },
     analyze(request) {
+      readsOnly("ctx.analyze");
       if (analysesList.length >= MAX_SCRIPT_ANALYSES) {
         throw new ScriptRunError(`A script can request at most ${MAX_SCRIPT_ANALYSES} external analysis runs per execution.`);
       }
@@ -818,16 +857,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       // Derive project adopted code editions & jurisdiction from active model-level
       // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
       const adoptions = readActiveCodeAdoptions(working, {
-        electrical: "NEC",
+        electrical: "Electrical",
         plumbing: "IPC",
         fuel_gas: "IFGC",
       });
       const jurisdiction = request.jurisdiction ?? adoptions.jurisdiction ?? undefined;
       const toAdoption = (a: (typeof adoptions.byDomain)[string] | undefined) =>
-        a ? { codeName: a.codeName, edition: a.edition, status: a.status } : undefined;
+        a ? { codeName: a.codeName, edition: a.edition, status: a.status, ...(a.instrument ? { instrument: a.instrument } : {}) } : undefined;
       const plumbingAdopt = toAdoption(adoptions.byDomain.plumbing);
       const fuelGasAdopt = toAdoption(adoptions.byDomain.fuel_gas);
-      const electricalAdopt = toAdoption(adoptions.byDomain.electrical);
+      const electrical = adoptions.byDomain.electrical;
+      const electricalAdopt = electrical
+        ? { ...toAdoption(electrical)!, ...(adoptions.jurisdiction ? { jurisdiction: adoptions.jurisdiction } : {}) }
+        : undefined;
       let modelKey: string | undefined;
       if (readsModel) {
         const scope = info.modelKinds ? JSON.stringify([...new Set(info.modelKinds)].sort()) : "*";
@@ -884,11 +926,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       return answer;
     },
     acceptGhosts(ghosts, words) {
+      readsOnly("ctx.acceptGhosts");
       const command = acceptGhostsCommand(working, ghosts, { label: words, partIdPrefix: deterministicId(seed, counter++, "ghost") });
       if (typeof command === "string") throw new ScriptRunError(command);
       ctx.edit(command);
     },
     edit(command) {
+      readsOnly("ctx.edit");
       if (kind === "part") throw new ScriptRunError("A part script makes part types (ctx.parts.define), not edits.");
       if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
       const n = steps.length + 1;
@@ -927,6 +971,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(authorizedDeterminations.length > 0 ? { overrideDeterminationIds: authorizedDeterminations } : {}),
         ...(step.type === "undo" ? undoContext(input.slice, step.revision, n) : {}),
       };
+      const priorElements = working.elements;
       const result = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(working, step, execCtx)));
       if (!result.ok) {
         const outside = result.error.code === "element_not_found" ? outsideSliceWords(input.slice, working, result.error, step) : null;
@@ -981,9 +1026,13 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       // A resize stretch whose end was on a tap moved that end clear of it; say where it went.
       const movedOffTap = step.type === "resize_stretch" ? (result.summary ?? []).filter((line) => / of the stretch at .* was on the /.test(line)) : [];
       if (movedOffTap.length > 0) ctx.report(`Step ${n} (resize_stretch): stretch end moved off a tap`, movedOffTap.join(". "));
+      // A last-resort fitting (an unvaned mitred elbow) the step made is a warning in the preview, never silent.
+      const lastResort = withPackSet(input.packs, () => lastResortFittingWords(priorElements, result.model.elements, directTouchedIdsOf(result) ?? result.changedIds));
+      if (lastResort.length > 0) ctx.report(`Warning: step ${n} (${step.type}) made a last-resort fitting`, lastResort.join(" "));
     },
     parts: {
       define(typeId, def) {
+        readsOnly("ctx.parts.define");
         if (kind !== "part") throw new ScriptRunError("Only a part script defines part types.");
         if (branchAction !== null) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
         if (typeIds.has(typeId)) throw new ScriptRunError(`Part type ${typeId} is defined twice.`);
@@ -993,7 +1042,31 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     },
   };
   bindWorking(ctx, {
-    model: () => working, uneditedInput: () => steps.length || types.length ? undefined : initialModel,
+    model: () => working, uneditedInput: () => steps.length || types.length || without !== null ? undefined : initialModel,
+    comparing: () => without !== null,
+    withoutElements(ids, words, read) {
+      if (without !== null) throw new ScriptRunError("checks.whichChanged can't run inside another whichChanged's result.");
+      const kept = working;
+      const keptKeys = calcKeys;
+      // The baseline also runs read-only. Each hypothetical deletion gets its own calc cache.
+      if (ids.length) {
+        const removed = withPackSet(input.packs, () => withUpgradePolicy(serverReads, () => executeCommand(
+          working, { type: "delete_elements", ids: [...ids], policy: "cascade" },
+          { actorId: "script-runner", actor: { id: "script-runner", name: "Script", kind: "human" } },
+        )));
+        if (!removed.ok) return { removed: false, why: removed.error.message };
+        working = removed.model;
+        calcKeys = new Map();
+      }
+      without = words;
+      try {
+        return { removed: true, value: read() };
+      } finally {
+        working = kept;
+        calcKeys = keptKeys;
+        without = null;
+      }
+    },
     // Removing a named target can leave a finding on the record that referred to it.
     packs: input.packs, touchedIds: () => [...touched, ...deletedModelIds], features, slice: input.slice,
     queueAutoCrop(request, crop) {
@@ -1008,6 +1081,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       });
     },
     recordBranchAction(action) {
+      readsOnly("Branch actions");
       if (steps.length > 0 || types.length > 0) throw new ScriptBuildError(BRANCH_MIXED_ERROR);
       if (branchAction !== null) {
         throw new ScriptBuildError("A script can emit at most one branch action per run. Create, switch, rebase, or merge a branch in separate scripts.");
@@ -1047,7 +1121,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
     if (steps.length > 0 || types.length > 0) throw withReports(new ScriptBuildError(BRANCH_MIXED_ERROR), reports);
     const chosen: ScriptBranchAction = pendingBranch;
     const defaultBranchLabel =
-      chosen.action === "merge_into"
+      chosen.action === "pull_comment" ? "Post a model pull request comment"
+        : chosen.action === "merge_into"
         ? `Merge ${chosen.source ? `branch "${chosen.source}"` : "the current branch"} into branch "${chosen.target}"${chosen.summary ? `: ${chosen.summary}` : ""}`
         : chosen.action === "rebase"
           ? `Rebase current branch onto ${chosen.onto === "main" ? "Main" : "its parent"}${chosen.summary ? `: ${chosen.summary}` : ""}`
@@ -1065,7 +1140,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
               : "Rebase current branch from Main"
             : chosen.summary
               ? `Propose merge: ${chosen.summary}`
-              : "Propose merge to Main";
+              : "Propose merge for review";
     return {
       kind: "branch_action",
       label: (label || defaultBranchLabel).slice(0, 160),
@@ -1093,9 +1168,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
   const updatedStorybook = Boolean(publicNote) || recordedInRun.size > 0 || supersededInRun.size > 0;
   if (initialModel.settings.strictProvenance === true && hasSubstantiveModelEdit && !updatedStorybook) {
     throw withReports(
-      new ScriptRunError(
-        'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).',
-      ),
+      new ScriptRunError(STRICT_PROVENANCE_NOTE_WORDS),
       reports,
     );
   }
@@ -1241,8 +1314,15 @@ function isRefusal(value: unknown): value is { readonly refused: string } {
   return typeof value === "object" && value !== null && "refused" in value && typeof value.refused === "string";
 }
 
+/**
+ * Why a run that edits a strict-provenance model with no Storybook note stops. The run and the
+ * check before it (`scriptPreflight`, behind bim_check_output) say these same words.
+ */
+export const STRICT_PROVENANCE_NOTE_WORDS =
+  'Strict provenance is enabled: scripts that modify the model must update the Storybook with ctx.note({ publicNote: "why this change was made" }) (or defineScript({ notes: { publicNote } })) or ctx.decisions.record(...) / ctx.decisions.supersede(...).';
+
 /** Commands that only mutate graph/provenance metadata and do not require an additional Storybook note. */
-const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
+export const GRAPH_ONLY_COMMAND_TYPES: ReadonlySet<string> = new Set([
   "record_determination",
   "supersede_determination",
   "set_requirement_state",
