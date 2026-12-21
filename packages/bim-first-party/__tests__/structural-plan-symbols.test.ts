@@ -7,9 +7,9 @@
  * print their words on the sheet, and Showcase S-525 holds a slab-linked
  * and a manual composite-deck symbol, a bare deck and a two-leader note.
  */
-import { buildSheetSceneFor, canonicalJson, sceneToSvg, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, canonicalJson, sceneToSvg, sheetProof, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
 import { DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOMENT_SYMBOL, planNoteOf, planSymbolLinkState } from "@permitzip/bim-pack-structural";
-import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
 import { PLAN_SYMBOLS_SHEET, PLAN_SYMBOL_IDS, PLAN_SYMBOL_SLABS } from "../src/seed/showcase-plan-symbols";
 import { installFirstPartyAddOns } from "../src";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
@@ -95,6 +95,25 @@ describe("Showcase S-525", () => {
     const note = planNoteOf((model.elements[PLAN_SYMBOL_IDS.linked] as unknown as DrawingItem).component?.options);
     expect(planSymbolLinkState(moved.elements, note, PLAN_SYMBOL_SLABS.linked, "imperial").state).toBe("stale");
     expect(planNoteOf((model.elements[PLAN_SYMBOL_IDS.manual] as unknown as DrawingItem).component?.options)).toContain("TOSC EL = 114'-0\"");
+  });
+
+  it.each(["imperial", "metric"] as const)("prints cleanly in %s with both leader tips on the drawn girders", (units) => {
+    const m = showcaseInUnits(model, units);
+    const opts = { projectName: "Showcase" };
+    expect(sheetProof(m, PLAN_SYMBOLS_SHEET, opts).findings).toEqual([]);
+    const { primitives } = buildSheetSceneFor(m, PLAN_SYMBOLS_SHEET, opts);
+    const girders = primitives.filter(p => p.kind === "line" && p.pen === "wide" && p.a.x === p.b.x && p.b.y > p.a.y + 60);
+    expect(girders).toHaveLength(2);
+    for (const girder of girders) {
+      if (girder.kind !== "line") throw new Error("Missing girder");
+      expect(primitives.some(p => p.kind === "fill" && p.grey === 0 && p.points.length === 3
+        && Math.hypot(p.points[2]!.x - girder.a.x, p.points[2]!.y - girder.a.y) < 0.01)).toBe(true);
+    }
+    if (units === "metric") {
+      const words = primitives.flatMap(p => p.kind === "text" ? [p.text] : []).join(" ").replace(/\s+/g, " ");
+      expect(words).toContain("TOSC EL = 3 658 mm");
+      expect(words).toContain("TOSC EL = 34 747 mm");
+    }
   });
 
   it("prints the notes, and the TOSC and reference words, on the sheet", () => {
