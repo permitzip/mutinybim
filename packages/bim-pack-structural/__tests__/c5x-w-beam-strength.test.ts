@@ -203,10 +203,10 @@ describe("struct.w_beam_strength on the calc point", () => {
   });
 
   it("applies F4 web plastification, flange local buckling and G2.1(b) shear for a noncompact web", () => {
-    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 145, J: 2, ho: 23.5 };
     const output = run(lrfd(properties, { unbraced_length_ft: 10, c_b: 1, vu_kip: 70 }));
     const detail = detailOf(output);
-    // Independent F4 hand calculation: hc=23 in, Iyc/Iy=0.72, Rpc=1.088644,
+    // Independent F4 hand calculation: hc=23 in, Iyc/Iy=72/145, Rpc=1.088644,
     // Lp=85.689 in, Lr=339.619 in; F4-13 controls at Mn=380.439487 kip-ft.
     expect(detail.status).toBe("complete");
     expect(detail.flexure?.governing_limit_state).toBe("compression-flange local buckling");
@@ -220,8 +220,23 @@ describe("struct.w_beam_strength on the calc point", () => {
     expect(detail.shear?.utilization).toBeCloseTo(70 / 91.23892346, 8);
   });
 
+  it("withholds an apparent pass if verified flange evidence conflicts", () => {
+    const row = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 145, J: 2, ho: 23.5 };
+    const loads = { unbraced_length_ft: 10, c_b: 1, vu_kip: 70, mu_kip_ft: 349 };
+    expect(run(lrfd(row, loads)).detail).toMatchObject({ outcome: "fail" });
+    // The wrong compact designation used to skip local buckling and report 349.69 kip-ft.
+    for (const conflict of [{ bf_2tf: 7 }, { bf_2tf: 10 }, { Iy: 100 }]) {
+      expect(run(lrfd({ ...row, ...conflict }, loads)).detail).toMatchObject({
+        outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/conflicting/)],
+      });
+    }
+    expect(run(lrfd({ ...SHORT_W, bf: 12, tf: 0.5 })).detail).toMatchObject({ outcome: "incomplete" });
+    // Independent rounding of the printed ratio, dimensions and inertia is acceptable.
+    expect(run(lrfd({ ...row, bf: 12.01, Iy: 144 }, loads)).detail).toMatchObject({ outcome: "fail" });
+  });
+
   it("withholds F4 when the verified dimensions put the web outside the reported class", () => {
-    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, bf: 12, tf: 0.5, kdes: 0.5, Iy: 145, J: 2, ho: 23.5 };
     for (const tw of [0.12, 0.35]) {
       const result = run(lrfd({ ...properties, tw }, { unbraced_length_ft: 10, c_b: 1, mu_kip_ft: 100, vu_kip: 20 }));
       expect(result.detail).toMatchObject({ outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/web class/)] });
@@ -241,7 +256,7 @@ describe("struct.w_beam_strength on the calc point", () => {
   });
 
   it("applies F4 elastic LTB above Lr", () => {
-    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 145, J: 2, ho: 23.5 };
     const output = run(lrfd(properties, { member_length_ft: 60, unbraced_length_ft: 40, c_b: 1 }));
     const detail = detailOf(output);
     // F4-5 independently gives Fcr=21.055147 ksi; F4-3 gives Mn=157.913600 kip-ft.

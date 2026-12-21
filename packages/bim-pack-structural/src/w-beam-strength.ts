@@ -6,6 +6,7 @@ import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
 import { steelCatalogueFromLookupTable } from "./steel-catalogue/lookup-table";
+import { halfSourceStep } from "./steel-catalogue/source-pair";
 import { STEEL_PROPERTY_BY_KEY } from "./steel-catalogue/properties";
 import type { SteelCatalogue } from "./steel-catalogue/catalogue";
 import type { SteelShape, SteelPropertyKey } from "./steel-catalogue";
@@ -278,6 +279,21 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
     if (!preliminary.ok) return incomplete(input, preliminary.message);
     const d = lengthValue(catalogue, shape, "d");
     const tw = lengthValue(catalogue, shape, "tw");
+    // A typed ratio alone can select the wrong flange buckling equation.
+    // Sparse F2/F3 tables need no extra properties, but corroborating
+    // evidence on the same row must agree within printed precision.
+    if (catalogue.value(shape, "bf")?.verified && catalogue.value(shape, "tf")?.verified) {
+      required.add("bf");
+      required.add("tf");
+      const bf = lengthValue(catalogue, shape, "bf");
+      const tf = lengthValue(catalogue, shape, "tf");
+      const minRatio = (bf - halfSourceStep(bf)) / (2 * (tf + halfSourceStep(tf)));
+      const maxRatio = (bf + halfSourceStep(bf)) / (2 * (tf - halfSourceStep(tf)));
+      const lambda = classification.lambdaF;
+      if (!(bf > 0 && tf > 0 && minRatio <= lambda + halfSourceStep(lambda) && maxRatio >= lambda - halfSourceStep(lambda))) {
+        return incomplete(input, `${shape.id} has conflicting flange evidence. Check bf/(2tf) against the flange width and thickness before using this section.`);
+      }
+    }
     // Keep each method's verified geometry together. F4 uses the effective
     // radius rt, while F2/F3 use the tabulated weak-axis radius ry.
     let section: { method: "F2" | "F3"; ry: number; Lp: number }
@@ -293,6 +309,11 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
       const Iyc = bf ** 3 * tf / 12;
       const ratio = Iyc / Iy;
       if (!(Iy > 0 && Number.isFinite(Iy) && Number.isFinite(ratio))) return incomplete(input, `${shape.id} has invalid Iy for AISC F4.`);
+      // Two equal flanges alone set a lower bound on the whole shape's Iy.
+      const minFlangesIy = 2 * (bf - halfSourceStep(bf)) ** 3 * (tf - halfSourceStep(tf)) / 12;
+      if (Iy + halfSourceStep(Iy) < minFlangesIy) {
+        return incomplete(input, `${shape.id} has conflicting Iy evidence. The two flanges alone exceed the tabulated weak-axis inertia. Check Iy, bf and tf.`);
+      }
       section = { method, rt, hc, ratio, Lp: 1.1 * rt * Math.sqrt(E / Fy) };
     } else {
       const ry = lengthValue(catalogue, shape, "ry");

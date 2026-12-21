@@ -60,6 +60,11 @@ verification. If the derived `hc/tw` falls outside the noncompact range
 while the table reports a noncompact web, the check stops for review.
 Per F4-5, `J` is taken as zero where `Iyc/Iy ≤ 0.23`.
 
+Where both flange dimensions have verified evidence, the tabulated
+`bf/(2tf)` must agree with them. In F4 the total weak-axis inertia must
+also cover the contributions of both equal flanges. These checks allow
+for rounding to three significant digits. A conflict withholds the result.
+
 If `Lb > Lp`, explicit `Cb` is mandatory. It is not estimated from a moment
 diagram. The caller must identify restraint at both ends of the unbraced
 segment and state that load is applied at the shear center; destabilizing
@@ -98,7 +103,7 @@ engineering approval.
    `Mn=388.746258 kip·ft`, `φbMn=349.871632 kip·ft`.
 3. Compact-web section with `bf/(2tf)=12`, `Lb=12 ft`, `Cb=1`: F3-1 gives
    `Mn=387.257416 kip·ft`, `φbMn=348.531674 kip·ft`.
-4. Noncompact-web section with `h/tw=100`, `hc/tw=100`, `Iyc/Iy=0.72`,
+4. Noncompact-web section with `h/tw=100`, `hc/tw=100`, `Iyc/Iy=72/145`,
    `Lb=10 ft`, `Cb=1`: F4-13 governs at `Mn=380.439487 kip·ft` and
    `φbMn=342.395539 kip·ft`. G2.1(b) gives `Cv1=0.6121774`,
    `φvVn=91.238923 kip`, and at `Vu=70 kip`, utilization `0.767216`.
