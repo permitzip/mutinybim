@@ -211,9 +211,9 @@ export function calloutDirection(elements: Readonly<Record<string, BimElement>>,
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     for (const e of map.get(cellKey(c.x + i * CELL_MM, c.y + j * CELL_MM)) ?? []) if (Math.hypot(e.x - c.x, e.y - c.y) <= 400) near.push(e);
   }
-  const candidates: Vec2[] = [{ x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 }];
-  if (near.length === 0) return candidates[0]!;
-  let best = candidates[0]!;
+  const candidates = [{ x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 }] as const;
+  if (near.length === 0) return candidates[0];
+  let best: Vec2 = candidates[0];
   let bestGap = -1;
   for (const cand of candidates) {
     const len = Math.hypot(cand.x, cand.y);

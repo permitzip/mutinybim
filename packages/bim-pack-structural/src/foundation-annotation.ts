@@ -43,7 +43,7 @@ export function footingFor(model: Pick<ModelState, "elements">, column: BimEleme
     return f?.kind === "component" && !("deleted" in f && f.deleted) && frameSupportsOf(model).footings.some((pad) => pad.id === named) ? { kind: "ok", footingId: named, how: "named" } : { kind: "named_missing", name: named };
   }
   const found = footingCandidates(model, column.id);
-  if (found.length === 1) return { kind: "ok", footingId: found[0]!.id, how: "geometry" };
+  if (found.length === 1 && found[0]) return { kind: "ok", footingId: found[0].id, how: "geometry" };
   if (found.length > 1) return { kind: "ambiguous", candidateIds: found.map((f) => f.id) };
   return { kind: "none" };
 }

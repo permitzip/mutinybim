@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { beamTopZ, lengthText, type Beam, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, clipSegment, lengthText, type Beam, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { camberInchesText } from "./tag-fields";
 
 /**
@@ -123,13 +123,15 @@ export function tosReferenceFor(refs: readonly TosReference[], beam: Beam): TosR
     const hit = refs.find((r) => r.id === named.trim());
     return hit ? { kind: "ok", reference: hit, how: "named" } : { kind: "unknown_named", name: named.trim() };
   }
-  const regional = refs.filter((r) => r.region !== undefined);
-  const touched = regional.filter((r) => inRegion(r.region!, beam.start) || inRegion(r.region!, beam.end));
-  const whole = touched.filter((r) => inRegion(r.region!, beam.start) && inRegion(r.region!, beam.end));
-  if (whole.length === 1 && touched.length === 1) return { kind: "ok", reference: whole[0]!, how: "region" };
+  // The line may pass through a region with both endpoints outside it.
+  const touched = refs.filter(({ region: r }) => r && clipSegment(beam.start, beam.end, { x: r.minX, y: r.minY }, { x: r.maxX, y: r.maxY }));
+  const [only] = touched;
+  if (touched.length === 1 && only?.region && inRegion(only.region, beam.start) && inRegion(only.region, beam.end)) {
+    return { kind: "ok", reference: only, how: "region" };
+  }
   if (touched.length > 0) return { kind: "ambiguous", candidates: touched };
   const global = refs.filter((r) => r.region === undefined);
-  if (global.length === 1) return { kind: "ok", reference: global[0]!, how: "plan" };
+  if (global.length === 1 && global[0]) return { kind: "ok", reference: global[0], how: "plan" };
   if (global.length > 1) return { kind: "ambiguous", candidates: global };
   return { kind: "none" };
 }

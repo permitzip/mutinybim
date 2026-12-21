@@ -145,6 +145,8 @@ describe("reference top of steel", () => {
     const east = { id: "east", at: { x: 0, y: 0 }, levelId: ROOF, offsetMm: -6 * IN, region: { minX: 15 * FT, minY: -1, maxX: 31 * FT, maxY: 5 * FT } } as TosReference;
     expect(tosReferenceFor([], beam).kind).toBe("none");
     // The beam crosses from one region into the other: ambiguous.
+    const middle = { ...west, id: "middle", region: { minX: 12 * FT, maxX: 18 * FT, minY: -1, maxY: 5 * FT } };
+    expect(tosReferenceFor([roofRef, middle], beam).kind).toBe("ambiguous");
     expect(tosReferenceFor([west, east], beam).kind).toBe("ambiguous");
     expect(tosOffsetFor(m0.elements, [west, east], beam)).toEqual({ kind: "unknown", why: "ambiguous_reference" });
     // Naming one is the engineer's decision.

@@ -56,9 +56,11 @@ const BEAMS: readonly BeamSample[] = [
 export function showcaseStructuralAnnotationMembers(): readonly Command[] {
   const out: Command[] = [];
   BEAMS.forEach((b, row) => {
+    const y = ROWS_FT[row];
+    if (y === undefined) throw new Error(`S-509: missing row for ${b.mark}`);
     out.push({
       type: "create_element", elementId: STRUCTURAL_ANNOTATION_BEAMS[b.mark], levelId: "L2", kind: "beam", classId: "struct.beam_steel", label: b.section,
-      placement: { kind: "line", start: at(0, ROWS_FT[row]!), end: at(SPAN_FT, ROWS_FT[row]!) }, baseOffsetMm: Math.round(b.topOffsetIn * IN),
+      placement: { kind: "line", start: at(0, y), end: at(SPAN_FT, y) }, baseOffsetMm: Math.round(b.topOffsetIn * IN),
       values: { mark: b.mark, "struct.section": b.section, ...b.values },
     });
   });
@@ -66,14 +68,17 @@ export function showcaseStructuralAnnotationMembers(): readonly Command[] {
   for (const y of ROWS_FT) {
     for (const x of [0, SPAN_FT]) {
       const i = n++;
+      const column = STRUCTURAL_ANNOTATION_COLUMNS[i];
+      const footing = STRUCTURAL_ANNOTATION_FOOTINGS[i];
+      if (!column || !footing) throw new Error(`S-509: missing column or footing at support ${i + 1}`);
       out.push({
-        type: "create_element", elementId: STRUCTURAL_ANNOTATION_FOOTINGS[i]!, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad",
+        type: "create_element", elementId: footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad",
         placement: { kind: "point", position: at(x, y) }, baseOffsetMm: 0, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${i + 1}` },
       });
       // Two columns carry the typed base plate; the rest print mark, section and footing only.
       const plate: Record<string, string> = i === 0 ? { "struct.base_plate": "BP1", "struct.base_plate_size": 'PL 14"X14"X1"' } : i === 4 ? { "struct.base_plate": "BP2", "struct.base_plate_size": 'PL 12"X12"X1"', "struct.grade_note": "65 KSI" } : {};
       out.push({
-        type: "create_element", elementId: STRUCTURAL_ANNOTATION_COLUMNS[i]!, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel",
+        type: "create_element", elementId: column, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel",
         placement: { kind: "point", position: at(x, y) }, size: { widthMm: 8 * IN, depthMm: 8 * IN }, topLevelId: "ROOF", topOffsetMm: 0,
         values: { mark: `C-${i + 1}`, "struct.section": "W8X31", ...plate },
       });
