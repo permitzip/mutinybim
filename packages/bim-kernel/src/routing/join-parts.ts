@@ -23,7 +23,8 @@ import { ELEMENT_ID_MAX_LENGTH } from "../ids";
  *
  * Refused only when the join can't exist: one side isn't there or isn't
  * placed, an end is already joined, the two ends don't meet or don't face each
- * other. A size, shape, end-type or system mismatch is joined and reported as
+ * other. Member faces require the same service and world elevation. For
+ * other connectors a size, shape, end-type or system mismatch is reported as
  * advice (connections/integrity.ts), never refused. Undone like any edit.
  * Written only when every peer reads `JOIN_PARTS_FEATURE`.
  */
@@ -89,7 +90,11 @@ export function joinParts(model: ModelState, cmd: Pick<JoinPartsCommand, "a" | "
     const ia = portInfoIn(working, ra, heightFrameOf(a));
     const ib = portInfoIn(working, rb, heightFrameOf(a));
     if (!ia || !ib) refuse("element_not_found", "One of those connectors doesn't exist", [a.id, b.id]);
-    const gap = len3(sub3(ia.position, ib.position));
+    const member = ia.domain === "member" || ib.domain === "member";
+    if (member && (ia.domain !== ib.domain || ia.systemKind !== ib.systemKind)) {
+      refuse("invalid_value", "A bearing needs two member faces on the same service", [a.id, b.id]);
+    }
+    const gap = member ? len3(sub3(ia.absolute, ib.absolute)) : len3(sub3(ia.position, ib.position));
     if (gap > model.settings.connectorToleranceMm) refuse("disconnected", `${wa} and ${wb} are ${lengthText(gap, unitSystemOf(model))} apart; move one onto the other, or route a run between them`, [a.id, b.id]);
     if (dot3(ia.direction, ib.direction) > -0.999) refuse("unsupported_geometry", `${wa} and ${wb} don't face each other; turn one, or route between them with an elbow`, [a.id, b.id]);
   }

@@ -1328,6 +1328,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["linked clearance", "clearance-intrusion", "linked slab", "linked roof", "service access", "working space", "checks.clashes", "checks.clashReport"],
   },
   {
+    name: "member-bearing",
+    title: "Join two bearing faces on separate parts",
+    builds: "Use matching member ports for a direct bearing on the structural gravity service. Declare the seat at both faces. A gap over 1 mm, a misplaced port or a penetration still reports. This checks contact only. Verify the load path and capacity separately.",
+    topics: ["member bearing", "bearing contact", "join bearing faces", "gravity connector", "struct.gravity_load", "member port", "bearing joint", "equipment bearing", "join_parts", "checks.clashes"],
+  },
+  {
     name: "linked-roof-seats",
     title: "Check equipment on a sloping linked roof",
     builds: "Reads stated supports and floating equipment warnings. Checks the local deck height at each part when linked faces are available. Check bounds-only links in section.",
