@@ -197,16 +197,15 @@ function HistoryBrowser({
     let live = true
     ask(channel, { type: 'branch_list' }, 'branches')
       .then(r => { if (live) setFetchedBranches(r.branches) })
-      .catch(() => { if (live) setFetchedBranches(null) })
+      .catch(() => { if (live) setFetchedBranches([]) })
     return () => { live = false }
   }, [channel, connected, model?.modelId, model?.revision, branchesKey, nonce])
 
   const effectiveBranches = useMemo(() => {
     const byId = new Map<string, BranchRef>()
-    for (const b of branches) byId.set(b.branchId, b)
-    if (fetchedBranches) {
-      for (const b of fetchedBranches) byId.set(b.branchId, b)
-    }
+    // A parent surface can still have a stale list after a role change.
+    // Once our channel answered, its complete list is authoritative.
+    for (const b of fetchedBranches ?? branches) byId.set(b.branchId, b)
     if (currentBranch) {
       // The live session owns state and revision. Older session messages
       // omit the parent carried by the authoritative branch list.
@@ -369,9 +368,12 @@ function HistoryBrowser({
     const outgoing = new Map<string, HistoryGraphNode[]>()
     for (const edge of graph.edges) {
       if (edge.kind !== 'merge') continue
-      incoming.set(edge.toNodeId, graph.nodes[edge.fromRow]!)
+      const source = graph.nodes[edge.fromRow]
+      const target = graph.nodes[edge.toRow]
+      if (!source || !target) continue
+      incoming.set(edge.toNodeId, source)
       const targets = outgoing.get(edge.fromNodeId) ?? []
-      targets.push(graph.nodes[edge.toRow]!)
+      targets.push(target)
       outgoing.set(edge.fromNodeId, targets)
     }
     return { incoming, outgoing }
@@ -420,7 +422,7 @@ function HistoryBrowser({
     const hit = selectedNodeId && display.nodes.find(n => n.id === selectedNodeId)
     if (hit) return hit
     if (mergesOnly) return display.firstMatch
-    if (query.trim() && !trace && pageBranches.length) return firstByLane.get(pageBranches[0]!.branchId) ?? null
+    if (query.trim() && !trace && pageBranches[0]) return firstByLane.get(pageBranches[0].branchId) ?? null
     return display.nodes.find(n => n.isActiveHead) ?? firstByLane.get(rootId ?? HISTORY_MAIN_LINEAGE_ID) ?? null
   }, [display, selectedNodeId, mergesOnly, pageBranches, query, rootId, firstByLane, trace])
 
@@ -459,7 +461,8 @@ function HistoryBrowser({
     const spans = new Map<number, { first: number, last: number }>()
     if (mergesOnly) {
       for (const node of display.nodes) {
-        const row = visibleRowById.get(node.id)!
+        const row = visibleRowById.get(node.id)
+        if (row === undefined) continue
         const span = spans.get(node.laneIndex)
         if (span) span.last = row
         else spans.set(node.laneIndex, { first: row, last: row })
@@ -703,10 +706,10 @@ function HistoryBrowser({
           <div className="relative flex min-w-0">
             <svg width={svgWidth} height={svgHeight} className="shrink-0 select-none" aria-label="Branch and revision DAG">
               {rails.map(([lane, { first, last }]) => (
-                <line key={lane} data-lineage={graph.lanes[lane]!.lineageId}
+                <line key={lane} data-lineage={graph.lanes[lane]?.lineageId}
                   x1={laneX(lane)} x2={laneX(lane)} y1={rowY(first)} y2={rowY(last)}
                   stroke={laneColor(lane)} strokeWidth={lane === 0 ? 3 : 2.5}>
-                  <title>{graph.lanes[lane]!.label} history · intermediate edits hidden</title>
+                  <title>{graph.lanes[lane]?.label} history · intermediate edits hidden</title>
                 </line>
               ))}
               {/* Commit chains, smooth cubic Bezier fork curves & solid merge curves to the receiving lane */}
@@ -890,7 +893,7 @@ function HistoryBrowser({
                   <div className="space-y-1.5 rounded-md border border-border p-2">
                     <p className="font-medium">
                       Merged from {branchById.get(sourceId)?.name ?? 'another branch'}
-                      {selectedNode.commit.mergedFromRevision !== undefined && ` Rev ${selectedNode.commit.mergedFromRevision}`}
+                      {branchById.has(sourceId) && selectedNode.commit.mergedFromRevision !== undefined && ` Rev ${selectedNode.commit.mergedFromRevision}`}
                     </p>
                     <p className="text-muted-foreground">Into {selectedLane.label} · r{selectedNode.revision}</p>
                     {sourceNode && selectedNode.commit.mergedFromRevision === undefined && (

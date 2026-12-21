@@ -125,7 +125,7 @@ function laneColor(index: number): string {
 }
 
 /** Human-readable one-line summary of a kernel `Changeset` without building-discipline coupling. */
-export function summarizeChangeset(cs: Changeset, lineageId: string): HistoryCommitSummary {
+export function summarizeChangeset(cs: Changeset, lineageId: string, readableSources?: ReadonlySet<string>): HistoryCommitSummary {
   const touchedSet = new Set<string>();
   for (const el of cs.elements) touchedSet.add(el.id);
   for (const id of cs.removedIds ?? []) touchedSet.add(id);
@@ -133,7 +133,7 @@ export function summarizeChangeset(cs: Changeset, lineageId: string): HistoryCom
 
   const cmd = cs.command as Record<string, unknown>;
   const cmdType = typeof cmd.type === "string" ? cmd.type : "edit";
-  const summary = formatCommandSummary(cmdType, cmd, cs);
+  let summary = formatCommandSummary(cmdType, cmd, cs);
   let mergedFromBranchId: string | undefined;
   let mergedDiscipline: string | undefined;
   let mergedDisciplines: readonly string[] | undefined;
@@ -142,6 +142,13 @@ export function summarizeChangeset(cs: Changeset, lineageId: string): HistoryCom
     if (typeof cmd.sourceRevision === "number" && Number.isInteger(cmd.sourceRevision)) mergedFromRevision = cmd.sourceRevision;
     if (typeof cmd.branchModelId === "string") {
       mergedFromBranchId = parseBranchModelId(cmd.branchModelId)?.branchId;
+    }
+    // A landing belongs to its readable target, but the source may be a
+    // restricted copy. Its free-form label can include the private name.
+    if (readableSources && (!mergedFromBranchId || !readableSources.has(mergedFromBranchId))) {
+      mergedFromBranchId = undefined;
+      mergedFromRevision = undefined;
+      summary = "Merged changes";
     }
     if (typeof cmd.discipline === "string" && cmd.discipline.trim().length > 0) {
       mergedDiscipline = cmd.discipline.trim();
@@ -562,30 +569,42 @@ export function buildHistoryGraph(input: BuildHistoryGraphInput): HistoryGraph {
  * lanes) before their source. Iterative postorder keeps long histories safe. */
 function orderHistoryRows(nodes: HistoryGraphNode[], edges: HistoryGraphEdge[]) {
   if (edges.every(e => e.fromRow > e.toRow)) return { nodes, edges };
-  const successors = nodes.map((): number[] => []);
-  for (const edge of edges) successors[edge.fromRow]!.push(edge.toRow);
+  const successors = nodes.map((): HistoryGraphNode[] => []);
+  for (const edge of edges) {
+    const from = successors[edge.fromRow];
+    const to = nodes[edge.toRow];
+    if (!from || !to) throw new Error("History edge references an unknown row");
+    from.push(to);
+  }
   const seen = new Set<number>();
   const rows = new Map<number, number>();
   const ordered: HistoryGraphNode[] = [];
   for (const node of nodes) {
     if (seen.has(node.rowIndex)) continue;
-    const stack = [node.rowIndex];
+    const stack = [node];
     while (stack.length) {
-      const index = stack[stack.length - 1]!;
+      const current = stack.at(-1);
+      if (!current) break;
+      const index = current.rowIndex;
       seen.add(index);
-      const next = successors[index]!.pop();
+      const next = successors[index]?.pop();
       if (next !== undefined) {
-        if (!seen.has(next)) stack.push(next);
+        if (!seen.has(next.rowIndex)) stack.push(next);
         continue;
       }
       stack.pop();
       rows.set(index, ordered.length);
-      ordered.push({ ...nodes[index]!, rowIndex: ordered.length });
+      ordered.push({ ...current, rowIndex: ordered.length });
     }
   }
   return {
     nodes: ordered,
-    edges: edges.map(e => ({ ...e, fromRow: rows.get(e.fromRow)!, toRow: rows.get(e.toRow)! })),
+    edges: edges.map(e => {
+      const fromRow = rows.get(e.fromRow);
+      const toRow = rows.get(e.toRow);
+      if (fromRow === undefined || toRow === undefined) throw new Error("History edge lost an endpoint");
+      return { ...e, fromRow, toRow };
+    }),
   };
 }
 

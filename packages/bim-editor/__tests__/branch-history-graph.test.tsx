@@ -752,6 +752,27 @@ describe('Tracing a merge across branch filters', () => {
     expect(screen.getByTestId('graph-node-inspector')).toHaveTextContent('Merged from Detail Rev 6')
   })
 
+  it('uses a fresh branch list after access is removed, even with stale parent props', async () => {
+    const channel: BranchChannel = {
+      branchesAvailable: () => true, branch: () => null,
+      request: async msg => {
+        if (msg.type === 'branch_list') return { type: 'branches', requestId: 'r', branches: [] }
+        if (msg.type !== 'history_log') throw new Error(msg.type)
+        return {
+          type: 'history_log_result', requestId: 'r', mainHead: 6, hasOlder: false, branchCommits: {},
+          mainCommits: [{ ...edit('main', 6), commandType: 'merge_branch_part', mergedFromBranchId: 'Private', mergedFromRevision: 81 }],
+        }
+      },
+    }
+    render(<BranchHistoryGraph model={initialModel()} connected channel={channel}
+      branches={[ref('Private', 'merged')]} currentBranch={null} versions={[]} canEdit={false} onShowInModel={jest.fn()} />)
+    fireEvent.click(await screen.findByTestId('graph-node-main@6'))
+    expect(screen.getByTestId('graph-node-inspector')).not.toHaveTextContent(/Private|Rev 81/)
+    expect(screen.queryByText('Show connection')).toBeNull()
+    click('Merged')
+    expect(screen.queryByTestId('graph-lane-Private')).toBeNull()
+  })
+
   it('keeps a missing source disconnected until the exact revision is loaded', async () => {
     const channel: BranchChannel = {
       branchesAvailable: () => false, branch: () => null,
