@@ -1066,6 +1066,7 @@ describe("createShowcaseDemoModel", () => {
       "G-061",
       "G-075",
       "G-439",
+      "G-440",
       "G-700",
       "G-704",
       "G-706",
@@ -1232,6 +1233,11 @@ describe("createShowcaseDemoModel", () => {
         const svg = sceneToSvg(scene);
         expect(svg).toContain("atan2(1, 1) = 45°");
         expect(svg).toContain("atan2(1, -1) = 135°");
+      } else if (sh.number === "G-440") {
+        // Saved slider proof: one small plan of the rail, shuttle and post.
+        expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
+        const svg = sceneToSvg(scene);
+        for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

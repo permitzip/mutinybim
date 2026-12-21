@@ -1,4 +1,4 @@
-import { PROJECT_PUBLICATION_FEATURE } from "@permitzip/bim-kernel";
+import { PROJECT_PUBLICATION_FEATURE, PARTS_DATUM_FRAMES_FEATURE, PARTS_SAVED_SLIDER_FEATURE } from "@permitzip/bim-kernel";
 import { DISCIPLINES_REGISTRY_FEATURE, ORGANIZATION_SETUP_FEATURE, ELEMENT_TYPES_FEATURE, ELEMENTS_CORE_FEATURE, LINKS_DESIGN_FEATURE, PARTITION_DISCIPLINES_FEATURE, PARTS_LINE_HOST_FEATURE, PARTS_LONG_TEXT_VALUES_FEATURE, PARTS_EXTENDED_CONNECTORS_FEATURE, PARTS_PACK_VALUES_FEATURE, PARTS_UNIT_CODES_FEATURE, PARTS_LINKED_WALL_FACE_FEATURE, PARTS_WALL_FACE_HOST_FEATURE, SPACES_PARAMETER_RATES_FEATURE, PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, gatedRecordFeatures } from "@permitzip/bim-kernel";
 import { PACKS_PINS_FEATURE } from "@permitzip/bim-kernel/packs";
 import { QUESTION_ANSWERS_FEATURE, QUESTION_CUSTODY_FEATURE, QUESTION_DOCUMENT_REFS_FEATURE, QUESTION_FORWARD_PERSON_FEATURE, QUESTION_THREADS_FEATURE, SUBMITTAL_DIVERGENCE_FEATURE, SUBMITTAL_RECORDS_FEATURE, VALIDITY_RELIANCE_FEATURE } from "@permitzip/bim-kernel";
@@ -260,6 +260,8 @@ export const PROTOCOL_FEATURES = {
   /** Wall-face mounting hosts (`PartHost` kind `wall_face`) with finish-face snapping and derived wall-follow. */
   partsLinkedWallFace: PARTS_LINKED_WALL_FACE_FEATURE,
   partsWallFaceHost: PARTS_WALL_FACE_HOST_FEATURE,
+  partsDatumFrames: PARTS_DATUM_FRAMES_FEATURE,
+  partsSavedSlider: PARTS_SAVED_SLIDER_FEATURE,
   /** Per-view annotative symbol scale multiplier (`ViewProps.symbolScale`). */
   viewSymbolScale: VIEW_SYMBOL_SCALE_FEATURE,
   /** Model-wide Text Types (`text_style` organization entries) and tag style mask/textStyleId linkage. */
@@ -427,6 +429,8 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
   PROTOCOL_FEATURES.partsWallFaceHost,
+  PROTOCOL_FEATURES.partsDatumFrames,
+  PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
   PROTOCOL_FEATURES.viewSymbolScale,
   PROTOCOL_FEATURES.annotationTextStyles,
@@ -538,6 +542,8 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.levelsBuildingStory,
   PROTOCOL_FEATURES.documentsPrintBlackOnly,
   PROTOCOL_FEATURES.partsWallFaceHost,
+  PROTOCOL_FEATURES.partsDatumFrames,
+  PROTOCOL_FEATURES.partsSavedSlider,
   PROTOCOL_FEATURES.partsLinkedWallFace,
   PROTOCOL_FEATURES.viewSymbolScale,
   PROTOCOL_FEATURES.annotationTextStyles,
