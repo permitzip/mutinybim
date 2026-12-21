@@ -2,7 +2,7 @@ import { columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTIN
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
 import { drawnFootingThicknessMm, pileLengthMm, precastSectionOf } from "./bodies";
-import { sectionNameOf } from "./frame";
+import { STRUCT_KEYS, sectionNameOf } from "./frame";
 import { hasFootingReaction, LOAD_PATH_READ_KINDS, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
 import { memberSectionById } from "./sections";
 

@@ -3,6 +3,8 @@ import type { Command } from "@permitzip/bim-kernel";
 
 const FT = 304.8;
 const IN = 25.4;
+const groupId = "group-s604-secondary-girder";
+export const EXCLUDE_SECONDARY_GIRDER = { path: "group_id", op: "not_equals", value: groupId } as const;
 const X0 = 500_000;
 const Y0 = 500_000;
 
@@ -10,7 +12,6 @@ const at = (x: number, y: number) => ({ x: Math.round(X0 + x * FT), y: Math.roun
 
 /** A small isolated S-604 bay: two secondary beams frame into one girder by explicit instance support ids. */
 export function showcaseSecondaryGirder(): readonly Command[] {
-  const groupId = "group-s604-secondary-girder";
   const sheetId = "sheet-s604-secondary-girder";
   const viewId = "view-s604-secondary-girder";
   const columns = [

@@ -521,24 +521,28 @@ function dependencyOrder(beams: readonly FrameBeam[], supports: ReadonlyMap<stri
   const orderedIds = new Set(order.map((beam) => beam.id));
   const blocked = new Set(beams.filter((beam) => !orderedIds.has(beam.id)).map((beam) => beam.id));
   // Any beam that sends a reaction into a cyclic girder is also blocked from the footings.
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const [parentId, childIds] of children) {
-      if (!blocked.has(parentId)) continue;
-      for (const childId of childIds) if (!blocked.has(childId)) { blocked.add(childId); changed = true; }
-    }
+  // Set iterators visit newly added members once, so even long chains into
+  // a cycle take one visit per blocked member and connection.
+  for (const parentId of blocked) {
+    for (const childId of children.get(parentId) ?? []) blocked.add(childId);
   }
   return { order: order.filter((b) => !blocked.has(b.id)), blocked };
 }
 
 function maxAbsShear(spanM: number, uniformNPerM: number, points: readonly BeamPoint[], startReactionN: number): number {
-  const stations = [...new Set([0, spanM, ...points.map((p) => p.atM).filter((x) => x > 0 && x < spanM)])].sort((a, b) => a - b);
+  // Sum coincident loads before looking at either side of each shear jump.
+  const forceAt = new Map<number, number>([[0, 0], [spanM, 0]]);
+  let passed = 0;
+  for (const point of points) {
+    if (point.atM < 0) passed += point.newtons;
+    else if (point.atM < spanM) forceAt.set(point.atM, (forceAt.get(point.atM) ?? 0) + point.newtons);
+  }
   let maximum = 0;
-  for (const x of stations) {
-    const before = startReactionN - uniformNPerM * x - points.reduce((sum, p) => sum + (p.atM < x ? p.newtons : 0), 0);
-    const after = before - points.reduce((sum, p) => sum + (p.atM === x && x < spanM ? p.newtons : 0), 0);
-    maximum = Math.max(maximum, Math.abs(before), Math.abs(after));
+  for (const x of [...forceAt.keys()].sort((a, b) => a - b)) {
+    const before = startReactionN - uniformNPerM * x - passed;
+    const jump = forceAt.get(x) ?? 0;
+    maximum = Math.max(maximum, Math.abs(before), Math.abs(before - jump));
+    passed += jump;
   }
   return maximum;
 }

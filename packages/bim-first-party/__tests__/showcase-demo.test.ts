@@ -1067,6 +1067,7 @@ describe("createShowcaseDemoModel", () => {
       "G-913",
       "G-914",
       "G-917",
+      "G-918",
       "M-101",
       "M-152",
       "M-201",
@@ -1133,6 +1134,7 @@ describe("createShowcaseDemoModel", () => {
       "S-508",
       "S-601",
       "S-603",
+      "S-604",
       doorHoleSheet,
       wallOpeningSheet,
       regionSheet,
@@ -1156,6 +1158,9 @@ describe("createShowcaseDemoModel", () => {
         const plan = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["LOAD-01", "D-01", "B-01", "G-01"]) expect(plan).toContain(mark);
         expect(plan).toContain("Inspect decision");
+      } else if (sh.number === "S-604") {
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SECONDARY BEAMS FRAME INTO G1");
+        expect(scene.primitives.length).toBeGreaterThan(20);
       } else if (sh.number === "G-058") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThan(0);
       } else if (sh.number === "G-057") {
@@ -1343,6 +1348,12 @@ describe("createShowcaseDemoModel", () => {
         // One small facade in elevation and plan: two windows, their surrounds and install kits, plus the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WINDOW TRIM ON WALL FACES");
+      } else if (sh.number === "G-918") {
+        // Two 3D views of the linked rooms (drawn where the host has the linked file), the table of what each prints, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("IFC GLOBALID");
+        expect(text).toContain("Hidden by GlobalId");
       } else if (sh.number === "G-917") {
         // One small plan (three walls and a slab) beside the layers read from the model and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1828,6 +1839,14 @@ describe("createShowcaseDemoModel", () => {
     // S-506's own-section members are a section demonstration, not a frame: its beams rest on nothing.
     // S-508's timber frame (#1513) has no catalogue section either; its own test covers it.
     const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat()]);
+    // Isolated S-604 checks bearing separately. Preserve the campus count below.
+    const study = Object.values(model.elements).filter((el) => el.groupId === "group-s604-secondary-girder");
+    const studyIds = new Set<string>(study.map(el => el.id));
+    expect(lp.columns.filter(c => studyIds.has(c.id))).toHaveLength(4);
+    const studyPads = lp.footings.filter(f => studyIds.has(f.id));
+    expect(studyPads).toHaveLength(4);
+    for (const pad of studyPads) expect(pad.load.total).toBeGreaterThan(0);
+    for (const id of studyIds) bay.add(id);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt"];
