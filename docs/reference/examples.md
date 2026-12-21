@@ -3413,6 +3413,68 @@ export default defineScript({
 });
 ```
 
+## Why a plan draws what it draws
+
+Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result.
+
+Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-visibility-explainer.ts`](../../packages/bim-script/examples/plan-visibility-explainer.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Why does a foundation plan show roof-level bracing and tags?
+ *
+ * `documents.planVisibility(plan)` says, element by element and tag by tag, what
+ * a plan draws and why, and names the view setting that changes it. This script
+ * builds a small synthetic warehouse bay (a column and a tie beam 1 ft above
+ * Level 1 (PV-BR1), a brace raised to 24 ft on the same level (PV-BR2), a tag on each) and a
+ * "foundation" plan with a bounded view range (cut 600 mm, bottom -1500 mm,
+ * top 1200 mm, structure discipline). The raised brace (PV-BR2) is above that range and
+ * is left off, and its tag with it; the column, PV-BR1 and its tag stay.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- plan-visibility-explainer`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+// Far outside the Showcase campus and the other examples.
+const X0 = 1200;
+const Y0 = 900;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  run(ctx) {
+    const l1 = ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    building.column(ctx, { level: l1, at: at(0, 0), width: ft(1), depth: ft(1), height: ft(20), mark: "PV-C1" });
+    const low = building.beam(ctx, { level: l1, from: at(0, 0), to: at(20, 0), mark: "PV-BR1", baseOffset: ft(1) });
+    const high = building.beam(ctx, { level: l1, from: at(0, 10), to: at(20, 10), mark: "PV-BR2", baseOffset: ft(24) });
+
+    const plan = documents.planView(ctx, {
+      level: l1,
+      name: "Visibility Example Foundation Plan",
+      discipline: "structure",
+      cutHeight: units.mm(600),
+      viewBottom: units.mm(-1500),
+      viewTop: units.mm(1200),
+    });
+    documents.tag(ctx, { view: plan, element: low, at: at(10, 2) });
+    documents.tag(ctx, { view: plan, element: high, at: at(10, 12) });
+
+    const report = documents.planVisibility(ctx, plan);
+    ctx.report("Plan visibility", {
+      range: report.range,
+      elements: report.elements.map((e) => ({ mark: e.mark ?? e.id, drawn: e.drawn, reason: e.reason })),
+      tags: report.tags.map((t) => ({ host: t.hostId, drawn: t.drawn })),
+      findings: report.findings.map((f) => ({ code: f.code, fix: f.fix })),
+    });
+  },
+});
+```
+
 ## Footing concrete volume
 
 Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.
@@ -6456,6 +6518,44 @@ export default defineScript({
     if (draftId) drafting.note(ctx, { view: draftId, at: { x: units.mm(90), y: units.mm(100) }, width: units.mm(435), textHeight: units.mm(4),
       text: ["SYNTHETIC PUBLICATION DRAFT  /  NOT ISSUED",
         ...report.fields.map((field) => `${field.label}: ${field.state}`)].join("\n") });
+  },
+});
+```
+
+## Undo a local trial and place a custom wall device
+
+Mount a synthetic pull station with an inline definition on a new wall. Discard a trial placement before preview and put the box back face at the insertion origin.
+
+Run it: `npm run example -- wall-device-trial`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-device-trial.ts`](../../packages/bim-script/examples/wall-device-trial.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The trial stays local. Only the retained edits reach the normal approval preview. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Mount a sample pull station on a short demonstration wall");
+    ctx.note({ publicNote: "Check the device origin and retain only the second placement." });
+    const mm = units.mm;
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Trial level", elevation: mm(0) });
+    const wall = building.wall(ctx, { level, from: { x: mm(-8000), y: mm(-8000) }, to: { x: mm(-6000), y: mm(-8000) },
+      thickness: mm(150), height: mm(2600) });
+    const device = parts.part("Sample pull station", { type: "Training box", category: "electrical_device", hosting: "wall_face" });
+    // The local origin touches the finish face. Local +Y points into the room.
+    device.box({ length: mm(110), width: mm(60), height: mm(140) }, { y: mm(30) });
+    const definition = device.build();
+    const mount = (along: number) => equipment.place(ctx, { level, type: "sample.pull-station", definition,
+      height: mm(1100), onWall: { wall, along: mm(along), side: 1 } });
+    ctx.history.begin();
+    const trial = mount(350);
+    ctx.history.commit();
+    ctx.history.undo();
+    const kept = mount(1200);
+    ctx.report("Wall device trial", { wall, discarded: trial.id, kept: kept.id, stationMm: 1200 });
   },
 });
 ```
