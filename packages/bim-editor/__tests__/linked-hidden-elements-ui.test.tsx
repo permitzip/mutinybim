@@ -8,11 +8,11 @@
  * writes, and the linked model's card counts what the view hides with Show
  * all to bring them back.
  */
-import { fireEvent, render, screen } from '@testing-library/react'
-import { withHiddenLinkedElements, withReferenceDisplay, type Command, type ReferenceDisplay } from '@permitzip/bim-kernel'
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react'
+import { asElementId, MAX_REFERENCE_HIDDEN_ELEMENTS, type ViewElement, withHiddenLinkedElements, withReferenceDisplay, type Command, type ReferenceDisplay } from '@permitzip/bim-kernel'
 import { LinkedHiddenElementsNote, linkedHiddenElementsWords } from '../src/editor/linked-display/LinkedModelDisplayControls'
 import { linkedPickVisibility } from '../src/editor/linked-display/linked-pick-visibility'
-import { makeLinkedDisplay } from '../src/editor/linked-display/use-linked-display'
+import { makeLinkedDisplay, useLinkedDisplay } from '../src/editor/linked-display/use-linked-display'
 import { contextMenuSurface } from '../src/editor/views-sheets/context-menu-surface'
 import { SelectionContextMenu } from '../src/editor/views-sheets/SelectionContextMenu'
 
@@ -28,7 +28,7 @@ function planDisplay(stored: Record<string, ReferenceDisplay> = {}) {
     surface: 'drawing',
     discipline: () => 'architecture',
     stored: (id) => stored[id],
-    save: (id, next) => sent.push({ type: 'set_view_properties', viewId: 'view-plan', props: { references: withReferenceDisplay(stored, id, next) } } as Command),
+    save: (id, next) => { sent.push({ type: 'set_view_properties', viewId: 'view-plan', props: { references: withReferenceDisplay(stored, id, next) } } as Command) },
   })
   return { d, sent }
 }
@@ -85,4 +85,70 @@ describe("the linked model's card", () => {
     render(<LinkedHiddenElementsNote display={some.d} referenceId={LINK} label="Linked classrooms" disabledReason="You can view this model but not change it." />)
     expect((screen.getByTestId('linked-hidden-elements-show-all') as HTMLButtonElement).disabled).toBe(true)
   })
+})
+
+const pick = { referenceLabel: 'Linked classrooms', referenceId: LINK, globalId: WALL, properties: { ifcClass: 'IFCWALL' } }
+const plan = (id: string): ViewElement => ({
+  id: asElementId(id), kind: 'view', version: 1, authoredRev: {}, name: id, viewType: 'floor_plan',
+  cropMin: { x: 0, y: 0 }, cropMax: { x: 1000, y: 1000 },
+  props: { references: { [LINK]: { visible: true, halftone: true, hiddenElements: [OTHER] } } },
+})
+
+it('keeps previews local to a branch and view, and never saves them when access changes', () => {
+  const submit = jest.fn(() => null)
+  const notify = jest.fn()
+  const clear = jest.fn()
+  const success = jest.fn()
+  const initial = { scopeKey: 'model', openView: plan('A'), canEdit: false }
+  const { result, rerender } = renderHook((props: typeof initial) => useLinkedDisplay({
+    ...props, viewer: null, references: [{ id: LINK, discipline: 'architecture' }], views: [], userId: 'reader', userName: 'Reader',
+    blockedReason: 'Read only', submit, notify,
+  }), { initialProps: initial })
+  const hidden = () => result.current.entry(LINK).resolved.hiddenElements
+  act(() => { linkedPickVisibility(pick, result.current, clear, success).hideElement.run() })
+  expect(hidden()).toEqual([WALL, OTHER])
+  expect(submit).not.toHaveBeenCalled()
+  expect(success).not.toHaveBeenCalled()
+  expect(notify).toHaveBeenCalledWith(expect.stringMatching(/this tab only/), 'info')
+  rerender({ ...initial, openView: plan('B') })
+  expect(hidden()).toEqual([OTHER])
+  rerender({ ...initial, scopeKey: 'branch' })
+  expect(hidden()).toEqual([OTHER])
+  rerender(initial)
+  expect(hidden()).toEqual([WALL, OTHER])
+  rerender({ ...initial, canEdit: true })
+  expect(hidden()).toEqual([OTHER])
+  act(() => { result.current.setTransparency(LINK, 'Linked classrooms', 50) })
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    viewId: 'A', props: { references: { [LINK]: { visible: true, halftone: true, hiddenElements: [OTHER], transparencyPct: 50 } } },
+  }), expect.any(String))
+  rerender(initial)
+  expect(hidden()).toEqual([OTHER])
+})
+
+it.each([plan('A'), null])('keeps the pick when a view change is refused (%#)', (openView) => {
+  const notify = jest.fn()
+  const clear = jest.fn()
+  const success = jest.fn()
+  const { result } = renderHook(() => useLinkedDisplay({
+    openView, viewer: null, references: [{ id: LINK, discipline: 'architecture' }], views: [], userId: 'editor', userName: 'Editor',
+    canEdit: true, blockedReason: '', submit: () => 'View is locked', notify,
+  }))
+  const actions = linkedPickVisibility(pick, result.current, clear, success)
+  act(() => { actions.hideElement.run(); actions.hideCategory.run() })
+  expect(notify).toHaveBeenCalledTimes(2)
+  expect(notify).toHaveBeenCalledWith('View is locked', 'error')
+  expect(clear).not.toHaveBeenCalled()
+  expect(success).not.toHaveBeenCalled()
+})
+
+it('blocks invalid element IDs and full lists before attempting the edit', () => {
+  const { d, sent } = planDisplay({ [LINK]: { visible: true, halftone: false,
+    hiddenElements: Array.from({ length: MAX_REFERENCE_HIDDEN_ELEMENTS }, (_, n) => String(n)) } })
+  for (const globalId of ['  ', WALL]) {
+    const action = linkedPickVisibility({ ...pick, globalId }, d, jest.fn(), jest.fn()).hideElement
+    expect(action.blocked).toBeTruthy()
+    action.run()
+  }
+  expect(sent).toHaveLength(0)
 })
