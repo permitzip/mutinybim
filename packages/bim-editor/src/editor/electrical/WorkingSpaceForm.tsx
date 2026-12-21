@@ -3,10 +3,9 @@
 import { useState } from 'react'
 import { noTablesForCode } from '@permitzip/bim-calc'
 import { useEditorHost } from '@permitzip/bim-editor/host'
-import { localBounds, resolveGeometry, type Command, type ModelState, type PartInstance, type PartTypeDefinition } from '@permitzip/bim-kernel'
+import { clearanceFaceWidth, localBounds, resolveGeometry, type Command, type ModelState, type PartInstance, type PartTypeDefinition } from '@permitzip/bim-kernel'
 import { modelElectricalCodeContext, workingSpaceZone } from '@permitzip/bim-pack-electrical/host'
 import { Button } from '../../ui/button'
-import { Checkbox } from '../../ui/checkbox'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
@@ -27,27 +26,44 @@ export function WorkingSpaceForm({ projectId, model, part, type, disabledReason,
 }) {
   const canEdit = disabledReason === null
   const nec = useNecRulesFrom(useEditorHost().data.codeAdoption, projectId, modelElectricalCodeContext(model))
-  const saved = part.clearances?.working_space?.basis ?? type.clearances?.find((z) => z.purpose === 'working_space')?.basis
+  const inherited = type.clearances?.find((z) => z.id === 'working_space')
+  const current = part.clearances?.working_space
+  const saved = current?.basis ?? inherited?.basis
+  const face = current?.face ?? inherited?.face ?? 'front'
   const [volts, setVolts] = useState(String(saved?.voltageToGround ?? 120))
   const [condition, setCondition] = useState<'1' | '2' | '3'>(saved ? (String(saved.condition) as '1' | '2' | '3') : '1')
-  const [double, setDouble] = useState((saved?.depthMultiplier ?? 1) > 1)
+  const [multiplier, setMultiplier] = useState(String(saved?.depthMultiplier ?? 1))
   const [error, setError] = useState<string | null>(null)
   const add = (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canEdit) return
     const v = Number(volts)
     if (!nec.necEdition) {
       setError(nec.outsideNec ? `Choose an NEC edition first. ${noTablesForCode(nec.outsideNec)}` : 'Choose the NEC edition first: the Code Study has none.')
       return
     }
     const b = localBounds(resolveGeometry(type, part.values))
-    const made = workingSpaceZone(nec.necEdition, { voltageToGround: v, condition: Number(condition) as 1 | 2 | 3, equipmentWidthMm: b.max[1] - b.min[1], equipmentHeightMm: b.max[2] - b.min[2], ...(double ? { depthMultiplier: 2 } : {}) })
+    const depthMultiplier = Number(multiplier)
+    const made = workingSpaceZone(nec.necEdition, {
+      voltageToGround: v, condition: Number(condition) as 1 | 2 | 3,
+      equipmentWidthMm: clearanceFaceWidth(face, b), equipmentHeightMm: b.max[2] - b.min[2],
+      depthMultiplier,
+    }, { face })
     if (!made.zone) {
       setError(made.reason)
       return
     }
     setError(null)
     const { space, zone } = made
-    send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [zone.id]: { name: zone.name, purpose: zone.purpose, face: zone.face, depth: space.depthMm, width: space.widthMm, height: space.heightMm, fromFloor: true, ...(zone.basis ? { basis: zone.basis } : {}) } } })
+    // A zone override replaces the entire entry. Retain the placed alignment,
+    // including an explicitly centred offset, when recalculating the dimensions.
+    const override = {
+      ...current, ...(current?.off ? { off: false } : {}),
+      name: current?.name ?? inherited?.name ?? zone.name, purpose: zone.purpose, face: zone.face,
+      depth: space.depthMm, width: space.widthMm, height: space.heightMm, fromFloor: true,
+      ...(zone.basis ? { basis: zone.basis } : {}),
+    }
+    send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [zone.id]: override } })
   }
   return (
     <form onSubmit={add} className="flex flex-col gap-2" data-testid="working-space-form">
@@ -92,11 +108,11 @@ export function WorkingSpaceForm({ projectId, model, part, type, disabledReason,
           </Select>
         </Field>
       )}
-      <Field orientation="horizontal">
-        <Checkbox id="bm-ws-double" checked={double} onCheckedChange={(v) => setDouble(v === true)} disabled={!canEdit} />
-        <FieldLabel htmlFor="bm-ws-double" className="font-normal">
-          Double the depth (as noted on the drawings)
-        </FieldLabel>
+      <Field>
+        <FieldLabel htmlFor="bm-ws-depth">Depth multiplier</FieldLabel>
+        <Input id="bm-ws-depth" type="number" step="any" required inputMode="decimal" value={multiplier}
+          onChange={(e) => setMultiplier(e.target.value)} disabled={!canEdit} />
+        <FieldDescription>Use 1 for the table depth or 2 for double depth. Working face is {face}.</FieldDescription>
       </Field>
       <Tooltip>
         <TooltipTrigger asChild>
