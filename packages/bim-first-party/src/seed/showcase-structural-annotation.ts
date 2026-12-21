@@ -94,12 +94,12 @@ export function showcaseStructuralAnnotationSheet(): readonly Command[] {
       crop: { min: at(-9, -8), max: at(SPAN_FT + 12, 38) },
       props: {
         level: "Level 2", scale: 96, discipline: "structure", groupDisplay: show,
-        structuralAnnotation: { notation: "compact", references: [{ id: STRUCTURAL_ANNOTATION_REFERENCE_ID, at: at(-6, 20), levelId: "L2", offsetMm: 0, label: "Typical TOS" }] },
+        structuralAnnotation: { notation: "compact", references: [{ id: STRUCTURAL_ANNOTATION_REFERENCE_ID, at: at(-6, -5), levelId: "L2", offsetMm: 0, label: "Typical TOS" }] },
       },
     },
     {
       type: "add_drawing_item", itemId: STRUCTURAL_ANNOTATION_SPOT_ID, ownerId: STRUCTURAL_ANNOTATION_PLAN_VIEW, shape: "dimension",
-      points: [at(SPAN_FT / 2, 20), at(SPAN_FT / 2 + 4, 24)],
+      points: [at(SPAN_FT / 2, 20), at(SPAN_FT / 2 + 9, 23)],
       dim: { kind: "spot_elevation", offsetMm: 0, refs: [{ elementId: STRUCTURAL_ANNOTATION_BEAMS["G-3"], anchor: "mid" }], style: { units: "ft", roundTo: 0.01, textSizeMm: 2.0 } },
     },
     { type: "create_sheet", sheetId: STRUCTURAL_ANNOTATION_SHEET, number: "S-509", name: "COMPACT STRUCTURAL ANNOTATION", discipline: "structure", group: "Structural", sortOrder: 361.9 },

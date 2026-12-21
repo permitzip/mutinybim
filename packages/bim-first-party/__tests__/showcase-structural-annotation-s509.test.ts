@@ -67,8 +67,8 @@ describe("Showcase S-509: compact structural annotation", () => {
     expect(STRUCTURAL_ANNOTATION_COLUMNS).toHaveLength(8);
   });
 
-  it("proves clean: no unit leaks on the sheet", () => {
+  it("keeps the reference marker clear of the base plates and checks sheet units", () => {
     const proof = sheetProof(model, STRUCTURAL_ANNOTATION_SHEET, { projectName: "Showcase" });
-    expect(proof.counts).toMatchObject({ unit_leak: 0 });
+    expect(proof.counts).toMatchObject({ unit_leak: 0, tight: 0, collision: 0 });
   });
 });
