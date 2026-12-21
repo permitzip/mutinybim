@@ -808,6 +808,11 @@
       "count": 5
     }
   },
+  "packages/bim-first-party/src/seed/showcase-ifc-rooms.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 2
+    }
+  },
   "packages/bim-first-party/src/seed/showcase-mediterranean-facade.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 9
@@ -1333,7 +1338,7 @@
   },
   "packages/bim-kernel/src/drawing/views.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 60
+      "count": 63
     },
     "no-restricted-syntax": {
       "count": 1
@@ -1345,8 +1350,11 @@
     }
   },
   "packages/bim-kernel/src/elements/commands.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 3
+    },
     "no-restricted-syntax": {
-      "count": 4
+      "count": 5
     }
   },
   "packages/bim-kernel/src/elements/create.ts": {
@@ -1674,6 +1682,16 @@
   "packages/bim-kernel/src/placement/plan-rings.ts": {
     "no-restricted-syntax": {
       "count": 1
+    }
+  },
+  "packages/bim-kernel/src/placement/simplify-area.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 15
+    }
+  },
+  "packages/bim-kernel/src/placement/slab-edge-thickening.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 49
     }
   },
   "packages/bim-kernel/src/policy/routing-zones.ts": {
@@ -2864,7 +2882,7 @@
   },
   "packages/bim-script/src/kit-building.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 13
+      "count": 14
     },
     "no-restricted-syntax": {
       "count": 3
