@@ -9448,7 +9448,7 @@ export default defineScript({
 
 ## Automated checks on a merge proposal
 
-Reports branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.
+Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step "propose" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.
 
 Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/merge-proposal-checks.ts`](../../packages/bim-script/examples/merge-proposal-checks.ts).
 

@@ -28,6 +28,8 @@ export interface MergeChecksPanelProps {
   /** What the branch changed (the merge preview's element ids). */
   readonly changedIds: readonly string[]
   readonly projectName?: string
+  readonly baseRevision: number
+  readonly mainHead: number
 }
 
 type Run = { readonly key: string; readonly checks: MergeProposalChecks | null; readonly error?: string }
@@ -36,8 +38,8 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`
 }
 
-export function MergeChecksPanel({ model, changedIds, projectName }: MergeChecksPanelProps) {
-  const key = JSON.stringify([model.modelId, model.revision, projectName, changedIds])
+export function MergeChecksPanel({ model, changedIds, projectName, baseRevision, mainHead }: MergeChecksPanelProps) {
+  const key = JSON.stringify([model.modelId, model.revision, projectName, changedIds, baseRevision, mainHead])
   const [run, setRun] = useState<Run | null>(null)
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export function MergeChecksPanel({ model, changedIds, projectName }: MergeChecks
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const checks = await mergeProposalChecksAsync(model, changedIds, projectName !== undefined ? { projectName } : {}, controller.signal)
+        const checks = await mergeProposalChecksAsync(model, changedIds, { comparison: { baseRevision, mainHead }, ...(projectName !== undefined ? { projectName } : {}) }, controller.signal)
         if (!controller.signal.aborted) setRun({ key, checks })
       } catch (err) {
         if (controller.signal.aborted) return

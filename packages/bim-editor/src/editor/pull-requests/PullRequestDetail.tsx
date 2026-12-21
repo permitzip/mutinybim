@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { mergeCheckScopeWords } from '@permitzip/bim-lint'
 import { ArrowUpRight, Check, CircleCheck, GitMerge, GitPullRequestDraft, ListChecks, MessagesSquare, Pencil, RefreshCw, ScanEye } from 'lucide-react'
 import { Field, Label, Textarea } from '@permitzip/bim-ui'
 import type { PullAnchor, PullRequestPort } from '@permitzip/bim-sync'
@@ -198,7 +199,7 @@ export function PullRequestDetail(props: Props) {
         <Card className="gap-2 px-4">
           <h2 className="flex items-center gap-2 font-semibold">{checks?.complete && !checks.counts.error && <CircleCheck className="size-4" />}{checkState(checks)}</h2>
           {checks ? <>
-            <p className="text-xs text-muted-foreground">Rev {checks.revision} · {checks.total} {checks.total === 1 ? 'finding' : 'findings'} · {checks.counts.error} errors · {checks.counts.warning} warnings · {checks.counts.info} informational</p>
+            <p className="text-xs text-muted-foreground">{mergeCheckScopeWords(checks.revision, checks.scope)} · {checks.total} {checks.total === 1 ? 'finding' : 'findings'} · {checks.counts.error} errors · {checks.counts.warning} warnings · {checks.counts.info} informational</p>
             <CheckCoverage checks={checks} />
           </> : <p>Checks have not run for this revision.</p>}
         </Card>

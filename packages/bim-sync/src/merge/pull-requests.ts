@@ -38,6 +38,7 @@ export interface PullEvent {
   mainHead: number;
 }
 export interface PullChecks {
+  scope?: { model: "source"; baseRevision: number; targetRevision: number };
   checks?: Record<"clash" | "validation" | "sheet", {
     ran: boolean; note?: string; error: number; warning: number; info: number;
   }>;
