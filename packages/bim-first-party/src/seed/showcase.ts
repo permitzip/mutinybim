@@ -3667,7 +3667,7 @@ function buildShowcase(modelId: string): ModelState {
       ],
     },
     {
-      type: "create_text_note", itemId: "note-a103-rating-durations", ownerId: "sheet-a103", at: { x: 347, y: 400 }, width: 100, textSize: 2.5,
+      type: "create_text_note", itemId: "note-a103-rating-durations", ownerId: "sheet-a103", at: { x: 376, y: 110 }, width: 100, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "FIRE RATINGS AS DURATIONS", bold: true }] },
         ...["60 min", "1 h", "1-hour", "90"].map(source => {
@@ -7395,6 +7395,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "AUTHOR PDF REVIEW  •  THIS SHEET IS NOT AN AUTHOR PLOT", bold: true }] },
         { runs: [{ text: "" }] },
         { runs: [{ text: "RECEIVED PLOT SCALE & METADATA CHECKLIST", bold: true }] },
+        { runs: [{ text: "Run print-proof on a demo copy. Compare scene hashes with documents.pageRevisionSet and verify the issued files separately." }] },
         { runs: [{ text: "• Compare the received page itself: A1 is 841 × 594 mm in landscape. A paper that opens is not necessarily to scale." }] },
         { runs: [{ text: "• At 1:100 the 10 m control interval is 100 mm on paper. A 90 mm interval needs review even when the page is A1." }] },
         { runs: [{ text: "• Check sheet number, title and revision in the selected title block. Pin the original PDF bytes and keep the result separate from native sheet receipts." }] },
