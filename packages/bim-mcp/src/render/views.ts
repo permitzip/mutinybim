@@ -97,16 +97,18 @@ export class ViewRenderers {
   /** `renderScriptRequests` in a process apart, within the limits. */
   async render(model: ModelState, requests: readonly ScriptRenderRequest[], opts: RenderViewsOptions = {}): Promise<readonly ScriptRenderedImage[]> {
     if (requests.length === 0) return [];
-    const deadline = Date.now() + this.limits.timeoutMs;
+    const asked = Date.now();
+    const deadline = asked + this.limits.timeoutMs;
     await this.turn(deadline, opts.signal);
+    const late = lateDrawing(this.limits.timeoutMs, Date.now() - asked);
     try {
-      if (!opts.loadBackgrounds) return await this.draw(model, requests, opts, deadline);
+      if (!opts.loadBackgrounds) return await this.draw(model, requests, opts, deadline, late);
       // Loading a hosted plan can open several linked files. It takes the
       // same turn and time as drawing, even when a loader is slow to stop.
       const load = opts.loadBackgrounds;
       const timeout = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
       const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-      const stopped = () => new RenderJobError(opts.signal?.aborted ? STOPPED : lateDrawing(this.limits.timeoutMs));
+      const stopped = () => new RenderJobError(opts.signal?.aborted ? STOPPED : late);
       if (signal.aborted || Date.now() >= deadline) throw stopped();
       const backgrounds = await new Promise<ViewBackgrounds>((resolve, reject) => {
         const stop = () => reject(stopped());
@@ -115,7 +117,7 @@ export class ViewRenderers {
           .then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
       });
       if (signal.aborted || Date.now() >= deadline) throw stopped();
-      return await this.draw(model, requests, { ...opts, backgrounds }, deadline);
+      return await this.draw(model, requests, { ...opts, backgrounds }, deadline, late);
     } finally {
       this.running -= 1;
       this.queue.shift()?.start();
@@ -157,7 +159,7 @@ export class ViewRenderers {
     });
   }
 
-  private async draw(model: ModelState, requests: readonly ScriptRenderRequest[], opts: RenderViewsOptions, deadline: number): Promise<readonly ScriptRenderedImage[]> {
+  private async draw(model: ModelState, requests: readonly ScriptRenderRequest[], opts: RenderViewsOptions, deadline: number, late: string): Promise<readonly ScriptRenderedImage[]> {
     const { signal } = opts;
     const renderer = this.take();
     const { child } = renderer;
@@ -190,7 +192,7 @@ export class ViewRenderers {
         if ("image" in message) images[message.index] = { ...message.image, png: Buffer.from(message.image.png) };
         else if (message.refused) refused.push(message.refused);
       };
-      const timer = setTimeout(() => finish(lateDrawing(this.limits.timeoutMs)), Math.max(0, deadline - Date.now()));
+      const timer = setTimeout(() => finish(late), Math.max(0, deadline - Date.now()));
       const memory = setInterval(() => {
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`The drawing used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${SMALLER}`);
       }, MEMORY_WATCH_MS);
@@ -293,7 +295,10 @@ export class ViewRenderers {
   }
 }
 
-const lateDrawing = (ms: number) => `The drawing ran past ${seconds(ms)} and was stopped. ${SMALLER}`;
+/** Why a job ran out of time: the pictures themselves, or the wait for others'. */
+const lateDrawing = (ms: number, waitedMs: number) => waitedMs > ms / 2
+  ? `These pictures waited ${seconds(waitedMs)} of their ${seconds(ms)} for other scripts' and were stopped. Run the script again in a minute.`
+  : `The drawing ran past ${seconds(ms)} and was stopped. ${SMALLER}`;
 const STOPPED = "The pictures were stopped: nobody was waiting for them any more.";
 const seconds = (ms: number) => `${Number((ms / 1000).toFixed(ms < 10_000 ? 1 : 0))} s`;
 

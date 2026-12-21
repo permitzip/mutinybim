@@ -101,6 +101,17 @@ describe("limits, with a stand-in for the renderer", () => {
     expect(renderers.stats()).toEqual({ running: 0, waiting: 0, idle: 1 });
   });
 
+  it("says so when the time went on waiting for other scripts' pictures", async () => {
+    const renderers = pool("", { maxRunning: 1, timeoutMs: 1500 });
+    const notes: string[] = [];
+    const first = renderers.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) });
+    await new Promise((next) => setTimeout(next, 400));
+    const second = renderers.render(small, [view("a"), view("b")], { onNote: (w) => notes.push(w) }).catch((err: Error) => notes.push(err.message));
+    await Promise.all([first, second]);
+    expect(notes[0]).toContain("The drawing ran past 1.5 s");
+    expect(notes[1]).toMatch(/^These pictures waited 1(\.\d)? s of their 1\.5 s for other scripts' and were stopped\. Run the script again in a minute\./);
+  });
+
   function withPlan() {
     const result = executeCommand(small, { type: "create_view", viewId: "a", name: "Plan", viewType: "floor_plan", props: { level: "level-1" } });
     if (!result.ok) throw new Error(result.error.message);
