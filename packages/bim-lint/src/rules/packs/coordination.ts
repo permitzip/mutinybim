@@ -1,5 +1,5 @@
-import { integrityPortsOf, isBearingPort, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { distance, growAabb, measurePair, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
+import { wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { growAabb, measurePair, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import type { BodyRecord } from "../../index-state";
@@ -8,6 +8,7 @@ import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 import { linkedDrawingRules } from "./linked-drawings";
 import { bearsOnThisWall } from "./footprint";
+import { bearingContact } from "./bearing-contact";
 
 /**
  * Clashes between solids: ours against ours, ours against linked models.
@@ -106,31 +107,6 @@ function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
 function linkedContact(el: BimElement, other: BodyRecord): boolean {
   return other.linkedKind === "covering" || ((el.kind === "component" || el.kind === "slab") && other.linkedKind === "slab") ||
     (el.kind === "part" && (other.linkedKind === "roof" || other.linkedKind === "slab"));
-}
-
-/** A real matched seat needs opposing, reciprocal ports on the solid contact.
- * A port in air, a gap, or a penetration elsewhere on the pair still reports. */
-function bearingContact(ctx: RuleContext, el: BimElement, pair: PairResult): boolean {
-  if (el.kind !== "part" || !pair.other.elementId || !el.links) return false;
-  const other = ctx.model.elements[pair.other.elementId];
-  if (other?.kind !== "part" || !Object.values(el.links).some(r => r.elementId === other.id)) return false;
-  if (pair.measure.kind === "gap" ? pair.measure.gapMm > 1 : pair.measure.depthMm > SERVICE_OVERLAP_EPS_MM) return false;
-  const body = ctx.body(el.id);
-  if (!body) return false;
-  const mate = integrityPortsOf(ctx.model.elements, other);
-  return integrityPortsOf(ctx.model.elements, el).some(a => {
-    if (a.link?.elementId !== other.id || a.profile || !a.systemKind || !isBearingPort({ domain: a.domain, systemKind: a.systemKind, shape: "none" })) return false;
-    const b = mate.find(p => p.ref.port === a.link?.port);
-    if (!b || b.link?.elementId !== el.id || b.link.port !== a.ref.port || b.domain !== a.domain || b.systemKind !== a.systemKind || b.profile) return false;
-    if (Math.abs(a.direction.z) < 0.999 || a.direction.z * b.direction.z > -0.999) return false;
-    const p = a.absolute, q = b.absolute;
-    if (Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) > 1) return false;
-    // Require the indexed exterior face AND material at the seat, never the bounds alone.
-    const onFace = (part: BodyRecord, point: P3, normal: number): boolean =>
-      Math.abs((normal > 0 ? part.box.max.z : part.box.min.z) - point.z) <= SERVICE_OVERLAP_EPS_MM &&
-      part.pieces().some(piece => distance(piece, { points: [point], normals: [], edges: [] }) <= SERVICE_OVERLAP_EPS_MM);
-    return onFace(body, p, a.direction.z) && onFace(pair.other, q, b.direction.z);
-  });
 }
 
 /** A support can touch only its declared straight segment. The contact
@@ -851,7 +827,7 @@ export const coordinationRules: readonly RuleDef[] = [
       const units = unitSystemOf(ctx.model);
       for (const p of pairsOf(ctx, el)) {
         if (p.linkedFace || linkedContact(el, p.other) || isHardOverlap(p, tol) || otherSideSpeaks(ctx, el, p) || p.crossing) continue;
-        if (supportContact(ctx, el, p) || bearingContact(ctx, el, p)) continue;
+        if (supportContact(ctx, el, p) || bearingContact(ctx, el, p.other, p.measure, SERVICE_OVERLAP_EPS_MM)) continue;
         const a = ctx.name(el.id);
         const b = otherName(ctx, p.other);
         const clearance = lengthText(p.clearanceMm, units);

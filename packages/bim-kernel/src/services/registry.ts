@@ -260,8 +260,8 @@ export function isMemberPort(port: { readonly domain: string }): boolean {
 
 /** A declared member service may join two bearing faces without becoming a routed system.
  * Keep it out of the system/route views and require the declaring pack at write time. */
-export function isBearingPort(port: { readonly domain: string; readonly systemKind: string; readonly shape?: string }, registry: ServiceRegistry = activeServiceRegistry()): boolean {
-  if (!isMemberPort(port) || port.shape !== "none") return false;
+export function isBearingPort(port: { readonly domain: string; readonly systemKind?: string; readonly shape?: string }, registry: ServiceRegistry = activeServiceRegistry()): boolean {
+  if (!isMemberPort(port) || port.shape !== "none" || !port.systemKind) return false;
   const row = registry.byId.get(port.systemKind);
   return row?.connector === "member" && !row.asSystem && !row.asLoad;
 }

@@ -177,6 +177,20 @@ export function downgradeShippedBuiltinEndTypes(typeId: string, def: Extract<Bim
   };
 }
 
+/** Validate member service identity on both new connectors and new joins of stored connectors.
+ * A routed member service from another pack must match its own domain too. */
+export function memberPortRefusal(
+  port: { readonly domain: string; readonly systemKind?: string; readonly shape?: string },
+  registry?: ServiceRegistry,
+): string | null {
+  if (!isMemberPort(port)) return null;
+  const services = registry ?? registryInForce();
+  if (isBearingPort(port, services)) return null;
+  const row = port.systemKind ? services.byId.get(port.systemKind) : undefined;
+  if (row?.connector === "member" && row.asSystem) return null;
+  return `A member connector can't use "${port.systemKind ?? ""}". Enable the add-on for its bearing service and use a face with shape "none".`;
+}
+
 /** A part type's connectors this command added or changed: their domain must be drawable, and new `values` / `endType` / `role` / `openAsDesigned` need the peer to read them. Shipped starter/showcase types downgrade cleanly for older peers, matching `linkForPeer`. */
 function checkConnectors(working: Record<string, BimElement>, next: Extract<BimElement, { kind: "part_type" }>, prior: BimElement | undefined): void {
   const before = new Map<string, PartConnector>(prior?.kind === "part_type" ? prior.definition.connectors.map((c) => [c.id, c]) : []);
@@ -188,6 +202,8 @@ function checkConnectors(working: Record<string, BimElement>, next: Extract<BimE
     const was = before.get(c.id);
     const bearing = isBearingPort(c, registryInForce());
     const changed = !was || was.domain !== c.domain || (isMemberPort(c) && !sameJson(was, c));
+    const memberProblem = changed && memberPortRefusal(c);
+    if (memberProblem) refuse("invalid_value", `${name} (${c.label}). ${memberProblem}`, [next.id]);
     if (changed && bearing) {
       const feature = serviceWriteFeature(c.systemKind, "system", registryInForce());
       if (feature && !peerReadsServiceFeature(feature)) refuse("invalid_value", `${name}'s ${c.label} needs a newer model server`, [next.id]);
@@ -339,6 +355,11 @@ export function partConnectorServiceProblems(
   const isBuiltin = def.source?.kind === "builtin";
   for (const c of def.connectors) {
     const field = `connectors.${c.id}`;
+    const memberProblem = memberPortRefusal(c, registry);
+    if (memberProblem) {
+      issues.push({ field, message: memberProblem });
+      continue;
+    }
     if (isBearingPort(c, registry)) continue;
     if (!domains.includes(c.domain)) {
       issues.push({

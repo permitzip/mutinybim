@@ -7,6 +7,8 @@ import { loadPointLabel } from "../load-points/model";
 import type { LoadPointElement } from "../load-points/types";
 import { TrackedReader } from "../model";
 import { runEndOf } from "../requirements/anchor";
+import { isMemberPort } from "../services/registry";
+import { memberPortRefusal } from "../services/write-gate";
 import { draftElements } from "../store";
 import { asElementId, type BimElement, type ModelState, type PartInstance } from "../types";
 import { dot3, len3, sub3, withLink } from "./geometry";
@@ -45,14 +47,21 @@ function nameOf(elements: Readonly<Record<string, BimElement>>, el: PartInstance
   return el.kind === "part" ? partLabelOf(elements, el) : loadPointLabel(elements, el);
 }
 
+interface JoinableEnd {
+  readonly words: string;
+  readonly memberService?: string;
+}
+
 /** The connector as a person names it ("A's out"); refuses when the part can't take a join there. */
-function requirePart(el: PartInstance, port: string, elements: Readonly<Record<string, BimElement>>): string {
+function requirePart(el: PartInstance, port: string, elements: Readonly<Record<string, BimElement>>): JoinableEnd {
   const name = partLabelOf(elements, el);
   if (el.planned !== undefined) refuse("unsupported_geometry", `${name} isn't placed yet, so nothing can be joined to it; place it first (Not placed yet › Place)`, [el.id]);
   const end = integrityPortsOf(elements, el).find((p) => p.ref.port === port);
   if (!end) refuse("element_not_found", `${name} has no connector ${port}`, [el.id]);
   if (el.links?.[port]) refuse("already_exists", `${end.words} is already joined; disconnect it first`, [el.id]);
-  return end.words;
+  const problem = memberPortRefusal(end);
+  if (problem) refuse("invalid_value", problem, [el.id]);
+  return isMemberPort(end) && end.systemKind ? { words: end.words, memberService: end.systemKind } : { words: end.words };
 }
 
 function requireLoadPoint(lp: LoadPointElement, elements: Readonly<Record<string, BimElement>>): void {
@@ -62,10 +71,10 @@ function requireLoadPoint(lp: LoadPointElement, elements: Readonly<Record<string
 }
 
 /** How a person names this end; refuses when it can't take a join. */
-function joinableEnd(el: PartInstance | LoadPointElement, port: string, elements: Readonly<Record<string, BimElement>>): string {
+function joinableEnd(el: PartInstance | LoadPointElement, port: string, elements: Readonly<Record<string, BimElement>>): JoinableEnd {
   if (el.kind === "part") return requirePart(el, port, elements);
   requireLoadPoint(el, elements);
-  return nameOf(elements, el);
+  return { words: nameOf(elements, el) };
 }
 
 export function joinParts(model: ModelState, cmd: Pick<JoinPartsCommand, "a" | "b">): ExecuteResult {
@@ -83,19 +92,16 @@ export function joinParts(model: ModelState, cmd: Pick<JoinPartsCommand, "a" | "
   }
   const ra: PortRef = { elementId: a.id, port: a.kind === "load_point" ? LOAD_POINT_PORT : cmd.a.port };
   const rb: PortRef = { elementId: b.id, port: b.kind === "load_point" ? LOAD_POINT_PORT : cmd.b.port };
-  const wa = joinableEnd(a, ra.port, working);
-  const wb = joinableEnd(b, rb.port, working);
+  const { words: wa, memberService: sa } = joinableEnd(a, ra.port, working);
+  const { words: wb, memberService: sb } = joinableEnd(b, rb.port, working);
+  if (sa !== sb) {
+    refuse("invalid_value", "A bearing needs two member faces on the same service", [a.id, b.id]);
+  }
 
   if (a.kind === "part" && b.kind === "part") {
     const ia = portInfoIn(working, ra, heightFrameOf(a));
     const ib = portInfoIn(working, rb, heightFrameOf(a));
     if (!ia || !ib) refuse("element_not_found", "One of those connectors doesn't exist", [a.id, b.id]);
-    const pa = integrityPortsOf(working, a).find(p => p.ref.port === ra.port);
-    const pb = integrityPortsOf(working, b).find(p => p.ref.port === rb.port);
-    const member = pa?.domain === "member" || pb?.domain === "member";
-    if (member && (pa?.domain !== pb?.domain || pa?.systemKind !== pb?.systemKind)) {
-      refuse("invalid_value", "A bearing needs two member faces on the same service", [a.id, b.id]);
-    }
     const gap = len3(sub3(ia.position, ib.position));
     if (gap > model.settings.connectorToleranceMm) refuse("disconnected", `${wa} and ${wb} are ${lengthText(gap, unitSystemOf(model))} apart; move one onto the other, or route a run between them`, [a.id, b.id]);
     if (dot3(ia.direction, ib.direction) > -0.999) refuse("unsupported_geometry", `${wa} and ${wb} don't face each other; turn one, or route between them with an elbow`, [a.id, b.id]);
