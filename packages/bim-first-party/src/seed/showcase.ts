@@ -248,6 +248,7 @@ import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges
 import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
+import { showcaseSlabTypes } from "./showcase-slab-types";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { STRUCTURAL_ANNOTATION_GROUP, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
@@ -8272,7 +8273,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseColumnResectionMembers());
   m = runCmds(m, showcaseColumnResection());
   m = runCmds(m, showcaseColumnResectionSheet(m));
-  // S-522: beams stretched and shortened from one end, as dragging the end grips (building.moveBeamEnd) does.
+  // S-522: a rolled beam stretched and a second beam shortened from one end, as dragging the end grips (building.moveBeamEnd) does.
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
@@ -8284,6 +8285,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-521: base plates with anchor rods from stated sizes: plan, section, 3D, an anchor rod schedule and a base plate schedule.
   m = runCmds(m, showcaseAnchorage());
   m = runCmds(m, showcaseAnchorageSheet(m));
+  // S-524: slab types (mark, thickness, reinforcement), model-linked slab notes or a type key, the legend and thickness detail by type.
+  m = runCmds(m, showcaseSlabTypes());
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());

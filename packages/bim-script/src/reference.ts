@@ -3325,7 +3325,10 @@ export interface PlanViewSpec {
 export interface CeilingViewSpec extends PlanViewSpec {
   showFloorUnderlay?: boolean;
 }
+type ViewLinkDisplay = NonNullable<Extract<EditCommand, { type: "create_3d_view" }>["references"]>[string];
 export interface ViewChanges {
+  /** Replace only the named placements. A null entry restores the default display. */
+  readonly references?: Readonly<Record<string, (Omit<ViewLinkDisplay, "hiddenElements"> & { readonly hiddenElements?: readonly string[] }) | null>>;
   viewTemplate?: string | null;
   discipline?: string | null; scale?: number; cutHeight?: Measure;
   viewTop?: Measure | null; viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
