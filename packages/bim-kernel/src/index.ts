@@ -301,6 +301,10 @@ export * from "./placement/top-tie";
 // Nov 8: a wall's top and base bound to surfaces (the structure above, a ceiling, a roof, the floor under it).
 export * from "./placement/surface-bind";
 export { followSurfaceEdits } from "./placement/surface-follow";
+export * from "./placement/anchor";
+export { followAnchors } from "./placement/anchor-follow";
+export { anchorCommandSchemas, type AnchorCommand } from "./placement/anchor-commands";
+export * from "./placement/anchor-read";
 export { surfaceBindingSchema, toBinding } from "./elements/create";
 export { joinLinesInBox } from "./joins/solve";
 // Nov 7 follow-ups: starter element types an add-on ships, adopted by the drawing that names one.

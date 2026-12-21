@@ -1464,6 +1464,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     }
   }, 120_000);
 
+  it("foundation-anchors keeps plan direction and both footing side references", async () => {
+    const { model } = await run("foundation-anchors");
+    const dimensions = ofKind(model, "drawing_item").filter(e => field<string>(e, "shape") === "dimension");
+    expect(dimensions).toHaveLength(2);
+    for (const item of dimensions) expect(item).toMatchObject({ dim: { kind: "linear", direction: "horizontal" } });
+    expect(dimensions).toContainEqual(expect.objectContaining({
+      dim: expect.objectContaining({ refs: [expect.objectContaining({ anchor: "edge_minx" }), expect.objectContaining({ anchor: "edge_maxx" })] }),
+    }));
+  }, 120_000);
+
   it("annotated-3d-detail tags, notes and dimensions a locked isometric, and the annotation follows the view to another scale", async () => {
     const { model, report } = await run("annotated-3d-detail");
     const out = report?.[0]?.value as { view: string; sheet: string; viewport: string; parts: Record<"unit" | "curb" | "disconnect" | "trap", string>; tagged: number; skipped: unknown[]; notes: string[]; dimensions: { length: string; curbHeight: string } };
