@@ -125,7 +125,7 @@ Built in.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `level-name-mismatch` | warning | 1 | `default`, `documents`, `issue` | none | A plan's level matches no level in a linked model it shows |
-| `view-shows-nothing` | warning | 1 | `default`, `documents`, `issue` | none | A plan whose crop holds no model or linked content |
+| `view-shows-nothing` | warning | 2 | `default`, `documents`, `issue` | none | A plan whose crop holds no model or linked content |
 | `empty-schedule-on-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A schedule placed on a sheet with no rows |
 | `title-field-not-printing` | warning | 1 | `default`, `documents`, `issue` | none | A sheet field is set but the title block doesn't print it, or it prints the model id |
 | `viewport-off-sheet` | warning | 1 | `default`, `documents`, `issue` | none | A viewport outside the paper, or two viewports overlapping |

@@ -855,6 +855,38 @@ export function planElements(model: ModelState, view: ViewElement): BimElement[]
   return others.length === 0 ? own : [...own, ...others];
 }
 
+function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
+  return planGraphicsContext(model, {
+    scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
+    ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
+  });
+}
+
+/** Registered physical linework can print without a solid. Probe the plan's own visibility,
+ * graphics and clipping, stopping at the first stroke. Text and annotations alone don't count. */
+export function planHasModelLinework(model: ModelState, rawView: ViewElement, include: (el: BimElement) => boolean): boolean {
+  if (rawView.viewType !== "floor_plan" && rawView.viewType !== "ceiling_plan") return false;
+  const view = resolveViewElement(model.elements, rawView);
+  const { elements, shows } = planVisibility(model, view);
+  const { crop, window } = viewCropAndWindow(model, view);
+  const frame = turnedFrame({ x: 0, y: 0 }, window, viewScale(view), viewRotationDeg(siteOf(model), view));
+  const p = painter([], [], [], frame, view, crop, []);
+  const ctx = graphicsForPlan(model, view, frame.scale, displayOf(model, view).detail, viewModelLevel(model, view.props?.level)?.id);
+  for (const el of elements) {
+    if (!include(el) || kindRowOf(el.kind)?.nature !== "physical" || !shows(el)) continue;
+    const detail = elementLook(model, view, el).detailLevel;
+    const graphics = planGraphicsOf(el, detail ? { ...ctx, detail } : ctx);
+    if (!graphics) continue;
+    for (const g of graphics) {
+      for (const [a, b] of graphicSegments(g)) {
+        lineIn(p, a, b, "thin", "ink");
+        if (p.prims.length > 0) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Placed parts that actually draw in a plan view (matching discipline, category/element visibility, view range, and organization filters). */
 export function visiblePlanParts(model: ModelState, rawView: ViewElement): Map<string, PartInstance> {
   const { elements, shows } = planVisibility(model, rawView);
@@ -1362,14 +1394,13 @@ function drawPlan(
   const shownAs = organizationDisplay(model, view);
   const outsideRange = planViewRangeExcludes(model, view);
   const resolvedLevel = viewModelLevel(model, view.props?.level);
-  const resolvedLevelId = resolvedLevel?.id ?? view.props?.level ?? "";
   const planRange = planReachRange(model, view) ?? { lowMm: floor - 1, highMm: floor + 3500 };
   const matchesPlanUnderlay = (u: Extract<BimElement, { kind: "drawing_underlay" }>) =>
     !hidden(model, view, u) && underlayMatchesPlanView(model.elements, u, view, resolvedLevel?.id, floor, planRange.lowMm, planRange.highMm);
   const planPt = (pt: { readonly x: number; readonly y: number; readonly z: number }): Vec2 => ({ x: pt.x, y: pt.y });
   drawVectorUnderlays(model, p, "background", matchesPlanUnderlay, planPt);
   const drawPlanForegroundUnderlays = () => drawVectorUnderlays(model, p, "foreground", matchesPlanUnderlay, planPt);
-  const graphicsCtx = planGraphicsContext(model, { scale: frame.scale, levelId: resolvedLevelId, detail: display.detail, drawing: "view", lookingUp: ceiling, ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}) });
+  const graphicsCtx = graphicsForPlan(model, view, frame.scale, display.detail, resolvedLevel?.id);
   // Other levels' work in this plan's height range, with the floor each stands on (already tested against the range).
   const reached = new Map<string, number>();
   const others: BimElement[] = [];
