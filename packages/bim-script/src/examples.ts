@@ -23,6 +23,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "document-conflicts", title: "Record a drawing discrepancy",
+    builds: "Pin the conflicting plan and schedule widths to a door and print both statements in the RFI table.",
+    topics: ["conflict", "discrepancy", "request for information", "question", "rfi", "door schedule"] },
   { name: "drawing-offsets", title: "Drawing offsets",
     builds: "Check a wall against DWG and PDF backgrounds or review existing Showcase links.",
     topics: ["drawings", "off-linked-drawing", "PDF", "DWG", "DXF", "wall alignment", "compare model walls and columns", "linked architectural background"] },
@@ -327,7 +330,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
-    builds: "A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.",
+    builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
@@ -1247,7 +1250,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "precast-bearing-check",
-    title: "Precast bearing and member clashes",
+    title: "Precast bearing and a beam-column clash",
     builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
     topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
@@ -1278,8 +1281,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+    builds: "A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth", "linked wall recess", "linked wall clash"],
   },
   {
     name: "window-trim-on-wall-face",
@@ -1358,6 +1361,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Jet fans in double tee troughs: clash by section",
     builds: "Draws two 12DT34 double tees side by side and four jet-fan-sized 24 x 18 in. boxes hung from them: one in a tee's trough between its stems, one in the joint trough between the two tees, one across a stem and one 3 in. below a stem. checks.clashes tests a precast tee by its real section (flange and tapered stems), so only the box across the stem is a hard clash, and the clear ones, 3 in. from the concrete, raise no clearance warning either. A plain rectangular beam is still tested as its box.",
     topics: ["double tee", "double tee clash", "tee section", "inverted tee", "stem", "stems", "trough", "between stems", "joint trough", "jet fan", "jet fans", "garage ventilation", "sprinkler main", "hung equipment", "headroom", "precast", "parking garage", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "section", "12DT34"],
+  },
+  {
+    name: "structural-frame-parts",
+    title: "A frame drawn as parts: class it as structure",
+    builds: "Draws one bay of a frame as a supplier's model brings it in: four frame columns standing in two side walls, a base plate under each and two crossing roof-plane brace rods, all generic part types, with one duct through a rod and one under it. As generic parts every column, plate and rod in a wall or against the next piece is a hard clash. equipment.setClass gives them struct.framing_part (the columns by part type, the rest by part): they draw under Structure and checks.clashes reads them as an obstacle like a column or beam, so the walls and the frame's own connections read clean and the duct through the brace rod is the one hard clash left.",
+    topics: ["structural part", "part is structure", "frame part", "framing part", "struct.framing_part", "equipment.setClass", "set_element_class", "class", "steel frame", "metal building", "pre-engineered building", "frame column", "base plate", "cap plate", "brace rod", "rod bracing", "x brace", "purlin", "girt", "column in wall", "false clash", "hard clash", "clash", "clashes", "checks.clashes", "structure", "generic part"],
   },
   {
     name: "double-tee-column-blockout",
