@@ -1,6 +1,6 @@
 import type { BimElement, ElementId } from "@permitzip/bim-kernel";
 import type { FieldPathInfo, FieldResolverDef } from "@permitzip/bim-pack/runtime";
-import { elementTypeValue, readQuantityValue } from "@permitzip/bim-pack/runtime";
+import { elementTypeValue, readElementQuantityValue } from "@permitzip/bim-pack/runtime";
 import { sectionNameOf } from "./frame";
 
 /**
@@ -15,7 +15,7 @@ import { sectionNameOf } from "./frame";
 
 /** Legacy scripts wrote mm, library edits wrote inches. A nonzero unmarked value needs review. */
 export function beamCamberInches(elements: Readonly<Record<string, BimElement>>, el: BimElement) {
-  const value = readQuantityValue(elements, el, "struct.camber", "length", "in", ["camber"]);
+  const value = readElementQuantityValue(elements, el, "struct.camber", "length", "in", ["camber"]);
   if (value === "unverified") return value;
   return value !== null && value > 0 && Math.round(value * 16) > 0 ? value : null;
 }

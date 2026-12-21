@@ -1,5 +1,5 @@
 import { paramUnitBinding, RegistryError, type DisciplineDef, type DisplayProfile, type FieldDef, type FieldReader, type FieldWriter, type Registry, type RegistrySource } from "@permitzip/bim-kernel";
-import { elementTypeValue, readQuantityValue } from "@permitzip/bim-kernel/elements";
+import { elementTypeValue, readElementQuantityValue } from "@permitzip/bim-kernel/elements";
 import { convert } from "@permitzip/bim-units";
 import type { ResolvedItem, ResolvedLibrary } from "./layering";
 import type { LibraryProblem } from "./provider";
@@ -66,7 +66,7 @@ function valuesRead(field: SharedFieldItem): FieldReader {
   if (field.storage.kind === "values" && field.storage.explicitUnit && field.kind && field.unit) {
     const { key, kind, unit, aliases } = field;
     return (el, { elements }) => {
-      const value = readQuantityValue(elements, el, key, kind, unit, aliases);
+      const value = readElementQuantityValue(elements, el, key, kind, unit, aliases);
       return value === "unverified" ? null : value;
     };
   }

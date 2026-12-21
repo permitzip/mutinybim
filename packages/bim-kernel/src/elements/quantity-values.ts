@@ -13,7 +13,7 @@ export function quantityValues<T extends number | null>(key: string, value: T, u
  * A bare historical alias has always used the library's declared unit.
  * An unstamped canonical number is ambiguous unless it is zero.
  */
-export function readQuantityValue(
+export function readElementQuantityValue(
   elements: Readonly<Record<string, BimElement>>, el: BimElement, key: string, kind: Kind, unit: UnitCode,
   aliases: readonly string[] = [],
 ): number | "unverified" | null {
