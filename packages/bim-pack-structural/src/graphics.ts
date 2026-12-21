@@ -117,6 +117,18 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   },
 };
 
+/** Length of the moment symbol along the beam, paper mm. */
+export const MOMENT_SYMBOL_PAPER_MM = 2.4;
+
+const elementValue = (el: BimElement, key: string): unknown => (el as { readonly values?: Readonly<Record<string, unknown>> }).values?.[key];
+
+/** Filled triangle: its base sits on the beam end, its point runs `size` model mm inward along the beam (`inward`, a unit vector). */
+export function momentTriangle(end: Vec2, inward: Vec2, size: number, _which: "start" | "end"): PlanGraphic {
+  const n = { x: -inward.y, y: inward.x };
+  const half = size * 0.5;
+  return { form: "polyline", points: [add(end, mul(n, half)), add(end, mul(n, -half)), add(end, mul(inward, size))], closed: true, pen: "thin", fill: "#000000" };
+}
+
 export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: "struct.beam_steel",
   label: "Steel beam framing",
@@ -145,6 +157,12 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
         { form: "line", a: add(a, mul(n, left)), b: add(b, mul(n, left)), pen: "thin", dash: "dashed" },
         { form: "line", a: add(a, mul(n, right)), b: add(b, mul(n, right)), pen: "thin", dash: "dashed" },
       );
+    }
+    // A moment end the engineer classified draws the filled triangle against its column, sized on paper so it scales with the sheet.
+    // Only an explicit "moment" draws; a shear end, an unset end and a beam that merely meets a column draw nothing.
+    for (const [which, key, at, dir] of [["start", "struct.connection_start", a, u], ["end", "struct.connection_end", b, mul(u, -1)]] as const) {
+      if (elementValue(el, key) !== "moment") continue;
+      out.push(momentTriangle(at, dir, MOMENT_SYMBOL_PAPER_MM * ctx.scale, which));
     }
     const labelParts: string[] = [];
     const secDisplay = sec?.label ?? secName;
