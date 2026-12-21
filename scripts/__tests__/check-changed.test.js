@@ -3,7 +3,7 @@
 const { execFileSync, spawnSync } = require("node:child_process");
 const { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
-const { join } = require("node:path");
+const { dirname, join } = require("node:path");
 
 // Never inherit a caller's worktree, index or hooks in a disposable repo.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
@@ -18,6 +18,12 @@ function check(...args) {
   });
 }
 
+function mockSelection(count) {
+  const suites = Array.from({ length: count }, (_, i) => `test-${i}.test.ts`);
+  mkdirSync(join(cwd, "node_modules/jest/bin"), { recursive: true });
+  writeFileSync(join(cwd, "node_modules/jest/bin/jest.js"), `console.log('${JSON.stringify(suites)}')`);
+}
+
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "check-changed-"));
   git("init", "-q", "-b", "main");
@@ -25,7 +31,7 @@ beforeEach(() => {
   git("config", "user.email", "test@example.invalid");
   mkdirSync(join(cwd, "packages"));
   write("packages/old.ts");
-  writeFileSync(join(cwd, ".gitignore"), "ignored.ts\n");
+  writeFileSync(join(cwd, ".gitignore"), "node_modules/\nignored.ts\n");
   git("add", ".");
   git("commit", "-qm", "base");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -48,6 +54,7 @@ test("lint and Jest get the same branch, staged, working and untracked paths", (
   writeFileSync(join(cwd, "packages/old.ts"), "export {};");
   write("packages/new test.test.ts");
   write("packages/ignored.ts");
+  mockSelection(1);
   const { status, stdout } = check();
   expect(status).toBe(0);
   const files = '"./packages/branch.ts" "./packages/new test.test.ts" "./packages/old.ts" "./packages/staged.tsx"';
@@ -60,15 +67,39 @@ test("lint and Jest get the same branch, staged, working and untracked paths", (
 test("clean and Markdown-only trees skip work, missing history fails", () => {
   expect(check().stdout).toContain("No changes");
   write("README.md");
-  expect(check().stdout).toContain("Only Markdown");
+  expect(check().stdout).toContain("Skipping Markdown: README.md");
   const missing = check("--base", "unknown");
   expect(missing.status).toBe(1);
   expect(missing.stderr).toContain("Fetch the base");
 });
 
-test.each(["package.json", "tools/jest/setup.cjs", "packages/types.d.ts", "packages/tsconfig.json", "rename"])(
+test.each([0, 100, 101])("bounds a selection of %i suites", count => {
+  write("packages/local.ts");
+  mockSelection(count);
+  const { status, stdout, stderr } = check();
+  expect(stdout).toContain(`Jest selected ${count} suites`);
+  if (count > 100) {
+    expect(status).toBe(1);
+    expect(stderr).toContain("npm run check:quality");
+    expect(stdout).not.toContain("eslint.js");
+    return;
+  }
+  expect(status).toBe(0);
+  expect(stdout).toMatch(/eslint\.js.*typecheck:fast/s);
+  if (count === 0) {
+    expect(stdout).not.toContain("--runTestsByPath");
+    expect(stdout).toContain("Skipping Jest execution");
+  } else {
+    expect(stdout).toMatch(/typecheck:fast.*--maxWorkers=2.*--workerIdleMemoryLimit=1GB.*--runTestsByPath.*test-99\.test\.ts/s);
+  }
+});
+
+test.each([
+  "package.json", "tools/jest/setup.cjs", "packages/types.d.ts", "packages/tsconfig.json", "rename",
+  "packages/bim-script/examples/example.ts", "packages/README.md", "docs/reference/topic.md", "docs/SCRIPTING-COVERAGE.md",
+])(
   "%s requires full checks even alongside a local edit", file => {
-    mkdirSync(join(cwd, "tools/jest"), { recursive: true });
+    mkdirSync(join(cwd, dirname(file)), { recursive: true });
     write("packages/local.ts");
     if (file === "rename") renameSync(join(cwd, "packages/old.ts"), join(cwd, "packages/new.ts"));
     else write(file);

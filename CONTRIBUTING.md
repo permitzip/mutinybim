@@ -101,15 +101,22 @@ It compares the working tree with the common ancestor of HEAD and
 `origin/main`, including committed, staged, unstaged and untracked files
 that Git does not ignore. It checks the contents on disk. Use
 `npm run check:changed -- --base HEAD` for local edits only, or add
-`--dry-run` after `--` to see the inputs without running checks.
+`--dry-run` after `--` to list the selected suites without running checks.
 
-For JS and TS edits it runs ESLint on those paths, Jest on changed tests
-and suites related by imports (one worker), then `npm run typecheck:fast`.
-Jest can miss runtime file reads and dynamic imports. A file with no related
-tests still gets lint and type checks. Markdown alone skips code checks.
-For deletions, renames, manifests, shared configuration or other unscoped
-inputs the command exits unsuccessfully and prints the full checks below.
-Keep running those checks and `npm test` before review. CI is unchanged.
+Jest first counts changed tests and suites related by imports. For up to
+100 suites, the command lints the changed JS and TS files, runs
+`npm run typecheck:fast`, then runs only the listed suites (two workers,
+1 GB idle memory limit per worker). Zero suites skips test execution.
+Types cover the packages, web and model server projects. Files outside
+their TypeScript configurations, such as standalone scripts, can go unchecked.
+
+Jest can miss runtime file reads, subprocesses and dynamic imports.
+Script examples,
+Markdown under `packages/`, `docs/reference/` and `docs/SCRIPTING-COVERAGE.md`
+require full checks. The command names other Markdown files it skips.
+For broad inputs, deletions, renames, manifests, shared configuration or
+more than 100 suites, it exits unsuccessfully with full-check instructions.
+Keep running the full checks and `npm test` before review. CI is unchanged.
 
 Run `npm run check:quality` for the lint and TypeScript checks together.
 Fetch `origin/main` first. Local checks compare with the common ancestor of
