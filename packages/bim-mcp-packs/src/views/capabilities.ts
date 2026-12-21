@@ -1,5 +1,6 @@
 import type { Registry } from "@permitzip/bim-kernel";
 import type { LinkedModelIndex } from "@permitzip/bim-lint";
+import type { SavedDrawings } from "@permitzip/bim-mcp";
 import type { SheetImageSource } from "@permitzip/bim-sheets";
 import type { Extra } from "../runtime";
 import type { ResolveSheetTitle } from "./sheet-title";
@@ -30,4 +31,6 @@ export interface ViewToolsHost {
   readonly firmClasses: FirmClassesSource;
   readonly sheetImages: SheetImagesFor;
   readonly linkedModels: LinkedModelsForFit;
+  /** Who draws a printed sheet: `savedDrawingsApart` for a server that has other people to answer. Absent: the calling thread. */
+  readonly drawings?: SavedDrawings;
 }

@@ -92,6 +92,9 @@ export function localDrawingSets(dir: string, projectId: string, openModel: (id:
     }
     const userId = `local-${byName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     const extra = {};
+    // A print or a check stops when the page that asked for it is gone. An issue carries on.
+    const gone = new AbortController();
+    res.once('close', () => gone.abort());
     const ctx: drawings.DrawingSetContext = {
       extra, files, projectId, modelId, byName,
       who: { userId, runId: `${bootId}/${userId}` },
@@ -101,6 +104,8 @@ export function localDrawingSets(dir: string, projectId: string, openModel: (id:
       blockSnapshots: await host.blockSnapshots(extra, projectId),
       renderer: 'mutinybim-devserver',
       noteFontsDir: NOTE_FONTS_DIR,
+      ...(host.drawings ? { drawings: host.drawings } : {}),
+      signal: gone.signal,
     };
     const open: drawings.OpenSession = async (work) => {
       const address = req.socket.localAddress === '::1' ? '[::1]' : '127.0.0.1';

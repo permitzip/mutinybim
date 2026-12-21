@@ -1007,8 +1007,8 @@ resumes cannot write this warning. Check machine exits and proxy errors too.
 ### Sheet and view pictures, and PDFs
 
 `documents.renderView` and `documents.renderSheet` pictures, the PDFs of
-`documents.exportModel` and the opt-in drawing tools' pictures and view PDFs
-are drawn on this machine, in a process of their own (`packages/bim-mcp/src/render/views.ts`),
+`documents.exportModel` and everything the opt-in drawing tools draw (pictures,
+view and sheet PDFs, whole sets to print or issue) are drawn on this machine, in a process of their own (`packages/bim-mcp/src/render/views.ts`),
 never in the web process. Drawing a busy 3D view is seconds of solid work, and
 the rasterizer is native code: in the web process it would stop every editor,
 fail the health check, and take the whole app down if it crashed or ran out of
@@ -1025,6 +1025,16 @@ memory.
   the web process they held up every request for 6 s, past the 5 s health
   check. A print past a limit writes no file, and `export_note` says so in
   words. A run still printing after 35 s answers `pending`, as a render does.
+- **Whole sets** (`bim_print_set_pdf`, `bim_issue_set` and the print check in
+  `bim_set_issue_status`) have no sheet cap, so past 32 sheets each one adds
+  1 s, up to 10 minutes. All 171 Showcase sheets take 34 s to print and 1.4 GB,
+  and get 259 s. Past a limit nothing is stored or recorded and the tool says
+  so in words. An approved issue isn't refused because others are drawing, and
+  its wait for them doesn't count. Its revision row is saved before the sheets
+  that print it are drawn: if the drawing is then stopped, the answer says the
+  row is saved, and issuing again with the same details finishes it.
+- **Pictures placed on sheets** are read here, as the caller, when the drawing
+  meets them, and handed to its process.
 - **Access** is checked here, in the web process: before linked plans are
   read, and again before each file is stored. A cancelled run stops its
   drawing. An export the person approved carries on.
