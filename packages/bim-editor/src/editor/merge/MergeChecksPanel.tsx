@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { ModelState } from '@permitzip/bim-kernel'
-import { mergeProposalChecksAsync, MERGE_CHECK_KINDS, type MergeCheckKind, type MergeProposalChecks } from '@permitzip/bim-lint'
+import { mergeProposalChecksAsync, onlyMergeRemovals, MERGE_CHECK_KINDS, type MergeCheckKind, type MergeProposalChecks } from '@permitzip/bim-lint'
 import { Badge, Spinner } from '@permitzip/bim-ui'
 
 /**
@@ -62,7 +62,7 @@ export function MergeChecksPanel({ model, changedIds, projectName, baseRevision,
 
   const current = run && run.key === key ? run : null
   const checks = current?.checks ?? null
-  const onlyRemovals = checks && checks.removed > 0 && checks.checked === 0 && checks.complete && checks.total === 0
+  const onlyRemovals = checks && onlyMergeRemovals(checks)
   return (
     <section aria-label="Automated checks" className="flex flex-col gap-2 rounded-(--mutiny-radius) border border-(--mutiny-border) p-3" data-testid="propose-merge-checks">
       <div className="flex flex-wrap items-center gap-2">

@@ -73,6 +73,16 @@ export function mergeCheckScopeWords(revision: number, scope?: MergeCheckScope):
   return `${source} ${comparison}` + (scope.baseRevision === scope.targetRevision ? "" : " Rebase and refresh to include target changes.");
 }
 
+export function mergeCheckRemovalWords(removed: number): string {
+  return `${plural(removed, "removed element")} ${removed === 1 ? "was" : "were"} not checked. Inspect the comparison before approving.`;
+}
+
+/** There are no surviving changes to report per-check results for. Older
+ * hosts may omit the counts, so require an explicit zero. */
+export function onlyMergeRemovals(checks: { readonly removed?: number; readonly checked?: number; readonly complete: boolean; readonly total: number }): boolean {
+  return !!checks.removed && checks.checked === 0 && checks.complete && checks.total === 0;
+}
+
 export interface MergeProposalChecks {
   /** Absent on older proposals or when no comparison was available. */
   readonly scope?: MergeCheckScope;
@@ -331,7 +341,7 @@ function* proposalBatches(model: ModelState, changedIds: readonly string[] | nul
   const removed = unique.length - present.length;
   let words = wordsFor(counts, summary, present.length, numbers.length);
   if (removed > 0) {
-    const note = `${plural(removed, "removed element")} ${removed === 1 ? "was" : "were"} not checked. Inspect the comparison before approving.`;
+    const note = mergeCheckRemovalWords(removed);
     words = present.length ? `${words} ${note}` : note;
   }
   return {

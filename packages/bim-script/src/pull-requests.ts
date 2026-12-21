@@ -59,6 +59,7 @@ export const scriptPullRequestSchema = z.object({
   reviewers: z.array(person.extend({ state: z.enum(["pending", "approved", "changes_requested"]) })),
   checks: z.object({
     scope: z.object({ model: z.literal("source"), baseRevision: revision, targetRevision: revision }).optional(),
+    checked: revision.optional(), removed: revision.optional(),
     revision, complete: z.boolean(), total: revision, words: z.string(),
     counts: z.object({ error: revision, warning: revision, info: revision }),
     top: z.array(z.object({
