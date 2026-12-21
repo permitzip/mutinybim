@@ -1707,6 +1707,15 @@ export default defineScript({
     topics: ["design alternatives", "compare proposed edits", "wall centreline", "saved base", "dry run"],
   },
   {
+    name: "building.resizeOpening",
+    summary: "Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.",
+    signature: "resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void",
+    example: layout(`${WALLS}\n    const door = building.door(ctx, { wall: walls.element(1), along: units.ft(8), width: units.in(36) });\n    building.resizeOpening(ctx, door, { width: units.in(40) });`),
+    topics: ["set_opening_size", "resize opening", "architecture"],
+    // Keep edits discoverable without displacing placement queries about a dimension.
+    searchPhrases: ["resize door", "resize window", "resize existing window", "resize existing door", "change door width", "change door height", "change window width", "change window height", "set opening size"],
+  },
+  {
     name: "building.moveOpening",
     summary: "Slide a hosted door or window along its host wall by a plan delta (without moving the host wall).",
     signature: "moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void",
@@ -5006,6 +5015,14 @@ export default defineScript({
     example: KIT_EXAMPLE_SOURCES["ifc-kept"] ?? "",
     searchPhrases: ["fire rating from the IFC file", "one imported IFC property", "imported net side area"],
     topics: ["ifc", "import", "imported", "property", "quantity", "pset", "qto", "fire rating", "net side area"],
+  },
+  {
+    name: "ifc.mesh",
+    summary: "The mesh file a part (or part type) takes its shape from, when it came in from an IFC file as a free-form mesh (a triangulated or polygonal face set, a faceted brep): `digest` (sha384, the file is kept beside the model under it, never inline), `fileId` (its `mesh_file` record), `vertices`, `triangles`, `bounds` in the part's own frame (mm), `volumeMm3` and `areaMm2` measured from the mesh, `bytes`, and `loaded` (whether this host has the file, so the part draws). Parts of one shape share one file. Such a part can be moved, copied, deleted and scheduled; `shapeEditable` is always false. Null for any other element. Read-only.",
+    signature: "mesh(ctx: ScriptContext, elementId: string): IfcMeshRead | null",
+    example: KIT_EXAMPLE_SOURCES["ifc-mesh"] ?? "",
+    searchPhrases: ["imported mesh object", "what mesh file does this part use", "volume of an imported mesh", "triangle count of an imported object", "object imported as triangles", "IFC faceted brep imported as a part"],
+    topics: ["ifc", "import", "imported", "mesh", "mesh file", "triangulated face set", "faceted brep", "tessellation", "volume", "surface area", "digest", "free-form"],
   },
   {
     name: "ifc.holes",

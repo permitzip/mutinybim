@@ -6588,6 +6588,17 @@ export interface IfcKeptSetsRead {
   /** False once the element was edited after import or had a door or window added or taken out: an IFC export then leaves out its kept quantity sets and the sizes in its property sets. */
   readonly quantitiesCurrent: boolean; readonly sets: readonly IfcKeptSet[];
 }
+/** A part whose shape is a mesh kept from its IFC file, as ifc.mesh reads it. Box, volume (mm³) and surface (mm²) in the part's own frame, millimetres. */
+export interface IfcMeshRead {
+  readonly elementId: string; readonly typeId: string; readonly fileId: string; readonly digest: string; readonly format: "mbmesh";
+  readonly bytes: number; readonly vertices: number; readonly triangles: number; readonly unit: "mm";
+  readonly bounds: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+  readonly volumeMm3: number; readonly areaMm2: number;
+  /** Whether this host has the file loaded, so the part draws. */
+  readonly loaded: boolean;
+  /** Always false: the part moves, copies and deletes, but its shape can't be edited. */
+  readonly shapeEditable: false;
+}
 /** A hole in a wall (its opening, kind, file GlobalId, span along and up) or a slab (its plan corners and area). */
 export interface IfcHole {
   readonly elementId?: string; readonly openingType?: string; readonly ifcGlobalId?: string | null;
