@@ -12,7 +12,7 @@
  * Fails on round 13's code: `aec.ts` held both rows itself, there was no
  * `builtinLibraryBundle()` and Structural contributed no library rows.
  */
-import { withBaseFields, type Registry } from "@permitzip/bim-kernel";
+import { fieldProviderRegistry, hasFieldSource, withBaseFields, type Registry } from "@permitzip/bim-kernel";
 import { PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { STRUCT_LIBRARY_ROWS, STRUCTURAL_PACK } from "@permitzip/bim-pack-structural";
 import { AEC_LIBRARY, FileLibraryProvider, builtinLibraryBundle, builtinLibrarySource, loadBundle } from "../src";
@@ -82,6 +82,24 @@ describe("k14 library rows from the Structural add-on", () => {
     const bundle = builtinLibraryBundle();
     expect(idsOf(bundle.fields)).toContain("aec:field:struct.beam.camber");
     expect(idsOf(bundle.classes)).toContain("aec:class:struct.footing");
+  });
+
+  it("offers camber on beams before loading the library and keeps its one editable field after loading", () => {
+    withPackSet(structuralOn, () => {
+      const base = fieldProviderRegistry();
+      expect(base.field("struct.beam", "struct.camber")).toBeUndefined();
+      expect(hasFieldSource(base, "struct.beam", "struct.camber")).toBe(true);
+      expect(hasFieldSource(base, "struct.beam_steel", "struct.camber")).toBe(true);
+      expect(hasFieldSource(base, "struct.column_steel", "struct.camber")).toBe(false);
+      const loaded = loadBundle(builtinLibraryBundle(), { ...env, registry: base });
+      if (!loaded.ok) throw new Error(loaded.problems.map((p) => p.message).join("\n"));
+      const field = loaded.registry.field("struct.beam_steel", "struct.camber");
+      expect(field).toMatchObject({
+        source: "library:aec:field:struct.beam.camber@2", unit: "in",
+        writer: { kind: "command", command: "set_element_values", argument: "struct.camber" },
+      });
+      expect(loaded.registry.field("struct.beam_steel", "camber")?.key).toBe(field?.key);
+    });
   });
 
   it("with Structural pinned as well, its rows join once, after the kernel's own, and read as before", async () => {
