@@ -1,4 +1,4 @@
-import { slabTop, tagLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, paperLengthText, slabTop, type BimElement, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 
 /**
@@ -22,6 +22,8 @@ import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/run
 
 export const SLAB_TYPE_KEYS = {
   mark: "struct.slab_mark",
+  /** For a custom solid concrete product, declare its material ID. A later material override must still match. */
+  concreteMaterialId: "struct.slab_concrete_material",
   rebarSize: "struct.slab_rebar_size",
   /** Bar spacing, millimetres. */
   rebarSpacingMm: "struct.slab_rebar_spacing",
@@ -54,11 +56,20 @@ export function slabTypeMark(els: Elements, slab: BimElement): string | null {
   return mark === null ? null : mark.toUpperCase();
 }
 
-const lengthWords = (mm: number, units: UnitSystem): string => (units === "metric" ? `${Math.round(mm)} mm` : `${Math.round((mm / 25.4) * 100) / 100}"`);
+/**
+ * QTO measures the whole slab. Only describe that volume as concrete for a
+ * known solid concrete material. A composite assembly needs a layer takeoff.
+ * Do not infer material from a rendering pattern, reinforcement or thickness.
+ */
+function concreteMaterial(els: Elements, slab: Slab): string | null {
+  if (text(value(els, slab, "material.layer_set"))) return null;
+  const id = text(value(els, slab, "material.id"));
+  return id === "architecture.concrete_slab" || id === "architecture.concrete" || id === text(value(els, slab, SLAB_TYPE_KEYS.concreteMaterialId)) ? id : null;
+}
 
 /** The thickness as drafted: `8"` or `200 mm`. */
 export function slabThicknessText(slab: Slab, units: UnitSystem): string {
-  return units === "metric" ? `${Math.round(slab.thickness)} mm` : `${Math.round((slab.thickness / 25.4) * 100) / 100}"`;
+  return paperLengthText(slab.thickness, units);
 }
 
 /**
@@ -73,7 +84,7 @@ export function slabReinforcementText(els: Elements, slab: BimElement, units: Un
   const direction = text(value(els, slab, SLAB_TYPE_KEYS.rebarDirection));
   const layer = text(value(els, slab, SLAB_TYPE_KEYS.rebarLayer))?.toLowerCase();
   const layerWords = layer === "top" ? "TOP" : layer === "bottom" ? "BOT" : layer === "both" ? (style === "legend" ? "TOP & BOT" : "TOP AND BOT") : null;
-  return [`${size.toUpperCase()} ${style === "legend" ? "@" : "AT"} ${lengthWords(spacing, units)} OC`, direction?.toUpperCase() ?? null, layerWords].filter((p) => p !== null).join(" ");
+  return [`${size.toUpperCase()} ${style === "legend" ? "@" : "AT"} ${paperLengthText(spacing, units)} OC`, direction?.toUpperCase() ?? null, layerWords].filter((p) => p !== null).join(" ");
 }
 
 /** The type's construction notes, upper case, or null. */
@@ -83,7 +94,7 @@ export function slabTypeNotes(els: Elements, slab: BimElement): string | null {
 
 /** The slab's own added instruction, upper case, or null. */
 export function slabCustomNote(_els: Elements, slab: BimElement): string | null {
-  const own = (slab as { readonly values?: Readonly<Record<string, unknown>> }).values?.[SLAB_TYPE_KEYS.customNote];
+  const own = slab.kind === "slab" ? slab.values?.[SLAB_TYPE_KEYS.customNote] : null;
   return text(own)?.toUpperCase() ?? null;
 }
 
@@ -93,15 +104,16 @@ export function slabCustomNote(_els: Elements, slab: BimElement): string | null 
  */
 export function slabToscText(els: Elements, slab: Slab, units: UnitSystem): string | null {
   const p = slab.placement;
-  if (p?.kind !== "area") return null;
+  if (p?.kind !== "area" || !concreteMaterial(els, slab)) return null;
   if (p.slope && p.slope.rise !== 0) return null;
   const level = els[p.levelId];
   if (level?.kind !== "level") return null;
-  return `TOSC EL = ${tagLengthText(level.elevationMm + slabTop(slab).topMm, undefined, units)}`;
+  return `TOSC EL = ${lengthText(level.elevationMm + slabTop(slab).topMm, units)}`;
 }
 
 /** The direct note: `8" CONC SLAB REINF WITH #5 AT 12" OC EW TOP AND BOT ON PREPARED SUBGRADE.` Reinforcement and notes appear only when entered. */
 export function slabNoteText(els: Elements, slab: Slab, units: UnitSystem): string {
+  if (!concreteMaterial(els, slab)) return `${slabThicknessText(slab, units)} SLAB.`;
   const reinf = slabReinforcementText(els, slab, units, "note");
   const parts = [`${slabThicknessText(slab, units)} CONC SLAB`, reinf === null ? null : `REINF WITH ${reinf}`, slabTypeNotes(els, slab)].filter((p) => p !== null);
   return `${parts.join(" ").replace(/\.$/, "")}.`;
@@ -110,7 +122,7 @@ export function slabNoteText(els: Elements, slab: Slab, units: UnitSystem): stri
 /** How this slab's plan tag reads: its own choice, else its type's, else the direct note. */
 export function slabAnnotationStyle(els: Elements, slab: BimElement): SlabAnnotationStyle {
   const v = text(value(els, slab, SLAB_TYPE_KEYS.annotation))?.toLowerCase();
-  return v === "mark" ? "mark" : DEFAULT_SLAB_ANNOTATION;
+  return v === "mark" && slabTypeMark(els, slab) !== null ? "mark" : DEFAULT_SLAB_ANNOTATION;
 }
 
 const isSlab = (el: BimElement): el is Slab => el.kind === "slab";
@@ -138,6 +150,7 @@ const slabField = (path: string, label: string, read: (slab: Slab, els: Elements
  * a type key together.
  */
 export const SLAB_TYPE_FIELDS: readonly Field[] = [
+  slabField("struct.slab_concrete_id", "Solid concrete material", (s, e) => concreteMaterial(e, s)),
   slabField("struct.slab_type", "Slab type", (s, e) => slabTypeMark(e, s)),
   slabField("struct.slab_type_label", "Slab type (or NO TYPE)", (s, e) => slabTypeMark(e, s) ?? NO_TYPE),
   slabField("struct.slab_thickness", "Slab thickness", (s, _e, u) => slabThicknessText(s, u)),
@@ -203,10 +216,10 @@ export function slabQuantitySchedule(scope: SlabScheduleScope = {}): ScheduleDef
     columns: [
       { id: "type", kind: "field", path: "struct.slab_type_label", heading: "SLAB TYPE" },
       { id: "thickness", kind: "field", path: "struct.slab_thickness", heading: "THICKNESS" },
-      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", unit: "ft2", total: true },
-      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE VOLUME", unit: "ft3", total: true },
+      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", total: true },
+      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE VOLUME", total: true },
     ],
-    filters: scope.groupId ? [{ path: "group_id", op: "equals", value: scope.groupId }] : [],
+    filters: [{ path: "struct.slab_concrete_id", op: "present" }, ...(scope.groupId ? [{ path: "group_id", op: "equals" as const, value: scope.groupId }] : [])],
     groups: [{ path: "struct.slab_type_label", header: false, footer: false, totals: false }],
     grandTotals: true,
   };
@@ -224,11 +237,15 @@ export const SLAB_TAG_FIELD_RESOLVER: FieldResolverDef = {
     const f = SLAB_FIELD_BY_PATH.get(path);
     const el = elements[elementId];
     if (!f || !el || !isSlab(el) || !f.read) return null;
-    const v = f.read(el, { elements, unitSystem: opts.unitSystem ?? "imperial" } as never);
+    const v = f.read(el, { elements, unitSystem: opts.unitSystem ?? "imperial" });
     return typeof v === "string" && v !== "" ? { value: v, text: v } : null;
   },
   reads: (elements, elementId) => {
-    const el = elements[elementId] as { typeId?: unknown; placement?: { levelId?: unknown } } | undefined;
-    return [el?.typeId, el?.placement?.levelId].filter((x): x is ElementId => typeof x === "string") as ElementId[];
+    const el = elements[elementId];
+    if (el?.kind !== "slab") return [];
+    const ids: ElementId[] = [];
+    if (el.typeId) ids.push(el.typeId);
+    if (el.placement?.kind === "area") ids.push(el.placement.levelId);
+    return ids;
   },
 };
