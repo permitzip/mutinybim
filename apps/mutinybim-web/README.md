@@ -42,9 +42,14 @@ account in a private window and share the model with it to edit together.
 The app pays for no AI and has no AI account. Two ways to use one:
 
 - **Ask AI** in the editor sends a question and a summary of the model from
-  the person's browser straight to their provider (Anthropic, OpenAI, xAI, or
-  any OpenAI-style address) with the key they pasted in Settings. The key is
-  kept in that browser's storage only; it never reaches this server.
+  the person's browser straight to their provider (Anthropic, OpenAI, xAI,
+  OpenRouter, or any OpenAI-style `https://` address) with the key they pasted
+  in Settings, and shows the answer as it arrives (Stop cuts it short). The
+  key is kept in that browser's storage only (`mutinybim.ai.v2`; a key saved
+  under the older `mutinybim.ai.v1` is moved over on first read); it never
+  reaches this server. The calls go through `@permitzip/bim-ai`, which picks
+  the model's profile and turns vendor errors into plain words. The page's
+  `connect-src ... https:` is what lets the browser reach any vendor address.
 - **Connect an assistant** by address: paste `https://<this app>/mcp` into
   the assistant (below). Or run the tool server on your own computer with
   an agent key (`mbk_…`, shown once, stored as a digest):
