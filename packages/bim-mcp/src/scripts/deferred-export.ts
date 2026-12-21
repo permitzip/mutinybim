@@ -138,7 +138,7 @@ export async function writeScriptExports(
   model: ModelState,
   requests: readonly ScriptExportRequest[],
   approvedWrite: boolean,
-  pinnedSheet?: PinnedSheetAccess,
+  { pinnedSheet, signal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly signal?: AbortSignal } = {},
 ): Promise<readonly ScriptExportedFile[]> {
   // Name the exact model the files come from: a branch copy, not the base id the caller passed.
   const source = exportSourceArgs(args, model.modelId);
@@ -146,8 +146,8 @@ export async function writeScriptExports(
   const issue = helpers.exportDestinationIssue?.(target);
   if (issue) throw new Error(issue);
   return helpers.exportFiles
-    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}) })
-    : exportScriptRequests(model, requests);
+    ? helpers.exportFiles(extra, target, model, requests, { approvedWrite, ...(pinnedSheet ? { pinnedSheet } : {}), ...(signal ? { signal } : {}) })
+    : exportScriptRequests(model, requests, signal ? { signal } : {});
 }
 
 /** An optional effect of the existing apply. Never export a rebase, a predicted revision, or the newer head. */

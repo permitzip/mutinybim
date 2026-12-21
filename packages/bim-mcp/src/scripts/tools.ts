@@ -3421,7 +3421,11 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
-            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, pinnedSheet);
+            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, {
+              ...(pinnedSheet ? { pinnedSheet } : {}),
+              // A presentation render takes minutes and is read back by the same call again: it outlives this one.
+              ...(exportRequests.some((r) => r.render) ? {} : { signal: extra.signal }),
+            });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
