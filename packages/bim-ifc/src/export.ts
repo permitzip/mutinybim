@@ -877,6 +877,8 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
     return elevation !== undefined ? geo.placement(buildingPlacement, geo.axis({ x: 0, y: 0, z: elevation })) : buildingPlacement;
   };
 
+  const pocketKey = "architecture.door_pocket";
+  const activePocket = (el: BimElement) => homes.activeFlag(pocketKey, key => elementTypeValue(els, el, key));
   const parameterValues = (bag: PropertyBag, values: Readonly<Record<string, ParamValue>>, fallbackSet?: string, entity?: string) => {
     for (const [key, value] of Object.entries(values).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
       const input: PropertyInput = typeof value === "number" ? { kind: "number", name: key, value, unit: parameterUnits.get(key) } : typeof value === "boolean" ? { kind: "bool", name: key, value } : { kind: "text", name: key, value };
@@ -949,7 +951,10 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       // An unmarked pile can inherit its entire length from the type.
       const length = pileLengths.get(element.id);
       if (length !== undefined) parameterValues(bag, { ...values, "struct.pile_length_mm": length }, undefined, entity);
-      else if (values) parameterValues(bag, values, undefined, entity);
+      else if (element.kind === "opening" && element.openingType === "door" && elementTypeValue(els, element, pocketKey) !== undefined) {
+        // An occurrence can override the operation on a type that still declares a pocket.
+        parameterValues(bag, { ...values, [pocketKey]: activePocket(element) }, undefined, entity);
+      } else if (values) parameterValues(bag, values, undefined, entity);
     }
     // An explicit host side overrides handing and swing. It has no registered IFC
     // home of its own, so preserve the divided leaf's face via the native swing field.
@@ -1461,12 +1466,16 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       } else {
       let body: StepRef | null = null;
       if (el.width > 0 && el.height > 0 && depth > 0) {
-        if (el.openingType === "door" && elementTypeValue(els, el, "architecture.glazed_leaf") === true) {
+        // A pocket door goes out with the frame and closed leaf the model draws.
+        if (el.openingType === "door" && activePocket(el)) {
+          const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
+          if (parts) body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
+        } else if (el.openingType === "door" && elementTypeValue(els, el, "architecture.glazed_leaf") === true) {
           const operation = elementTypeValue(els, el, "architecture.door_operation");
           // Blank operations fall back to the handing or default swing in Architecture.
           if (typeof operation !== "string" || !operation.trim() || /^SINGLE_SWING_(LEFT|RIGHT)$/i.test(operation.trim())) {
             const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
-            if (parts) body = geo.glazedOpening(parts, { ...el.position, z: wallBase + sill }, angle);
+            if (parts?.some(p => p.look === "glazing")) body = geo.openingParts(parts, { ...el.position, z: wallBase + sill }, angle);
           }
         }
         body ??= geo.box({ x: -el.width / 2, y: -depth / 2, z: 0 }, { x: el.width / 2, y: depth / 2, z: el.height });

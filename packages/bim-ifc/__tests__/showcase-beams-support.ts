@@ -3,13 +3,21 @@ import type { Beam } from "@permitzip/bim-kernel";
 
 /** Preserve the original inventory and identify the extra steel by model ID,
  * so a missing campus beam cannot be masked by an extra demonstration beam. */
-export function expectedShowcaseSteelCount(level: readonly Beam[]): number {
+export function showcaseBeamInventory(level: readonly Beam[]) {
   const secondaryBay = level.filter((b) => b.groupId === "group-s605-secondary-girder");
   expect(secondaryBay.map((b) => b.id).sort()).toEqual(["s605-beam-b1", "s605-beam-b2", "s605-beam-g1"]);
   const annotationBay = level.filter((b) => b.groupId === "group-s509-annotation");
   expect(annotationBay.map((b) => b.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
   const studyBeams = [...secondaryBay, ...annotationBay];
   for (const beam of studyBeams) expect(beam.classId).toBe("struct.beam_steel");
-  expect(level.length - studyBeams.length).toBe(84);
-  return 74 + studyBeams.length;
+  // S-522's stretched joists and girder have rectangular sections. Check
+  // their axes separately and never add them to the steel conversion count.
+  const stretched = level.filter((beam) => beam.id.startsWith("s522-"));
+  expect(stretched.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
+  const bay = level.filter((beam) => beam.id.startsWith("pc-"));
+  expect(bay.map((beam) => beam.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
+  const timber = level.filter((beam) => beam.id.startsWith("s508-"));
+  expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
+  expect(level.length - studyBeams.length - stretched.length).toBe(84);
+  return { steelCount: 74 + studyBeams.length, stretched, bay, timber };
 }

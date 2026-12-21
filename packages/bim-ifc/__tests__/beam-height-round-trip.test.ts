@@ -22,7 +22,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { DEFAULT_SETTINGS, asRevision, elementTypeValue, elementsAabb, landImport, planIfcImport, type Beam, type BimElement, type ImportProduct, type ImportSource, type Level, type ModelState } from "@permitzip/bim-kernel";
 import { exportIfc, importIfc, readIfcSource } from "../src";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { expectedShowcaseSteelCount } from "./showcase-beams-support";
+import { showcaseBeamInventory } from "./showcase-beams-support";
 
 const PROJECT = { id: "6c1f0a52-7d3e-4b89-9a60-1e2d3c4b5a69", name: "Synthetic beam heights" };
 const READ = { sourceId: "rt", label: "Round trip", disciplines: ["architecture", "structure"] } as const;
@@ -165,19 +165,25 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId !== "struct.beam_precast");
     // S-503's two RB24/16 tie beams are plain beams whose type names the section; they go out as boxes and come back
     // as precast beams, since the importer reads the catalogue section they name.
-    // S-601 adds two girder and two double-tee envelopes, each a plain rectangular sweep.
-    const bay = originals.filter((e) => e.id.startsWith("pc-"));
-    expect(bay.map((e) => e.id).sort()).toEqual(["pc-dt-1", "pc-dt-2", "pc-it-1", "pc-it-2"]);
-    // S-506 adds two steel beams with their own section outline, which go out and come back as that outline.
-    // S-508's timber frame adds a plain rectangular beam along each side (#1513).
-    const timber = originals.filter((e) => e.id.startsWith("s508-"));
-    expect(timber.map((e) => e.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
-    const steel = expectedShowcaseSteelCount(originals);
+    const { steelCount, stretched, bay, timber } = showcaseBeamInventory(originals);
     const { back, after, of } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steel, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }] });
     for (const before of originals) {
       const got = of(before.id);
+      if (stretched.includes(before)) {
+        const want = line3d(showcase, before);
+        const actual = line3d(after, got);
+        const girder = before.id === "s522-girder";
+        expect([got.widthMm, got.depthMm]).toEqual(girder ? [305, 610] : [152, 305]);
+        expect(Math.hypot(got.end.x - got.start.x, got.end.y - got.start.y)).toBeCloseTo((girder ? 24 : 20) * 304.8, 1);
+        expect(actual.vertical).toBe(want.vertical);
+        for (const end of ["start", "end"] as const) {
+          expect(actual[end].x).toBeCloseTo(want[end].x, 1);
+          expect(actual[end].y).toBeCloseTo(want[end].y, 1);
+          expect(actual[end].z).toBeCloseTo(want[end].z, 1);
+        }
+      }
       if (bay.includes(before)) {
         expect(got.widthMm).toBe(before.widthMm);
         expect(got.depthMm).toBe(before.depthMm);

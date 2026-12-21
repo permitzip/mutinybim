@@ -12,6 +12,7 @@
  * - Renders all 12 Arch D construction sheets cleanly via `buildSheetSceneFor`
  * - Leaves the legacy `createDemoModel("f-a-demo")` mechanical fixture untouched
  */
+import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
@@ -1202,6 +1203,8 @@ describe("createShowcaseDemoModel", () => {
       "S-514",
       "S-520",
       "S-521",
+      "S-522",
+      "S-523",
       "S-601",
       "S-603",
       "S-604",
@@ -1471,6 +1474,13 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "S-520") {
         // One small plan of four columns, three footings and four dimensions, beside its note.
         expect(scene.primitives.length).toBeGreaterThan(100);
+      } else if (sh.number === "S-522") {
+        // Three lines and a schedule. Each mark must print on both the plan and the table.
+        const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        for (const mark of ["EN-G1", "EN-J1", "EN-J2"]) expect(labels.filter((label) => label === mark)).toHaveLength(2);
+        expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
+        expect(labels).toEqual(expect.arrayContaining([`24'-0"`, "GRAND TOTAL", `64'-0"`]));
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s522-basis")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -1543,10 +1553,17 @@ describe("createShowcaseDemoModel", () => {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("Section drawing: candidate");
         expect(plainSvg).toContain("Supplier reactions: missing");
+        expect(plainSvg).toContain("no owner assigned");
+        expect(plainSvg).toContain("evidence supplied 1, absent 1");
+        expect(plainSvg).toContain("Supplement revisions: 02 (1), 03 (1).");
+        expect(plainSvg).toContain("Supplied metadata only.");
         expect(plainSvg).toContain("Unseen instructions were not reviewed.");
         expect(plainSvg).toContain("0 of 6 ready. Ask for the pad height. It blocks 6 of 6 options.");
         expect(plainSvg).toContain("4 of 6 ready. Ask for the breaker rating. It blocks 2 of 6 options.");
         expect(plainSvg).toContain("Run the blocking-input script.");
+        // The longer intake note must end above the equipment options note.
+        const [intakeNote, optionsNote] = ["note-q005-intake-brief", "note-q005-blocking-input"].map((id) => scene.textBlocks!.find((b) => b.itemId === id)!);
+        expect(intakeNote!.origin.y + intakeNote!.layout.height).toBeLessThan(optionsNote!.origin.y);
       }
       if (sh.number === "G-704") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -2007,9 +2024,13 @@ describe("createShowcaseDemoModel", () => {
     for (const pad of studyPads) expect(pad.load.total).toBeGreaterThan(0);
     for (const id of studyIds) bay.add(id);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
-    const unsupported = ["s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
+    // S-522's joists touch the girder in plan, but neither end of any of its three beams
+    // has a column below it. Retain each end in the load path report.
+    const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
       "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt"];
-    expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => u.beamId).sort()).toEqual(unsupported.flatMap((id) => [id, id]).sort());
+    expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
+      unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
+    );
     expect([...lp.problems].sort()).toEqual(SHOWCASE_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(55); // 48 campus columns + S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint

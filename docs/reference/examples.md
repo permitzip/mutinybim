@@ -6204,19 +6204,30 @@ import { defineScript, documents } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
   reads: {},
-  parameters: {},
-  run(ctx) {
-    const source = { id: "coordination-page", revision: "02", sha256: "sha256:" + "a".repeat(64) };
+  parameters: { add_review_sheet: { type: "boolean", label: "Preview a synthetic brief sheet", default: true } },
+  run(ctx, values) {
+    const source = { id: "fixture-plan", revision: "02", sha256: "sha256:" + "a".repeat(64) };
     const intake = {
       project: "Synthetic workspace",
-      inventory: [{ pin: source, name: "Reviewed plan", project: "Synthetic workspace", group: "signed-original", codeHint: "A-10",
-        opened: "complete", signatureEvidence: "sha256:" + "b".repeat(64) }],
+      inventory: [
+        { pin: source, name: "Reviewed plan", project: "Synthetic workspace", group: "signed-original", codeHint: "PLAN", opened: "complete", signatureEvidence: "sha256:" + "b".repeat(64) },
+        { pin: { ...source, id: "draft-sheet" }, name: "Candidate draft", project: "Synthetic workspace", group: "editable", codeHint: "SECTION", opened: "complete" },
+        { pin: { ...source, id: "unsigned-plan" }, name: "Unsigned revision", project: "Synthetic workspace", group: "signed-original", codeHint: "PLAN", opened: "complete" },
+        { pin: { ...source, id: "round-02" }, name: "Supplement round 02", project: "Synthetic workspace", group: "supplement", opened: "complete" },
+        { pin: { ...source, id: "round-03", revision: "03" }, name: "Supplement round 03", project: "Synthetic workspace", group: "supplement", opened: "truncated" },
+        { pin: { ...source, id: "unknown-source" }, name: "Unclassified source", project: "Synthetic workspace", group: "undefined", opened: "not-read" },
+      ],
       confirmations: [{ requirementId: "plan", pin: source, reviewedBy: "Synthetic reviewer" }],
-      requirements: [{ id: "plan", label: "Approved plan", discipline: "structure", expectedKind: "signed-original", candidateCode: "A-10" },
-        { id: "reactions", label: "Equipment reactions", discipline: "structure", expectedKind: "editable", candidateCode: "R-01" }],
+      requirements: [
+        { id: "plan", label: "Approved plan", discipline: "structure", expectedKind: "signed-original", candidateCode: "PLAN", owner: "Synthetic designer" },
+        { id: "section", label: "Section drawing", discipline: "structure", expectedKind: "editable", candidateCode: "SECTION", owner: "Synthetic designer" },
+        { id: "loads", label: "Supplier reactions", discipline: "structure", expectedKind: "supplement", candidateCode: "LOADS" },
+      ],
     };
-    const board = documents.projectIntakeBoard(intake);
-    ctx.report("Review intake missing items", board.requirements.map((requirement) => ({ id: requirement.id, status: requirement.status })));
+    const board = documents.projectIntakeBoard(intake, "v2");
+    ctx.report("Review intake missing items", board.requirements.map((requirement) => ({ id: requirement.id, status: requirement.status, owner: requirement.owner ?? "no owner assigned" })));
+    ctx.report("Intake counts", board.counts);
+    ctx.report("Intake receipt", { schema: board.schema, basis: board.basis, sha256: board.sha256 });
     const snapshot = documents.portableDisciplineBrief({
       intake, discipline: "structure", scope: ["Coordinate equipment opening"], permission: "preview-and-ask", importedInstructions: "truncated",
       facts: [{ id: "current", field: "Approved position", statement: "Opening aligns to the grid shown on the reviewed plan.", discipline: "structure", basis: source, visibility: "discipline" },
@@ -6224,6 +6235,7 @@ export default defineScript({
       decisions: [{ id: "reactions", label: "Confirm the support reactions", ownerRole: "Designer" }],
     });
     ctx.report("Portable Markdown brief", snapshot.markdown);
+    if (!values.add_review_sheet) return;
     const sheet = documents.sheet(ctx, { number: "Q-006", name: "Synthetic discipline brief preview" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("brief-proof"), ownerId: sheet, at: { x: 41, y: 52 }, width: 625,
       paragraphs: [
@@ -6690,12 +6702,14 @@ Run it: `npm run example -- print-proof`, or paste it to an assistant connected 
  * Print Proof: put a plan on a sheet, then check the printed sheet against the model.
  * A storage room drawn in the middle of an office prints its name and number on top of the
  * office's, so the proof reports two collisions. A separate sheet note crosses the left border.
+ * The proof also gives the sheet's print hash: keep it with the checked page to tell later which pages changed.
  */
 import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
 
+// Keep the example clear of existing Showcase labels and crop to just these rooms.
+const at = (x: number, y: number) => ({ x: units.ft(2100 + x), y: units.ft(1400 + y) });
 const square = (x: number, y: number, w: number) => [
-  { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
-  { x: units.ft(x + w), y: units.ft(y + w) }, { x: units.ft(x), y: units.ft(y + w) },
+  at(x, y), at(x + w, y), at(x + w, y + w), at(x, y + w),
 ];
 
 export default defineScript({
@@ -6708,13 +6722,51 @@ export default defineScript({
     const level = building.level(ctx, { name: "Proof Level", elevation: units.ft(0) });
     building.space(ctx, { level, number: "101", name: "Office", outline: square(2, 2, 12) });
     building.space(ctx, { level, number: "102", name: "Storage", outline: square(6, 6, 4) });
-    const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48 });
+    const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48, crop: { from: at(0, 0), to: at(16, 16) } });
     const sheet = documents.sheet(ctx, { number: "A-901", name: "PRINT PROOF SAMPLE", discipline: "architecture" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
     // The built-in ARCH D border is 12.7 mm in. Keep the note clear of the plan.
     drafting.note(ctx, { view: sheet, at: { x: units.mm(8), y: units.mm(60) }, width: units.mm(120), text: "VERIFY CLEARANCES" });
     const proof = documents.proofSheet(ctx, sheet, { kinds: ["collision", "note_overhang"] });
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof);
+    // The hash covers the native drawing. Check linked backgrounds, host-supplied pictures and the finished PDF separately.
+    const first = documents.pageRevisionSet([], [proof]);
+    ctx.report("Page register", first);
+    ctx.report("Recheck", documents.pageRevisionSet(first.latest, [documents.proofSheet(ctx, sheet)]));
+    ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
+  },
+});
+```
+
+## Draw a pocket door beside a cased opening
+
+One wall and a schedule comparing the leafless opening with a pocket door. Set showcase to inspect A-102 and A-103 without edits.
+
+Run it: `npm run example -- pocket-and-casing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pocket-and-casing.ts`](../../packages/bim-script/examples/pocket-and-casing.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Set showcase to read the pair already drawn on A-102 and listed on A-103.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  parameters: { showcase: { type: "boolean", label: "Read the Showcase Door Schedule", default: false } },
+  run(ctx, { showcase }) {
+    let schedule = "Door Schedule";
+    if (!showcase) {
+      ctx.note({ publicNote: "Compare a cased passage and a pocket door on one sample wall." });
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      const wall = building.wall(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) },
+        thickness: units.in(6), height: units.ft(9) });
+      building.opening(ctx, { wall, along: units.ft(3), width: units.in(36), height: units.in(84), mark: "CO201" });
+      building.door(ctx, { wall, along: units.ft(10), width: units.in(36), height: units.in(84), mark: "D201", pocket: true, operation: "sliding_right" });
+      schedule = documents.schedule(ctx, { name: "Doors and cased openings", classes: ["arch.door", "arch.cased_opening"],
+        columns: ["mark", "type", "width", "height", "swing"] });
+    }
+    const rows = documents.scheduleRows(ctx, schedule).rows.filter(row => row.cells.mark === "CO201" || row.cells.mark === "D201");
+    ctx.report("Opening operations", rows.map(row => ({ mark: row.cells.mark, operation: row.cells.swing })));
   },
 });
 ```
@@ -11303,8 +11355,8 @@ export default defineScript({
     const view = documents.view3d(ctx, { name: "Structural work with discipline context", projection: "orthographic", lookFrom: "south_west" });
     documents.setView(ctx, view, { discipline: "structure" });
     ctx.report("Structural 3D discipline", {
-      beam: beam.id,
-      architectureContext: wall.id,
+      beam,
+      architectureContext: wall,
       mechanicalContext: unit.id,
       view: documents.viewSettings(ctx, view),
       note: "The beam is in ink; the wall and packaged unit remain visible as halftone context. This demonstrates view display only, not a design check.",
@@ -14902,7 +14954,8 @@ export default defineScript({
   run(ctx, values) {
     const result = building.storeyWallFacePartCopy(ctx, values.showcase ? {
       sourcePartId: "rec-remap", sourceWallId: "w-l1-studio-div", targetWallId: "w-l2-core", copyId: "rec-remap-l2",
-      targetStation: units.mm(900), targetSide: -1,
+      // Between Q-201 and the wet wall. CO201 now occupies the original 900 mm station.
+      targetStation: units.mm(5500), targetSide: -1,
       circuit: { sourceLinkId: "ckt-lp-remap", copyLinkId: "ckt-lp-remap-l2", panelId: "lp-1", position: 19 },
       ...(values.digest ? { reviewDigest: values.digest } : {}),
     } : {
@@ -17662,6 +17715,44 @@ export default defineScript({
       ctx.note({ publicNote: "Demonstrated the wall-base clearance check on a raised slab and corrected the wall head while preserving the designed offset." });
     }
     ctx.label("Check and correct a wall-to-slab junction");
+  },
+});
+```
+
+## Refusal repair hints
+
+Probes a known occupied level ID on the synthetic Showcase and reports one scoped repair hint without saving edits.
+
+Run it: `npm run example -- refusal-repair-hints --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/refusal-repair-hints.ts`](../../packages/bim-script/examples/refusal-repair-hints.ts).
+
+```ts
+/**
+ * Read an exact repair hint from a refused edit on a synthetic Showcase.
+ * The caller sees the remedy and revision basis. This example does not retry.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["sheet"] },
+  parameters: {},
+  notes: { publicNote: "Probe a level ID already in use on the synthetic Showcase and report the suggested action. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    const sheet = ctx.model.find("sheet-s101");
+    if (!level || sheet?.kind !== "sheet") {
+      ctx.report("Refusal repair hint", { note: "Open the synthetic Showcase to try a known level ID." });
+      return;
+    }
+    try {
+      ctx.edit({ type: "create_level", levelId: level.id, name: "Synthetic refusal witness", elevationMm: 0 });
+    } catch (error) {
+      const refusal = scriptRefusalOf(error, { repairHint: true });
+      if (refusal?.repair_hint?.action !== "use_fresh_id") throw error;
+      ctx.report("Refusal repair hint", { sheet: sheet.number, ...refusal });
+      return;
+    }
+    throw new Error("The ID was expected to be in use. No edits are returned.");
   },
 });
 ```
