@@ -383,8 +383,9 @@ export interface RenderScriptRequestsOptions {
    * Optional lazy loader for linked-model backgrounds. Invoked once per
    * `renderScriptRequests` call with the deduplicated list of views touched by
    * the requests (standalone views and every viewport's view on requested sheets).
+   * When drawing apart, the signal stops further reads on timeout or cancellation.
    */
-  readonly loadBackgrounds?: (views: readonly ViewElement[]) => Promise<ViewBackgrounds>;
+  readonly loadBackgrounds?: (views: readonly ViewElement[], signal?: AbortSignal) => Promise<ViewBackgrounds>;
   /**
    * Linked models (the host's linked index) drawn as halftone context in saved
    * 3D views, inside each view's crop box (`linked-3d.ts` in the kernel). A

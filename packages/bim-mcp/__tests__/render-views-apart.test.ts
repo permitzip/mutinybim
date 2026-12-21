@@ -15,7 +15,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import type { LinkedSurfaceSource, ModelState } from "@permitzip/bim-kernel";
+import { executeCommand, type LinkedSurfaceSource, type ModelState } from "@permitzip/bim-kernel";
 import { LOCAL_SCHEMAS, createBimToolServer, renderScriptRequests, ViewRenderers, VIEW_RENDER_LIMITS, type BimToolHost } from "@permitzip/bim-mcp";
 import { createLocalHost, startInMemoryModelServer, starterModel } from "@permitzip/bim-mcp/local";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
@@ -99,6 +99,49 @@ describe("limits, with a stand-in for the renderer", () => {
     // The second went to the first's renderer, still loaded.
     expect(children).toHaveLength(1);
     expect(renderers.stats()).toEqual({ running: 0, waiting: 0, idle: 1 });
+  });
+
+  function withPlan() {
+    const result = executeCommand(small, { type: "create_view", viewId: "a", name: "Plan", viewType: "floor_plan", props: { level: "level-1" } });
+    if (!result.ok) throw new Error(result.error.message);
+    return result.model;
+  }
+
+  it("admits linked plan loads only after taking a turn and stops them on cancellation", async () => {
+    const model = withPlan();
+    const renderers = pool("process.send({ done: true })", { maxRunning: 1, maxQueued: 0 });
+    const controller = new AbortController();
+    const load = jest.fn(async () => ({}));
+    controller.abort();
+    await expect(renderers.render(model, [view("a")], { loadBackgrounds: load, signal: controller.signal })).rejects.toThrow("nobody was waiting");
+    expect(load).not.toHaveBeenCalled();
+
+    const during = new AbortController();
+    let loading: AbortSignal | undefined;
+    const pending = renderers.render(model, [view("a")], {
+      signal: during.signal,
+      loadBackgrounds: async (_, signal) => {
+        loading = signal;
+        during.abort();
+        return new Promise<never>(() => {});
+      },
+    });
+    await expect(pending).rejects.toThrow("nobody was waiting");
+    expect(loading?.aborted).toBe(true);
+    expect(children).toHaveLength(0);
+    expect(renderers.stats().running).toBe(0);
+  });
+
+  it("counts linked plan loading against the same queue and deadline as drawing", async () => {
+    const model = withPlan();
+    const renderers = pool("process.send({ done: true })", { maxRunning: 1, maxQueued: 0, timeoutMs: 150 });
+    const load = jest.fn(async () => ({}));
+    const pending = renderers.render(model, [view("a")], { loadBackgrounds: async () => new Promise<never>(() => {}) });
+    await expect(renderers.render(model, [view("a")], { loadBackgrounds: load })).rejects.toThrow("other scripts");
+    expect(load).not.toHaveBeenCalled();
+    await expect(pending).rejects.toThrow("ran past");
+    expect(renderers.stats().running).toBe(0);
+    expect(children).toHaveLength(0);
   });
 
   it("stops at once when nobody waits any more, drawing or queued", async () => {

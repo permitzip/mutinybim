@@ -2,7 +2,7 @@
 import type { ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Socket } from "node:net";
-import { elementEntries, encodeMeshFile, meshFileBodies, meshFileDigestsOf, type LinkedSurfaceElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementEntries, encodeMeshFile, meshFileBodies, meshFileDigestsOf, type LinkedSurfaceElement, type ModelState, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
 import type { ScriptRenderedImage } from "../host";
@@ -97,10 +97,24 @@ export class ViewRenderers {
   /** `renderScriptRequests` in a process apart, within the limits. */
   async render(model: ModelState, requests: readonly ScriptRenderRequest[], opts: RenderViewsOptions = {}): Promise<readonly ScriptRenderedImage[]> {
     if (requests.length === 0) return [];
-    const backgrounds = await renderBackgrounds(model, requests, opts);
     const deadline = Date.now() + this.limits.timeoutMs;
     await this.turn(deadline, opts.signal);
     try {
+      if (!opts.loadBackgrounds) return await this.draw(model, requests, opts, deadline);
+      // Loading a hosted plan can open several linked files. It takes the
+      // same turn and time as drawing, even when a loader is slow to stop.
+      const load = opts.loadBackgrounds;
+      const timeout = AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+      const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+      const stopped = () => new RenderJobError(opts.signal?.aborted ? STOPPED : lateDrawing(this.limits.timeoutMs));
+      if (signal.aborted || Date.now() >= deadline) throw stopped();
+      const backgrounds = await new Promise<ViewBackgrounds>((resolve, reject) => {
+        const stop = () => reject(stopped());
+        signal.addEventListener("abort", stop, { once: true });
+        renderBackgrounds(model, requests, { ...opts, loadBackgrounds: views => load(views, signal) })
+          .then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+      });
+      if (signal.aborted || Date.now() >= deadline) throw stopped();
       return await this.draw(model, requests, { ...opts, backgrounds }, deadline);
     } finally {
       this.running -= 1;
@@ -176,7 +190,7 @@ export class ViewRenderers {
         if ("image" in message) images[message.index] = { ...message.image, png: Buffer.from(message.image.png) };
         else if (message.refused) refused.push(message.refused);
       };
-      const timer = setTimeout(() => finish(`The drawing ran past ${seconds(this.limits.timeoutMs)} and was stopped. ${SMALLER}`), Math.max(0, deadline - Date.now()));
+      const timer = setTimeout(() => finish(lateDrawing(this.limits.timeoutMs)), Math.max(0, deadline - Date.now()));
       const memory = setInterval(() => {
         if ((residentMb(child.pid) ?? 0) > this.limits.memoryMb) finish(`The drawing used more than ${this.limits.memoryMb.toLocaleString("en-US")} MB of memory and was stopped. ${SMALLER}`);
       }, MEMORY_WATCH_MS);
@@ -217,6 +231,7 @@ export class ViewRenderers {
         addOns: modelStatePackSet(model)?.packs.map((p) => `${p.manifest.id}@${p.manifest.version}`) ?? [],
       },
     });
+    if (stopped()) return;
     const rows = elementEntries(elements);
     for (let at = 0; at < rows.length && !stopped(); at += PIECE) {
       await post({ elements: rows.slice(at, at + PIECE).map(([, el]) => el) });
@@ -228,9 +243,11 @@ export class ViewRenderers {
         await breathe();
       }
     }
+    if (stopped()) return;
     for (const digest of meshFileDigestsOf(elements)) {
+      if (stopped()) return;
       const mesh = meshFileBodies.exactMesh(digest);
-      if (!mesh || stopped()) continue;
+      if (!mesh) continue;
       await post({ digest, meshFile: encodeMeshFile(mesh.positions, mesh.indices) });
       await breathe();
     }
@@ -276,6 +293,7 @@ export class ViewRenderers {
   }
 }
 
+const lateDrawing = (ms: number) => `The drawing ran past ${seconds(ms)} and was stopped. ${SMALLER}`;
 const STOPPED = "The pictures were stopped: nobody was waiting for them any more.";
 const seconds = (ms: number) => `${Number((ms / 1000).toFixed(ms < 10_000 ? 1 : 0))} s`;
 

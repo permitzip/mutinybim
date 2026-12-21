@@ -966,15 +966,19 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       renderImages: async (_extra, args, model, requests, context) => {
         const id = model.modelId;
         const read = context?.pinnedSheet || args.model_id === id ? planSource(id, context?.pinnedSheet) : undefined;
-        const allowed = context?.pinnedSheet?.verify ?? (async () => !!await accessTo(id) && await db.assistantGrantExists(grant.grantId));
+        const branch = context?.linkedSources?.length && parseBranchModelId(id);
+        // A proposal can lose access to Main's linked geometry while its own model stays readable.
+        const allowed = context?.pinnedSheet?.verify ?? (branch
+          ? () => canReadProposalLinks(id, branch.baseModelId)
+          : async () => !!await accessTo(id) && await db.assistantGrantExists(grant.grantId));
         // In a process of its own: a heavy view must never hold up everyone else on this server.
         const images = await renderViewsApart(model, requests, {
           ...(context?.signal ? { signal: context.signal } : {}),
           ...(context?.onNote ? { onNote: context.onNote } : {}),
           ...(context?.linkedSources ? { linked3d: context.linkedSources } : {}),
-          ...(read ? { loadBackgrounds: views => scriptPlans(model, views, read, allowed) } : {}),
+          ...(read ? { loadBackgrounds: (views, signal) => scriptPlans(model, views, read, async () => !signal?.aborted && await allowed()) } : {}),
         });
-        if (read && !await allowed()) throw new Error("The model is no longer available.");
+        if (!await allowed()) throw new Error("The model is no longer available.");
         return images;
       },
       ...(options.runAnalyses ? { runAnalyses: options.runAnalyses } : {}),
