@@ -109,6 +109,7 @@ export const FOOTING_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "width", kind: "field", path: "width", heading: "WIDTH" },
     { id: "depth", kind: "field", path: "depth", heading: "LENGTH" },
     { id: "thickness", kind: "field", path: "thickness", heading: "THICKNESS" },
+    { id: "bottom_steps", kind: "field", path: "bottom_steps", heading: "BOTTOM" },
     { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", total: true },
   ],
   filters: [{ path: "mark", op: "contains", value: "FB-" }],

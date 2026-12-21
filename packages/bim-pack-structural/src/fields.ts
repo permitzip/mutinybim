@@ -341,12 +341,12 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
       const o = readFootingOutline(el.values);
       return o.kind === "invalid" ? null : o.kind === "ok" ? perimeter(o.points) : 2 * (Math.abs(el.size.x) + Math.abs(el.size.y));
     }),
-    // Footing thickness: a pad's stated or 18 in.; any other footing's stated one, as its body and volume
+    // A stepped footing stores a maximum for its envelope. Only a uniform footing has a single thickness.
     mmLength(
       "thickness",
       "Thickness",
       ["struct.footing"],
-      (el, els) => el.kind === "component" ? drawnFootingThicknessMm(els, el) : null,
+      (el, els) => el.kind === "component" && readFootingSteps(el.values).kind === "none" ? drawnFootingThicknessMm(els, el) : null,
       locked("Set struct.footing_thickness_mm on the footing or its type."),
       READS_TYPE,
     ),
