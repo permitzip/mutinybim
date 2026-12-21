@@ -77,11 +77,11 @@ const DEFAULT_NORMAL_CONTOURS = [10, 20, 30, 50] as const;
 const DEFAULT_EGRESS_CONTOURS = [0.1, 1.0] as const;
 const DEFAULT_SITE_CONTOURS = [0.5, 1.0, 2.0, 5.0] as const;
 
-const NORMAL_CONTOUR_COLORS: readonly string[] = ["#64748b", "#0284c7", "#0d9488", "#16a34a"];
+const NORMAL_CONTOUR_COLORS: readonly string[] = ["#64748b", "#0369a1", "#0f766e", "#15803d"];
 const EGRESS_CONTOUR_STYLES: readonly { readonly color: string; readonly dash?: readonly number[] }[] = [
   { color: "#dc2626" }, // 0.1 fc minimum threshold (solid crimson)
-  { color: "#0284c7", dash: [1.6, 1.0] }, // 1.0 fc average threshold (dashed cyan-blue)
-  { color: "#0d9488", dash: [0.8, 0.8] },
+  { color: "#0369a1", dash: [1.6, 1.0] }, // 1.0 fc average threshold (dashed blue)
+  { color: "#0f766e", dash: [0.8, 0.8] },
 ];
 
 interface GridZoneInput {
@@ -295,8 +295,9 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
     }
     for (const s of res.spaces) zones.push(s);
     overallPass = res.pass;
-    legendTitle = `PHOTOMETRICS (NORMAL) — ${res.pass ? "PASS" : "FAIL"}`;
-    legendMetrics = `AVG ${res.overallAvgFc.toFixed(1)} FC | MIN ${res.overallMinFc.toFixed(1)} FC | LPD ${res.overallLpdWPerSqFt.toFixed(2)} W/SF`;
+    overallChecked = res.status !== "not_checked";
+    legendTitle = !overallChecked ? "NORMAL LIGHTING - NOT CHECKED" : `PHOTOMETRICS (NORMAL) — ${res.pass ? "PASS" : "FAIL"}`;
+    legendMetrics = !overallChecked ? "Preview only. Verify photometric profiles and input watts." : `AVG ${res.overallAvgFc.toFixed(1)} FC | MIN ${res.overallMinFc.toFixed(1)} FC | LPD ${res.overallLpdWPerSqFt.toFixed(2)} W/SF`;
   }
 
   if (zones.length === 0 && overallChecked) return;
@@ -331,8 +332,8 @@ function drawPhotometricOverlay(ctx: ViewGraphicsContext, rawHints: unknown): vo
       const level = levels[li]!;
       const style =
         mode === "egress"
-          ? (EGRESS_CONTOUR_STYLES[li % EGRESS_CONTOUR_STYLES.length] ?? { color: "#0284c7" })
-          : { color: NORMAL_CONTOUR_COLORS[li % NORMAL_CONTOUR_COLORS.length] ?? "#0284c7", dash: li % 2 === 1 ? ([1.5, 1.0] as const) : undefined };
+          ? (EGRESS_CONTOUR_STYLES[li % EGRESS_CONTOUR_STYLES.length] ?? { color: "#0369a1" })
+          : { color: NORMAL_CONTOUR_COLORS[li % NORMAL_CONTOUR_COLORS.length] ?? "#0369a1", dash: li % 2 === 1 ? ([1.5, 1.0] as const) : undefined };
 
       for (const zone of zones) {
         const color = previews.has(zone) ? "#475569" : style.color;

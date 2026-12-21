@@ -237,6 +237,66 @@ describe("bim-script linked-IFC clash detection", () => {
     for (const f of findings) expect(f.message).toMatch(/linked bounds/i);
   });
 
+  it("keeps only the uphill panel clearance against a closed sloping slab in both script reports", async () => {
+    // At the slab top, z = 1000 - (x + y)/5. Both zones overlap the index bounds.
+    const a = [0, 0, -1000], b = [10000, 0, -1000], c = [0, 10000, -1000], d = [0, 0, 1000];
+    const linkedSources: LinkedSurfaceSource[] = [{ modelId: "structure", label: "Structure", elements: [{
+      globalId: "deck", name: "Slope", kind: "slab", ifcClass: "IfcSlab",
+      box: [0, 0, -1000, 10000, 10000, 1000], trianglesMm: [a,c,b, a,b,d, b,c,d, c,a,d].flat(),
+    }] }];
+    const script = defineScript({
+      kind: "layout", reads: { all: true, linked: true }, parameters: {},
+      run(ctx) {
+        for (const [id, x] of [["uphill", 2000], ["downhill", 7500]] as const) {
+          equipment.place(ctx, { id, type: "builtin:panelboard-225-480@3", mark: id,
+            level: "L1", at: { x: units.mm(x), y: units.mm(1000) } });
+        }
+        const options = { onlyRules: ["clearance-intrusion"], scope: "all" } as const;
+        ctx.report("full", checks.clashes(ctx, options).map(f => [f.elementIds, f.message]));
+        ctx.report("compact", checks.clashReport(ctx, { ...options, detail: "compact" }).findings?.map(f => [f.elementIds, f.message]));
+      },
+    });
+    const slice = modelSliceSchema.parse(sliceModel(baseModel(), script.manifest.reads, [], serverProtocol().features, {}, { linkedSources }));
+    const result = await runScript(script, { slice, values: {}, scriptHash: "linked-zone" });
+    expect(result.kind).toBe("edits");
+    if (result.kind !== "edits") return;
+    for (const label of ["full", "compact"]) expect(result.report?.find(r => r.label === label)?.value).toEqual([
+      [["uphill"], expect.stringMatching(/^Linked bounds overlap .*Verify in section.*Slope/)],
+    ]);
+  });
+
+  it("uses the linked slab height at a seat and still detects local movement in a script slice", async () => {
+    const linkedSources: LinkedSurfaceSource[] = [{ modelId: "structure", label: "Structure", elements: [{
+      globalId: "deck", name: "Slope", kind: "slab", ifcClass: "IfcSlab",
+      box: [0, 0, 1500, 4000, 4000, 2500],
+      trianglesMm: [0,0,1500, 4000,0,2500, 4000,4000,2500, 0,0,1500, 4000,4000,2500, 0,4000,1500],
+    }] }];
+    const script = defineScript({
+      kind: "layout", reads: { all: true, linked: true }, parameters: {},
+      run(ctx) {
+        const { mm } = units;
+        const definition = parts.part("Sample", { type: "Unit", category: "mechanical_equipment" })
+          .box({ length: mm(500), width: mm(500), height: mm(400) }).build();
+        ctx.edit({ type: "save_part_types", types: [{ typeId: "test.unit", definition }] });
+        for (const [id, x] of [["seated", 2000], ["moved", 3000]] as const) {
+          equipment.place(ctx, { id, level: "L1", type: "test.unit", mark: id, at: { x: mm(x), y: mm(1000) }, height: mm(2000) });
+          ctx.edit({ type: "set_part_host", ids: [id], host: {
+            kind: "linked", referenceId: "structure", globalId: "deck", surface: "roof", name: "Slope", topMm: 2000,
+          } });
+        }
+        const options = { onlyRules: ["floating-equipment"], scope: "all" } as const;
+        ctx.report("seats", checks.clashes(ctx, options).map(f => f.elementIds));
+        ctx.report("local", checks.clashes(ctx, { ...options, includeLinked: false }).length);
+      },
+    });
+    const slice = sliceModel(baseModel(), script.manifest.reads, [], serverProtocol().features, {}, { linkedSources });
+    const result = await runScript(script, { slice, values: {}, scriptHash: "linked-seat" });
+    expect(result.kind).toBe("edits");
+    if (result.kind !== "edits") return;
+    expect(result.report?.find(r => r.label === "seats")?.value).toEqual([["moved"]]);
+    expect(result.report?.find(r => r.label === "local")?.value).toBe(0);
+  });
+
   it("checks the swept service against linked deck faces, including drops, lateral offsets and bounds-only links", async () => {
     // Two pitched faces at z = 1500 + x/4 over a 4 m square. The same bounding
     // box also covers a low duct and a high drop that both miss the slope.
