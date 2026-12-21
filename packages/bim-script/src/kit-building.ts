@@ -2,8 +2,10 @@ import { sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-a
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
+import { componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
+import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
+import { joinFootings as joinFootingsImpl, type JoinFootingsResult, type JoinFootingsSpec } from "./kit-footing-join";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import {
   BOUNDING_ELEMENT_POINT,
@@ -141,7 +143,7 @@ import {
   DOOR_OPERATION_KEY, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   encodeGlazingDividers, readGlazingDividers, resolveDoorOperation, type GlazingDividers,
 } from "@permitzip/bim-pack-architecture";
-import { BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
+import { straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, sectionProblem, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
@@ -161,6 +163,7 @@ import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
+import { foundationAnchors } from "./kit-foundation-anchors";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
@@ -172,7 +175,7 @@ import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-prev
 export type { SpaceImpact } from "./space-impact";
 export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDeleteReference, SpaceDeleteRelationship } from "./space-delete-preview";
 import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
-import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, sliceOf } from "./working";
+import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, reportKeys, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
 import { prepareHostedFinish, type HostedFinishSpec, type HostedFinishResult } from "./hosted-finish";
 export type { HostedFinishReceipt, HostedFinishResult, HostedFinishSpec } from "./hosted-finish";
@@ -239,6 +242,51 @@ export interface PlanAreaRead {
 export interface PlanPoint {
   readonly x: Measure;
   readonly y: Measure;
+}
+
+/** `building.slabEdge`: a turned-down or thickened edge on a slab. */
+export interface SlabEdgeSpec {
+  /** Names it on the slab (letters, digits, `_ . -`, at most 40). Saying a name the slab already has changes that one. Default: a fresh id. */
+  readonly id?: string;
+  /** The first outline edge it follows, counted from 0 as the outline was drawn (edge i runs from outline point i to the next). Not needed when changing a thickening that exists. */
+  readonly edge?: number;
+  /** How many contiguous edges from `edge`; default 1. A run mitres at each corner it turns, convex or reflex. */
+  readonly edges?: number;
+  /** How far it reaches in from the slab's edge. */
+  readonly width: Measure;
+  /** How far it hangs below the slab's underside. */
+  readonly depth: Measure;
+  /** `rectangular` (default) or `tapered`: narrowing to `bottomWidth` at its bottom. */
+  readonly profile?: "rectangular" | "tapered";
+  readonly bottomWidth?: Measure;
+}
+const SLAB_EDGE_KEYS = knownOptionKeys<SlabEdgeSpec>({ id: true, edge: true, edges: true, width: true, depth: true, profile: true, bottomWidth: true });
+
+/** `building.slabEdges`: one slab's outline edges and the turned-down edges on it. */
+export interface SlabEdgesRead {
+  readonly slabId: string;
+  /** The outline's edges as stored: edge i runs from `from` to `to`. */
+  readonly edges: readonly { readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly length: Measure }[];
+  readonly thickenings: readonly {
+    readonly id: string;
+    readonly profile: "rectangular" | "tapered";
+    readonly width: Measure;
+    readonly depth: Measure;
+    readonly bottomWidth?: Measure;
+    /** `bound`: it draws and is measured. `unresolved`: its edge is gone from the outline. `invalid`: it no longer fits (too wide now, or it overlaps another). */
+    readonly state: "bound" | "unresolved" | "invalid";
+    readonly reason?: string;
+    /** Outline edges it follows now, as stored (bound only). */
+    readonly edges: readonly number[];
+    /** Its concrete below the slab's underside (bound only; 0 otherwise). */
+    readonly volume: Measure;
+  }[];
+  /** The slab's own volume: plan area (holes out) × thickness. Never includes a turned-down edge. */
+  readonly slabVolume: Measure;
+  /** The turned-down edges' concrete alone, a share of the element's `qto.volume` (`qto.volume_edge_thickening`). */
+  readonly thickeningVolume: Measure;
+  /** Slab plus turned-down edges, the element's `qto.volume`; the two never overlap, so nothing is counted twice. */
+  readonly totalVolume: Measure;
 }
 
 export type { NativeLevelCoverageRequest, NativeLevelCoverageSelection, NativeLevelCoverage, NativeLevelCoverageRow } from "@permitzip/bim-kernel";
@@ -1224,6 +1272,10 @@ function sweepSectionCorners(section: readonly { readonly x: number; readonly y:
   const last = section[section.length - 1];
   return section.length > 3 && first && last && first.x === last.x && first.y === last.y ? section.length - 1 : section.length;
 }
+const MAT_KEYS = knownOptionKeys<RebarMatSpec & { level: string }>({
+  level: true, at: true, xLength: true, yLength: true, xCount: true, yCount: true, diameter: true, spacing: true,
+  bottomCenter: true, lower: true, clearGap: true, mark: true,
+});
 const SWEEP_OPTIONS = knownOptionKeys<Parameters<typeof building.sweep>[1]>({ level: true, points: true, closed: true, section: true, side: true, base: true, material: true, mark: true, id: true });
 const SWEEP_ALONG_WALL_OPTIONS = knownOptionKeys<Parameters<typeof building.sweepAlongWall>[2]>({ section: true, side: true, height: true, extend: true, material: true, mark: true, id: true });
 const DOOR_OPTIONS = knownOptionKeys<DoorSpec>({
@@ -1248,7 +1300,7 @@ const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({
   values: true, id: true,
 });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
-  level: true, type: true, at: true, height: true, rotationDeg: true, mark: true,
+  level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
   values: true, onSlab: true, onWall: true, mount: true, zone: true, id: true,
 });
 
@@ -1729,6 +1781,78 @@ export const building = {
     ctx.edit({ type: "set_element_placement", elementId: floor.id,
       placement: { ...floor.placement, holes: [...(floor.placement.holes ?? []), ring] } });
     return floor.id;
+  },
+  /**
+   * A turned-down or thickened edge on a slab: concrete `width` wide inside its edge, hanging `depth` below its underside
+   * (`profile: "tapered"` narrows it to `bottomWidth` at the bottom). Name the first outline `edge` (and `edges` to follow
+   * more than one, mitred at each corner, convex or reflex); say the same `id` again to change it. The slab's thickness and outline
+   * are untouched, so thermal and structural readers of them see no change; its `qto.volume` gains the edge concrete and
+   * `qto.volume_edge_thickening` reports it alone. Refused: a width or depth of 0 or less (or over 5 m), a taper that isn't
+   * narrower at the bottom, a band too wide for its edge (it would close up, cross the slab's other edges or reach a hole) and
+   * one that overlaps another. Edits to the slab's outline carry it; if its edge is cut away it stays on the slab, unbound and
+   * unmeasured, until the edge returns or `building.removeSlabEdge` removes it. Returns its id.
+   */
+  slabEdge(ctx: ScriptContext, slabId: string, spec: SlabEdgeSpec): string {
+    assertKnownOptions(spec, SLAB_EDGE_KEYS, "slabEdge");
+    const slab = ctx.model.get(slabId);
+    if (slab.kind !== "slab") throw new ScriptRunError(`${slabId} is a ${String(slab.kind)}; building.slabEdge turns down the edges of a slab.`);
+    const id = spec.id ?? ctx.id("slab-edge");
+    ctx.edit({
+      type: "set_slab_edge_thickening",
+      slabId,
+      thickeningId: id,
+      thickening: {
+        ...(spec.edge !== undefined ? { edge: spec.edge } : {}),
+        ...(spec.edges !== undefined ? { edgeCount: spec.edges } : {}),
+        widthMm: mm(spec.width, "Width"),
+        depthMm: mm(spec.depth, "Depth"),
+        ...(spec.profile ? { profile: spec.profile } : {}),
+        ...(spec.bottomWidth ? { bottomWidthMm: mm(spec.bottomWidth, "Bottom width") } : {}),
+      },
+    });
+    return id;
+  },
+  /** Remove one turned-down edge from a slab (an unbound one too). */
+  removeSlabEdge(ctx: ScriptContext, slabId: string, id: string): void {
+    ctx.edit({ type: "set_slab_edge_thickening", slabId, thickeningId: id, thickening: null });
+  },
+  /**
+   * Read only. A slab's outline edges as stored (so `building.slabEdge` can name one), its turned-down edges with
+   * whether each is bound, and the concrete: the slab's own, the edges' alone, and the total the takeoff reads.
+   */
+  slabEdges(ctx: ScriptContext, slabId: string): SlabEdgesRead {
+    const slab = ctx.model.get(slabId);
+    if (slab.kind !== "slab") throw new ScriptRunError(`${slabId} is a ${String(slab.kind)}; building.slabEdges reads a slab.`);
+    const m3 = (v: number): Measure => measure("volume", v, "m3");
+    const len = (v: number): Measure => measure("length", v, "mm");
+    const n = slab.outline.length;
+    const ccw = outlineCcw(slab.outline);
+    const reversed = ccw.length === n && n > 0 && ccw[0] !== slab.outline[0];
+    // A counter-clockwise outline edge as the stored edge it is: a clockwise outline is walked backwards.
+    const stored = (e: number): number => (reversed ? (((n - 2 - e) % n) + n) % n : e);
+    const read = readSlabEdgeThickenings(slab, onWorkingIfAny(ctx, unitSystemOf) ?? "imperial");
+    const rows = slab.outline.map((from, edge) => {
+      const to = slab.outline[(edge + 1) % n]!;
+      return { edge, from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y }, length: len(Math.hypot(to.x - from.x, to.y - from.y)) };
+    });
+    const rings = measuredPlanRings(slab);
+    const slabVolume = rings ? (rings.netAreaMm2 * slab.thickness) / 1e9 : 0;
+    const thickenings: SlabEdgesRead["thickenings"][number][] = (slab.edgeThickenings ?? []).map((t) => {
+      const bound = read.resolved.find((r) => r.thickening.id === t.id);
+      const dormant = read.dormant.find((d) => d.thickening.id === t.id);
+      return {
+        id: t.id,
+        profile: t.profile,
+        width: len(t.widthMm),
+        depth: len(t.depthMm),
+        ...(t.bottomWidthMm !== undefined ? { bottomWidth: len(t.bottomWidthMm) } : {}),
+        state: bound ? "bound" : dormant?.state ?? "unresolved",
+        ...(dormant ? { reason: dormant.reason } : {}),
+        edges: bound ? bound.edges.map(stored).sort((a, b) => a - b) : [],
+        volume: m3(bound?.volumeM3 ?? 0),
+      };
+    });
+    return { slabId, edges: rows, thickenings, slabVolume: m3(slabVolume), thickeningVolume: m3(read.volumeM3), totalVolume: m3(slabVolume + read.volumeM3) };
   },
   /**
    * Read only. An area element's outline, its holes and its gross, hole and net
@@ -2431,14 +2555,24 @@ export const building = {
       ...(opts.width !== undefined ? { "struct.flange_width": mm(opts.width, "Flange width") } : tee ? {} : { "struct.flange_width": null }),
     });
   },
+  /** Straight reinforcing bars along X and Y, without sizing, cover or development checks. */
+  rebarMat(ctx: ScriptContext, spec: RebarMatSpec & { readonly level: string }): string[] {
+    assertKnownOptions(spec, MAT_KEYS, "rebarMat");
+    const bars = straightBarMat(levelOf(ctx, spec.level), spec, () => ctx.id("rebar"));
+    for (const bar of bars) ctx.edit(bar);
+    return bars.map(bar => bar.elementId);
+  },
   /** A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` (plus optional `baseOffset`); returns its id. */
   footing(
     ctx: ScriptContext,
     spec: {
       readonly level: string;
       readonly at: PlanPoint;
-      readonly width: Measure;
+      /** The rectangle's width; with `outline` it is not needed (the footing's size is the outline's bounding box). */
+      readonly width?: Measure;
       readonly depth?: Measure;
+      /** A simple polygon footprint (concave allowed) as corners relative to `at`, in the footing's frame, before `rotationDeg`. */
+      readonly outline?: readonly PlanPoint[];
       readonly thickness?: Measure;
       readonly rotationDeg?: number;
       readonly baseOffset?: Measure;
@@ -2451,11 +2585,24 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width });
+    let outlineValue: string | undefined;
+    let outlineSize: { widthMm: number; depthMm: number } | undefined;
+    if (spec.outline) {
+      if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
+      const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
+      const problem = outlineProblem(corners);
+      if (problem) throw new Error(`This footing outline can't be used: ${problem}. Give 3 or more corners of a simple polygon (no crossing edges, no repeated corners, some area).`);
+      outlineValue = outlineText(corners);
+      const xs = corners.map((c) => c.x);
+      const ys = corners.map((c) => c.y);
+      outlineSize = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
+    } else if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
+    const size = outlineSize ?? sizeMm({ width: spec.width!, depth: spec.depth ?? spec.width! });
     const mergedValues =
-      spec.material || spec.values || spec.thickness || spec.mark
+      spec.material || spec.values || spec.thickness || spec.mark || outlineValue
         ? {
             ...(spec.values ?? {}),
+            ...(outlineValue ? { [FOOTING_OUTLINE_KEY]: outlineValue } : {}),
             ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
             ...(spec.thickness ? { "struct.footing_thickness_mm": mm(spec.thickness, "Footing thickness") } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
@@ -2481,6 +2628,32 @@ export const building = {
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /**
+   * Join two or more footings into one whose footprint is the exact union of theirs (concave and L shapes kept, never a bounding
+   * rectangle). An explicit operation: nothing is merged because footings overlap. Tops, bottoms and thickness must match within
+   * `tolerance` (default 1 mm); a class, type or material difference refuses unless `onConflict: "keepSurvivor"`; tags or
+   * dimensions on a footing that goes away refuse unless `annotations: "drop"`. The survivor (the first, or `survivor`) keeps its
+   * id, mark, tags and the columns that bear on it; the others are deleted and their marks recorded in `struct.footing_joined_from`.
+   * Returns the survivor's id, the absorbed ids, the exact area and the concrete volume counted once.
+   */
+  joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFootingsResult {
+    return joinFootingsImpl(ctx, spec);
+  },
+  /**
+   * Link a strip footing to the pad footings it runs into (`struct.footing_butts_to`): an explicit, reversible
+   * association, not a merge. Each footing keeps its own id, type, mark, tags and schedule row; the strip's body and
+   * concrete leave out the part under each pad (counted once, in the pad) and keep any part deeper than the pad's
+   * bottom. Editing a pad moves the strip's end. Tops must match within `tolerance` (default 1 mm, at most 50 mm);
+   * outlines must be convex and not stepped; no chains. States nothing about structural continuity. Returns the strip,
+   * every pad it now butts to, and its own area and concrete after the pads are taken out.
+   */
+  buttFooting(ctx: ScriptContext, spec: ButtFootingSpec): ButtFootingResult {
+    return buttFootingImpl(ctx, spec);
+  },
+  /** Release a strip footing from some or all of the pads it butts to; it is drawn and counted whole again. */
+  unbuttFooting(ctx: ScriptContext, spec: UnbuttFootingSpec): UnbuttFootingResult {
+    return unbuttFootingImpl(ctx, spec);
   },
   /** A round pile (`struct.pile`) of `diameter`, its top at `level` (plus optional `baseOffset`), running down by `length`; returns its id. */
   pile(
@@ -2530,6 +2703,64 @@ export const building = {
       ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Pile offset") } : {}),
       size: { widthMm: diameterMm, depthMm: diameterMm },
       ...(mergedValues ? { values: mergedValues } : {}),
+    };
+    ctx.edit(command);
+    return command.elementId;
+  },
+  /**
+   * A concrete foundation pedestal or pier (`struct.pedestal`) centred at `at` on `level`: `width` by `depth` (turned
+   * by `rotationDeg`) or, with `shape: "round"`, a circle of `width` as diameter. Its bottom is at `level` plus
+   * `baseOffset` (the top of the footing it stands on) and it rises by `height`; returns its id. A pedestal is not a
+   * footing and not a superstructure column: footing and column schedules leave it out, and a column whose base meets
+   * its top bears on it, its load passing on to the footing under it.
+   */
+  pedestal(
+    ctx: ScriptContext,
+    spec: {
+      readonly level: string;
+      readonly at: PlanPoint;
+      readonly width: Measure;
+      readonly depth?: Measure;
+      readonly height: Measure;
+      readonly shape?: "rectangular" | "round";
+      readonly rotationDeg?: number;
+      readonly baseOffset?: Measure;
+      readonly mark?: string;
+      readonly label?: string;
+      readonly typeId?: string;
+      readonly material?: string;
+      readonly values?: Readonly<Record<string, number | string | boolean>>;
+      readonly id?: string;
+    },
+  ): string {
+    const widthMm = mm(spec.width, "Pedestal width");
+    const heightMm = mm(spec.height, "Pedestal height");
+    if (!(widthMm > 0)) throw new Error("Pedestal width must be more than zero. Give the width across, for example units.in(24).");
+    if (!(heightMm > 0)) throw new Error("Pedestal height must be more than zero. Give the height from its bottom to its top, for example units.in(30).");
+    if (spec.shape !== undefined && spec.shape !== "rectangular" && spec.shape !== "round") throw new Error('Pedestal shape must be "rectangular" or "round".');
+    const round = spec.shape === "round";
+    if (round && spec.depth !== undefined && Math.abs(mm(spec.depth, "Pedestal depth") - widthMm) > 0.05) throw new Error("A round pedestal takes its width as its diameter. Leave depth out, or make it the same.");
+    const depthMm = round || spec.depth === undefined ? widthMm : mm(spec.depth, "Pedestal depth");
+    if (!(depthMm > 0)) throw new Error("Pedestal depth must be more than zero. Give the depth across, for example units.in(24).");
+    const command: CreateElement = {
+      type: "create_element",
+      elementId: spec.id ?? ctx.id("ped"),
+      levelId: levelOf(ctx, spec.level),
+      kind: "component",
+      category: "pedestal",
+      classId: "struct.pedestal",
+      placement: { kind: "point", position: planMm(spec.at, "Pedestal point"), ...(spec.rotationDeg !== undefined && !round ? { rotationDeg: spec.rotationDeg } : {}) },
+      ...(spec.typeId ? { typeId: spec.typeId } : {}),
+      ...(spec.label ? { label: spec.label } : {}),
+      ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Pedestal offset") } : {}),
+      size: { widthMm, depthMm },
+      values: {
+        ...(spec.values ?? {}),
+        ...(spec.material ? { [MATERIAL_ID_KEY]: spec.material } : {}),
+        ...(spec.mark ? { mark: spec.mark } : {}),
+        "struct.pedestal_height_mm": heightMm,
+        ...(round ? { "struct.pedestal_shape": "round" } : {}),
+      },
     };
     ctx.edit(command);
     return command.elementId;
@@ -3747,6 +3978,8 @@ export const building = {
   deleteLoadTemplate(ctx: ScriptContext, key: string): void {
     ctx.edit({ type: "delete_catalog_entry", entryType: "load_template", name: key } as Command);
   },
+  /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
+  ...foundationAnchors,
 };
 
 export interface LoadTemplateItemSpec {
@@ -4008,15 +4241,13 @@ export interface WallMountSpec {
   readonly offset?: Measure;
 }
 
-const supersededNoted = new WeakMap<ScriptContext, Set<string>>();
-
 /** A script placing an earlier built-in version (kept readable for models that have it) is told, once, which version the library offers now. */
 function noteSupersededType(ctx: ScriptContext, typeId: string): void {
   if (!supersededBuiltinPartTypes().some((t) => t.id === typeId)) return;
-  const seen = supersededNoted.get(ctx) ?? new Set<string>();
-  if (seen.has(typeId)) return;
-  seen.add(typeId);
-  supersededNoted.set(ctx, seen);
+  const seen = reportKeys(ctx);
+  const key = `superseded:${typeId}`;
+  if (seen.has(key)) return;
+  seen.add(key);
   const base = typeId.replace(/@\d+$/, "@");
   const current = builtinPartTypes().find((t) => t.id.startsWith(base));
   ctx.report("Earlier part type version", current
@@ -4034,6 +4265,10 @@ export interface PlaceSpec {
    * definition with it.
    */
   readonly type: string;
+  /** Inline definition for this type ID. The kernel refuses a conflicting existing definition.
+   * For onWall the origin touches the finish face. Keep the body at local Y >= 0,
+   * for example a centred box with y equal to half its width. */
+  readonly definition?: PlacePart["partType"];
   /** Plan position. Required unless `onWall` names a wall with `along` or `toward`. */
   readonly at?: PlanPoint;
   /**
@@ -4181,7 +4416,7 @@ export const equipment = {
       type: "place_part",
       partId: spec.id ?? ctx.id("part"),
       typeId: spec.type,
-      ...(libraryDefinition ? { partType: libraryDefinition } : {}),
+      ...(spec.definition !== undefined ? { partType: spec.definition } : libraryDefinition ? { partType: libraryDefinition } : {}),
       levelId,
       position,
       ...(spec.height ? { offsetMm: mm(spec.height, "Height") } : {}),

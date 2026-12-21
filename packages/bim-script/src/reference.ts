@@ -1628,6 +1628,53 @@ export interface TitleBlockReview {
   readonly fields: readonly { readonly field: TitleReviewField; readonly status: "match" | "mismatch" | "unobserved" | "required_blank" | "required_text_present" | "exception_blank" | "unexpected_text"; readonly reason?: string }[];
   readonly evidenceOrigin: "supplied_observations_only";
 }
+export type PlanVisibilityReason =
+  | "drawn"
+  | "another discipline's run, left out of this discipline's plan"
+  | "its category is hidden in this view"
+  | "outside the view range"
+  | "hidden by a group, phase or hidden-element setting";
+
+export interface PlanVisibilityElement {
+  readonly id: string;
+  readonly kind: string;
+  readonly mark: string | null;
+  readonly discipline: string;
+  readonly drawn: boolean;
+  /** halftone is another discipline's work printed as reference; ink the view's own. Null when not drawn. */
+  readonly tone: "ink" | "halftone" | null;
+  /** True when the element stands on another level and reaches into the view's range. */
+  readonly fromOtherLevel: boolean;
+  readonly reason: PlanVisibilityReason;
+}
+
+export interface PlanVisibilityTag {
+  readonly itemId: string;
+  readonly hostId: string;
+  readonly hostDrawn: boolean;
+  /** A tag on an element the plan doesn't draw is left off the plan too. */
+  readonly drawn: boolean;
+}
+
+export interface PlanVisibilityFinding {
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "tags_on_hidden_elements";
+  readonly severity: "setting" | "info";
+  readonly message: string;
+  /** The view setting that changes it. */
+  readonly fix: string;
+}
+
+export interface PlanVisibilityReport {
+  readonly viewId: string;
+  readonly viewName: string;
+  readonly level: string | null;
+  readonly discipline: string | null;
+  readonly range: { readonly mode: "unset" | "bounded"; readonly lowMm: number | null; readonly highMm: number | null; readonly auto: string | null };
+  readonly elements: readonly PlanVisibilityElement[];
+  readonly tags: readonly PlanVisibilityTag[];
+  readonly findings: readonly PlanVisibilityFinding[];
+}
+
 export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "note_overhang";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
@@ -2134,6 +2181,15 @@ export interface ComponentRatingReview {
   }[];
 }
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
+/** What a component's plan position follows (\`building.anchor\`): \`free\`, one \`element\` by id, the \`centroid\` of elements, a \`grid_intersection\` of two grid lines, or a \`grid_offset\` along one. \`dx\`/\`dy\`: an eccentric offset in the model's x and y. */
+export type AnchorSpec =
+  | { readonly kind: "free" }
+  | { readonly kind: "element"; readonly id: string; readonly dx?: Measure; readonly dy?: Measure }
+  | { readonly kind: "centroid"; readonly ids: readonly string[]; readonly dx?: Measure; readonly dy?: Measure }
+  | { readonly kind: "grid_intersection"; readonly grids: readonly [string, string]; readonly dx?: Measure; readonly dy?: Measure }
+  | { readonly kind: "grid_offset"; readonly grid: string; readonly along: Measure; readonly offset: Measure; readonly dx?: Measure; readonly dy?: Measure };
+/** A component's anchor state (\`building.anchorStatus\`). \`resolved\`: where the anchor puts it; \`lost\`: the deleted ids of a detached anchor. */
+export interface AnchorRead { readonly state: "none" | "free" | "attached" | "detached"; readonly kind?: "free" | "element" | "centroid" | "grid_intersection" | "grid_offset"; readonly resolved?: PlanPoint; readonly position?: PlanPoint; readonly lost?: readonly string[]; readonly problem?: string }
 export interface SpaceImpact {
   /** Exact membership in native gen.space list schedules. No name matching. */
   readonly schedules: { readonly checked: number; readonly unchecked: number; readonly total: number;
@@ -3172,6 +3228,8 @@ export type DoorSwing = "inward" | "outward" | "INWARD" | "OUTWARD";
 export type DoorHanding = "LH" | "RH" | "LHR" | "RHR";
 export type WindowPartitioning = "SINGLE_PANEL" | "DOUBLE_PANEL_VERTICAL" | "DOUBLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_VERTICAL" | "TRIPLE_PANEL_HORIZONTAL" | "TRIPLE_PANEL_BOTTOM" | "TRIPLE_PANEL_TOP" | "TRIPLE_PANEL_LEFT" | "TRIPLE_PANEL_RIGHT" | "USERDEFINED" | "NOTDEFINED" | "single" | "double_vertical" | "double_hung" | "double_horizontal" | "triple_vertical" | "triple_horizontal" | "triple_bottom" | "triple_top" | "triple_left" | "triple_right";
 export interface FloorOpeningSpec { floor: string; center: PlanPoint; diameter?: Measure; width?: Measure; depth?: Measure }
+export interface SlabEdgeSpec { id?: string; edge?: number; edges?: number; width: Measure; depth: Measure; profile?: "rectangular" | "tapered"; bottomWidth?: Measure }
+export interface SlabEdgesRead { readonly slabId: string; readonly edges: readonly { readonly edge: number; readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number }; readonly length: Measure }[]; readonly thickenings: readonly { readonly id: string; readonly profile: "rectangular" | "tapered"; readonly width: Measure; readonly depth: Measure; readonly bottomWidth?: Measure; readonly state: "bound" | "unresolved" | "invalid"; readonly reason?: string; readonly edges: readonly number[]; readonly volume: Measure }[]; readonly slabVolume: Measure; readonly thickeningVolume: Measure; readonly totalVolume: Measure }
 export interface PlanAreaRead { readonly elementId: string; readonly kind: string; readonly outline: readonly { readonly x: number; readonly y: number }[]; readonly holes: readonly (readonly { readonly x: number; readonly y: number }[])[]; readonly grossArea: Measure; readonly holesArea: Measure; readonly netArea: Measure }
 export interface OpeningSpec { wall: string; along: Measure; width?: Measure; height?: Measure; sill?: Measure; side?: 1 | -1; typeId?: string; mark?: string; material?: string; frameDepth?: Measure; external?: boolean; hole?: OpeningHoleReach; values?: Record<string, string | number | boolean>; id?: string }
 export interface OpeningHoleReach { start?: Measure; end?: Measure; below?: Measure; above?: Measure }
@@ -6688,6 +6746,8 @@ export interface IfcHole {
   readonly corners?: readonly { readonly x: number; readonly y: number }[]; readonly areaM2?: number;
 }
 export interface IfcHolesRead { readonly hostId: string; readonly kind: "wall" | "slab"; readonly ifcGlobalId: string | null; readonly holes: readonly IfcHole[] }
+/** A room's floor offset from its level and its stated height, mm: the body an IFC export sweeps it to. heightMm null: not stated (an export sweeps it to the next storey). */
+export interface IfcRoomBodyRead { readonly roomId: string; readonly floorOffsetMm: number; readonly heightMm: number | null }
 export interface SightlineTableSpec { readonly study: SightlineStudyResult; readonly name?: string; readonly discipline?: string; readonly id?: string }
 export interface RenderingMaterialFilter { readonly pattern?: RenderingMaterialPattern; readonly query?: string; readonly emissive?: boolean; }
 export interface RenderingLayerSetFilter { readonly query?: string; }

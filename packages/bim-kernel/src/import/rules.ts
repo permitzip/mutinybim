@@ -32,6 +32,7 @@ import { MESH_SEVERAL_PIECES, checkMesh, meshFileBodyOf, meshFileOf, meshFilePar
 import { elementSolid } from "../drawing/solids";
 import { COMPONENT_HEIGHT_MAX_MM, keepsOwnHeight } from "../elements/component-box";
 import { OPENING_CUT_KEYS, OPENING_SILL_KEY, OPENING_VOID_ROW, PLAIN_OPENING_TYPES, type OpeningCutSide } from "../hosting/rows";
+import { PLACEMENT_MAX_OFFSET_MM } from "../placement/geometric";
 import { profileAreaMm2 } from "../placement/geometric-math";
 import { wallBaseAtMm } from "../placement/surface-bind";
 import { areaHolesProblem, areaRingsProblem } from "../placement/area-holes";
@@ -41,7 +42,7 @@ import { drawnWidth } from "../routing/pipe/geometry";
 import { importedPipeSize } from "./pipe-size";
 import { instanceParameters, instanceValues, libraryParameters, readParameters, valuesLeftNote } from "./values";
 import { boxFromEvidence, matchesPartBox } from "./box-evidence";
-import { DEPTH_FIELD_OPTION, footingBlock } from "./footing-block";
+import { DEPTH_FIELD_OPTION, OUTLINE_PROPERTY_OPTION, footingBlock, statedOutlineBlock } from "./footing-block";
 import { LINKED_CURTAIN_WALL, LINKED_HOST, NO_HOST_IN_FILE, NO_WALL_HOLDS_IT } from "./host-from-shape";
 import { beamOutline, columnOutline, matchesCatalogueOutline, withNamedSectionChecked } from "./member-outline";
 import { holedPrism, type HoledPrism, lyingSweep, outlineArea, outlineCentre, rectangleAxis, roundPlan, shortPiece, straightPieceAxis, straightSweep, verticalPrism, pieceRun, type PieceRun, type PlanAxis, layerStack } from "./shape";
@@ -49,6 +50,7 @@ import { LYING_FRAMING, prismFromEvidence } from "./prism-evidence";
 import { solidFromPiece } from "./piece-evidence";
 import { unevenLayers } from "./uneven-layers";
 import { selfIntersects } from "../spaces/space-geometry";
+import { bodyHeightProblem, roomRings, statedHeightNotes } from "./room-import";
 import { cutBody, cutFoot, cutTop, highestFoot, withoutTopCuts, type CutBody } from "./wall-top";
 import { FOOT_CUTS, OUTLINE_WITH_HOLES, TOP_CUTS, UNCLASSED_OPTION, type ImportExtrusion, type ImportFeature, type ImportGroup, type ImportJoin, type ImportPoint, type ImportPort, type ImportProduct, type ImportRuleResult } from "./types";
 
@@ -790,9 +792,6 @@ const ceiling: ImportRuleDef = {
   },
 };
 
-/** A room whose floor is further than this from its level gets a report note, mm. */
-const ROOM_FLOOR_NOTE_MM = 10;
-
 const room: ImportRuleDef = {
   id: "kernel.room",
   label: "Rooms",
@@ -806,19 +805,36 @@ const room: ImportRuleDef = {
       const { unread } = p.geometry;
       // Faces read but not one prism (a sloped or stepped ceiling, say): the importer says why in those words.
       if (unread?.startsWith("faces ")) return fail(`its shape is ${unread}, and a room here is one floor outline with upright sides to a flat ceiling`);
+      // More faces than the reader searches for a prism: it may well be one, so say only what was too many.
+      if (unread?.startsWith("a body of ")) return fail(`its shape is ${unread}`);
+      const [only, ...rest] = p.geometry.extrusions;
+      if (!unread && only && rest.length === 0 && Math.hypot(only.along.x, only.along.y, only.along.z) === 0) return fail(bodyHeightProblem(0, ctx.units) ?? "");
       return fail(unread ? `its outline is ${unread}` : "its outline couldn't be read as a floor plan");
     }
-    const outline = prism.outline.map(roundPlan);
+    // Its body's height and floor, from the file: never a default (`roomBody` reads them back).
+    const heightMm = steady(prism.top - prism.bottom);
+    const tall = bodyHeightProblem(heightMm, ctx.units);
+    if (tall) return fail(tall);
+    const floorOffsetMm = steady(prism.bottom - level.elevationMm);
+    if (!Number.isFinite(floorOffsetMm) || Math.abs(floorOffsetMm) > PLACEMENT_MAX_OFFSET_MM) {
+      return fail(`its floor offset must be within ${lengthText(PLACEMENT_MAX_OFFSET_MM, ctx.units)} of its level for a room placement`);
+    }
     // Validate the rounded placement as stored. Even a closed shell can describe intersecting shafts.
-    const holes = prism.holes.map((h) => h.map(roundPlan));
-    const problem = areaRingsProblem(outline, holes);
-    if (problem) return fail(selfIntersects(outline) ? "its outline crosses itself" : `its floor outline can't be kept (${problem})`);
+    const rings = roomRings(prism.outline.map(roundPlan), prism.holes.map((h) => h.map(roundPlan)), ctx.units);
+    if (!rings.ok) {
+      if (rings.reason) return fail(rings.reason);
+      const outline = prism.outline.map(roundPlan);
+      return fail(selfIntersects(outline) ? "its outline crosses itself" : `its floor outline can't be kept (${areaRingsProblem(outline, prism.holes.map((h) => h.map(roundPlan)))})`);
+    }
+    const { outline, holes } = rings;
     // As with slabs, IfcRelVoidsElement cuts are separate from the prism's own profile holes.
     if ((p.openings ?? 0) > 0) return fail("the file cuts openings separately, so the room's net floor area can't be verified");
     const net = outlineArea(outline) - holes.reduce((sum, h) => sum + outlineArea(h), 0);
-    // A room keeps its outline and area only: say what of the file it doesn't keep, where that matters.
-    const off = prism.bottom - level.elevationMm;
-    if (Math.abs(off) > ROOM_FLOOR_NOTE_MM) ctx.note(`${nameOf(p)}: its floor is ${lengthText(Math.abs(off))} ${off > 0 ? "above" : "below"} its level in the file, and a room here sits on its level`);
+    if (rings.note) ctx.note(`${nameOf(p)}: ${rings.note}`);
+    for (const note of statedHeightNotes(p, heightMm, ctx.units)) ctx.note(`${nameOf(p)}: ${note}`);
+    // IFC allows no negative depth; read as drawn, the body runs the other way. Say so rather than pass it silently.
+    if (p.geometry.extrusions.some((x) => x.negativeDepth)) ctx.note(`${nameOf(p)}: its body is extruded by a negative depth, which IFC doesn't allow; it is read as drawn, running the other way from its profile`);
+    const placed = holes.length > 0 || floorOffsetMm !== 0;
     const record: Room = {
       ...base(ctx, p, level),
       kind: "room",
@@ -826,7 +842,8 @@ const room: ImportRuleDef = {
       name: (p.longName?.trim() || p.name?.trim() || "Room").slice(0, 120),
       outline,
       areaSqM: Math.round((net / 1e6) * 100) / 100,
-      ...(holes.length > 0 ? { placement: { kind: "area" as const, levelId: level.id, outline, holes, offsetMm: 0, vertical: "bottom" as const } } : {}),
+      heightMm,
+      ...(placed ? { placement: { kind: "area" as const, levelId: level.id, outline, ...(holes.length > 0 ? { holes } : {}), offsetMm: floorOffsetMm, vertical: "bottom" as const } } : {}),
     };
     return { ok: true, records: [record] };
   },
@@ -2755,10 +2772,21 @@ const component: ImportRuleDef = {
     if (category === "footing") return footingRecord(p, ctx, level, b);
     // A standing component exports as a solid. The complete body must match that box,
     // including any turn inside the product's own frame. A plan envelope is insufficient.
-    const standing = keepsOwnHeight(category);
-    const box = standing ? productBox(p) : null;
+    // An add-on can store a proven upright solid through its own height and
+    // shape parameters. Geometry remains authoritative without vendor properties.
+    const { heightField, shapeField, boxValue, cylinderValue } = ctx.options;
+    const parameterized = typeof heightField === "string";
+    const standing = keepsOwnHeight(category) || parameterized;
+    const cylinderAllowed = parameterized && typeof shapeField === "string" && typeof cylinderValue === "string";
+    const prism = cylinderAllowed ? prismFromEvidence(p.geometry, fileTurnDeg(p)) : null;
+    const cylinder = prism && typeof prism !== "string" && !prism.lying && prism.shape.kind === "cylinder"
+      ? { origin: prism.origin, rotationDeg: prism.rotationDeg, size: { x: 2 * prism.shape.radius, y: 2 * prism.shape.radius, z: prism.height } }
+      : null;
+    const box = cylinder ?? (standing ? productBox(p) : null);
     if (box === "tilted") return fail("the component is tilted out of level and can only turn about the vertical here");
-    if (standing && (!box || p.openings || p.features?.length || !matchesPartBox(p.geometry, box.origin, box.rotationDeg, box.size))) return fail(COMPONENT_NOT_A_BOX);
+    if (standing && (!box || p.openings || p.features?.length || (!cylinder && !matchesPartBox(p.geometry, box.origin, box.rotationDeg, box.size)))) {
+      return fail(cylinderAllowed ? "the complete body must be one upright rectangular block or circular cylinder without cuts" : COMPONENT_NOT_A_BOX);
+    }
     const height = box ? steady(box.size.z) : null;
     if (height !== null && height > COMPONENT_HEIGHT_MAX_MM) return fail(`it is taller than a component may be (over ${lengthText(COMPONENT_HEIGHT_MAX_MM, "metric")})`);
     const position = roundPlan(box?.origin ?? { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 });
@@ -2766,15 +2794,19 @@ const component: ImportRuleDef = {
     const size = turn?.size ?? { x: round(b.max.x - b.min.x), y: round(b.max.y - b.min.y) };
     if (height !== null && !(height > 0 && size.x > 0 && size.y > 0)) return fail("a component dimension rounds to zero");
     const z = box ? box.origin.z : turn ? p.placement?.origin.z : undefined;
+    const member = memberBase(ctx, p, level);
+    const shape = cylinder ? cylinderValue : boxValue;
     const record: Component = {
-      ...memberBase(ctx, p, level),
+      ...member,
       kind: "component",
       category,
       typeName: typeNameOf(p, nameOf(p)),
       position,
       size,
       rotationDeg: turn?.rotationDeg ?? 0,
-      ...(height !== null ? { height } : {}),
+      ...(parameterized && height !== null ? {
+        values: { ...member.values, [heightField]: height, ...(typeof shapeField === "string" && typeof shape === "string" ? { [shapeField]: shape } : {}) },
+      } : height !== null ? { height } : {}),
       ...(z !== undefined ? { placement: { kind: "point" as const, levelId: level.id, position, offsetMm: round(z - level.elevationMm), rotationDeg: turn?.rotationDeg ?? 0 } } : {}),
     };
     return { ok: true, records: [record] };
@@ -2786,6 +2818,38 @@ const component: ImportRuleDef = {
  * field its class names (`depthField`), where its body, quantity and export read it.
  */
 function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b: { readonly min: ImportPoint; readonly max: ImportPoint }): ImportRuleResult {
+  const upright = (q: ImportProduct) => (q.placement && q.placement.zAxis.z >= UPRIGHT_COS ? (Math.atan2(q.placement.xAxis.y, q.placement.xAxis.x) * 180) / Math.PI : null);
+  // A footing that states its own polygon outline and whose body is exactly that outline: native and editable. One that
+  // states none is judged as a block below, however its shape looks; a statement the body doesn't match is refused.
+  const outlineOption = ctx.options[OUTLINE_PROPERTY_OPTION];
+  if (typeof outlineOption === "string" && outlineOption.includes(".")) {
+    const dot = outlineOption.indexOf(".");
+    const stated = p.properties?.[outlineOption.slice(0, dot)]?.[outlineOption.slice(dot + 1)];
+    if (stated !== undefined && stated !== null && stated !== "") {
+      const drawn = statedOutlineBlock(p, stated, upright);
+      if ("reason" in drawn) return fail(drawn.reason);
+      const { origin: o, outline, depthMm, bottomZ, rotationDeg: turned } = drawn.block;
+      const xs = outline.map((c) => c.x);
+      const ys = outline.map((c) => c.y);
+      const position = roundPlan(o);
+      const rotation = Math.round(turned * 1000) / 1000;
+      const field = ctx.options[DEPTH_FIELD_OPTION];
+      const record = memberBase(ctx, p, level);
+      const polygonal: Component = {
+        ...record,
+        ...(typeof field === "string" ? { values: { ...record.values, [field]: steady(depthMm) } } : {}),
+        kind: "component",
+        category: "footing",
+        typeName: typeNameOf(p, nameOf(p)),
+        position,
+        // A footing with an outline keeps its outline's bounding box as its size, as the one that wrote it does.
+        size: { x: steady(Math.max(...xs) - Math.min(...xs)), y: steady(Math.max(...ys) - Math.min(...ys)) },
+        rotationDeg: rotation,
+        placement: { kind: "point", levelId: level.id, position, offsetMm: round(bottomZ + depthMm - level.elevationMm), rotationDeg: rotation },
+      };
+      return { ok: true, records: [polygonal] };
+    }
+  }
   const found = footingBlock(p, b.max.z - b.min.z, (q) => (q.placement && q.placement.zAxis.z >= UPRIGHT_COS ? (Math.atan2(q.placement.xAxis.y, q.placement.xAxis.x) * 180) / Math.PI : null));
   if ("reason" in found) return fail(found.reason);
   const { origin, size } = found.block;
