@@ -61,6 +61,8 @@ import {
   elementsAabb,
   elementsLinkedToDetail,
   elementsOfKind,
+  compareSheetNumbers,
+  compareSheetReportOrder,
   enlargedPlanCommands,
   formatSchedulePaperCell,
   formScheduleKinds,
@@ -2960,13 +2962,13 @@ export const documents = {
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
     return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, sheetIn(model, sheetRef)));
   },
-  /** Normalized metadata for every live sheet in the model, sorted by `sortOrder` then numeric sheet number. */
-  sheets(ctx: ScriptContext): readonly SheetSummary[] {
+  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
+  sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
     return onWorking(ctx, "documents.sheets", (model) =>
       elementsOfKind(model.elements, "sheet")
         .filter((s) => !s.deleted)
         .map((s) => sheetSummaryOf(model, s))
-        .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.number.localeCompare(b.number, undefined, { numeric: true })),
+        .sort(options?.order === "number" ? compareSheetNumbers : compareSheetReportOrder),
     );
   },
   /**
