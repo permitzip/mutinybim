@@ -1,4 +1,4 @@
-import type { ElementId, ModelState } from '@permitzip/bim-kernel'
+import { elementsOfKind, type ElementId, type ModelState } from '@permitzip/bim-kernel'
 import { questionAt, type Question, type QuestionCommand, type QuestionDocumentRef } from '../../contracts/bim/questions/kernel'
 
 /**
@@ -27,7 +27,7 @@ export interface DrawingChoice {
 export function drawingChoices(model: Pick<ModelState, 'elements'>): DrawingChoice[] {
   const sheets: DrawingChoice[] = []
   const views: DrawingChoice[] = []
-  for (const el of Object.values(model.elements)) {
+  for (const el of elementsOfKind(model.elements, 'sheet', 'view')) {
     if (el.kind === 'sheet' && !el.deleted) sheets.push({ id: el.id, kind: 'sheet', label: [el.number, el.title].filter((w) => w && w.trim()).join(' ') || el.id })
     else if (el.kind === 'view' && !el.deleted && el.viewType !== 'schedule') views.push({ id: el.id, kind: 'view', label: el.name.trim() || el.id })
   }

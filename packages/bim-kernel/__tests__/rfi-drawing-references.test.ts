@@ -62,6 +62,26 @@ describe("RFI drawing references", () => {
     expect(questionsIn(m.elements)).toHaveLength(0);
   });
 
+  it("preserves distinct detail IDs and marks containing colons while removing duplicate references", () => {
+    const model = must(withSheets(), { type: "create_sheet", sheetId: "sheet-x1:A", number: "X-3", name: "Additional details" });
+    const first = { kind: "detail", id: "sheet-x1", detail: "A:4" };
+    const second = { kind: "detail", id: "sheet-x1:A", detail: "4" };
+    const m = ask(model, { elementIds: ["sd-1"], documentRefs: [first, second, first] });
+    expect(drawingRefsOfRecord(questionsIn(m.elements)[0]!)).toEqual([first, second]);
+  });
+
+  it("refuses new drawing references to soft-deleted sheets and views without losing the existing pin", () => {
+    const live = ask(withSheets(), { elementIds: ["sd-1"] });
+    for (const [kind, id] of [["sheet", "sheet-x1"], ["view", "view-x1"]] as const) {
+      const target = live.elements[id];
+      if (target?.kind !== kind) throw new Error("Missing test drawing");
+      const m = { ...live, elements: { ...live.elements, [id]: { ...target, deleted: true as const } } };
+      const anchor = { elementIds: ["sd-1"], documentRefs: [{ kind, id }] };
+      expect(run(m, { type: "edit_question", questionId: "q1", anchor })).toMatchObject({ ok: false, error: { code: "element_not_found" } });
+      expect(questionsIn(m.elements)[0]?.anchor).toEqual({ elementIds: ["sd-1"] });
+    }
+  });
+
   it("an RFI is still pinned to the model: drawing references alone are not an anchor", () => {
     expect(run(withSheets(), { type: "add_question", questions: [{ questionId: "q1", text: "x", askOf: "EOR", anchor: { documentRefs: [{ kind: "sheet", id: "sheet-x1" }] } }] })).toMatchObject({ ok: false });
   });

@@ -60,7 +60,7 @@ export function QuestionDrawingRefs({ model, refs, onChange, editReason, idPrefi
           {refs.map((r, i) => {
             const label = drawingRefLabel(model, r)
             return (
-              <Item key={`${r.kind}:${r.id}:${r.detail ?? ''}`} size="xs" variant="muted" className="p-1 pl-2" data-testid={`${idPrefix}-drawing-ref`} data-kind={r.kind} data-ref={r.id}>
+              <Item key={JSON.stringify([r.kind, r.id, r.detail])} size="xs" variant="muted" className="p-1 pl-2" data-testid={`${idPrefix}-drawing-ref`} data-kind={r.kind} data-ref={r.id}>
                 <ItemContent className="min-w-0">
                   <ItemTitle className="whitespace-normal text-xs font-normal">{label}</ItemTitle>
                 </ItemContent>

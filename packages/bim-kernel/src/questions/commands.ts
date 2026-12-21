@@ -6,7 +6,7 @@ import { canonicalJson } from "../canonical";
 import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
-import { draftElements } from "../store";
+import { draftElements, isLiveElement } from "../store";
 import { asElementId, type BimElement, type ElementId, type ModelState } from "../types";
 import { isQuestion, putQuestion, QUESTION_FIELD, questionFingerprint } from "./element";
 import { EXCHANGE_PACKET_PROVIDER, EXCHANGE_RESPONSE_PROVIDER, questionExchangeReplyInput, reviewQuestionExchangeReply } from "./exchange";
@@ -335,13 +335,14 @@ function documentRefsFrom(e: Edit, raw: readonly z.infer<typeof documentRefInput
   const seen = new Set<string>();
   for (const ref of raw) {
     const key = asElementId(ref.id);
-    const el: { readonly kind: string } | undefined = e.working[key] ?? e.reader.find(key);
-    if (!el) refuse("element_not_found", `There is no ${ref.kind === "sheet" ? "sheet" : "sheet or view"} ${ref.id} to name. Pick it from the sheet list again`, [key]);
+    // Drawing IDs are external inputs to this question edit. Track their revision for rebase.
+    const el = e.reader.find(key);
+    if (!isLiveElement(el)) refuse("element_not_found", `There is no ${ref.kind === "sheet" ? "sheet" : "sheet or view"} ${ref.id} to name. Pick it from the sheet list again`, [key]);
     const ok = ref.kind === "sheet" ? el.kind === "sheet" : ref.kind === "view" ? el.kind === "view" : el.kind === "sheet" || el.kind === "view";
     if (!ok) refuse("invalid_value", `${ref.id} is a ${el.kind.replace(/_/g, " ")}, not a ${ref.kind === "detail" ? "sheet or view" : ref.kind}. Name the sheet or view the question is about`, [key]);
     if (ref.kind === "detail" && !ref.detail) refuse("invalid_value", `Name the detail's mark (for example "4") for a detail on ${ref.id}`, [key]);
     if (ref.kind !== "detail" && ref.detail) refuse("invalid_value", `A ${ref.kind} has no detail mark; use kind "detail" to name detail ${ref.detail} on ${ref.id}`, [key]);
-    const sig = `${ref.kind}:${ref.id}:${ref.detail ?? ""}`;
+    const sig = JSON.stringify([ref.kind, ref.id, ref.detail]);
     if (seen.has(sig)) continue;
     seen.add(sig);
     out.push({ kind: ref.kind, id: key, ...(ref.detail ? { detail: ref.detail } : {}) });
