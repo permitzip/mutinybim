@@ -921,6 +921,14 @@ default seccomp profile doesn't, so a plain `docker run` reports scripts off).
 Size the machine for the app (3 GB) plus about 1.2 GB per script running at
 once: 8 GB for the default two.
 
+Model creation stages and flushes the starter file before publishing a
+hard link on the same volume. Linux also syncs the staging and model
+directories. For local Windows development, Node cannot sync directory
+handles, so the app flushes the file again through its final name before
+marking the model ready. A failed flush leaves the reservation pending for
+retry. The Windows path does not guarantee directory metadata survives a
+power loss. Use a persistent Linux volume for the hosted server.
+
 The image starts as root only to give the mounted `/data` to its own user
 (`docker-entrypoint.sh`), then runs the app as that user.
 
