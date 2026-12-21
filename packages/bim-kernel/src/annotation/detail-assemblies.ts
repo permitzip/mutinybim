@@ -19,6 +19,7 @@ import {
   type NoteLeader,
   type NoteParagraph,
 } from "./rich-text";
+import { componentReuseProblem } from "./component-forms";
 import { derivedId } from "../derived-id";
 import { DETAIL_GROUP_MAX_LENGTH } from "../ids";
 
@@ -291,6 +292,11 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
   const out: ViewCommand[] = [];
 
   assembly.items.forEach((spec, index) => {
+    // Definitions can also come from a file or script without going through capture.
+    if (spec.kind === "component" || spec.kind === "repeat") {
+      const problem = componentReuseProblem(spec.component);
+      if (problem) throw new Error(problem);
+    }
     const itemId = detailAssemblyItemId(prefix, spec.id, index);
     if (spec.kind === "text_note") {
       const paragraphs = spec.paragraphs ?? paragraphsFromPlain(spec.text ?? "");

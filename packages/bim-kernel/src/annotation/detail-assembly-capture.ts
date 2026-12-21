@@ -3,6 +3,7 @@ import { round } from "../geometry";
 import type { DrawingItem } from "../documents";
 import type { ModelState, Vec2 } from "../types";
 import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
+import { componentReuseProblem } from "./component-forms";
 import { detailAssemblyItemId, type DetailAssemblyDef, type DetailAssemblyItemSpec } from "./detail-assemblies";
 import { lineSpacingSchema, noteBoxSchema, noteContentProblem, paragraphsFromPlain, noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
 
@@ -132,8 +133,10 @@ const SHAPE_WORDS: Readonly<Record<string, string>> = {
 function unsupportedReason(item: DrawingItem): string | null {
   if (item.lineStyle?.tone !== undefined || item.lineStyle?.endDot !== undefined) return "it has a line tone or end dot that a reusable detail does not store";
   switch (item.shape) {
-    case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "component": case "repeat": case "batt":
+    case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "batt":
       return null;
+    case "component": case "repeat":
+      return item.component ? componentReuseProblem(item.component) : "it has no component definition";
     case "text":
       if (item.note?.leader?.anchor || item.note?.leaders?.some((l) => l.anchor)) return "its leader is attached to the source model";
       return item.note ? null : "it is an old plain-text note; retype it as a note so its box and wrapping are kept";
