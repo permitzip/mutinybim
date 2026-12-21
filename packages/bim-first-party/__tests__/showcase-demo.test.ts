@@ -856,6 +856,15 @@ describe("createShowcaseDemoModel", () => {
     expect(trackTopMm).toBe(8030);
     expect(ductBottomMm - trackTopMm).toBe(70);
     expect(headroom.topMm - ductBottomMm).toBe(200);
+
+    // The architectural plan template hides ducts. Prove the two long edges
+    // in plan and the two cross-section diagonals are actually on paper.
+    const edges = (viewId: string, scale: number, width: number, height: number) =>
+      buildViewScene(model, viewId).scene.primitives.filter(p => p.kind === "line"
+        && Math.abs(Math.abs(p.a.x - p.b.x) * scale - width) < 0.1
+        && Math.abs(Math.abs(p.a.y - p.b.y) * scale - height) < 0.1);
+    expect(edges("view-ohdoor-high-lift", 24, 3400, 0)).toHaveLength(2);
+    expect(edges("view-ohdoor-track-section", 12, duct.size.width, duct.size.height)).toHaveLength(2);
   });
 
   it("circuits RTU-1, WH-1, EF-1, and interior + exterior luminaires and populates all 6 live diagrams", () => {

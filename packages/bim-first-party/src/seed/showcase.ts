@@ -8969,12 +8969,27 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
     { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "arch.sectional_door" },
     { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "OH-DOOR", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: "showcase-ohdoor-supply", kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
-    { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Sectional Door Headroom Coordination", viewType: "floor_plan", crop: { min: pt(99000, 48000), max: pt(113000, 54000) }, props: { level: "Garage Coordination Level", scale: 48, viewTemplateId: "vt-arch-plan" } },
+    // A coordination plan must show the overhead run. The architectural
+    // floor-plan template deliberately hides it. Cut through the right track.
+    { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Overhead duct at door OH-1", viewType: "floor_plan",
+      crop: { min: pt(102200, 48100), max: pt(109800, 54300) },
+      props: { level: "Garage Coordination Level", scale: 24, discipline: "mechanical", viewTopMm: 5000, cutHeightMm: 1200, visualStyle: "hidden_line" } },
+    { type: "create_view", viewId: "view-ohdoor-track-section", name: "OH-1 • Section through the track", viewType: "section",
+      crop: { min: pt(0, 4700), max: pt(4000, 9400) },
+      props: { scale: 12, discipline: "mechanical",
+        section: { start: pt(107525, 49500), end: pt(107525, 53500), direction: 1, depthMm: 450, referencingViewId: "view-ohdoor-high-lift" } } },
     { type: "create_sheet", sheetId: "sheet-a109", number: "A-109", name: "HIGH-LIFT GARAGE DOOR CLEARANCES", discipline: "architecture", group: "Architectural", sortOrder: 109 },
-    { type: "place_viewport", viewportId: "vp-ohdoor-high-lift", sheetId: "sheet-a109", viewId: "view-ohdoor-high-lift", center: { x: 410, y: 305 } },
-    { type: "create_text_note", itemId: "note-ohdoor-high-lift", ownerId: "sheet-a109", at: { x: 575, y: 180 }, width: 135, textSize: 2.5, paragraphs: [
-      { runs: [{ text: "HIGH-LIFT SECTIONAL DOOR", bold: true }] },
-      { runs: [{ text: "Synthetic generic clearances show the 400 mm supply duct 70 mm above the modeled track and 200 mm into headroom. Verify final dimensions with the selected manufacturer." }] },
+    { type: "place_viewport", viewportId: "vp-ohdoor-high-lift", sheetId: "sheet-a109", viewId: "view-ohdoor-high-lift", center: { x: 207, y: 245 } },
+    { type: "place_viewport", viewportId: "vp-ohdoor-section", sheetId: "sheet-a109", viewId: "view-ohdoor-track-section", center: { x: 585, y: 245 } },
+    { type: "create_text_note", itemId: "note-ohdoor-high-lift", ownerId: "sheet-a109", at: { x: 55, y: 488 }, width: 300, textSize: 4, paragraphs: [
+      { runs: [{ text: "OH-1   /   SUPPLY DUCT IN THE HEADROOM ZONE", bold: true }] },
+      { runs: [{ text: "The 600 × 400 mm duct clears the track by 70 mm but extends 200 mm into the reserved headroom. Coordinate the route before installation." }] },
+      { runs: [{ text: "Illustrative dimensions. Verify track geometry and required clearances with the selected manufacturer." }] },
+    ] },
+    { type: "create_text_note", itemId: "note-ohdoor-levels", ownerId: "sheet-a109", at: { x: 430, y: 488 }, width: 270, textSize: 4, paragraphs: [
+      { runs: [{ text: "HEIGHTS ABOVE GARAGE FLOOR", bold: true }] },
+      { runs: [{ text: "Headroom limit   3300 mm     /     Bottom of duct   3100 mm" }] },
+      { runs: [{ text: "Top of track   3030 mm     /     Door head   2400 mm" }] },
     ] },
   ]);
 
