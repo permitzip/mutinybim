@@ -4345,12 +4345,24 @@ function buildShowcase(modelId: string): ModelState {
           ],
           filters: [{ path: "type_mark", op: "present" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           sort: [{ path: "type_mark", direction: "asc" }],
-          footerNotes: [
-            "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
-            "2. Verify final airflow balancing and static pressure against approved test-and-balance report.",
-          ],
         },
       },
+    },
+    {
+      type: "edit_schedule",
+      viewId: "view-sched-equipment-by-type",
+      steps: [
+        {
+          op: "set_footer_notes",
+          notes: [
+            "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
+            "2. Verify final airflow balancing and static pressure against preliminary test-and-balance report.",
+            "3. Temporary coordination note removed by edit_schedule.",
+          ],
+        },
+        { op: "patch_footer_note", index: 1, replace: [{ old: "preliminary", new: "approved" }] },
+        { op: "remove_footer_note", index: 2 },
+      ],
     },
     { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true, hidden: STANDALONE_AIR_SYSTEMS } } } },
     { type: "create_sheet", sheetId: "sheet-m101", number: "M-101", name: "MECHANICAL HVAC PLAN & SCHEDULES", discipline: "mechanical", group: "Mechanical", sortOrder: 401 },

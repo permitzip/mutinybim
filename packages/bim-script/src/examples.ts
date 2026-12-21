@@ -1822,6 +1822,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Two distinct readings pinned to a synthetic PDF page region and worksheet cell. A separate OCR draft remains in the Storybook review queue.",
     topics: ["page evidence", "worksheet cell", "pdf region", "ocr review", "decision provenance", "storybook"],
   },
+  {
+    name: "schedule-footer-notes",
+    title: "Edit list schedule footer notes",
+    builds: "Creates a list schedule on sheet P-601, then replaces, patches, and removes its footer notes in one edit_schedule undo step using set_footer_notes, patch_footer_note, and remove_footer_note without resending the full schedule definition.",
+    topics: ["schedule", "footer notes", "footnote", "editSchedule", "set_footer_notes", "patch_footer_note", "remove_footer_note", "condensate", "list schedule"],
+  },
 ];
 
 export const KIT_EXAMPLES: readonly KitExample[] = ABOUT.map((a) => ({ ...a, source: kitExampleSource(a.name) }));

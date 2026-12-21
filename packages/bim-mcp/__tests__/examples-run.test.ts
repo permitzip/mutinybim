@@ -2700,4 +2700,18 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect([decodePng(zip.get("frame-0013.png")!).width, decodePng(zip.get("frame-0013.png")!).height]).toEqual([320, 180]);
     expect(report?.[0]?.value).toMatchObject({ still: { width: 640, height: 360 }, frames: { frames: 13, fps: 6 } });
   }, 120_000);
+
+  it("schedule-footer-notes: sets, patches, and removes list schedule footer notes in one undo step (#1334)", async () => {
+    const { model: m, report, label } = await run("schedule-footer-notes");
+    const view = m.elements["sched-condensate-footer"];
+    expect(view?.kind).toBe("view");
+    const footerNotes = view?.kind === "view" ? view.props?.scheduleV2?.footerNotes : undefined;
+    const expected = [
+      "Route condensate drains to floor sink per IPC 314.2.",
+      "Confirmed riser sizes; confirm with equipment submittal.",
+    ];
+    expect(footerNotes).toEqual(expected);
+    expect(report?.find((r) => r.label === "Footer notes")?.value).toEqual(expected);
+    expect(label).toBe("Condensate Stack Schedule footer notes updated (2 notes)");
+  }, 120_000);
 });

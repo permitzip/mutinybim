@@ -3038,10 +3038,10 @@ export default defineScript({
   },
   {
     name: "documents.editSchedule",
-    summary: "Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, filter (the whole list; `op: \"in\"` / `\"not_in\"` take a list of values), sort, group, totals. Use `{ op: \"auto_count\", show: false }` to hide the automatic Count on combined rows, or true to restore it. On form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.",
+    summary: "Edits a list or form schedule view in one undo step: add, move, remove, rename or `patch_column_heading`, `rename_title`/`patch_title`, `set_footer_notes`/`patch_footer_note`/`remove_footer_note`, filter (the whole list; `op: \"in\"` / `\"not_in\"` take a list of values), sort, group, totals. Use `{ op: \"auto_count\", show: false }` to hide the automatic Count on combined rows, or true to restore it. On form/panel schedules: `rename_title`, `patch_title`, `upsert_form_note`, `remove_form_note`, `patch_form_note`, `patch_form_header`, `patch_form_column_heading`.",
     signature: "editSchedule(ctx: ScriptContext, viewId: string, steps: ScheduleEditStep[]): void",
-    example: layout(`    documents.editSchedule(ctx, "sched-equipment", [{ op: "patch_title", replace: [{ old: "Equipment", new: "HVAC Equipment" }] }, { op: "patch_column_heading", columnId: "mark", replace: [{ old: "mark", new: "TAG" }] }, { op: "sort", sort: [{ path: "mark", direction: "asc" }] }, { op: "totals", show: true }]);`, "{ ids: [\"sched-equipment\"] }"),
-    topics: ["schedule", "columns", "rename column", "patch schedule", "auto_count", "hide count", "form schedule", "panel schedule notes", "sort", "filter", "group", "totals"],
+    example: layout(`    documents.editSchedule(ctx, "sched-equipment", [{ op: "patch_title", replace: [{ old: "Equipment", new: "HVAC Equipment" }] }, { op: "patch_column_heading", columnId: "mark", replace: [{ old: "mark", new: "TAG" }] }, { op: "set_footer_notes", notes: ["Verify clearances in field.", "Preliminary sizes."] }, { op: "patch_footer_note", index: 1, replace: [{ old: "Preliminary", new: "Confirmed" }] }, { op: "sort", sort: [{ path: "mark", direction: "asc" }] }, { op: "totals", show: true }]);`, "{ ids: [\"sched-equipment\"] }"),
+    topics: ["schedule", "columns", "rename column", "patch schedule", "footer notes", "schedule footer", "schedule footnote", "set_footer_notes", "patch_footer_note", "remove_footer_note", "auto_count", "hide count", "form schedule", "panel schedule notes", "sort", "filter", "group", "totals"],
   },
   {
     name: "documents.scheduleTemplates",

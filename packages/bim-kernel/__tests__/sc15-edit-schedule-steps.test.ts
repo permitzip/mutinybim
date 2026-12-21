@@ -153,4 +153,28 @@ describe("sc15 edit_schedule: one command for column-by-column edits", () => {
     // A new source is a new definition, not column steps.
     expect(scheduleStepsBetween(V2, { ...V2, source: { kind: "classes", classes: ["mep.pump"], includeSubclasses: true } })).toBeNull();
   });
+
+  it("sets, patches, and removes footer notes in one undo step, and converts v1 list schedules cleanly on first edit (#1334)", () => {
+    const s = session();
+    const v1 = { category: "air_terminal", title: "Air devices", columns: [{ field: "mark" }, { field: "cfm", heading: "CFM" }] };
+    expect(s.submit({ type: "create_view", viewId: "v-old", name: "Air devices", viewType: "schedule", props: { schedule: v1 } })).toBeNull();
+    const stored = canonicalJson(schedule(s.head(), "v-old").v1);
+
+    expect(
+      s.submit({
+        type: "edit_schedule",
+        viewId: "v-old",
+        steps: [
+          { op: "set_footer_notes", notes: ["Draft note.", "Remove me.", "Keep me."] },
+          { op: "patch_footer_note", index: 0, replace: [{ old: "Draft", new: "Final" }] },
+          { op: "remove_footer_note", index: 1 },
+        ],
+      }),
+    ).toBeNull();
+    expect(schedule(s.head(), "v-old").v2?.footerNotes).toEqual(["Final note.", "Keep me."]);
+
+    expect(s.undo()).toBeNull();
+    expect(schedule(s.head(), "v-old").v2).toBeUndefined();
+    expect(canonicalJson(schedule(s.head(), "v-old").v1)).toBe(stored);
+  });
 });
