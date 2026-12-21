@@ -1939,10 +1939,10 @@ export default defineScript({
   },
   {
     name: "building.assemblyThermal",
-    summary: "Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities. Layers alone read the add-ons' materials; with `ctx` first it also reads the model's own (`project.…`), and takes a saved layer set id (an add-on's or the model's). A missing conductivity gives null R and U, with missingLayers naming the gaps.",
-    signature: "assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean }): AssemblyThermalSummary;\n  assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean }): AssemblyThermalSummary",
+    summary: "Compute steady-state ISO 6946 / ASHRAE R-value and U-value of a layered wall/roof/floor assembly from material conductivities. Layers alone read the add-ons' materials; with `ctx` first it also reads the model's own (`project.…`), and takes a saved layer set id (an add-on's or the model's). A missing conductivity gives null R and U, with missingLayers naming the gaps; `requireComplete: true` stops the script instead, naming every such layer.",
+    signature: "assemblyThermal(layers: readonly { readonly materialId: string; readonly thickness: Measure }[], opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary;\n  assemblyThermal(ctx: ScriptContext, layersOrLayerSetId: readonly { readonly materialId: string; readonly thickness: Measure }[] | string, opts?: { readonly includeAirFilms?: boolean; readonly requireComplete?: boolean }): AssemblyThermalSummary",
     example: layout(`    const env = building.assemblyThermal([{ materialId: "architecture.brick_red", thickness: units.in(4) }, { materialId: "architecture.batt_insulation", thickness: units.in(5.5) }, { materialId: "architecture.gypsum_partition", thickness: units.in(0.625) }]);\n    if (env.rImperial === null) throw new Error(\`incomplete assembly: \${env.missingThermalMaterials.join(", ")}\`);\n    ctx.report("Thermal", { rImperial: env.rImperial, uValueImperial: env.uValueImperial });`),
-    topics: ["envelope", "thermal", "r-value", "u-value", "insulation", "energy", "architecture"],
+    topics: ["envelope", "thermal", "r-value", "u-value", "insulation", "energy", "architecture", "requireComplete", "incomplete"],
   },
   {
     name: "building.setMaterial",
@@ -5092,11 +5092,11 @@ export default defineScript({
   },
   {
     name: "pullRequests.get",
-    summary: "Read one hosted pull request with discussion threads, reactions, participants, blockers, current checks, events and up to 200 recent branch commits. When the comparison conflicts with the target, a blocker names the first conflicting element ids and conflicts lists each one (see pullRequests.conflicts). When submitted is present, it identifies the revisions awaiting re-submission. Set reads.pullRequests to its id from pullRequests.list. Hosts without this service return null.",
+    summary: "Read one hosted pull request with discussion threads, reactions, participants, blockers, current checks, events and up to 200 recent branch commits. When the comparison conflicts with the target, a blocker names the first conflicting element ids and conflicts lists each one (see pullRequests.conflicts). When submitted is present, it identifies the revisions awaiting re-submission. When available, mergePolicy shows whether the destination allows the model owner or named merge admins to merge in addition to the author. Only a person in the editor can change branch rules or merge. Set reads.pullRequests to its id from pullRequests.list. Hosts without this service return null.",
     signature: "get(ctx: ScriptContext): ScriptPullRequest | null",
     example: pullLayout(`    const pr = pullRequests.get(ctx);
-    ctx.report("Review", pr ? { title: pr.title, version: pr.version, threads: pr.threads.slice(-3), commits: pr.commits?.slice(-5), checks: pr.checks } : "Hosted reviews unavailable");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
-    searchPhrases: ["read pull request discussion", "read model PR", "show pull request checks", "who reviewed this pull request"],
+    ctx.report("Review", pr ? { title: pr.title, version: pr.version, mergePolicy: pr.mergePolicy ?? null, threads: pr.threads.slice(-3), commits: pr.commits?.slice(-5), checks: pr.checks } : "Hosted reviews unavailable");`, '{ pullRequests: "00000000-0000-4000-8000-000000000001" }'),
+    searchPhrases: ["read pull request discussion", "read model PR", "show pull request checks", "who reviewed this pull request", "who can merge", "model owner merge", "merge admins", "branch protection rules"],
     topics: ["model PR", "pull request", "review history", "checks", "discussion", "reviewers"],
   },
   {

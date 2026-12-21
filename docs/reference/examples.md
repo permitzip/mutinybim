@@ -4,6 +4,54 @@
 
 Copy and adapt a script to build, export or check a model.
 
+## Require thermal data on every layer
+
+Rates a proposed wall with a project material and requireComplete, then reports which layer of a second proposal has no thermal data. Saves one project material and draws nothing.
+
+Run it: `npm run example -- thermal-coverage`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/thermal-coverage.ts`](../../packages/bim-script/examples/thermal-coverage.ts).
+
+```ts
+/**
+ * Require thermal data on every layer before using an assembly's R-value.
+ *
+ * The first proposal mixes add-on materials with one of the project's own, so
+ * `ctx` comes first. `requireComplete` stops the script if any layer has no
+ * conductivity. The second proposal is still being picked: without the option
+ * it comes back with null R and U and the layers that need data.
+ *
+ * Run it: `npm run example -- thermal-coverage`.
+ */
+import { building, defineScript, rendering, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  parameters: {},
+  notes: { publicNote: "Add a sample wood fibre board to compare wall thermal coverage with an unrated finish." },
+  reads: { levels: true },
+  run(ctx) {
+    const board = rendering.defineMaterial(ctx, {
+      id: "project.coverage_wood_fibre", name: "Wood fibre board", category: "insulation",
+      color: "#b99b6b", thermalConductivityWPerMK: 0.04,
+    });
+    const batt = { materialId: "architecture.batt_insulation", thickness: units.mm(90) };
+
+    const rated = building.assemblyThermal(ctx, [
+      { materialId: "architecture.brick_red", thickness: units.mm(100) },
+      { materialId: board, thickness: units.mm(40) },
+      batt,
+      { materialId: "architecture.gypsum_partition", thickness: units.mm(15) },
+    ], { requireComplete: true });
+    ctx.report("Proposed wall", { rImperial: rated.rImperial, uValueImperial: rated.uValueImperial });
+
+    const undecided = building.assemblyThermal(ctx, [
+      { materialId: "example.unrated_finish", thickness: units.mm(10) },
+      batt,
+    ]);
+    ctx.report("Alternative finish", { complete: undecided.complete, rImperial: undecided.rImperial, missingLayers: undecided.missingLayers });
+  },
+});
+```
+
 ## Generic imported geometry visibility
 
 Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.
@@ -9288,6 +9336,10 @@ Run it: `npm run example -- model-pull-requests`, or paste it to an assistant co
  * A person confirms the exact post in MutinyBIM. No step approves a review,
  * changes the reviewers, edits the model or merges a branch.
  *
+ * The inspect step includes destination merge roles when available. An
+ * owner can configure them in Pull requests under Branch rules. The flags
+ * describe the rule only. Check the current approvals and access in the editor.
+ *
  * Step "conflicts" (with one id in reads, as for the discussion step)
  * answers a request whose blocker says "Resolve the merge conflicts on the
  * branch": it reports each conflicting element (id, record
@@ -9323,7 +9375,7 @@ export default defineScript({
     if (step === "inspect") {
       const rows = pullRequests.list(ctx);
       ctx.report("Model pull requests", rows === null ? "This host has no model review service." :
-        rows.map(p => ({ id: p.id, number: p.number, title: p.title, status: p.status, version: p.version, blockers: p.blockers })));
+        rows.map(p => ({ id: p.id, number: p.number, title: p.title, status: p.status, version: p.version, mergePolicy: p.mergePolicy ?? null, blockers: p.blockers })));
       return;
     }
     const pull = pullRequests.get(ctx);
@@ -9617,6 +9669,7 @@ export default defineScript({
       const office = building.walls(ctx, { level, points: [at(24, 15), at(40, 15)], thickness: units.in(5), height: ft(11) });
 
       // Doors are placed along a wall, from its start. The entry is on the ground floor only.
+      // A misspelt option such as widht stops the script and suggests width.
       if (floor.name === "Level 1") building.door(ctx, { wall: outside.element(1), along: ft(10), width: units.in(36), mark: "101A" });
       building.door(ctx, { wall: split.element(1), along: ft(22), width: units.in(36) });
       building.door(ctx, { wall: office.element(1), along: ft(4), width: units.in(36) });
