@@ -278,8 +278,13 @@ describe("the renderer itself", () => {
 
   it("refuses a view past the JavaScript memory limit in words, and the server carries on", async () => {
     const tight = new ViewRenderers({ timeoutMs: 110_000, heapMb: 120 });
+    const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+    const written = jest.spyOn(process.stderr, "write");
     try {
       await expect(tight.render(model, [view("view-3d-hero")])).rejects.toThrow("ran out of memory and was stopped");
+      // One line for the operator, not Node's pages of addresses.
+      expect(logged).toHaveBeenCalledWith("[bim-mcp] a view renderer reached its 120 MB JavaScript limit and was stopped");
+      expect(written.mock.calls.map(([text]) => String(text)).join("")).not.toMatch(/Last few GCs|FATAL ERROR|native stack/i);
     } finally {
       tight.close();
     }

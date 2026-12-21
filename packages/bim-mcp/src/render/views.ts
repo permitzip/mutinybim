@@ -52,6 +52,8 @@ const MEMORY_WATCH_MS = 250;
 const PIPE_CLOSED_MS = 2000;
 const STDERR_KEEP = 4096;
 const HEAP_LIMIT = /Reached heap limit|JavaScript heap out of memory/;
+/** How Node starts that report. */
+const HEAP_DUMP = /^<--- Last few GCs|^FATAL ERROR/;
 const SMALLER = "Draw less in one picture: a tighter 3D crop box, linkedModels: false, or fewer elements in the view.";
 
 interface Renderer {
@@ -268,9 +270,20 @@ export class ViewRenderers {
       return warm;
     }
     const renderer: Renderer = { child: this.start(this.limits.heapMb), jobs: 1, stderr: "" };
+    // Its own words go on to the server's log. Out of memory, Node prints pages of addresses: the log gets one line instead.
+    let line = "";
+    let dumping = false;
     renderer.child.stderr?.setEncoding("utf8").on("data", (text: string) => {
       renderer.stderr = (renderer.stderr + text).slice(-STDERR_KEEP);
-      process.stderr.write(text);
+      const lines = (line + text).split("\n");
+      line = lines.pop() ?? "";
+      for (const said of lines) {
+        if (!dumping && HEAP_DUMP.test(said)) {
+          dumping = true;
+          console.error(`[bim-mcp] a view renderer reached its ${this.limits.heapMb} MB JavaScript limit and was stopped`);
+        }
+        if (!dumping) process.stderr.write(`${said}\n`);
+      }
     });
     // One that ends while idle must not be handed the next job.
     renderer.child.on("exit", () => this.forget(renderer)).on("error", () => this.forget(renderer));
