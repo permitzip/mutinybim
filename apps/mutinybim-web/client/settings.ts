@@ -135,10 +135,10 @@ export function mountAiSettings(root: HTMLElement): void {
   });
 
   const testButton = root.querySelector<HTMLButtonElement>('[data-action="test"]');
-  testButton?.addEventListener("click", async () => {
+  async function testKey(button: HTMLButtonElement): Promise<void> {
     const settings = current();
     if (!settings) return;
-    testButton.disabled = true;
+    button.disabled = true;
     setStatus("info", `Asking ${providerName(settings)} a one-line question…`);
     try {
       const answer = await ask(settings, { system: "Answer in five words or fewer.", question: "Say that the key works." });
@@ -147,9 +147,10 @@ export function mountAiSettings(root: HTMLElement): void {
       setStatus("error", err instanceof AiError ? err.message : "The test failed for a reason this page can't name. Try again.");
       if (!(err instanceof AiError)) console.error("[mutinybim-web settings] key test failed", err);
     } finally {
-      testButton.disabled = false;
+      button.disabled = false;
     }
-  });
+  }
+  testButton?.addEventListener("click", () => void testKey(testButton));
 
   root.querySelector('[data-action="forget"]')?.addEventListener("click", () => {
     if (!window.confirm("Forget the AI key saved in this browser?")) return;

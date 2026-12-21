@@ -1555,7 +1555,7 @@ export function ThermalLoadsPanel({
                     size="xs"
                     variant="outline"
                     disabled={applying}
-                    onClick={handleSetDefaultConditions}
+                    onClick={() => void handleSetDefaultConditions()}
                     data-testid="thermal-set-default-conditions"
                   >
                     Set default design days
@@ -1788,7 +1788,7 @@ export function ThermalLoadsPanel({
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  onClick={handleRunLoads}
+                  onClick={() => void handleRunLoads()}
                   disabled={running}
                   data-testid="thermal-run-loads-btn"
                 >
@@ -1800,7 +1800,7 @@ export function ThermalLoadsPanel({
                     size="sm"
                     variant="outline"
                     disabled={applying || running || !showPreview || (solverOverride !== null && !snapshot.spaces.some((row) => solverOverride.bySpaceId.has(row.spaceId)))}
-                    onClick={handleApplyToModel}
+                    onClick={() => void handleApplyToModel()}
                     data-testid="thermal-apply-loads-btn"
                   >
                     <Save className="size-3.5" aria-hidden="true" />
