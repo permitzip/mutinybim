@@ -21,7 +21,7 @@ export default defineScript({
     const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const level = building.level(ctx, { name: "Level 2", elevation: units.ft(12) });
     const b1 = building.beam(ctx, { level, from: p(0, 0), to: p(30, 0), section: "W18X35", camber: units.in(0.75), mark: "G-1" });
-    const b2 = building.beam(ctx, { level, from: p(0, 20), to: p(30, 20), section: "W16X26", camber: 0, baseOffset: units.in(-6), mark: "G-2" });
+    const b2 = building.beam(ctx, { level, from: p(0, 20), to: p(30, 20), section: "W16X26", camber: units.in(0), baseOffset: units.in(-6), mark: "G-2" });
     const col = building.column(ctx, { level, at: p(0, 0), section: "W8X31", mark: "C-1", width: units.in(8), depth: units.in(8), height: units.ft(12) });
     const plan = documents.planView(ctx, { level, name: "Framing plan", scale: 96 });
     documents.structuralAnnotation(ctx, plan, {
