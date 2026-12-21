@@ -12,7 +12,7 @@ import { EditorServiceUnavailableError } from "@permitzip/bim-editor/host/unavai
 type ChangeOrdersPort = EditorDataHost["changeOrders"]
 
 /** Sends one request; resolves to the body, or throws words to show. An answer that isn't JSON resolves to null. */
-export async function callChangeOrders<T>(port: ChangeOrdersPort, send: (port: NonNullable<ChangeOrdersPort>) => Promise<EditorDataAnswer>, what: string): Promise<T> {
+async function callChangeOrders<T>(port: ChangeOrdersPort, send: (port: NonNullable<ChangeOrdersPort>) => Promise<EditorDataAnswer>, what: string): Promise<T> {
   if (!port) throw new EditorServiceUnavailableError("Change orders")
   let res: EditorDataAnswer
   try {
@@ -26,7 +26,7 @@ export async function callChangeOrders<T>(port: ChangeOrdersPort, send: (port: N
     return null
   })
   if (!res.ok) {
-    const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" ? body.error : `Couldn't ${what} (error ${res.status}).`
+    const message = typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" && body.error.trim() ? body.error : `Couldn't ${what} (error ${res.status}).`
     console.error(`[bim/change-orders] ${what} refused`, { status: res.status, message })
     throw new Error(message)
   }
@@ -65,16 +65,32 @@ export function openChangeOrderFrom(
   input: { target: ChangeTarget; title: string; description?: string; addressee: { kind: "contact" | "organization"; id: string }; deltaDigest?: string },
 ): Promise<{ id: string }> {
   const { target, ...rest } = input
-  return callChangeOrders(port, (p) => p.open({ projectId, body: { ...rest, target: targetBody(target) } }), "open the change order")
+  return openChangeOrderBodyFrom(port, projectId, { ...rest, target: targetBody(target) })
 }
 
-export function setChangeOrderStatusFrom(
+/** Both the project hub and a model change need the saved order ID before clearing a draft. */
+export async function openChangeOrderBodyFrom(port: ChangeOrdersPort, projectId: string, body: unknown): Promise<{ id: string }> {
+  const saved = await callChangeOrders<{ id?: unknown } | null>(port, (p) => p.open({ projectId, body }), "open the change order")
+  if (typeof saved?.id !== "string" || !saved.id.trim()) {
+    throw new Error("Couldn't confirm the new change order. Check the order list before submitting again.")
+  }
+  return { id: saved.id }
+}
+
+/** The hub can also record the host's technical review step. */
+export type ChangeOrderAction = Exclude<ChangeOrderStatus, "draft"> | "eor_reviewed"
+
+export async function setChangeOrderStatusFrom(
   port: ChangeOrdersPort,
   projectId: string,
   id: string,
-  input: { status: Exclude<ChangeOrderStatus, "draft">; reason?: string; citation?: string; deltaDigest?: string },
+  input: { status: ChangeOrderAction; reason?: string; citation?: string; deltaDigest?: string },
 ): Promise<{ id: string; status: string }> {
-  return callChangeOrders(port, (p) => p.setStatus({ projectId, id, input }), "update the change order")
+  const saved = await callChangeOrders<{ id?: unknown; status?: unknown } | null>(port, (p) => p.setStatus({ projectId, id, input }), "update the change order")
+  if (saved?.id !== id || saved.status !== input.status) {
+    throw new Error("Couldn't confirm the change order decision. Check its history before submitting again.")
+  }
+  return { id, status: input.status }
 }
 
 export function searchAddresseesFrom(port: ChangeOrdersPort, projectId: string, q: string, signal?: AbortSignal): Promise<AddresseeSearchResponse> {

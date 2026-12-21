@@ -82,7 +82,7 @@ describe('Project Hub change orders say when an action fails', () => {
 
   it('does not show one record’s failure beside another, and clears it when a retry works', async () => {
     let fail = true
-    const port = localPort({ setStatus: () => (fail ? offline() : Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 'a', status: 'accepted' }), text: async () => '' })) })
+    const port = localPort({ setStatus: () => (fail ? offline() : Promise.resolve({ ok: true, status: 200, json: async () => ({ id: 'a', status: 'refused' }), text: async () => '' })) })
     const onOrdersChanged = renderHub(port)
     await click('Refuse')
     expect(screen.getByRole('alert')).toBeTruthy()
@@ -96,6 +96,45 @@ describe('Project Hub change orders say when an action fails', () => {
     await click('Refuse')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(onOrdersChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps failed notes with their own order through a retry on another order', async () => {
+    const submitted: unknown[] = []
+    const port = localPort({ setStatus: async ({ id, input }) => {
+      submitted.push({ id, input })
+      return id === 'a' ? refused() : { ok: true, status: 200, json: async () => ({ id, status: 'refused' }), text: async () => '' }
+    } })
+    const changed = renderHub(port)
+    fireEvent.change(note(), { target: { value: 'Only for A' } })
+    await click('Refuse')
+    await click(/Order b/)
+    expect(note().value).toBe('')
+    fireEvent.change(note(), { target: { value: 'Only for B' } })
+    await click('Refuse')
+    expect(note().value).toBe('')
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(submitted).toMatchObject([{ id: 'a', input: { reason: 'Only for A' } }, { id: 'b', input: { reason: 'Only for B' } }])
+    await click(/Order a/)
+    expect(note().value).toBe('Only for A')
+    expect(screen.getByRole('alert').textContent).toContain(REFUSAL)
+  })
+
+  it.each([{ id: 'b', status: 'refused' }, { id: 'a', status: 'accepted' }, null])('keeps the note on an unconfirmed transition %j', async (receipt) => {
+    const changed = renderHub(localPort({ setStatus: async () => ({ ok: true, status: 200, json: async () => receipt, text: async () => '' }) }))
+    fireEvent.change(note(), { target: { value: 'RFI-22' } })
+    await click('Refuse')
+    expect(note().value).toBe('RFI-22')
+    expect(screen.getByRole('alert').textContent).toMatch(/confirm/i)
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('keeps the draft if a successful response contains no receipt', async () => {
+    const changed = renderHub(localPort({ open: async () => ({ ok: true, status: 200, json: async () => { throw Error('HTML instead of JSON') }, text: async () => '' }) }))
+    await fillNewOrder()
+    await click('Create Construction PCO Draft')
+    expect(screen.getByRole('alert').textContent).toMatch(/confirm/i)
+    expect(screen.getByPlaceholderText<HTMLInputElement>(/^Title/).value).toBe('PCO-002 Reroute')
+    expect(changed).not.toHaveBeenCalled()
   })
 
   it('says change orders are unavailable instead of ignoring Create when the host has none', async () => {
