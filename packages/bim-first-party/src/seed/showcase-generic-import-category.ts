@@ -1,4 +1,4 @@
-import { type Command, builtinPartType } from "@permitzip/bim-kernel";
+import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
 
 const FT = 304.8;
 const groupId = "group-g030-visibility";
@@ -6,8 +6,7 @@ export const EXCLUDE_GENERIC_IMPORT_STUDY = { path: "group_id", op: "not_equals"
 
 /** Synthetic IFC proxy beside explicit equipment on Showcase G-030. */
 export function showcaseGenericImportCategoryCommands(): readonly Command[] {
-  const rtu = builtinPartType("builtin:rtu-5-ton@1");
-  if (!rtu) throw new Error("showcase: missing built-in RTU for generic import visibility");
+  const rtuType = "showcase.generic-import-equipment-proxy";
   const proxyType = "showcase.generic-import-steel-proxy";
   const proxyId = "g030-generic-proxy";
   const rtuId = "g030-explicit-rtu";
@@ -17,20 +16,24 @@ export function showcaseGenericImportCategoryCommands(): readonly Command[] {
   const groupDisplay = { [groupId]: "show" as const };
   const ids = [proxyId, rtuId];
   const origin = { x: Math.round(700 * FT), y: Math.round(120 * FT) };
-  const proxy = {
+  // The study needs category and geometry alone. A catalog RTU adds operating
+  // weight to the structural frame and live ports to the campus HVAC diagram.
+  const sample = (category: "generic" | "mechanical_equipment", typeName: string, size: [number, number, number]): PartTypeDefinition => ({
     familyName: "Synthetic manufacturer geometry",
-    typeName: "W12x26 bounding box proxy",
-    category: "generic" as const,
-    source: { kind: "ifc" as const, entity: "IfcBuildingElementProxy", typeName: "Synthetic W12x26 proxy", boundingBoxGeometry: true as const },
+    typeName, category,
+    source: { kind: "ifc", entity: "IfcBuildingElementProxy", typeName, boundingBoxGeometry: true },
     typeParams: [], typeValues: {}, instanceParams: [], connectors: [],
-    geometry: [{ kind: "box" as const, center: [0, 0, 0] as [number, number, number], size: [12 * FT, 300, 300] as [number, number, number] }],
-    symbol: [{ kind: "rect" as const, center: [0, 0] as [number, number], size: [12 * FT, 300] as [number, number] }],
+    geometry: [{ kind: "box", center: [0, 0, 0], size }],
+    symbol: [{ kind: "rect", center: [0, 0], size: [size[0], size[1]] }],
     tagFields: ["mark"],
-  };
+  });
   return [
-    { type: "save_part_types", label: "Synthetic generic import visibility", types: [{ typeId: proxyType, definition: proxy }] },
+    { type: "save_part_types", label: "Synthetic generic import visibility", types: [
+      { typeId: proxyType, definition: sample("generic", "W12x26 bounding box proxy", [12 * FT, 300, 300]) },
+      { typeId: rtuType, definition: sample("mechanical_equipment", "Synthetic rooftop unit proxy", [8 * FT, 4 * FT, 4 * FT]) },
+    ] },
     { type: "place_part", partId: proxyId, typeId: proxyType, levelId: "L1", discipline: "structure", position: origin, offsetMm: 10 * FT, mark: "GEN-1" },
-    { type: "place_part", partId: rtuId, typeId: rtu.id, partType: rtu.definition, levelId: "L1", discipline: "mechanical", position: { x: origin.x + 18 * FT, y: origin.y }, offsetMm: 10 * FT, mark: "EQ-1" },
+    { type: "place_part", partId: rtuId, typeId: rtuType, levelId: "L1", discipline: "mechanical", position: { x: origin.x + 18 * FT, y: origin.y }, offsetMm: 10 * FT, mark: "EQ-1" },
     { type: "create_group", groupId, name: "G-030 visibility samples", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
     { type: "create_3d_view", viewId, name: "Equipment hidden", fit: { elementIds: ids }, projection: "orthographic" },
@@ -45,8 +48,8 @@ export function showcaseGenericImportCategoryCommands(): readonly Command[] {
       at: { x: 30, y: 24 }, width: 720, textSize: 4.5,
       paragraphs: [
         { runs: [{ text: "GENERIC IMPORTS STAY OUT OF THE EQUIPMENT CATEGORY  /  SYNTHETIC ONLY", bold: true }] },
-        { runs: [{ text: "Left — Hiding Equipment keeps the generic IFC proxy visible. Right — Hiding Generic models keeps the rooftop unit visible." }] },
-        { runs: [{ text: "The proxy has no assigned beam section, material or connections. Both samples are excluded from the campus and handoff schedules." }] },
+        { runs: [{ text: "Left — Hiding Equipment keeps the generic IFC proxy visible. Right — Hiding Generic models keeps the rooftop unit proxy visible." }] },
+        { runs: [{ text: "Neither sample has design properties, operating weight or connections. Both samples are excluded from the campus and handoff schedules." }] },
       ],
     },
   ];
