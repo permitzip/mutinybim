@@ -1,6 +1,6 @@
 import { placementIndex } from "./anchor-index";
 import type { BimElement, ElementId, Vec2 } from "../types";
-import { anchorOfElement, isAttached, resolvePlacementAnchor, supportsOfElement, unresolvedSupports, type PlacementAnchor } from "./anchor";
+import { anchorOfElement, resolvePlacementAnchor, supportsOfElement, unresolvedSupports, type PlacementAnchor } from "./anchor";
 
 /**
  * Reads of the two relationships, both ways. Neither read derives a load or says anything about analytical support:
