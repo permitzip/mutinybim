@@ -1668,6 +1668,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const line = row?.shape?.polyline3d;
       const placement = solidFace || line ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 })) : p ? geo.placement(frame, geo.turned({ x: p.x, y: p.y, z: p.z + offsetZ }, rotation)) : null;
       let body: StepRef | null = null;
+      let dimensions: Readonly<Record<string, number>> | undefined;
       if (solidFace || line) {
         // A skipped storey still contributes its elevation to the placement frame.
         // Convert world geometry into that same frame even when containment falls back to the building.
@@ -1710,6 +1711,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } else {
           warn(`${el.id}: this footing has no block to export. Check its thickness and class. The file keeps the footing without a body.`);
         }
+      } else if (el.kind === "component" && cls.entity === "IfcReinforcingBar" && el.placement?.kind === "point") {
+        // Straight bars are centered on local X. The occurrence placement already
+        // carries the rotation and level offset. Leave grade, role and surface unspecified.
+        const { x: length, y: diameter } = el.size;
+        body = geo.sweep({ x: -length / 2, y: 0, z: 0 }, { x: length / 2, y: 0, z: 0 }, { diameter });
+        dimensions = { NominalDiameter: diameter, BarLength: length };
       } else if (el.kind === "component" && pileLengths.has(el.id)) {
         const lengthMm = pileLengths.get(el.id)!;
         body = geo.sweep({ x: 0, y: 0, z: -lengthMm }, { x: 0, y: 0, z: 0 }, { diameter: el.size.x });
@@ -1722,7 +1729,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const mark = stringField(el, "mark") ?? (el.kind !== "load_point" && "values" in el && el.values && typeof el.values.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       // A record's own name (a grading surface's "Existing Grade") after its mark and label.
       const name = mark ?? stringField(el, "label") ?? stringField(el, "name") ?? stringField(el, "typeName") ?? stringField(el, "sectionName");
-      product = writeElement(el, cls, name, mark, placement, body);
+      product = writeElement(el, cls, name, mark, placement, body, dimensions);
     }
 
     // A hole has no type here: its type's values stay on the model.
