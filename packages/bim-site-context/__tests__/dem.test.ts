@@ -57,7 +57,10 @@ it("accepts legacy Open-Elevation coordinates without dataset and restores input
   expect(bundle.demGrid?.elevationsM).toEqual(Array.from({ length: 49 }, (_, i) => -i - 1));
 });
 
-it.each([{ elevation: 0 }, { elevation: 0, dataset: null }, { elevation: 37, dataset: "other" }])(
+it.each([
+  { elevation: 0 }, { elevation: 0, dataset: null }, { elevation: 37, dataset: "other" },
+  { elevation: -9999 }, { elevation: 65535, dataset: "srtm-250m" },
+])(
   "withholds ambiguous or incorrect readings %j", async reading => {
     const bundle = await request(async (_, init) => Response.json({
       results: batch(init).map(point => ({ ...point, ...reading })),

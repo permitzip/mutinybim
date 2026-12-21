@@ -11,7 +11,8 @@ With the explicit selector, [Open-Elevation](https://open-elevation.com/#docs)
 labels genuine zero readings with the requested dataset. Null or mismatched
 dataset IDs withhold terrain. [Older responses](https://github.com/Jorl17/open-elevation/blob/master/docs/api.md)
 omit the ID and also use zero for missing ground, so only nonzero legacy
-readings count toward coverage.
+readings count toward coverage. Both built-in land elevation sources reject
+samples outside −500 to 9,000 m so numeric fill values cannot become terrain.
 
 For a no-key [GLO-30](https://registry.opendata.aws/copernicus-dem/) trial
 use `BIM_LIVE_SITE_CONTEXT=1 BIM_DEM_SOURCE=copernicus-glo30 npm run demo`.

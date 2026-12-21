@@ -181,6 +181,19 @@ export function describeSiteContext(name: string, start: () => Promise<SiteConte
         expect(bundle.provider).toBe("osm-overpass+esri-world-imagery");
       });
 
+      it("withholds the grid when a single land sample is a numeric NoData sentinel", async () => {
+        upstream = async (_, init) => Response.json({
+          results: pointsOf(init).map(point => ({
+            ...point, dataset: "srtm-250m",
+            elevation: point.latitude === SITE.latitudeDeg && point.longitude === SITE.longitudeDeg ? -32768 : 100,
+          })).reverse(),
+        });
+        const bundle = await ask(["terrain"]);
+        expect(bundle.demCoverage).toMatchObject({ received: 48, requested: 49, status: "partial" });
+        expect(bundle.previewOnly).toBe(true);
+        expect(bundle.demGrid).toBeUndefined();
+      });
+
       it("stops at a refused quota and says so", async () => {
         upstream = async () => new Response(null, { status: 429 });
         const bundle = await ask(["terrain"]);
