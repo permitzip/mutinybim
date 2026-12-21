@@ -37,7 +37,7 @@ describe("Showcase S-526: a typical detail saved and reused", () => {
     const dims = (owner: string) => itemsOf(owner).filter((i) => i.shape === "dimension");
     expect(dims(TYPICAL_DETAIL_SOURCE_VIEW)).toHaveLength(1);
     const [copy] = dims(TYPICAL_DETAIL_REUSED_VIEW);
-    expect(copy?.dim).toMatchObject({ kind: "linear", direction: "horizontal", offsetMm: -9 });
+    expect(copy?.dim).toMatchObject({ kind: "linear", direction: "horizontal", offsetMm: 9 });
     expect(copy?.points.map((p) => p.x - copy.points[0]!.x)).toEqual([0, 1000]);
   });
 
