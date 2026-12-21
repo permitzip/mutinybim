@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_SETTINGS, documentIndex, executeCommand, setOrder, withUpgradePolicy, type Command, type ModelState, asRevision } from '@permitzip/bim-kernel'
 import { comparisonSheets } from '../src/editor/branches/pinned-comparison'
 import { drawingChoices } from '../src/editor/questions/drawing-refs'
@@ -79,7 +79,8 @@ describe('Sheet browser order', () => {
     render(panel(model))
     fireEvent.keyDown(screen.getByTestId('views-group-sort-trigger'), { key: 'Enter' })
     fireEvent.click(await screen.findByText('Sheet placement'))
-    expect(screen.getAllByText(/^(Sheet S-9|Sheet A-101|Unplaced views)$/).map((el) => el.textContent))
+    const views = within(screen.getByTestId('views-section-content'))
+    expect(views.getAllByText(/^(Sheet S-9|Sheet A-101|Unplaced views)$/).map((el) => el.textContent))
       .toEqual(['Sheet S-9', 'Sheet A-101', 'Unplaced views'])
   })
 
