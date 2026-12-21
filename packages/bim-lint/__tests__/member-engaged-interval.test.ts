@@ -6,7 +6,7 @@
  * engages it, to a tenth of a millimetre, for a level, a sloped and a plumb
  * member.
  */
-import { boxConvex, engagedInterval, frameBox, memberFrame, prismConvex, type Convex } from "../src";
+import { boxConvex, engagedInterval, frameBox, framePoint, frameStations, loftConvex, memberFrame, prismConvex, type Convex } from "../src";
 
 const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Convex => boxConvex({ min: { x: x0, y: y0, z: z0 }, max: { x: x1, y: y1, z: z1 } });
 
@@ -42,6 +42,21 @@ describe("memberFrame / engagedInterval", () => {
     expect(engagedInterval(frame, 0, [box(6000, -400, 0, 6300, 400, 4000)], probe)).toBeNull();
     // The probe as a solid sits under the beam.
     expect(Math.max(...frameBox(frame, probe).points.map((p) => p.z))).toBeCloseTo(2401);
+  });
+
+  it("measures stations along a diagonal slope with plumb cuts and vertical depth", () => {
+    const ring = (x: number, y: number, z: number) => [
+      { x, y, z }, { x: x - 80, y: y + 60, z }, { x: x - 80, y: y + 60, z: z + 200 }, { x, y, z: z + 200 },
+    ];
+    const body = loftConvex(ring(100, 200, 300), ring(1900, 2600, 1300));
+    const f = memberFrame([body], { x: 1800, y: 2400, z: 1000 }, undefined, "plumb")!;
+    const [[start, end], [left, right], [bottom, top]] = f.ranges;
+    expect(end - start).toBeCloseTo(Math.hypot(3000, 1000));
+    expect(right - left).toBeCloseTo(100);
+    expect(top - bottom).toBeCloseTo(200);
+    expect(frameStations(f, { x: 100, y: 200, z: 500 })[0]).toBeCloseTo(start);
+    const q = framePoint(f, end, right, top);
+    expect([q.x, q.y, q.z].map(Math.round)).toEqual([1820, 2660, 1500]);
   });
 
   it("works along a sloped member and up a plumb one", () => {

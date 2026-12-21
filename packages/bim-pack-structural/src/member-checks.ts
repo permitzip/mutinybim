@@ -101,7 +101,7 @@ function memberOf(ctx: RuleContext, id: string): Member | null {
     if (el.kind === "beam") {
       const p = el.placement?.kind === "line" ? el.placement : null;
       const rise = p ? p.endOffsetMm - p.startOffsetMm : 0;
-      frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise });
+      frame = memberFrame(pieces, { x: el.end.x - el.start.x, y: el.end.y - el.start.y, z: rise }, undefined, "plumb");
     } else if (el.kind === "column") {
       const deg = el.placement?.kind === "point" ? (el.placement.rotationDeg ?? 0) : 0;
       const r = (deg * Math.PI) / 180;

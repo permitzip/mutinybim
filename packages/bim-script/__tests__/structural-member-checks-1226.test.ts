@@ -353,3 +353,36 @@ describe("#1226 struct.bearing_length", () => {
     await expect(exec(seeded, beamsOnly)).rejects.toThrow(/struct\.bearing_length, include column, wall, slab in reads\.kinds/);
   });
 });
+
+describe("sloped beams with plumb ends", () => {
+  const { mm } = units;
+  const at = (x: number, y = 0) => ({ x: mm(x), y: mm(y) });
+  const inspect = async (rise: number, seatMm: number, gapMm = 0) => {
+    const result = await check((ctx, { l2 }) => {
+      building.beam(ctx, { id: "joist", level: l2, from: at(0), to: at(3000), width: mm(75), depth: mm(200), endOffset: mm(rise), mark: "J" });
+      const girder = (x: number, z: number, mark: string) =>
+        building.beam(ctx, { level: l2, from: at(x, -500), to: at(x, 500), width: mm(64), depth: mm(200), baseOffset: mm(z), mark });
+      girder(-32 + seatMm, -gapMm, "A");
+      girder(3032 - seatMm, rise - gapMm, "B");
+    }, { joist: { types: ["structure"], ids: ["joist"], involving: true } });
+    return brief(result("joist"));
+  };
+
+  it.each([-50, -100, 100, -1500, 1500, 0])("frames flush into both girder faces with %i mm rise", async (rise) => {
+    expect(await inspect(rise, 0)).toEqual([]);
+  });
+
+  it.each([0.125, 1])("still measures %i inch seats below both plumb cuts", async (inches) => {
+    expect(await inspect(-100, inches * 25.4, 210)).toEqual([
+      `struct.bearing_length: J bears ${inches}" on A at its start; it needs 3" (clear span/180, at least 3")`,
+      `struct.bearing_length: J bears ${inches}" on B at its end; it needs 3" (clear span/180, at least 3")`,
+    ]);
+  });
+
+  it("still warns when neither girder meets the beam", async () => {
+    expect(await inspect(-100, -50)).toEqual([
+      "struct.beam_end_unsupported: J bears on nothing at its end: no seat, no member it frames into, no column under it",
+      "struct.beam_end_unsupported: J bears on nothing at its start: no seat, no member it frames into, no column under it",
+    ]);
+  });
+});
