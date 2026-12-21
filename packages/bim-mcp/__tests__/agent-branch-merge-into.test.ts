@@ -78,6 +78,12 @@ describe("rebaseChildRefusal", () => {
     expect(rebaseChildRefusal(parent, [child, middle, parent])).toContain("Waiting");
   });
 
+  it("does not name a blocker from a different model with the same branch ids", () => {
+    const foreign = { ...child, baseModelId: "private", modelId: "private~b3", name: "Private review" };
+    expect(rebaseChildRefusal(parent, [parent, middle, foreign])).toBeNull();
+    expect(rebaseChildRefusal(parent, [parent, { ...middle, baseModelId: "other" }, child])).toBeNull();
+  });
+
   it("ignores siblings, closed copies and incomplete paths", () => {
     expect(rebaseChildRefusal(parent, [parent, child, ref({ branchId: "sibling" })])).toBeNull();
     expect(rebaseChildRefusal(parent, [parent, middle, { ...child, state: "closed" }])).toBeNull();
@@ -117,6 +123,8 @@ describe("parentLineMergedIntoMain (re-parent on merge)", () => {
     expect(parentLineMergedIntoMain(c, [p, c])).toBe(false);
     expect(parentLineMergedIntoMain(c, [{ ...p, state: "closed" }, c])).toBe(false);
     expect(parentLineMergedIntoMain(c, [c])).toBe(false);
+    expect(parentLineMergedIntoMain(c, [{ ...p, baseModelId: "other", modelId: "other~p", state: "merged" }, c])).toBe(false);
+    expect(parentLineMergedIntoMain(c, [{ ...p, parentBranchId: c.branchId, state: "merged" }, c])).toBe(false);
     // C merged into P, P still open: D goes to P, not Main.
     expect(parentLineMergedIntoMain(d, [p, { ...c, state: "merged" }, d])).toBe(false);
   });

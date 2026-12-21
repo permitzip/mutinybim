@@ -1637,7 +1637,7 @@ function validateBranchActionLive(action: ScriptBranchAction, run: RunOnModel, c
     const current = run.branchRef ?? null;
     if (!current) return "Main has no parent to rebase onto. Create or switch to an open hosted branch first.";
     if (!branchAcceptsEdits(current.state)) return `Branch "${current.name}" (${current.branchId}) is ${current.state} and cannot be rebased.`;
-    const listed = known.find((b) => b.branchId === current.branchId) ?? current;
+    const listed = known.find((b) => b.baseModelId === current.baseModelId && b.branchId === current.branchId) ?? current;
     if (action.onto === "main" && !parentLineMergedIntoMain(listed, known)) return REBASE_ONTO_MAIN_NESTED_WORDS;
     return rebaseChildRefusal(current, known);
   }
