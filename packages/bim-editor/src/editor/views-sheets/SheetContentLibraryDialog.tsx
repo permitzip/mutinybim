@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, Layers, LayoutList, Puzzle, Search } from 'lucide-react'
 import {
   BLOCK_MAX_LINES,
@@ -32,6 +32,7 @@ import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import {
   builtinLibraryBundle,
   detailAssemblyItemSchema,
+  detailAssemblyOf,
   specSheetItemSchema,
   standardLegendItemSchema,
   type DetailAssemblyItem,
@@ -46,6 +47,7 @@ import { FieldDescription } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { newId, type SubmitCommand } from './types'
+import { loadDetailLibrary, type DetailLibraryAccess } from './detail-library-client'
 
 export type SheetContentKind = 'spec_sheet' | 'standard_legend' | 'detail_assembly'
 
@@ -74,6 +76,8 @@ export type SheetContentLibraryEntry =
       readonly subtitle: string
       readonly assembly: DetailAssemblyDef
       readonly libraryItem?: DetailAssemblyItem
+      /** Where a firm or project detail lives, as a person sees it ("Project", "My library"). Absent for built-in and add-on details. */
+      readonly source?: { readonly kind: 'firm' | 'project' | 'file'; readonly scopeName: string }
     }
 
 export interface SheetContentLibraryDialogProps {
@@ -82,6 +86,8 @@ export interface SheetContentLibraryDialogProps {
   readonly submit: SubmitCommand
   readonly onClose: () => void
   readonly onPlaced: (placedIds: readonly string[]) => void
+  /** The host's library port and open project, so firm and project details are listed too. */
+  readonly detailLibrary?: DetailLibraryAccess
 }
 
 type BatchStep = Extract<Command, { readonly type: 'batch_edits' }>['commands'][number]
@@ -443,8 +449,59 @@ const KIND_META: Readonly<Record<SheetContentKind, { readonly label: string; rea
  * checked item inside `sheetDrawingArea(sheet)` as a single atomic
  * `batch_edits` command so one Ctrl+Z removes the entire placement cleanly.
  */
-export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPlaced }: SheetContentLibraryDialogProps) {
-  const entries = useMemo(() => collectSheetContentEntries(model), [model])
+/** The firm and project details a host's library holds, as dialog entries (a detail the built-in or add-on list already has is not repeated). */
+export function libraryDetailEntries(
+  layers: readonly import('@permitzip/bim-library').DetailLibraryLayer[],
+  model: ModelState,
+  already: ReadonlySet<string>,
+): readonly SheetContentLibraryEntry[] {
+  return withModelStatePacks(model, () => {
+    const out: SheetContentLibraryEntry[] = []
+    const seen = new Set(already)
+    const order = { project: 0, firm: 1, file: 2, builtin: 3 } as const
+    for (const layer of [...layers].sort((a, b) => order[a.scope.kind] - order[b.scope.kind])) {
+      if (layer.scope.kind === 'builtin') continue
+      for (const item of layer.items) {
+        if (item.deprecated || seen.has(item.id)) continue
+        const assembly = detailAssemblyOf(item, detailAssemblyById)
+        if (!assembly) continue
+        seen.add(item.id)
+        out.push({
+          kind: 'detail_assembly',
+          id: item.id,
+          name: item.name,
+          discipline: item.discipline ?? assembly.discipline,
+          subtitle: item.description ?? assembly.description ?? assembly.category,
+          assembly: item.defaultScale !== undefined ? { ...assembly, defaultScale: item.defaultScale } : assembly,
+          libraryItem: item,
+          source: { kind: layer.scope.kind, scopeName: layer.scope.name },
+        })
+      }
+    }
+    return out
+  })
+}
+
+export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPlaced, detailLibrary }: SheetContentLibraryDialogProps) {
+  const baseEntries = useMemo(() => collectSheetContentEntries(model), [model])
+  const [libraryLayers, setLibraryLayers] = useState<readonly import('@permitzip/bim-library').DetailLibraryLayer[]>([])
+  const [libraryNotes, setLibraryNotes] = useState<readonly string[]>([])
+  useEffect(() => {
+    if (!detailLibrary?.port) return
+    let live = true
+    void loadDetailLibrary(detailLibrary).then((loaded) => {
+      if (!live) return
+      setLibraryLayers(loaded.layers)
+      setLibraryNotes(loaded.notes)
+    })
+    return () => {
+      live = false
+    }
+  }, [detailLibrary])
+  const entries = useMemo(
+    () => [...baseEntries, ...libraryDetailEntries(libraryLayers, model, new Set(baseEntries.map((e) => e.id)))],
+    [baseEntries, libraryLayers, model],
+  )
   const [search, setSearch] = useState('')
   const [discipline, setDiscipline] = useState<string>(ALL_DISCIPLINES)
   const [kindFilter, setKindFilter] = useState<SheetContentKind | 'all'>('all')
@@ -574,6 +631,11 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
 
           {/* Scrollable body */}
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-3" data-testid="sheet-content-library-list">
+            {libraryNotes.length > 0 && (
+              <FieldDescription className="mb-2" role="status" data-testid="sheet-content-library-notes">
+                {libraryNotes.join(' ')}
+              </FieldDescription>
+            )}
             {filtered.length === 0 ? (
               <div
                 className="flex flex-col items-center justify-center rounded-md border border-dashed border-border py-10 text-center text-sm text-muted-foreground"
@@ -609,6 +671,11 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
                           <Badge variant="secondary" className="text-[11px]">
                             {disciplineLabel(entry.discipline)}
                           </Badge>
+                          {entry.kind === 'detail_assembly' && entry.source && (
+                            <Badge variant="outline" className="text-[11px]" data-testid={`sheet-content-source-${entry.id}`}>
+                              {entry.source.kind === 'project' ? 'Project' : 'Firm'} · {entry.source.scopeName}
+                            </Badge>
+                          )}
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{entry.subtitle}</p>
                       </div>

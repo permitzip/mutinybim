@@ -919,6 +919,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
   },
   {
+    name: "typical-detail-capture",
+    title: "Save a typical detail and reuse it",
+    builds: "Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.",
+    topics: ["typical detail", "save detail", "reusable detail", "detail library", "capture detail", "place detail", "footing"],
+  },
+  {
     name: "column-resection",
     title: "Re-section a column and a beam in place",
     builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",

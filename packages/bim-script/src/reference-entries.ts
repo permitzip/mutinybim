@@ -4379,9 +4379,16 @@ export default defineScript({
     topics: ["detail assemblies", "standard details", "smacna"],
   },
   {
+    name: "documents.captureDetailAssembly",
+    summary: "Reads a drawn detail view as a reusable drawing definition; refuses, naming the items, when it holds something a reusable detail can't carry.",
+    signature: "captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly",
+    example: layout(`    const source = drafting.view(ctx, { name: "Typical footing", scale: 20, discipline: "structure" });\n    drafting.rect(ctx, { view: source, at: { x: units.mm(0), y: units.mm(0) }, width: units.mm(600), height: units.mm(300), lineStyle: "hidden" });\n    const captured = documents.captureDetailAssembly(ctx, source, { id: "typ-footing", name: "Typical footing", discipline: "structure", category: "Footings" });\n    if (!captured.ok || !captured.definition) throw new Error(captured.message ?? "Nothing captured");\n    const copy = drafting.view(ctx, { name: "Footing copy", scale: 20, discipline: "structure" });\n    documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: { x: units.mm(100), y: units.mm(100) } });`),
+    topics: ["capture detail", "save detail", "reusable detail", "typical detail", "detail library"],
+  },
+  {
     name: "documents.placeDetailAssembly",
     summary: "Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.",
-    signature: "placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assemblyId: string, opts?: PlaceDetailAssemblyOptions): readonly string[]",
+    signature: "placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assembly: string | DetailAssemblyDef, opts?: PlaceDetailAssemblyOptions): readonly string[]",
     example: layout(`    const view = documents.detailView(ctx, { name: "Duct Takeoff Detail", scale: 12 });\n    const first = documents.detailAssemblies(ctx)[0];\n    if (first) documents.placeDetailAssembly(ctx, view, first.id, { origin: { x: units.mm(0), y: units.mm(0) } });`),
     topics: ["place detail assembly", "detail assembly", "standard detail"],
   },

@@ -242,6 +242,7 @@ function scaleComponent(component: ComponentPlacement, scale: number, rotationDe
     ...(nextRot !== undefined ? { rotationDeg: nextRot } : {}),
     ...(component.mirror !== undefined ? { mirror: component.mirror } : {}),
     ...(spacingMm !== undefined ? { spacingMm } : {}),
+    ...(component.options !== undefined ? { options: component.options } : {}),
   };
 }
 

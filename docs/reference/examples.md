@@ -12272,6 +12272,50 @@ export default defineScript({
 });
 ```
 
+## Save a typical detail and reuse it
+
+Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.
+
+Run it: `npm run example -- typical-detail-capture`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/typical-detail-capture.ts`](../../packages/bim-script/examples/typical-detail-capture.ts).
+
+```ts
+/**
+ * Save a drawn detail as a reusable drawing, then place it on another detail
+ * view. `documents.captureDetailAssembly` reads the drawing in local
+ * coordinates and refuses, naming the items, when the view holds something a
+ * reusable detail cannot carry. The editor's "Save as reusable detail" uses
+ * the same function, so a library detail and a scripted one are identical.
+ */
+import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const pt = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = drafting.view(ctx, { name: "Typical pad footing", scale: 20, discipline: "structure" });
+    drafting.rect(ctx, { view: source, at: pt(2000, 1000), width: mm(900), height: mm(300), lineStyle: "hidden" });
+    drafting.rect(ctx, { view: source, at: pt(2200, 1300), width: mm(500), height: mm(500), lineStyle: "hidden" });
+
+    const captured = documents.captureDetailAssembly(ctx, source, {
+      id: "typ-pad-footing",
+      name: "Typical pad footing",
+      discipline: "structure",
+      category: "Footings",
+      defaultScale: 20,
+    });
+    if (!captured.ok || !captured.definition) throw new Error(captured.message ?? "Nothing was captured.");
+
+    const copy = drafting.view(ctx, { name: "Pad footing at grid B", scale: 20, discipline: "structure" });
+    const placed = documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: pt(0, 0) });
+    ctx.label(`Captured ${captured.itemCount} items and placed ${placed.length} on a second view`);
+  },
+});
+```
+
 ## Re-section a column and a beam in place
 
 Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.

@@ -3708,6 +3708,35 @@ export interface PlaceDetailAssemblyOptions {
   readonly idPrefix?: string;
   readonly detailGroup?: string;
 }
+export interface DetailAssemblyDef {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly description?: string;
+  readonly standardRef?: string;
+  readonly defaultScale?: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly items: readonly Readonly<Record<string, unknown>>[];
+}
+export interface CaptureDetailOptions {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly description?: string;
+  readonly standardRef?: string;
+  readonly defaultScale?: number;
+  readonly itemIds?: readonly string[];
+}
+export interface CapturedDetailAssembly {
+  readonly ok: boolean;
+  readonly definition?: DetailAssemblyDef;
+  readonly itemCount?: number;
+  readonly message?: string;
+  readonly unsupported?: readonly { readonly itemId: string; readonly shape: string; readonly message: string }[];
+}
 export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
 export interface SheetContentLibraryFilter {
   readonly kind?: SheetContentEntryKind;

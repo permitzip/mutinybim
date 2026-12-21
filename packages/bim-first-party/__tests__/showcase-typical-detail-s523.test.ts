@@ -1,0 +1,42 @@
+/**
+ * @jest-environment node
+ *
+ * Showcase S-523: a typical detail drawn once, read back as a reusable drawing
+ * and placed again. The copy draws the same content as new, independent items.
+ */
+import { buildSheetSceneFor, captureDetailAssembly, sceneToSvg, sheetProof, type DrawingItem } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { TYPICAL_DETAIL_ID, TYPICAL_DETAIL_REUSED_VIEW, TYPICAL_DETAIL_SHEET, TYPICAL_DETAIL_SOURCE_VIEW } from "../src/seed/showcase-typical-details";
+
+const model = createShowcaseDemoModel("showcase-s523");
+const itemsOf = (owner: string) => Object.values(model.elements).filter((e): e is DrawingItem => e.kind === "drawing_item" && e.ownerId === owner && !e.deleted);
+const opts = { id: TYPICAL_DETAIL_ID, name: "Typical pad footing", discipline: "structure", category: "Footings" };
+
+describe("Showcase S-523: a typical detail saved and reused", () => {
+  it("draws the saved detail again with the same content, as new items", () => {
+    const source = itemsOf(TYPICAL_DETAIL_SOURCE_VIEW);
+    const copy = itemsOf(TYPICAL_DETAIL_REUSED_VIEW);
+    expect(source.length).toBeGreaterThan(4);
+    expect(copy.map((i) => i.shape).sort()).toEqual(source.map((i) => i.shape).sort());
+    expect(copy.some((i) => source.some((s) => s.id === i.id))).toBe(false);
+    expect(copy.some((i) => i.shape === "text" && ((i.note?.leaders?.length ?? 0) > 0 || i.note?.leader))).toBe(true);
+  });
+
+  it("reads back the same drawing from either view", () => {
+    const a = captureDetailAssembly(model, TYPICAL_DETAIL_SOURCE_VIEW, opts);
+    const b = captureDetailAssembly(model, TYPICAL_DETAIL_REUSED_VIEW, opts);
+    if (!a.ok || !b.ok) throw new Error("capture refused");
+    expect(b.definition.items).toEqual(a.definition.items);
+  });
+
+  it("prints both details and the note on S-523", () => {
+    const svg = sceneToSvg(buildSheetScene()).replace(/\u00a0/g, " ");
+    expect(svg).toContain("TYPICAL DETAIL SAVED AND REUSED");
+    expect(svg).toContain("#5 BARS EACH WAY, BOTTOM");
+    expect(sheetProof(model, TYPICAL_DETAIL_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0 });
+  });
+});
+
+function buildSheetScene() {
+  return buildSheetSceneFor(model, TYPICAL_DETAIL_SHEET, { projectName: "Showcase" });
+}

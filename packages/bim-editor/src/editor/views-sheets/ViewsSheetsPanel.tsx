@@ -40,6 +40,7 @@ export type PanelRequest =
   | { readonly kind: 'new_schedule' }
   | { readonly kind: 'rename_view'; readonly view: ViewElement }
   | { readonly kind: 'duplicate_view'; readonly view: ViewElement }
+  | { readonly kind: 'save_detail'; readonly view: ViewElement }
   | { readonly kind: 'delete_view'; readonly view: ViewElement }
   | { readonly kind: 'edit_sheet'; readonly sheet: Sheet }
   /**
@@ -863,6 +864,7 @@ function ViewRow({
           items={[
             { label: 'Rename…', onSelect: () => beginInlineRename() },
             { label: 'Duplicate', onSelect: () => onRequest({ kind: 'duplicate_view', view }) },
+            ...(view.viewType === 'detail' ? [{ label: 'Save as reusable detail…', onSelect: () => onRequest({ kind: 'save_detail', view }) }] : []),
             { label: 'Delete…', destructive: true, onSelect: () => onRequest({ kind: 'delete_view', view }) },
           ]}
         />

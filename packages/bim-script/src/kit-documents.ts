@@ -151,6 +151,9 @@ import {
   type DeliverableMatrix,
   type DeliverableTemplate,
   type DetailAssemblyDef,
+  type CaptureDetailOptions,
+  captureDetailAssembly,
+  detailAssemblyDefProblems,
   type DetailLevel,
   type Discipline,
   type DrawingUnderlay,
@@ -579,6 +582,17 @@ export interface PlaceDetailAssemblyOptions {
   readonly idPrefix?: string;
   /** Optional detail group label attached to emitted drawing items (default `assemblyId`). */
   readonly detailGroup?: string;
+}
+
+export interface CapturedDetailAssembly {
+  readonly ok: boolean;
+  /** The drawing in local coordinates (lower-left at 0,0), ready for `placeDetailAssembly` or a library item. Present when `ok`. */
+  readonly definition?: DetailAssemblyDef;
+  readonly itemCount?: number;
+  /** In plain words, when `ok` is false: nothing was captured. */
+  readonly message?: string;
+  /** The drawn items a reusable detail cannot carry yet, when `ok` is false. */
+  readonly unsupported?: readonly { readonly itemId: string; readonly shape: string; readonly message: string }[];
 }
 
 export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
@@ -4707,11 +4721,27 @@ export const documents = {
       })),
     );
   },
-  /** Expands a registered 2D detail assembly onto a detail view or sheet via `detailAssemblyCommands`; returns created item ids. */
+  /**
+   * Reads a drawn detail view as a reusable drawing definition (the same one the editor's "Save as reusable detail" uses).
+   * Returns `{ ok: false, message, unsupported }` and captures nothing when the view holds something a reusable detail cannot carry
+   * (dimensions, tags, callouts, clouds, figures, markups, plain-text notes); it never drops content silently.
+   */
+  captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly {
+    return onWorking(ctx, "documents.captureDetailAssembly", (model) => {
+      const viewId = detailOwnerIdIn(model, viewRef);
+      const out = captureDetailAssembly(model, viewId, opts);
+      if (out.ok) return { ok: true, definition: out.definition, itemCount: out.itemCount };
+      return { ok: false, message: out.message, unsupported: out.unsupported.map((u) => ({ itemId: u.itemId, shape: u.shape, message: u.reason })) };
+    });
+  },
+  /**
+   * Expands a registered 2D detail assembly onto a detail view or sheet via `detailAssemblyCommands`; returns created item ids.
+   * `assembly` is a registered assembly id, or a whole drawing definition (from `captureDetailAssembly` or a library item).
+   */
   placeDetailAssembly(
     ctx: ScriptContext,
     ownerRef: string,
-    assemblyId: string,
+    assemblyId: string | DetailAssemblyDef,
     opts?: PlaceDetailAssemblyOptions,
   ): readonly string[] {
     const idPrefix = opts?.idPrefix?.trim() || ctx.id("dtl");
@@ -4723,10 +4753,16 @@ export const documents = {
       : { x: 0, y: 0 };
     const steps = onWorking(ctx, "documents.placeDetailAssembly", (model) => {
       const ownerId = detailOwnerIdIn(model, ownerRef);
-      const assembly = detailAssemblyById(assemblyId);
+      let assembly: DetailAssemblyDef | undefined;
+      if (typeof assemblyId === "string") assembly = detailAssemblyById(assemblyId);
+      else {
+        const problems = detailAssemblyDefProblems(assemblyId);
+        if (problems.length > 0) throw new ScriptRunError(`The detail drawing is not valid: ${problems.join("; ")}`);
+        assembly = assemblyId;
+      }
       if (!assembly) {
         throw new ScriptRunError(
-          `Detail assembly "${assemblyId}" is not registered in active packs. Call documents.detailAssemblies(ctx) to list available assemblies.`,
+          `Detail assembly "${String(assemblyId)}" is not registered in active packs. Call documents.detailAssemblies(ctx) to list available assemblies.`,
         );
       }
       return detailAssemblyCommands(assembly, {

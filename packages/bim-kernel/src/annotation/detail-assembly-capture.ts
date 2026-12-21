@@ -1,0 +1,246 @@
+import { z } from "zod";
+import { round } from "../geometry";
+import type { DrawingItem } from "../documents";
+import type { ModelState, Vec2, ViewElement } from "../types";
+import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
+import type { DetailAssemblyDef, DetailAssemblyItemSpec } from "./detail-assemblies";
+import { noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
+
+/**
+ * Detail assemblies in both directions: the definition's validation, and the
+ * inverse of `detailAssemblyCommands`, turning the content of a drawn detail
+ * view back into a reusable `DetailAssemblyDef` (Save as reusable detail).
+ *
+ * Capture refuses rather than drops: an item the definition cannot carry is
+ * named, and nothing is produced, so a saved detail never quietly lacks a
+ * line, a note or a dimension the engineer drew.
+ */
+
+const num = z.number().finite();
+const vec2 = z.object({ x: num, y: num }).strict();
+const pair = z.tuple([vec2, vec2]);
+const category = z.enum(DRAFTING_CATEGORIES);
+const base = { id: z.string().min(1).max(80).optional(), lineStyle: lineStyleSchema.optional(), category: category.optional() };
+
+const itemSchema = z.discriminatedUnion("kind", [
+  z.object({ ...base, kind: z.literal("line"), points: pair }).strict(),
+  z.object({ ...base, kind: z.literal("polyline"), points: z.array(vec2).min(2).max(5000), closed: z.boolean().optional() }).strict(),
+  z.object({ ...base, kind: z.literal("rect"), points: pair }).strict(),
+  z.object({ ...base, kind: z.literal("arc"), points: z.tuple([vec2, vec2, vec2]), ccw: z.boolean().optional() }).strict(),
+  z.object({ ...base, kind: z.literal("circle"), points: pair }).strict(),
+  z.object({ ...base, kind: z.literal("spline"), points: z.array(vec2).min(2).max(5000), closed: z.boolean().optional() }).strict(),
+  z.object({ ...base, kind: z.literal("region"), points: z.array(vec2).min(3).max(5000), fill: regionFillSchema }).strict(),
+  z.object({ ...base, kind: z.literal("component"), at: vec2, component: componentPlacementSchema }).strict(),
+  z.object({ ...base, kind: z.literal("repeat"), points: pair, component: componentPlacementSchema }).strict(),
+  z.object({ ...base, kind: z.literal("batt"), points: pair, batt: battSpecSchema }).strict(),
+  z
+    .object({
+      id: z.string().min(1).max(80).optional(),
+      kind: z.literal("text_note"),
+      at: vec2,
+      width: z.number().finite().min(NOTE_LIMITS.minWidthMm).max(NOTE_LIMITS.maxWidthMm),
+      height: z.number().finite().nullable().optional(),
+      rotation: num.optional(),
+      textSize: num.optional(),
+      lineSpacing: num.optional(),
+      mask: z.boolean().optional(),
+      paragraphs: noteParagraphsSchema.optional(),
+      text: z.string().max(20000).optional(),
+      leader: vec2.optional(),
+      leaders: z.array(noteLeaderSchema).max(9).optional(),
+    })
+    .strict(),
+]);
+
+export const MAX_DETAIL_ASSEMBLY_ITEMS = 2000;
+
+/** The definition stored in a library item or registered by a pack. Accepts what `detailAssemblyCommands` can expand. */
+export const detailAssemblyDefSchema = z
+  .object({
+    id: z.string().min(1).max(200),
+    name: z.string().trim().min(1).max(200),
+    discipline: z.string().trim().min(1).max(80),
+    category: z.string().trim().min(1).max(80),
+    description: z.string().max(2000).optional(),
+    standardRef: z.string().max(400).optional(),
+    defaultScale: z.number().positive().max(100000).optional(),
+    widthMm: z.number().finite().positive(),
+    heightMm: z.number().finite().positive(),
+    items: z.array(itemSchema).min(1).max(MAX_DETAIL_ASSEMBLY_ITEMS),
+  })
+  .strict()
+  .superRefine((def, ctx) => {
+    const seen = new Set<string>();
+    def.items.forEach((item, i) => {
+      if (item.id === undefined) return;
+      if (seen.has(item.id)) ctx.addIssue({ code: "custom", path: ["items", i, "id"], message: `Two items share the id "${item.id}". Each item id appears once.` });
+      seen.add(item.id);
+    });
+  });
+
+/** Problems with a definition, in words a person can act on (empty when it is usable). */
+export function detailAssemblyDefProblems(value: unknown): string[] {
+  const r = detailAssemblyDefSchema.safeParse(value);
+  if (r.success) return [];
+  return r.error.issues.slice(0, 8).map((issue) => `${issue.path.length > 0 ? `${issue.path.join(".")}: ` : ""}${issue.message}`);
+}
+
+export interface CaptureDetailOptions {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly description?: string;
+  readonly standardRef?: string;
+  /** The scale denominator the detail is drawn for; absent: the view's own scale. */
+  readonly defaultScale?: number;
+  /** Save just these items; absent: everything live in the view. */
+  readonly itemIds?: readonly string[];
+}
+
+export interface CaptureProblem {
+  readonly itemId: string;
+  readonly shape: string;
+  /** In words: why a reusable detail cannot hold it. */
+  readonly reason: string;
+}
+
+export type CaptureDetailResult =
+  | { readonly ok: true; readonly definition: DetailAssemblyDef; readonly itemCount: number }
+  | { readonly ok: false; readonly message: string; readonly unsupported: readonly CaptureProblem[] };
+
+const SHAPE_WORDS: Readonly<Record<string, string>> = {
+  dimension: "dimension",
+  tag: "tag",
+  callout: "callout",
+  cloud: "revision cloud",
+  figure: "figure",
+  field_block: "field block",
+  markup: "markup",
+};
+
+function unsupportedReason(item: DrawingItem): string | null {
+  if (item.lineStyle?.tone !== undefined || item.lineStyle?.endDot !== undefined) return "it has a line tone or end dot that a reusable detail does not store";
+  switch (item.shape) {
+    case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "component": case "repeat": case "batt":
+      return null;
+    case "text":
+      return item.note ? null : "it is an old plain-text note; retype it as a note so its box and wrapping are kept";
+    default: {
+      const word = SHAPE_WORDS[item.shape] ?? item.shape;
+      return `a reusable detail cannot yet hold a ${word}`;
+    }
+  }
+}
+
+const r2 = (n: number): number => round(n);
+
+/** Reads one drawing item as a definition item, translated by `-origin`. Throws on a shape `unsupportedReason` allows but is malformed. */
+function itemSpecOf(item: DrawingItem, origin: Vec2, id: string): DetailAssemblyItemSpec {
+  const t = (p: Vec2): Vec2 => ({ x: r2(p.x - origin.x), y: r2(p.y - origin.y) });
+  const styled = {
+    id,
+    ...(item.lineStyle && (item.lineStyle.weight || item.lineStyle.pattern) ? { lineStyle: { ...(item.lineStyle.weight ? { weight: item.lineStyle.weight as never } : {}), ...(item.lineStyle.pattern ? { pattern: item.lineStyle.pattern } : {}) } } : {}),
+    ...(item.category && item.category !== categoryOf({ shape: item.shape, fill: item.fill }) ? { category: item.category } : {}),
+  };
+  const p = item.points;
+  switch (item.shape) {
+    case "line": return { ...styled, kind: "line", points: [t(p[0]!), t(p[1]!)] };
+    case "rect": return { ...styled, kind: "rect", points: [t(p[0]!), t(p[1]!)] };
+    case "circle": return { ...styled, kind: "circle", points: [t(p[0]!), t(p[1]!)] };
+    case "arc": return { ...styled, kind: "arc", points: [t(p[0]!), t(p[1]!), t(p[2]!)], ...(item.ccw !== undefined ? { ccw: item.ccw } : {}) };
+    case "polyline": return { ...styled, kind: "polyline", points: p.map(t), ...(item.closed !== undefined ? { closed: item.closed } : {}) };
+    case "spline": return { ...styled, kind: "spline", points: p.map(t), ...(item.closed !== undefined ? { closed: item.closed } : {}) };
+    case "region": return { ...styled, kind: "region", points: p.map(t), fill: { ...item.fill! } };
+    case "component": return { ...styled, kind: "component", at: t(p[0]!), component: { ...item.component! } };
+    case "repeat": return { ...styled, kind: "repeat", points: [t(p[0]!), t(p[1]!)], component: { ...item.component! } };
+    case "batt": return { ...styled, kind: "batt", points: [t(p[0]!), t(p[1]!)], batt: { ...item.batt! } };
+    default: {
+      const note = item.note!;
+      const all: NoteLeader[] = [...(note.leader ? [note.leader] : []), ...(note.leaders ?? [])];
+      const leaders = all.map((l) => ({ to: t(l.to), ...(l.elbow ? { elbow: t(l.elbow) } : {}), ...(l.arrow ? { arrow: l.arrow } : {}) }));
+      return {
+        id,
+        kind: "text_note",
+        at: t(p[0]!),
+        width: note.box.width,
+        ...(note.box.height !== null ? { height: note.box.height } : {}),
+        ...(note.box.rotation ? { rotation: note.box.rotation } : {}),
+        ...(item.textSize !== undefined ? { textSize: item.textSize } : {}),
+        ...(note.lineSpacing !== 1 ? { lineSpacing: note.lineSpacing } : {}),
+        ...(note.mask ? { mask: true } : {}),
+        paragraphs: note.paragraphs,
+        ...(leaders.length > 0 ? { leaders } : {}),
+      };
+    }
+  }
+}
+
+/** The live drawing items of a detail view, in stored order. */
+export function detailViewItems(model: Pick<ModelState, "elements">, viewId: string): DrawingItem[] {
+  return Object.values(model.elements).filter((e): e is DrawingItem => e.kind === "drawing_item" && e.ownerId === viewId && !e.deleted);
+}
+
+/**
+ * Turns the drawn content of detail view `viewId` into a reusable
+ * definition with stable local coordinates (lower-left of the content at 0,0).
+ * Geometry, relative placement, text and line styles are kept exactly. An
+ * item the definition cannot carry makes the whole capture refuse and names it.
+ */
+export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewId: string, opts: CaptureDetailOptions): CaptureDetailResult {
+  const view = model.elements[viewId];
+  if (view?.kind !== "view" || view.deleted || view.viewType !== "detail") {
+    return { ok: false, message: "Pick a detail view to save as a reusable detail.", unsupported: [] };
+  }
+  const wanted = opts.itemIds ? new Set(opts.itemIds) : null;
+  const items = detailViewItems(model, viewId).filter((i) => !wanted || wanted.has(i.id));
+  if (items.length === 0) return { ok: false, message: "That detail has nothing in it to save.", unsupported: [] };
+  const unsupported: CaptureProblem[] = [];
+  for (const item of items) {
+    const reason = unsupportedReason(item);
+    if (reason) unsupported.push({ itemId: item.id, shape: item.shape, reason });
+  }
+  if (unsupported.length > 0) {
+    const first = unsupported[0]!;
+    return {
+      ok: false,
+      message: `${unsupported.length} item${unsupported.length === 1 ? "" : "s"} can't go into a reusable detail yet (${first.shape}: ${first.reason}). Nothing was saved. Delete ${unsupported.length === 1 ? "it" : "them"} from the detail or save a selection without ${unsupported.length === 1 ? "it" : "them"}.`,
+      unsupported,
+    };
+  }
+  const pts: Vec2[] = [];
+  for (const item of items) {
+    pts.push(...item.points);
+    if (item.note) pts.push(...[...(item.note.leader ? [item.note.leader] : []), ...(item.note.leaders ?? [])].flatMap((l) => [l.to, ...(l.elbow ? [l.elbow] : [])]));
+    const b = detailItemBounds(item, (p) => p);
+    if (b) pts.push(b.min, b.max);
+  }
+  const minX = Math.min(...pts.map((p) => p.x));
+  const minY = Math.min(...pts.map((p) => p.y));
+  const maxX = Math.max(...pts.map((p) => p.x));
+  const maxY = Math.max(...pts.map((p) => p.y));
+  const origin = { x: minX, y: minY };
+  const used = new Set<string>();
+  const specs = items.map((item, i) => {
+    let id = String(i + 1).padStart(3, "0");
+    while (used.has(id)) id += "x";
+    used.add(id);
+    return itemSpecOf(item, origin, id);
+  });
+  const scale = opts.defaultScale ?? (view as ViewElement).props?.scale;
+  const definition: DetailAssemblyDef = {
+    id: opts.id,
+    name: opts.name.trim(),
+    discipline: opts.discipline,
+    category: opts.category,
+    ...(opts.description ? { description: opts.description } : {}),
+    ...(opts.standardRef ? { standardRef: opts.standardRef } : {}),
+    ...(scale ? { defaultScale: scale } : {}),
+    widthMm: Math.max(1, r2(maxX - minX)),
+    heightMm: Math.max(1, r2(maxY - minY)),
+    items: specs,
+  };
+  const problems = detailAssemblyDefProblems(definition);
+  if (problems.length > 0) return { ok: false, message: `The detail could not be saved: ${problems[0]}`, unsupported: [] };
+  return { ok: true, definition, itemCount: specs.length };
+}
