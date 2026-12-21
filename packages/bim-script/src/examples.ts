@@ -1350,6 +1350,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["floor finish", "coverage", "finish zone", "uncovered area", "flooring gaps", "exclusions"],
   },
   {
+    name: "beam-roll",
+    title: "Roll a rectangular beam onto a sloping rafter",
+    builds: "Turns a square purlin about its bottom line with set_element_placement and rollDeg. Checks for a clash with the rafter when flat, lowered and seated flush.",
+    topics: ["beam roll", "rolled beam", "rotate beam", "rollDeg", "purlin", "sloping rafter", "purlin clash", "rotate rectangular beam", "tilt beam section"],
+  },
+  {
     name: "rafter-insulation",
     title: "Insulate one rafter bay",
     builds: "Places a 600 × 2000 mm field between two parallel rafters. Its 160 mm thickness perpendicular to the roof gives 0.192 m³. Set resize to change it to 120 mm.",
