@@ -1,4 +1,4 @@
-import { isBuildingStoryLevel, modelSetupOf, type ModelState, type Sheet } from "@permitzip/bim-kernel";
+import { compareSheetNumbers, isBuildingStoryLevel, modelSetupOf, type ModelState, type Sheet } from "@permitzip/bim-kernel";
 
 /**
  * What a person sees of a starter model before they make one: its levels,
@@ -10,13 +10,13 @@ export interface StarterOutline {
   readonly pins: readonly { readonly id: string; readonly version: string }[];
 }
 
-/** The outline of a built model. Levels by elevation then name; sheets by number then title; deleted sheets left out. */
+/** The outline of a built model. Levels by elevation then name; sheets in natural number order, then title; deleted sheets left out. */
 export function starterOutlineOf(model: ModelState): StarterOutline {
   const elements = Object.values(model.elements);
   return {
     levels: elements.filter((el) => el.kind === "level").sort((a, b) => a.elevationMm - b.elevationMm || a.name.localeCompare(b.name))
       .map((level) => ({ name: level.name, datum: !isBuildingStoryLevel(level) })),
-    sheets: elements.filter((el): el is Sheet => el.kind === "sheet" && !el.deleted).sort((a, b) => a.number.localeCompare(b.number) || a.title.localeCompare(b.title))
+    sheets: elements.filter((el): el is Sheet => el.kind === "sheet" && !el.deleted).sort((a, b) => compareSheetNumbers(a, b) || a.title.localeCompare(b.title))
       .map(({ number, title }) => ({ number, title })),
     pins: modelSetupOf(model).pins.map(({ id, version }) => ({ id, version })),
   };

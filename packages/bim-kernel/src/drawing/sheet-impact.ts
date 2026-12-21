@@ -21,6 +21,7 @@ import { unitSystemOf, type UnitSystem } from "../display-units";
  * Shared across the editor's Visual Branch Diff, Agent Proposal Review Queue,
  * and `@permitzip/bim-script` (`documents.impactedSheets`).
  */
+import { compareSheetNumbers } from "./set-order";
 import { detailItemBounds } from "../annotation/detailing";
 import { markupBounds } from "../annotation/markups";
 import { pieceCharX, type GlyphPiece, type LaidOutLine, type UnderlineBar } from "../annotation/text-layout";
@@ -1455,6 +1456,6 @@ export function findImpactedSheets(
     }
   }
 
-  impacted.sort((a, b) => a.sortOrder - b.sortOrder || a.number.localeCompare(b.number, undefined, { numeric: true }));
+  impacted.sort((a, b) => a.sortOrder - b.sortOrder || compareSheetNumbers(a, b));
   return impacted.map(({ sortOrder: _s, ...rest }) => rest);
 }
