@@ -11,8 +11,8 @@ import { planNoteOptions, DECK_BARE_SYMBOL, DECK_COMPOSITE_SYMBOL, NEGATIVE_MOME
  *   manual: every word typed, no slab behind it.
  * - The roof deck outline carries the bare-deck symbol (note above, horizontal hatch). It is a
  *   drawn outline, not a model element.
- * - The negative-moment note has two leaders, one to each girder line it applies to; the girder
- *   lines are drawn lines, and no reinforcement is modeled.
+ * - The negative-moment note has two leaders, each ending in four symbolic top-bar marks. No girder
+ *   and no reinforcement is modeled or drawn.
  *
  * No deck, rib, slab design or bar is modeled; every figure in a note is the engineer's. Synthetic,
  * in its own group, shown only on S-525.
@@ -42,9 +42,6 @@ const slabCommands = (id: string, mark: string, x: number, offsetIn: number): re
 const symbol = (itemId: string, symbolId: string, x: number, y: number, { note, ...options }: Record<string, string | number | boolean>): Command =>
   ({ type: "add_drawing_item", itemId, ownerId: PLAN_SYMBOLS_VIEW, shape: "component", points: [at(x, y)], component: { symbolId, options: { viewScale: PLAN_SYMBOLS_SCALE, ...planNoteOptions(String(note ?? "")), ...options } } }) as never;
 
-const line = (itemId: string, a: { x: number; y: number }, b: { x: number; y: number }): Command =>
-  ({ type: "add_drawing_item", itemId, ownerId: PLAN_SYMBOLS_VIEW, shape: "line", points: [a, b], lineStyle: { weight: "wide" } }) as never;
-
 /** The slabs, the plan, the symbols and sheet S-525. Takes the model so the linked symbol reads its slab's elevation. */
 export function showcasePlanSymbols(model: ModelState): readonly Command[] {
   const units = unitSystemOf(model);
@@ -72,9 +69,7 @@ export function showcasePlanSymbols(model: ModelState): readonly Command[] {
     symbol(PLAN_SYMBOL_IDS.bare, DECK_BARE_SYMBOL, 8, 29, { note: bareNote, notePos: "above", leaderGap: 8, hatch: "horizontal" }),
     symbol(PLAN_SYMBOL_IDS.linked, DECK_COMPOSITE_SYMBOL, 5, 6, { note: linkedNote, notePos: "right", leaderGap: 30, hatch: "vertical", linkedSlab: PLAN_SYMBOL_SLABS.linked }),
     symbol(PLAN_SYMBOL_IDS.manual, DECK_COMPOSITE_SYMBOL, 44, 3, { note: manualNote, notePos: "above", leaderGap: 6, hatch: "horizontal" }),
-    // Two girder lines and the negative-moment note that points at both.
-    line("s525-girder-1", at(40, -13.5), at(40, -26)),
-    line("s525-girder-2", at(48, -13.5), at(48, -26)),
+    // The negative-moment note: two leaders, each ending in its four top-bar marks. No girder is drawn here.
     symbol(PLAN_SYMBOL_IDS.negative, NEGATIVE_MOMENT_SYMBOL, 38.5, -13.5, { note: negativeNote, noteWidth: 70, leader1X: -25, leader1Y: -16, leader2X: 25, leader2Y: -16 }),
     { type: "create_sheet", sheetId: PLAN_SYMBOLS_SHEET, number: "S-525", name: "DECK AND REINFORCEMENT PLAN SYMBOLS", discipline: "structure", group: "Structural", sortOrder: 369 },
     { type: "place_viewport", viewportId: "vp-s525-plan", sheetId: PLAN_SYMBOLS_SHEET, viewId: PLAN_SYMBOLS_VIEW, center: { x: 330, y: 300 } },

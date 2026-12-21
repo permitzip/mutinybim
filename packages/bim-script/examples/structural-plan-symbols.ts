@@ -28,7 +28,7 @@ export default defineScript({
     // Composite deck, note above the circle on a short leader, written by hand: no slab behind it.
     drafting.structuralSymbol(ctx, { view: plan, kind: "composite_deck", at: at(36, 4), note: "TOSC EL = 114'-0\"\n3\" CONC SLAB REINF WITH 6x6 W2.1xW2.1 WWF ON 3VLI 20 GA MTL DECK", options: { notePos: "above", leaderGap: units.mm(6), hatch: "horizontal" } });
 
-    // Negative-moment bars: the engineer's instruction, two leaders to two girder lines.
+    // Negative-moment bars: the engineer's instruction, two leaders, each ending in its four top-bar marks.
     drafting.structuralSymbol(ctx, {
       view: plan, kind: "negative_moment", at: at(38.5, -12),
       fields: { barSize: "#3", barLength: units.ft(8), spacing: units.in(12), cover: units.in(1), location: "OVER EVERY GIRDER EXCEPT WHERE LONGER BARS ARE INDICATED" },

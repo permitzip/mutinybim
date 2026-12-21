@@ -21,6 +21,9 @@ import {
   planNoteOf,
   planNoteOptions,
   PLAN_NOTE_MAX,
+  REBAR_MARK_COUNT,
+  REBAR_MARK_LENGTH,
+  REBAR_MARK_PITCH,
   planSymbolLinkState,
   slabToscFigure,
   withToscFigure,
@@ -101,6 +104,58 @@ describe("drawing", () => {
     const moved = shaped(NEGATIVE_MOMENT_SYMBOL, { note: "#3 x 8'-0\" AT 12\" OC", leader1X: -40, leader1Y: -20, leader2X: 25, leader2Y: -50 });
     const tips = (s: typeof two) => s.sym.prims.filter((p) => p.k === "fill").map((p) => (p.k === "fill" ? [p.pts[2]![0] * s.sym.widthMm, p.pts[2]![1] * s.sym.heightMm] : []));
     expect(Math.abs(tips(moved)[0]![0]! - tips(two)[0]![0]!)).toBeLessThan(1e-6);
+  });
+
+  describe("top-bar marks over the girders", () => {
+    // Printed mm from the symbol's lower-left; the marks are the two-point horizontal lines of the medium pen outside the box.
+    type Shaped = ReturnType<typeof shaped>;
+    const marks = (s: Shaped) => {
+      const w = s.sym.widthMm;
+      const h = s.sym.heightMm;
+      const out: { x0: number; x1: number; y: number; pen: string }[] = [];
+      for (const p of s.sym.prims) {
+        if (p.k !== "line" || p.pts.length !== 2 || p.pts[0]![1] !== p.pts[1]![1]) continue;
+        const x0 = Math.min(p.pts[0]![0], p.pts[1]![0]) * w;
+        const x1 = Math.max(p.pts[0]![0], p.pts[1]![0]) * w;
+        if (Math.abs(x1 - x0 - REBAR_MARK_LENGTH * 48) < 1) out.push({ x0, x1, y: p.pts[0]![1] * h, pen: String(p.pen) });
+      }
+      return out;
+    };
+    const opts = { note: "#3 x 8'-0\" AT 12\" OC", leader1X: -40, leader1Y: -20, leader2X: 25, leader2Y: -30 };
+
+    it("draws four equally spaced marks per girder: eight for two, four for one", () => {
+      expect(REBAR_MARK_COUNT).toBe(4);
+      expect(marks(shaped(NEGATIVE_MOMENT_SYMBOL, opts))).toHaveLength(8);
+      expect(marks(shaped(NEGATIVE_MOMENT_SYMBOL, { ...opts, twoLeaders: false }))).toHaveLength(4);
+    });
+
+    it("centres each group on its own leader target, parallel, solid and equally spaced", () => {
+      const m = marks(shaped(NEGATIVE_MOMENT_SYMBOL, opts)).sort((p, q) => p.x0 - q.x0 || p.y - q.y);
+      const groups = [m.slice(0, 4), m.slice(4)];
+      for (const g of groups) {
+        const gaps = g.slice(1).map((x, i) => x.y - g[i]!.y);
+        gaps.forEach((d) => expect(Math.abs(d - REBAR_MARK_PITCH * 48)).toBeLessThan(1));
+        expect(g.every((x) => Math.abs(x.x0 - g[0]!.x0) < 1 && x.pen === "medium")).toBe(true);
+      }
+      // the groups sit where the targets do: 65 printed mm across and 10 vertically, the first line of each at its leader tip
+      const c = groups.map((g) => ({ x: (g[0]!.x0 + g[0]!.x1) / 2, y: g[3]!.y }));
+      expect(Math.abs((c[1]!.x - c[0]!.x) / 48 - 65)).toBeLessThan(0.05);
+      expect(Math.abs((c[0]!.y - c[1]!.y) / 48 - 10)).toBeLessThan(0.05);
+    });
+
+    it("moves one group with its own target and leaves the other where it was", () => {
+      const a = marks(shaped(NEGATIVE_MOMENT_SYMBOL, opts)).sort((p, q) => p.x0 - q.x0 || p.y - q.y);
+      const b = marks(shaped(NEGATIVE_MOMENT_SYMBOL, { ...opts, leader2X: 35 })).sort((p, q) => p.x0 - q.x0 || p.y - q.y);
+      // the first group is the same set of marks; the second moved 10 printed mm to the right
+      expect(Math.abs((b[4]!.x0 - a[4]!.x0) / 48 - 10)).toBeLessThan(0.05);
+      expect(Math.abs(b[0]!.x0 - a[0]!.x0)).toBeLessThan(1);
+    });
+
+    it("keeps the marks symbolic: they do not change with the note's bar size, length or spacing", () => {
+      const a = marks(shaped(NEGATIVE_MOMENT_SYMBOL, { ...opts, note: "#3 x 8'-0\" AT 12\" OC" }));
+      const b = marks(shaped(NEGATIVE_MOMENT_SYMBOL, { ...opts, note: "#5 x 12'-0\" AT 6\" OC" }));
+      expect(b.map((m) => m.y)).toEqual(a.map((m) => m.y));
+    });
   });
 
   it("draws no leader for a point inside the box, and no box or leader for an empty marker note", () => {
