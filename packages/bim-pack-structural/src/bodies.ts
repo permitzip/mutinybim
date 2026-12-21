@@ -4,6 +4,7 @@ import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
+import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
 
 /**
@@ -19,11 +20,17 @@ import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfileP
  *   triangle mesh, so 3D views shade it and sections cut its real outline.
  *   The mesh carries the same profile as convex pieces (`convex`), so clash
  *   checks test a double tee's flange and stems and leave its troughs open.
+ *   A beam's blockouts (`struct.blockouts`, `blockouts.ts`) are cut out of
+ *   both: a column through the joint between two blocked-out tees meets no
+ *   concrete in 3D, in sections, in the clash checks or in the takeoff.
  * - Pad footings (`struct.footing_pad`): concrete pad footing prism extending
  *   below its top-of-footing elevation by `struct.footing_thickness_mm`
  *   (default 18" = 457.2 mm).
  * - Every other footing (`struct.footing`): the same prism, only from a stated
  *   `struct.footing_thickness_mm` (an imported footing states its file's depth).
+ * - Pile caps (`struct.pile_cap`): the same, from a stated thickness.
+ * - Piles (`struct.pile`): a 16-sided round shaft from its top down by
+ *   `struct.pile_length_mm` when specified on the pile or its type.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -214,6 +221,42 @@ export const FOOTING_BODY: ClassSolidsRow = {
   solids: (el, ctx) => footingBlock(el, ctx.floorMm, statedFootingThicknessMm(ctx.elements, el)),
 };
 
+/** A pile cap is drawn as every footing but a pad is: a concrete block below its top by its stated `struct.footing_thickness_mm`. */
+export const PILE_CAP_BODY: ClassSolidsRow = { ...FOOTING_BODY, classId: "struct.pile_cap", label: "Concrete pile cap" };
+
+const PILE_SIDES = 16;
+
+/** The shaft body and its reported length must use the same type fallback. */
+export function pileLengthMm(elements: Elements, el: BimElement): number | null {
+  const raw = elementTypeValue(elements, el, "struct.pile_length_mm");
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+/**
+ * Piles (`struct.pile`): a round shaft of the element's width as its diameter, from its top (the level plus its
+ * offset) down by `struct.pile_length_mm`.
+ */
+export const PILE_BODY: ClassSolidsRow = {
+  classId: "struct.pile",
+  label: "Pile",
+  solids(el, ctx) {
+    if (el.kind !== "component") return null;
+    const r = el.size.x / 2;
+    if (!Number.isFinite(r) || r <= 0) return [];
+    const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
+    const topZ = ctx.floorMm + offMm;
+    const lengthMm = pileLengthMm(ctx.elements, el);
+    if (lengthMm === null) return [];
+    const c = el.position;
+    const outline: Vec2[] = [];
+    for (let i = 0; i < PILE_SIDES; i++) {
+      const a = (2 * Math.PI * i) / PILE_SIDES;
+      outline.push({ x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) });
+    }
+    return [{ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: topZ - lengthMm, z1: topZ } }];
+  },
+};
+
 /**
  * The precast section a member is (its own or its type's `struct.section`,
  * else a beam's section name), or null. A double tee with a `struct.flange_width`
@@ -224,6 +267,18 @@ export function precastSectionOf(elements: Elements, el: BimElement): PrecastSec
   const name = sectionNameOf(elements, el);
   const sec = name ? precastSectionById(name) : null;
   return sec ? withFlangeWidth(sec, elementTypeValue(elements, el, STRUCT_KEYS.flangeWidth)) : null;
+}
+
+/**
+ * A precast beam's own blockouts (`struct.blockouts`, never its type's: a
+ * blockout is where it is), rechecked against its section and plan length;
+ * null when it has none or its list no longer fits it (it is then whole).
+ */
+export function precastBlockoutsOf(el: BimElement, sec: PrecastSection): readonly Blockout[] | null {
+  if (el.kind !== "beam" || sec.member !== "beam" || memberSectionOutline(el)) return null;
+  const value = (el as { readonly values?: Readonly<Record<string, unknown>> }).values?.[BLOCKOUTS_KEY];
+  if (value === undefined) return null;
+  return readBlockouts(value, sec, Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y));
 }
 
 /** The kernel's section sweep, under the name this pack has always exported it by. */
@@ -254,6 +309,13 @@ export const PRECAST_BEAM_BODY: ClassSolidsRow = {
     const sec = precastSectionOf(ctx.elements, el);
     if (!sec || sec.member !== "beam") return null;
     const z = beamTopZ(el, ctx.floorMm, to(sec.depth, "mm"));
+    const blockouts = precastBlockoutsOf(el, sec);
+    if (blockouts) {
+      // Blocked out: the same sweep with each blockout cut from the mesh and from its convex pieces alike.
+      const cut = blockedOutSweep(sec.profile, convexSections(sec.profile), blockouts, el.start, el.end, z.start, z.end);
+      if (!cut) return null;
+      return [{ shape: { form: "mesh", positionsMm: cut.positionsMm, indices: cut.indices, materialId: STRUCTURAL_MATERIAL.precastConcrete, convex: cut.convex, category: "structure", role: "architecture" } }];
+    }
     const mesh = extrudeProfile(sec.profile, el.start, el.end, z.start, z.end);
     if (!mesh) return null;
     // The convex pieces are the same section: clash checks test the flange and the stems, never a box over the troughs.
@@ -262,6 +324,25 @@ export const PRECAST_BEAM_BODY: ClassSolidsRow = {
   },
 };
 
-export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PRECAST_BEAM_BODY, PAD_FOOTING_BODY, FOOTING_BODY];
+/** Horizontal bars store cut length on local x, diameter on y and the axis height as their level offset. */
+const REBAR_BODY: ClassSolidsRow = {
+  classId: "struct.rebar",
+  label: "Straight reinforcing bar",
+  solids(el, ctx) {
+    if (el.kind !== "component" || el.placement?.kind !== "point") return null;
+    const angle = (el.rotationDeg ?? 0) * Math.PI / 180;
+    const end = (sign: number) => rotPoint(el.position, sign * el.size.x / 2, 0, Math.cos(angle), Math.sin(angle));
+    const z = ctx.floorMm + el.placement.offsetMm;
+    const profile = Array.from({ length: 16 }, (_, i) => ({
+      x: el.size.y / 2 * Math.cos(i * Math.PI / 8), y: el.size.y / 2 * Math.sin(i * Math.PI / 8),
+    }));
+    const mesh = extrudeProfile(profile, end(-1), end(1), z, z);
+    if (!mesh) return [];
+    const convex = sweptConvexPieces(profile, end(-1), end(1), z, z);
+    return [{ shape: { form: "mesh", positionsMm: mesh.positionsMm, indices: mesh.indices, convex, category: "structure", role: "architecture" } }];
+  },
+};
+
+export const STRUCTURAL_BODIES: readonly ClassSolidsRow[] = [STEEL_BEAM_BODY, STEEL_COLUMN_BODY, PRECAST_BEAM_BODY, PAD_FOOTING_BODY, FOOTING_BODY, PILE_CAP_BODY, PILE_BODY, REBAR_BODY];
 
 export { beamTopZ };

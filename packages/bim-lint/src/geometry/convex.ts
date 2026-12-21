@@ -52,6 +52,11 @@ function unit(a: P3): P3 | null {
   return l > 1e-9 ? scale(a, 1 / l) : null;
 }
 
+/** Oriented unit normal, or null for a numerically degenerate triangle. */
+export function triangleNormal(a: P3, b: P3, c: P3): P3 | null {
+  return unit(cross(sub(b, a), sub(c, a)));
+}
+
 /** Adds a direction unless it (or its opposite) is already there. */
 function addDirection(list: P3[], d: P3 | null): void {
   if (!d) return;
@@ -113,7 +118,7 @@ export function hullConvex(points: readonly P3[], indices: ArrayLike<number>): C
     const b = points[ib];
     const c = points[ic];
     if (!a || !b || !c) continue;
-    const n = unit(cross(sub(b, a), sub(c, a)));
+    const n = triangleNormal(a, b, c);
     const ti = triNormal.length;
     triNormal.push(n);
     near(normals, n);
@@ -308,21 +313,26 @@ export function penetration(a: Convex, b: Convex): number {
   const ap = a.points;
   const bp = b.points;
   let least = Infinity;
-  for (const n of a.normals) {
+  for (let i = 0; i < a.normals.length; i++) {
+    const n = a.normals[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
-  for (const n of b.normals) {
+  for (let i = 0; i < b.normals.length; i++) {
+    const n = b.normals[i]!;
     const overlap = axisOverlap(ap, bp, n.x, n.y, n.z);
     if (overlap < least) least = overlap;
     if (!(overlap > 0)) return least;
   }
-  for (const ea of a.edges) {
-    for (const eb of b.edges) {
+  for (let i = 0; i < a.edges.length; i++) {
+    const ea = a.edges[i]!;
+    for (let j = 0; j < b.edges.length; j++) {
+      const eb = b.edges[j]!;
       let cx = ea.y * eb.z - ea.z * eb.y;
       let cy = ea.z * eb.x - ea.x * eb.z;
       let cz = ea.x * eb.y - ea.y * eb.x;
+      if (cx === 0 && cy === 0 && cz === 0) continue;
       let l = Math.hypot(cx, cy, cz);
       // Near parallel or antiparallel, direct products nearly cancel.
       // (a + b) × (b - a) = 2(a × b) uses a small vector instead, so
@@ -349,14 +359,16 @@ export function penetration(a: Convex, b: Convex): number {
 function axisOverlap(ap: readonly P3[], bp: readonly P3[], x: number, y: number, z: number): number {
   let a0 = Infinity;
   let a1 = -Infinity;
-  for (const p of ap) {
+  for (let i = 0; i < ap.length; i++) {
+    const p = ap[i]!;
     const d = p.x * x + p.y * y + p.z * z;
     if (d < a0) a0 = d;
     if (d > a1) a1 = d;
   }
   let b0 = Infinity;
   let b1 = -Infinity;
-  for (const p of bp) {
+  for (let i = 0; i < bp.length; i++) {
+    const p = bp[i]!;
     const d = p.x * x + p.y * y + p.z * z;
     if (d < b0) b0 = d;
     if (d > b1) b1 = d;
