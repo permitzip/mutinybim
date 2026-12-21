@@ -2790,14 +2790,19 @@ test("a script lists which elements and fields conflict on a model pull request,
     expect(refusedWhileConflicting.apply_with).toBeUndefined();
     expect(refusedWhileConflicting.message).toContain("already has the latest revisions");
 
-    // Once the author fixes the conflict, a fresh comparison can be previewed without submitting.
+    // Accepting the parent name leaves no differences to submit.
     expect(await branch.edit({ type: "update_level", levelId: "upper", name: "Level 2" },
       { idempotencyKey: "conflict-fix" })).toMatchObject({ status: "saved" });
-    const fixedHead = (await app!.models.headFor(projectId, made.branch.modelId))!.revision;
     const afterFix = await call(client, "bim_run_script", { ...target, script: { source } });
     expect(afterFix).toMatchObject({ status: "reported", report: [
       { value: ["The author or owner must submit the latest revisions for approval."] }, { value: [] },
     ] });
+    const empty = await call(client, "bim_run_script", { ...onBranch, script: propose });
+    expect(empty).toMatchObject({ status: "has_issues", nothing_changed: true, message: expect.stringContaining("no changes to merge") });
+    // An additional change allows a fresh comparison without submitting it.
+    expect(await branch.edit({ type: "create_level", levelId: "roof", name: "Roof", elevationMm: 8000 },
+      { idempotencyKey: "add-roof" })).toMatchObject({ status: "saved" });
+    const fixedHead = (await app!.models.headFor(projectId, made.branch.modelId))!.revision;
     const ready = await call(client, "bim_run_script", { ...onBranch, script: propose });
     expect(ready).toMatchObject({ status: "previewed", approval: "ask_every_time", nothing_changed: true,
       proposal: { branch_head: fixedHead, refreshes: pull.id, pull_version: pull.version, conflicts: [] } });
