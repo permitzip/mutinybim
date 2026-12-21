@@ -53,6 +53,7 @@ import { deterministicId, seededRandom, type RunSeed } from "./determinism";
 import {
   MAX_SCRIPT_ANALYSES,
   MAX_SCRIPT_EXPORTS,
+  pdfExportIssue,
   MAX_SCRIPT_RENDERS,
   MAX_SCRIPT_REPORT_BYTES,
   MAX_SCRIPT_REPORTS,
@@ -755,8 +756,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       }
       const target = request.target.trim();
       const scope = request.scope;
-      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements" && scope.kind !== "view" && scope.kind !== "sheet")) {
-        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids } | { kind: "view", viewId } | { kind: "sheet", sheetId }.');
+      if (!scope || (scope.kind !== "model" && scope.kind !== "level" && scope.kind !== "elements" && scope.kind !== "view" && scope.kind !== "sheet" && scope.kind !== "sheets")) {
+        throw new ScriptRunError('ctx.export requires scope: { kind: "model" } | { kind: "level", levelId } | { kind: "elements", ids } | { kind: "view", viewId } | { kind: "sheet", sheetId } | { kind: "sheets", sheetIds }.');
       }
       if (scope.kind === "level" && !scope.levelId?.trim()) {
         throw new ScriptRunError('ctx.export level scope requires a non-empty levelId.');
@@ -770,6 +771,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       if (scope.kind === "elements" && (!Array.isArray(scope.ids) || scope.ids.length === 0)) {
         throw new ScriptRunError('ctx.export elements scope requires at least one element or part type id.');
       }
+      const pdfIssue = pdfExportIssue([...exportsList, { target, scope }]);
+      if (pdfIssue) throw new ScriptRunError(pdfIssue);
       const cleanScope =
         scope.kind === "level"
           ? { kind: "level" as const, levelId: scope.levelId.trim() }
@@ -777,9 +780,11 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
             ? { kind: "view" as const, viewId: scope.viewId.trim() }
             : scope.kind === "sheet"
               ? { kind: "sheet" as const, sheetId: scope.sheetId.trim() }
-              : scope.kind === "elements"
-                ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
-                : { kind: "model" as const };
+              : scope.kind === "sheets"
+                ? { kind: "sheets" as const, sheetIds: [...scope.sheetIds] }
+                : scope.kind === "elements"
+                  ? { kind: "elements" as const, ids: scope.ids.map((id) => id.trim()).filter(Boolean) }
+                  : { kind: "model" as const };
       if (cleanScope.kind === "elements" && cleanScope.ids.length === 0) {
         throw new ScriptRunError('ctx.export elements scope requires at least one non-empty id.');
       }
@@ -800,6 +805,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         ...(request.upAxis !== undefined ? { upAxis: request.upAxis } : {}),
         ...(request.version !== undefined ? { version: request.version } : {}),
         ...(request.mode !== undefined ? { mode: request.mode } : {}),
+        ...(request.indoorRelativeHumidity !== undefined ? { indoorRelativeHumidity: request.indoorRelativeHumidity } : {}),
         ...(render ? { render } : {}),
       });
     },
@@ -833,16 +839,19 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       // Derive project adopted code editions & jurisdiction from active model-level
       // determinations (`jurisdiction`, `code_of_record.*`) when not explicitly supplied.
       const adoptions = readActiveCodeAdoptions(working, {
-        electrical: "NEC",
+        electrical: "Electrical",
         plumbing: "IPC",
         fuel_gas: "IFGC",
       });
       const jurisdiction = request.jurisdiction ?? adoptions.jurisdiction ?? undefined;
       const toAdoption = (a: (typeof adoptions.byDomain)[string] | undefined) =>
-        a ? { codeName: a.codeName, edition: a.edition, status: a.status } : undefined;
+        a ? { codeName: a.codeName, edition: a.edition, status: a.status, ...(a.instrument ? { instrument: a.instrument } : {}) } : undefined;
       const plumbingAdopt = toAdoption(adoptions.byDomain.plumbing);
       const fuelGasAdopt = toAdoption(adoptions.byDomain.fuel_gas);
-      const electricalAdopt = toAdoption(adoptions.byDomain.electrical);
+      const electrical = adoptions.byDomain.electrical;
+      const electricalAdopt = electrical
+        ? { ...toAdoption(electrical)!, ...(adoptions.jurisdiction ? { jurisdiction: adoptions.jurisdiction } : {}) }
+        : undefined;
       let modelKey: string | undefined;
       if (readsModel) {
         const scope = info.modelKinds ? JSON.stringify([...new Set(info.modelKinds)].sort()) : "*";

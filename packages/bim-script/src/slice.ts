@@ -281,6 +281,9 @@ const linkedPointSampleSchema = z.object({
 });
 export type LinkedPointSample = z.infer<typeof linkedPointSampleSchema>;
 
+/** Most corners one ring of a linked room's outline carries into a script. A host simplifies to fit. */
+export const MAX_LINKED_FOOTPRINT_POINTS = 64;
+
 const linkedSurfaceElementSchema = z.object({
   globalId: z.string().min(1).max(200),
   name: z.string().max(400),
@@ -298,6 +301,18 @@ const linkedSurfaceElementSchema = z.object({
   hull: z.array(z.number().finite()).max(512).optional(),
   trianglesMm: z.array(z.number().finite()).min(9).max(2048 * 9).refine(v => v.length % 9 === 0).optional(),
   wallCuts: z.array(z.object({ zMm: z.number().finite(), segments: z.array(z.number().finite()).max(8192) })).max(64).optional(),
+  // What the linked file states, as the host read it. Absent from indexes built before a host read them.
+  number: z.string().max(200).optional(),
+  typeName: z.string().max(400).optional(),
+  isExternal: z.boolean().optional(),
+  uValueWPerM2K: z.number().finite().positive().optional(),
+  shgc: z.number().min(0).max(1).optional(),
+  hostGlobalId: z.string().min(1).max(200).optional(),
+  occupancyType: z.string().max(200).optional(),
+  occupants: z.number().finite().min(0).optional(),
+  footprint: z.array(z.number().finite()).min(6).max(MAX_LINKED_FOOTPRINT_POINTS * 2).refine(v => v.length % 2 === 0).optional(),
+  footprintHoles: z.array(z.array(z.number().finite()).min(6).max(MAX_LINKED_FOOTPRINT_POINTS * 2).refine(v => v.length % 2 === 0)).max(8).optional(),
+  footprintSource: z.string().min(1).max(40).optional(),
 });
 
 const linkedSurfaceSourceSchema = z.object({
@@ -807,6 +822,8 @@ export function sliceAsModel(slice: ModelSlice): ModelState {
 /** One raw element from a linked architectural/IFC model, enriched with its linked model id and label. */
 export interface LinkedModelElement extends LinkedSurfaceElement {
   readonly linkedModelId: string;
+  /** Stable placement identifier when it differs from the source model id. */
+  readonly linkedPlacementId?: string;
   readonly linkedModelLabel: string;
 }
 
@@ -1047,6 +1064,7 @@ export function sliceReader(slice: ModelSlice, current: () => ModelState): Slice
           }
           out.push({
             linkedModelId: source.modelId,
+            ...(source.linkId && source.linkId !== source.modelId ? { linkedPlacementId: source.linkId } : {}),
             linkedModelLabel: source.label,
             ...el,
           });
