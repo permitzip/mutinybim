@@ -3,9 +3,7 @@
 import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SiteContextProviderBundle } from "@permitzip/bim-kernel";
-import { createLocalSiteContextHandler, fetchSiteDem } from "../src/local-site-context";
-
-import { openElevation } from "../src/dem-source";
+import { createSiteContextHandler, fetchSiteDem } from "../src/index";
 
 const origin = { latitudeDeg: 43, longitudeDeg: -80 };
 type Location = { latitude: number; longitude: number };
@@ -26,7 +24,7 @@ async function request(fetchImpl: typeof fetch, layers = ["terrain"], liveEnable
   }) as unknown as IncomingMessage;
   let result: SiteContextProviderBundle | undefined;
   const res = { writeHead: jest.fn(), end: (raw: string) => { result = JSON.parse(raw); } };
-  await createLocalSiteContextHandler({ liveEnabled, fetchImpl, demSource: openElevation })(req, res as unknown as ServerResponse);
+  await createSiteContextHandler({ liveEnabled, fetchImpl })(req, res as unknown as ServerResponse);
   expect(res.writeHead).toHaveBeenCalledWith(200, expect.anything());
   return result!;
 }
