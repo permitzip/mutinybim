@@ -161,6 +161,7 @@ import { readCampusFootprints, scaffoldCampus } from "./kit-campus";
 export type { CampusFootprint, CampusFootprintReview, CampusScaffold, CampusFootprintReviewResult, CampusScaffoldResult } from "./kit-campus";
 import { existingLevel, levelOf } from "./levels";
 import { passageBottleneckEvidence } from "./passage-evidence";
+import { foundationAnchors } from "./kit-foundation-anchors";
 import { materialFlow } from "./kit-material-flow";
 import { pathOfTravel } from "./kit-path-of-travel";
 import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternatives";
@@ -3875,6 +3876,8 @@ export const building = {
   deleteLoadTemplate(ctx: ScriptContext, key: string): void {
     ctx.edit({ type: "delete_catalog_entry", entryType: "load_template", name: key } as Command);
   },
+  /** Associative placement for footings: `anchor`, `unanchor`, `supports` and their reads (`supportedBy`, `foundationsOf`, `anchoredTo`, `anchorStatus`, `gridIntersection`). */
+  ...foundationAnchors,
 };
 
 export interface LoadTemplateItemSpec {

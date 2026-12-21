@@ -36,6 +36,14 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.rebarMat`](#buildingrebarmat): Draw independent straight reinforcing bars (struct.rebar) in two perpendicular sets centered on the supplied point. xCount bars parallel to X have cut length xLength, and likewise for Y.
 - [`building.footing`](#buildingfooting): A concrete pad footing (`struct.footing_pad`) centered at `at` below `level` with `width`, `depth`, `thickness`, and `mark`; `classId: "struct.pile_cap"` makes it a pile cap (IfcFooting PILE_CAP) to stand on `building.pile` piles, and needs a `thickness` (only a pad has a default, 18 in.).
 - [`building.pile`](#buildingpile): A round pile (`struct.pile`, IfcPile) of `diameter` at `at`, its top at `level` plus `baseOffset`, running down by `length` (a positive length is required on the pile or its type for takeoff and IFC export), with `mark`.
+- [`building.anchor`](#buildinganchor): Make a footing's (or any placed component's) plan position follow an anchor, kept apart from what it supports. `to` is `{ kind: "element", id }` (a column, a pedestal, an imported member: any class, by id), `{ kind: "centroid", ids }` (the middle of elements you choose), `{ kind: "grid_intersection", grids: [a, b] }`, `{ kind: "grid_offset", grid, along, offset }` (along a grid line from its start, offset to its left) or `{ kind: "free" }` (deliberately attached to nothing: a combined footing placed by hand). `dx`/`dy` (model x and y) are an eccentric offset from the anchor point.
+- [`building.unanchor`](#buildingunanchor): Clear an element's anchor; it stays where it is and follows nothing.
+- [`building.supports`](#buildingsupports): Record what a footing (or any component) is built to carry: all of them, replacing the list (`[]` clears).
+- [`building.supportedBy`](#buildingsupportedby): What a component is recorded as supporting: `supports` (ids that name an element, or a linked model's key) and `unresolved` (ids that no longer name an element).
+- [`building.foundationsOf`](#buildingfoundationsof): The footings (components) that record `element` among what they support, by id, sorted: which footing is under this column.
+- [`building.anchoredTo`](#buildinganchoredto): The components whose position follows `element` (attached anchors only, not detached or free), by id, sorted: what moves when this column or grid line moves.
+- [`building.anchorStatus`](#buildinganchorstatus): One component's anchor: `state` is none (no anchor), free, attached (with `resolved`, where the anchor puts it, and `position`) or detached (with `lost`, the deleted ids). `problem` explains an attached anchor that can't be resolved (old or merged data; edits that cause it are refused).
+- [`building.gridIntersection`](#buildinggridintersection): Where two grid lines cross, as infinite lines, as a plan point (lengths).
 - [`building.furniture`](#buildingfurniture): A piece of furniture or casework (`category`): a `width` by `depth` box centred at `at` on `level`, `height` tall from `baseOffset` above the floor (an upper cabinet starts above it); returns its id.
 - [`building.setFurnitureHeight`](#buildingsetfurnitureheight): Set a piece of furniture's or casework's own height, from its base; its base and plan box stay.
 - [`building.compareMaterialFlowAlternatives`](#buildingcomparematerialflowalternatives): Compare two ordered native plan paths from the same declared origin to the same destination.
@@ -1521,6 +1529,326 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.pile(ctx, { level: "L1", at: { x: units.ft(15), y: units.ft(11) }, diameter: units.in(16), length: units.ft(40), baseOffset: units.in(-41), mark: "P1" });
+  },
+});
+```
+
+</details>
+
+## building.anchor
+
+Make a footing's (or any placed component's) plan position follow an anchor, kept apart from what it supports. `to` is `{ kind: "element", id }` (a column, a pedestal, an imported member: any class, by id), `{ kind: "centroid", ids }` (the middle of elements you choose), `{ kind: "grid_intersection", grids: [a, b] }`, `{ kind: "grid_offset", grid, along, offset }` (along a grid line from its start, offset to its left) or `{ kind: "free" }` (deliberately attached to nothing: a combined footing placed by hand). `dx`/`dy` (model x and y) are an eccentric offset from the anchor point. The footing moves there at once, unless `hold: true`: it stays where it stands and the offset is worked out, so an existing footing is attached in place. After that, moving the column or a grid line moves the footing in the same edit (one undo restores both), and so on down a chain (a pedestal anchored to a footing anchored to a column). Moving the footing by hand keeps the anchor and becomes its offset. Deleting what it follows leaves it where it was, marked detached (`building.anchorStatus` says `detached` and which ids were lost; anchor it again to re-attach). Refused, in words: an id that doesn't exist or is a linked model's element (bring it into this model first), a line element (a wall or beam has no single point), the same element twice, parallel grid lines, a cycle (an element that follows it back), a locked footing that would have to move, and a model server that doesn't store element fields yet. An edit that would turn an anchored pair of grid lines parallel is refused too. An anchor derives no load and states no support: use `building.supports` for what a footing carries.
+
+```ts
+anchor(ctx: ScriptContext, element: string, to: AnchorSpec, opts?: { readonly hold?: boolean }): void
+```
+
+Topics: anchor, anchor footing, associative placement, footing follows column, footing at grid intersection, grid intersection, eccentric footing, footing offset, attach footing, follow grid, detached, dependency cycle, foundation placement, combined footing, centroid
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Footings that follow their columns and grid lines, with dimensions that follow the footings.
+ *
+ * A footing is placed by an anchor, kept apart from what it supports:
+ *
+ * - `building.anchor` says what a footing's position follows (a column, a grid
+ *   intersection, or nothing), plus an eccentric offset. Move the column or a
+ *   grid line and the footing goes with it, in the same edit, so one undo
+ *   puts both back. Deleting what it follows leaves it where it was, marked
+ *   detached. Dragging it by hand keeps the anchor and becomes its offset.
+ * - `building.supports` records what a footing is built to carry (any
+ *   element id, imported ones too). It moves nothing and derives no load.
+ *   A combined footing lists both columns and is anchored `free`, so it does
+ *   not chase one of them.
+ *
+ * This script draws four grid lines, two columns and three footings (one under
+ * a column with an 18 in. eccentric offset toward a property line, one at a
+ * grid intersection, one combined footing under both columns), moves a column
+ * and a grid line to show them follow, and dimensions grid FA-1 to the first
+ * footing's centre and the footing's own sides on a plan.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- foundation-anchors`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show which footings follow a column or grid and which supports stay fixed in a sample foundation plan." },
+  // building.foundationsOf and anchoredTo read every footing, so read the whole model.
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const l1 = ctx.model.levels().find((l) => l.kind === "level" && l.name === "Level 1")?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // Grid lines FA-1 and FA-2 (north-south, 24 ft apart) and FA-A and FA-B (east-west, 20 ft apart).
+    const g1 = building.grid(ctx, { level: l1, label: "FA-1", from: { x: ft(0), y: ft(-6) }, to: { x: ft(0), y: ft(26) } });
+    const g2 = building.grid(ctx, { level: l1, label: "FA-2", from: { x: ft(24), y: ft(-6) }, to: { x: ft(24), y: ft(26) } });
+    const gA = building.grid(ctx, { level: l1, label: "FA-A", from: { x: ft(-6), y: ft(0) }, to: { x: ft(30), y: ft(0) } });
+    const gB = building.grid(ctx, { level: l1, label: "FA-B", from: { x: ft(-6), y: ft(20) }, to: { x: ft(30), y: ft(20) } });
+
+    // Columns at FA-1/FA-A and FA-2/FA-A, found from the grid lines, not typed in.
+    const c1 = building.column(ctx, { level: l1, at: building.gridIntersection(ctx, g1, gA), width: inch(16), depth: inch(16), height: ft(12), mark: "FA-C1" });
+    const c2 = building.column(ctx, { level: l1, at: building.gridIntersection(ctx, g2, gA), width: inch(16), depth: inch(16), height: ft(12), mark: "FA-C2" });
+
+    // FA-F1: under FA-C1, 18 in. toward grid FA-1's west property line (an eccentric footing). Its offset stays when FA-C1 moves.
+    const f1 = building.footing(ctx, { level: l1, at: building.gridIntersection(ctx, g1, gA), width: ft(5), depth: ft(5), thickness: inch(18), mark: "FA-F1" });
+    building.anchor(ctx, f1, { kind: "element", id: c1, dx: inch(-18) });
+    building.supports(ctx, f1, [c1]);
+
+    // FA-F3: where grid FA-2 crosses grid FA-B. No column yet; the footing sits on the grid and follows it.
+    const f3 = building.footing(ctx, { level: l1, at: building.gridIntersection(ctx, g2, gB), width: ft(4), depth: ft(4), thickness: inch(16), mark: "FA-F3" });
+    building.anchor(ctx, f3, { kind: "grid_intersection", grids: [g2, gB] });
+
+    // FA-CF: one combined footing under FA-C1 and FA-C2. It supports both and is anchored to neither: it stays where it is drawn.
+    const cf = building.footing(ctx, { level: l1, at: { x: ft(12), y: ft(-8) }, width: ft(30), depth: ft(4), thickness: inch(24), mark: "FA-CF" });
+    building.supports(ctx, cf, [c1, c2]);
+    building.anchor(ctx, cf, { kind: "free" });
+
+    // Move FA-C1 and then grid FA-B. FA-F1 and FA-F3 follow; FA-CF does not.
+    ctx.edit({ type: "set_element_placement", elementId: c1, placement: { kind: "point", levelId: l1, position: { x: 600, y: 300 }, offsetMm: 0, rotationDeg: 0 } });
+    ctx.edit({ type: "set_element_placement", elementId: gB, placement: { kind: "line", levelId: l1, start: { x: -1829, y: 6401 }, end: { x: 9144, y: 6401 }, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } });
+
+    // Dimensions keep the element and the point on it, not a number: grid FA-1 to FA-F1's centre across the grid, and FA-F1's width.
+    const plan = documents.planView(ctx, { level: l1, name: "Sample Foundation Plan", scale: 96, discipline: "structure" });
+    documents.dimension(ctx, {
+      view: plan, from: { x: ft(0), y: ft(-4) }, to: { x: ft(-1.5), y: ft(-4) }, kind: "linear", direction: "horizontal", offset: units.mm(-14),
+      refs: [{ elementId: g1, anchor: "start" }, { elementId: f1, anchor: "center" }],
+    });
+    documents.dimension(ctx, {
+      view: plan, from: { x: ft(0), y: ft(3) }, to: { x: ft(5), y: ft(3) }, kind: "linear", direction: "horizontal", offset: units.mm(10),
+      refs: [{ elementId: f1, anchor: "edge_minx" }, { elementId: f1, anchor: "edge_maxx" }],
+    });
+
+    ctx.report("Footings", {
+      f1: building.anchorStatus(ctx, f1),
+      f3: building.anchorStatus(ctx, f3),
+      combined: { status: building.anchorStatus(ctx, cf).state, supports: building.supportedBy(ctx, cf).supports },
+      footingsUnder: { c1: building.foundationsOf(ctx, c1), c2: building.foundationsOf(ctx, c2) },
+      followingC1: building.anchoredTo(ctx, c1),
+    });
+    ctx.label("Footings FA-F1 and FA-F3 followed the column and grid line that moved; the combined footing FA-CF stayed put");
+  },
+});
+```
+
+</details>
+
+## building.unanchor
+
+Clear an element's anchor; it stays where it is and follows nothing. Refused when it has none.
+
+```ts
+unanchor(ctx: ScriptContext, element: string): void
+```
+
+Topics: unanchor, detach footing, clear anchor, stop following
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.anchor(ctx, ftg, { kind: "element", id: col });
+    building.unanchor(ctx, ftg);
+  },
+});
+```
+
+</details>
+
+## building.supports
+
+Record what a footing (or any component) is built to carry: all of them, replacing the list (`[]` clears). Any element id, imported ones included, with no reclassification; an id from a linked model (`linked:<model>:<GlobalId>`) is kept as the reference it is. Geometry and bookkeeping only: it moves nothing, derives no load, and is not a statement of analytical support, load transfer or an engineer's check (the Structural add-on works out which column bears on which footing from plan geometry alone, and neither reads the other). A combined footing under two columns lists both and is anchored `free` (or to the centroid you choose), so it does not follow one column just because it supports it. A deleted support stays in the list and reads as unresolved in `building.supportedBy`.
+
+```ts
+supports(ctx: ScriptContext, element: string, supports: readonly string[]): void
+```
+
+Topics: supports, footing supports column, combined footing, supported elements, foundation relationship, imported column, pedestal supports, bearing record
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.supports(ctx, ftg, [col]);
+  },
+});
+```
+
+</details>
+
+## building.supportedBy
+
+What a component is recorded as supporting: `supports` (ids that name an element, or a linked model's key) and `unresolved` (ids that no longer name an element). Reads the record; derives nothing.
+
+```ts
+supportedBy(ctx: ScriptContext, element: string): { readonly supports: readonly string[]; readonly unresolved: readonly string[] }
+```
+
+Topics: supported by, what does this footing support, footing supports, unresolved support
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.supports(ctx, ftg, [col]);
+    ctx.report("Supports", building.supportedBy(ctx, ftg));
+  },
+});
+```
+
+</details>
+
+## building.foundationsOf
+
+The footings (components) that record `element` among what they support, by id, sorted: which footing is under this column. Needs the whole model (`reads: { all: true }`). It reads what was recorded with `building.supports`; a column that merely stands on a footing in plan has no record until you add one.
+
+```ts
+foundationsOf(ctx: ScriptContext, element: string): readonly string[]
+```
+
+Topics: foundations of, footing under column, which footing, reverse lookup, footings of a column
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.supports(ctx, ftg, [col]);
+    ctx.report("Footings under the column", building.foundationsOf(ctx, col));
+  },
+});
+```
+
+</details>
+
+## building.anchoredTo
+
+The components whose position follows `element` (attached anchors only, not detached or free), by id, sorted: what moves when this column or grid line moves. Needs the whole model (`reads: { all: true }`).
+
+```ts
+anchoredTo(ctx: ScriptContext, element: string): readonly string[]
+```
+
+Topics: anchored to, what follows this column, dependents, what moves with a grid line
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.anchor(ctx, ftg, { kind: "element", id: col });
+    ctx.report("Follows the column", building.anchoredTo(ctx, col));
+  },
+});
+```
+
+</details>
+
+## building.anchorStatus
+
+One component's anchor: `state` is none (no anchor), free, attached (with `resolved`, where the anchor puts it, and `position`) or detached (with `lost`, the deleted ids). `problem` explains an attached anchor that can't be resolved (old or merged data; edits that cause it are refused).
+
+```ts
+anchorStatus(ctx: ScriptContext, element: string): AnchorRead
+```
+
+Topics: anchor status, detached anchor, is this footing attached, footing drift
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    building.anchor(ctx, ftg, { kind: "element", id: col });
+    ctx.report("Anchor", building.anchorStatus(ctx, ftg));
+  },
+});
+```
+
+</details>
+
+## building.gridIntersection
+
+Where two grid lines cross, as infinite lines, as a plan point (lengths). Throws, with the reason, when an id doesn't exist or isn't a grid line, is repeated, or the two lines are parallel. Reads the script's own grid lines too. To place something that follows the intersection, anchor it with `{ kind: "grid_intersection", grids }`.
+
+```ts
+gridIntersection(ctx: ScriptContext, a: string, b: string): { readonly x: Measure; readonly y: Measure }
+```
+
+Topics: grid intersection, where grids cross, grid crossing point, column at grid, grid point
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const g1 = building.grid(ctx, { level: "L1", label: "1", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });
+    const gA = building.grid(ctx, { level: "L1", label: "A", from: { x: units.ft(-6), y: units.ft(0) }, to: { x: units.ft(30), y: units.ft(0) } });
+    const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });
+    ctx.report("1/A", building.gridIntersection(ctx, g1, gA));
   },
 });
 ```
