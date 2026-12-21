@@ -10,7 +10,7 @@
 import { MeshCache } from "@permitzip/bim-geometry";
 import { exampleFoldingLeaves, exampleRooftopUnit, setPartMeshProvider, withUpgradePolicy, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
-import { LintEngine, mergeProposalChecksAsync } from "../src";
+import { LintEngine, inspectClashDecision, mergeProposalChecksAsync } from "../src";
 import { clearanceRules } from "../src/rules/packs/spatial";
 import { config, FT, IN, Model, rulesFired, SUPPLY } from "./fixtures";
 
@@ -124,6 +124,12 @@ it.each([[0, "clash-soft"], [-0.05, "clash-soft"], [7, "clash-hard"], [-60, null
         engine.build(m.head);
         const hits = engine.check({ config: config() }).filter(f => f.rule.startsWith("clash-"));
         expect(hits.map(f => f.rule)).toEqual(expected ? [expected] : []);
+        const inspection = inspectClashDecision(m.head, {
+          sequence: 0, commandId: "inspect-seat", actor: "reviewer", subjectId: "seat", obstacleId: "unit",
+        });
+        // A hard-clash inspection only certifies positive separation, never face contact.
+        if (offsetMm === 0) await expect(inspection).rejects.toThrow(/separation/);
+        else await expect(inspection).resolves.toMatchObject({ decision: { verdict: offsetMm > 0 ? "blocked" : "clear" } });
         if (expected) expect(hits[0]!.message).toContain(provider ? "mesh hulls" : "feature boxes");
       } finally {
         setPartMeshProvider(mesh);
@@ -165,6 +171,10 @@ it.each(["primitive", "prism", "mesh"])("clashes follow the resolved intake on a
         expect(check.top.filter(f => f.rule.startsWith("clash-")).map(f => f.rule)).toEqual(
           !intake || intake === "hood" ? ["clash-hard"] : [],
         );
+        const { decision } = await inspectClashDecision(m.head, {
+          sequence: 0, commandId: "inspect-intake", actor: "reviewer", subjectId: "unit", obstacleId: "plate",
+        });
+        expect(decision.verdict).toBe(!intake || intake === "hood" ? "blocked" : "clear");
       } finally {
         setPartMeshProvider(mesh);
       }

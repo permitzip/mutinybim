@@ -243,9 +243,13 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
 }
 
 /** Mark only a fallback actually used by the narrow phase, for reporting. */
-const approximations = new WeakMap<readonly Convex[], string>();
+const approximations = new WeakMap<readonly Convex[], "mesh" | "features">();
+export function usesMeshHulls(pieces: readonly Convex[]): boolean {
+  return approximations.get(pieces) === "mesh";
+}
 export function partApproximation(pieces: readonly Convex[]): string | undefined {
-  return approximations.get(pieces);
+  const source = approximations.get(pieces);
+  return source === "mesh" ? "mesh hulls" : source === "features" ? "feature boxes" : undefined;
 }
 
 /** Narrow phase metadata shares the lifetime of the spatial index's cached pieces.
@@ -715,7 +719,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
           const mesh = partGeometryReady();
           const approximate = mesh ? modeledPartPieces(type, el, z) : partPieces(el, prims, z);
           if (mesh && extras.length) approximate.push(...partPieces(el, extras, z));
-          approximations.set(approximate, mesh ? "mesh hulls" : "feature boxes");
+          approximations.set(approximate, mesh ? "mesh" : "features");
           return approximate;
         }
         return partPieces(el, prims, z);

@@ -1,7 +1,8 @@
 import { wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { growAabb, measurePair, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
+import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
+import { boxGap, measureBodyPair } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
@@ -88,13 +89,6 @@ function isHardOverlap(p: PairResult, tolMm: number): boolean {
 
 const cache = new WeakMap<RuleContext, Map<string, PairResult[]>>();
 
-function boxGap(a: BodyRecord["box"], b: BodyRecord["box"]): number {
-  const dx = Math.max(0, a.min.x - b.max.x, b.min.x - a.max.x);
-  const dy = Math.max(0, a.min.y - b.max.y, b.min.y - a.max.y);
-  const dz = Math.max(0, a.min.z - b.max.z, b.min.z - a.max.z);
-  return Math.hypot(dx, dy, dz);
-}
-
 function isSurfaceKind(b: BodyRecord, ctx: RuleContext): boolean {
   if (b.linkedKind === "slab" || b.linkedKind === "roof") return true;
   if (b.elementId) return ctx.model.elements[b.elementId]?.kind === "slab";
@@ -134,37 +128,12 @@ function systemOf(el: BimElement | undefined): string | null {
   return el && (el.kind === "run_segment" || el.kind === "run_fitting") ? (el.systemId as string) : null;
 }
 
-/** Native primitives and fixed extrusion assemblies include the placed
- * intake accessories in their bounds, so those bounds can prove separation.
- * A cut can take material away but cannot add to those bounds. */
-function hasExtrusionBounds(ctx: RuleContext, body: BodyRecord): boolean {
-  const part = body.elementId && ctx.model.elements[body.elementId];
-  if (!part || part.kind !== "part") return false;
-  const type = ctx.model.elements[part.typeId];
-  if (type?.kind !== "part_type") return false;
-  const model = type.definition.model;
-  return !model || (!("schema" in model && model.schema === 3) &&
-    model.features.every(f => f.kind === "extrude" || f.kind === "mirror" || f.kind === "pattern"));
-}
-
 function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, far: number): PairMeasure {
-  const a = body.pieces();
-  const b = other.pieces();
-  const element = b.length > 1 && other.elementId !== null ? ctx.model.elements[other.elementId] : undefined;
-  if (element?.kind === "slab") return measureSlabPair(a, b, element, other.box, far);
-  const result = measurePair(a, b, far);
-  // Hull vertices are Float32. Rounding out past a flat bearing face can
-  // turn contact into a hard clash. A separating plane in the original
-  // double-precision bounds proves there's no penetration. Keep the gap
-  // conservative so the clearance rule still reviews close pairs.
-  if (result.kind === "overlap" && (partApproximation(a) === "mesh hulls" || partApproximation(b) === "mesh hulls")) {
-    const x = body.box, y = other.box;
-    if ((x.max.x <= y.min.x || y.max.x <= x.min.x || x.max.y <= y.min.y || y.max.y <= x.min.y ||
-         x.max.z <= y.min.z || y.max.z <= x.min.z) && hasExtrusionBounds(ctx, body) && hasExtrusionBounds(ctx, other)) {
-      return { kind: "gap", gapMm: boxGap(x, y) };
-    }
+  const element = other.elementId !== null ? ctx.model.elements[other.elementId] : undefined;
+  if (element?.kind === "slab" && other.pieces().length > 1) {
+    return measureSlabPair(body.pieces(), other.pieces(), element, other.box, far);
   }
-  return result;
+  return measureBodyPair(ctx.model, body, other, far);
 }
 
 /** The indexed wall box starts at its midpoint base. Preserve its world
