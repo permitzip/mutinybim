@@ -31,6 +31,7 @@ const IDS = [
   "structural.grout_pad",
   "structural.sealant_backer_rod",
   "structural.hss_section",
+  "structural.step_symbol",
 ];
 
 function sym(id: string): Symbol2D {
