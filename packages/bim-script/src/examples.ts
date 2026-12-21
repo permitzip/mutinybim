@@ -1202,6 +1202,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "stepped footing", "different thickness footings", "foundation", "concrete volume", "structure"],
   },
   {
+    name: "foundation-pedestals",
+    title: "Foundation pedestals on pad footings",
+    builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
+    topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
+  },
+  {
     name: "structural-tag-styles",
     title: "Structural tag styles: beam section and camber",
     builds: "Draws two steel beams, one with a 3/4 in. camber, starts a tag style from the structural preset \"Beam size and camber\", and tags both beams with it. The cambered beam reads W14X22 C=3/4\"; the other reads W16X26, with no gap or dash where the camber would be. Only these two tags take the style.",

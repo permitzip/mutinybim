@@ -2,7 +2,7 @@ import { lengthText, type BimElement, type ModelState } from "@permitzip/bim-ker
 import { outlineExtent, readFootingSteps } from "./footing-outline";
 import { drawnFootingThicknessMm } from "./bodies";
 import { frameSupportsOf, type FrameFooting } from "./frame";
-import { BEARING_HEIGHT_MM, onFooting } from "./load-path";
+import { foundationCandidates, foundationPad } from "./load-path";
 
 /**
  * What a column's foundation annotation reads, and from where. Nothing is copied: the footing's mark, size and
@@ -10,8 +10,7 @@ import { BEARING_HEIGHT_MM, onFooting } from "./load-path";
  *
  * Which footing a column stands on:
  * 1. the footing the engineer named on the column (`struct.footing`, an element id), when it exists; else
- * 2. the one footing whose plan footprint holds the column and whose top is within a bearing height of the
- *    column's base, the same test the load path makes; exactly one, or
+ * 2. the unique supporting pad, directly or through a pedestal, by the load path’s bearing test, or
  * 3. no answer: "none" when nothing is under it, "ambiguous" when two or more footings qualify. Proximity alone
  *    is never enough, and an ambiguous column is left for a person to settle.
  *
@@ -33,14 +32,14 @@ export function footingCandidates(model: Pick<ModelState, "elements">, columnId:
   const supports = frameSupportsOf(model);
   const col = supports.columnById.get(columnId);
   if (!col) return [];
-  return supports.footings.filter((f) => onFooting(f, col.position) && Math.abs(f.topZMm - col.baseZMm) <= BEARING_HEIGHT_MM);
+  return foundationCandidates(supports.footings, col);
 }
 
 export function footingFor(model: Pick<ModelState, "elements">, column: BimElement): FootingChoice {
   const named = textOf(own(column, "struct.footing"));
   if (named) {
     const f = model.elements[named];
-    return f?.kind === "component" && !("deleted" in f && f.deleted) && frameSupportsOf(model).footings.some((pad) => pad.id === named) ? { kind: "ok", footingId: named, how: "named" } : { kind: "named_missing", name: named };
+    return f?.kind === "component" && !("deleted" in f && f.deleted) && foundationPad(frameSupportsOf(model).footings, named) ? { kind: "ok", footingId: named, how: "named" } : { kind: "named_missing", name: named };
   }
   const found = footingCandidates(model, column.id);
   if (found.length === 1 && found[0]) return { kind: "ok", footingId: found[0].id, how: "geometry" };
@@ -68,7 +67,7 @@ export function foundationCallout(model: Pick<ModelState, "elements">, column: B
   if (choice.kind === "ambiguous" || choice.kind === "named_missing") return { column: columnLines, footing: ["?"], flagged: choice.kind };
   if (choice.kind === "ok") {
     const f = model.elements[choice.footingId];
-    const frame = frameSupportsOf(model).footings.find((x) => x.id === choice.footingId);
+    const frame = foundationPad(frameSupportsOf(model).footings, choice.footingId);
     if (f && f.kind === "component") {
       const mark = textOf(own(f, "mark")) || textOf((f as { readonly mark?: unknown }).mark);
       // A polygon's schedule dimensions describe its extents. The original
