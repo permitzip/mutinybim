@@ -426,7 +426,7 @@ export default defineScript({
 });
 ```
 
-## Slab types, notes and legend
+## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
 
@@ -436,7 +436,8 @@ Run it: `npm run example -- slab-types`, or paste it to an assistant connected t
 // SPDX-License-Identifier: Apache-2.0
 // Slab types: thickness and reinforcement on the type, the TOSC elevation on each slab, one tag style that prints
 // either the direct note (default) or the type key, and a legend. Values are the engineer's
-// entries; nothing is inferred from thickness.
+// entries; nothing is inferred from thickness. Slab notes cover solid concrete only; set
+// "struct.slab_concrete_material" to a custom concrete's "material.id" on the type or slab. Layered floors are not noted.
 import { building, defineScript, units } from "@permitzip/bim-script";
 
 /** Kernel commands take plain millimetres. */
@@ -448,6 +449,7 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["slab", "element_type"] },
   parameters: {},
+  notes: { publicNote: "Demonstrate per-slab elevations and a shared annotation style on two synthetic slabs of one type." },
   run(ctx) {
     const level = building.level(ctx, { id: "EXAMPLE-SLAB-TYPES-L1", name: "Slab types example", elevation: units.ft(100) });
     // A slab type is an element type for slabs. Its size is the thickness; its values are what the engineer entered.
