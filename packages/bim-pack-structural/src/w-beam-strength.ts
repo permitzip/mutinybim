@@ -276,28 +276,38 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
   try {
     const preliminary = catalogue.require(shape.id, [...required], { verified: true });
     if (!preliminary.ok) return incomplete(input, preliminary.message);
-    const ry = method === "F2" || method === "F3" ? lengthValue(catalogue, shape, "ry") : null;
-    const hc = method === "F4" ? lengthValue(catalogue, shape, "d") - 2 * lengthValue(catalogue, shape, "kdes") : null;
+    const d = lengthValue(catalogue, shape, "d");
     const tw = lengthValue(catalogue, shape, "tw");
-    const bf = method === "F4" ? lengthValue(catalogue, shape, "bf") : null;
-    const tf = method === "F4" ? lengthValue(catalogue, shape, "tf") : null;
-    const kdes = method === "F4" ? lengthValue(catalogue, shape, "kdes") : null;
-    if (method === "F4" && (!(hc! > 0) || !(tw > 0) || !(bf! > 0) || !(tf! > 0) || !(kdes! > 0) || ![hc!, tw, bf!, tf!, kdes!].every(Number.isFinite))) return incomplete(input, `${shape.id} has nonpositive or nonfinite geometry needed by AISC F4.`);
-    const rt = method === "F4" ? bf! / Math.sqrt(12 * (1 + (hc! * tw / (bf! * tf!)) / 6)) : null;
-    const Lp = method === "F4" ? 1.1 * rt! * Math.sqrt(E / Fy) : 1.76 * ry! * Math.sqrt(E / Fy);
-    if (!(Number.isFinite(Lp) && Lp > 0) || (method === "F4" && !(Number.isFinite(rt) && rt! > 0))) return incomplete(input, `${shape.id} produced a nonfinite or nonpositive limiting length or effective radius.`);
-    let f4IycOverIy = 1;
+    // Keep each method's verified geometry together. F4 uses the effective
+    // radius rt, while F2/F3 use the tabulated weak-axis radius ry.
+    let section: { method: "F2" | "F3"; ry: number; Lp: number }
+      | { method: "F4"; rt: number; hc: number; ratio: number; Lp: number };
     if (method === "F4") {
+      const bf = lengthValue(catalogue, shape, "bf");
+      const tf = lengthValue(catalogue, shape, "tf");
+      const kdes = lengthValue(catalogue, shape, "kdes");
+      const hc = d - 2 * kdes;
+      if (![hc, tw, bf, tf, kdes].every((value) => value > 0 && Number.isFinite(value))) return incomplete(input, `${shape.id} has nonpositive or nonfinite geometry needed by AISC F4.`);
+      const rt = bf / Math.sqrt(12 * (1 + (hc * tw / (bf * tf)) / 6));
       const Iy = inertia(catalogue, shape, "Iy");
-      f4IycOverIy = (bf! ** 3 * tf!) / (12 * Iy);
-      if (!(Iy > 0 && Number.isFinite(f4IycOverIy))) return incomplete(input, `${shape.id} has invalid Iy for AISC F4.`);
+      const Iyc = bf ** 3 * tf / 12;
+      const ratio = Iyc / Iy;
+      if (!(Iy > 0 && Number.isFinite(Iy) && Number.isFinite(ratio))) return incomplete(input, `${shape.id} has invalid Iy for AISC F4.`);
+      section = { method, rt, hc, ratio, Lp: 1.1 * rt * Math.sqrt(E / Fy) };
+    } else {
+      const ry = lengthValue(catalogue, shape, "ry");
+      section = { method, ry, Lp: 1.76 * ry * Math.sqrt(E / Fy) };
     }
-    if (Lb > Lp) {
-      if (input.c_b === undefined) return incomplete(input, `C_b is required when the unbraced length exceeds L_p (${(Lp / 12).toFixed(3)} ft). It must be explicitly determined; this check does not infer moment-gradient effects.`);
+    const { Lp } = section;
+    if (!(Number.isFinite(Lp) && Lp > 0)) return incomplete(input, `${shape.id} produced a nonfinite or nonpositive limiting length or effective radius.`);
+    const ltbApplies = Lb > Lp;
+    const Cb = ltbApplies ? input.c_b : undefined;
+    if (ltbApplies) {
+      if (Cb === undefined) return incomplete(input, `C_b is required when the unbraced length exceeds L_p (${(Lp / 12).toFixed(3)} ft). It must be explicitly determined; this check does not infer moment-gradient effects.`);
       // F1-1 uses absolute moments. Its denominator is at least 2.5 Mmax.
-      if (input.c_b < 1 || input.c_b > 5) return incomplete(input, "For this supported doubly symmetric W case, AISC 360-22 F1-1 gives C_b ≥ 1.0 and ≤ 5.0. Check the moment diagram of the governing unbraced segment.");
-      if (method === "F4") {
-        if (f4IycOverIy > 0.23) for (const key of ["J", "ho"] as const) required.add(key);
+      if (Cb < 1 || Cb > 5) return incomplete(input, "For this supported doubly symmetric W case, AISC 360-22 F1-1 gives C_b ≥ 1.0 and ≤ 5.0. Check the moment diagram of the governing unbraced segment.");
+      if (section.method === "F4") {
+        if (section.ratio > 0.23) for (const key of ["J", "ho"] as const) required.add(key);
       } else {
         for (const key of ["rts", "J", "ho"] as const) required.add(key);
       }
@@ -307,42 +317,23 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
 
     const Zx = sectionModulus(catalogue, shape, "Zx");
     const Sx = sectionModulus(catalogue, shape, "Sx");
-    const d = lengthValue(catalogue, shape, "d");
     if (!(Number.isFinite(Zx) && Number.isFinite(Sx) && Number.isFinite(d) && Zx >= Sx && Sx > 0 && d > 0)) return incomplete(input, `${shape.id} has invalid verified flexural or depth properties (Zx must be at least Sx, and Sx and d must be finite and positive).`);
     const Mp = method === "F4" ? Math.min(Fy * Zx, 1.6 * Fy * Sx) : Fy * Zx;
     const checks: WBeamLimitCheck[] = [];
-    let ltbApplies = Lb > Lp;
-    let webRpc = 1;
-    let f4Rt: number | null = null;
-    let f4J = 0;
-    let f4Ho = 0;
-
     if (method === "F2") {
       checks.push({ limit_state: "flexural yielding", clause: "F2.1", nominal_kip_ft: Mp / 12, available_kip_ft: available(Mp / 12, input.design_basis, 0.90, 1.67) });
     }
-    if (method === "F4") {
-      const b = lengthValue(catalogue, shape, "bf");
-      const t = lengthValue(catalogue, shape, "tf");
-      const hcF4 = d - 2 * lengthValue(catalogue, shape, "kdes");
-      const twF4 = lengthValue(catalogue, shape, "tw");
-      const Iy = inertia(catalogue, shape, "Iy");
-      const Iyc = b ** 3 * t / 12;
-      if (!(hcF4 > 0 && Iy > 0 && Number.isFinite(hcF4) && Number.isFinite(Iy) && Number.isFinite(Iyc))) return incomplete(input, `${shape.id} has invalid geometry or Iy for AISC F4.`);
-      if (!(twF4 > 0 && Number.isFinite(twF4))) return incomplete(input, `${shape.id} has invalid web thickness for AISC F4.`);
-      const ratio = Iyc / Iy;
-      const lambdaC = hcF4 / twF4;
+    if (section.method === "F4") {
+      const { hc, ratio, rt } = section;
+      const lambdaC = hc / tw;
       if (!(Number.isFinite(ratio) && ratio > 0 && Number.isFinite(lambdaC) && lambdaC > 0)) return incomplete(input, `${shape.id} produced a nonfinite F4 compression-flange or web ratio.`);
       if (lambdaC <= classification.lambdaPw || lambdaC > classification.lambdaRw) {
         return incomplete(input, `${shape.id} has conflicting web class evidence. Tabulated h/tw is ${classification.lambdaW}, but (d − 2kdes)/tw = ${lambdaC.toFixed(3)} lies outside the F4 noncompact range. Verify the catalogue row.`);
       }
-      webRpc = ratio <= 0.23 ? 1 : Math.min(Mp / (Fy * Sx) - (Mp / (Fy * Sx) - 1) * (lambdaC - classification.lambdaPw) / (classification.lambdaRw - classification.lambdaPw), Mp / (Fy * Sx));
+      const webRpc = ratio <= 0.23 ? 1 : Math.min(Mp / (Fy * Sx) - (Mp / (Fy * Sx) - 1) * (lambdaC - classification.lambdaPw) / (classification.lambdaRw - classification.lambdaPw), Mp / (Fy * Sx));
       const Myc = Fy * Sx;
       const compressionYield = webRpc * Myc;
       checks.push({ limit_state: "flexural yielding", clause: "F4.1, F4.9–F4.10", nominal_kip_ft: compressionYield / 12, available_kip_ft: available(compressionYield / 12, input.design_basis, 0.90, 1.67) });
-      const aw = hcF4 * twF4 / (b * t);
-      f4Rt = b / Math.sqrt(12 * (1 + aw / 6));
-      if (Lb > Lp && ratio > 0.23) f4Ho = lengthValue(catalogue, shape, "ho");
-      if (ratio > 0.23 && Lb > Lp) f4J = inertia(catalogue, shape, "J");
       const FL = 0.7 * Fy;
       if (flangeClass === "noncompact") {
         const local = compressionYield - (compressionYield - FL * Sx) * (classification.lambdaF - classification.lambdaPf) / (classification.lambdaRf - classification.lambdaPf);
@@ -352,35 +343,19 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
         const local = 0.9 * E * kc * Sx / classification.lambdaF ** 2;
         checks.push({ limit_state: "compression-flange local buckling", clause: "F4.3, F4.14", nominal_kip_ft: local / 12, available_kip_ft: available(local / 12, input.design_basis, 0.90, 1.67) });
       }
-    } else if (method === "F3") {
-      if (Lb > Lp) {
-        const ry = lengthValue(catalogue, shape, "ry");
-        const ltb = getF2Ltb(catalogue, shape, E, Fy, Sx, Mp, ry, Lb, input.c_b);
-        ltbApplies = true;
-        checks.push({ limit_state: "lateral-torsional buckling", clause: "F2.2; F3.1", nominal_kip_ft: ltb.nominal / 12, available_kip_ft: available(ltb.nominal / 12, input.design_basis, 0.90, 1.67) });
-      }
-      addF3LocalCheck(checks, input, classification, E, Fy, Sx, Mp);
-    }
-
-    if ((method === "F2" || method === "F4") && Lb > Lp) {
-      if (method === "F2") {
-        const ry = lengthValue(catalogue, shape, "ry");
-        const ltb = getF2Ltb(catalogue, shape, E, Fy, Sx, Mp, ry, Lb, input.c_b);
-        ltbApplies = true;
-        checks.push({ limit_state: "lateral-torsional buckling", clause: ltb.fcr === null ? "F2.2(b), F2-2" : "F2.2(c), F2-3–F2-4", nominal_kip_ft: ltb.nominal / 12, available_kip_ft: available(ltb.nominal / 12, input.design_basis, 0.90, 1.67) });
-      } else {
-        const Sxc = Sx;
-        const Myc = Fy * Sxc;
-        const rt = f4Rt ?? 0;
-        const J = f4J;
-        const ho = f4Ho;
-        const ltb = f4Ltb(E, Fy, Sxc, Myc, webRpc, 0.7 * Fy, rt, J, ho, Lb, input.c_b!);
-        ltbApplies = true;
+      if (Cb !== undefined) {
+        const J = ratio > 0.23 ? inertia(catalogue, shape, "J") : 0;
+        const ho = ratio > 0.23 ? lengthValue(catalogue, shape, "ho") : 0;
+        const ltb = f4Ltb(E, Fy, Sx, Myc, webRpc, FL, rt, J, ho, Lb, Cb);
         checks.push({ limit_state: "lateral-torsional buckling", clause: ltb.fcr === null ? "F4.2(b), F4-2" : "F4.2(c), F4-3–F4-5", nominal_kip_ft: ltb.nominal / 12, available_kip_ft: available(ltb.nominal / 12, input.design_basis, 0.90, 1.67) });
       }
-    }
-    if (method === "F2" && !ltbApplies) {
-      // F2 still reports the yielding check; the LTB check is not applicable for Lb ≤ Lp.
+    } else {
+      if (Cb !== undefined) {
+        const ltb = getF2Ltb(catalogue, shape, E, Fy, Sx, Mp, section.ry, Lb, Cb);
+        const clause = section.method === "F3" ? "F2.2; F3.1" : ltb.fcr === null ? "F2.2(b), F2-2" : "F2.2(c), F2-3–F2-4";
+        checks.push({ limit_state: "lateral-torsional buckling", clause, nominal_kip_ft: ltb.nominal / 12, available_kip_ft: available(ltb.nominal / 12, input.design_basis, 0.90, 1.67) });
+      }
+      if (section.method === "F3") addF3LocalCheck(checks, input, classification, E, Fy, Sx, Mp);
     }
 
     const governingFlexure = [...checks].sort((a, b) => a.available_kip_ft - b.available_kip_ft)[0];
@@ -389,9 +364,8 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
     const flexureUtilization = flexureAvailable > 0 ? demandM / flexureAvailable : Number.POSITIVE_INFINITY;
 
     const hTw = classification.lambdaW;
-    const webThickness = lengthValue(catalogue, shape, "tw");
-    const webArea = d * webThickness;
-    if (!(Number.isFinite(webThickness) && webThickness > 0 && Number.isFinite(webArea) && webArea > 0)) return incomplete(input, `${shape.id} has a nonpositive or nonfinite web thickness or shear area.`);
+    const webArea = d * tw;
+    if (!(Number.isFinite(tw) && tw > 0 && Number.isFinite(webArea) && webArea > 0)) return incomplete(input, `${shape.id} has a nonpositive or nonfinite web thickness or shear area.`);
     const shearAThreshold = 2.24 * Math.sqrt(E / Fy);
     let cv1 = 1;
     let shearClause: "G2.1(a)" | "G2.1(b)" = "G2.1(a)";
@@ -525,11 +499,11 @@ export function runWBeamStrengthOnModel(input: WBeamStrengthModelInput, model: M
   };
 }
 
-function getF2Ltb(catalogue: SteelCatalogue, shape: SteelShape, E: number, Fy: number, Sx: number, Mp: number, ry: number, Lb: number, Cb: number | undefined): ReturnType<typeof f2Ltb> {
+function getF2Ltb(catalogue: SteelCatalogue, shape: SteelShape, E: number, Fy: number, Sx: number, Mp: number, ry: number, Lb: number, Cb: number): ReturnType<typeof f2Ltb> {
   const rts = lengthValue(catalogue, shape, "rts");
   const J = inertia(catalogue, shape, "J");
   const ho = lengthValue(catalogue, shape, "ho");
-  return f2Ltb(E, Fy, Sx, Mp, ry, rts, J, ho, Lb, Cb ?? 1);
+  return f2Ltb(E, Fy, Sx, Mp, ry, rts, J, ho, Lb, Cb);
 }
 
 function addF3LocalCheck(checks: WBeamLimitCheck[], input: WBeamStrengthInput, c: { lambdaF: number; lambdaPf: number; lambdaRf: number; lambdaW: number }, E: number, Fy: number, Sx: number, Mp: number): void {

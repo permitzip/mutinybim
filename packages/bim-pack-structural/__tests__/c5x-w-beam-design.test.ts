@@ -387,6 +387,7 @@ describe("struct.w_beam_design and explicit section application", () => {
     }
     expect(custom.elements.B2.sectionOutline).toEqual(sectionOutline);
     const { design_input: _inputs, ...manualCommand } = command;
+    expect(withPackSet(SET, () => executeCommand(model, manualCommand)).ok).toBe(false);
     const replaced = withPackSet(SET, () => executeCommand(custom, { ...manualCommand, mode: "manual_override", expected_current_section: null }));
     if (!replaced.ok) throw new Error(replaced.error.message);
     expect(replaced.model.elements.B2).toMatchObject({ id: "B2", sectionName: "W16X26", values: { [W_BEAM_SIZING_STATE_KEY]: "engineer_selected" } });

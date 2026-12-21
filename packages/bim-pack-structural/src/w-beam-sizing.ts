@@ -61,7 +61,8 @@ function executeSetSection(model: ModelState, command: PackCommand, context: Com
   const found = model.elements[input.beam_id];
   if (found?.kind !== "beam" || found.classId !== "struct.beam_steel") refuse("wrong_kind", `${input.beam_id} is not a modeled structural steel beam.`, [input.beam_id as ElementId]);
   if (input.mode !== "manual_override") {
-    const checked = runWBeamDesign(input.design_input!, model);
+    if (input.design_input === undefined) refuse("invalid_value", "The automatic section selection needs the original design inputs.", [found.id]);
+    const checked = runWBeamDesign(input.design_input, model);
     const result = checked.detail as import("./w-beam-design").WBeamDesignResult;
     if (result.status !== "selected" || result.selected_designation !== input.designation) {
       const reason = result.status === "incomplete" ? result.diagnostics[0] : undefined;

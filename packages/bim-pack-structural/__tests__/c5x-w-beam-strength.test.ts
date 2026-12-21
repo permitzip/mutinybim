@@ -297,6 +297,12 @@ describe("struct.w_beam_strength on the calc point", () => {
     expect(detailOf(noCb).status).toBe("incomplete");
     expect(detailOf(noCb).diagnostics.join(" ")).toContain("C_b is required");
 
+    const f4 = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 500 };
+    expect(run(lrfd(f4, { unbraced_length_ft: 10 })).detail).toMatchObject({
+      outcome: "incomplete", flexure: null, diagnostics: [expect.stringMatching(/C_b is required/)],
+    });
+    expect(run(lrfd(f4, { unbraced_length_ft: 5 })).detail).toMatchObject({ status: "complete" });
+
     const lowCb = run(lrfd(LONG_W, { unbraced_length_ft: 12, c_b: 0.8 }));
     expect(detailOf(lowCb).status).toBe("incomplete");
     expect(detailOf(lowCb).diagnostics.join(" ")).toContain("F1-1 gives C_b ≥ 1.0");
