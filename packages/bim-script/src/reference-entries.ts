@@ -4467,6 +4467,32 @@ export default defineScript({
     topics: ["filled region", "hatch", "masking region", "halftone", "screened", "concrete", "insulation", "metal deck", "solid fill", "black fill", "solid black", "grey fill", "shade", "poche"],
   },
   {
+    name: "drafting.structuralSymbol",
+    summary: "Place a bare_deck, composite_deck or negative_moment annotation. Supply text in note or use fields such as gauge, profile, topping and spacing. Measured lengths follow the project units. For a composite note use slab to read a flat slab's top elevation, or enter fields.tosc manually. Drawing only. The helper performs no reinforcement or deck design.",
+    signature: "structuralSymbol(ctx: ScriptContext, spec: StructuralSymbolSpec): string",
+    example: kitExampleSource("structural-plan-symbols"),
+    searchPhrases: ["metal deck symbol", "composite deck note", "negative moment reinforcement", "bare roof deck"],
+    topics: ["structural", "deck", "metal deck", "plan symbol", "negative moment", "reinforcement note", "TOSC", "boxed leader"],
+  },
+  {
+    name: "drafting.structuralSymbolLinks",
+    summary: "Check each linked composite deck note against its slab's current top elevation. Read all slabs, drawing items and levels. Manual notes are omitted. A missing slab or an ambiguous elevation line needs review.",
+    signature: "structuralSymbolLinks(ctx: ScriptContext): readonly StructuralSymbolLink[]",
+    example: layout(`    ctx.report("Slab elevations on deck notes", drafting.structuralSymbolLinks(ctx));`, '{ levels: true, kinds: ["drawing_item", "slab"] }'),
+    searchPhrases: ["stale slab elevation", "check deck notes", "find linked deck symbols"],
+    topics: ["structural", "slab elevation", "linked notes", "TOSC", "stale"],
+  },
+  {
+    name: "drafting.refreshStructuralSymbol",
+    summary: "Update only the TOSC line on a linked composite deck symbol. Keep the other words, leader and note layout. A missing or sloped slab, manual note or ambiguous elevation line cannot be refreshed.",
+    signature: "refreshStructuralSymbol(ctx: ScriptContext, itemId: string): void",
+    example: layout(`    const stale = drafting.structuralSymbolLinks(ctx).find((link) => link.state === "stale");
+    if (stale) drafting.refreshStructuralSymbol(ctx, stale.itemId);
+    ctx.report("Refreshed deck note", stale?.itemId ?? "None needed");`, '{ levels: true, kinds: ["drawing_item", "slab"] }'),
+    searchPhrases: ["refresh TOSC", "update slab elevation note", "refresh linked deck symbol"],
+    topics: ["structural", "deck", "slab elevation", "refresh", "TOSC"],
+  },
+  {
     name: "drafting.component",
     summary: "Places a 2D detail component from the kernel or active discipline packs (`mechanical.hooded_louver`, `mechanical.volume_damper`, `structural.bearing_pad`, `structural.weld_symbol`, `structural.embed_plate`, `structural.rebar_hook`, `break_line`, `flow_arrow`, …). Parametric components take `options` (bar size, stud count, weld side, wall thickness) listed by `drafting.catalog(ctx)`; a length option takes a Measure, and an option the component doesn't take is refused in words.",
     signature: "component(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; symbol: string; at: PlanPoint; width?: Measure; height?: Measure; rotationDeg?: number; mirror?: boolean; options?: Readonly<Record<string, string | number | boolean | Measure>>; id?: string }): string",

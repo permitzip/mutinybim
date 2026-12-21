@@ -28,7 +28,7 @@ export default defineScript({
     // Composite deck, note above the circle on a short leader, written by hand: no slab behind it.
     drafting.structuralSymbol(ctx, { view: plan, kind: "composite_deck", at: at(36, 4), note: "TOSC EL = 114'-0\"\n3\" CONC SLAB REINF WITH 6x6 W2.1xW2.1 WWF ON 3VLI 20 GA MTL DECK", options: { notePos: "above", leaderGap: units.mm(6), hatch: "horizontal" } });
 
-    // Negative-moment bars: the engineer's instruction, two leaders to two girder lines.
+    // Negative-moment bars: the engineer's instruction, two illustrative leaders in this drafting view.
     drafting.structuralSymbol(ctx, {
       view: plan, kind: "negative_moment", at: at(38.5, -12),
       fields: { barSize: "#3", barLength: units.ft(8), spacing: units.in(12), cover: units.in(1), location: "OVER EVERY GIRDER EXCEPT WHERE LONGER BARS ARE INDICATED" },
@@ -38,7 +38,7 @@ export default defineScript({
     // Later: which linked notes no longer state their slab's elevation, and refresh only that line.
     const links = drafting.structuralSymbolLinks(ctx);
     ctx.report("Linked plan symbols", links);
-    if (links.some((l) => l.state === "stale")) drafting.refreshStructuralSymbol(ctx, linked);
+    if (links.some((l) => l.itemId === linked && l.state === "stale")) drafting.refreshStructuralSymbol(ctx, linked);
     ctx.label("Place deck and reinforcement plan symbols, one linked to a slab's elevation");
   },
 });
