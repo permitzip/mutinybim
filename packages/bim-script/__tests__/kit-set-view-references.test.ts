@@ -85,6 +85,51 @@ describe("documents.setView references", () => {
     expect(refs(cleared)?.arch).toBeUndefined();
   });
 
+  it("uses the same placement as hide/show, and rejects ambiguous or repeated link keys", async () => {
+    const links: LinkedSurfaceSource[] = ["arch", "copy"].map(linkId => ({
+      modelId: "shared.ifc", linkId, label: linkId, discipline: "architecture", elements: [],
+    }));
+    const base = modelWithViews();
+    const display = { visible: true, halftone: false, hiddenElements: [OTHER_UNIT, OLD_UNIT, OLD_UNIT] };
+    const edit = (linkedSources: LinkedSurfaceSource[], repeated = false) => {
+      const s = script(ctx => documents.setView(ctx, "v-3d", { references: { "shared.ifc": display, ...(repeated ? { arch: null } : {}) } }));
+      return runScript(s, { slice: sliceModel(base, { ...s.manifest.reads, linked: true }, [], [VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE], {}, { linkedSources }), values: {}, scriptHash: "links" });
+    };
+    await expect(edit(links)).rejects.toThrow(/multiple placements/);
+    await expect(edit(links.slice(0, 1), true)).rejects.toThrow(/more than once/);
+    const model = apply(base, await edit(links.slice(0, 1)));
+    expect(refs(model)).toEqual({ arch: { ...display, hiddenElements: [OLD_UNIT, OTHER_UNIT] } });
+    // The linked file need no longer contain a stored GlobalId for the user to show it again.
+    const restored = apply(model, await run(model, script(ctx => {
+      documents.showLinkedElements(ctx, "v-3d", { link: "arch", globalIds: [OLD_UNIT] });
+    })));
+    expect(refs(restored)?.arch?.hiddenElements).toEqual([OTHER_UNIT]);
+  });
+
+  it("does not emit unchanged references or an empty hidden list for older peers", async () => {
+    const base = modelWithViews();
+    const unchanged = await run(base, script(ctx => {
+      documents.setView(ctx, "v-3d", { references: {} });
+      documents.setView(ctx, "v-3d", { references: { absent: null } });
+      documents.setView(ctx, "v-3d", { references: { arch: { visible: true, halftone: true, categories: { IFCSLAB: { visible: false } }, hiddenElements: [] } } });
+      ctx.report("done", true);
+    }));
+    expect(commands(unchanged)).toHaveLength(0);
+    const edit = (ids: string[]) => {
+      const s = script(ctx => documents.setView(ctx, "v-3d", { references: { arch: { visible: true, halftone: true, hiddenElements: ids } } }));
+      return runScript(s, { slice: sliceModel(base, s.manifest.reads, [], []), values: {}, scriptHash: "old" });
+    };
+    expect(refs(apply(base, await edit([])))?.arch).not.toHaveProperty("hiddenElements");
+    await expect(edit([OLD_UNIT])).rejects.toThrow(/older version/);
+  });
+
+  it("refuses a view outside the authorized slice even when given a known id", async () => {
+    const s = defineScript({ kind: "layout", reads: { levels: true }, parameters: {}, run(ctx) {
+      documents.setView(ctx, "v-3d", { references: { arch: null } });
+    } });
+    await expect(run(modelWithViews(), s)).rejects.toThrow(/in what the script reads/);
+  });
+
   it("refuses a display the view can't store, in words", async () => {
     const base = modelWithViews();
     await expect(run(base, script((ctx) => documents.setView(ctx, "v-3d", { references: { arch: { visible: true } as never } })))).rejects.toThrow(/references\.arch isn't a linked model display at halftone/);
