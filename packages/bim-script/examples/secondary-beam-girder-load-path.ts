@@ -17,7 +17,7 @@ interface BeamResult {
   readonly id: string;
   readonly startReaction: { readonly dead: number; readonly live: number };
   readonly endReaction: { readonly dead: number; readonly live: number };
-  readonly pointLoads: readonly { readonly from: string; readonly loadCase: string; readonly at: number; readonly load: number }[];
+  readonly pointLoads: readonly { readonly sourceMemberId?: string; readonly from: string; readonly loadCase: string; readonly at: number; readonly load: number }[];
 }
 
 export default defineScript({
@@ -63,10 +63,10 @@ export default defineScript({
     const beams = new Map(detail.beams.map((beam) => [beam.id, beam]));
     const girderResult = beams.get(girder);
     if (!girderResult) throw new Error("The Structural gravity load path did not analyze G1.");
-    const incoming = girderResult.pointLoads.filter((point) => ["B1", "B2"].some((mark) => point.from.startsWith(`${mark} `)));
-    if (incoming.length === 0) throw new Error("The secondary reactions were not transferred to G1.");
+    const incoming = girderResult.pointLoads.filter((point) => point.sourceMemberId !== undefined && secondary.includes(point.sourceMemberId));
+    if (!secondary.every(id => ["dead", "live"].every(loadCase => incoming.some(p => p.sourceMemberId === id && p.loadCase === loadCase)))) throw new Error("The secondary reactions were not transferred to G1.");
     ctx.report("Secondary beams framing into G1", {
-      basis: "Unfactored dead and office live load; simple spans, no load combinations.",
+      basis: "Unfactored member self-weight and office live load. No deck or footing self-weight, load combinations or continuity.",
       girder: {
         startReactionN: girderResult.startReaction.dead + girderResult.startReaction.live,
         endReactionN: girderResult.endReaction.dead + girderResult.endReaction.live,
