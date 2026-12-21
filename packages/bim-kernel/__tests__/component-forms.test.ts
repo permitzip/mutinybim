@@ -53,8 +53,8 @@ const FORM: ComponentFormDef = {
   },
 };
 
-function acmeSet(): PackSet {
-  const pack = definePack({ id: "acme", name: "Acme", version: "1.0.0", kernel: "^1.0.0" }, [contribute(SYMBOL_POINT, [symbolOfComponent(BOX)]), contribute(COMPONENT_FORM_POINT, [FORM])]);
+function acmeSet(form = FORM): PackSet {
+  const pack = definePack({ id: "acme", name: "Acme", version: "1.0.0", kernel: "^1.0.0" }, [contribute(SYMBOL_POINT, [symbolOfComponent(BOX)]), contribute(COMPONENT_FORM_POINT, [form])]);
   return PackSet.create([pack]);
 }
 
@@ -146,6 +146,30 @@ describe("kernel.component_form: parametric detail components", () => {
       expect(text).toMatchObject({ kind: "text", text: "T-1", size: 2.5, anchor: "start", at: { x: 0, y: -10 + 2.5 } });
       const box = detailItemBounds(g.model.elements.c1 as DrawingItem, (p) => ({ x: p.x / 10, y: p.y / 10 }));
       expect(box?.max.x).toBeCloseTo(40, 6);
+    });
+  });
+
+  it.each([false, true])("rotates only local labels and their hanging offset (mirror %s)", (mirror) => {
+    const form: ComponentFormDef = {
+      ...FORM,
+      draw: () => ({ prims: BOX.prims, labels: [
+        { text: "Local", at: [0, 1], sizeMm: 2.5, anchor: "start", below: true, rotateWithComponent: true },
+        { text: "Level", at: [0, 1], sizeMm: 2.5, anchor: "start", below: true },
+      ] }),
+    };
+    withPackSet(acmeSet(form), () => {
+      const draft = place({ tiles: 3 });
+      const placed = run(withView(), { ...draft, component: { ...draft.component, rotationDeg: 90, mirror } });
+      if (!placed.ok) throw new Error(placed.message);
+      const [local, level] = draw(placed.model.elements.c1 as DrawingItem).filter((p) => p.kind === "text");
+      if (!local || !level) throw new Error("Expected both labels");
+      expect(local.rotate).toBeCloseTo(-90);
+      expect(local.anchor).toBe(mirror ? "end" : "start");
+      expect(local.at.x).toBeCloseTo(-7.5);
+      expect(local.at.y).toBeCloseTo(mirror ? -30 : 0);
+      expect(level.rotate).toBeUndefined();
+      expect(level.at.x).toBeCloseTo(-10);
+      expect(level.at.y).toBeCloseTo(mirror ? -27.5 : 2.5);
     });
   });
 

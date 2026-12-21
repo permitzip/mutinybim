@@ -806,11 +806,21 @@ export function drawDetailItem(ctx: DetailDrawContext, item: DrawingItem): boole
       const shaped = shapedComponent(sym, item.component);
       const map = placeSymbol(shaped.sym, at, item.component);
       drawSymbol(ctx.prims, shaped.sym, map, ctx.toPaper, ctx.scale);
+      // Choose the unmirrored baseline in paper space so a rotated viewport
+      // and a reflected placement both keep the lettering readable.
+      let baseline: number | undefined;
       for (const label of shaped.labels) {
         const p = ctx.toPaper(map(label.at));
         // Paper runs y down: a hanging label drops by its cap height. A mirrored component reads its labels from the other side.
         const anchor = item.component.mirror && label.anchor !== "middle" ? (label.anchor === "start" ? "end" : "start") : label.anchor;
-        ctx.prims.push({ kind: "text", at: label.below ? { x: p.x, y: p.y + label.sizeMm } : p, text: label.text, size: label.sizeMm, anchor });
+        if (label.rotateWithComponent && baseline === undefined) {
+          const start = ctx.toPaper(map([item.component.mirror ? 1 : 0, 0]));
+          const end = ctx.toPaper(map([item.component.mirror ? 0 : 1, 0]));
+          baseline = Math.atan2(end.y - start.y, end.x - start.x);
+        }
+        const angle = label.rotateWithComponent ? baseline ?? 0 : 0;
+        const origin = label.below ? { x: p.x - Math.sin(angle) * label.sizeMm, y: p.y + Math.cos(angle) * label.sizeMm } : p;
+        ctx.prims.push({ kind: "text", at: origin, text: label.text, size: label.sizeMm, anchor, ...(angle ? { rotate: angle * 180 / Math.PI } : {}) });
       }
       if ((tone && tone !== "ink") || dash) {
         for (let i = before; i < ctx.prims.length; i++) {
