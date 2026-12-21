@@ -805,6 +805,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
     return () => registerSelectionActions(null)
   }, [registerSelectionActions, canEdit, selectedIds, send])
   const draftInput = useDraftInput({
+    unitSystem: unitSystemOf(model),
     tool,
     settings: draft.settings,
     params: draft.params,
@@ -2401,6 +2402,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
   const movingIds = new Set(drag?.kind === 'items-move' ? drag.ids : [])
   const moveGhost = moveDelta
     ? dragGhost({
+        unitSystem: unitSystemOf(model),
         items,
         ids: [...movingIds],
         delta: moveDelta,
