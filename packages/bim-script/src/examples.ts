@@ -24,6 +24,9 @@ export interface KitExample {
 export const KIT_EXAMPLES_PATH = "packages/bim-script/examples";
 
 const ABOUT: readonly Omit<KitExample, "source">[] = [
+  { name: "generic-import-category", title: "Generic imported geometry visibility",
+    builds: "Places synthetic generic IFC-proxy geometry beside explicitly categorized equipment. A Structural 3D view hides Equipment while keeping the generic proxy; a second view hides it through the gen.generic_model category override. No structural member is inferred.",
+    topics: ["generic models", "imported geometry", "IFC", "category visibility", "equipment", "structural 3D", "categoryOverrides"] },
   { name: "resize-door", title: "Resize door",
     builds: "Widen a sample door in place. Set showcase to true to resize D102 on A-103.",
     topics: ["resizeOpening", "door width", "A-103"] },
@@ -178,6 +181,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "footing-concrete-volume", title: "Footing concrete volume",
     builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
     topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
+  { name: "foundation-anchors", title: "Footings that follow their columns and grid lines",
+    builds: "Draws four grid lines, two columns at 1/A and 2/A found with building.gridIntersection, and three footings: F1 under C1 anchored to the column with an 18 in. eccentric offset, F3 anchored to the 2/B grid intersection, and a combined footing CF that supports both columns and is anchored free. Moves C1 and then grid B: F1 and F3 follow in the same edit, CF stays. Dimensions grid 1 to F1's centre and F1's own width on a foundation plan with refs, so the dimensions follow the footing. Reports each anchor's status, the footings recorded under each column and what follows C1. An anchor is placement; supports are a recorded relationship that moves nothing and derives no load.",
+    topics: ["anchor", "building.anchor", "footing follows column", "footing at grid intersection", "grid intersection", "eccentric footing", "combined footing", "associative placement", "supports", "building.supports", "foundationsOf", "supportedBy", "anchoredTo", "anchorStatus", "gridIntersection", "associative dimension", "footing dimension", "edge_minx", "foundation plan", "detached", "imported column"] },
   { name: "part-on-its-side", title: "A part on its side keeps its shape",
     builds: "Saves an L-shaped precast unit (an extrusion: a 600 mm foot and upstand, 150 mm thick, 2 m long), lays it on its side with mount: \"on_side\", and runs two 2 in. pipes along it: one in the L's open corner (inside its box, clear of it: no clash) and one through its foot (a hard clash). A part's extrusion on its side lies along its x, its outline the cross-section; 3D, sections, clash, mesh and IFC export keep that shape, not its box. An IFC prism lying level comes in the same way.",
     topics: ["on its side", "on_side", "mount", "lying", "lying prism", "laid flat", "extrusion", "cross-section", "part type", "equipment.place", "clash", "checks.clashes", "box", "bounding box", "IFC prism", "sleeper", "kerb", "timber"] },
