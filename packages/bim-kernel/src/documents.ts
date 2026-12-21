@@ -812,6 +812,7 @@ export interface SheetProps {
    * built-in `titleBlock`, drawn exactly as before.
    */
   readonly titleBlockRow?: TitleBlockRow;
+  readonly showAlignmentGuides?: boolean;
   readonly fields?: Readonly<Record<string, string>>;
   /** The revision table, oldest first. Prints in the title block above the sheet number. */
   readonly revisions?: readonly SheetRevision[];
