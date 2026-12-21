@@ -10,6 +10,7 @@
 import { unitAllowed } from "@permitzip/bim-units";
 import {
   fieldPaths,
+  hasFieldSource,
   asElementId,
   buildClassIndex,
   commandSchema,
@@ -114,7 +115,7 @@ describe("kernel field providers", () => {
       if (p.path === "type_name") return [];
       const classes = p.on === "class" ? p.classes : [on[p.on]];
       const source = p.on === "class" ? p.sourcePath ?? p.path : p.path;
-      return classes.filter((id) => !registry.field(id, source)).map((id) => `${p.path} on ${id}`);
+      return classes.filter((id) => !hasFieldSource(registry, id, source)).map((id) => `${p.path} on ${id}`);
     });
     expect(missing).toEqual([]);
     expect(registry.field("mep.mechanical_equipment", "type_name")?.source).toMatch(/^provider:base:/);

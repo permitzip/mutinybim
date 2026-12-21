@@ -35,7 +35,7 @@ describe("compact beam key", () => {
 
   it("an older beam in an older view keeps the legacy label: nothing changes without an opt-in", () => {
     expect(texts(draw(m0, "B1"))).toEqual(["W16×26"]);
-    expect(texts(draw(withValues(m0, "B1", { "struct.camber": 0.75 * IN }), "B1"))).toEqual(['W16×26 [C=0.75"]']);
+    expect(texts(draw(withValues(m0, "B1", { "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" }), "B1"))).toEqual(['W16×26 [C=0.75"]']);
   });
 
   it("the view asks for it: the key prints the stored section and nothing else when nothing else is known", () => {
@@ -43,11 +43,11 @@ describe("compact beam key", () => {
   });
 
   it("section, studs and camber share one line; a zero camber and a missing stud count leave no trace", () => {
-    const full = withValues(m0, "B1", { "struct.stud_count": 24, "struct.camber": 0.75 * IN });
+    const full = withValues(m0, "B1", { "struct.stud_count": 24, "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" });
     expect(texts(draw(full, "B1", { notation: "compact" }))).toEqual(['W16X26 24 ST C=3/4"']);
     const zero = withValues(m0, "B1", { "struct.camber": 0 });
     expect(texts(draw(zero, "B1", { notation: "compact" }))).toEqual(["W16X26"]);
-    const noStuds = withValues(m0, "B1", { "struct.stud_count": 0, "struct.camber": 0.75 * IN });
+    const noStuds = withValues(m0, "B1", { "struct.stud_count": 0, "struct.camber": 0.75 * IN, "struct.camber_unit": "mm" });
     expect(texts(draw(noStuds, "B1", { notation: "compact" }))).toEqual(['W16X26 C=3/4"']);
     // The zero stays known in the model.
     expect(((zero.elements["B1"] as Beam).values as Record<string, unknown>)["struct.camber"]).toBe(0);

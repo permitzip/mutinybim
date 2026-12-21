@@ -1,5 +1,5 @@
 import { fieldProviderRegistry } from "../fields/providers";
-import { fieldPaths, type FieldPathInfo } from "../fields/resolver";
+import { fieldPaths, hasFieldSource, type FieldPathInfo } from "../fields/resolver";
 import { directClassesOf } from "../registry/recognition";
 import type { Registry } from "../registry/types";
 import type { ElementId, ModelState } from "../types";
@@ -61,8 +61,8 @@ export function blockFieldChoices(model: Pick<ModelState, "elements">, subjectId
     const subject = model.elements[subjectId];
     const classes = subject ? directClassesOf(registry, model.elements, subject) : [];
     fromResolver("", (field) => field.on !== "class" || classes.some((id) =>
-      (field.classes.includes(id) || registry.ancestors(id).some((parent) => field.classes.includes(parent))) &&
-      !!registry.field(id, field.sourcePath ?? field.path)), "This element");
+      registry.ancestors(id).some((parent) => field.classes.includes(parent)) &&
+      hasFieldSource(registry, id, field.sourcePath ?? field.path)), "This element");
     out.push(...registryChoices(registry, model, subjectId, "", seen));
   }
   return out;

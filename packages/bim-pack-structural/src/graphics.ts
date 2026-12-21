@@ -1,5 +1,4 @@
 import { columnSectionPlan, lengthText, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
-import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
@@ -7,7 +6,7 @@ import { drawnFootingThicknessMm, precastBlockoutsOf, precastSectionOf } from ".
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
 import { structuralAnnotationOf, relativeOffsetText, tosOffsetFor, type StructuralAnnotationViewProps, type TosReference } from "./annotation-model";
-import { camberInchesText, kipsText } from "./tag-fields";
+import { beamCamberInches, camberInchesText, kipsText } from "./tag-fields";
 import { foundationCallout } from "./foundation-annotation";
 
 /**
@@ -276,12 +275,9 @@ export function compactBeamKey(el: BimElement, ctx: PlanGraphicsContext, k: Comp
   if (k.secName) main.push(k.secName);
   const studs = elementValue(el, "struct.stud_count");
   if (typeof studs === "number" && Number.isInteger(studs) && studs > 0) main.push(`${studs} ST`);
-  const rawCamber = elementTypeValue(ctx.elements, el, "struct.camber");
-  if (typeof rawCamber === "number" && Number.isFinite(rawCamber) && rawCamber > 0) {
-    const text = camberInchesText(rawCamber / IN);
-    // A camber under a thirty-second of an inch rounds to nothing: print nothing rather than "C=0".
-    if (text !== "0") main.push(`C=${text}"`);
-  }
+  const camber = beamCamberInches(ctx.elements, el);
+  if (camber === "unverified") main.push("VERIFY CAMBER UNITS");
+  else if (camber !== null) main.push(`C=${camberInchesText(camber)}"`);
   if (main.length > 0 && k.len > 1000) out.push({ form: "tag_place", at: add(mid, mul(up, lift)), rotationDeg: deg, ref: "centerline_mid", text: main.join(" "), heightMm: KEY_TEXT_MM, anchor: "middle", bold: true });
 
   const below: string[] = [];
@@ -346,11 +342,9 @@ export const STEEL_BEAM_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const labelParts: string[] = [];
     const secDisplay = sec?.label ?? secName;
     if (secDisplay) labelParts.push(secDisplay);
-    const rawCamber = elementTypeValue(ctx.elements, el, "struct.camber");
-    if (typeof rawCamber === "number" && rawCamber > 0) {
-      const camberIn = Math.round((rawCamber / IN) * 16) / 16;
-      labelParts.push(`[C=${camberIn}"]`);
-    }
+    const camber = beamCamberInches(ctx.elements, el);
+    if (camber === "unverified") labelParts.push("[VERIFY CAMBER UNITS]");
+    else if (camber !== null) labelParts.push(`[C=${Math.round(camber * 16) / 16}"]`);
     if (labelParts.length > 0 && len > 1000) {
       const mid = { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
       const deg = uprightDeg(Math.atan2(dy, dx));

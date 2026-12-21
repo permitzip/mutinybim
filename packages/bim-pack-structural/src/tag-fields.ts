@@ -1,6 +1,6 @@
 import type { BimElement, ElementId } from "@permitzip/bim-kernel";
 import type { FieldPathInfo, FieldResolverDef } from "@permitzip/bim-pack/runtime";
-import { elementTypeValue } from "@permitzip/bim-pack/runtime";
+import { elementTypeValue, readQuantityValue } from "@permitzip/bim-pack/runtime";
 import { sectionNameOf } from "./frame";
 
 /**
@@ -13,7 +13,12 @@ import { sectionNameOf } from "./frame";
  * designer chose none): it stays stored but prints nothing, like an unset one.
  */
 
-const IN_MM = 25.4;
+/** Legacy scripts wrote mm, library edits wrote inches. A nonzero unmarked value needs review. */
+export function beamCamberInches(elements: Readonly<Record<string, BimElement>>, el: BimElement) {
+  const value = readQuantityValue(elements, el, "struct.camber", "length", "in", ["camber"]);
+  if (value === "unverified") return value;
+  return value !== null && value > 0 && Math.round(value * 16) > 0 ? value : null;
+}
 
 const PATHS: readonly FieldPathInfo[] = [
   { path: "struct.section", label: "Member section", on: "class", classes: ["struct.beam_steel", "struct.column_steel", "struct.beam_precast", "struct.column_precast"], example: "W14X22" },
@@ -52,7 +57,7 @@ export function camberInchesText(inches: number): string {
 
 const textOf = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
-function resolveStructuralTagField(elements: Readonly<Record<string, BimElement>>, elementId: string, path: string): { readonly value: string | number; readonly text: string } | null {
+function resolveStructuralTagField(elements: Readonly<Record<string, BimElement>>, elementId: string, path: string): { readonly value: string | number | null; readonly text: string } | null {
   const el = elements[elementId];
   if (!el || ("deleted" in el && el.deleted)) return null;
   if (el.kind !== "beam" && el.kind !== "column") return null;
@@ -69,11 +74,9 @@ function resolveStructuralTagField(elements: Readonly<Record<string, BimElement>
     }
     case "struct.camber": {
       if (el.kind !== "beam") return null;
-      const raw = elementTypeValue(elements, el, "struct.camber");
-      if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0) return null;
-      // A stored 0 is a known "no camber" and stays in the model; it prints nothing.
-      const inches = raw / IN_MM;
-      if (Math.round(inches * 16) === 0) return null;
+      const inches = beamCamberInches(elements, el);
+      if (inches === "unverified") return { value: null, text: "VERIFY UNITS" };
+      if (inches === null) return null;
       return { value: inches, text: camberInchesText(inches) };
     }
     case "struct.reaction_start":
