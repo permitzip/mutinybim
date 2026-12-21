@@ -638,6 +638,16 @@ export function TitleBlockGraphicDialog({
                       onCheckedChange={value => setDraft(prev => ({ ...prev, alignmentGuides: { ...(prev.alignmentGuides ?? DEFAULT_ALIGNMENT_GUIDES), centerlines: value === true } }))} />
                     Include centerlines
                   </Label>
+                  <Field>
+                    <Label htmlFor="tb-header-offset">Header guide below each row top (mm)</Label>
+                    <Input id="tb-header-offset" type="number" min={0} max={3000} step="any" placeholder="Off"
+                      value={draft.alignmentGuides?.headerOffsetMm ?? ''}
+                      onChange={event => {
+                        const offset = Number(event.target.value)
+                        setDraft(prev => ({ ...prev, alignmentGuides: { ...(prev.alignmentGuides ?? DEFAULT_ALIGNMENT_GUIDES), headerOffsetMm: offset || undefined } }))
+                      }} />
+                    <p className="text-xs text-muted-foreground">Leave blank to hide. Guides appear where the offset fits inside a row.</p>
+                  </Field>
                   <p className="text-xs text-muted-foreground">Show guides in each sheet’s properties to snap to them. They never print.</p>
                 </fieldset>
                 <div className="grid grid-cols-2 gap-2">

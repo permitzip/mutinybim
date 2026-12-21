@@ -1284,6 +1284,17 @@ function checkFlythroughPatch(viewType: ViewElement["viewType"] | "template", fl
   if (!peerReads(VIEW_FLYTHROUGH_FEATURE)) fail("Flythroughs can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
 }
 
+/** Undo is a writer too. Allow unrelated edits that preserve existing guide data. */
+function checkAlignmentGuides(next: { showAlignmentGuides?: boolean; titleBlockRow?: SheetProps["titleBlockRow"] | null }, sheetId: string, current?: SheetProps): void {
+  if (peerReads(ALIGNMENT_GUIDES_FEATURE)) return;
+  const grid = next.titleBlockRow?.definition.alignmentGuides;
+  const previous = current?.titleBlockRow?.definition.alignmentGuides;
+  if ((next.showAlignmentGuides !== undefined && next.showAlignmentGuides !== current?.showAlignmentGuides) ||
+      (grid && (!previous || canonicalJson(grid) !== canonicalJson(previous)))) {
+    fail("Update the model server before saving alignment guides.", [sheetId]);
+  }
+}
+
 function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId: string, units: UnitSystem): void {
   if ((viewType === "floor_plan" || viewType === "ceiling_plan") && !props.level) fail("A plan needs a level. Pick the level it shows.", [viewId]);
   if (viewType === "section" || viewType === "elevation") {
@@ -2151,9 +2162,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         break;
       case "create_sheet": {
         mustBeNew(model, command.sheetId);
-        if ((command.showAlignmentGuides !== undefined || command.titleBlockRow?.definition.alignmentGuides) && !peerReads(ALIGNMENT_GUIDES_FEATURE)) {
-          fail("Update the model server before saving alignment guides.", [command.sheetId]);
-        }
+        checkAlignmentGuides(command, command.sheetId);
         if (titleBlockNeedsInlineImages(command.titleBlockRow?.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [command.sheetId]);
         uniqueSheetNumber(docs(), command.number, null);
         checkSheetDiscipline(command.discipline, undefined, command.sheetId);
@@ -2233,9 +2242,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         }
         const { titleBlockRow: keptRow, discipline: keptDisc, group: keptGroup, sortOrder: keptSort, ...keptProps } = sheet.props ?? {};
         const row = command.titleBlockRow === undefined ? keptRow : command.titleBlockRow ?? undefined;
-        if ((command.showAlignmentGuides !== undefined || command.titleBlockRow?.definition.alignmentGuides) && !peerReads(ALIGNMENT_GUIDES_FEATURE)) {
-          fail("Update the model server before saving alignment guides.", [command.sheetId]);
-        }
+        checkAlignmentGuides(command, command.sheetId, sheet.props);
         if (command.titleBlockRow && titleBlockNeedsInlineImages(command.titleBlockRow.definition) && !peerReads(SHEET_INLINE_IMAGES_FEATURE)) fail(INLINE_IMAGES_OLD_PEER, [sheet.id]);
         const disc = command.discipline === undefined ? keptDisc : command.discipline ?? undefined;
         const grp = command.group === undefined ? keptGroup : command.group ?? undefined;
@@ -2623,6 +2630,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             return { ok: false, error: { code: "conflict", message: `${describe(current)} changed since your edit; undoing would overwrite that work.`, elementIds: [current.id] } };
           }
           const restored = entry.before ? restoreRecord(entry.before, current) : { ...current, deleted: true };
+          if (restored.kind === "sheet" && !restored.deleted && restored.props) {
+            checkAlignmentGuides(restored.props, restored.id, current.kind === "sheet" && !current.deleted ? current.props : undefined);
+          }
           // Restoring a cleared or deleted tour is a new write. Unrelated
           // undo operations that leave an existing storyboard intact still work.
           if (restored.kind === "view" && !restored.deleted && restored.props?.flythrough) {
