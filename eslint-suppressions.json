@@ -853,6 +853,11 @@
       "count": 2
     }
   },
+  "packages/bim-first-party/src/seed/showcase-structural-frame-parts.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    }
+  },
   "packages/bim-first-party/src/seed/showcase-sunken-basin.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 2
@@ -880,7 +885,7 @@
   },
   "packages/bim-first-party/src/seed/showcase.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 10
+      "count": 12
     },
     "no-restricted-syntax": {
       "count": 12
@@ -1716,11 +1721,6 @@
       "count": 24
     }
   },
-  "packages/bim-kernel/src/routing/flex.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/routing/hosted-double.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
@@ -1967,7 +1967,7 @@
   },
   "packages/bim-lint/src/rules/packs/coordination.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 7
+      "count": 8
     }
   },
   "packages/bim-lint/src/rules/packs/requirements.ts": {
@@ -2809,6 +2809,14 @@
   "packages/bim-script/src/cli.ts": {
     "no-restricted-syntax": {
       "count": 2
+    }
+  },
+  "packages/bim-script/src/conflicts.ts": {
+    "@typescript-eslint/no-non-null-assertion": {
+      "count": 1
+    },
+    "no-restricted-syntax": {
+      "count": 1
     }
   },
   "packages/bim-script/src/context.ts": {
