@@ -136,15 +136,13 @@ describe("S-505 foundation pedestals", () => {
 });
 
 describe("S-505 sheet layout", () => {
-  // A model built afresh from the Showcase seed, so the layout is checked as the seed makes it.
-  const fresh: ModelState = createShowcaseDemoModel("showcase-s505-layout");
-  const sheet = fresh.elements[FOOTING_BODIES_SHEET];
+  const sheet = model.elements[FOOTING_BODIES_SHEET];
   if (sheet?.kind !== "sheet") throw new Error("missing S-505");
   const area = sheetDrawingArea(sheet);
   type Box = { readonly id: string; readonly min: { x: number; y: number }; readonly max: { x: number; y: number } };
   // Each viewport's printed frame, and below it the band its view title prints in (a schedule prints its title inside).
-  const frames = sheetViewports(fresh, sheet).map(({ viewport, view }) => {
-    const f = frameForViewport(fresh, viewport, view);
+  const frames = sheetViewports(model, sheet).map(({ viewport, view }) => {
+    const f = frameForViewport(model, viewport, view);
     const band = view.props?.scheduleV2 ? 0 : VIEW_TITLE_BAND_MM;
     const box: Box = { id: view.id, min: { x: f.center.x - f.size.x / 2, y: f.center.y - f.size.y / 2 }, max: { x: f.center.x + f.size.x / 2, y: f.center.y + f.size.y / 2 + band } };
     return { view, frame: f, box };
@@ -156,7 +154,7 @@ describe("S-505 sheet layout", () => {
   };
   const inside = (b: Box) => b.min.x >= area.min.x && b.min.y >= area.min.y && b.max.x <= area.max.x && b.max.y <= area.max.y;
   const overlaps = (a: Box, b: Box) => a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
-  const scene = buildSheetSceneFor(fresh, FOOTING_BODIES_SHEET, { projectName: "Showcase" });
+  const scene = buildSheetSceneFor(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" });
   const note = scene.textBlocks?.find((b) => b.itemId === "note-s505-basis");
   if (!note) throw new Error("S-505's basis note does not print");
   const noteBox: Box = { id: note.itemId, min: note.origin, max: { x: note.origin.x + note.layout.width, y: note.origin.y + note.layout.height } };
@@ -170,13 +168,17 @@ describe("S-505 sheet layout", () => {
     expect(byView(FOOTING_BODIES_PLAN_VIEW).frame.size.x).toBeGreaterThan(20 * IN);
     expect(byView(FOOTING_BODIES_SECTION_VIEW).frame.size.x).toBeGreaterThan(20 * IN);
     // The basis note prints all eight of its items.
-    expect(note.layout.lines.length).toBeGreaterThan(8);
+    expect(note.layout.overflow).toBe(false);
+    for (let item = 1; item <= 8; item++) {
+      const first = note.layout.lines.find(line => line.paragraph === item);
+      expect(first?.pieces.map(piece => piece.text).join("").trim().startsWith(`${item}.`)).toBe(true);
+    }
   });
 
   it("keeps every drawing, view title, schedule and the basis note inside the drawing area, clear of the title block", () => {
     for (const { box } of frames) expect([box.id, inside(box)]).toEqual([box.id, true]);
     expect(inside(noteBox)).toBe(true);
-    const found = sheetProof(fresh, FOOTING_BODIES_SHEET, { projectName: "Showcase" }).findings.filter((f) => f.kind === "viewport_overhang" || f.kind === "viewport_overlap" || f.kind === "title_block_overflow");
+    const found = sheetProof(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }).findings.filter((f) => f.kind === "viewport_overhang" || f.kind === "viewport_overlap" || f.kind === "title_block_overflow");
     expect(found).toEqual([]);
   });
 
@@ -205,7 +207,9 @@ describe("S-505 sheet layout", () => {
     for (const other of [section, ...below]) expect([other.id, other.min.y < plan.max.y]).toEqual([other.id, false]);
     for (const other of below) expect([other.id, other.min.y < section.max.y]).toEqual([other.id, false]);
     // The third row's four items stand side by side, none on another.
-    for (let i = 0; i < below.length; i++) for (let j = i + 1; j < below.length; j++) expect([below[i]!.id, below[j]!.id, overlaps(below[i]!, below[j]!)]).toEqual([below[i]!.id, below[j]!.id, false]);
+    for (const [i, left] of below.entries()) for (const right of below.slice(i + 1)) {
+      expect([left.id, right.id, overlaps(left, right)]).toEqual([left.id, right.id, false]);
+    }
     // The section lies under the plan: its crop starts 2 ft east of the plan's and both end at the same x, so each
     // footing's cut is directly under its outline.
     const planFrame = byView(FOOTING_BODIES_PLAN_VIEW).frame;

@@ -54,13 +54,13 @@ import { FOOTING_BUTTS_KEY, FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STE
 
 const FT = 304.8;
 const IN = 25.4;
+/** Horizontal placement of the plan and bottom row in paper millimetres. */
+const S505_CENTRE_X = 408;
 const X0 = 330_000;
 const Y0 = 380_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 
 export const FOOTING_BODIES_GROUP = "group-s505-footings";
-/** S-505's rows are centred on the 36x24 sheet's drawing area (x 18.7 to 795.7 paper mm). */
-const S505_CENTRE_X = 408;
 export const FOOTING_BODIES_SHEET = "sheet-s505";
 export const FOOTING_BODIES_PLAN_VIEW = "view-s505-plan";
 export const FOOTING_BODIES_SECTION_VIEW = "view-s505-section";
