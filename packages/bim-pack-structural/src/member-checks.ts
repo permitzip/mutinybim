@@ -508,7 +508,8 @@ function meetsBeamTop(post: readonly Convex[], z: number, beam: readonly Convex[
     // Check the post centre against each edge of the actual top in plan.
     // A rotated end can lie beyond the placement line in either direction.
     for (const [i, a] of face.entries()) {
-      const b = face[(i + 1) % face.length]!;
+      const b = face[(i + 1) % face.length];
+      if (!b) return false;
       const dx = b.x - a.x, dy = b.y - a.y;
       if (dx * (at.y - a.y) - dy * (at.x - a.x) < -slack * Math.hypot(dx, dy)) return false;
     }

@@ -35,6 +35,7 @@ export interface MemberFrame {
 
 const dot = (a: P3, b: P3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
+const FRAME_AXES = [0, 1, 2] as const;
 const cross = (a: P3, b: P3): P3 => p3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 const scale = (a: P3, s: number): P3 => p3(a.x * s, a.y * s, a.z * s);
 const difference = (a: P3, b: P3): P3 => p3(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -47,12 +48,16 @@ function sectionAxes(pieces: readonly Convex[], along: P3, axis: P3): readonly [
   if (pieces.length !== 1 || piece?.topology !== "loft" || piece.points.length !== 8) return null;
   const q = piece.points;
   for (let i = 0; i < 4; i++) {
-    const error = difference(difference(q[i + 4]!, q[i]!), along);
+    const start = q[i], end = q[i + 4];
+    if (!start || !end) return null;
+    const error = difference(difference(end, start), along);
     if (dot(error, error) > 1e-8) return null;
   }
-  const a = difference(q[1]!, q[0]!);
-  const b = difference(q[3]!, q[0]!);
-  const corner = difference(difference(q[2]!, q[1]!), b);
+  const [q0, q1, q2, q3] = q;
+  if (!q0 || !q1 || !q2 || !q3) return null;
+  const a = difference(q1, q0);
+  const b = difference(q3, q0);
+  const corner = difference(difference(q2, q1), b);
   const la = Math.sqrt(dot(a, a)), lb = Math.sqrt(dot(b, b));
   if (la < 1e-6 || lb < 1e-6 || Math.abs(dot(a, b)) > 1e-6 * la * lb || dot(corner, corner) > 1e-8) return null;
   let across = scale(a, 1 / la), up = scale(b, 1 / lb);
@@ -94,21 +99,22 @@ export function memberFrame(pieces: readonly Convex[], along: P3, across?: P3, e
     if (Math.abs(det) < 1e-9) return null;
     stationAxes = [scale(normal, 1 / det), scale(cross(axes[2], a0), 1 / det), scale(cross(a0, axes[1]), 1 / det)];
   }
-  const origin = pieces[0]!.points[0]!;
-  const lo = [Infinity, Infinity, Infinity];
-  const hi = [-Infinity, -Infinity, -Infinity];
+  const origin = pieces[0]?.points[0];
+  if (!origin) return null;
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const piece of pieces) {
     for (const q of piece.points) {
       const d = difference(q, origin);
-      for (let k = 0; k < 3; k++) {
-        const s = dot(d, stationAxes[k]!);
-        if (s < lo[k]!) lo[k] = s;
-        if (s > hi[k]!) hi[k] = s;
+      for (const k of FRAME_AXES) {
+        const s = dot(d, stationAxes[k]);
+        if (s < lo[k]) lo[k] = s;
+        if (s > hi[k]) hi[k] = s;
       }
     }
   }
-  if (!Number.isFinite(lo[0]!)) return null;
-  return { origin, axes, ...(stationAxes === axes ? {} : { stationAxes }), ranges: [[lo[0]!, hi[0]!], [lo[1]!, hi[1]!], [lo[2]!, hi[2]!]] };
+  if (!Number.isFinite(lo[0])) return null;
+  return { origin, axes, ...(stationAxes === axes ? {} : { stationAxes }), ranges: [[lo[0], hi[0]], [lo[1], hi[1]], [lo[2], hi[2]]] };
 }
 
 /** A world point from stations on the frame's three axes. */
