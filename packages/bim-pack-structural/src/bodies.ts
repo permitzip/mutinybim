@@ -1,7 +1,7 @@
 import { beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, memberSectionOutline, sweptSectionPieces, type BimElement, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { sectionNameOf, STRUCT_KEYS } from "./frame";
+import { pedestalHeightMm, pedestalIsRound, sectionNameOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
@@ -228,17 +228,7 @@ const PILE_SIDES = 16;
 
 /** Sides of the polygon a round pedestal is drawn with in 3D. Its takeoff uses the true circle. */
 export const PEDESTAL_SIDES = 32;
-
-/** A pedestal's stated height, mm (its own or its type's); null when it states no positive one. */
-export function pedestalHeightMm(elements: Elements, el: BimElement): number | null {
-  const raw = elementTypeValue(elements, el, "struct.pedestal_height_mm");
-  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
-}
-
-/** Whether a pedestal is round in plan; anything but the stored value `round` reads as rectangular. */
-export function pedestalIsRound(elements: Elements, el: BimElement): boolean {
-  return elementTypeValue(elements, el, "struct.pedestal_shape") === "round";
-}
+export { pedestalHeightMm, pedestalIsRound };
 
 /**
  * A pedestal's plan outline: its width by depth turned by its rotation, or, when round, a circle of its width as

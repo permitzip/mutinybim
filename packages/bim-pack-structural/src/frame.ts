@@ -221,7 +221,18 @@ function readColumn(levels: readonly LevelRow[], placementOf: PlacementOf, c: Co
 }
 
 const isFooting = (k: ComponentElement) => k.category === "footing" || k.classId === "struct.footing_pad";
-const isPedestal = (k: ComponentElement) => k.category === "pedestal" || k.classId === "struct.pedestal";
+export const isPedestal = (k: ComponentElement) => k.category === "pedestal" || k.classId === "struct.pedestal";
+
+/** A pedestal's stated height, mm (its own or its type's); null when it states no positive one. */
+export function pedestalHeightMm(elements: Elements, el: BimElement): number | null {
+  const raw = elementTypeValue(elements, el, STRUCT_KEYS.pedestalHeight);
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
+/** Whether a pedestal is round in plan; anything but the stored value `round` reads as rectangular. */
+export function pedestalIsRound(elements: Elements, el: BimElement): boolean {
+  return elementTypeValue(elements, el, STRUCT_KEYS.pedestalShape) === "round";
+}
 
 /** A pad footing as the frame reads it; null when it has no point placement with a level. */
 function readFooting(placementOf: PlacementOf, k: ComponentElement): FrameFooting | null {
@@ -240,10 +251,10 @@ function readPedestal(elements: Elements, placementOf: PlacementOf, k: Component
   const at = placementOf(k);
   const p = at?.p;
   if (!at || p?.kind !== "point") return null;
-  const height = elementTypeValue(elements, k, STRUCT_KEYS.pedestalHeight);
-  if (typeof height !== "number" || !Number.isFinite(height) || height <= 0) return null;
+  const height = pedestalHeightMm(elements, k);
+  if (height === null) return null;
   const baseZMm = at.z0 + p.offsetMm;
-  const round = elementTypeValue(elements, k, STRUCT_KEYS.pedestalShape) === "round";
+  const round = pedestalIsRound(elements, k);
   return { id: k.id, label: nameOf(k, k.typeName || k.id), levelId: p.levelId, position: k.position, size: k.size, rotationDeg: k.rotationDeg, topZMm: baseZMm + height, pedestal: { baseZMm, round } };
 }
 
