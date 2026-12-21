@@ -20,12 +20,14 @@ export { parseFeet } from './parse-feet'
 export function RunTopHeightForm({ element: el, canEdit, onCommand }: { element: RunSegment; canEdit: boolean; onCommand: (command: Command) => string | null }) {
   const topEnd = el.end.z >= el.start.z ? 'end' : 'start'
   const top = Math.max(el.start.z, el.end.z)
-  const [value, setValue] = useState(String(Math.round((top / MM_PER_FT) * 100) / 100))
+  // The displayed hundredth of a foot can be over 1 mm from the actual top.
+  const [draft, setDraft] = useState<string | null>(null)
+  const value = draft ?? String(Math.round((top / MM_PER_FT) * 100) / 100)
   const [error, setError] = useState<string | null>(null)
   const id = `bm-run-top-${el.id}`
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    const ft = parseFeet(value)
+    const ft = draft === null ? top / MM_PER_FT : parseFeet(draft)
     if (ft === null) {
       setError("Enter the new top height in feet, like 14 or 13'6\".")
       return
@@ -42,7 +44,7 @@ export function RunTopHeightForm({ element: el, canEdit, onCommand }: { element:
       <Separator />
       <Field>
         <FieldLabel htmlFor={id}>Top height (ft)</FieldLabel>
-        <Input id={id} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canEdit} />
+        <Input id={id} inputMode="decimal" value={value} onChange={(e) => setDraft(e.target.value)} disabled={!canEdit} />
       </Field>
       {error && (
         <FieldDescription className="text-danger-600" role="alert" data-testid="run-top-height-error">
