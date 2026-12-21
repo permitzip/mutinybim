@@ -18,6 +18,13 @@ import type { Command, ModelState, ScheduleDefinitionV2 } from "@permitzip/bim-k
  * A footing of the general class with no thickness has no body, as before
  * (the `footing-concrete-volume` example shows its blank volume).
  *
+ * Two foundation pedestals (`struct.pedestal`) stand on their own pad footings
+ * below it: PD-1, a 24 in. square pier, and PD-2, a 24 in. round one, each
+ * 24 in. tall from its footing's top up to 8 in. below Level 1. Pedestals are
+ * not footings: the footing takeoff leaves them out and the FOUNDATION
+ * PEDESTAL SCHEDULE lists them with elevations, the footing under each and
+ * concrete volume.
+ *
  * Sheet S-505 holds a plan, a section through all three, a section across
  * the strip footing and a FOOTING
  * CONCRETE TAKEOFF schedule (thickness and volume, with a grand total).
@@ -38,6 +45,33 @@ export const FOOTING_BODIES_SECTION_VIEW = "view-s505-section";
 export const FOOTING_BODIES_CROSS_SECTION_VIEW = "view-s505-cross-section";
 export const FOOTING_BODIES_SCHEDULE_VIEW = "view-s505-footing-concrete";
 export const FOOTING_BODY_IDS: readonly string[] = ["s505-pad", "s505-strip", "s505-turned"];
+export const FOOTING_BODIES_PEDESTAL_SCHEDULE_VIEW = "view-s505-pedestals";
+/** The pedestals and the pad footings they stand on, drawn on S-505 beside the footing bodies. */
+export const PEDESTAL_IDS: readonly string[] = ["s505-ped-sq", "s505-ped-rd"];
+export const PEDESTAL_PAD_IDS: readonly string[] = ["s505-ped-sq-pad", "s505-ped-rd-pad"];
+
+/** Pedestals only, apart from the footings: what the pedestal schedule shows. */
+export const PEDESTAL_SCHEDULE_DEFINITION: ScheduleDefinitionV2 = {
+  name: "FOUNDATION PEDESTAL SCHEDULE",
+  source: { kind: "classes", classes: ["struct.pedestal"], includeSubclasses: true },
+  columns: [
+    { id: "mark", kind: "field", path: "mark", heading: "MARK" },
+    { id: "pedestal_shape", kind: "field", path: "pedestal_shape", heading: "SHAPE" },
+    { id: "width", kind: "field", path: "width", heading: "WIDTH" },
+    { id: "pedestal_height", kind: "field", path: "pedestal_height", heading: "HEIGHT" },
+    { id: "bottom_elevation", kind: "field", path: "bottom_elevation", heading: "BOTTOM EL." },
+    { id: "top_elevation", kind: "field", path: "top_elevation", heading: "TOP EL." },
+    { id: "footing_below", kind: "field", path: "footing_below", heading: "FOOTING" },
+    { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE", total: true },
+  ],
+  filters: [],
+  sort: [{ path: "mark", direction: "asc" }],
+  groups: [],
+  grandTotals: true,
+  itemize: true,
+  presentation: { kind: "list" },
+  display: { textSizeMm: 2.3, emptyText: "NONE" },
+};
 
 /** The three footings, by mark. */
 export const FOOTING_CONCRETE_SCHEDULE: ScheduleDefinitionV2 = {
@@ -73,7 +107,24 @@ export function showcaseFootingBodies(): readonly Command[] {
     size: { widthMm: Math.round(w * FT), depthMm: Math.round(d * FT) },
     values: { mark, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": Math.round(thicknessIn * IN) },
   });
+  const pedestal = (id: string, mark: string, x: number, y: number, round: boolean): Command => ({
+    type: "create_element",
+    elementId: id,
+    levelId: "L1",
+    kind: "component",
+    category: "pedestal",
+    classId: "struct.pedestal",
+    placement: { kind: "point", position: at(x, y) },
+    baseOffsetMm: Math.round(-32 * IN),
+    size: { widthMm: Math.round(24 * IN), depthMm: Math.round(24 * IN) },
+    values: { mark, "material.id": "architecture.concrete_slab", "struct.pedestal_height_mm": Math.round(24 * IN), ...(round ? { "struct.pedestal_shape": "round" } : {}) },
+  });
   return [
+    // Pad footings for the pedestals: 5 × 5 ft, 18 in. thick, tops 32 in. below Level 1. Marks stay off the "FB-" takeoff.
+    { ...footing("s505-ped-sq-pad", "PF-1", "struct.footing_pad", 0, -7, 5, 5, 18, -32) },
+    { ...footing("s505-ped-rd-pad", "PF-2", "struct.footing_pad", 12, -7, 5, 5, 18, -32) },
+    pedestal("s505-ped-sq", "PD-1", 0, -7, false),
+    pedestal("s505-ped-rd", "PD-2", 12, -7, true),
     footing("s505-pad", "FB-P1", "struct.footing_pad", 0, 0, 6, 6, 24),
     footing("s505-strip", "FB-S1", "struct.footing", 26, 0, 32, 2, 12),
     footing("s505-turned", "FB-T1", "struct.footing", 52, 0, 12, 4, 18, -32, 30),
@@ -82,7 +133,7 @@ export function showcaseFootingBodies(): readonly Command[] {
 
 /** The plan, the section, the schedule and sheet S-505. Run after `showcaseFootingBodies`. */
 export function showcaseFootingBodiesSheet(model: ModelState): readonly Command[] {
-  const ids = FOOTING_BODY_IDS.filter((id) => model.elements[id] !== undefined);
+  const ids = [...FOOTING_BODY_IDS, ...PEDESTAL_PAD_IDS, ...PEDESTAL_IDS].filter((id) => model.elements[id] !== undefined);
   const show = { [FOOTING_BODIES_GROUP]: "show" as const };
   return [
     { type: "create_group", groupId: FOOTING_BODIES_GROUP, name: "S-505 Footings", description: "Footings of every kind drawn at their thickness, shown only on S-505.", defaultVisibility: "hide" },
@@ -92,7 +143,7 @@ export function showcaseFootingBodiesSheet(model: ModelState): readonly Command[
       viewId: FOOTING_BODIES_PLAN_VIEW,
       name: "Footing bodies plan",
       viewType: "floor_plan",
-      crop: { min: at(-8, -10), max: at(64, 10) },
+      crop: { min: at(-8, -13), max: at(64, 10) },
       props: { level: "Level 1", scale: 96, discipline: "structure", groupDisplay: show },
     },
     {
@@ -124,11 +175,13 @@ export function showcaseFootingBodiesSheet(model: ModelState): readonly Command[
       },
     },
     { type: "create_view", viewId: FOOTING_BODIES_SCHEDULE_VIEW, name: "Footing Concrete Takeoff", viewType: "schedule", props: { discipline: "structure", scheduleV2: FOOTING_CONCRETE_SCHEDULE } },
+    { type: "create_view", viewId: FOOTING_BODIES_PEDESTAL_SCHEDULE_VIEW, name: "Foundation Pedestal Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: PEDESTAL_SCHEDULE_DEFINITION } },
     { type: "create_sheet", sheetId: FOOTING_BODIES_SHEET, number: "S-505", name: "FOOTING BODIES AND CONCRETE TAKEOFF", discipline: "structure", group: "Structural", sortOrder: 361 },
     { type: "place_viewport", viewportId: "vp-s505-plan", sheetId: FOOTING_BODIES_SHEET, viewId: FOOTING_BODIES_PLAN_VIEW, center: { x: 220, y: 300 } },
     { type: "place_viewport", viewportId: "vp-s505-section", sheetId: FOOTING_BODIES_SHEET, viewId: FOOTING_BODIES_SECTION_VIEW, center: { x: 220, y: 120 } },
     { type: "place_viewport", viewportId: "vp-s505-cross-section", sheetId: FOOTING_BODIES_SHEET, viewId: FOOTING_BODIES_CROSS_SECTION_VIEW, center: { x: 580, y: 120 } },
     { type: "place_viewport", viewportId: "vp-s505-schedule", sheetId: FOOTING_BODIES_SHEET, viewId: FOOTING_BODIES_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s505-pedestals", sheetId: FOOTING_BODIES_SHEET, viewId: FOOTING_BODIES_PEDESTAL_SCHEDULE_VIEW, center: { x: 150, y: 470 } },
     {
       type: "create_text_note",
       itemId: "note-s505-basis",
@@ -141,7 +194,8 @@ export function showcaseFootingBodiesSheet(model: ModelState): readonly Command[
         { runs: [{ text: "1. EVERY FOOTING IS DRAWN AND MEASURED AS ITS PLAN SIZE × ITS THICKNESS BELOW ITS TOP OF FOOTING, FROM ITS OWN THICKNESS OR ITS TYPE'S." }] },
         { runs: [{ text: "2. A PAD FOOTING WITH NO THICKNESS IS DRAWN AT 18 IN. ANY OTHER FOOTING WITH NONE HAS NO BODY AND NO VOLUME: ITS CELL STAYS BLANK." }] },
         { runs: [{ text: "3. A FOOTING BROUGHT IN FROM ANOTHER TOOL'S IFC FILE COMES IN AS ITS FILE'S LEVEL BLOCK, WITH THE FILE'S DEPTH AS ITS THICKNESS. A STEPPED, SLOPED OR NOTCHED ONE STAYS LINKED." }] },
-        { runs: [{ text: "4. SYNTHETIC DEMONSTRATION FOOTINGS, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "4. FOUNDATION PEDESTALS PD-1 (SQUARE) AND PD-2 (ROUND) ARE POSITIONED FROM THEIR BOTTOM ELEVATION UP BY THEIR STATED HEIGHT. THEY ARE KEPT OUT OF THE FOOTING TAKEOFF AND LISTED IN THEIR OWN SCHEDULE." }] },
+        { runs: [{ text: "5. SYNTHETIC DEMONSTRATION FOOTINGS, NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];

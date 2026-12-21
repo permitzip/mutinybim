@@ -135,6 +135,7 @@ function onBeam(beam: FrameBeam, p: Vec2): { readonly station: number; readonly 
 }
 
 function onFooting(f: FrameFooting, p: Vec2): boolean {
+  if (f.pedestal?.round) return dist(p, f.position) <= f.size.x / 2 + 25;
   const r = (-f.rotationDeg * Math.PI) / 180;
   const q = sub(p, f.position);
   const x = q.x * Math.cos(r) - q.y * Math.sin(r);
@@ -242,6 +243,22 @@ export function supportBearings(supports: FrameSupports): ReadonlyMap<string, Be
   if (hit) return hit;
   const out = bearingsOf(supports.columns, new Buckets(supports.columns, 2000), supports.footings);
   bearingCache.set(supports, out);
+  return out;
+}
+
+/**
+ * The footing each pedestal stands on (pedestal id to footing id): a pad footing whose plan holds the pedestal's
+ * centre and whose top is within a bearing height of the pedestal's bottom. A pedestal on no footing is absent.
+ * Pedestals never stand on pedestals.
+ */
+export function pedestalFootings(list: readonly FrameFooting[]): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  const pads = new Buckets(list.filter((f) => !f.pedestal), 4000);
+  for (const p of list) {
+    if (!p.pedestal) continue;
+    const pad = pads.near(p.position).find((f) => onFooting(f, p.position) && Math.abs(f.topZMm - p.pedestal!.baseZMm) <= BEARING_HEIGHT_MM);
+    if (pad) out.set(p.id, pad.id);
+  }
   return out;
 }
 
@@ -514,7 +531,10 @@ function build(model: ModelState): Built {
     if (on) addChild(on.id, c.id);
     else roots.push(c.id);
   }
-  roots.unshift(...frame.footings.filter((f) => children.has(f.id)).map((f) => f.id));
+  // A pedestal stands on the footing under its base: it is that footing's child, and a root only when none is there.
+  const pedestalOn = pedestalFootings(frame.footings);
+  for (const [pedestalId, footingId] of pedestalOn) if (children.has(pedestalId)) addChild(footingId, pedestalId);
+  roots.unshift(...frame.footings.filter((f) => children.has(f.id) && !pedestalOn.has(f.id)).map((f) => f.id));
 
   const network: NetworkAdapter<string, NetworkQuantities> = {
     roots: () => roots,
@@ -568,9 +588,14 @@ export function structuralLoadPath(model: ModelState): LoadPathResult {
   const total = (n: string) => loads(fromQuantities(walked.ok ? walked.totals.get(n) : undefined));
   const frame = frameOf(model);
   const onFooting = new Map<string, string[]>();
+  const pedestalOn = pedestalFootings(frame.footings);
   for (const c of frame.columns) {
     const on = built.bearsOn.get(c.id);
-    if (on?.kind === "footing") onFooting.set(on.id, [...(onFooting.get(on.id) ?? []), c.id]);
+    if (on?.kind !== "footing") continue;
+    onFooting.set(on.id, [...(onFooting.get(on.id) ?? []), c.id]);
+    // A column on a pedestal also reaches the footing under it.
+    const under = pedestalOn.get(on.id);
+    if (under) onFooting.set(under, [...(onFooting.get(under) ?? []), c.id]);
   }
   return {
     beams: built.beams,

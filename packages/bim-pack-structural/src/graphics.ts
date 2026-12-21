@@ -3,7 +3,7 @@ import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
-import { drawnFootingThicknessMm, precastBlockoutsOf, precastSectionOf } from "./bodies";
+import { drawnFootingThicknessMm, pedestalHeightMm, pedestalIsRound, pedestalOutline, precastBlockoutsOf, precastSectionOf } from "./bodies";
 import { blockedOutPlanOutline, keptAlong } from "./blockouts";
 import { sectionById } from "./sections";
 
@@ -293,6 +293,24 @@ const PILE_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   },
 };
 
+/** A pedestal in plan: a solid outline (it stands above the footing's hidden one) with its mark and size. One with no stated height draws nothing, as it has no body. */
+const PEDESTAL_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
+  classId: "struct.pedestal",
+  label: "Foundation pedestal",
+  planGraphics(el, ctx) {
+    if (el.kind !== "component" || pedestalHeightMm(ctx.elements, el) === null) return null;
+    const outline = pedestalOutline(ctx.elements, el);
+    if (!outline) return null;
+    const round = pedestalIsRound(ctx.elements, el);
+    const out: PlanGraphic[] = [round ? { form: "arc", center: el.position, radiusMm: el.size.x / 2, startDeg: 0, sweepDeg: 360, pen: "medium" } : { form: "polyline", points: outline, closed: true, pen: "medium" }];
+    const mark = textVal(el, "mark");
+    const sizeText = round ? `Ø${ctx.unitSystem === "metric" ? lengthText(el.size.x, "metric") : feetInchesCompact(el.size.x)}` : ctx.unitSystem === "metric" ? `${lengthText(el.size.x, "metric")} × ${lengthText(el.size.y, "metric")}` : `${feetInchesCompact(el.size.x)}×${feetInchesCompact(el.size.y)}`;
+    const reach = round ? el.size.x / 2 : Math.max(...outline.map((p) => Math.abs(p.y - el.position.y)));
+    out.push({ form: "tag_place", at: { x: el.position.x, y: el.position.y - (reach + Math.max(180, 2.4 * ctx.scale)) }, rotationDeg: 0, text: mark ? `${mark} (${sizeText})` : sizeText, heightMm: 1.9, anchor: "middle" });
+    return out;
+  },
+};
+
 function deckPlanGraphics(el: BimElement, ctx: { readonly discipline?: string }, kindLabel: string): PlanGraphic[] | null {
   if (el.kind !== "slab" || el.outline.length < 3 || ctx.discipline !== "structure") return null;
   const out: PlanGraphic[] = [{ form: "polyline", points: el.outline, closed: true, pen: "thin" }];
@@ -378,4 +396,5 @@ export const STRUCTURAL_PLAN_GRAPHICS: readonly ClassPlanGraphicsRow[] = [
   ROOF_DECK_PLAN_GRAPHICS,
   PILE_CAP_PLAN_GRAPHICS,
   PILE_PLAN_GRAPHICS,
+  PEDESTAL_PLAN_GRAPHICS,
 ];

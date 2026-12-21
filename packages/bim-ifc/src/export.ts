@@ -1710,6 +1710,18 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         } else {
           warn(`${el.id}: this footing has no block to export. Check its thickness and class. The file keeps the footing without a body.`);
         }
+      } else if (el.kind === "component" && el.category === "pedestal" && el.size.x > 0) {
+        // The class body (its stated height up from its bottom), as sections and takeoff use it: a box in the pedestal's own
+        // frame, or a round shaft of its width. One with no stated height keeps no body, and says so.
+        const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
+        const shape = parts?.length === 1 ? parts[0]?.shape : null;
+        if (shape?.form === "prism" && shape.z1 > shape.z0) {
+          body = elementTypeValue(els, el, "struct.pedestal_shape") === "round"
+            ? geo.sweep({ x: 0, y: 0, z: shape.z0 - offsetZ }, { x: 0, y: 0, z: shape.z1 - offsetZ }, { diameter: el.size.x })
+            : geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: shape.z0 - offsetZ }, { x: el.size.x / 2, y: el.size.y / 2, z: shape.z1 - offsetZ });
+        } else {
+          warn(`${el.id}: this pedestal has no height to export. Set its pedestal height. The file keeps the pedestal without a body.`);
+        }
       } else if (el.kind === "component" && pileLengths.has(el.id)) {
         const lengthMm = pileLengths.get(el.id)!;
         body = geo.sweep({ x: 0, y: 0, z: -lengthMm }, { x: 0, y: 0, z: 0 }, { diameter: el.size.x });
@@ -1750,7 +1762,7 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       materialName = spec?.materialId === material.id ? spec.name : material.label;
     } else if (cls.entity === "IfcCovering" && cls.predefinedType === "INSULATION") {
       materialName = resolveElementMaterial(model, el)?.name;
-    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && (el.category === "footing" || el.category === "pile"))) {
+    } else if (el.kind === "column" || el.kind === "beam" || (el.kind === "component" && (el.category === "footing" || el.category === "pile" || el.category === "pedestal"))) {
       const materialId = elementTypeValue(els, el, MATERIAL_ID_KEY);
       if (el.kind === "column" && el.material !== "unspecified") materialName = el.material;
       else if (typeof materialId === "string" && materialId.trim()) materialName = materialOf(materialId)?.name ?? materialId;

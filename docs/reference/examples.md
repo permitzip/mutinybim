@@ -16028,6 +16028,16 @@ export default defineScript({
 });
 ```
 
+## Foundation pedestals on pad footings
+
+Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.
+
+Run it: `npm run example -- foundation-pedestals`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-pedestals.ts`](../../packages/bim-script/examples/foundation-pedestals.ts).
+
+```ts
+
+```
+
 ## Wall sleeve and floor openings
 
 Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.

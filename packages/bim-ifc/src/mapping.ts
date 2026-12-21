@@ -114,6 +114,7 @@ const COMPONENT_CATEGORY: Readonly<Record<string, { readonly entity: string; rea
   mullion: { entity: "IfcMember", predefinedType: "MULLION" },
   footing: { entity: "IfcFooting" },
   pile: { entity: "IfcPile" },
+  pedestal: { entity: "IfcFooting", predefinedType: "USERDEFINED" },
 };
 
 function field(el: BimElement, key: string): string | null {

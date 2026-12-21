@@ -165,6 +165,7 @@ describe("an imported column or footing keeps its height, turn and height above 
     // S-506 adds two steel columns with their own section outline.
     // The two precast columns on S-507 keep their placement after re-sectioning.
     // S-508 adds nine timber posts on four pad footings (#1513).
-    expect(checked).toBe(127);
+    // S-505 adds two pad footings under its foundation pedestals.
+    expect(checked).toBe(129);
   }, 180_000);
 });

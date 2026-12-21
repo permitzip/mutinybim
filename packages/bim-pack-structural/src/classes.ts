@@ -17,4 +17,6 @@ export const STRUCTURAL_CLASSES: readonly PackClass[] = [
   { id: "struct.footing", label: "Footings", discipline: "structure", ifc: { entity: "IfcFooting", import: { rule: "kernel.component", options: { depthField: "struct.footing_thickness_mm" } } }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "footing" }] }, drawsUnder: "structure" },
   // Piles are new: they go last, so the rows above keep their order.
   { id: "struct.pile", label: "Piles", discipline: "structure", ifc: { entity: "IfcPile", predefinedType: "NOTDEFINED", typeEntity: "IfcPileType" }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "pile" }] }, drawsUnder: "structure" },
+  // A foundation pedestal or pier stands up from its bottom (a footing's top); a column of the superstructure is `struct.column`. New: last, so the rows above keep their order.
+  { id: "struct.pedestal", label: "Foundation pedestals", discipline: "structure", ifc: { entity: "IfcFooting", predefinedType: "USERDEFINED", objectType: "PEDESTAL", typeEntity: "IfcFootingType" }, recognize: { elementKinds: ["component"], where: [{ path: "category", op: "equals", value: "pedestal" }] }, drawsUnder: "structure" },
 ];

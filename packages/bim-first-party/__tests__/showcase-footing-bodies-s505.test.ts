@@ -73,3 +73,25 @@ it("draws every footing's dashed outline on the plan, at its size and turn", () 
   const bare = { ...s, values: {} } as BimElement;
   expect(planGraphicsOf(bare, { ...ctx, elements: { ...model.elements, [strip]: bare } })).toBeNull();
 });
+
+describe("S-505 foundation pedestals", () => {
+  const ped = require("../src/seed/showcase-footing-bodies") as typeof import("../src/seed/showcase-footing-bodies");
+  it("lists both pedestals in their own schedule, with elevations, the footing below and a concrete total", () => {
+    const ctx = { viewId: ped.FOOTING_BODIES_PEDESTAL_SCHEDULE_VIEW, revision: model.revision, registry: fieldProviderRegistry() };
+    expect(validateScheduleDefinition(model, ped.PEDESTAL_SCHEDULE_DEFINITION, ctx)).toEqual([]);
+    const rows = buildRowSet(model, ped.PEDESTAL_SCHEDULE_DEFINITION, ctx);
+    expect(evaluateScheduleV2(rows, ped.PEDESTAL_SCHEDULE_DEFINITION).elementIds.flat().sort()).toEqual([...ped.PEDESTAL_IDS].sort());
+    const volume = (id: string) => measureElement(model.elements, model.elements[id]!)?.values["qto.volume"];
+    expect(volume("s505-ped-sq")).toBeCloseTo(Math.round(24 * IN) ** 3 * 1e-9, 9);
+    expect(volume("s505-ped-rd")).toBeCloseTo(Math.PI * (Math.round(24 * IN) / 2) ** 2 * Math.round(24 * IN) * 1e-9, 9);
+    const page = sceneToSvg(buildSheetSceneFor(model, FOOTING_BODIES_SHEET, { projectName: "Showcase" }));
+    for (const text of ["FOUNDATION PEDESTAL SCHEDULE", "PD-1", "PD-2", "PF-1"]) expect(page).toContain(text);
+  });
+
+  it("keeps pedestals and their pads out of the footing takeoff", () => {
+    const ctx = { viewId: FOOTING_BODIES_SCHEDULE_VIEW, revision: model.revision, registry: fieldProviderRegistry() };
+    const rows = buildRowSet(model, FOOTING_CONCRETE_SCHEDULE, ctx);
+    const ids = evaluateScheduleV2(rows, FOOTING_CONCRETE_SCHEDULE).elementIds.flat();
+    for (const id of [...ped.PEDESTAL_IDS, ...ped.PEDESTAL_PAD_IDS]) expect(ids).not.toContain(id);
+  });
+});
