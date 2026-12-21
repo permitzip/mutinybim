@@ -61,6 +61,11 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
   demands, bracing, Cb or material grades. See
   [the W-beam strength scope and architectural boundary](docs/w-beam-strength.md)
   and the synthetic `w-beam-strength-example` script.
+- **An assigned W-beam check** (`struct.w_beam_strength_model`) requires
+  a horizontal unrolled member, its assigned section and a stated length that
+  matches its modeled axis. Check separate analytical lengths with the standalone
+  calculation. Both require explicit unbraced length. A stored outline requires
+  separate review before a catalogue section can replace it.
 - **A model-linked W-beam design calc** (`struct.w_beam_design`): evaluates
   explicit LRFD/ASD demands, candidate self-weight, service cases, stated
   restraint inputs and caller-selected live/total deflection limits for a

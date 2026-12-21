@@ -1,7 +1,8 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import type { ModelState } from "@permitzip/bim-kernel";
+import { wBeamMember } from "./w-beam-member";
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
-import { convert, to } from "@permitzip/bim-units";
+import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
 import { steelCatalogueFromLookupTable } from "./steel-catalogue/lookup-table";
@@ -47,9 +48,9 @@ export const wBeamStrengthModelInputSchema = z.discriminatedUnion("design_basis"
 export type WBeamStrengthModelInput = z.output<typeof wBeamStrengthModelInputSchema>;
 
 export const W_BEAM_STRENGTH_CALC_ID = "struct.w_beam_strength";
-export const W_BEAM_STRENGTH_CALC_VERSION = "1.1.0";
+export const W_BEAM_STRENGTH_CALC_VERSION = "1.2.0";
 export const W_BEAM_STRENGTH_MODEL_CALC_ID = "struct.w_beam_strength_model";
-export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.0.0";
+export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.1.0";
 
 export type WBeamStrengthStatus = "complete" | "incomplete" | "unsupported";
 export type WBeamStrengthOutcome = "pass" | "fail" | "incomplete" | "unsupported";
@@ -143,24 +144,24 @@ function refusalForScope(i: WBeamStrengthInput): string[] {
 }
 
 function unitValue(catalogue: SteelCatalogue, shape: SteelShape, key: "bf_2tf" | "h_tw"): number {
-  const value = catalogue.value(shape, key);
-  if (!value) throw new Error(`${shape.id} is missing ${key}.`);
-  return to(value.quantity, "1");
+  const value = catalogue.valueIn(shape, key, "1");
+  if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
+  return value;
 }
 function lengthValue(catalogue: SteelCatalogue, shape: SteelShape, key: "d" | "bf" | "tw" | "tf" | "kdes" | "ry" | "rts" | "ho"): number {
-  const value = catalogue.value(shape, key);
-  if (!value) throw new Error(`${shape.id} is missing ${key}.`);
-  return to(value.quantity, "in");
+  const value = catalogue.valueIn(shape, key, "in");
+  if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
+  return value;
 }
 function sectionModulus(catalogue: SteelCatalogue, shape: SteelShape, key: "Zx" | "Sx"): number {
-  const value = catalogue.value(shape, key);
-  if (!value) throw new Error(`${shape.id} is missing ${key}.`);
-  return to(value.quantity, "in3");
+  const value = catalogue.valueIn(shape, key, "in3");
+  if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
+  return value;
 }
 function inertia(catalogue: SteelCatalogue, shape: SteelShape, key: "Iy" | "J"): number {
-  const value = catalogue.value(shape, key);
-  if (!value) throw new Error(`${shape.id} is missing ${key}.`);
-  return to(value.quantity, "in4");
+  const value = catalogue.valueIn(shape, key, "in4");
+  if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
+  return value;
 }
 
 function propertyCitation(catalogue: SteelCatalogue, shape: SteelShape, key: SteelPropertyKey): Citation {
@@ -212,13 +213,19 @@ function f4Ltb(E: number, Fy: number, Sxc: number, Myc: number, Rpc: number, FL:
 
 /** Evaluate the explicitly supplied, property-verified design case; no loads, bracing, or material grades are inferred. */
 export function runWBeamStrength(input: WBeamStrengthInput): Output {
+  return evaluateWBeamStrength(input, null);
+}
+
+/** The design loop passes its validated catalogue once per run. Never cache
+ * mutable caller tables or share verification evidence between runs. */
+export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: SteelCatalogue | null): Output {
   if (input.unbraced_length_ft > input.member_length_ft) return incomplete(input, "The stated unbraced length exceeds the member length.");
   const scopeProblems = refusalForScope(input);
   if (scopeProblems.length) return unsupported(input, scopeProblems);
 
   let catalogue: SteelCatalogue;
   try {
-    catalogue = steelCatalogueFromLookupTable(input.catalogue);
+    catalogue = prepared ?? steelCatalogueFromLookupTable(input.catalogue);
   } catch (error) {
     return incomplete(input, `The explicit structural steel catalogue was refused: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -287,7 +294,8 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
     }
     if (Lb > Lp) {
       if (input.c_b === undefined) return incomplete(input, `C_b is required when the unbraced length exceeds L_p (${(Lp / 12).toFixed(3)} ft). It must be explicitly determined; this check does not infer moment-gradient effects.`);
-      if (input.c_b < 1) return incomplete(input, "For this supported doubly symmetric W case, AISC 360-22 F1-1 gives C_b ≥ 1.0; the supplied factor is outside that range.");
+      // F1-1 uses absolute moments. Its denominator is at least 2.5 Mmax.
+      if (input.c_b < 1 || input.c_b > 5) return incomplete(input, "For this supported doubly symmetric W case, AISC 360-22 F1-1 gives C_b ≥ 1.0 and ≤ 5.0. Check the moment diagram of the governing unbraced segment.");
       if (method === "F4") {
         if (f4IycOverIy > 0.23) for (const key of ["J", "ho"] as const) required.add(key);
       } else {
@@ -324,9 +332,10 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
       const ratio = Iyc / Iy;
       const lambdaC = hcF4 / twF4;
       if (!(Number.isFinite(ratio) && ratio > 0 && Number.isFinite(lambdaC) && lambdaC > 0)) return incomplete(input, `${shape.id} produced a nonfinite F4 compression-flange or web ratio.`);
-      webRpc = ratio <= 0.23 ? 1 : lambdaC <= classification.lambdaPw
-        ? Mp / (Fy * Sx)
-        : Math.min(Mp / (Fy * Sx) - (Mp / (Fy * Sx) - 1) * (lambdaC - classification.lambdaPw) / (classification.lambdaRw - classification.lambdaPw), Mp / (Fy * Sx));
+      if (lambdaC <= classification.lambdaPw || lambdaC > classification.lambdaRw) {
+        return incomplete(input, `${shape.id} has conflicting web class evidence. Tabulated h/tw is ${classification.lambdaW}, but (d − 2kdes)/tw = ${lambdaC.toFixed(3)} lies outside the F4 noncompact range. Verify the catalogue row.`);
+      }
+      webRpc = ratio <= 0.23 ? 1 : Math.min(Mp / (Fy * Sx) - (Mp / (Fy * Sx) - 1) * (lambdaC - classification.lambdaPw) / (classification.lambdaRw - classification.lambdaPw), Mp / (Fy * Sx));
       const Myc = Fy * Sx;
       const compressionYield = webRpc * Myc;
       checks.push({ limit_state: "flexural yielding", clause: "F4.1, F4.9–F4.10", nominal_kip_ft: compressionYield / 12, available_kip_ft: available(compressionYield / 12, input.design_basis, 0.90, 1.67) });
@@ -417,7 +426,7 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
     const shear: NonNullable<WBeamStrengthResult["shear"]> = { demand_kip: demandV, available_kip: shearAvailable, utilization: shearUtilization, nominal_kip: nominalShear, cv1, clause: shearClause };
     const governing = flexureUtilization >= shearUtilization ? governingFlexure.limit_state : "web shear";
     const diagnostics = [
-      `Flexural path: AISC ${method}; ${webClass} web, ${flangeClass} flange.${ltbApplies ? ` Explicit C_b = ${input.c_b} used for lateral-torsional buckling.` : " L_b ≤ L_p, so lateral-torsional buckling does not apply."}`,
+      `Flexural path: AISC ${method}; ${webClass} web, ${flangeClass} flange.${ltbApplies ? ` Caller supplied C_b = ${input.c_b} for lateral-torsional buckling. Verify the governing unbraced segment and its moment diagram.` : " L_b ≤ L_p, so lateral-torsional buckling does not apply."}`,
       `Shear path: AISC ${shearClause}, C_v1 = ${cv1.toFixed(6)}; no transverse stiffeners are assumed because their absence was explicitly supplied.`,
       "Required strengths were supplied directly by the caller; no model loads, combinations, or load factors were inferred.",
     ];
@@ -454,12 +463,12 @@ export function runWBeamStrength(input: WBeamStrengthInput): Output {
   }
 }
 
-function modelRefusal(input: WBeamStrengthModelInput, outcome: "incomplete" | "unsupported", message: string): Output {
+function modelRefusal(input: WBeamStrengthModelInput, outcome: "incomplete" | "unsupported", message: string, designation = "(unassigned)"): Output {
   const detail: WBeamStrengthResult = {
     status: outcome,
     outcome,
     design_basis: input.design_basis,
-    designation: "(unassigned)",
+    designation,
     beam_id: input.beam_id,
     reference: "AISC 360-22",
     diagnostics: [message],
@@ -491,6 +500,14 @@ export function runWBeamStrengthOnModel(input: WBeamStrengthModelInput, model: M
     return modelRefusal(input, "incomplete", `${input.beam_id} has no assigned struct.section; assign a supported W section before checking strength.`);
   }
   const designation = assigned.trim();
+  const member = wBeamMember(model, element);
+  if ("message" in member) return modelRefusal(input, member.status, member.message, designation);
+  // The member length bounds Lb. A different analytical length belongs to the
+  // standalone check. Do not change either length to force an apparent match.
+  const { spanFt } = member;
+  if (Math.abs(input.member_length_ft - spanFt) > 8 * Number.EPSILON * Math.max(spanFt, input.member_length_ft)) {
+    return modelRefusal(input, "incomplete", `${input.beam_id} has a ${spanFt} ft modeled axis. The stated member length is ${input.member_length_ft} ft. Review the span or use struct.w_beam_strength for a separate analytical member.`, designation);
+  }
   const evaluated = runWBeamStrength({ ...input, designation });
   const detail: WBeamStrengthResult = { ...evaluated.detail, beam_id: input.beam_id };
   return {
@@ -501,7 +518,7 @@ export function runWBeamStrengthOnModel(input: WBeamStrengthModelInput, model: M
       ...evaluated.values,
     ],
     steps: [
-      { label: "Model-linked member", detail: `Resolved ${input.beam_id} as a structural steel beam with assigned struct.section ${designation}. The explicit catalogue must contain this designation.`, cite: [AISC.basis] },
+      { label: "Model-linked member", detail: `Resolved ${input.beam_id} as a structural steel beam with assigned struct.section ${designation}. Modeled axis ${spanFt} ft. Unbraced length ${input.unbraced_length_ft} ft is user-supplied. No support faces or brace points were inferred.`, cite: [AISC.basis] },
       ...evaluated.steps,
     ],
     detail,
@@ -633,7 +650,7 @@ export const W_BEAM_STRENGTH_MODEL_CALC = defineCalc({
   summary: "Resolves a modeled structural steel beam's assigned struct.section and checks the matching row in an explicit property-verified catalogue using caller-supplied LRFD or ASD demands, material and restraint inputs.",
   codeFamily: null,
   needsModel: true,
-  modelKinds: ["beam", "element_type"],
+  modelKinds: ["beam", "level", "element_type"],
   input: wBeamStrengthModelInputSchema.meta({ type: "object" }),
   example: {
     beam_id: "B2",

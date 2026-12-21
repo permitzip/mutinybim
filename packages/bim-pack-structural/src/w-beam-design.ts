@@ -3,13 +3,13 @@ import { convert, qty, to } from "@permitzip/bim-units";
 import { z } from "zod";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
-import { frameOf } from "./frame";
+import { wBeamMember } from "./w-beam-member";
 import { simpleBeam } from "./simple-beam";
 import { steelCatalogueFromLookupTable, steelCatalogueToLookupTable } from "./steel-catalogue/lookup-table";
 import { STEEL_PROPERTY_BY_KEY, type SteelPropertyKey } from "./steel-catalogue/properties";
 import { recordSteelPropertyVerification } from "./steel-catalogue/verification";
 import type { SteelCatalogueFile } from "./steel-catalogue/file";
-import { runWBeamStrength, type WBeamStrengthInput, type WBeamStrengthResult } from "./w-beam-strength";
+import { evaluateWBeamStrength, type WBeamStrengthInput, type WBeamStrengthResult } from "./w-beam-strength";
 import type { SteelCatalogue } from "./steel-catalogue/catalogue";
 
 const pointLoadsSchema = z.array(z.object({
@@ -63,7 +63,7 @@ export const wBeamDesignInputSchema = z.discriminatedUnion("design_basis", [
 export type WBeamDesignInput = z.output<typeof wBeamDesignInputSchema>;
 
 export const W_BEAM_DESIGN_CALC_ID = "struct.w_beam_design";
-export const W_BEAM_DESIGN_CALC_VERSION = "1.2.0";
+export const W_BEAM_DESIGN_CALC_VERSION = "1.3.0";
 
 function syntheticDesignCatalogue() {
   const designation = "W-SYNTH-DESIGN";
@@ -197,9 +197,7 @@ function strengthInput(input: WBeamDesignInput, designation: string, catalogue: 
 function propertyNumber(catalogue: SteelCatalogue, designation: string, key: SteelPropertyKey): number | null {
   const request = catalogue.require(designation, [key], { verified: true });
   if (!request.ok) return null;
-  const value = catalogue.value(request.shape, key);
-  if (!value?.verified) return null;
-  return key === "W" ? to(value.quantity, "plf") : key === "Ix" ? to(value.quantity, "in4") : null;
+  return key === "W" ? catalogue.valueIn(request.shape, key, "plf") : key === "Ix" ? catalogue.valueIn(request.shape, key, "in4") : null;
 }
 
 function evaluateCandidate(input: WBeamDesignInput, designation: string, catalogue: SteelCatalogue, spanFt: number): WBeamCandidateResult {
@@ -226,7 +224,7 @@ function evaluateCandidate(input: WBeamDesignInput, designation: string, catalog
   }
   const strength = strengthInput(input, found.shape.id, input.catalogue, spanFt, weightPlf);
   if (!strength) return blank("incomplete", [`${found.shape.id}: candidate self-weight produced a nonfinite required strength.`], weightPlf);
-  const strengthOutput = runWBeamStrength(strength);
+  const strengthOutput = evaluateWBeamStrength(strength, catalogue);
   const strengthResult = strengthOutput.detail as WBeamStrengthResult;
   if (strengthResult.status !== "complete") return blank(strengthResult.status === "unsupported" ? "unsupported" : "incomplete", strengthResult.diagnostics, weightPlf);
 
@@ -288,21 +286,19 @@ export function runWBeamDesign(input: WBeamDesignInput, model: Pick<ModelState, 
   if (!model) return incomplete(input, "Open a model containing the modeled beam before running W-beam design.");
   const member = model.elements[input.beam_id];
   if (member?.kind !== "beam" || member.classId !== "struct.beam_steel") return incomplete(input, `${input.beam_id} is not a modeled structural steel beam.`);
-  const beam = frameOf(model).beams.find((item) => item.id === input.beam_id);
-  if (!beam) return incomplete(input, `${input.beam_id} is not a placed, level-tied structural beam in this model.`);
-  // Plan length and major-axis stiffness describe only a horizontal, unrolled member.
-  // Automatic application calls this same check again on the current placement.
-  const line = member.placement?.kind === "line" ? member.placement : undefined;
-  if (beam.startZMm !== beam.endZMm || line?.topLevelId || line?.topSurface || line?.baseSurface) {
-    return incomplete(input, `${input.beam_id} needs a horizontal span at a fixed elevation. Sloped and surface-bound beams require a separate check.`);
-  }
-  if ((line?.rollDeg ?? 0) !== 0) {
-    return incomplete(input, `${input.beam_id} is rolled about its axis. This sizing check requires the web to be vertical with no section roll.`);
-  }
-  const spanFt = Math.hypot(beam.end.x - beam.start.x, beam.end.y - beam.start.y) / 304.8;
-  if (!(Number.isFinite(spanFt) && spanFt > 0)) return incomplete(input, `${input.beam_id} has no finite positive span.`);
+  const section = wBeamMember(model, member);
+  if ("message" in section) return incomplete(input, section.message);
+  const { spanFt } = section;
   if (input.unbraced_length_ft > spanFt) return incomplete(input, "The stated unbraced length exceeds the modeled beam span.", spanFt);
   if (!input.service_loads_complete) return incomplete(input, "The supplied service load cases are marked incomplete or unknown; no passing serviceability result is reported.", spanFt);
+
+  const noBaseDemand = input.design_basis === "LRFD"
+    ? input.mu_excluding_self_weight_kip_ft === 0 && input.vu_excluding_self_weight_kip === 0
+    : input.ma_excluding_self_weight_kip_ft === 0 && input.va_excluding_self_weight_kip === 0;
+  if (noBaseDemand && [input.service_dead, input.service_live, input.service_equipment].some((load) =>
+    load.uniform_plf > 0 || load.point_loads.some((point) => point.p_lbf > 0 && point.a_ft > 0 && point.a_ft < spanFt))) {
+    return incomplete(input, "Service loads act on the span, but both strength demands excluding self-weight are zero. Provide the governing required strengths before selecting a section.", spanFt);
+  }
 
   let catalogue: SteelCatalogue;
   try {

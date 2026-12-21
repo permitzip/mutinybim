@@ -128,7 +128,7 @@ const detailOf = (output: ReturnType<typeof run>) => output.detail as {
 
 describe("struct.w_beam_strength on the calc point", () => {
   it("registers an add-on calculation and independently checks compact W flexure and rolled-web shear", () => {
-    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.1.0" });
+    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.2.0" });
     expect(W_BEAM_STRENGTH_CALC.info.inputSchema).toHaveProperty("oneOf");
 
     // Independent checks: F2-1 gives Mp = 50·100 = 5,000 kip-in = 416.6667 kip-ft,
@@ -220,6 +220,26 @@ describe("struct.w_beam_strength on the calc point", () => {
     expect(detail.shear?.utilization).toBeCloseTo(70 / 91.23892346, 8);
   });
 
+  it("withholds F4 when the verified dimensions put the web outside the reported class", () => {
+    const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
+    for (const tw of [0.12, 0.35]) {
+      const result = run(lrfd({ ...properties, tw }, { unbraced_length_ft: 10, c_b: 1, mu_kip_ft: 100, vu_kip: 20 }));
+      expect(result.detail).toMatchObject({ outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/web class/)] });
+    }
+  });
+
+  it("cannot make an elastic LTB failure pass by exceeding the F1-1 moment-gradient bound", () => {
+    const member = { member_length_ft: 120, unbraced_length_ft: 120, mu_kip_ft: 220, vu_kip: 20 };
+    const upper = run(lrfd(LONG_W, { ...member, c_b: 5 }));
+    expect(upper.detail).toMatchObject({ outcome: "fail" });
+    expect(detailOf(upper).flexure?.available_kip_ft).toBeCloseTo(179.666256, 5);
+    for (const c_b of [5.000001, 100]) {
+      expect(run(lrfd(LONG_W, { ...member, c_b })).detail).toMatchObject({
+        outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/F1-1/)],
+      });
+    }
+  });
+
   it("applies F4 elastic LTB above Lr", () => {
     const properties = { bf_2tf: 12, h_tw: 100, Zx: 100, Sx: 90, d: 24, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 100, J: 2, ho: 23.5 };
     const output = run(lrfd(properties, { member_length_ft: 60, unbraced_length_ft: 40, c_b: 1 }));
@@ -235,7 +255,7 @@ describe("struct.w_beam_strength on the calc point", () => {
     const output = run(lrfd(properties, { unbraced_length_ft: 10, c_b: 1 }));
     const detail = detailOf(output);
     // Iyc = 72 in⁴, Iyc/Iy=0.144, so F4-10 sets Rpc=1 and F4-5 uses J=0.
-    // The verified table deliberately has neither J nor ho; F4-13 gives Mn=320.722954 kip-ft.
+    // The verified table deliberately has neither J nor ho. F4-13 gives Mn=353.539196 kip-ft.
     expect(detail.status).toBe("complete");
     expect(detail.flexure?.checks.find((check) => check.limit_state === "lateral-torsional buckling")?.nominal_kip_ft).toBeCloseTo(356.358837, 5);
     expect(detail.flexure?.checks.find((check) => check.limit_state === "compression-flange local buckling")?.nominal_kip_ft).toBeCloseTo(353.539196, 5);
@@ -254,6 +274,17 @@ describe("struct.w_beam_strength on the calc point", () => {
     const detail = detailOf(output);
     expect(detail.flexure?.available_kip_ft).toBeCloseTo((5000 / 12) / 1.67, 10);
     expect(detail.shear?.available_kip).toBeCloseTo(360 / 1.5, 10);
+  });
+
+  it("accepts exact shear equality and rejects a tiny excess without rounding or increasing resistance", () => {
+    const { mu_kip_ft: _mu, vu_kip: _vu, ...shared } = lrfd(SHORT_W);
+    for (const extra of [0, 1e-9]) {
+      const outcome = extra === 0 ? "pass" : "fail";
+      const lrfdRun = run(lrfd(SHORT_W, { vu_kip: 360 + extra }));
+      const asdRun = run({ ...shared, design_basis: "ASD", ma_kip_ft: 200, va_kip: 240 + extra });
+      expect(lrfdRun.detail).toMatchObject({ outcome, shear: { available_kip: 360, utilization: (360 + extra) / 360 } });
+      expect(asdRun.detail).toMatchObject({ outcome, shear: { available_kip: 240, utilization: (240 + extra) / 240 } });
+    }
   });
 
   it("returns incomplete instead of passing when required property evidence or an applicable Cb is missing", () => {
@@ -347,7 +378,7 @@ function runModelStrength(section: string | null, overrides: Record<string, unkn
 
 describe("struct.w_beam_strength_model", () => {
   it("registers a model-linked calc that resolves the assigned section and delegates to the strength engine", () => {
-    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "element_type"], version: "1.0.0" });
+    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "level", "element_type"], version: "1.1.0" });
     expect(W_BEAM_STRENGTH_MODEL_CALC.info.inputSchema).toHaveProperty("oneOf");
     const { designation: _designation, ...inputs } = lrfd(SHORT_W);
     expect(wBeamStrengthModelInputSchema.safeParse({ ...inputs, beam_id: "B2" }).success).toBe(true);
@@ -359,6 +390,37 @@ describe("struct.w_beam_strength_model", () => {
       expect.objectContaining({ key: "assigned_section", value: "W-SYNTH" }),
     ]));
     expect(run.values.find((value) => value.key === "flexural_available")?.value).toBe(375);
+  });
+
+  it("keeps the model axis, standalone analytical length and unbraced length distinct", () => {
+    expect(runModelStrength("W-SYNTH", { member_length_ft: 120 }).detail).toMatchObject({
+      designation: "W-SYNTH", outcome: "incomplete", flexure: null, shear: null,
+      diagnostics: [expect.stringMatching(/30 ft modeled axis.*120 ft/)],
+    });
+    const short = runModelStrength("W-SYNTH", { member_length_ft: 29 });
+    expect(short.detail).toMatchObject({ outcome: "incomplete", flexure: null });
+    expect(runModelStrength("W-SYNTH", { unbraced_length_ft: 8 }).detail).toMatchObject({ outcome: "pass" });
+    expect(detailOf(run(lrfd(SHORT_W, { member_length_ft: 120 }))).status).toBe("complete");
+  });
+
+  it("withholds a modeled pass when the member cannot establish the stated major-axis case", () => {
+    const model = modelWithAssignedSection("W-SYNTH");
+    const beam = model.elements.B2;
+    if (beam?.kind !== "beam" || beam.placement?.kind !== "line") throw new Error("Expected B2 with line placement");
+    const check = (B2: typeof beam) => runModelStrengthIn({ ...model, elements: { ...model.elements, B2 } }).detail;
+    for (const change of [{ rollDeg: 90 }, { endOffsetMm: 3048 }, { topLevelId: beam.placement.levelId }]) {
+      expect(check({ ...beam, placement: { ...beam.placement, ...change } })).toMatchObject({ outcome: "unsupported", flexure: null, shear: null });
+    }
+    const levelId = beam.placement.levelId;
+    expect(check({ ...beam, placement: { kind: "point", levelId, position: beam.start, offsetMm: 0, rotationDeg: 0 } })).toMatchObject({ outcome: "unsupported", flexure: null });
+    expect(check({ ...beam, placement: {
+      kind: "path", levelId, start: beam.start, offsetMm: 0, lateral: "center",
+      segments: [{ kind: "line", to: { x: beam.end.x - 300, y: beam.end.y } }],
+    } })).toMatchObject({ outcome: "unsupported", flexure: null });
+    const withoutLevel = Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== levelId));
+    expect(runModelStrengthIn({ ...model, elements: withoutLevel }).detail).toMatchObject({ outcome: "incomplete", flexure: null });
+    const custom = { ...beam, widthMm: 70, depthMm: 100, sectionOutline: [{ x: -35, y: 0 }, { x: -35, y: -100 }, { x: 35, y: -100 }, { x: 35, y: 0 }] };
+    expect(check(custom)).toMatchObject({ outcome: "unsupported", flexure: null, diagnostics: [expect.stringMatching(/outline/)] });
   });
 
   it("returns incomplete when the modeled beam has no assigned struct.section", () => {

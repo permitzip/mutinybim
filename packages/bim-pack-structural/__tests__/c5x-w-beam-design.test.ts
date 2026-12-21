@@ -133,7 +133,7 @@ function beamSection(model: ModelState, beamId: string): string | null {
 
 describe("struct.w_beam_design and explicit section application", () => {
   it("registers a model-linked design calculation", () => {
-    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.2.0" });
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.3.0" });
     expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
   });
 
@@ -157,7 +157,7 @@ describe("struct.w_beam_design and explicit section application", () => {
     if (!b2) throw new Error("Missing B2 candidate result");
     // Independent elastic simple-beam equations: 500 plf live uniform load;
     // the total case adds 2 kip at 10 ft and candidate self-weight of 26 plf.
-    // The total peak station is the interior shear root for the asymmetric case.
+    // The total peak station is the interior zero-slope station for the asymmetric case.
     expect(b2.live_deflection_in).toBeCloseTo(1.0439340131, 8);
     expect(b2.live_peak_ft).toBeCloseTo(15, 8);
     expect(b2.live_ratio).toBeCloseTo(360 / 1.0439340131, 5);
@@ -205,6 +205,19 @@ describe("struct.w_beam_design and explicit section application", () => {
     expect(detail.status).toBe("selected");
     expect(detail.candidates[0]?.flexural_utilization).toBeCloseTo(82.925 / ((50 * 40 / 12) / 1.67), 8);
     expect(detail.candidates[0]?.shear_utilization).toBeCloseTo(20.39 / (120 / 1.5), 8);
+  });
+
+  it("withholds selection for zero strength demands under applied service loads while allowing self-weight alone", () => {
+    const noDemand = input({ mu_excluding_self_weight_kip_ft: 0, vu_excluding_self_weight_kip: 0, live_limit_denominator: 240 });
+    const empty = { uniform_plf: 0, point_loads: [] };
+    const model = twoBayFrame();
+    for (const service of [{}, { service_live: empty }, { service_equipment: empty }]) {
+      const result = runWBeamDesign({ ...noDemand, ...service }, model);
+      expect(result.detail).toMatchObject({ status: "incomplete", selected_designation: null });
+      expect(result.issues[0]?.message).toMatch(/both strength demands/);
+    }
+    const selfWeight = runWBeamDesign({ ...noDemand, service_live: empty, service_equipment: empty }, model);
+    expect(selfWeight.detail).toMatchObject({ status: "selected", selected_designation: "W-SYNTH-301" });
   });
 
   it("refuses unknown loading, out-of-span loads and unverified properties", () => {
@@ -359,6 +372,25 @@ describe("struct.w_beam_design and explicit section application", () => {
       expect(runWBeamDesign(design, changed).detail).toMatchObject({ status: "incomplete", selected_designation: null });
       expect(withPackSet(SET, () => executeCommand(changed, command)).ok).toBe(false);
     }
+    const sized = { ...model, elements: { ...model.elements, B2: { ...original, widthMm: 70, depthMm: 100 } } };
+    expect(withPackSet(SET, () => executeCommand(sized, command))).toMatchObject({ ok: false, error: { message: expect.stringMatching(/explicit dimensions/) } });
+    expect(sized.elements.B2).toMatchObject({ widthMm: 70, depthMm: 100 });
+    const nominal = { ...sized, elements: { ...sized.elements, B2: { ...sized.elements.B2, values: { ...original.values, "struct.section": "W12X26" } } } };
+    expect(withPackSet(SET, () => runWBeamDesign(design, nominal)).detail).toMatchObject({ status: "selected" });
+    expect(withPackSet(SET, () => executeCommand(nominal, command)).ok).toBe(false);
+    const sectionOutline = [{ x: -35, y: 0 }, { x: -35, y: -100 }, { x: 35, y: -100 }, { x: 35, y: 0 }];
+    const custom = { ...model, elements: { ...model.elements, B2: { ...original, sectionOutline, widthMm: 70, depthMm: 100 } } };
+    expect(runWBeamDesign(design, custom).detail).toMatchObject({ status: "incomplete", selected_designation: null });
+    for (const mode of ["initial", "reoptimize"]) {
+      const refused = withPackSet(SET, () => executeCommand(custom, { ...command, mode, expected_current_section: null }));
+      expect(refused).toMatchObject({ ok: false, error: { message: expect.stringMatching(/outline/) } });
+    }
+    expect(custom.elements.B2.sectionOutline).toEqual(sectionOutline);
+    const { design_input: _inputs, ...manualCommand } = command;
+    const replaced = withPackSet(SET, () => executeCommand(custom, { ...manualCommand, mode: "manual_override", expected_current_section: null }));
+    if (!replaced.ok) throw new Error(replaced.error.message);
+    expect(replaced.model.elements.B2).toMatchObject({ id: "B2", sectionName: "W16X26", values: { [W_BEAM_SIZING_STATE_KEY]: "engineer_selected" } });
+    expect(replaced.model.elements.B2).not.toHaveProperty("sectionOutline");
     const legacy = { ...model, elements: { ...model.elements, B2: { ...original, sectionName: "W12X26" } } };
     expect(withPackSet(SET, () => executeCommand(legacy, command)).ok).toBe(false);
     const applied = withPackSet(SET, () => executeCommand(model, command));

@@ -56,14 +56,20 @@ when applicable. For the doubly symmetric W shape, `Sxc = Sxt = Sx` and
 `FL = 0.7Fy`. The calculation obtains `hc = d − 2kdes`, `rt` from F4-11/F4-12,
 and the compression-flange `Iyc` from the rectangular flange dimensions
 `bf³ tf/12`; all source dimensions and `Iy` must have current property
-verification. Per F4-5, `J` is taken as zero where `Iyc/Iy ≤ 0.23`.
+verification. If the derived `hc/tw` falls outside the noncompact range
+while the table reports a noncompact web, the check stops for review.
+Per F4-5, `J` is taken as zero where `Iyc/Iy ≤ 0.23`.
 
 If `Lb > Lp`, explicit `Cb` is mandatory. It is not estimated from a moment
 diagram. The caller must identify restraint at both ends of the unbraced
 segment and state that load is applied at the shear center; destabilizing
 load-height effects are outside this check. For the supported doubly symmetric
-W case, the F1-1 moment-gradient expression yields `Cb ≥ 1.0`; smaller supplied
-values are refused.
+W case, the F1-1 moment-gradient expression yields `1 ≤ Cb ≤ 5`.
+Its numerator is `12.5 Mmax`. The denominator uses absolute moments and
+ranges from `2.5 Mmax` to `12.5 Mmax` for a positive maximum moment.
+This range checks the stated method only. The engineer must verify the
+factor against the moment diagram for the governing unbraced segment.
+The upper bound is not a recommended input.
 
 ### Web shear
 
@@ -116,13 +122,35 @@ No real AISC workbook property is verified by this feature. The real catalogue
 remains unverified until an engineer records matching property-level evidence.
 The synthetic script's evidence is illustrative only.
 
+## Checking an assigned member
+
+`struct.w_beam_strength_model` checks the beam's effective `struct.section`.
+The member must have a known level, a straight horizontal axis at fixed
+elevation, no roll and no separate stored outline. A catalogue designation
+alone cannot establish the properties of a custom or imported outline.
+A recognized steel profile governs over stored drawing dimensions. Explicit
+member or type dimensions without a resolved profile prevent automatic
+assignment, as does a non-line placement with stale flat endpoints.
+
+The modeled length is the distance between the beam axis endpoints. Supply
+that distance in feet as `member_length_ft`. A mismatch beyond floating-point
+roundoff withholds the result. The check never infers a clear span between
+bearing faces, an analytical support span or an effective buckling length.
+For a separately idealized member use `struct.w_beam_strength` and state its
+analysis assumptions. In both checks the caller supplies the governing
+laterally unbraced length `Lb` independently. Verify the actual restraint
+locations and the applicable moment diagram before relying on a result.
+
 ## Model-linked candidate design and section application
 
 `struct.w_beam_design` combines the standalone strength checks with explicit
 live and total elastic deflection checks for the beam's placed model span.
 The calculation uses plan length and major-axis stiffness. It requires a
 horizontal beam at fixed elevation with no section roll. A slope, surface
-binding, top-level tie or roll prevents automatic selection and application.
+binding, top-level tie, roll or stored section outline prevents automatic
+selection and application. Only a deliberate manual override in this workflow
+can replace a stored outline. Verify the profile and quantities before approving
+that replacement. A manual assignment performs no strength check.
 It requires an explicit lookup-table payload, verified section weight and
 strong-axis inertia, `Fy`, `E`, unbraced length, restraint declarations,
 LRFD/ASD required strengths, a self-weight factor, all service load cases, and
@@ -131,6 +159,9 @@ combinations, service loads, missing occupancy loads, bracing, or criteria.
 The dead service load supplied by the caller must exclude the candidate's own
 weight; the candidate weight is added once to total service load and once to
 the explicitly factored strength demand.
+If service loads act within the span and both required strengths excluding
+self-weight are zero, selection is withheld until the demands are reviewed.
+A self-weight-only check remains available for an otherwise unloaded beam.
 
 The calculation evaluates only the supplied candidate designations (or every
 W row in the explicit table when none are listed). It distinguishes verified

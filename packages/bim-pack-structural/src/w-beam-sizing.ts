@@ -64,7 +64,8 @@ function executeSetSection(model: ModelState, command: PackCommand, context: Com
     const checked = runWBeamDesign(input.design_input!, model);
     const result = checked.detail as import("./w-beam-design").WBeamDesignResult;
     if (result.status !== "selected" || result.selected_designation !== input.designation) {
-      refuse("invalid_value", `The sizing inputs no longer select ${input.designation} for ${input.beam_id}; run the design again and review its result.`, [found.id]);
+      const reason = result.status === "incomplete" ? result.diagnostics[0] : undefined;
+      refuse("invalid_value", reason ?? `The sizing inputs no longer select ${input.designation} for ${input.beam_id}. Run the design again and review its result.`, [found.id]);
     }
     if (input.catalogue_publication !== result.catalogue.publication || input.catalogue_release !== result.catalogue.release) {
       refuse("invalid_value", "The assignment's recorded catalogue source does not match the source in the rechecked sizing inputs.", [found.id]);
