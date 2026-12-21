@@ -22,6 +22,23 @@ function slab(m: Model, id: string, outline: ReadonlyArray<readonly [number, num
 const hits = (m: Model) => engineFor(m.head).check({ config: config() }).filter((f) => f.rule === rule);
 
 describe("duplicate-footprint", () => {
+  it("checks an edited slab from either side without rescanning unrelated floor pairs", () => {
+    const m = new Model();
+    const outline = [[0, 0], [10, 0], [10, 10], [0, 10]] as const;
+    slab(m, "floor-a", outline);
+    slab(m, "floor-b", outline);
+    m.placeDiffuser("device", { x: FT, y: FT });
+    const engine = engineFor(m.head);
+    const ids = ["device", "floor-a", "floor-b"];
+    const scope = engine.scopeFor(ids, engine.boxesIn(m.head, ids), [], FT);
+    const pairs = (pairsFrom: string[]) => engine.run({ ...scope, pairsFrom }, { config: config() })
+      .filter((finding) => finding.rule === rule).map((finding) => finding.elementIds);
+    expect(pairs(["device"])).toEqual([]);
+    expect(pairs(["floor-a"])).toEqual([["floor-a", "floor-b"]]);
+    expect(pairs(["floor-b"])).toEqual([["floor-a", "floor-b"]]);
+    expect(hits(m)).toHaveLength(1);
+  });
+
   it("keeps the same-phase pairs but excludes replacements built after demolition", () => {
     const m = new Model();
     m.placeDiffuser("old", { x: 0, y: 0 });
