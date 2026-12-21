@@ -1681,10 +1681,24 @@ export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
 }
+export interface PageProof {
+  readonly sheetNumber: string;
+  readonly sheetId: string;
+  readonly printHash: string;
+}
+export interface PageRevisionSet {
+  readonly latest: readonly PageProof[];
+  readonly added: readonly string[];
+  readonly changed: readonly string[];
+  readonly unchanged: readonly string[];
+  readonly notReviewed: readonly string[];
+}
 export interface ProofSheetReport {
   readonly sheetId: string; readonly sheetNumber: string; readonly findings: readonly SheetProofFinding[]; readonly totalFindings: number;
   readonly counts: Readonly<Record<SheetProofKind, number>>; readonly crowdedLabels: number;
   readonly views: readonly { readonly viewId: string; readonly labels: number; readonly crowded: number; readonly dense: boolean }[];
+  /** sha384: of the native drawing as it prints. Not the model revision, linked backgrounds or host picture bytes. */
+  readonly printHash: string;
 }
 export type SourceCandidateStatus = "available" | "read-only" | "missing" | "disconnected" | "wrong" | "not-checked";
 export type SourceMountStatus = SourceCandidateStatus | "ambiguous";
@@ -4761,6 +4775,18 @@ export interface TitleBlockGraphicSlotSpec {
 export interface TitleBlockGraphicImageSpec { readonly uri: string; readonly x: TitleBlockLength; readonly y: TitleBlockLength; readonly width?: TitleBlockLength; readonly height?: TitleBlockLength; readonly keepAspect?: boolean; readonly name?: string }
 /** A title block font face the host serves (documents.titleBlockFonts), ready for a title block definition's fonts. */
 export interface TitleBlockFontFace { readonly family: string; readonly weight: number; readonly file: string; readonly capHeight: number }
+export interface SheetPdfSpec {
+  /** Original PDF as a base64 data URI, one-based page and full displayed page width divided by height. */
+  readonly uri: string;
+  readonly page: number;
+  readonly aspect: number;
+  readonly crop?: { left: number; top: number; right: number; bottom: number };
+  readonly at: SheetPoint;
+  readonly width: Measure;
+  readonly name?: string;
+  readonly id?: string;
+}
+
 /** A picture for documents.placeImage: a PNG/JPEG data: URI (at most 200,000 characters; SVG refused), its top-left corner on the sheet (paper mm, y down), and a width and/or height. */
 export interface SheetImageSpec {
   readonly uri: string; readonly at: SheetPoint; readonly width?: Measure; readonly height?: Measure;
@@ -4771,6 +4797,7 @@ export interface SheetImageSpec {
 export interface PlacedSheetImage { readonly id: string; readonly widthMm: number; readonly heightMm: number; readonly widthPx: number; readonly heightPx: number; readonly dpi: number }
 export interface PictureInfo { readonly mime: "image/png" | "image/jpeg"; readonly widthPx: number; readonly heightPx: number; readonly bytes: number }
 export interface TitleBlockDefinitionSpec {
+  readonly alignmentGuides?: { columns: number; rows: number; centerlines: boolean };
   readonly paperName?: string; readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength }; readonly paperMm?: { readonly x: number; readonly y: number };
   readonly margins?: { readonly top?: TitleBlockLength; readonly right?: TitleBlockLength; readonly bottom?: TitleBlockLength; readonly left?: TitleBlockLength };
   readonly orientation?: "right" | "bottom"; readonly stripWidth?: TitleBlockLength; readonly stripWidthMm?: number; readonly stripHeight?: TitleBlockLength; readonly stripHeightMm?: number;

@@ -6603,12 +6603,14 @@ Run it: `npm run example -- print-proof`, or paste it to an assistant connected 
  * Print Proof: put a plan on a sheet, then check the printed sheet against the model.
  * A storage room drawn in the middle of an office prints its name and number on top of the
  * office's, so the proof reports two collisions. A separate sheet note crosses the left border.
+ * The proof also gives the sheet's print hash: keep it with the checked page to tell later which pages changed.
  */
 import { building, defineScript, documents, drafting, units } from "@permitzip/bim-script";
 
+// Keep the example clear of existing Showcase labels and crop to just these rooms.
+const at = (x: number, y: number) => ({ x: units.ft(2100 + x), y: units.ft(1400 + y) });
 const square = (x: number, y: number, w: number) => [
-  { x: units.ft(x), y: units.ft(y) }, { x: units.ft(x + w), y: units.ft(y) },
-  { x: units.ft(x + w), y: units.ft(y + w) }, { x: units.ft(x), y: units.ft(y + w) },
+  at(x, y), at(x + w, y), at(x + w, y + w), at(x, y + w),
 ];
 
 export default defineScript({
@@ -6621,13 +6623,18 @@ export default defineScript({
     const level = building.level(ctx, { name: "Proof Level", elevation: units.ft(0) });
     building.space(ctx, { level, number: "101", name: "Office", outline: square(2, 2, 12) });
     building.space(ctx, { level, number: "102", name: "Storage", outline: square(6, 6, 4) });
-    const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48 });
+    const plan = documents.planView(ctx, { level, name: "Proof Level - Plan", scale: 48, crop: { from: at(0, 0), to: at(16, 16) } });
     const sheet = documents.sheet(ctx, { number: "A-901", name: "PRINT PROOF SAMPLE", discipline: "architecture" });
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(250) });
     // The built-in ARCH D border is 12.7 mm in. Keep the note clear of the plan.
     drafting.note(ctx, { view: sheet, at: { x: units.mm(8), y: units.mm(60) }, width: units.mm(120), text: "VERIFY CLEARANCES" });
     const proof = documents.proofSheet(ctx, sheet, { kinds: ["collision", "note_overhang"] });
     ctx.report(`Sheet ${proof.sheetNumber}: ${proof.counts.collision} label collision(s), ${proof.counts.note_overhang} note overhang(s)`, proof);
+    // The hash covers the native drawing. Check linked backgrounds, host-supplied pictures and the finished PDF separately.
+    const first = documents.pageRevisionSet([], [proof]);
+    ctx.report("Page register", first);
+    ctx.report("Recheck", documents.pageRevisionSet(first.latest, [documents.proofSheet(ctx, sheet)]));
+    ctx.report(`Sheet ${proof.sheetNumber} print hash`, proof.printHash);
   },
 });
 ```
@@ -6807,6 +6814,37 @@ export default defineScript({
       fits: { sheet: ok.sheetNumber, findings: ok.findings.map((f) => f.kind) },
       tooLong: { sheet: bad.sheetNumber, counts: bad.counts, findings: bad.findings.map((f) => f.kind), messages: bad.findings.map((f) => f.message) },
     });
+  },
+});
+```
+
+## Use a four-column title block grid
+
+Places a two-column note using nonprinting alignment guides.
+
+Run it: `npm run example -- sheet-guides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-guides.ts`](../../packages/bim-script/examples/sheet-guides.ts).
+
+```ts
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const titleBlockRow = documents.titleBlockDefinition({
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
+    const grid = documents.alignmentGuides(ctx, sheet);
+    if (!grid) throw new Error("Show alignment guides on the sheet.");
+    const x = grid.columns[1]!;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    ctx.report("Column boundaries", grid.columns);
+    ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
+    ctx.label("Place a note across two columns");
   },
 });
 ```
@@ -12300,6 +12338,37 @@ export default defineScript({
       ctx.note({ publicNote: "Compared the whole column head with the sloping roof underside." });
     }
     ctx.label("Check both edges of a post under a sloping rafter");
+  },
+});
+```
+
+## Place a cropped PDF detail on a sheet
+
+Places part of a synthetic vector detail on a new sheet.
+
+Run it: `npm run example -- sheet-pdf`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-pdf.ts`](../../packages/bim-script/examples/sheet-pdf.ts).
+
+```ts
+// Synthetic 300 by 150 point vector detail.
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+const uri = "data:application/pdf;base64,JVBERi0xLjcKJYGBgYEKCjUgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCAxNzUKPj4Kc3RyZWFtCnicZU7LCsJADLznK3IWxGw2a7cgHlpfBy/q3sSD1PqiPVREf99s0SpIYGY2yeykgSwAYazbCQaLsnqU90ux7yeUevGU+BSNx3AEFgxLMO2qQfZoSPs1jJwVIxNHkotj0ppFFBHnRCep5EyWrBljuELowTTACppvKOMTtjvVh+53SyiMRd01Iv4/I0UUwkrv+xGRz5D9BK3n6tYgj/LOcjhktX+YfSsq2KjrBS4ROIIKZW5kc3RyZWFtCmVuZG9iagoKNiAwIG9iago8PAovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvT2JqU3RtCi9OIDQKL0ZpcnN0IDIwCi9MZW5ndGggMjMxCj4+CnN0cmVhbQp4nFWP0WoCMRBF3/MV8wNlEt1lVxBBpbVQiqKFFqQPcXdYUiQRM1v0782kW0Tykrn3znCuAQ0jKAoYQ1VDAaOygulU4cf1RIAb21FU+ObaCPsU0bCFb4XL0HsGo2Yzdc8uLdtj6NTfEhgJPybEEPtMsp193FIM/blJC5J7CcmRzysdf4ldY58qPamLWlf1JNENJ/FrffihJkdlfL7waseWaRBEe6fW2UW4JG6d3lhrMKUW+rn3gaVPbuI50chUDu0ekAVI4a4/cB5FNAoXNlJGvXMmCN+E1vkO8NP5uY/uX5CLN/DZYtIKZW5kc3RyZWFtCmVuZG9iagoKNyAwIG9iago8PAovU2l6ZSA4Ci9Sb290IDIgMCBSCi9GaWx0ZXIgL0ZsYXRlRGVjb2RlCi9UeXBlIC9YUmVmCi9MZW5ndGggMzkKL1cgWyAxIDIgMiBdCi9JbmRleCBbIDAgOCBdCj4+CnN0cmVhbQp4nGNgYPj/n4mBjYEBRDCCCCYQwczIIMDAwMjIASSYQhkYAE7RApgKZW5kc3RyZWFtCmVuZG9iagoKc3RhcnR4cmVmCjU5NwolJUVPRg==";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const sheet = documents.sheet(ctx, { number: "G-PDF", name: "Sample detail" });
+    const id = documents.placePdf(ctx, sheet, {
+      uri, page: 1, aspect: 2, name: "Sample detail.pdf",
+      crop: { left: 0, top: 0, right: 0, bottom: 0.2 },
+      at: { x: mm(40), y: mm(40) }, width: mm(160),
+    });
+    ctx.report("PDF figure", id);
+    ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
+    ctx.label("Place a vector PDF page");
   },
 });
 ```
