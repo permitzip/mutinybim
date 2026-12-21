@@ -155,6 +155,7 @@ import {
   captureDetailAssembly,
   detailAssemblyPreview,
   detailDrawingDigest,
+  detailViewItems,
   detailLocalState,
   detailUpdateCommand,
   detailAssemblyDefProblems,
@@ -4876,7 +4877,8 @@ export const documents = {
       });
       if (opts?.source === undefined) return placed;
       const owner = model.elements[ownerId];
-      if (owner?.kind !== "view") throw new ScriptRunError("A library source can only be recorded on a detail view, not a sheet.");
+      if (owner?.kind !== "view" || owner.viewType !== "detail") throw new ScriptRunError("A library source can only be recorded on a detail view, not a sheet.");
+      if (owner.props?.detailSource || detailViewItems(model, ownerId).length > 0) throw new ScriptRunError("Record a source only on an empty detail view. Use updatePlacedDetail to revise an existing copy.");
       if (opts.scale !== undefined && opts.scale !== 1 || opts.rotationDeg) throw new ScriptRunError("Place a detail at scale 1 and no rotation to record its library source; a resized or turned copy no longer matches the library drawing.");
       return [...placed, { type: "set_view_properties", viewId: ownerId, props: { detailSource: { ...opts.source, placedDigest: detailDrawingDigest(assembly) } } }] as typeof placed;
     });
@@ -4910,7 +4912,7 @@ export const documents = {
       if (state.state === "modified" && opts?.replaceLocalChanges !== true) {
         throw new ScriptRunError("This detail was changed here after it was placed, and updating would replace those changes. Pass replaceLocalChanges: true to replace them, or save the changed copy as its own detail first.");
       }
-      const out = detailUpdateCommand(model, viewId, definition, { idPrefix: ctx.id("upd"), source: { ...source, placedDigest: detailDrawingDigest(definition) } });
+      const out = detailUpdateCommand(model, viewId, definition, { idPrefix: ctx.id("upd"), replaceLocalChanges: opts?.replaceLocalChanges === true, source: { ...source, placedDigest: detailDrawingDigest(definition) } });
       if (!out.ok) throw new ScriptRunError(out.message);
       return out.command.commands as readonly Record<string, unknown>[];
     });

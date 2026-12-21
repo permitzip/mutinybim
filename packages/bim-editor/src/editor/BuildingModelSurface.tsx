@@ -6500,6 +6500,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <DetailRevisionDialog
                 model={shown}
                 view={revisionView}
+                getServerFeatures={() => sessionRef.current?.serverFeatures()}
+                blockedReason={editBlocked}
                 library={detailLibrary}
                 submit={submitWithUndo}
                 onClose={() => setRevisionView(null)}

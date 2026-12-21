@@ -1346,6 +1346,7 @@ function checkProps(viewType: ViewElement["viewType"], props: ViewProps, viewId:
   if (props.showLineCodes !== undefined && !peerReads(VIEW_SCHEMATIC_DETAIL_FEATURE)) fail("Inline service code settings can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.symbolScale !== undefined && !peerReads(VIEW_SYMBOL_SCALE_FEATURE)) fail("View symbol scale can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   refuseUngatedCallouts(viewId, props.hiddenDraftingCategories);
+  if (props.detailSource !== undefined && viewType !== "detail") fail("Only a detail view can record a library detail source.", [viewId]);
   if (props.detailSource !== undefined && !peerReads(DETAIL_SOURCE_FEATURE)) fail("Where a placed detail came from can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (props.hiddenElementIds && props.hiddenElementIds.length > 0 && !peerReads(VIEW_HIDDEN_ELEMENTS_FEATURE)) fail("Hiding individual elements in a view can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
   if (hidesLinkedElements(props.references) && !peerReads(VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE)) fail(LINKED_HIDDEN_ELEMENTS_UNREAD, [viewId]);
@@ -1840,6 +1841,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
     };
     const docs = () => documentIndex(model);
     refuseDiagramFrameEdit(model, command);
+    if ((command.type === "create_view_template" || command.type === "update_view_template") && command.props?.detailSource != null) {
+      fail("A library detail source belongs to a placed detail, not a view template.", [command.viewTemplateId]);
+    }
 
     switch (command.type) {
       case "create_view_template": {

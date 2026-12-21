@@ -1,27 +1,15 @@
 import { canonicalJson } from "../canonical";
 import { sha256HexOf } from "../authorship/canonical";
-import { commandSchema, executeCommand } from "../commands";
-import { DEFAULT_SETTINGS, asRevision, type ModelState } from "../types";
+import { MAX_EDIT_BATCH_STEPS } from "../commands";
+import { PREVIEW_VIEW, scratchDetail } from "./detail-scratch";
+import type { ModelState } from "../types";
 import { captureDetailAssembly, detailAssemblyDefProblems, detailViewItems } from "./detail-assembly-capture";
 import { detailAssemblyCommands, type DetailAssemblyDef } from "./detail-assemblies";
-import type { DetailLocalState, DetailSource } from "./detail-source";
+import { detailSourceSchema, type DetailLocalState, type DetailSource } from "./detail-source";
 
 /** Reads whether a placed detail still matches the drawing it was placed from (see `detail-source.ts`). */
 
-const SCRATCH_VIEW = "scratch-view";
 const CAPTURE_AS = { id: "digest", name: "digest", discipline: "general", category: "digest" } as const;
-
-function scratchPlacement(def: DetailAssemblyDef): ModelState {
-  let model: ModelState = { modelId: "detail-digest", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const run = (command: Record<string, unknown> & { readonly type: string }): void => {
-    const res = executeCommand(model, commandSchema.parse(command));
-    if (!res.ok) throw new Error(res.error.message);
-    model = { ...res.model, revision: asRevision(model.revision + 1) };
-  };
-  run({ type: "create_view", viewId: SCRATCH_VIEW, name: "Digest", viewType: "detail", props: { scale: def.defaultScale ?? 20 } });
-  run({ type: "batch_edits", label: "place", commands: detailAssemblyCommands(def, { ownerId: SCRATCH_VIEW, idPrefix: "q" }) });
-  return model;
-}
 
 function digestOfItems(items: DetailAssemblyDef["items"]): string {
   return `sha256:${sha256HexOf(canonicalJson(items.map(({ id: _id, ...rest }) => rest)))}`;
@@ -33,7 +21,7 @@ function digestOfItems(items: DetailAssemblyDef["items"]): string {
  * untouched placed copy wherever the copy sits.
  */
 export function detailDrawingDigest(def: DetailAssemblyDef): string {
-  const captured = captureDetailAssembly(scratchPlacement(def), SCRATCH_VIEW, CAPTURE_AS);
+  const captured = captureDetailAssembly(scratchDetail(def), PREVIEW_VIEW, CAPTURE_AS);
   if (!captured.ok) throw new Error(captured.message);
   return digestOfItems(captured.definition.items);
 }
@@ -58,6 +46,8 @@ export interface DetailUpdatePlanOptions {
   readonly idPrefix: string;
   /** The record to keep once updated: the new revision, its hash and the digest of the drawing as placed now. */
   readonly source: DetailSource;
+  /** Required to discard a modified copy, after reviewing the local changes. */
+  readonly replaceLocalChanges?: boolean;
 }
 
 /**
@@ -74,10 +64,20 @@ export interface DetailUpdatePlanOptions {
 export function detailUpdateCommand(model: Pick<ModelState, "elements">, viewId: string, def: DetailAssemblyDef, opts: DetailUpdatePlanOptions): { readonly ok: true; readonly command: Record<string, unknown> & { readonly type: "batch_edits" } } | { readonly ok: false; readonly message: string } {
   const view = model.elements[viewId];
   if (view?.kind !== "view" || view.deleted || view.viewType !== "detail") return { ok: false, message: "This detail is no longer in the model, so it cannot be updated." };
+  const local = detailLocalState(model, viewId);
+  if (local.state === "none" || !detailSourceSchema.safeParse(opts.source).success ||
+      local.source.itemId !== opts.source.itemId || local.source.scope !== opts.source.scope ||
+      opts.source.revision <= local.source.revision) {
+    return { ok: false, message: "Choose a newer revision of this same detail from its original library." };
+  }
+  if (local.state === "modified" && opts.replaceLocalChanges !== true) {
+    return { ok: false, message: "This copy was changed here. Review the changes before replacing them." };
+  }
   const problems = detailAssemblyDefProblems(def);
   if (problems.length > 0) return { ok: false, message: `The newer detail's drawing is not valid, so nothing was changed: ${problems[0]}` };
   let adds: ReturnType<typeof detailAssemblyCommands>;
   try {
+    if (opts.source.placedDigest !== detailDrawingDigest(def)) return { ok: false, message: "The drawing does not match the proposed revision." };
     adds = detailAssemblyCommands(def, { ownerId: viewId, idPrefix: opts.idPrefix, origin: { x: 0, y: 0 }, detailGroup: def.id });
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : "The newer detail could not be placed." };
@@ -88,5 +88,6 @@ export function detailUpdateCommand(model: Pick<ModelState, "elements">, viewId:
     { type: "set_view_crop", viewId, fit: true },
     { type: "set_view_properties", viewId, props: { detailSource: opts.source } },
   ];
+  if (commands.length > MAX_EDIT_BATCH_STEPS) return { ok: false, message: "This replacement is too large to perform in a single edit. Place it as a separate detail instead." };
   return { ok: true, command: { type: "batch_edits", label: `Update detail "${view.name}" to revision ${opts.source.revision}`, commands } };
 }

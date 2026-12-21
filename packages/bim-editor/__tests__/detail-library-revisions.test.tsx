@@ -149,7 +149,7 @@ describe('Typical detail revisions and provenance', () => {
     const submitted: Command[] = []
     const onClose = jest.fn()
     const onDone = jest.fn()
-    render(<DetailRevisionDialog model={model} view={view} library={lib} submit={(c) => (submitted.push(c), null)} onClose={onClose} onDone={onDone} />)
+    render(<DetailRevisionDialog getServerFeatures={() => [DETAIL_SOURCE_FEATURE]} model={model} view={view} library={lib} submit={(c) => (submitted.push(c), null)} onClose={onClose} onDone={onDone} />)
     expect(await screen.findByTestId('detail-revision-state')).toHaveTextContent('Newer library revision available: revision 2')
     expect(screen.getByTestId('detail-revision-preview')).toBeInTheDocument()
     expect(screen.queryByTestId('detail-revision-modified')).toBeNull()
@@ -158,7 +158,7 @@ describe('Typical detail revisions and provenance', () => {
     expect(submitted).toHaveLength(0)
 
     fireEvent.click(screen.getByTestId('detail-revision-update'))
-    expect(submitted).toHaveLength(1)
+    await waitFor(() => expect(submitted).toHaveLength(1))
     const batch = submitted[0]
     if (batch?.type !== 'batch_edits') throw new Error('one atomic batch (one undo step)')
     const updated = run(model, batch as never)
@@ -179,7 +179,7 @@ describe('Typical detail revisions and provenance', () => {
     const standing = await readDetailStanding(lib, edited, placedViewId)
     expect(standing?.update).toMatchObject({ kind: 'newer', locallyModified: true })
     const submitted: Command[] = []
-    render(<DetailRevisionDialog model={edited} view={edited.elements[placedViewId] as ViewElement} library={lib} submit={(c) => (submitted.push(c), null)} onClose={jest.fn()} onDone={jest.fn()} />)
+    render(<DetailRevisionDialog getServerFeatures={() => [DETAIL_SOURCE_FEATURE]} model={edited} view={edited.elements[placedViewId] as ViewElement} library={lib} submit={(c) => (submitted.push(c), null)} onClose={jest.fn()} onDone={jest.fn()} />)
     expect(await screen.findByTestId('detail-revision-modified')).toHaveTextContent('Updating replaces those changes')
     expect(screen.getByTestId('detail-revision-update')).toHaveTextContent('Replace my changes and update')
     expect(submitted).toHaveLength(0)
@@ -192,7 +192,7 @@ describe('Typical detail revisions and provenance', () => {
     const orphan = run(model, { type: 'set_view_properties', viewId: placedViewId, props: { detailSource: { ...((model.elements[placedViewId] as ViewElement).props?.detailSource as DetailSource), itemId: 'gone-from-library' } } })
     const standing = await readDetailStanding(lib, orphan, placedViewId)
     expect(standing?.update.kind).toBe('source_missing')
-    render(<DetailRevisionDialog model={orphan} view={orphan.elements[placedViewId] as ViewElement} library={lib} submit={() => null} onClose={jest.fn()} onDone={jest.fn()} />)
+    render(<DetailRevisionDialog getServerFeatures={() => [DETAIL_SOURCE_FEATURE]} model={orphan} view={orphan.elements[placedViewId] as ViewElement} library={lib} submit={() => null} onClose={jest.fn()} onDone={jest.fn()} />)
     expect(await screen.findByTestId('detail-revision-state')).toHaveTextContent('no longer has this detail')
     expect(screen.queryByTestId('detail-revision-update')).toBeNull()
   })
@@ -236,6 +236,39 @@ describe('Typical detail revisions and provenance', () => {
     expect(detailLocalState(linked, fresh.placedViewId).state).toBe('unchanged')
     expect((await readDetailStanding(lib2, linked, fresh.placedViewId))?.update.kind).toBe('current')
     await waitFor(() => expect(ok.message).toMatch(/revision 2/))
+  })
+
+  it('rejects a stale publication acknowledgement, a conflicting source and a revoked save', async () => {
+    const lib = access(uid('p'))
+    const { model, placedViewId } = await saveAndPlace(lib)
+    const edited = run(model, { type: 'add_drawing_item', itemId: 'mine', ownerId: placedViewId, shape: 'line', points: [{ x: 0, y: 0 }, { x: 300, y: 300 }] })
+    const publish = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }))
+    const stale = { ...lib, port: { ...lib.port!, publish } }
+    const source = (edited.elements[placedViewId] as ViewElement).props!.detailSource!
+    const conflicting = run(edited, { type: 'set_view_properties', viewId: placedViewId, props: { detailSource: { ...source, contentHash: 'sha256:' + '0'.repeat(64) } } })
+    expect((await publishDetailRevision(stale, conflicting, placedViewId)).ok).toBe(false)
+    expect((await publishDetailRevision(stale, edited, placedViewId, () => false)).ok).toBe(false)
+    expect(publish).not.toHaveBeenCalled()
+    expect(await publishDetailRevision(stale, edited, placedViewId)).toMatchObject({ ok: false, message: expect.stringContaining('not relinked') })
+    expect(publish).toHaveBeenCalledTimes(1)
+  })
+
+  it('disables writes on older hosts and rechecks local edits and library changes before updating', async () => {
+    const lib = access(uid('p'))
+    const { model, placedViewId, itemId, scopeId } = await saveAndPlace(lib)
+    await publishNext(lib, scopeId, itemId)
+    const edited = run(model, { type: 'add_drawing_item', itemId: 'mine', ownerId: placedViewId, shape: 'line', points: [{ x: 0, y: 0 }, { x: 300, y: 300 }] })
+    const submit = jest.fn(() => null)
+    const props = { model, view: model.elements[placedViewId] as ViewElement, library: lib, submit, onClose: jest.fn(), onDone: jest.fn() }
+    const ui = render(<DetailRevisionDialog {...props} getServerFeatures={() => []} />)
+    expect(await screen.findByTestId('detail-revision-update')).toBeDisabled()
+    ui.rerender(<DetailRevisionDialog {...props} model={edited} getServerFeatures={() => [DETAIL_SOURCE_FEATURE]} />)
+    expect(screen.queryByTestId('detail-revision-update')).toBeNull()
+    expect(await screen.findByTestId('detail-revision-update')).toHaveTextContent('Replace my changes')
+    await publishNext(lib, scopeId, itemId, false)
+    fireEvent.click(screen.getByTestId('detail-revision-update'))
+    expect(await screen.findByTestId('detail-revision-error')).toHaveTextContent('changed')
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('the Content Library dialog places a firm detail with its source recorded, in the same single batch', async () => {

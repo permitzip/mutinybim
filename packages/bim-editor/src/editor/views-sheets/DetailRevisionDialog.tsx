@@ -1,8 +1,8 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { History } from 'lucide-react'
-import { detailAssemblyById, detailAssemblyPreview, detailUpdateCommand, type DetailAssemblyDef, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
+import { DETAIL_SOURCE_FEATURE, commandSchema, executeCommand, unitSystemOf, withUpgradePolicy, detailAssemblyById, detailAssemblyPreview, detailUpdateCommand, type DetailAssemblyDef, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
 import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
 import { detailAssemblyOf, detailSourceOf } from '@permitzip/bim-library'
 import { Alert, AlertDescription } from '../../ui/alert'
@@ -16,6 +16,8 @@ export interface DetailRevisionDialogProps {
   readonly view: ViewElement
   readonly library: DetailLibraryAccess | undefined
   readonly submit: SubmitCommand
+  readonly getServerFeatures: () => readonly string[] | undefined
+  readonly blockedReason?: string | null
   readonly onClose: () => void
   readonly onDone: (message: string) => void
 }
@@ -32,63 +34,96 @@ function svgSrc(svg: string): string {
  * current drawing changes nothing. Nothing here says a detail was reviewed or
  * approved, because library details carry no such status.
  */
-export function DetailRevisionDialog({ model, view, library, submit, onClose, onDone }: DetailRevisionDialogProps) {
-  const [standing, setStanding] = useState<DetailStanding | null | undefined>(undefined)
+export function DetailRevisionDialog(props: DetailRevisionDialogProps) {
+  const { model, view, library } = props
+  const current = model.elements[view.id]
+  if (current?.kind !== 'view' || current.deleted || current.viewType !== 'detail') return null
+  return <RevisionCheck key={JSON.stringify([library?.projectId, model.modelId, model.revision, view.id])} {...props} view={current} />
+}
+
+function RevisionCheck({ model, view, library, submit, onClose, onDone, getServerFeatures, blockedReason }: DetailRevisionDialogProps) {
+  const request = useMemo(() => ({ library, model, viewId: view.id, blockedReason }), [library, model, view.id, blockedReason])
+  const active = useRef<typeof request | null>(null)
+  const [result, setResult] = useState<{ request: typeof request; standing: DetailStanding | null }>()
+  const standing = result?.request === request ? result.standing : undefined
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const unavailable = () => blockedReason || (!getServerFeatures()?.includes(DETAIL_SOURCE_FEATURE) ? 'This model server cannot record detail revisions yet.' : null)
+  const isCurrent = () => active.current === request && !unavailable()
 
-  const refresh = useCallback(async () => {
-    setStanding(await readDetailStanding(library, model, view.id))
-  }, [library, model, view.id])
+  useLayoutEffect(() => {
+    active.current = request
+    return () => { active.current = null }
+  }, [request])
+
   useEffect(() => {
     let live = true
-    void readDetailStanding(library, model, view.id).then((s) => live && setStanding(s))
-    return () => {
-      live = false
-    }
-  }, [library, model, view.id])
+    setBusy(false)
+    setError(null)
+    void readDetailStanding(request.library, request.model, request.viewId).then(
+      (value) => { if (live) setResult({ request, standing: value }) },
+      () => { if (live) setError('The drawing could not be compared. Nothing was changed.') },
+    )
+    return () => { live = false }
+  }, [request])
 
   const latest = standing?.lookup.found ? standing.lookup : null
   const newerDef: DetailAssemblyDef | undefined = useMemo(
     () => (latest ? withModelStatePacks(model, () => detailAssemblyOf(latest.item, detailAssemblyById)) : undefined),
     [latest, model],
   )
-  const preview = useMemo(() => (standing?.update.kind === 'newer' && newerDef ? detailAssemblyPreview(newerDef) : null), [standing, newerDef])
+  const preview = useMemo(() => (standing?.update.kind === 'newer' && newerDef ? withModelStatePacks(model, () => detailAssemblyPreview(newerDef, unitSystemOf(model))) : null), [standing, newerDef, model])
 
-  const update = () => {
-    if (!standing || !latest || !newerDef || busy) return
+  const update = async () => {
+    if (!standing || !latest || !newerDef || !preview?.ok || busy || standing.update.kind !== 'newer' || !isCurrent()) return
     setError(null)
-    const source = withModelStatePacks(model, () => detailSourceOf(latest.item, latest.scope, newerDef))
-    const planned = withModelStatePacks(model, () => detailUpdateCommand(model, view.id, newerDef, { idPrefix: newId(`${view.id}-u`), source }))
-    if (!planned.ok) {
-      setError(planned.message)
-      return
+    setBusy(true)
+    try {
+      const fresh = await readDetailStanding(library, model, view.id)
+      if (!isCurrent()) return
+      if (fresh?.update.kind !== 'newer' || fresh.update.latest.contentHash !== standing.update.latest.contentHash ||
+        fresh.update.latest.revision !== standing.update.latest.revision || fresh.update.locallyModified !== standing.update.locallyModified) {
+        setError('The drawing or library changed. Reopen the revision to review it again.')
+        return
+      }
+      const source = withModelStatePacks(model, () => detailSourceOf(latest.item, latest.scope, newerDef))
+      const planned = withModelStatePacks(model, () => detailUpdateCommand(model, view.id, newerDef, {
+        idPrefix: newId(`${view.id}-u`), source, replaceLocalChanges: standing.local.state === 'modified',
+      }))
+      if (!planned.ok) return setError(planned.message)
+      const command = commandSchema.parse(planned.command)
+      const features = getServerFeatures()
+      const checked = withUpgradePolicy((feature) => features?.includes(feature) === true, () => executeCommand(model, command))
+      if (!checked.ok) return setError(checked.error.message)
+      const refused = submit(command, `Update detail to revision ${latest.item.revision}`)
+      if (refused) return setError(refused)
+      onDone(`Updated “${view.name}” to revision ${latest.item.revision}. Undo brings the earlier drawing back.`)
+    } catch (err) {
+      if (active.current === request) setError(err instanceof Error ? err.message : 'The detail could not be updated.')
+    } finally {
+      if (active.current === request) setBusy(false)
     }
-    const refused = submit(planned.command as unknown as Parameters<SubmitCommand>[0], `Update detail to revision ${latest.item.revision}`)
-    if (refused) {
-      setError(refused)
-      return
-    }
-    onDone(`Updated “${view.name}” to revision ${latest.item.revision}. Undo brings the earlier drawing back.`)
   }
 
   const saveRevision = async () => {
-    if (!library || busy) return
+    if (!library || !standing?.canPublish || busy || !isCurrent()) return
     setBusy(true)
     setError(null)
-    const outcome = await publishDetailRevision(library, model, view.id)
-    setBusy(false)
-    if (!outcome.ok) {
-      setError([outcome.message, ...(outcome.unsupported ?? []).map((u) => `${u.shape}: ${u.reason}`)].join(' '))
-      return
+    try {
+      const outcome = await publishDetailRevision(library, model, view.id, isCurrent)
+      if (!isCurrent()) return
+      if (!outcome.ok) {
+        setError([outcome.message, ...(outcome.unsupported ?? []).map((u) => `${u.shape}: ${u.reason}`)].join(' '))
+        return
+      }
+      const refused = submit({ type: 'set_view_properties', viewId: view.id, props: { detailSource: outcome.source } }, 'Record detail revision')
+      if (refused) return setError(`${outcome.message} This copy could not be linked to it: ${refused}`)
+      onDone(outcome.message)
+    } catch (err) {
+      if (active.current === request) setError(err instanceof Error ? err.message : 'The revision could not be confirmed. Check the library before retrying.')
+    } finally {
+      if (active.current === request) setBusy(false)
     }
-    const refused = submit({ type: 'set_view_properties', viewId: view.id, props: { detailSource: outcome.source } }, 'Record detail revision')
-    if (refused) {
-      setError(`${outcome.message} This copy could not be linked to it: ${refused}`)
-      return
-    }
-    await refresh()
-    onDone(outcome.message)
   }
 
   const modified = standing?.local.state === 'modified'
@@ -104,7 +139,8 @@ export function DetailRevisionDialog({ model, view, library, submit, onClose, on
           </DialogTitle>
           <DialogDescription>“{view.name}” is its own copy. The library never changes it, and it never changes the library.</DialogDescription>
         </DialogHeader>
-        {standing === undefined && <p className="text-sm text-muted-foreground">Checking the library…</p>}
+        {error && <Alert variant="destructive" data-testid="detail-revision-error"><AlertDescription>{error}</AlertDescription></Alert>}
+        {standing === undefined && !error && <p className="text-sm text-muted-foreground">Checking the library…</p>}
         {standing === null && (
           <p className="text-sm" data-testid="detail-revision-none">
             This detail was not placed from a library item, so there is no revision to compare. Use Save as reusable detail to add it to a library.
@@ -153,16 +189,14 @@ export function DetailRevisionDialog({ model, view, library, submit, onClose, on
                 <img src={svgSrc(preview.svg)} alt={`Revision preview of ${view.name}`} className="max-h-56 w-full object-contain" />
               </div>
             )}
-            {error && (
-              <Alert variant="destructive" data-testid="detail-revision-error">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+            {kind === 'newer' && !preview?.ok && <p>{preview?.message ?? 'The library drawing is unavailable. This copy cannot be updated.'}</p>}
+            {unavailable() && <p>{unavailable()}</p>}
+            {kind === 'current' && modified && !standing.canPublish && <p>You cannot publish to this library.</p>}
           </div>
         )}
         <DialogFooter className="gap-2 sm:gap-2">
           {kind === 'current' && modified && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void saveRevision()} data-testid="detail-revision-publish">
+            <Button type="button" variant="outline" disabled={busy || !!unavailable() || !standing?.canPublish} onClick={() => void saveRevision()} data-testid="detail-revision-publish">
               Save my changes as the next revision
             </Button>
           )}
@@ -172,7 +206,7 @@ export function DetailRevisionDialog({ model, view, library, submit, onClose, on
             </Button>
           )}
           {kind === 'newer' && (
-            <Button type="button" disabled={busy} onClick={update} data-testid="detail-revision-update">
+            <Button type="button" disabled={busy || !!unavailable() || !preview?.ok} onClick={() => void update()} data-testid="detail-revision-update">
               {modified ? 'Replace my changes and update' : `Update to revision ${standing?.update.kind === 'newer' ? standing.update.latest.revision : ''}`}
             </Button>
           )}

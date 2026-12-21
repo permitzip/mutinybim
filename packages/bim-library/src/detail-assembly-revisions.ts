@@ -41,8 +41,10 @@ export function reviseDetailItem(existing: DetailAssemblyItem, definition: Detai
   const drawing: DetailAssemblyDef = { ...definition, id: existing.id, name: existing.name, discipline: existing.discipline ?? definition.discipline, category: existing.category ?? definition.category };
   const problems = detailAssemblyDefProblems(drawing);
   if (problems.length > 0) throw new Error(`The detail drawing is not valid: ${problems[0]}`);
-  const { contentHash: _stale, ...rest } = existing;
-  return { ...rest, ...(changes.description !== undefined ? { description: changes.description } : {}), definition: drawing as unknown as Record<string, unknown> };
+  // The next revision owns its edited drawing. Retaining a pack reference
+  // would cause readers to place the old registered assembly instead.
+  const { contentHash: _stale, assemblyId: _registered, ...rest } = existing;
+  return { ...rest, ...(changes.description !== undefined ? { description: changes.description } : {}), definition: { ...drawing } };
 }
 
 /** What the library says about the item a placed copy came from. */
@@ -54,17 +56,15 @@ export type DetailSourceLookup =
   | { readonly found: false; readonly reason: "unreadable" };
 
 /**
- * Finds a source item among the loaded layers, the layer it was placed from first.
+ * An item id can recur in another project. Only its original scope identifies the source.
  * `readable` says whether the library could be read in full; when it could not,
  * an item that is not found is "unreadable" (unknown), not "missing" (gone).
  */
 export function lookupDetailSource(layers: readonly DetailLibraryLayer[], source: Pick<DetailSource, "itemId" | "scope">, readable: boolean): DetailSourceLookup {
-  const ordered = [...layers].sort((a, b) => Number(b.scope.id === source.scope) - Number(a.scope.id === source.scope));
-  for (const layer of ordered) {
-    const item = layer.items.find((i) => i.id === source.itemId);
-    if (item) return { found: true, item, scope: layer.scope };
-  }
-  return { found: false, reason: readable && layers.some((l) => l.scope.id === source.scope) ? "missing" : "unreadable" };
+  const layer = layers.find((l) => l.scope.id === source.scope);
+  const item = layer?.items.find((i) => i.id === source.itemId);
+  if (layer && item) return { found: true, item, scope: layer.scope };
+  return { found: false, reason: readable && layer ? "missing" : "unreadable" };
 }
 
 export type DetailUpdateState =
@@ -84,7 +84,7 @@ export function detailUpdateState(source: DetailSource, lookup: DetailSourceLook
   if (!lookup.found) return lookup.reason === "missing" ? { kind: "source_missing" } : { kind: "unavailable" };
   const latest = { revision: lookup.item.revision, contentHash: detailItemHash(lookup.item) };
   // The same drawing under a higher revision number (republished unchanged) is not an update.
-  if (latest.contentHash === source.contentHash) return { kind: "current" };
+  if (latest.revision >= source.revision && latest.contentHash === source.contentHash) return { kind: "current" };
   if (latest.revision > source.revision) return { kind: "newer", latest, locallyModified: local.state === "modified" };
   return { kind: "differs", latest };
 }

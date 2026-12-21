@@ -1,4 +1,4 @@
-import { detailUpdateState, lookupDetailSource, reviseDetailItem, detailItemHash, buildDetailAssemblyItem, type DetailAssemblyItem } from "../src";
+import { detailAssemblyOf, detailUpdateState, lookupDetailSource, reviseDetailItem, detailItemHash, buildDetailAssemblyItem, type DetailAssemblyItem } from "../src";
 import type { DetailAssemblyDef, DetailLocalState, DetailSource } from "@permitzip/bim-kernel";
 
 const DEF: DetailAssemblyDef = { id: "f", name: "Footing", discipline: "structure", category: "Footings", widthMm: 100, heightMm: 100, items: [{ id: "l", kind: "line", points: [{ x: 0, y: 0 }, { x: 50, y: 0 }] }] };
@@ -37,9 +37,10 @@ describe("where a placed detail stands against the library", () => {
     expect(detailUpdateState(s, lookupDetailSource([], s, true), unchanged(s)).kind).toBe("unavailable");
   });
 
-  it("finds the item in another scope when its own scope is not the one that holds it now", () => {
+  it("never substitutes another project when the original scope is unavailable or missing the item", () => {
     const s = sourceOf(R1);
-    expect(lookupDetailSource([layer("project:9", [R2])], s, true)).toMatchObject({ found: true });
+    expect(lookupDetailSource([layer("project:9", [R2])], s, true)).toEqual({ found: false, reason: "unreadable" });
+    expect(lookupDetailSource([layer("project:9", [R2]), layer(s.scope, [])], s, true)).toEqual({ found: false, reason: "missing" });
   });
 });
 
@@ -51,6 +52,11 @@ describe("the next revision of a library item", () => {
     expect(next.name).toBe(R1.name);
     expect((next.definition as unknown as DetailAssemblyDef).items).toHaveLength(2);
     expect(JSON.stringify(R1)).toBe(before);
+  });
+
+  it("uses the edited drawing even if the original referenced a registered assembly", () => {
+    const next = reviseDetailItem({ ...R1, assemblyId: "structure.original" }, R2.definition as unknown as DetailAssemblyDef);
+    expect(detailAssemblyOf(next, () => DEF)?.items).toHaveLength(2);
   });
 
   it("refuses a drawing that is not valid, in words", () => {

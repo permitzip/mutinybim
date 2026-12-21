@@ -97,6 +97,17 @@ describe("where a placed detail came from", () => {
 });
 
 describe("updating a placed detail to a newer revision", () => {
+  it("requires the same source, a newer matching drawing and explicit replacement of local edits", () => {
+    const m = placed();
+    const source = sourceFor(R2, 2);
+    for (const patch of [{ scope: "another" }, { itemId: "other" }, { revision: 1 }, { placedDigest: sourceFor(R1, 1).placedDigest }]) {
+      expect(detailUpdateCommand(m, "v1", R2, { idPrefix: "up1", source: { ...source, ...patch } }).ok).toBe(false);
+    }
+    const changed = run(m, { type: "add_drawing_item", itemId: "mine", ownerId: "v1", shape: "line", points: [{ x: 0, y: 0 }, { x: 300, y: 300 }] });
+    expect(detailUpdateCommand(changed, "v1", R2, { idPrefix: "up1", source }).ok).toBe(false);
+    expect(detailUpdateCommand(changed, "v1", R2, { idPrefix: "up1", source, replaceLocalChanges: true }).ok).toBe(true);
+  });
+
   it("replaces the drawing in one step, moves the record to the new revision and leaves the view and its name alone", () => {
     const m = placed();
     const out = detailUpdateCommand(m, "v1", R2, { idPrefix: "up1", source: sourceFor(R2, 2) });
@@ -143,6 +154,14 @@ describe("updating a placed detail to a newer revision", () => {
     const out = detailUpdateCommand(m, "v1", R2, { idPrefix: "up1", source: sourceFor(R2, 2) });
     if (out.ok) run(m, out.command);
     expect(JSON.stringify(R1)).toBe(before);
+  });
+});
+
+describe("where the source belongs", () => {
+  it("rejects metadata on shared templates and on unrelated views", () => {
+    const props = { detailSource: sourceFor(R1, 1) };
+    expect(() => run(empty(), { type: "create_view_template", viewTemplateId: "t", name: "Office", locks: [], props })).toThrow(/detail source/);
+    expect(() => run(empty(), { type: "create_view", viewType: "three_d", viewId: "a", name: "Model", props })).toThrow(/detail view/);
   });
 });
 

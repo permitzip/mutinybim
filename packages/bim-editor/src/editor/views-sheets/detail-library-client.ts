@@ -1,10 +1,12 @@
-import { captureDetailAssembly, detailLocalState, type CaptureProblem, type DetailLocalState, type DetailSource, type ModelState } from '@permitzip/bim-kernel'
+import { withModelStatePacks } from '@permitzip/bim-kernel/packs'
+import { captureDetailAssembly, detailLocalState, detailSourceSchema, type CaptureProblem, type DetailLocalState, type DetailSource, type ModelState } from '@permitzip/bim-kernel'
 import type { EditorDataAnswer, EditorFirmLibraryPort } from '@permitzip/bim-editor-host'
 import {
   buildDetailAssemblyItem,
   builtinLibraryBundle,
   detailAssemblyItemSchema,
   detailSourceOf,
+  detailItemHash,
   detailUpdateState,
   lookupDetailSource,
   reviseDetailItem,
@@ -98,7 +100,7 @@ export async function detailLibraryScopes(access: DetailLibraryAccess | undefine
 }
 
 /** Resolve drawings through the current host on every open. Credentials and grants can change even if item revisions do not. */
-export async function loadDetailLibrary(access: DetailLibraryAccess | undefined): Promise<LoadedDetailLibrary> {
+export async function loadDetailLibrary(access: DetailLibraryAccess | undefined, source?: Pick<DetailSource, 'scope' | 'itemId'>): Promise<LoadedDetailLibrary> {
   const port = access?.port
   if (!access || !port) return NONE
   const resolved = await detailLibraryScopes(access)
@@ -106,7 +108,7 @@ export async function loadDetailLibrary(access: DetailLibraryAccess | undefined)
   const notes = [...resolved.notes]
   const layers: DetailLibraryLayer[] = []
   for (const scope of scopes) {
-    if (scope.kind === 'builtin') continue
+    if (scope.kind === 'builtin' || (source && scope.id !== source.scope)) continue
     const listed = await attempt(() => port.listOfType({ scope: scope.id, type: 'detail_assembly' }))
     if (listed instanceof Error || !listed.ok) {
       notes.push(`${scope.name} could not be read${listed instanceof Error ? `: ${listed.message}` : ''}.`)
@@ -116,7 +118,7 @@ export async function loadDetailLibrary(access: DetailLibraryAccess | undefined)
     const summaries = isRecord(listBody) && Array.isArray(listBody.items) ? listBody.items : []
     const items: DetailAssemblyItem[] = []
     for (const raw of summaries) {
-      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.deprecated === true) continue
+      if (!isRecord(raw) || typeof raw.id !== 'string' || raw.deprecated === true || (source && raw.id !== source.itemId)) continue
       const revision = typeof raw.revision === 'number' ? raw.revision : undefined
       if (!port.get) {
         notes.push(`${scope.name} lists "${typeof raw.name === 'string' ? raw.name : raw.id}", but this host cannot hand over its drawing.`)
@@ -216,6 +218,7 @@ export async function saveReusableDetail(access: DetailLibraryAccess, model: Mod
 /** Where a placed detail stands against the library, read fresh. */
 export interface DetailStanding {
   readonly source: DetailSource
+  readonly canPublish: boolean
   readonly local: DetailLocalState
   readonly lookup: DetailSourceLookup
   readonly update: DetailUpdateState
@@ -225,11 +228,12 @@ export interface DetailStanding {
 
 /** Reads the library and works out the standing of one placed detail view. Reads only: nothing in the model or the library changes. */
 export async function readDetailStanding(access: DetailLibraryAccess | undefined, model: ModelState, viewId: string): Promise<DetailStanding | null> {
-  const local = detailLocalState(model, viewId)
+  const local = withModelStatePacks(model, () => detailLocalState(model, viewId))
   if (local.state === 'none') return null
-  const loaded = await loadDetailLibrary(access)
+  const loaded = await loadDetailLibrary(access, local.source)
   const lookup = lookupDetailSource(loaded.layers, local.source, access?.port !== undefined && loaded.notes.length === 0)
-  return { source: local.source, local, lookup, update: detailUpdateState(local.source, lookup, local), notes: loaded.notes }
+  const canPublish = loaded.scopes.some((scope) => scope.id === local.source.scope && scope.canPublish)
+  return { source: local.source, canPublish, local, lookup, update: detailUpdateState(local.source, lookup, local), notes: loaded.notes }
 }
 
 export type RevisionOutcome =
@@ -243,35 +247,44 @@ export type RevisionOutcome =
  * written to, or when the drawing holds something a reusable detail cannot carry.
  * The library, not this code, assigns the revision number and refuses a stale base.
  */
-export async function publishDetailRevision(access: DetailLibraryAccess, model: ModelState, viewId: string): Promise<RevisionOutcome> {
-  const local = detailLocalState(model, viewId)
+export async function publishDetailRevision(access: DetailLibraryAccess, model: ModelState, viewId: string, isCurrent: () => boolean = () => true): Promise<RevisionOutcome> {
+  const local = withModelStatePacks(model, () => detailLocalState(model, viewId))
   if (local.state === 'none') return { ok: false, message: 'This detail was not placed from a library item, so there is nothing to make a new revision of. Save it as a new reusable detail instead.' }
   const port = access.port
   if (!port) return { ok: false, message: 'There is no library to save to here.' }
-  const loaded = await loadDetailLibrary(access)
+  const loaded = await loadDetailLibrary(access, local.source)
   const scope = loaded.scopes.find((s) => s.id === local.source.scope)
   if (!scope) return { ok: false, message: 'The library this detail came from is not available here, so a new revision cannot be saved to it. Save it as a new reusable detail instead.' }
   if (!scope.canPublish) return { ok: false, message: scope.reason ?? `${scope.name} can't be saved to.` }
   const lookup = lookupDetailSource(loaded.layers, local.source, loaded.notes.length === 0)
   if (!lookup.found) return { ok: false, message: lookup.reason === 'missing' ? 'The library no longer holds this detail. Save it as a new reusable detail instead.' : 'The library could not be read, so nothing was saved.' }
-  if (lookup.item.revision !== local.source.revision) {
-    return { ok: false, message: `The library already has revision ${lookup.item.revision} of this detail, and this copy was made from revision ${local.source.revision}. Review the newer revision first, so its changes are not overwritten.` }
+  if (lookup.item.revision < local.source.revision || detailItemHash(lookup.item) !== local.source.contentHash) {
+    return { ok: false, message: `The library already has revision ${lookup.item.revision} of this detail, and this copy was made from revision ${local.source.revision}. The versions differ. Review the library drawing first, so its changes are not overwritten.` }
   }
-  const captured = captureDetailAssembly(model, viewId, { id: lookup.item.id, name: lookup.item.name, discipline: lookup.item.discipline ?? 'general', category: lookup.item.category ?? 'general' })
+  if (local.state !== 'modified') return { ok: false, message: 'There are no local changes to publish.' }
+  const captured = withModelStatePacks(model, () => captureDetailAssembly(model, viewId, { id: lookup.item.id, name: lookup.item.name, discipline: lookup.item.discipline ?? 'general', category: lookup.item.category ?? 'general' }))
   if (!captured.ok) return { ok: false, message: captured.message, unsupported: captured.unsupported }
   let next: DetailAssemblyItem
+  let expected: DetailSource
   try {
-    next = reviseDetailItem(lookup.item, captured.definition)
+    next = withModelStatePacks(model, () => reviseDetailItem(lookup.item, captured.definition))
+    expected = withModelStatePacks(model, () => detailSourceSchema.parse(detailSourceOf({ ...next, revision: lookup.item.revision + 1 }, scope, captured.definition)))
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : 'The new revision could not be prepared.' }
+  }
+  const current = await detailLibraryScopes(access)
+  if (!current.scopes.some((s) => s.id === scope.id && s.canPublish) || !isCurrent()) {
+    return { ok: false, message: 'The drawing or its permissions changed. Check the revision again before saving.' }
   }
   const answer = await attempt(() => port.publish({ scope: scope.id, item: { type: 'detail_assembly', body: next }, baseRevision: lookup.item.revision }))
   if (answer instanceof Error) return { ok: false, message: answer.message }
   const body = await bodyOf(answer)
-  if (!(answer.ok && isRecord(body) && body.ok !== false)) return { ok: false, message: messageOf(body, `${scope.name} did not accept the new revision.`) }
-  const after = await loadDetailLibrary(access)
+  if (!(answer.ok && isRecord(body) && body.ok === true)) return { ok: false, message: messageOf(body, `${scope.name} did not accept the new revision.`) }
+  const after = await loadDetailLibrary(access, local.source)
   const found = lookupDetailSource(after.layers, local.source, after.notes.length === 0)
-  if (!found.found) return { ok: false, message: 'The revision was saved, but it could not be read back.' }
-  const source = detailSourceOf(found.item, found.scope, captured.definition)
-  return { ok: true, source, message: `Saved as revision ${found.item.revision} of "${found.item.name}" in ${found.scope.name}.` }
+  if (!found.found || found.item.revision !== expected.revision || detailItemHash(found.item) !== expected.contentHash) {
+    return { ok: false, message: 'The library accepted the save, but its current revision could not be confirmed. This copy was not relinked. Check the library before retrying.' }
+  }
+  const message = `Saved as revision ${found.item.revision} of "${found.item.name}" in ${found.scope.name}.`
+  return { ok: true, source: expected, message: [message, ...captured.notices].join(' ') }
 }
