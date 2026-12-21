@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Slab types: thickness and reinforcement on the type, the TOSC elevation on each slab, one tag style that prints
-// either the direct note (default) or the type key, a legend, and quantities by type. Values are the engineer's
+// either the direct note (default) or the type key, and a legend. Values are the engineer's
 // entries; nothing is inferred from thickness.
 import { building, defineScript, units } from "@permitzip/bim-script";
 

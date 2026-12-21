@@ -46,6 +46,18 @@ it("schedules both slabs with the edges' concrete beside the total, and a grand 
   for (const text of ["SLAB EDGE CONCRETE TAKEOFF", "ET-1", "ET-2", "EDGE CONCRETE", "GRAND TOTAL"]) expect(page).toContain(text);
 });
 
+it("keeps its thickness, area, edge concrete and total columns and adds each slab's type, quantities unchanged", () => {
+  expect(SLAB_EDGE_CONCRETE_SCHEDULE.columns.map((c) => c.id)).toEqual(["mark", "slab_type", "thickness", "qto.area", "qto.volume_edge_thickening", "qto.volume"]);
+  // Typing the slabs leaves their thickness and measured concrete as the hand values.
+  expect(slabOf(SLAB_EDGE_L_SLAB).thickness).toBe(Math.round(6 * 25.4));
+  expect(slabOf(SLAB_EDGE_RECT_SLAB).thickness).toBe(Math.round(8 * 25.4));
+  for (const [id, want] of [[SLAB_EDGE_L_SLAB, SLAB_EDGE_EXPECTED_CF.lSlab], [SLAB_EDGE_RECT_SLAB, SLAB_EDGE_EXPECTED_CF.rectSlab]] as const) {
+    expect(Math.abs(q(id)["qto.volume"]! / CF - (want.slab + want.edges))).toBeLessThan(want.slab * 0.01 + 0.3);
+  }
+  const page = sceneToSvg(buildSheetSceneFor(model, SLAB_EDGES_SHEET, { projectName: "Showcase" }));
+  for (const text of ["SLAB TYPE", ">S3<", ">S4<"]) expect(page).toContain(text);
+});
+
 it("draws the plan with the edges dashed and cuts them in the section", () => {
   const dashed = (viewId: string) => buildViewScene(model, viewId).scene.primitives.filter((p) => p.kind === "line" && p.dash !== undefined).length;
   // L slab: ts1 and ts2 (rectangular) draw 3 + 3 dashed lines (two bands' inner sides and the two end caps), ts3 (tapered) 3 more; ET-2 likewise.

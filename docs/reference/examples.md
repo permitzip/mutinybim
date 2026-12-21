@@ -380,14 +380,14 @@ export default defineScript({
 
 ## Slab types, notes and legend
 
-Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend and quantity schedule read the same type data.
+Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
 
 Run it: `npm run example -- slab-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/slab-types.ts`](../../packages/bim-script/examples/slab-types.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 // Slab types: thickness and reinforcement on the type, the TOSC elevation on each slab, one tag style that prints
-// either the direct note (default) or the type key, a legend, and quantities by type. Values are the engineer's
+// either the direct note (default) or the type key, and a legend. Values are the engineer's
 // entries; nothing is inferred from thickness.
 import { building, defineScript, units } from "@permitzip/bim-script";
 

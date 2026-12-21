@@ -12,9 +12,9 @@ import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { STRUCTURAL_PACK } from "../src/pack";
-import { evaluateScheduleV2, fieldProviderRegistry, tagLines, type ModelState, type Slab, type TagSpec } from "@permitzip/bim-kernel";
+import { evaluateScheduleV2, fieldProviderRegistry, tagLines, type ModelState, type ScheduleDefinitionV2, type Slab, type TagSpec } from "@permitzip/bim-kernel";
 import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { slabLegendSchedule, slabNoteText, slabQuantitySchedule, slabReinforcementText, slabToscText, SLAB_TAG_LINES, SLAB_TYPE_KEYS as K } from "../src/slab-types";
+import { slabLegendSchedule, slabNoteText, slabReinforcementText, slabToscText, SLAB_TAG_LINES, SLAB_TYPE_KEYS as K } from "../src/slab-types";
 
 installFirstPartyAddOns();
 
@@ -130,7 +130,7 @@ describe("slab tags: one style, two annotation choices", () => {
   });
 });
 
-describe("slab legend and quantities", () => {
+describe("slab legend and the existing concrete schedule", () => {
   const rows = (m: Log, def: ReturnType<typeof slabLegendSchedule>) =>
     withModelStatePacks(m.head, () => {
       const set = buildRowSet(m.head, def, { viewId: "v", revision: m.head.revision, registry: fieldProviderRegistry() });
@@ -156,24 +156,48 @@ describe("slab legend and quantities", () => {
     expect(rows(m, slabLegendSchedule({ groupId: "g" })).result.elementIds).toEqual([["c"]]);
   });
 
-  it("quantities add up per type, keep a NO TYPE row and a project total", () => {
+  // The existing slab concrete schedule (Showcase S-514) with and without the slab type column.
+  const concrete = (withType: boolean): ScheduleDefinitionV2 => ({
+    name: "SLAB EDGE CONCRETE TAKEOFF",
+    source: { kind: "classes", classes: ["arch.slab"], includeSubclasses: true },
+    columns: [
+      { id: "mark", kind: "field", path: "mark", heading: "MARK" },
+      ...(withType ? [{ id: "slab_type", kind: "field" as const, path: "struct.slab_type_label", heading: "SLAB TYPE" }] : []),
+      { id: "thickness", kind: "field", path: "thickness", heading: "SLAB THICKNESS" },
+      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", unit: "ft2", total: true },
+      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "TOTAL CONCRETE", unit: "ft3", total: true },
+    ],
+    filters: [],
+    sort: [{ path: "mark", direction: "asc" }],
+    groups: [],
+    grandTotals: true,
+    itemize: true,
+    presentation: { kind: "list" },
+    display: { textSizeMm: 2.3, emptyText: "NONE" },
+  });
+  const cells = (r: ReturnType<typeof rows>, id: string) => {
+    const c = col(r, id);
+    return c ? JSON.stringify(c) : null;
+  };
+
+  it("adding the type column leaves area, concrete and the totals unchanged, and keeps the untyped slab", () => {
     const m = fixture();
-    const r = rows(m, slabQuantitySchedule());
-    const sets = r.result.elementIds.map((ids) => [...ids].sort());
-    expect(sets.slice(0, 3)).toEqual([["d"], ["a", "b"], ["c"]]);
-    const area = col(r, "qto.area");
-    if (area?.type !== "quantity") throw new Error("no area column");
-    const SQFT_M2 = 0.09290304;
-    // A and B are 100 sq ft each, C is 200, D is 100: S1 = 200, S2 = 200, NO TYPE = 100, total 500.
-    const sqft = (ids: readonly string[]) => Math.round(ids.reduce((s, id) => s + (area.values[r.set.elementIds.indexOf(id)] ?? 0), 0) / SQFT_M2);
-    expect(Object.fromEntries(r.result.elementIds.filter((ids) => ids.length > 0).map((ids) => [[...ids].sort().join("+"), sqft(ids)]))).toEqual({ "a+b": 200, c: 200, d: 100 });
-    expect(sqft(r.result.elementIds.flat())).toBe(500);
+    for (const [id, mark] of [["a", "SL-A"], ["b", "SL-B"], ["c", "SL-C"], ["d", "SL-D"]]) m.ok({ type: "set_element_values", elementIds: [id], values: { mark } });
+    const before = rows(m, concrete(false));
+    const after = rows(m, concrete(true));
+    expect(cells(after, "qto.area")).toBe(cells(before, "qto.area"));
+    expect(cells(after, "qto.volume")).toBe(cells(before, "qto.volume"));
+    expect(after.result.elementIds).toEqual(before.result.elementIds);
+    expect(JSON.stringify(after.result)).toContain("NO TYPE");
+    expect(JSON.stringify(after.result)).toContain("S1");
+    expect(JSON.stringify(after.result)).toContain("S2");
+    expect(after.result.elementIds.flat().sort()).toEqual(["a", "b", "c", "d"]);
   });
 
-  it("changing a slab's annotation style does not change one quantity", () => {
+  it("changing a slab's annotation style does not change one quantity or type cell", () => {
     const m = fixture();
-    const before = JSON.stringify(rows(m, slabQuantitySchedule()).result);
+    const before = JSON.stringify(rows(m, concrete(true)).result);
     m.ok({ type: "set_element_values", elementIds: ["t-s1", "t-s2"], values: { [K.annotation]: "mark" } });
-    expect(JSON.stringify(rows(m, slabQuantitySchedule()).result)).toBe(before);
+    expect(JSON.stringify(rows(m, concrete(true)).result)).toBe(before);
   });
 });

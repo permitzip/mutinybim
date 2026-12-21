@@ -9,7 +9,7 @@
 import { buildSheetSceneFor, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, tagLines, type ModelState, type TagSpec } from "@permitzip/bim-kernel";
 import { buildRowSet } from "@permitzip/bim-kernel/schedules";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { slabLegendSchedule, slabQuantitySchedule } from "@permitzip/bim-pack-structural";
+import { slabLegendSchedule } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { SLAB_TYPES_GROUP, SLAB_TYPES_SHEET, SLAB_TYPES_SLABS, SLAB_TYPES_TAG_STYLE } from "../src/seed/showcase-slab-types";
 import { installFirstPartyAddOns } from "../src";
@@ -40,18 +40,15 @@ describe("Showcase S-524", () => {
     expect(d).not.toMatch(/REINF/);
   });
 
-  it("lists one legend row per type used and a NO TYPE row in the quantities", () => {
+  it("lists one legend row per type used, and leaves the untyped slab out", () => {
     const scope = { groupId: SLAB_TYPES_GROUP };
     expect(rows(slabLegendSchedule(scope)).result.elementIds.filter((ids) => ids.length > 0)).toHaveLength(2);
-    const q = rows(slabQuantitySchedule(scope)).result.elementIds.filter((ids) => ids.length > 0);
-    expect(q).toHaveLength(3);
   });
 
-  it("prints the legend, quantities and notes on the sheet", () => {
+  it("prints the legend and notes on the sheet, with no second quantity table", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, SLAB_TYPES_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("SLAB TYPE LEGEND");
-    expect(svg).toContain("SLAB CONCRETE BY TYPE");
-    expect(svg).toContain("NO TYPE");
+    expect(svg).not.toContain("SLAB CONCRETE BY TYPE");
     expect(svg).toContain("ON PREPARED SUBGRADE");
   });
 });

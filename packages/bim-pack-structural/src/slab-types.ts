@@ -191,27 +191,6 @@ export function slabLegendSchedule(scope: SlabScheduleScope = {}): ScheduleDefin
   };
 }
 
-/**
- * Concrete quantities by slab type: the existing area and volume (`qto.area`,
- * `qto.volume`) added up per type, with a project total. Slabs with no type
- * are their own NO TYPE row, not folded into a type. Independent of how the
- * slabs are annotated.
- */
-export function slabQuantitySchedule(scope: SlabScheduleScope = {}): ScheduleDefinitionV2 {
-  return {
-    ...base("SLAB CONCRETE QUANTITIES", scope),
-    columns: [
-      { id: "type", kind: "field", path: "struct.slab_type_label", heading: "SLAB TYPE" },
-      { id: "thickness", kind: "field", path: "struct.slab_thickness", heading: "THICKNESS" },
-      { id: "qto.area", kind: "field", path: "qto.area", heading: "AREA", unit: "ft2", total: true },
-      { id: "qto.volume", kind: "field", path: "qto.volume", heading: "CONCRETE VOLUME", unit: "ft3", total: true },
-    ],
-    filters: scope.groupId ? [{ path: "group_id", op: "equals", value: scope.groupId }] : [],
-    groups: [{ path: "struct.slab_type_label", header: false, footer: false, totals: false }],
-    grandTotals: true,
-  };
-}
-
 const SLAB_FIELD_BY_PATH = new Map(SLAB_TYPE_FIELDS.map((f) => [f.path, f] as const));
 
 /** Lets a tag style print the slab fields (`{struct.slab_tag_note}`); the same readers feed schedules. */
