@@ -1529,6 +1529,20 @@ export default defineScript({
     ],
   },
   {
+    name: "building.moveBeamEnd",
+    summary:
+      "Stretch or shorten one end of an existing straight beam in plan: the same change as dragging its end grip. The other end, section, material, roll and both end heights stay. Snapping to a column or beam is only a choice of `to`; no connection or support is recorded. Refused in words: an id that is not a beam, a curved beam, an end moved onto the other end. One `set_element_placement`, one undo step. Read the beams (`reads.kinds: [\"beam\"]`) and levels.",
+    signature: 'moveBeamEnd(ctx: ScriptContext, beamId: string, end: "start" | "end", to: PlanPoint): void',
+    example: layout(`    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+    building.column(ctx, { level, at: at(30, 0), width: units.in(16), depth: units.in(16), height: units.ft(12) });
+    const beam = building.beam(ctx, { level, from: at(0, 0), to: at(20, 0), width: units.in(8), depth: units.in(18) });
+    // Stretch the far end 10 ft, to the column's centre; the start stays put.
+    building.moveBeamEnd(ctx, beam, "end", at(30, 0));`, '{ levels: true, kinds: ["beam", "column"] }'),
+    topics: ["beam", "beam end", "stretch beam", "shorten beam", "extend beam", "move beam end", "beam grip", "set_element_placement", "column"],
+    searchPhrases: ["extend a beam to a column", "stretch a beam end", "shorten a beam", "move one end of a beam"],
+  },
+  {
     name: "building.setWallBase",
     summary:
       'Move the bases of walls that already exist (one id or many): the same `base` building.walls takes. `{ offset }` stands each on its level raised by the offset (both ends; negative: below it); "slab below" stands it on the top of the floor under it, and `{ to: "slab below", offset }` that much above it. Each wall keeps its ends, top, thickness, type, values, doors and joins. A wall whose top follows a level or a surface keeps that top and changes height; a wall with a set height keeps its height, so its top moves with its base. Refused in words as building.setWallTop is. To change both, order the two calls so the wall keeps some height after each.',

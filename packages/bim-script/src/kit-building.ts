@@ -2901,6 +2901,27 @@ export const building = {
   ): void {
     ctx.edit({ type: "set_wall_end_attachment", wallId, end, target });
   },
+  /**
+   * Stretch or shorten one end of a straight beam to `to` in plan. The other end, the section, material, roll and both end heights
+   * (offsets) stay as they are, so a sloped beam keeps its slope's offsets. This is what dragging a beam's end grip in the plan
+   * does. Snapping to a column or another beam is a choice of `to`; it records no connection. Refused in words: an id that is
+   * not a beam, a curved beam, and an end moved onto the other end (no length).
+   */
+  moveBeamEnd(ctx: ScriptContext, beamId: string, end: "start" | "end", to: PlanPoint): void {
+    const target = planMm(to, "Beam end");
+    const line = onWorking(ctx, "building.moveBeamEnd", (model) => {
+      const el = model.elements[beamId];
+      if (!el) throw new ScriptRunError(`"${beamId}" isn't in the script's model. Check the id, and include "beam" in reads.kinds.`);
+      if (el.kind !== "beam") throw new ScriptRunError(`"${beamId}" is ${/^[aeiou]/.test(el.kind) ? "an" : "a"} ${el.kind.replace(/[._]/g, " ")}, not a beam; building.moveBeamEnd changes beams only.`);
+      const view = elementPlacementOf(model.elements, el);
+      if (!view || view.placement.kind !== "line") throw new ScriptRunError(`"${beamId}" is not a straight beam; building.moveBeamEnd changes straight beams only.`);
+      if (!view.levelKnown) throw new ScriptRunError(`"${beamId}" has no level the script can read. Bring levels into the script (reads.levels).`);
+      return view.placement;
+    });
+    const fixed = end === "start" ? line.end : line.start;
+    if (fixed.x === target.x && fixed.y === target.y) throw new ScriptRunError(`building.moveBeamEnd: that would leave "${beamId}" with no length; move the end somewhere other than the other end.`);
+    ctx.edit({ type: "set_element_placement", elementId: beamId, placement: { ...line, [end]: target } });
+  },
   /** Stretch or move one end of a wall (or any joinable line) to `to`, carrying joined ends unless `disjoin: true`. */
   moveWallEnd(ctx: ScriptContext, wallId: string, end: "start" | "end", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void {
     ctx.edit({ type: "move_line_end", elementId: wallId, end, to: planMm(to, "Wall end"), ...(opts?.disjoin ? { disjoin: true } : {}) });
