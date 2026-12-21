@@ -33,6 +33,7 @@ import {
   asElementId,
   assemblyMissingLayerWords,
   assemblyThermalSummary,
+  readMaterialLayerSet,
   bagFromTotals,
   builtinPartType,
   canonicalJson,
@@ -118,7 +119,7 @@ import {
   type LockableCategory,
   type ModelState,
   type PhaseStatus,
-  type MaterialLayer,
+  type MaterialLayerSet,
   type NativeSubsystemReceipt,
   type NativeSubsystemRecipe,
   type ParsedThermalValue,
@@ -1408,7 +1409,26 @@ function phaseIdIn(model: ModelState, ref: string): string {
 }
 
 type ScriptAssemblyLayer = { readonly materialId: string; readonly thickness: Measure };
-type AssemblyThermalOptions = { readonly includeAirFilms?: boolean };
+type AssemblyThermalOptions = {
+  readonly includeAirFilms?: boolean;
+  /** Stop the script when the assembly has a layer without thermal data, or no layer thicker than 0 mm, instead of returning null R and U. */
+  readonly requireComplete?: boolean;
+};
+
+/** Refuses an assembly `building.assemblyThermal` can't rate, naming every layer at fault. */
+function refuseIncompleteAssembly(summary: AssemblyThermalSummary, readsProject: boolean): void {
+  if (summary.totalThicknessMm === 0) {
+    throw new ScriptRunError("building.assemblyThermal: the assembly has no layer thicker than 0 mm, so it has no R-value of its own. Supply at least one.");
+  }
+  if (summary.missingLayers.length === 0) return;
+  const needsCtx = !readsProject && summary.missingLayers.some((m) => m.missing === "material" && m.materialId.startsWith("project."));
+  throw new ScriptRunError(
+    `building.assemblyThermal: incomplete assembly, no R-value or U-value: ${summary.missingLayers.map(assemblyMissingLayerWords).join("; ")}. ` +
+      (needsCtx
+        ? "To read the model's own project.… materials, pass ctx first: building.assemblyThermal(ctx, layers, opts)."
+        : "building.materials(ctx) lists each material's thermalConductivityWPerMK."),
+  );
+}
 
 /** `building.assemblyThermal`: layers alone (add-on materials), or the script's ctx first with layers or a layer set id. */
 interface AssemblyThermalFn {
@@ -1427,18 +1447,27 @@ function assemblyThermal(
   const opts = (withCtx ? third : second) as AssemblyThermalOptions | undefined;
   const elements = ctx ? onWorkingIfAny(ctx, (model) => model.elements) : undefined;
   const thermalOpts = { ...(opts?.includeAirFilms !== undefined ? { includeAirFilms: opts.includeAirFilms } : {}), ...(elements ? { elements } : {}) };
+  let assembly: MaterialLayerSet;
   if (typeof subject === "string") {
     const set = ctx ? (onWorkingIfAny(ctx, (model) => layerSetIn(model.elements, subject)) ?? layerSetIn(undefined, subject)) : layerSetIn(undefined, subject);
     if (!set) {
       throw new ScriptRunError(`building.assemblyThermal: unknown layer set "${subject}". List them with rendering.layerSets(ctx); save one with rendering.defineLayerSet(ctx, …).`);
     }
-    return assemblyThermalSummary(set, thermalOpts);
-  }
-  if (!Array.isArray(subject)) {
+    assembly = set;
+  } else if (Array.isArray(subject)) {
+    const layers = (subject as readonly ScriptAssemblyLayer[]).map((l, i) => ({ materialId: l.materialId, thicknessMm: mm(l.thickness, `Layer ${i + 1} thickness`) }));
+    assembly = { id: "script-assembly", layers };
+  } else {
     throw new ScriptRunError("building.assemblyThermal takes layers ([{ materialId, thickness }]), or ctx then layers or a layer set id.");
   }
-  const parsed: MaterialLayer[] = (subject as readonly ScriptAssemblyLayer[]).map((l, i) => ({ materialId: l.materialId, thicknessMm: mm(l.thickness, `Layer ${i + 1} thickness`) }));
-  return assemblyThermalSummary({ id: "script-assembly", layers: parsed }, thermalOpts);
+  // A negative thickness would otherwise disappear from the thermal sum.
+  if (opts?.requireComplete && assembly.layers.length > 0) {
+    const checked = readMaterialLayerSet(assembly);
+    if (!checked.ok) throw new ScriptRunError(`building.assemblyThermal: ${checked.reason}.`);
+  }
+  const summary = assemblyThermalSummary(assembly, thermalOpts);
+  if (opts?.requireComplete) refuseIncompleteAssembly(summary, elements !== undefined);
+  return summary;
 }
 
 /** What a steel beam prints on a framing plan, as `building.annotateBeam` takes it. */
@@ -2642,15 +2671,15 @@ export const building = {
   setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string, opts: { readonly width?: Measure } = {}): void {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
+    const sec = typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);
       if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
-      const named = typeof section === "string" ? memberSectionById(section) : null;
-      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(named) ? named.member : "column";
+      const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(sec) ? sec.member : "column";
       const problem = typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
       if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
     }
-    const sec = memberSectionById(section)!;
+    if (!sec) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
     const tee = isPrecastSection(sec) && sec.family === "double_tee";
     if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
     editElementValues(ctx, ids, {
@@ -2689,7 +2718,7 @@ export const building = {
     },
   ): string {
     let outlineValue: string | undefined;
-    let outlineSize: { widthMm: number; depthMm: number } | undefined;
+    let size: ElementSize | undefined;
     if (spec.outline) {
       if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
       const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
@@ -2698,9 +2727,11 @@ export const building = {
       outlineValue = outlineText(corners);
       const xs = corners.map((c) => c.x);
       const ys = corners.map((c) => c.y);
-      outlineSize = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
-    } else if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
-    const size = outlineSize ?? sizeMm({ width: spec.width!, depth: spec.depth ?? spec.width! });
+      size = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
+    } else {
+      if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
+      size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width });
+    }
     const mergedValues =
       spec.material || spec.values || spec.thickness || spec.mark || outlineValue
         ? {
@@ -3043,6 +3074,8 @@ export const building = {
    *
    * `building.assemblyThermal(layers, opts)` reads the add-ons' materials. `building.assemblyThermal(ctx, layers, opts)` also reads
    * the model's own (`project.…`), and `building.assemblyThermal(ctx, "project.stucco_cmu_ci")` reads a saved layer set by id.
+   *
+   * A layer without a conductivity gives null R and U and is named in `missingLayers`. `{ requireComplete: true }` stops the script instead.
    */
   assemblyThermal: assemblyThermal as AssemblyThermalFn,
   /**
