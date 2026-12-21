@@ -2586,7 +2586,7 @@ export const building = {
     },
   ): string {
     let outlineValue: string | undefined;
-    let outlineSize: { widthMm: number; depthMm: number } | undefined;
+    let size: ElementSize | undefined;
     if (spec.outline) {
       if (spec.width !== undefined || spec.depth !== undefined) throw new Error("A footing with an outline takes its size from the outline. Leave width and depth out.");
       const corners = spec.outline.map((p, i) => ({ x: mm(p.x, `Footing outline corner ${i + 1} x`), y: mm(p.y, `Footing outline corner ${i + 1} y`) }));
@@ -2595,9 +2595,11 @@ export const building = {
       outlineValue = outlineText(corners);
       const xs = corners.map((c) => c.x);
       const ys = corners.map((c) => c.y);
-      outlineSize = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
-    } else if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
-    const size = outlineSize ?? sizeMm({ width: spec.width!, depth: spec.depth ?? spec.width! });
+      size = { widthMm: Math.max(...xs) - Math.min(...xs), depthMm: Math.max(...ys) - Math.min(...ys) };
+    } else {
+      if (spec.width === undefined) throw new Error("A footing needs a width, or an outline of corners.");
+      size = sizeMm({ width: spec.width, depth: spec.depth ?? spec.width });
+    }
     const mergedValues =
       spec.material || spec.values || spec.thickness || spec.mark || outlineValue
         ? {
