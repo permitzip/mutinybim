@@ -24,7 +24,7 @@ import { MERGE_FEATURE } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE } from "@permitzip/bim-kernel";
-import { SHEET_INLINE_IMAGES_FEATURE } from "@permitzip/bim-kernel";
+import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE } from "@permitzip/bim-kernel";
 import { PLACEMENT_ANCHORS_FEATURE } from "@permitzip/bim-kernel";
 
 /**
@@ -334,6 +334,8 @@ export const PROTOCOL_FEATURES = {
   viewsFlythrough: VIEW_FLYTHROUGH_FEATURE,
   /** Dec 2026: pictures kept in the model as PNG/JPEG `data:` URIs (a sheet figure's `image.uri`, a title block graphic panel's `images`). An older peer's strict schemas refuse them, so writers refuse first. Advertised by both peers. */
   documentsSheetInlineImages: SHEET_INLINE_IMAGES_FEATURE,
+  /** Sheet figures with a saved PDF page and reversible crop margins. */
+  documentsSheetPdf: SHEET_PDF_FEATURE,
   /** Dec 2026: linked elements hidden in a view one by one, by IFC GlobalId (`ReferenceDisplay.hiddenElements`). An older peer's strict view schema refuses the field, so writers refuse first. Advertised by both peers. */
   viewsLinkedHiddenElements: VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE,
 } as const;
@@ -469,6 +471,7 @@ export const CLIENT_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
+  PROTOCOL_FEATURES.documentsSheetPdf,
   PROTOCOL_FEATURES.viewsLinkedHiddenElements,
   PROTOCOL_FEATURES.elementsCreatePolyline,
   PROTOCOL_FEATURES.elementsCreateLongValues,
@@ -583,6 +586,7 @@ export const SERVER_FEATURES: readonly string[] = [
   PROTOCOL_FEATURES.projectPublication,
   PROTOCOL_FEATURES.viewsFlythrough,
   PROTOCOL_FEATURES.documentsSheetInlineImages,
+  PROTOCOL_FEATURES.documentsSheetPdf,
   PROTOCOL_FEATURES.viewsLinkedHiddenElements,
   PROTOCOL_FEATURES.elementsCreatePolyline,
   PROTOCOL_FEATURES.elementsCreateLongValues,

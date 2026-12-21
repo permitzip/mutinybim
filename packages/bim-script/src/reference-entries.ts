@@ -2522,6 +2522,13 @@ export default defineScript({
     topics: ["title block", "graphic title block", "bottom title block", "sheet border", "title block logo", "title block image", "logo in title block", "panel picture"],
   },
   {
+    name: "documents.placePdf",
+    summary: "Place a vector PDF page on a drawing sheet. Supply a PDF data URI (up to 1,000,000 characters), 1-based page, full rotated page aspect (width / height), paper position and printed width. Crop margins are fractions removed from the four displayed edges. Returns the figure ID. Use documents.exportModel for PDF output.",
+    signature: "placePdf(ctx: ScriptContext, sheet: string, spec: SheetPdfSpec): string",
+    example: kitExampleSource("sheet-pdf"),
+    topics: ["place pdf", "pdf page", "crop pdf", "manufacturer detail", "cut sheet", "insert pdf", "pdf on sheet", "vector pdf"],
+  },
+  {
     name: "documents.placeImage",
     summary: "Places a picture (a logo, a stamp graphic, a photo) on a sheet, kept in the model so it prints in the sheet SVG, the PDF, Print Proof's scene and the editor with no workspace file. `at` is its top-left corner in paper mm from the sheet's top-left, y down (the frame `documents.place` uses). Give `width` and/or `height`: one given, the other follows the picture's shape; both, it fits inside that box from its top-left (`keepAspect: false` stretches it). `uri` is a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URI of at most 200,000 characters (about 145 KB); SVG is refused (a PDF embeds PNG and JPEG only: export the logo as a PNG at about 300 dpi). The picture prints in its own colours (greyed on a black-only print) under the sheet's linework; the rest of the sheet stays black on white. Returns `{ id, widthMm, heightMm, widthPx, heightPx, dpi }` (example `sheet-cover-logo`).",
     signature: "placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage",
