@@ -2,7 +2,7 @@
 import { withUpgradePolicy } from "@permitzip/bim-kernel";
 import { elementShape, lintEdit } from "../src";
 import { measurePair, prismConvex } from "../src/geometry/convex";
-import { config, engineFor, FT, Model, SUPPLY } from "./fixtures";
+import { config, engineFor, FT, linkedBuilding, Model, SUPPLY } from "./fixtures";
 
 const rectangle = (x: number, y: number, width: number, depth: number) => [
   { x, y }, { x: x + width, y }, { x: x + width, y: y + depth }, { x, y: y + depth },
@@ -127,6 +127,34 @@ it("tests a sloping roof at the zone's position, including the empty space benea
   const across = (x: number) => [prismConvex(rectangle(x, 400, 100, 200), 450, 600)];
   expect(measurePair(across(900), roof!.pieces(), 0).kind).toBe("overlap");
   expect(measurePair(across(3300), roof!.pieces(), 0).kind).toBe("gap");
+}));
+
+it.each(["roof", "slab"] as const)("rejects a proven linked %s miss but retains crossings and incomplete geometry", kind => withUpgradePolicy(() => true, () => {
+  const m = garage();
+  const link = linkedBuilding();
+  const sheet = link.elements.find(el => el.kind === kind);
+  if (!sheet) throw new Error("Missing linked sheet");
+  // This slope reaches 4400 mm, but only 3104 mm at the far edge of
+  // the headroom zone (Y = 4600). Raising it 1000 mm crosses the zone.
+  const corners = (z: number) => [[4200, 0, z], [5800, 0, z], [5800, 10000, z + 2400], [4200, 10000, z + 2400]] as const;
+  const [a, b, c, d] = corners(1900);
+  const [e, f, g, h] = corners(2000);
+  const faces = [[a, d, c, b], [e, f, g, h], [a, b, f, e], [b, c, g, f], [c, d, h, g], [d, a, e, h]] as const;
+  const closed = faces.flatMap(([p, q, r, s]) => [...p, ...q, ...r, ...p, ...r, ...s]);
+  const hits = (mesh?: readonly number[], rise = 0, include_linked = true) => {
+    const obstacle = {
+      ...sheet, box: [4200, 0, 1900 + rise, 5800, 10000, 4400 + rise] as const,
+      hull: [4200, 0, 5800, 0, 5800, 10000, 4200, 10000],
+      trianglesMm: mesh?.map((n, i) => i % 3 === 2 ? n + rise : n),
+    };
+    return engineFor(m.head, [{ ...link, elements: [obstacle] }]).check({ config: { ...cfg, include_linked } })
+      .filter(f => f.rule === "clearance-intrusion" && f.subject === "headroom");
+  };
+  expect(hits(closed)).toEqual([]);
+  expect(hits(closed, 1000, false)).toEqual([]);
+  for (const result of [hits(closed, 1000), hits(closed.slice(9)), hits()]) {
+    expect(result.map(f => f.message)).toEqual([expect.stringMatching(/^Linked bounds overlap .*headroom.*Verify in section/)]);
+  }
 }));
 
 it("refiles a door after a host-only thickness edit before a distant duct moves", () => withUpgradePolicy(() => true, () => {

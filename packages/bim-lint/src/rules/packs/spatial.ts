@@ -69,8 +69,22 @@ function intruders(ctx: RuleContext, part: PartInstance, box: Aabb): BodyRecord[
 
 /** Linked kinds that can be the same equipment as one of our parts (a consultant's copy of the panel). */
 const LINKED_EQUIPMENT: ReadonlySet<LinkedKind> = new Set(["mep", "other", "furniture"]);
-/** Linked kinds whose plan outline is their real extent: a slab or roof over the zone is in it. */
+/** A linked slab or roof can have sloping faces inside its indexed bounds. */
 const LINKED_SHEETS: ReadonlySet<LinkedKind> = new Set(["slab", "roof"]);
+
+/** Only a verified mesh miss clears a linked sheet. An overlap still measures
+ * the indexed bounds, never the penetration into a sloping face. */
+function clearanceOverlap(zone: Convex, body: BodyRecord, toleranceMm = 0) {
+  const hit = measurePair([zone], body.pieces(), 0);
+  if (hit.kind !== "overlap" || hit.depthMm <= toleranceMm) return null;
+  if (body.linkedKind && LINKED_SHEETS.has(body.linkedKind) && body.trianglesMm &&
+      linkedClearanceMiss(zone, body.box, body.trianglesMm)) return null;
+  return hit;
+}
+
+function linkedOverlapMessage(owner: string, zone: string, depth: string, other: string): string {
+  return `Linked bounds overlap ${owner}'s ${zone.toLowerCase()} by ${depth}. Verify in section. ${other}`;
+}
 
 function volume(b: Aabb): number {
   return Math.max(0, b.max.x - b.min.x) * Math.max(0, b.max.y - b.min.y) * Math.max(0, b.max.z - b.min.z);
@@ -234,16 +248,20 @@ function checkOpeningZones(ctx: RuleContext, opening: Opening): void {
       if (body.elementId === opening.id || body.elementId === opening.hostId) continue;
       if (body.elementId && !ctx.coexists(opening.id, body.elementId)) continue;
       if (body.linked && (!ctx.config.include_linked || (body.linkedKind && NOT_SOLID.has(body.linkedKind)))) continue;
-      const hit = measurePair([solid.convex], body.pieces(), 0);
-      if (hit.kind !== "overlap" || hit.depthMm <= ctx.config.tolerance_in * MM_PER_IN) continue;
+      const hit = clearanceOverlap(solid.convex, body, ctx.config.tolerance_in * MM_PER_IN);
+      if (!hit) continue;
       const [a, , c] = zone.corners;
       const obstacle = obstacleName(ctx, body);
+      const depth = lengthText(hit.depthMm, unitSystemOf(ctx.model));
+      const owner = ctx.name(opening.id);
       ctx.emit({
         rule: "clearance-intrusion", severity: "warning", subject: zone.id,
         elementIds: body.elementId ? [opening.id, body.elementId] : [opening.id],
         ...(body.linked ? { linked: [body.linked] } : {}),
         at: { level: ctx.levelNameOf(opening), x_ft: feet((a.x + c.x) / 2), y_ft: feet((a.y + c.y) / 2), z_ft: feet(zone.bottomMm) },
-        message: clip(`${obstacle} is ${lengthText(hit.depthMm, unitSystemOf(ctx.model))} into ${ctx.name(opening.id)}'s ${zone.name.toLowerCase()}.`),
+        message: clip(body.linked
+          ? linkedOverlapMessage(owner, zone.name, depth, obstacle)
+          : `${obstacle} is ${depth} into ${owner}'s ${zone.name.toLowerCase()}.`),
       });
     }
   }
@@ -295,10 +313,8 @@ export const clearanceRules: readonly RuleDef[] = [
           if (reported.has(body.key)) continue;
           const relation = linkedRelation(ctx, body, el);
           if (relation === "same") continue;
-          const m = measurePair([solid.convex], body.pieces(), 0);
-          if (m.kind !== "overlap") continue;
-          if (body.linkedKind && LINKED_SHEETS.has(body.linkedKind) && body.trianglesMm &&
-              linkedClearanceMiss(solid.convex, body.box, body.trianglesMm)) continue;
+          const m = clearanceOverlap(solid.convex, body);
+          if (!m) continue;
           reported.add(body.key);
           const other = obstacleName(ctx, body);
           const hard = clearancePurpose(zone.purpose)?.severity === "error" && relation !== "surrounds";
@@ -312,7 +328,7 @@ export const clearanceRules: readonly RuleDef[] = [
             at: { level: ctx.levelNameOf(el), x_ft: feet(cx), y_ft: feet(cy), z_ft: feet(zone.bottomMm) },
             // The mesh check can reject an overlap, but m still measures the indexed bounds.
             message: body.linked
-              ? clip(`${relation === "surrounds" ? SURROUNDS_NOTE : ""}Linked bounds overlap ${owner}'s ${zone.name.toLowerCase()} by ${lengthText(m.depthMm, units)}. Verify in section. ${other}`)
+              ? clip((relation === "surrounds" ? SURROUNDS_NOTE : "") + linkedOverlapMessage(owner, zone.name, lengthText(m.depthMm, units), other))
               : clip(`${other} is ${lengthText(m.depthMm, units)} into ${owner}'s ${zone.name.toLowerCase()} (${lengthText(depthOf(zone), units)} ${zone.face})`),
             fix: body.linked
               ? { tool: "bim_move_elements", hint: clip(`Check the actual surface in section before moving ${owner} to clear ${other}`, 120) }
