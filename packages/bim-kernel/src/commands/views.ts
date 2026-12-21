@@ -513,11 +513,11 @@ function checkPdfFrame(figure: SheetFigureSpec | undefined, points: readonly { x
   if (figure?.kind !== "pdf") return;
   if (!peerReads(SHEET_PDF_FEATURE)) fail("Update the model server before placing PDF pages.", [id]);
   const [a, b] = points;
-  if (!a || !b) return;
+  if (!a || !b || points.length !== 2) fail("A PDF page needs two frame corners.", [id]);
   const width = Math.abs(a.x - b.x);
   const height = Math.abs(a.y - b.y);
   const ratio = pdfAspect(figure.pdf);
-  if (!width || !height || Math.abs(width - height * ratio) > 0.01 * Math.max(1, ratio)) {
+  if (!width || !height || !Number.isFinite(ratio) || ratio <= 0 || Math.abs(width - height * ratio) > 0.01 * Math.max(1, ratio)) {
     fail("Resize the PDF proportionally to its cropped page.", [id]);
   }
 }
@@ -2465,7 +2465,6 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.shape === "markup") fail("Add a sheet review markup with add_sheet_markup.", [command.itemId]);
         if (command.shape === "callout" && !(owner.kind === "view" && (owner.viewType === "floor_plan" || owner.viewType === "ceiling_plan" || owner.viewType === "section" || owner.viewType === "elevation"))) fail("Callouts mark part of a plan, section or elevation, so they go in one.", [command.ownerId], "wrong_kind");
         const points = command.points.map(roundVec);
-        checkPdfFrame(command.figure, points, command.itemId);
         checkPoints(command.shape, points, command.text, command.itemId, command.dim, command.tag);
         checkCallout(reader, command.shape, command.callout, owner.id, command.itemId, points);
         checkDetail(command.shape, command, command.itemId, unitSystemOf(reader.model));
@@ -2526,7 +2525,6 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           command.tag ??
           (item.tag?.elbow && item.tag.elbow !== "auto" && command.points && head && to ? { ...item.tag, elbow: roundVec({ x: item.tag.elbow.x + to.x - head.x, y: item.tag.elbow.y + to.y - head.y }) } : item.tag);
         const callout = command.callout ?? item.callout;
-        checkPdfFrame(command.figure ?? item.figure, points, item.id);
         if (!item.note) checkPoints(item.shape, points, text, item.id, dim, tag);
         if (command.callout || command.points) checkCallout(reader, item.shape, callout, item.ownerId, item.id, points);
         if (command.dim || command.tag) checkReferences(reader, item.ownerId, item.id, command.dim, command.tag);
@@ -2740,6 +2738,11 @@ function documentIssue(base: ModelState, after: ModelState, touched: readonly El
     if (el.kind === "drawing_item") {
       const owner = after.elements[el.ownerId];
       if (!owner || ("deleted" in owner && owner.deleted)) return refusal("The sheet or detail view this was drawn in no longer exists.", [el.id]);
+      // Check the resulting record once, including copies and undo/restore.
+      if (el.figure?.kind === "pdf") {
+        if (owner.kind !== "sheet" || el.shape !== "figure") return refusal("Place PDF figures on a sheet.", [el.id]);
+        checkPdfFrame(el.figure, el.points, el.id);
+      }
     }
   }
   return null;

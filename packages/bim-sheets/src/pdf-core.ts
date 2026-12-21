@@ -25,6 +25,7 @@ import {
   setLineWidth,
   setStrokingColor,
   stroke,
+  type PDFPage,
   type PDFFont,
 } from "pdf-lib";
 import {
@@ -150,9 +151,31 @@ export function modelPrintOptions(model: Pick<ModelState, "elements" | "connecti
   return organizationOf(model).printBlackOnly ? { monochrome: true } : {};
 }
 
-/** Keep just the selected page, including its vector resources. No other pages travel with the model. */
+/** Keep only the drawing. pdf-lib follows page links when copying an annotation,
+ * including the destination page's contents even though it has no page number
+ * in the new document. Only call on a freshly parsed, private source. */
+function drawingPage(src: PDFDocument, page: number): PDFPage {
+  if (!Number.isInteger(page) || page < 1 || page > src.getPageCount()) throw new Error("Choose an existing PDF page.");
+  const selected = src.getPage(page - 1);
+  const keep = new Set(["Type", "Parent", "MediaBox", "CropBox", "Rotate", "UserUnit", "Contents", "Resources", "Group"]);
+  for (const key of selected.node.keys()) if (!keep.has(key.decodeText())) selected.node.delete(key);
+  if (!selected.node.Contents()) throw new Error("This PDF page has no drawing. Flatten annotations or choose another page.");
+  // Match pdf.js: only the intersection of the crop and media boxes is visible.
+  const crop = selected.getCropBox();
+  const paper = selected.getMediaBox();
+  const x = Math.max(crop.x, paper.x);
+  const y = Math.max(crop.y, paper.y);
+  const width = Math.min(crop.x + crop.width, paper.x + paper.width) - x;
+  const height = Math.min(crop.y + crop.height, paper.y + paper.height) - y;
+  if (width <= 0 || height <= 0) throw new Error("Check the visible area of the PDF page.");
+  selected.setCropBox(x, y, width, height);
+  return selected;
+}
+
+/** Keep just the selected page, including its vector resources. */
 export async function copySheetPdfPage(bytes: Uint8Array, page: number): Promise<string> {
   const src = await PDFDocument.load(bytes);
+  drawingPage(src, page);
   const target = await PDFDocument.create();
   const [selected] = await target.copyPages(src, [page - 1]);
   if (!selected) throw new Error("Choose an existing PDF page.");
@@ -258,7 +281,7 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
       const { pdf } = im;
       try {
         const src = await PDFDocument.load(pdf.uri);
-        const original = src.getPage(pdf.page - 1);
+        const original = drawingPage(src, pdf.page);
         const box = original.getCropBox();
         const angle = ((original.getRotation().angle % 360) + 360) % 360;
         const sideways = angle === 90 || angle === 270;

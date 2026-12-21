@@ -14,10 +14,10 @@ type Crop = SheetPdf['crop']
 type Source = { name: string; blob: Blob; fileId?: string }
 
 async function preview(source: Blob | string, page: number, crop: Crop) {
-  const [{ pdfjs }, { PDF_WORKER_SRC }] = await Promise.all([import('react-pdf'), import('@permitzip/bim-editor/assets/pdf-worker')])
+  const [{ pdfjs }, { PDF_WORKER_SRC, PDF_DOCUMENT_OPTIONS }] = await Promise.all([import('react-pdf'), import('@permitzip/bim-editor/assets/pdf-worker')])
   pdfjs.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC
   const data = typeof source === 'string' ? Uint8Array.from(atob(source.slice(source.indexOf(',') + 1)), c => c.charCodeAt(0)) : new Uint8Array(await source.arrayBuffer())
-  const task = pdfjs.getDocument({ data })
+  const task = pdfjs.getDocument({ ...PDF_DOCUMENT_OPTIONS, data })
   try {
     const pdf = await task.promise
     const selected = await pdf.getPage(page)
@@ -95,7 +95,6 @@ export function SheetPdfDialog({ sheet, initial, projectId, files, submit, close
   useEffect(() => {
     if (!source) return
     let active = true
-    setView(null)
     setError('')
     void preview(source.blob, page, FULL_PDF_PAGE).then(result => {
       if (active) setView(result)
@@ -153,9 +152,9 @@ export function SheetPdfDialog({ sheet, initial, projectId, files, submit, close
       {source && !view && !error && <p role="status">Reading page…</p>}
       {view && <>
         <div className="flex items-center justify-between gap-2">
-          <Button variant="outline" disabled={busy || page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+          <Button variant="outline" disabled={busy || page <= 1} onClick={() => { setView(null); setPage(page - 1) }}>Previous</Button>
           <span>Page {page} of {view.pages}</span>
-          <Button variant="outline" disabled={busy || page >= view.pages} onClick={() => setPage(page + 1)}>Next</Button>
+          <Button variant="outline" disabled={busy || page >= view.pages} onClick={() => { setView(null); setPage(page + 1) }}>Next</Button>
         </div>
         <img className="mx-auto max-h-48 max-w-full" alt={source?.name} src={view.url} style={{ clipPath: 'inset(' + [crop.top, crop.right, crop.bottom, crop.left].map(n => n * 100 + '%').join(' ') + ')' }} />
         <PdfMargins crop={crop} change={setCrop} disabled={busy} />
