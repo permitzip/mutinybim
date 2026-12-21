@@ -30,8 +30,9 @@ Use a survey for design levels. Six seconds cover the complete terrain read.
 Missing or unsupported ranges, partial coverage and timeouts withhold the
 grid. A response containing simulated layers also stays preview-only.
 
-The handler lives in `packages/bim-site-context`. A host can inject a trusted
-`DemSource` via `createSiteContextHandler`.
+The handler lives in `packages/bim-site-context`. The hosted web app mounts it
+too, with Open-Elevation only. A host can inject a trusted `DemSource` via
+`createSiteContextHandler`.
 Report finite elevations in metres at the provided batch indices. Respect
 the shared abort signal and leave missing indices unset. Supply a source
 notice and native resolution. No provider URL is accepted from the browser.
