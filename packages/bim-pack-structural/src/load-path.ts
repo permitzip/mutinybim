@@ -192,7 +192,8 @@ function footingBuckets(footings: readonly FrameFooting[]): Pick<Buckets<FrameFo
     else groups.set(cell, [f]);
   }
   const indexes = Array.from(groups, ([cell, items]) => new Buckets(items, cell));
-  return indexes.length === 1 ? indexes[0]! : { near: p => indexes.flatMap(index => index.near(p)) };
+  const only = indexes[0];
+  return indexes.length === 1 && only ? only : { near: p => indexes.flatMap(index => index.near(p)) };
 }
 
 function bearingColumn<C extends FrameSupportColumn>(columns: Buckets<C>, beam: Pick<FrameBeam, "levelId">, at: Vec2, z: number): C | null {
