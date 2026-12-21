@@ -23,24 +23,29 @@ test("the source mark and supply port pass sheet proof on a branched duct system
 
 type Label = Extract<OneLineItem, { shape: "text" }>;
 
-test.each(["supply_air", "return_air"])("%s separates inline equipment from outgoing duct labels", service => {
+test.each([
+  ["supply_air", false],
+  ["return_air", false],
+  ["supply_air", true],
+  ["return_air", true],
+] as const)("%s separates inline pressure from the next duct (compact %s)", (service, compact) => {
   function node(id: string, role: "source" | "device" | "terminal" | "branch", ...children: DiagramNode[]): DiagramNode {
     return {
       id, role, elementId: null, levelId: null, service, name: id, children,
       labelKind: "equipment", kind: role === "source" ? "unit" : role,
-      lines: role === "branch" ? [] : [{ text: id, bold: true }, { text: "150 CFM" }],
+      lines: role === "branch" ? [] : [{ text: id, bold: true }, { text: role === "device" ? "ΔP 0.05 in.w.g." : "150 CFM" }],
       feed: { linkId: null, device: "duct", label: '8"Ø', load: "150 CFM" },
     };
   }
   const source = node("AHU", "source", node("header", "branch",
     node("VD", "device", node("FD", "device", node("T1", "terminal"))),
     node("VD2", "device", node("T2", "terminal"))));
-  const result = layoutAirSchematic([source]);
+  const result = layoutAirSchematic([source], { compact });
   const labels = result.items.filter((i): i is Label => i.shape === "text");
   const device = labels.find(i => i.nodeId === "VD")!;
   const run = labels.find(i => i.nodeId === "piece:FD")!;
-  expect(device.lines.map(l => l.text)).toEqual(["VD", "150 CFM"]);
-  expect(run.lines[0]?.text).toContain("150 CFM");
+  expect(device.lines.map(l => l.text)).toEqual(["VD", "ΔP 0.05 in.w.g."]);
+  expect(run.lines.map(l => l.text).join(" ")).toContain("150 CFM");
   const boxes = labels.map(l => {
     const { height } = layoutNote(l.lines.map(line => ({ runs: [line] })), {
       size: ONE_LINE_TEXT_MM, width: l.widthMm, height: null, lineSpacing: 1,

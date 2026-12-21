@@ -20,7 +20,7 @@ import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type MergeRecords } from "./hosted-merges";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
-import { lineageChain, lineageRole } from "@permitzip/bim-kernel/lineages";
+import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
 import { copyOfShowcase, prepareShowcaseCopies, SHOWCASE_OUTLINE, starterOutlineOf, type StarterOutline } from "@permitzip/bim-first-party/seed";
 import { InMemoryBranchHost, type InMemoryHostSnapshot, type PrincipalLineage, type SyncHub } from "@permitzip/bim-sync";
@@ -409,16 +409,21 @@ export class ModelStore {
   async mergeScopes(baseModelId: string) {
     const opened = await this.served(baseModelId);
     const rows = new Map((await opened.host.registry.rows(baseModelId)).map(row => [row.lineage.id, row]));
+    const merged = (lineage: Lineage) => opened.host.registry.stateOf(lineageModelId(baseModelId, lineage)) === "merged";
     return (branchId: string, userId: string) => {
       if (!rows.has(branchId)) return null;
-      const chain = lineageChain(id => rows.get(id)?.lineage, branchId).map(({ lineage }) => rows.get(lineage.id)!);
+      const links = lineageChain(id => rows.get(id)?.lineage, branchId);
+      const chain = links.map(({ lineage }) => rows.get(lineage.id)!);
       const rights = lineageRights({ userId, model: { read: true, edit: true }, chain, grants: opened.copyShares });
-      return { source: chain[0]?.lineage, parent: chain[1]?.lineage, rights };
+      const source = chain[0]?.lineage;
+      // An open branch whose parent already merged goes where the parent went (re-parent on merge).
+      const target = source?.state === "open" ? mergeTarget(links, merged)?.lineage : chain[1]?.lineage;
+      return { source, parent: chain[1]?.lineage, target: target ?? chain[1]?.lineage, ancestors: chain.slice(1).map(row => row.lineage), rights };
     };
   }
 
   /** Existing project grants reach the root; the shared lineage rules decide each copy. */
-  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean; readonly role: string; readonly name: string; readonly directOpenProposal?: boolean } | null> {
+  async copyAdmission(baseModelId: string, modelId: string, personId: string, canEditRoot: boolean): Promise<{ readonly lineage: PrincipalLineage; readonly canWrite: boolean; readonly role: string; readonly name: string; readonly openProposalLine?: boolean } | null> {
     const opened = await this.served(baseModelId);
     const chain = await opened.host.chainOf(modelId);
     const here = chain?.[0];
@@ -429,11 +434,14 @@ export class ModelStore {
     const rights = rightsOf(chain);
     const mine = rightsOn(rights, here.lineage.id);
     const branch = parseBranchModelId(modelId);
-    const root = chain[1]?.lineage;
-    const directOpenProposal = branch?.baseModelId === baseModelId && branch.branchId === here.lineage.id &&
-      chain.length === 2 && root?.parent === null && root.state === "open" && here.lineage.parent?.lineageId === root.id &&
-      here.lineage.state === "open" && here.lineage.role === "proposal";
-    return mine.has("read") ? { ...(directOpenProposal ? { directOpenProposal } : {}), lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit"), role: here.lineage.role, name: here.lineage.name } : null;
+    // Every copy from this one up to Main is an open proposal, each made from the next. A proposal
+    // of a proposal reaches Main's linked models the way a direct one does, never around a private or closed copy.
+    const root = chain[chain.length - 1]?.lineage;
+    const openProposalLine = branch?.baseModelId === baseModelId && branch.branchId === here.lineage.id &&
+      chain.length >= 2 && root?.parent === null && root.state === "open" &&
+      chain.slice(0, -1).every(({ lineage }, i) => lineage.state === "open" && lineage.role === "proposal" &&
+        lineage.parent?.lineageId === chain[i + 1]?.lineage.id);
+    return mine.has("read") ? { ...(openProposalLine ? { openProposalLine } : {}), lineage: { lineageId: here.lineage.id, personId, rights, rightsOf }, canWrite: mine.has("edit"), role: here.lineage.role, name: here.lineage.name } : null;
   }
 
   /** Copy access settings are visible only to each private working copy's creator. */

@@ -14,6 +14,7 @@ import { specificEntityOf } from "./legacy-entities";
 import { GeometryReader, apply, boundsIn, boundsOf, compose, hostFrame, type Frame } from "./geometry";
 import { boxEvidence, pieceEvidence } from "./box-evidence";
 import { hasGlazedLeaf, stylesByItem } from "./glazed-leaf";
+import { isLayerMaterial, readMaterialLayers } from "./material-layers";
 
 /**
  * Read a linked IFC model into the importer's neutral products (round 9
@@ -638,10 +639,20 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
   const addFeature = (host: number, kind: ImportFeature["kind"], feature: ReadEntity | undefined) => {
     // Placed on a grid or alignment, or under one, where it cuts can't be told: no points, so its host stays linked.
     const frame = feature && geo.placementUnread(feature.args[5]) === null ? world(feature.args[5]) : null;
-    const points = feature && frame ? geo.readShape(feature.args[6], frame).points : [];
+    const shape = feature && frame ? geo.readShape(feature.args[6], frame) : null;
+    const points = shape?.points ?? [];
     const volume = feature && frame ? geo.solidVolume(feature.args[6], frame) : null;
     const features = featuresIn.get(host) ?? [];
-    features.push({ kind, points, ...(volume !== null ? { volume } : {}) });
+    const sourceId = feature ? globalIdOf(feature) : null;
+    const tag = feature ? str(feature.args[7])?.trim() : undefined;
+    const objectType = feature ? str(feature.args[4])?.trim() : undefined;
+    // Its own body, for a rule that brings it in as a hole of the host's: only when every solid of it was read.
+    const traced = shape && shape.unread === null && !shape.holed && !shape.topCut && !shape.footCut && shape.extrusions.length > 0 ? shape.extrusions : null;
+    features.push({
+      kind, points, ...(volume !== null ? { volume } : {}),
+      ...(sourceId ? { sourceId } : {}), ...(tag ? { tag } : {}), ...(objectType ? { objectType } : {}),
+      ...(traced ? { extrusions: traced } : {}),
+    });
     featuresIn.set(host, features);
   };
   const samePoint = (a: ImportPoint, b: ImportPoint): boolean => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6 && Math.abs(a.z - b.z) < 1e-6;
@@ -686,9 +697,19 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     }
   }
   const materialOf = new Map<number, string>();
+  /** Each object's associated material when it is a layer set or a usage of one (`material-layers.ts`). */
+  const layersOf = new Map<number, number>();
+  /** Each object's associated material of any kind, so an occurrence's own material wins over its type's layers. */
+  const ownMaterial = new Set<number>();
   for (const r of all("IFCRELASSOCIATESMATERIAL")) {
-    const name = materialName(file, refs(r.args[5])[0] ?? -1);
-    if (name) for (const o of refs(r.args[4])) materialOf.set(o, name);
+    const id = refs(r.args[5])[0] ?? -1;
+    const name = materialName(file, id);
+    const layered = isLayerMaterial(file, id);
+    for (const o of refs(r.args[4])) {
+      if (name) materialOf.set(o, name);
+      ownMaterial.add(o);
+      if (layered && !layersOf.has(o)) layersOf.set(o, id);
+    }
   }
   // A port is on its product by nesting (IFC4 on) or by the older port-to-element relation; a file may say both.
   const portsOf = new Map<number, number[]>();
@@ -1465,6 +1486,8 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       }
       continue;
     }
+    const placementUnread = geo.placementUnread(placementRef);
+    const local = placementUnread === null;
     const frame = world(placementRef);
     // A wall, column, slab or ceiling drawn as a brep that is a straight upright prism reads as that prism (a wall's, thin slots and all; hollow tubes/walls stay linked as "an outline with holes"); a beam, as a prism along its length.
     const column = entity === "IfcColumn" || entity === "IfcColumnStandardCase" || general.includes("IfcColumn");
@@ -1483,19 +1506,14 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       memberSections: column || entity === "IfcBeam" || entity === "IfcBeamStandardCase" || general.includes("IfcBeam") || entity === "IfcMember" || entity === "IfcMemberStandardCase" || general.includes("IfcMember"),
       topCuts: entity === "IfcWall" || entity === "IfcWallStandardCase" || general.includes("IfcWall"),
     };
-    const shape = geo.readShape(e.args[6], frame, readOpts);
-    if (shape.extrusions.length === 0 && shape.points.length === 0 && type) {
-      // No shape of its own: its type's representation maps, placed at the product.
-      for (const m of refs(type.args[6])) {
-        const map = file.entities.get(m);
-        if (map) geo.readRepresentation(map.args[1], compose(frame, geo.axis2(map.args[0])), shape, readOpts);
-      }
+    const shape = geo.readShape(local ? e.args[6] : undefined, frame, readOpts);
+    // A type can supply a missing body, but cannot recover a failed occurrence transform.
+    if (local && shape.unread === null && shape.extrusions.length === 0 && shape.points.length === 0 && type) {
+      for (const m of refs(type.args[6])) geo.readTypeMap(file.entities.get(m), frame, shape, readOpts);
     }
     // Its own placement, and every one it is placed relative to, must be local, or it would come in at the wrong place.
     // A room's faces that aren't one prism say why in its words (a sloped ceiling, say), not only "a mesh".
     if (shape.unread === "a mesh" && shape.facesWhy) shape.unread = shape.facesWhy;
-    const placementUnread = geo.placementUnread(placementRef);
-    const local = placementUnread === null;
     if (placementUnread) shape.unread = placementUnread;
     const hasShape = shape.extrusions.length > 0 || shape.points.length > 0;
     // A roof with no shape of its own is made of its parts (its slabs), and a stair of its flights and landings: the rule reads them.
@@ -1520,7 +1538,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const openingType = filling != null && !ambiguousOpenings?.has(filling) ? file.entities.get(filling)?.type : undefined;
     const verifiedOpeningHostId = (openingType === "IFCOPENINGELEMENT" || openingType === "IFCOPENINGSTANDARDCASE") && isIfcGuid(hostId) ? hostId : undefined;
     const measuredOpeningPlacement = measuresOpeningPositions && (entity === "IfcDoor" || entity === "IfcWindow" || general.includes("IfcDoor") || general.includes("IfcWindow"))
-      && geo.readsLocalPlacement(placementRef);
+      && local && geo.readsLocalPlacement(placementRef);
     const measuredOpeningBody = measuredOpeningPlacement && geo.readsRectangularBody(e.args[6]);
     const openings = openingsIn.get(e.id) ?? 0;
     const typeSets = type ? typeValues(type) : null;
@@ -1550,6 +1568,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
     const materialId = sets[UNMAPPED_PARAMETER_SET]?.[MATERIAL_ID_KEY] ?? sets.MutinyBIM_Type?.[MATERIAL_ID_KEY];
     const lengths = readLengths([...(type ? refs(type.args[5]) : []), ...(psetsOf.get(e.id) ?? [])]);
     const statedClassId = statedClassOf(sets[ELEMENT_SET]);
+    const axisOnly = entity === "IfcBeam" && sets[PLACEMENT_SET]?.SectionSource === "AxisOnly";
+    const axisWidth = lengths?.[PLACEMENT_SET]?.SectionWidth;
+    const axisDepth = lengths?.[PLACEMENT_SET]?.SectionDepth;
+    const axis = axisOnly && !hasShape && !shape.unread && local && geo.readsLocalPlacement(placementRef) && !refs(type?.args[6]).length &&
+      (sets[PLACEMENT_SET]?.SectionWidth === undefined || axisWidth !== undefined) &&
+      (sets[PLACEMENT_SET]?.SectionDepth === undefined || axisDepth !== undefined) ? geo.singleAxis(e.args[6], frame) : null;
     // A circular envelope on its own is insufficient. Use the declared trade size in the file's length unit.
     const diameter = entity === "IfcCableCarrierSegment" ? lengths?.MutinyBIM_Run?.diameter : undefined;
     const trade = diameter === undefined ? undefined : runSizeSchema.safeParse({
@@ -1563,16 +1587,23 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       ...(typeof storedRun?.materialId === "string" ? { materialId: storedRun.materialId } : {}),
       ...(typeof storedRun?.spec === "string" ? { spec: storedRun.spec } : {}),
     } : undefined;
+    // Its own layer set (or a usage of one), else its type's, unless it has a material of another kind of its own.
+    const ownLayers = layersOf.get(e.id);
+    const typeLayers = type && !ownMaterial.has(e.id) ? layersOf.get(type.id) : undefined;
+    const materialLayers = ownLayers !== undefined || typeLayers !== undefined
+      ? readMaterialLayers(file, ownLayers ?? (typeLayers as number), ownLayers !== undefined ? "occurrence" : "type", frame,
+        [...shape.extrusions.flatMap((x) => x.base.flatMap((q) => [q, { x: q.x + x.along.x, y: q.y + x.along.y, z: q.z + x.along.z }])), ...shape.points], scale) ?? undefined
+      : undefined;
     // Dedicated rules can place a whole from mesh or box points alone. Use the same
     // shape reading, including mapped fallback, even when no representation is named Body.
     if (hasShape && wholes.has(e.id) && isPhysicalEntity(entity)) drawnWholes.add(e.id);
     const physical = isPhysicalEntity(entity) && !wholes.has(e.id);
     if (physical && parent.has(e.id)) layers.set(products.length, e.id);
     // A separate IfcRelVoidsElement removes material even when the body alone is rectangular.
-    const evidence = physical && !openings && geo.readsLocalPlacement(placementRef)
+    const evidence = physical && !openings && local && geo.readsLocalPlacement(placementRef)
       ? boxEvidence(geo, frame, scale, e.args[6], type?.args[6]) : undefined;
     // A body of several separate solids, each traced on its own, for the classes that come in as their pieces.
-    const pieces = !evidence && physical && !openings && PIECED_ENTITIES.has(entity) && geo.readsLocalPlacement(placementRef)
+    const pieces = !evidence && physical && !openings && PIECED_ENTITIES.has(entity) && local && geo.readsLocalPlacement(placementRef)
       ? pieceEvidence(geo, frame, scale, e.args[6]) : undefined;
     const partExportClass = (evidence || pieces) && boxSchema && !uncertainType.has(e.id) ? partClassOf(e, entity, type, boxSchema) : undefined;
     const typeFamily = type?.type.endsWith("TYPE") ? str(type.args[TYPE_OWN_START - 1])?.trim() : null;
@@ -1605,6 +1636,12 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       geometry: { extrusions: shape.extrusions, bounds: boundsOf(shape.points), unread: shape.unread ?? (shape.topCut ? TOP_CUTS : shape.footCut ? FOOT_CUTS : shape.holed ? OUTLINE_WITH_HOLES : null), ...(evidence ? { boxEvidence: evidence } : {}), ...(pieces ? { pieces } : {}) },
       placement: local ? { origin: frame.o, xAxis: frame.x, zAxis: frame.z, bounds: boundsIn(frame, shape.points) } : null,
       ...(lineFace ? { lineFace } : {}),
+      ...(axisOnly ? { memberAxis: axis ? {
+        ends: axis,
+        ...(axisWidth !== undefined ? { widthMm: fromSI(axisWidth, "mm") } : {}),
+        ...(axisDepth !== undefined ? { depthMm: fromSI(axisDepth, "mm") } : {}),
+      } : null } : {}),
+      ...(sets[PLACEMENT_SET]?.SectionSource === "Catalogue" ? { catalogueProfile: true } : {}),
       ...(entity === "IfcColumn" && typeof topStorey === "string" && topStorey ? { topStoreyId: topStorey } : {}),
       ...(statedClassId ? { statedClassId } : {}),
       properties: sets,
@@ -1623,6 +1660,7 @@ export function readIfcSource(text: string, opts: IfcReadOptions): ImportSource 
       },
       material,
       ...(typeof materialId === "string" && materialId.trim() ? { materialId: materialId.trim() } : {}),
+      ...(materialLayers ? { materialLayers } : {}),
       ...(runSizing ? { runSizing } : {}),
       ports,
       ...(parts.length > 0 ? { parts } : {}),
