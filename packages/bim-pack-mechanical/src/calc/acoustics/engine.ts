@@ -5,10 +5,9 @@
  * measurement and not a rating.
  *
  * Every element answers twice per band: `db`, the published attenuation or null
- * when there is none to give, and `atLeast`, what may still be counted (0 when
- * nothing may). A result then has a value where everything is known, and an
- * upper limit everywhere: the most the sound can be when each unknown takes
- * nothing off.
+ * when there is none to give, and `atLeast`, the minimum supported loss.
+ * Missing manufacturer data could hide a gain. Without a minimum there is
+ * no upper bound on the sound reaching the room.
  */
 import type { Citation } from "@permitzip/bim-calc";
 import {
@@ -57,7 +56,7 @@ export interface DuctPiece extends PieceBase {
   readonly linerIn: number;
   readonly velocityFpm?: number;
   readonly flex?: boolean;
-  /** Insulated on the outside: Table C-33 doubles. */
+  /** External glass fiber, as specified by Table C-33. */
   readonly wrapped?: boolean;
 }
 export interface ElbowPiece extends PieceBase {
@@ -126,7 +125,7 @@ export interface PieceResult {
   /** Attenuation, dB, 63 to 8000 Hz. Null: withheld, and `withheld` says why. */
   readonly db: BandValues;
   /** What still counts toward the upper limit where `db` is null. */
-  readonly atLeast: readonly number[];
+  readonly atLeast: BandValues;
   readonly withheld: readonly string[];
   readonly notes: readonly string[];
   readonly cite: readonly Citation[];
@@ -135,7 +134,7 @@ export interface PieceResult {
 export interface PathResult {
   readonly pieces: readonly PieceResult[];
   readonly db: BandValues;
-  readonly atLeast: readonly number[];
+  readonly atLeast: BandValues;
   /** Bands where the 50 dB flanking limit took over. */
   readonly flankingLimited: readonly number[];
 }
@@ -144,17 +143,16 @@ export interface PathResult {
 const LINED_BESIDE_TOLERANCE_IN = 0.1;
 
 const none = (): (number | null)[] => eachBand(() => null);
-const zeros = (): number[] => eachBand(() => 0);
 const inches = (v: number) => `${Math.round(v * 100) / 100} in.`;
 const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
 
 function withheld(piece: PathPiece, why: string, cite: readonly Citation[] = []): PieceResult {
-  return result(piece, none(), zeros(), { withheld: [why], cite });
+  return result(piece, none(), none(), { withheld: [why], cite });
 }
 function result(
   piece: PathPiece,
   db: BandValues,
-  atLeast: readonly number[],
+  atLeast: BandValues,
   more: { readonly withheld?: readonly string[]; readonly notes?: readonly string[]; readonly cite: readonly Citation[] },
 ): PieceResult {
   return {
@@ -264,6 +262,7 @@ function ductResult(piece: DuctPiece, run: RunSoFar): PieceResult {
 interface Beside {
   readonly lined: boolean;
   readonly linedFt: number;
+  readonly velocityFpm: number;
   readonly sizeChange?: string;
 }
 const sides = (size: ClearSize): readonly number[] => ("diameterIn" in size ? [size.diameterIn] : [size.widthIn, size.heightIn].sort((a, b) => a - b));
@@ -277,6 +276,9 @@ export function sizeChangeText(from: ClearSize, to: ClearSize): string | undefin
 function besideElbow(path: readonly PathPiece[], i: number): Beside {
   /** Lined duct in a row from the elbow outward; another lined elbow carries the lining on. */
   const linedFt = (step: 1 | -1): number => {
+    // A declaration can describe an omitted leg, never overrule a known one.
+    const side = path[i + step];
+    if (side?.kind !== "duct" && side?.kind !== "elbow") return Number.POSITIVE_INFINITY;
     let ft = 0;
     for (let k = i + step; ; k += step) {
       const p = path[k];
@@ -291,6 +293,7 @@ function besideElbow(path: readonly PathPiece[], i: number): Beside {
   return {
     lined: isLinedDuct(before) && isLinedDuct(after),
     linedFt: Math.min(linedFt(-1), linedFt(1)),
+    velocityFpm: Math.max(...[before, after].map((p) => p?.kind === "duct" ? p.velocityFpm ?? 0 : 0)),
     ...(change !== undefined ? { sizeChange: change } : {}),
   };
 }
@@ -305,15 +308,15 @@ function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
     return known(piece, UNLINED_ELBOW_DB, cite);
   }
   if (!near(piece.linerIn, TABLE_LINER_IN, 0.05)) return withheld(piece, `The lined elbow values are for a 1 in. liner; this one is ${inches(piece.linerIn)}.`, cite);
-  if (piece.velocityFpm !== undefined && piece.velocityFpm >= LINED_MAX_VELOCITY_FPM) {
-    return withheld(piece, `The liner data is for airflow under 2,000 fpm; this elbow runs at ${Math.round(piece.velocityFpm).toLocaleString("en-US")} fpm.`, cite);
+  const speed = Math.max(piece.velocityFpm ?? 0, beside.velocityFpm);
+  if (speed >= LINED_MAX_VELOCITY_FPM) {
+    return withheld(piece, `The liner data is for airflow under 2,000 fpm; the turn or an adjacent duct runs at ${Math.round(speed).toLocaleString("en-US")} fpm.`, cite);
   }
   if (!(piece.ductLinedBothSides ?? beside.lined)) {
     return withheld(piece, "The lined elbow values need a 1 in. liner in the duct on both sides of the elbow as well. Line both legs, or add them to the path.", cite);
   }
   if (piece.turnIn === null) return withheld(piece, "Give the clear dimension in the plane of the turn; the part's connectors don't say which side turns.", cite);
-  // Ends said to be lined, with no length given, are taken at their word.
-  const linedFt = piece.linedBesideFt ?? (piece.ductLinedBothSides === undefined ? beside.linedFt : Number.POSITIVE_INFINITY);
+  const linedFt = Math.min(piece.linedBesideFt ?? Number.POSITIVE_INFINITY, beside.linedFt);
   if (linedFt * 12 < piece.turnIn - LINED_BESIDE_TOLERANCE_IN) {
     return withheld(piece, `The lined elbow values are for lined duct on both sides, and one side has only ${inches(linedFt * 12)} of it, less than the ${inches(piece.turnIn)} clear width of the turn (a limit this calc sets; the source gives no length). Give a tested insertion loss for the piece.`, cite);
   }
@@ -323,11 +326,21 @@ function elbowResult(piece: ElbowPiece, beside: Beside): PieceResult {
   return known(piece, row.db, cite, [`${inches(piece.turnIn)} clear in the plane of the turn`]);
 }
 
-function endReflectionResult(piece: EndReflectionPiece, straightBeforeFt: number, flexBefore: boolean): PieceResult {
+function endReflectionResult(piece: EndReflectionPiece, path: readonly PathPiece[], i: number): PieceResult {
+  // A split, turn or size transition ends the straight leg. A stated length
+  // can describe an omitted leg, but cannot lengthen one already in the path.
+  let straightBeforeFt = 0;
+  for (let k = i - 1; k >= 0; k--) {
+    const leg = path[k];
+    if (leg?.kind !== "duct" || leg.flex || sizeChangeText(leg.size, piece.size)) break;
+    straightBeforeFt += leg.lengthFt;
+  }
+  const prev = path[i - 1];
   const cite = [SOUND_CITES.endReflection];
-  if (flexBefore) return withheld(piece, "End reflection doesn't apply where flexible duct joins the outlet.", cite);
+  if (prev?.kind === "duct" && prev.flex) return withheld(piece, "End reflection doesn't apply where flexible duct joins the outlet.", cite);
   const d = "diameterIn" in piece.size ? piece.size.diameterIn : (piece.size.widthIn + piece.size.heightIn) / 2;
-  const straight = piece.straightFt ?? straightBeforeFt;
+  const stated = piece.straightFt ?? straightBeforeFt;
+  const straight = prev?.kind === "duct" ? Math.min(stated, straightBeforeFt) : stated;
   const least = (END_REFLECTION_MIN_DIAMETERS * d) / 12;
   if (straight < least - 1e-6) {
     return withheld(piece, `End reflection needs at least 3 diameters of straight duct before the opening: ${round1(least)} ft here, and there is ${round1(straight)} ft.`, cite);
@@ -371,26 +384,30 @@ function plenumResult(piece: PlenumPiece): PieceResult {
   if (low.length > 0) why.push(`${bandWords(low)}: the wavelength is more than twice the ${inches(piece.outletLongestIn)} opening, where the chamber equation isn't reliable (a limit this calc sets; the source gives none).`);
   if (noData.length > 0) why.push(`${bandWords(noData)}: a plenum surface has no absorption value.`);
   if (nothing.length > 0) why.push(`${bandWords(nothing)}: the plenum absorbs too little for the equation to give an attenuation.`);
-  return result(piece, db, db.map((v) => v ?? 0), { cite, withheld: why });
+  return result(piece, db, db, { cite, withheld: why });
 }
 /** At 70°F (UFC 3-450-01, Equation A-15). */
 export const SPEED_OF_SOUND_FPS = 49.03 * Math.sqrt(460 + 70);
 
 function dataResult(piece: DataPiece): PieceResult {
   const missing = OCTAVE_BANDS_HZ.flatMap((_, b) => (bandAt(piece.insertionLossDb, b) === null ? [b] : []));
-  return result(piece, eachBand((b) => bandAt(piece.insertionLossDb, b)), eachBand((b) => bandAt(piece.insertionLossDb, b) ?? 0), {
+  const db = eachBand((b) => bandAt(piece.insertionLossDb, b));
+  return result(piece, db, db, {
     cite: [{ source: "method", code: "Entered data", edition: null, clause: piece.source, text: `Entered data: ${piece.source}` }],
     withheld: missing.length > 0 ? [`No value entered at ${bandWords(missing)}.`] : [],
   });
 }
 
-const isLinedDuct = (p: PathPiece | undefined): boolean => (p?.kind === "duct" || p?.kind === "elbow") && near(p.linerIn, TABLE_LINER_IN, 0.05);
+const isLinedDuct = (p: PathPiece | undefined): boolean => ((p?.kind === "duct" && !p.flex) || p?.kind === "elbow") && near(p.linerIn, TABLE_LINER_IN, 0.05);
+
+/** Insertion losses are additive in dB, including negative values (gain). */
+function sumLosses(values: BandValues): number | null {
+  return values.every((v): v is number => v !== null) ? values.reduce((sum, v) => sum + v, 0) : null;
+}
 
 /** Attenuation along a path, in the order the sound meets the pieces. */
 export function pathAttenuation(path: readonly PathPiece[]): PathResult {
   let run: RunSoFar = { shadedFt: 0 };
-  let straightFt = 0;
-  let flexBefore = false;
   /** Attenuation in each connected length of duct; a plenum starts another. */
   const stretches: PieceResult[][] = [[]];
   const pieces = path.map((piece, i): PieceResult => {
@@ -398,33 +415,26 @@ export function pathAttenuation(path: readonly PathPiece[]): PathResult {
     switch (piece.kind) {
       case "duct":
         r = ductResult(piece, run);
-        straightFt = piece.flex ? 0 : straightFt + piece.lengthFt;
-        flexBefore = piece.flex === true;
         break;
       case "elbow":
         r = elbowResult(piece, besideElbow(path, i));
         run = { shadedFt: 0 };
-        straightFt = 0;
-        flexBefore = false;
         break;
       case "branch":
         r = known(piece, eachBand(() => 10 * Math.log10(piece.totalAreaIn2 / piece.branchAreaIn2)), [SOUND_CITES.branch]);
         break;
       case "end_reflection":
-        r = endReflectionResult(piece, straightFt, flexBefore);
+        r = endReflectionResult(piece, path, i);
         break;
       case "plenum":
         r = plenumResult(piece);
         run = { shadedFt: 0 };
-        straightFt = 0;
-        flexBefore = false;
         break;
       case "data":
         r = dataResult(piece);
         break;
       case "unread":
         r = withheld(piece, piece.why);
-        straightFt = 0;
         break;
     }
     if (piece.kind === "plenum") stretches.push([r], []);
@@ -436,23 +446,18 @@ export function pathAttenuation(path: readonly PathPiece[]): PathResult {
   const totals = stretches.map((stretch) => {
     const connected = stretch[0]?.kind !== "plenum";
     return eachBand((b) => {
-      const atLeast = stretch.reduce((sum, r) => sum + (r.atLeast[b] ?? 0), 0);
-      const db = stretch.reduce<number | null>((sum, r) => {
-        const v = bandAt(r.db, b);
-        return sum === null || v === null ? null : sum + v;
-      }, 0);
-      if (!connected || (db ?? atLeast) <= FLANKING_LIMIT_DB) return { atLeast, db };
-      flankingLimited.add(b);
-      return { atLeast: Math.min(atLeast, FLANKING_LIMIT_DB), db: FLANKING_LIMIT_DB };
+      // A cap on known attenuation cannot supply a missing value.
+      const db = sumLosses(stretch.map((r) => bandAt(r.db, b)));
+      const atLeast = sumLosses(stretch.map((r) => bandAt(r.atLeast, b)));
+      if (connected && atLeast !== null && atLeast > FLANKING_LIMIT_DB) flankingLimited.add(b);
+      const capped = (v: number | null) => connected && v !== null ? Math.min(v, FLANKING_LIMIT_DB) : v;
+      return { db: capped(db), atLeast: capped(atLeast) };
     });
   });
   return {
     pieces,
-    db: eachBand((b) => totals.reduce<number | null>((sum, t) => {
-      const v = t[b]?.db ?? null;
-      return sum === null || v === null ? null : sum + v;
-    }, 0)),
-    atLeast: eachBand((b) => totals.reduce((sum, t) => sum + (t[b]?.atLeast ?? 0), 0)),
+    db: eachBand((b) => sumLosses(totals.map((t) => t[b]?.db ?? null))),
+    atLeast: eachBand((b) => sumLosses(totals.map((t) => t[b]?.atLeast ?? null))),
     flankingLimited: [...flankingLimited].sort((a, b) => a - b),
   };
 }
@@ -540,7 +545,7 @@ export interface Levels {
   readonly atLeast: BandValues;
 }
 
-/** Adds levels by energy. A part unknown in a band leaves the sum unknown there, but not its limits. */
+/** Adds levels by energy. Known sources always contribute to the lower bound. */
 export function addLevels(parts: readonly Levels[]): Levels {
   const all = (pick: (l: Levels) => BandValues) =>
     eachBand((b) => {
@@ -568,7 +573,8 @@ export function levelsInRoom(power: BandValues, path: PathResult | null, room: B
     atMost: eachBand((b) => {
       const p = bandAt(power, b);
       const r = bandAt(room, b);
-      return p === null || r === null ? null : p - (path?.atLeast[b] ?? 0) + r + more;
+      const a = path ? bandAt(path.atLeast, b) : 0;
+      return p === null || a === null || r === null ? null : p - a + r + more;
     }),
     atLeast: db,
   };
@@ -623,7 +629,7 @@ export interface NoiseRating {
   readonly text: string;
 }
 
-const wholeNc = (v: number) => Math.ceil(v - 0.05);
+const wholeNc = (v: number) => Math.ceil(v - 1e-9);
 
 /** NC and dBA of the sound in a room, with limits where a band is missing. */
 export function rateNoise(levels: Levels): NoiseRating {
@@ -663,8 +669,8 @@ export function againstTarget(target: { readonly nc?: number; readonly dba?: num
       const v = bandAt(levels.atLeast, b);
       return v === null ? [] : [v + (A_WEIGHTING_DB[b] ?? 0)];
     }));
-    const over = knownSum !== null && knownSum > target.dba + 0.05;
-    const met = rating.dbaAtMost !== null && rating.dbaAtMost <= target.dba + 0.05;
+    const over = knownSum !== null && knownSum > target.dba + 1e-9;
+    const met = rating.dbaAtMost !== null && rating.dbaAtMost <= target.dba + 1e-9;
     verdicts.push(over ? "over" : met ? "met" : "not_proven");
   }
   if (verdicts.includes("over")) return "over";
@@ -694,15 +700,7 @@ export function throughArea(levelDb: BandValues, areaFt2: number, lossDb: BandVa
     const r = bandAt(roomConstantFt2, b);
     return level === null || loss === null || r === null || r <= 0 ? null : level - loss + 10 * Math.log10(0.25 + areaFt2 / r);
   });
-  return {
-    db,
-    atMost: eachBand((b) => {
-      const level = bandAt(levelDb, b);
-      const r = bandAt(roomConstantFt2, b);
-      return bandAt(db, b) ?? (level === null || r === null || r <= 0 ? null : level + 10 * Math.log10(0.25 + areaFt2 / r));
-    }),
-    atLeast: db,
-  };
+  return { db, atMost: db, atLeast: db };
 }
 
 /** Mean of the four speech bands (500 to 4000 Hz); null unless all four are known. */

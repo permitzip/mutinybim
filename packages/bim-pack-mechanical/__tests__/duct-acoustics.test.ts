@@ -19,7 +19,9 @@ import type { ModelState } from "@permitzip/bim-kernel";
 import { DUCT_ACOUSTIC_CALCS, type DuctAcousticsDetail, type RoomCrosstalkDetail } from "../src/calc/acoustics";
 import { sumDb, type BandValues } from "../src/calc/acoustics/bands";
 import {
+  againstTarget,
   dba,
+  rateNoise,
   levelsInRoom,
   linedPerFt,
   noiseCriterion,
@@ -87,7 +89,10 @@ describe("published worked example: UFC 3-450-01 C-11.2, classroom", () => {
     // The published end reflection counts a 3 ft drop of 10 in. duct as long enough (3.6 diameters).
     const p = pathAttenuation(PATH);
     within(p.db, [44, 42, 53 - 3, 50, 50, 50, 50], 2);
-    expect(p.flankingLimited).toEqual([2, 3, 4, 5, 6, 7]);
+    expect(p.flankingLimited).toEqual([2, 3, 4, 5, 6]);
+    // The supplier gave no 8000 Hz loss for the round leg.
+    expect(p.db[7]).toBeNull();
+    expect(p.atLeast[7]).toBeNull();
   });
 
   it("the room level from the fan and one diffuser, then four", () => {
@@ -208,6 +213,17 @@ describe("what is withheld, and why", () => {
     expect(why(end, [duct(12, 12, 2), duct(12, 12, 2)]).db[0]).toBe(14);
   });
 
+  it("counts only uninterrupted duct serving the outlet for end reflection", () => {
+    const end: PathPiece = { kind: "end_reflection", label: "Outlet", size: { widthIn: 12, heightIn: 12 }, mounting: "hard_surface" };
+    const trunk = duct(12, 12, 8, 0);
+    const branch: PathPiece = { kind: "branch", label: "Tee", branchAreaIn2: 144, totalAreaIn2: 288 };
+    expect(why(end, [trunk, branch, duct(12, 12, 1, 0)]).db).toEqual(nothing);
+    expect(why(end, [trunk, branch, duct(12, 12, 3, 0)]).db[0]).toBe(13);
+    expect(why(end, [trunk, end]).db).toEqual(nothing);
+    expect(why(end, [duct(24, 18, 10, 0), duct(12, 12, 1, 0)]).db).toEqual(nothing);
+    expect(why({ ...end, straightFt: 10 }, [duct(12, 12, 1, 0)]).db).toEqual(nothing);
+  });
+
   // A short lined boot: a 20 x 20 clear throat that turns into a shallower leg open to the ceiling space.
   it.each([
     [6, 5, 12],
@@ -221,12 +237,15 @@ describe("what is withheld, and why", () => {
     expect(p.pieces[3]?.withheld.join(" ")).toMatch(/at least 3 diameters of straight duct/);
   });
 
-  it("an elbow with too little lined duct beside it, unless the call says both sides are lined", () => {
+  it("an elbow with too little lined duct beside it, even if both sides are lined", () => {
     const at = (rise: number, more: Partial<ElbowPiece> = {}) => pathAttenuation([duct(20, 20, rise), elbow(20, { ductLinedBothSides: undefined, ...more }), duct(20, 20, 4)]).pieces[1];
     expect(at(0.5)?.db).toEqual(nothing);
     expect(at(0.5)?.withheld.join(" ")).toMatch(/only 6 in\. of it, less than the 20 in\. clear width/);
     expect(at(20 / 12)?.db[4]).toBe(4);
-    expect(at(0.5, { ductLinedBothSides: true })?.db[4]).toBe(4);
+    expect(at(0.5, { ductLinedBothSides: true })?.db).toEqual(nothing);
+    expect(pathAttenuation([elbow(20)]).db[4]).toBe(4);
+    const fast = { ...duct(20, 20, 4), velocityFpm: 2000 };
+    expect(pathAttenuation([fast, elbow(20)]).pieces[1]?.db).toEqual(nothing);
   });
 
   it("8000 Hz in lined duct, with only the sheet metal counted toward the limit", () => {
@@ -295,6 +314,42 @@ describe("mech.duct_acoustics", () => {
     expect(r.messages.join("\n")).toMatch(/no sound power given at 63 and 8000 Hz/);
   });
 
+  it("evaluates noise targets before rounding the displayed result", () => {
+    const levels = (at1k: number) => {
+      const db = [-50, -50, -50, -50, at1k, -50, -50, -50];
+      return { db, atMost: db, atLeast: db };
+    };
+    const precise = levels(36.01);
+    expect(againstTarget({ nc: 35 }, rateNoise(precise), precise)).toBe("over");
+    expect(againstTarget({ dba: 36 }, rateNoise(precise), precise)).toBe("over");
+    expect(againstTarget({ nc: 35 }, rateNoise(levels(36)), levels(36))).toBe("met");
+  });
+
+  it("never turns a missing manufacturer loss into a passing upper bound, even past the flanking limit", () => {
+    const data = (loss: number | null) => ({
+      kind: "data", label: "Silencer", source: "Catalog", insertion_loss_db: [0, 0, 0, 0, loss, 0, 0, 0],
+    });
+    const estimate = (path: unknown[], power: number) => run<DuctAcousticsDetail>("mech.duct_acoustics", {
+      sources: [{ ...UNIT, path, power_db: [0, 0, 0, 0, power, 0, 0, 0] }],
+      room: { distance_ft: 5, room_constant_ft2: Array(8).fill(300) }, target: { dba: 35, source: "Brief" },
+    }).detail.room;
+    for (const [path, power] of [[[data(null)], 40], [[data(55), data(null)], 90]] as const) {
+      const r = estimate([...path], power);
+      expect(r?.target?.verdict).toBe("not_proven");
+      expect(r?.levelDb[4]).toBeNull();
+      expect(r?.atMostDb[4]).toBeNull();
+      expect(r?.dbaAtMost).toBeNull();
+    }
+    expect(estimate([data(-5)], 40)?.target?.verdict).toBe("over");
+    expect(estimate([data(55), data(-10)], 90)?.target?.verdict).toBe("over");
+    expect(estimate([data(0)], 40)?.target?.verdict).toBe("met");
+  });
+
+  it("rejects counting a single outlet twice", () => {
+    const outlet = { kind: "end_reflection", clear_width_in: 12, clear_height_in: 12, mounting: "hard_surface", straight_before_ft: 3 };
+    expect(registry.run({ calc: "mech.duct_acoustics", inputs: { path: [outlet, outlet] }, model: MODEL }).ok).toBe(false);
+  });
+
   it("needs the source of a sound power, and a source for a room", () => {
     const { source: _source, ...unsourced } = UNIT;
     expect(registry.run({ calc: "mech.duct_acoustics", inputs: { sources: [unsourced] }, model: MODEL }).ok).toBe(false);
@@ -331,10 +386,22 @@ describe("mech.room_crosstalk", () => {
     expect(run1.ok && run1.run.values.some((v) => /stc/i.test(v.key + v.label))).toBe(false);
   });
 
+  it("does not assume zero transmission loss for unreported partition bands", () => {
+    const r = run<RoomCrosstalkDetail>("mech.room_crosstalk", {
+      from: { name: "A", level_db: LEVEL, source: "Test level", opening_ft2: 1 }, path: [], to: TO,
+      partition: { area_ft2: 100, transmission_loss_db: [15, 20, 30, 40, null, 45, 45, 45], source: "Test report" },
+    });
+    expect(r.detail.differenceAtLeastDb[4]).toBeNull();
+    expect(r.detail.speechDifferenceAtLeastDb).toBeNull();
+    expect(r.messages.join(" ")).toMatch(/partition.*1000 Hz/i);
+  });
+
   it("withholds the speech band difference when one of its bands is unknown", () => {
     const r = run<RoomCrosstalkDetail>("mech.room_crosstalk", { from: { name: "A", level_db: LEVEL, source: "Test level", opening_ft2: 1 }, path: [{ kind: "data", label: "Silencer", insertion_loss_db: [5, 10, 20, 30, 35, null, 30, 20], source: "Test data" }], to: TO });
     expect(r.detail.speechDifferenceDb).toBeNull();
-    expect(r.detail.speechDifferenceAtLeastDb).toBeGreaterThan(20);
+    expect(r.detail.differenceAtLeastDb[4]).toBeGreaterThan(20);
+    expect(r.detail.differenceAtLeastDb[5]).toBeNull();
+    expect(r.detail.speechDifferenceAtLeastDb).toBeNull();
     expect(r.messages.join("\n")).toMatch(/speech band difference is withheld/);
   });
 });

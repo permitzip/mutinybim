@@ -50,14 +50,16 @@ const clearSize = {
   clear_diameter_in: positive.optional(),
 };
 type ClearInput = { clear_width_in?: number | undefined; clear_height_in?: number | undefined; clear_diameter_in?: number | undefined };
-const oneSize = (v: ClearInput) => (v.clear_diameter_in !== undefined) !== (v.clear_width_in !== undefined && v.clear_height_in !== undefined);
+const oneSize = (v: ClearInput) => v.clear_diameter_in !== undefined
+  ? v.clear_width_in === undefined && v.clear_height_in === undefined
+  : v.clear_width_in !== undefined && v.clear_height_in !== undefined;
 const SIZE_MESSAGE = { message: "Give clear_width_in and clear_height_in, or clear_diameter_in." };
 const label = text.optional();
 
 const pathItem = z.union([
   z.object({
     kind: z.literal("duct"), label, ...clearSize, length_ft: nonnegative, liner_in: nonnegative.default(0),
-    velocity_fpm: nonnegative.optional(), flex: z.boolean().optional(), wrapped: z.boolean().optional().describe("Insulated on the outside."),
+    velocity_fpm: nonnegative.optional(), flex: z.boolean().optional(), wrapped: z.boolean().optional().describe("Confirmed external glass fiber insulation (Table C-33)."),
   }).strict().refine(oneSize, SIZE_MESSAGE),
   z.object({
     kind: z.literal("elbow"), label, shape: z.enum(["rect", "round"]).default("rect"),
@@ -81,7 +83,19 @@ const pathItem = z.union([
     vanes: z.boolean().optional(), duct_lined_both_sides: z.boolean().optional(),
   }).strict(),
 ]);
-const path = z.array(pathItem).max(200);
+const path = z.array(pathItem).max(200).superRefine((items, ctx) => {
+  const seen = new Set<string>();
+  items.forEach((piece, i) => {
+    if (piece.kind === "element") {
+      if (seen.has(piece.element_id)) ctx.addIssue({ code: "custom", path: [i, "element_id"], message: "This element is already included in this sound path." });
+      seen.add(piece.element_id);
+    }
+    const next = items[i + 1];
+    if (piece.kind === "end_reflection" && next && next.kind !== "plenum") {
+      ctx.addIssue({ code: "custom", path: [i], message: "End reflection belongs once at the outlet of a duct, into a room or plenum." });
+    }
+  });
+});
 type PathInput = z.output<typeof path>;
 
 const roomFields = {
@@ -145,14 +159,14 @@ export interface SoundPathDetail {
   readonly pieces: readonly SoundPieceDetail[];
   /** dB, 63 to 8000 Hz; null where a piece is withheld. */
   readonly attenuationDb: BandValues;
-  /** What the known pieces take off, counting nothing for a withheld one. */
+  /** Minimum loss by band. Null when no lower bound is known. */
   readonly atLeastDb: BandValues;
 }
 export interface RoomSoundDetail extends NoiseRating {
   readonly roomConstantFt2: BandValues;
   readonly roomFactorDb: BandValues;
   readonly levelDb: BandValues;
-  /** The most the level can be when each withheld piece takes nothing off. */
+  /** Upper level bound where every piece has a supported minimum loss. */
   readonly atMostDb: BandValues;
   readonly target: { readonly nc?: number; readonly dba?: number; readonly source: string; readonly verdict: TargetVerdict } | null;
 }
@@ -178,7 +192,7 @@ export interface RoomCrosstalkDetail {
   readonly atMostDb: BandValues;
   /** Source room level less receiving room level. */
   readonly levelDifferenceDb: BandValues;
-  /** What the difference is at least, when each withheld piece takes nothing off. */
+  /** Lower bound on the level difference where all paths have an upper level bound. */
   readonly differenceAtLeastDb: BandValues;
   readonly speechDifferenceDb: number | null;
   readonly speechDifferenceAtLeastDb: number | null;
@@ -411,6 +425,10 @@ export const roomCrosstalk = defineCalc({
     const missing = unknown(input.from.level_db);
     if (missing.length > 0) issues.push({ severity: "warning", message: `${input.from.name}: no level given at ${bandWords(missing)}, so the result there is withheld.`, cite: [] });
     if (!input.partition) issues.push({ severity: "warning", message: "Only the path through the openings is counted. Give the partition's transmission loss per band to add the wall beside it.", cite: [SOUND_CITES.roomToRoom] });
+    else {
+      const absent = unknown(input.partition.transmission_loss_db);
+      if (absent.length) issues.push({ severity: "warning", message: `Partition transmission loss is missing at ${bandWords(absent)}. No level difference can be guaranteed there.`, cite: [SOUND_CITES.roomToRoom] });
+    }
     if (input.ceiling) {
       issues.push({ severity: "warning", message: `The ceiling's CAC ${input.ceiling.cac} (${input.ceiling.source}) is recorded and not combined: CAC is one number for a ceiling and its plenum as tested, not a loss per band. Enter the ceiling's transmission loss as part of the partition, or as a data piece on its own path.`, cite: [] });
     }

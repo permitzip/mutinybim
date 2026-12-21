@@ -64,6 +64,7 @@ describe("a duct run read for sound", () => {
 
   it("reads the elbow's clear dimension in the plane of the turn, with lined duct on both sides", () => {
     const elbow = pieceFromModel(model, { elementId: "ra-f1" });
+    expect(pieceFromModel(model, { elementId: "ra-f1", ductLinedBothSides: true })).toEqual(elbow);
     expect(elbow).toMatchObject({ kind: "elbow", shape: "rect", angleDeg: expect.closeTo(90, 6), linerIn: 1, ductLinedBothSides: true, linedBesideFt: expect.any(Number) });
     expect(elbow).not.toHaveProperty("sizeChange");
     // The level leg lies flat, 20 wide by 14 high, so a rise turns it on the 14 in. height: 12 in. clear.
@@ -87,6 +88,23 @@ describe("a duct run read for sound", () => {
     const byId = ask(["ra-s1", "ra-f1", "ra-s2"].map((element_id) => ({ kind: "element", element_id })));
     expect(byId).toEqual(ask(entered));
     expect(byId?.[4]).toBeGreaterThan(10);
+  });
+
+  it("counts a modeled run once per path, while allowing two sources to share the same duct", () => {
+    const registry = new CalcRegistry();
+    for (const c of DUCT_ACOUSTIC_CALCS) registry.register(c);
+    const leg = { kind: "element", element_id: "ra-s1" };
+    const source = { name: "Fan", power_db: Array(8).fill(60), source: "Catalog", path: [leg] };
+    const ask = (sources: unknown[]) => registry.run({ calc: "mech.duct_acoustics", inputs: { sources }, model });
+    expect(ask([source, { ...source, name: "Fan 2" }]).ok).toBe(true);
+    expect(ask([{ ...source, path: [leg, { ...leg, label: "Again" }] }]).ok).toBe(false);
+  });
+
+  it("does not infer glass fiber from a generic exterior wrap", () => {
+    const wrapped = returnRun({ kind: "wrap", thicknessMm: IN, material: "Elastomeric foam" });
+    expect(pieceFromModel(wrapped, { elementId: "ra-s1" })).not.toMatchObject({ wrapped: true });
+    const glass = returnRun({ kind: "wrap", thicknessMm: IN, material: "Glass fiber" });
+    expect(pieceFromModel(glass, { elementId: "ra-s1" })).toMatchObject({ wrapped: true });
   });
 
   it("withholds a bare elbow and a missing element in words", () => {

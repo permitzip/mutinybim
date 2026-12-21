@@ -80,7 +80,8 @@ export function pieceFromModel(model: ModelState, item: ModelPieceItem): PathPie
       linerIn: linerOf(el),
       ...velocityOf(elements, el),
       ...(el.flex ? { flex: true } : {}),
-      ...(el.insulation?.kind === "wrap" ? { wrapped: true } : {}),
+      // UFC Table C-33 doubles natural loss for external glass fiber only.
+      ...(el.insulation?.kind === "wrap" && /^(?:fiber[ -]?glass|glass[ -]?fi(?:ber|bre))(?: blanket)?$/i.test(el.insulation.material?.trim() ?? "") ? { wrapped: true } : {}),
     };
   }
   if (el.kind === "run_fitting") return elbowFromRun(elements, el, item);
@@ -116,9 +117,10 @@ function elbowFromRun(elements: Elements, fitting: RunFitting, item: ModelPieceI
     vanes: resolved?.family.loss === "vaned_elbow",
     ...(sizeChange !== undefined ? { sizeChange } : {}),
     ...(speeds.length > 0 ? { velocityFpm: Math.max(...speeds) } : {}),
-    ...(item.ductLinedBothSides !== undefined
-      ? { ductLinedBothSides: item.ductLinedBothSides }
-      : legs.length === 2 ? { ductLinedBothSides: legs.every((s) => Math.abs(linerOf(s) - linerIn) < 0.05), linedBesideFt: Math.min(...legs.map((s) => straightPiece(elements, s).lengthMm / MM_PER_FT)) } : {}),
+    ...(legs.length === 2 || item.ductLinedBothSides !== undefined ? {
+      ductLinedBothSides: item.ductLinedBothSides !== false && legs.every((s) => !s.flex && Math.abs(linerOf(s) - linerIn) < 0.05),
+    } : {}),
+    ...(legs.length ? { linedBesideFt: Math.min(...legs.map((s) => straightPiece(elements, s).lengthMm / MM_PER_FT)) } : {}),
   };
 }
 

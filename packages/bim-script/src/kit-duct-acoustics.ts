@@ -62,7 +62,7 @@ export interface SoundIssue {
 export interface SoundPathResult {
   readonly pieces: readonly { readonly kind: string; readonly label: string; readonly elementId?: string; readonly attenuationDb: OctaveBandValues; readonly atLeastDb: OctaveBandValues; readonly withheld: readonly string[]; readonly notes: readonly string[]; readonly source: readonly string[] }[];
   readonly attenuationDb: OctaveBandValues;
-  /** What the known pieces take off, counting nothing for a withheld one. */
+  /** Minimum loss by band. Null when no lower bound is known. */
   readonly atLeastDb: OctaveBandValues;
 }
 export interface DuctAcousticsResult {

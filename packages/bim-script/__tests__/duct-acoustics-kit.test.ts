@@ -85,6 +85,21 @@ describe("mechanical.ductAcoustics", () => {
     expect(r.value?.issues.map((i) => i.message).join("\n")).toMatch(/no sound power given at 63 and 8000 Hz/);
   });
 
+  it("does not pass a room target with a missing silencer band", async () => {
+    const r = await inScript((ctx) => mechanical.ductAcoustics(ctx, {
+      sources: [{
+        name: "Fan", power: { 63: 0, 125: 0, 250: 0, 500: 0, 1000: 40, 2000: 0, 4000: 0, 8000: 0 }, source: "Test data",
+        path: [{ kind: "data", label: "Silencer", source: "Test report", insertionLoss: { 63: 0, 125: 0, 250: 0, 500: 0, 2000: 0, 4000: 0, 8000: 0 } }],
+      }],
+      room: { distance: units.ft(5), roomConstantFt2: { 63: 300, 125: 300, 250: 300, 500: 300, 1000: 300, 2000: 300, 4000: 300, 8000: 300 } },
+      target: { dba: 35, source: "Brief" },
+    }));
+    expect(r.error).toBeUndefined();
+    expect(r.value?.sources[0]?.path.atLeastDb[4]).toBeNull();
+    expect(r.value?.room?.dbaAtMost).toBeNull();
+    expect(r.value?.room?.target?.verdict).toBe("not_proven");
+  });
+
   it("says what to change when a band or a measure is wrong", async () => {
     const band = await inScript((ctx) => mechanical.ductAcoustics(ctx, { sources: [{ name: "Fan", power: { 100: 50 } as never, source: "Test data" }] }));
     expect(band.error).toMatch(/Fan power has 100; the octave bands are 63, 125/);
