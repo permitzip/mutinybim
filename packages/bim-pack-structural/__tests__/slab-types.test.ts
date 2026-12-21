@@ -26,7 +26,7 @@ function types(m: Log) {
   m.ok({ type: "create_element_type", typeId: "t-s1", name: "S1", forKinds: ["slab"], size: { thicknessMm: 5 * IN }, values: { [K.mark]: "S1", [K.rebarSize]: "#4", [K.rebarSpacingMm]: 12 * IN, [K.rebarDirection]: "EW", [K.rebarLayer]: "top", [K.notes]: "TYPICAL SLAB" } });
   m.ok({ type: "create_element_type", typeId: "t-s2", name: "S2", forKinds: ["slab"], size: { thicknessMm: 8 * IN }, values: { [K.mark]: "S2", [K.rebarSize]: "#5", [K.rebarSpacingMm]: 12 * IN, [K.rebarDirection]: "EW", [K.rebarLayer]: "both", [K.notes]: "ON PREPARED SUBGRADE" } });
 }
-function slab(m: Log, id: string, outline: ReturnType<typeof rect>, typeId?: string, offsetMm = 0, extra: Record<string, unknown> = {}) {
+function slab(m: Log, id: string, outline: ReturnType<typeof rect>, typeId?: string, offsetMm = 0, extra: Record<string, string | number | boolean> = {}) {
   m.ok({ type: "create_element", elementId: id, kind: "slab", levelId: "L1", placement: { kind: "area", outline }, ...(typeId ? { typeId } : { size: { thicknessMm: 6 * IN } }), values: { "material.id": "architecture.concrete_slab", ...extra } });
   // The described face is the top; its height above the level is the slab's own, not its type's.
   m.ok({ type: "set_element_placement", elementId: id, placement: { kind: "area", levelId: "L1", outline, offsetMm, vertical: "top" } });
@@ -39,7 +39,7 @@ const get = (m: ModelState, id: string): Slab => {
 function fixture(): Log {
   const m = twoLevels("slab-types");
   // Level 1 sits at 0; raise it to 100 ft so TOSC reads as in a drawing.
-  m.ok({ type: "update_level", levelId: "L1", elevationMm: 100 * FT } as never);
+  m.ok({ type: "update_level", levelId: "L1", elevationMm: 100 * FT });
   types(m);
   slab(m, "a", rect(0, 0, 10 * FT, 10 * FT), "t-s1");
   slab(m, "b", rect(20 * FT, 0, 10 * FT, 10 * FT), "t-s1", -6 * IN);
@@ -92,6 +92,13 @@ describe("slab tags: one style, two annotation choices", () => {
     const spec: TagSpec = { elementId: id, template: "auto", leader: true, styleId: "ts-slab" };
     return withModelStatePacks(m.head, () => tagLines(m.head, spec));
   };
+
+  it("retains fractional depressions and falls back to a direct note if there is no type key", () => {
+    const m = fixture();
+    m.ok({ type: "set_element_values", elementIds: ["d"], values: { [K.annotation]: "mark" } });
+    m.ok({ type: "set_element_placement", elementId: "d", placement: { kind: "area", levelId: "L1", outline: rect(60 * FT, 0, 10 * FT, 10 * FT), offsetMm: -IN / 4, vertical: "top" } });
+    expect(tagOf(m, "d")).toEqual(["TOSC EL = 99'-11 3/4\"", '6" CONC SLAB.']);
+  });
 
   it("defaults to the direct note: TOSC line, the sentence, and no type key", () => {
     const m = fixture();
@@ -151,8 +158,8 @@ describe("slab legend and quantities", () => {
 
   it("the legend can be limited to one group of slabs", () => {
     const m = fixture();
-    m.ok({ type: "create_group", groupId: "g", name: "Plan", description: "", defaultVisibility: "show" } as never);
-    m.ok({ type: "assign_elements_to_group", ids: ["c"], groupId: "g" } as never);
+    m.ok({ type: "create_group", groupId: "g", name: "Plan", description: "", defaultVisibility: "show" });
+    m.ok({ type: "assign_elements_to_group", ids: ["c"], groupId: "g" });
     expect(rows(m, slabLegendSchedule({ groupId: "g" })).result.elementIds).toEqual([["c"]]);
   });
 
@@ -168,6 +175,30 @@ describe("slab legend and quantities", () => {
     const sqft = (ids: readonly string[]) => Math.round(ids.reduce((s, id) => s + (area.values[r.set.elementIds.indexOf(id)] ?? 0), 0) / SQFT_M2);
     expect(Object.fromEntries(r.result.elementIds.filter((ids) => ids.length > 0).map((ids) => [[...ids].sort().join("+"), sqft(ids)]))).toEqual({ "a+b": 200, c: 200, d: 100 });
     expect(sqft(r.result.elementIds.flat())).toBe(500);
+  });
+
+  it("does not take off timber or a layered assembly as solid concrete", () => {
+    const m = fixture();
+    m.ok({ type: "set_element_values", elementIds: ["a"], values: { "material.id": "architecture.wood_oak" } });
+    m.ok({ type: "set_element_values", elementIds: ["c"], values: { "material.layer_set": "custom-floor" } });
+    expect(note(m, "a")).not.toContain("CONC");
+    expect(slabToscText(m.head.elements, get(m.head, "a"), "imperial")).toBeNull();
+    expect(rows(m, slabQuantitySchedule()).result.elementIds.flat().sort()).toEqual(["b", "d"]);
+  });
+
+  it("deducts the opening from both area and volume and formats in the model's units", () => {
+    const m = fixture();
+    m.ok({ type: "set_element_placement", elementId: "a", placement: { kind: "area", levelId: "L1", outline: rect(0, 0, 10 * FT, 10 * FT), holes: [rect(FT, FT, 2 * FT, 3 * FT)], offsetMm: 0, vertical: "top" } });
+    const def = slabQuantitySchedule();
+    const r = rows(m, def);
+    const area = col(r, "qto.area");
+    const volume = col(r, "qto.volume");
+    if (area?.type !== "quantity" || volume?.type !== "quantity") throw new Error("Missing slab quantities");
+    // The grouped S1 row includes b (100 ft²) and a (100 minus the 6 ft² opening).
+    const index = r.set.elementIds.indexOf("a");
+    expect(area.values[index]).toBeCloseTo(194 * 0.3048 ** 2, 7);
+    expect(volume.values[index]).toBeCloseTo(194 * 0.3048 ** 2 * 0.127, 7);
+    expect(def.columns.filter((c) => c.kind === "field" && c.unit !== undefined)).toHaveLength(0);
   });
 
   it("changing a slab's annotation style does not change one quantity", () => {
