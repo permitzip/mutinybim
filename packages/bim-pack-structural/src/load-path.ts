@@ -137,15 +137,16 @@ function onBeam(beam: FrameBeam, p: Vec2): { readonly station: number; readonly 
   return { station, off, length };
 }
 
+const FOOTING_SLACK_MM = 25;
 function onFooting(f: FrameFooting, p: Vec2): boolean {
   // A stated polygon footprint: the point is in it (25 mm of slack, as the rectangle has).
-  if (f.outline) return containsPoint(f.outline, toLocal(p, f.position, f.rotationDeg), 25);
-  if (f.pedestal?.round) return dist(p, f.position) <= f.size.x / 2 + 25;
+  if (f.outline) return containsPoint(f.outline, toLocal(p, f.position, f.rotationDeg), FOOTING_SLACK_MM);
+  if (f.pedestal?.round) return dist(p, f.position) <= f.size.x / 2 + FOOTING_SLACK_MM;
   const r = (-f.rotationDeg * Math.PI) / 180;
   const q = sub(p, f.position);
   const x = q.x * Math.cos(r) - q.y * Math.sin(r);
   const y = q.x * Math.sin(r) + q.y * Math.cos(r);
-  return Math.abs(x) <= f.size.x / 2 + 25 && Math.abs(y) <= f.size.y / 2 + 25;
+  return Math.abs(x) <= f.size.x / 2 + FOOTING_SLACK_MM && Math.abs(y) <= f.size.y / 2 + FOOTING_SLACK_MM;
 }
 
 /** Plan buckets so a bearing search reads the few nearby supports, not all of them. */
@@ -172,6 +173,26 @@ class Buckets<T extends { readonly position: Vec2 }> {
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) out.push(...(this.cells.get(`${cx + dx},${cy + dy}`) ?? []));
     return out;
   }
+}
+
+/**
+ * A joined footing keeps its insertion point, which can be far from the bearing.
+ * Group by reach so the nine-cell search covers every turned corner and one long
+ * foundation does not enlarge the search for all the ordinary pads.
+ */
+function footingBuckets(footings: readonly FrameFooting[]): Pick<Buckets<FrameFooting>, "near"> {
+  const groups = new Map<number, FrameFooting[]>();
+  for (const f of footings) {
+    const reach = f.outline
+      ? f.outline.reduce((r, p) => Math.max(r, Math.hypot(p.x, p.y)), 0) + FOOTING_SLACK_MM
+      : Math.hypot(f.size.x / 2 + FOOTING_SLACK_MM, f.size.y / 2 + FOOTING_SLACK_MM);
+    const cell = reach <= 4000 ? 4000 : 4000 * 2 ** Math.ceil(Math.log2(reach / 4000));
+    const group = groups.get(cell);
+    if (group) group.push(f);
+    else groups.set(cell, [f]);
+  }
+  const indexes = Array.from(groups, ([cell, items]) => new Buckets(items, cell));
+  return indexes.length === 1 ? indexes[0]! : { near: p => indexes.flatMap(index => index.near(p)) };
 }
 
 function bearingColumn<C extends FrameSupportColumn>(columns: Buckets<C>, beam: Pick<FrameBeam, "levelId">, at: Vec2, z: number): C | null {
@@ -271,7 +292,7 @@ export function pedestalFootings(list: readonly FrameFooting[]): ReadonlyMap<str
   if (cached) return cached;
   const out = new Map<string, string>();
   if (list.some(f => f.pedestal)) {
-    const pads = new Buckets(list.filter(f => !f.pedestal), 4000);
+    const pads = footingBuckets(list.filter(f => !f.pedestal));
     for (const p of list) {
       if (!p.pedestal) continue;
       const pad = bearingAt(pads.near(p.position), p.position, p.pedestal.baseZMm);
@@ -283,7 +304,7 @@ export function pedestalFootings(list: readonly FrameFooting[]): ReadonlyMap<str
 }
 
 function bearingsOf<C extends FrameSupportColumn>(list: readonly C[], columns: Buckets<C>, footingList: readonly FrameFooting[]): Map<string, Bearing> {
-  const footings = new Buckets(footingList, 4000);
+  const footings = footingBuckets(footingList);
   const pads = pedestalFootings(footingList);
   const out = new Map<string, Bearing>();
   for (const c of list) {

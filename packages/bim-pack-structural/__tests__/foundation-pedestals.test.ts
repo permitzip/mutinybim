@@ -233,6 +233,21 @@ describe("foundation pedestals: relationships and load path", () => {
     }
   });
 
+  it("finds the far end of a joined footing but never its missing corner", () => {
+    // The surviving pad keeps its original size. Its local outline extends 9.2 m and has a notch on the left.
+    const shape = JSON.stringify([[-9200, -900], [9200, -900], [9200, 900], [-8000, 900], [-8000, -350], [-9200, -350]]);
+    for (const rotationDeg of [0, 180]) {
+      const m = run(base.map((cmd): Command => cmd.type === "create_element" && cmd.elementId === "f1"
+        ? { ...cmd, placement: { kind: "point", position: { x: 8500, y: 0 }, rotationDeg },
+            values: { mark: "F1", "struct.footing_thickness_mm": 18 * IN, "struct.footing_outline": shape } }
+        : cmd));
+      const supported = rotationDeg === 180;
+      expect(inPack(() => read("footing_below", "pd1", m))).toBe(supported ? "F1" : null);
+      expect(inPack(() => structuralLoadPath(m)).footings[0]?.columnIds).toEqual(supported ? ["c1"] : []);
+      expect(runPackLint(m, SET).filter(f => f.rule === "struct.footing_unsupported")).toHaveLength(supported ? 0 : 1);
+    }
+  });
+
   it("keeps a pedestal without a footing from clearing the missing support warning", () => {
     const floating = run(base.filter(c => c.type !== "create_element" || c.elementId !== "f1"));
     expect(runPackLint(floating, SET).filter(f => f.rule === "struct.footing_unsupported")).toHaveLength(1);
