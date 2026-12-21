@@ -16028,6 +16028,37 @@ export default defineScript({
 });
 ```
 
+## RFI that names the detail it is about
+
+A footing pinned to an RFI that also names detail 4 on sheet S-501 (documentRefs). The RFI stays a native question in the model (number, text, who it is asked of, threads, status); it lists on the sheet's linked records, and nothing is submitted to anyone.
+
+Run it: `npm run example -- rfi-drawing-references`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rfi-drawing-references.ts`](../../packages/bim-script/examples/rfi-drawing-references.ts).
+
+```ts
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "sheet", "view"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Log an RFI that names the detail it is about. This records the question in the model; it submits nothing to anyone." });
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const footing = building.footing(ctx, { level, at: { x: units.ft(10), y: units.ft(10) }, width: units.ft(6), depth: units.ft(6), thickness: units.in(24), mark: "F1" });
+    const sheet = documents.sheet(ctx, { number: "S-501", name: "FOUNDATION DETAILS", discipline: "structure" });
+    // Pinned to the footing (what it is about) and to detail 4 on S-501 (where it is drawn).
+    const rfi = documents.addQuestion(ctx, {
+      number: "RFI-12",
+      text: "Confirm the footing thickness at detail 4: the plan shows 24 in. and the section shows 18 in.",
+      askOf: "Structural EOR",
+      elementIds: [footing],
+      documentRefs: [{ kind: "detail", id: sheet, detail: "4" }],
+    });
+    ctx.report("RFI", { id: rfi, sheet, footing });
+  },
+});
+```
+
 ## Wall sleeve and floor openings
 
 Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.

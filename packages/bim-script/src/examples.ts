@@ -1144,6 +1144,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pile", "piles", "pile cap", "four piles", "pile group", "deep foundation", "foundation", "footing", "structure", "ifc"],
   },
   {
+    name: "rfi-drawing-references",
+    title: "RFI that names the detail it is about",
+    builds: "A footing pinned to an RFI that also names detail 4 on sheet S-501 (documentRefs). The RFI stays a native question in the model (number, text, who it is asked of, threads, status); it lists on the sheet's linked records, and nothing is submitted to anyone.",
+    topics: ["rfi", "question", "construction admin", "sheet reference", "detail reference", "document refs", "coordination", "linked records"],
+  },
+  {
     name: "sleeve-openings",
     title: "Wall sleeve and floor openings",
     builds: "Route a cold water pipe through a hollow sleeve in a round wall bore and cut round and rectangular floor penetrations.",
