@@ -54,7 +54,7 @@
     "release:smoke-package": "node tools/release/smoke-package.mjs"
   },
   "devDependencies": {
-    "@babel/core": "8.1.7",
+    "@babel/core": "8.1.9",
     "@babel/plugin-transform-modules-commonjs": "8.1.5",
     "@jest/test-sequencer": "30.5.2",
     "@modelcontextprotocol/sdk": "1.32.2",
