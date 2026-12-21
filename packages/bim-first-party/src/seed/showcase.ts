@@ -230,6 +230,7 @@ import {
   showcaseDuctPressureSheet,
   showcaseDuctPressureValues,
 } from "./showcase-duct-pressure-parts";
+import { LINED_RETURN_GROUP, LINED_RETURN_SYSTEMS, showcaseLinedReturnRuns, showcaseLinedReturnSheet } from "./showcase-lined-return-sound";
 import { SHORT_TAKEOFF_SYSTEM, showcaseShortTakeoffRuns, showcaseShortTakeoffSheet } from "./showcase-short-takeoff";
 import { showcaseCrossBusLineup } from "./showcase-cross-bus";
 import { showcaseDualRatedUnit } from "./showcase-dual-rated";
@@ -249,6 +250,7 @@ import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundation
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseSlabTypes } from "./showcase-slab-types";
+import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { STRUCTURAL_ANNOTATION_GROUP, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
@@ -332,6 +334,7 @@ const STANDALONE_AIR_SYSTEMS = [
   FLAT_REDUCER_SYSTEM,
   AIRFLOW_SYSTEM,
   DUCT_PRESSURE_SYSTEM,
+  ...LINED_RETURN_SYSTEMS,
   NECK_SWAP_SYSTEM,
   TYPICAL_FLOOR_SYSTEM,
   REJOIN_SYSTEM,
@@ -3657,13 +3660,13 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
-    { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 420 } },
+    { type: "place_viewport", viewportId: "vp-sched-walls", sheetId: "sheet-a103", viewId: "view-sched-walls", center: { x: 605, y: 408 } },
     { type: "place_viewport", viewportId: "vp-type-swap", sheetId: "sheet-a103", viewId: "view-type-swap", center: { x: 431, y: 205 } },
     {
-      type: "create_text_note", itemId: "note-a103-room-identity", ownerId: "sheet-a103", at: { x: 376, y: 340 }, width: 110, textSize: 2.5,
+      type: "create_text_note", itemId: "note-a103-room-identity", ownerId: "sheet-a103", at: { x: 376, y: 332 }, width: 110, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "ROOM IDS AND REJOIN STUDY", bold: true }] },
-        { runs: [{ text: "Run room-rejoin-review with showcase=true to compare restrooms 102 and 202 and preview a rejoin without edits. Room 219 already includes 219A and 219B. Both would leave the lighting zone." }] },
+        { runs: [{ text: "Run room-rejoin-review with showcase=true to compare restrooms 102 and 202 and preview a rejoin without edits. The stem wall below 219 leaves 219A and 219B intact. Rejoining removes both from the lighting zone." }] },
       ],
     },
     {
@@ -4069,6 +4072,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: AIR_SCHEMATIC_FIT_GROUP },
             { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
             { path: "group_id", op: "not_equals", value: DUCT_PRESSURE_GROUP },
+            { path: "group_id", op: "not_equals", value: LINED_RETURN_GROUP },
             { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
             { path: "group_id", op: "not_equals", value: REGISTER_DETAIL_GROUP },
             { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
@@ -8287,6 +8291,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnchorageSheet(m));
   // S-524: slab types (mark, thickness, reinforcement), model-linked slab notes or a type key, the legend and thickness detail by type.
   m = runCmds(m, showcaseSlabTypes());
+  // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
+  m = runCmds(m, showcasePlanSymbolSlab());
+  m = runCmds(m, showcasePlanSymbols(m));
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
@@ -8998,6 +9005,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctPressureAttenuator(m));
   m = runCmds(m, showcaseDuctPressureDamper(m));
   m = runCmds(m, showcaseDuctPressureValues());
+
+  // M-405: two ceiling returns with lined elbows, up and over, with what each takes off per octave band, the unit
+  // noise left in the office and the speech carried between the offices, read live from the ducts drawn.
+  m = runCmds(m, showcaseLinedReturnRuns());
+  m = runCmds(m, showcaseLinedReturnSheet(m));
+
   // Sheet A-1090: a line-of-sight study of the rooftop equipment from the street, computed last so every
   // screen, tree and building in the Showcase stands between the eye and the equipment.
   m = runCmds(m, showcaseSightlines(m));
