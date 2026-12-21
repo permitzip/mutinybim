@@ -241,6 +241,7 @@ import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
+import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -8039,6 +8040,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseColumnResectionSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
+  // S-509: the compact structural annotation (beam keys, reference TOS, moment ends, column and footing annotations).
+  m = runCmds(m, showcaseStructuralAnnotationMembers());
+  m = runCmds(m, showcaseStructuralAnnotationSheet());
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());

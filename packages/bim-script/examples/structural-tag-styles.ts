@@ -7,7 +7,7 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
  * 3/4 in. camber and one with none, starts a style from the structural preset "Beam size and camber"
  * (`documents.tagStylePresets(ctx)` lists the presets), and tags both beams with it. The cambered beam prints
  * `W14X22 C=3/4"`; the other prints `W16X26`. Nothing prints for the camber that isn't set: no dash, no gap, and no
- * zero guessed in its place. A camber set to 0 is a value, and prints as `C=0"`.
+ * zero guessed in its place. A camber of 0 stays in the model and prints nothing either.
  *
  * The style is assigned to these two tags only. A project's other tags, and every tag already drawn, keep their look.
  */

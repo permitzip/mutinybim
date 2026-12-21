@@ -158,15 +158,72 @@ export function compactColumnKey(el: BimElement, ctx: PlanGraphicsContext, k: { 
   const out: PlanGraphic[] = [];
   const off = Math.max(k.hx, k.hy) + Math.max(180, 2.2 * ctx.scale);
   const step = 2.8 * ctx.scale;
-  let y = k.c.y + off * 0.65;
-  for (const [lines, anchorY] of [[leg1, k.c.y + k.hy], [leg2, k.c.y - k.hy]] as const) {
-    if (lines.length === 0) continue;
-    const x = k.c.x + off;
-    out.push({ form: "line", a: { x: k.c.x + k.hx, y: anchorY }, b: { x: x - 0.6 * ctx.scale, y: y - 0.5 * ctx.scale }, pen: "thin" });
-    lines.forEach((text, i) => out.push({ form: "tag_place", at: { x, y: y - i * step }, rotationDeg: 0, text, heightMm: KEY_TEXT_MM, anchor: "start", bold: i === 0 }));
-    y -= (lines.length + 0.6) * step;
+  // Hang the callout off the side of the column with no framing on it: of the four diagonals, the one farthest from every beam that meets the column.
+  const dir = calloutDirection(ctx.elements, k.c);
+  const anchor = dir.x >= 0 ? "start" : "end";
+  const x = k.c.x + dir.x * off;
+  let y = k.c.y + dir.y * off * 0.65;
+  const blocks = [leg1, leg2].filter((b) => b.length > 0);
+  for (const lines of blocks) {
+    // Upward callouts stack their lines upward so the first line stays nearest the column.
+    const sign = dir.y >= 0 ? -1 : 1;
+    const top = dir.y >= 0 ? y + (lines.length - 1) * step : y;
+    out.push({ form: "line", a: { x: k.c.x + dir.x * k.hx, y: k.c.y + dir.y * k.hy }, b: { x: x - dir.x * 0.6 * ctx.scale, y: dir.y >= 0 ? top - 0.5 * ctx.scale : y + 0.5 * ctx.scale + (lines.length - 1) * 0 }, pen: "thin" });
+    lines.forEach((text, i) => out.push({ form: "tag_place", at: { x, y: (dir.y >= 0 ? top : y) + sign * i * step }, rotationDeg: 0, text, heightMm: KEY_TEXT_MM, anchor, bold: i === 0 }));
+    y += dir.y >= 0 ? (lines.length + 0.6) * step : -(lines.length + 0.6) * step;
   }
   return out;
+}
+
+const beamEndIndex = new WeakMap<object, Map<string, { readonly dx: number; readonly dy: number; readonly x: number; readonly y: number }[]>>();
+const CELL_MM = 1000;
+const cellKey = (x: number, y: number) => `${Math.floor(x / CELL_MM)},${Math.floor(y / CELL_MM)}`;
+
+/** Beam ends bucketed by plan cell, each with the direction the beam leaves its end, once per elements record. */
+function beamEnds(elements: Readonly<Record<string, BimElement>>) {
+  const hit = beamEndIndex.get(elements);
+  if (hit) return hit;
+  const map = new Map<string, { dx: number; dy: number; x: number; y: number }[]>();
+  const add2 = (p: Vec2, q: Vec2) => {
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    if (len < 1) return;
+    const k = cellKey(p.x, p.y);
+    const list = map.get(k) ?? [];
+    list.push({ dx: (q.x - p.x) / len, dy: (q.y - p.y) / len, x: p.x, y: p.y });
+    map.set(k, list);
+  };
+  for (const el of Object.values(elements)) {
+    if (el.kind !== "beam" || ("deleted" in el && el.deleted)) continue;
+    add2(el.start, el.end);
+    add2(el.end, el.start);
+  }
+  beamEndIndex.set(elements, map);
+  return map;
+}
+
+/**
+ * Which diagonal a column's callout hangs off: of NE, NW, SW and SE, the one with the widest angle to every beam
+ * that leaves this column (within 400 mm of its centre). With no beam, or a tie, the first of NE, SE, NW, SW.
+ */
+export function calloutDirection(elements: Readonly<Record<string, BimElement>>, c: Vec2): Vec2 {
+  const map = beamEnds(elements);
+  const near: { dx: number; dy: number }[] = [];
+  for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+    for (const e of map.get(cellKey(c.x + i * CELL_MM, c.y + j * CELL_MM)) ?? []) if (Math.hypot(e.x - c.x, e.y - c.y) <= 400) near.push(e);
+  }
+  const candidates: Vec2[] = [{ x: 1, y: 1 }, { x: 1, y: -1 }, { x: -1, y: 1 }, { x: -1, y: -1 }];
+  if (near.length === 0) return candidates[0]!;
+  let best = candidates[0]!;
+  let bestGap = -1;
+  for (const cand of candidates) {
+    const len = Math.hypot(cand.x, cand.y);
+    const gap = Math.min(...near.map((b) => Math.acos(Math.max(-1, Math.min(1, (cand.x * b.dx + cand.y * b.dy) / len)))));
+    if (gap > bestGap + 1e-9) {
+      best = cand;
+      bestGap = gap;
+    }
+  }
+  return best;
 }
 
 /** The member's own annotation values, the ones that opt a beam into the compact key wherever it is drawn. */
