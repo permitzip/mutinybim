@@ -242,6 +242,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "pipe-plan-offset", title: "Pipe plan offset",
     builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
+  { name: "ai-summary-check", title: "Check an Ask AI summary", fixture: "showcase",
+    builds: "Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.",
+    topics: ["Ask AI", "AI summary", "agent", "level names", "wall count", "model summary", "check an AI answer", "compare the AI with the model", "verify an AI answer", "saved level names and wall count"] },
   { name: "door-schedule-category", title: "Door schedule category", builds: "Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.",
     topics: ["door schedule", "schedule category", "fire rating", "classes", "refusal"] },
   { name: "part-headroom", title: "Check part limits before saving",
@@ -1203,6 +1206,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "RFI that names the detail it is about",
     builds: "A footing pinned to an RFI that also names detail 4 on sheet S-RFI-501 (documentRefs). The RFI stays a native question in the model (number, text, who it is asked of, threads, status); it lists on the sheet's linked records, and nothing is submitted to anyone.",
     topics: ["rfi", "question", "construction admin", "sheet reference", "detail reference", "document refs", "coordination", "linked records"],
+  },
+  {
+    name: "foundation-pedestals",
+    title: "Foundation pedestals on pad footings",
+    builds: "Two pad footings, each with a 30 in. concrete pedestal (one 24 in. square, one 24 in. round) standing on its top, and a steel column on each pedestal. Pedestals stay out of the footing schedule, report their own concrete volume, and pass the column load to the footing below.",
+    topics: ["pedestal", "pier", "foundation pedestal", "concrete pier", "footing", "foundation", "round pier", "structure", "concrete volume"],
   },
   {
     name: "sleeve-openings",
