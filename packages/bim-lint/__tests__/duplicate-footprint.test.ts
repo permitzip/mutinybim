@@ -8,7 +8,7 @@
 import { ANALYTICAL_STAND_IN_KEY, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { DUPLICATE_PIPE_RULE, LintEngine, NEARBY_FAMILY_RULE } from "../src";
 import { footprintArea, sharedFootprintArea } from "../src/geometry/footprint-overlap";
-import { config, DIFFUSER, engineFor, FT, Model } from "./fixtures";
+import { config, DIFFUSER, engineFor, FT, Model, ROOF_ELEVATION } from "./fixtures";
 
 const rule = "duplicate-footprint";
 
@@ -37,6 +37,19 @@ describe("duplicate-footprint", () => {
     expect(pairs(["floor-a"])).toEqual([["floor-a", "floor-b"]]);
     expect(pairs(["floor-b"])).toEqual([["floor-a", "floor-b"]]);
     expect(hits(m)).toHaveLength(1);
+  });
+
+  it("locates the same duplicate from either side when the parts have different reference levels", () => {
+    const m = new Model();
+    m.placeRtu("a", { x: 0, y: 0 });
+    m.placeRtu("b", { x: 0, y: 0 }, ROOF_ELEVATION, "lvl-1");
+    const engine = engineFor(m.head);
+    const all = hits(m);
+    expect(all).toHaveLength(1);
+    for (const id of ["a", "b"]) {
+      const scope = engine.scopeFor([id], engine.boxesIn(m.head, [id]), [], FT);
+      expect(engine.run({ ...scope, pairsFrom: [id] }, { config: config(), onlyRules: [rule] })).toEqual(all);
+    }
   });
 
   it("keeps the same-phase pairs but excludes replacements built after demolition", () => {
@@ -89,6 +102,24 @@ describe("duplicate-footprint", () => {
     slab(m, "a", [[0, 0], [10, 0], [10, 10], [0, 10]]);
     slab(m, "b", [[1, 0], [11, 0], [11, 10], [1, 10]]);
     expect(hits(m)).toEqual([]);
+  });
+
+  it.each([[3, 13], [11, 49]])("compares the same %d × %d ft near-threshold slab pair from either side", (width, depth) => {
+    // Clipping one way gives 0.9000000000000001 or 0.9000000000000004
+    // at exactly 90%. Another 0.01 mm of overlap must still trigger a warning.
+    for (const extraMm of [0, 0.01]) {
+      const m = new Model();
+      const left = width / 10 - extraMm / FT;
+      slab(m, "a", [[0, 0], [width, 0], [width, depth], [0, depth]]);
+      slab(m, "b", [[left, 0], [left + width, 0], [left + width, depth], [left, depth]]);
+      const engine = engineFor(m.head);
+      const scope = engine.scopeFor(["a"], engine.boxesIn(m.head, ["a"]), [], FT);
+      const all = hits(m);
+      expect(all).toHaveLength(extraMm > 0 ? 1 : 0);
+      for (const id of ["a", "b"]) {
+        expect(engine.run({ ...scope, pairsFrom: [id] }, { config: config(), onlyRules: [rule] })).toEqual(all);
+      }
+    }
   });
 
   it("reports 825 mm same-family spacing for review, excluding 1 m and above", () => {
