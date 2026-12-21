@@ -133,6 +133,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(named.map((l) => l.id)).toEqual(["level-1"]);
   }, 120_000);
 
+  it("pocket-and-casing creates a leafless passage and a pocket door on one wall", async () => {
+    const result = await run("pocket-and-casing");
+    expect(ofKind(result.model, "wall")).toHaveLength(1);
+    expect(ofKind(result.model, "opening").map(e => field<string>(e, "openingType")).sort()).toEqual(["cased_opening", "door"]);
+    expect(result.report).toEqual([{ label: "Opening operations", value: expect.arrayContaining([
+      { mark: "CO201", operation: "No leaf" }, { mark: "D201", operation: "Pocket, sliding to right" },
+    ]) }]);
+  }, 120_000);
+
   it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

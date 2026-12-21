@@ -61,6 +61,10 @@ describe("structural detail components in the script kit", () => {
     const rows = out.report?.find((r) => r.label === "cat")?.value as { id: string; options?: { name: string; kind: string; default: unknown; minIn?: number; values?: string[] }[] }[];
     expect(rows.map((r) => r.id).sort()).toEqual(structuralIds);
     expect(rows.map((r) => r.id)).toEqual(expect.arrayContaining(["structural.deck_bare", "structural.deck_composite", "structural.negative_moment_note"]));
+    expect(rows.find((r) => r.id === "structural.step_symbol")?.options).toMatchObject([
+      { name: "label", kind: "text", default: "STEP" },
+      { name: "crossLine", kind: "flag", default: true },
+    ]);
     const hss = rows.find((r) => r.id === "structural.hss_section");
     expect(hss?.options?.find((o) => o.name === "wall")).toMatchObject({ kind: "length", default: 0.25, minIn: 0.125 });
     expect(rows.find((r) => r.id === "structural.rebar_hook")?.options?.find((o) => o.name === "hook")).toMatchObject({ kind: "choice", values: ["90", "180"], default: "90" });

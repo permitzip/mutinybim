@@ -179,7 +179,7 @@ type Seg = { readonly pts: readonly P[]; readonly pen: "thin" | "medium" | "wide
 interface Geo {
   readonly lines: Seg[];
   readonly fills: (readonly P[])[];
-  readonly texts: { readonly x: number; readonly y: number; readonly text: string }[];
+  readonly texts: { readonly x: number; readonly y: number; readonly lineOffsetMm: number; readonly text: string }[];
   readonly cap: number;
 }
 
@@ -267,7 +267,8 @@ function noteBox(o: ComponentOptions, cx: number, cy: number, geo: { lines: Seg[
   const bw = num(o, "noteWidth");
   const bh = noteLines.length * cap * LINE_H + 2 * PAD;
   geo.lines.push({ pts: [[cx - bw / 2, cy - bh / 2], [cx + bw / 2, cy - bh / 2], [cx + bw / 2, cy + bh / 2], [cx - bw / 2, cy + bh / 2], [cx - bw / 2, cy - bh / 2]], pen: "medium" });
-  noteLines.forEach((text, i) => geo.texts.push({ x: cx, y: cy + bh / 2 - PAD - (i + 0.5) * cap * LINE_H - cap / 2, text }));
+  // One shared baseline keeps the paragraph upright and in order when its box turns.
+  noteLines.forEach((text, i) => geo.texts.push({ x: cx, y: cy - cap / 2, lineOffsetMm: (i - (noteLines.length - 1) / 2) * cap * LINE_H, text }));
   return { bw, bh };
 }
 
@@ -372,9 +373,9 @@ function drawGeo(g: Geo, scale: number, size: ComponentSize): ComponentDraft {
   for (const f of g.fills) k.fill(f.map(at), 0);
   for (const t of g.texts) {
     const [x, y] = at([t.x, t.y]);
-    k.label(x, y, t.text, "middle", false, g.cap);
+    if (t.text) k.labels.push({ at: k.p(x, y), sizeMm: g.cap, anchor: "middle", text: t.text, orientation: "along", lineOffsetMm: t.lineOffsetMm });
   }
-  return { prims: k.prims, labels: k.labels.map((label) => ({ ...label, rotateWithComponent: true })) };
+  return k.draft();
 }
 
 // ── Options and forms ─────────────────────────────────────────────────────────

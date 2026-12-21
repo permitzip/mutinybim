@@ -219,7 +219,7 @@ describe("drawing", () => {
     expect(labels.map(l => l.text).join("")).toBe(note);
     for (const label of labels) {
       expect(paperTextWidth(label.text, label.sizeMm)).toBeLessThanOrEqual(20 - 2 * 1.4);
-      expect(label).toMatchObject({ rotateWithComponent: true });
+      expect(label).toMatchObject({ orientation: "along", lineOffsetMm: expect.any(Number) });
     }
   });
 

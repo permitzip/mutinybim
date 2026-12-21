@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { UnitSystem } from "../display-units";
+import { readableAngleDeg } from "./text-layout";
 import type { DrawingItem } from "../documents";
 import type { Pen, Primitive, Tone } from "../drawing/sheet";
 import type { Vec2 } from "../types";
@@ -808,21 +809,27 @@ export function drawDetailItem(ctx: DetailDrawContext, item: DrawingItem): boole
       const shaped = shapedComponent(sym, item.component, ctx.unitSystem);
       const map = placeSymbol(shaped.sym, at, item.component);
       drawSymbol(ctx.prims, shaped.sym, map, ctx.toPaper, ctx.scale);
-      // Choose the unmirrored baseline in paper space so a rotated viewport
-      // and a reflected placement both keep the lettering readable.
-      let baseline: number | undefined;
       for (const label of shaped.labels) {
         const p = ctx.toPaper(map(label.at));
-        // Paper runs y down: a hanging label drops by its cap height. A mirrored component reads its labels from the other side.
-        const anchor = item.component.mirror && label.anchor !== "middle" ? (label.anchor === "start" ? "end" : "start") : label.anchor;
-        if (label.rotateWithComponent && baseline === undefined) {
-          const start = ctx.toPaper(map([item.component.mirror ? 1 : 0, 0]));
-          const end = ctx.toPaper(map([item.component.mirror ? 0 : 1, 0]));
-          baseline = Math.atan2(end.y - start.y, end.x - start.x);
+        // Keep legacy labels level. For aligned labels use the projected axes, including
+        // mirrors and rotated views. A half turn swaps the baseline side, never the glyphs.
+        let rotate = 0;
+        let reverse = item.component.mirror;
+        let below = label.below;
+        if (label.orientation === "along") {
+          const origin = ctx.toPaper(map([0, 0]));
+          const u = sub(ctx.toPaper(map([1, 0])), origin);
+          const v = sub(ctx.toPaper(map([0, 1])), origin);
+          rotate = readableAngleDeg((Math.atan2(u.y, u.x) * 180) / Math.PI);
+          const radians = (rotate * Math.PI) / 180;
+          reverse = u.x * Math.cos(radians) + u.y * Math.sin(radians) < 0;
+          if (v.y * Math.cos(radians) - v.x * Math.sin(radians) > 0) below = !below;
         }
-        const angle = label.rotateWithComponent ? baseline ?? 0 : 0;
-        const origin = label.below ? { x: p.x - Math.sin(angle) * label.sizeMm, y: p.y + Math.cos(angle) * label.sizeMm } : p;
-        ctx.prims.push({ kind: "text", at: origin, text: label.text, size: label.sizeMm, anchor, ...(angle ? { rotate: angle * 180 / Math.PI } : {}) });
+        const anchor = reverse && label.anchor !== "middle" ? (label.anchor === "start" ? "end" : "start") : label.anchor;
+        const radians = (rotate * Math.PI) / 180;
+        const offset = (below ? label.sizeMm : 0) + (label.lineOffsetMm ?? 0);
+        const baseline = offset ? { x: p.x - Math.sin(radians) * offset, y: p.y + Math.cos(radians) * offset } : p;
+        ctx.prims.push({ kind: "text", at: baseline, text: label.text, size: label.sizeMm, anchor, ...(rotate ? { rotate } : {}), ...(label.mask ? { mask: true } : {}) });
       }
       if ((tone && tone !== "ink") || dash) {
         for (let i = before; i < ctx.prims.length; i++) {

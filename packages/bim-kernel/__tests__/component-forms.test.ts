@@ -176,7 +176,7 @@ describe("kernel.component_form: parametric detail components", () => {
     const form: ComponentFormDef = {
       ...FORM,
       draw: () => ({ prims: BOX.prims, labels: [
-        { text: "Local", at: [0, 1], sizeMm: 2.5, anchor: "start", below: true, rotateWithComponent: true },
+        { text: "Local", at: [0, 1], sizeMm: 2.5, anchor: "start", below: true, orientation: "along" },
         { text: "Level", at: [0, 1], sizeMm: 2.5, anchor: "start", below: true },
       ] }),
     };
@@ -193,6 +193,49 @@ describe("kernel.component_form: parametric detail components", () => {
       expect(level.rotate).toBeUndefined();
       expect(level.at.x).toBeCloseTo(-10);
       expect(level.at.y).toBeCloseTo(mirror ? -27.5 : 2.5);
+    });
+  });
+
+  it.each([0, 90, 180, 270])("keeps a multiline label in reading order at %i degrees, mirrored or not", (rotationDeg) => {
+    const form: ComponentFormDef = {
+      ...FORM,
+      draw: () => ({ prims: BOX.prims, labels: [
+        { text: "First", at: [0.5, 0.4], sizeMm: 2, anchor: "middle", orientation: "along", lineOffsetMm: -1.5 },
+        { text: "Last", at: [0.5, 0.4], sizeMm: 2, anchor: "middle", orientation: "along", lineOffsetMm: 1.5 },
+      ] }),
+    };
+    withPackSet(acmeSet(form), () => {
+      const placed = run(withView(), place());
+      if (!placed.ok) throw new Error(placed.message);
+      const item = placed.model.elements.c1 as DrawingItem;
+      for (const mirror of [false, true]) {
+        const rows = draw({ ...item, component: { symbolId: BOX.id, rotationDeg, mirror } }).filter((p) => p.kind === "text");
+        const [first, last] = rows;
+        if (!first || !last) throw new Error("Expected both lines");
+        expect(rows.map(row => row.text)).toEqual(["First", "Last"]);
+        const vertical = rotationDeg % 180 === 90;
+        expect(first.rotate ?? 0).toBe(vertical ? -90 : 0);
+        expect(last.at.x - first.at.x).toBeCloseTo(vertical ? 3 : 0);
+        expect(last.at.y - first.at.y).toBeCloseTo(vertical ? 0 : 3);
+      }
+    });
+  });
+
+  it("turns an aligned label with its projected axis, keeping mirrored words upright and on the same side", () => {
+    const aligned: ComponentFormDef = {
+      ...FORM,
+      draw: () => ({ prims: [], labels: [{ at: [0, 1], text: "Tiles", sizeMm: 2.5, anchor: "start", orientation: "along", mask: true }] }),
+    };
+    withPackSet(acmeSet(aligned), () => {
+      const g = run(withView(), place());
+      if (!g.ok) throw new Error(g.message);
+      const item = g.model.elements.c1 as DrawingItem;
+      const label = (rotationDeg: number, mirror = false) => draw({ ...item, component: { symbolId: BOX.id, rotationDeg, mirror } }).find((p) => p.kind === "text");
+      expect(label(90)).toMatchObject({ anchor: "start", rotate: -90, mask: true });
+      expect(label(90, true)).toMatchObject({ anchor: "end", rotate: -90 });
+      expect(label(180)).toMatchObject({ anchor: "end", at: { y: 12.5 } });
+      expect(label(270)).toMatchObject({ anchor: "end", rotate: -90, at: { x: 12.5 } });
+      expect(label(315, true)).toMatchObject({ anchor: "end", rotate: 45 });
     });
   });
 

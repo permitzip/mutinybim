@@ -51,8 +51,12 @@ export interface ComponentLabel {
   readonly anchor: "start" | "middle" | "end";
   /** Hang the text below `at` instead of sitting on it. */
   readonly below?: boolean;
-  /** Follow the placed component's axes, including the local direction of a hanging label. */
-  readonly rotateWithComponent?: boolean;
+  /** Follow the projected component axis, reading from the bottom or right of the sheet. */
+  readonly orientation?: "along";
+  /** Clear hatch and linework behind the letters. */
+  readonly mask?: boolean;
+  /** Offset in paper mm below the readable baseline, so stacked lines keep their order after a half turn. */
+  readonly lineOffsetMm?: number;
 }
 
 export interface ComponentSize {
