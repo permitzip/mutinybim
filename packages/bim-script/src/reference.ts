@@ -3174,6 +3174,8 @@ export interface ViewChanges {
   categoryOverrides?: Readonly<Record<string, CategoryOverrideSpec>>;
   cropPolygon?: readonly PlanPoint[] | null;
   diagramHints?: DiagramHints;
+  /** Saved 3D views: true freezes the camera, projection and crop box so the view takes notes, tags and dimensions; false unlocks it. */
+  locked?: boolean;
 }
 export interface SheetSummary {
   readonly id: string;
@@ -3254,6 +3256,18 @@ export interface SurfaceContactsResult {
   }[];
 }
 export interface Point3Spec { readonly x: Measure; readonly y: Measure; readonly z: Measure }
+/** A point in the model: east, north and height. */
+export interface ModelPoint3 { readonly x: Measure; readonly y: Measure; readonly z: Measure }
+/** A named place on an element's body: its middle, the middle of its top, or the middle of its underside. */
+export type BodySpot = "center" | "top" | "bottom";
+/** A place in the model for a locked 3D view's note, tag or dimension: a free point, or a point on an element (at absent: the middle of its body), which follows the element. */
+export type Model3dTarget = ModelPoint3 | { readonly element: string; readonly at?: ModelPoint3 | BodySpot };
+/** A dimension on a locked, orthographic saved 3D view; it prints the true distance in the model. Give from and to, or along (one edge of an element's body). offset: paper distance of the dimension line, default 8 mm. */
+export interface Dimension3dSpec {
+  view: string; from?: Model3dTarget; to?: Model3dTarget;
+  along?: { element: string; edge: "length" | "width" | "height" };
+  axis?: "x" | "y" | "z"; offset?: Measure; id?: string;
+}
 export type LookFrom3d = "south_west" | "south_east" | "north_west" | "north_east" | "south" | "north" | "east" | "west" | "top";
 export interface Camera3dSpec {
   lookFrom?: LookFrom3d; eye?: Point3Spec; target?: Point3Spec; up?: { x: number; y: number; z: number };
@@ -3952,7 +3966,7 @@ export type NoteAlign = "left" | "center" | "right";
 export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; category?: DraftingCategory; group?: string }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
 export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
-export interface DraftLeaderSpec { to: PlanPoint; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
+export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
 export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
   paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
