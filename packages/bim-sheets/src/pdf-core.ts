@@ -28,6 +28,7 @@ import {
   type PDFFont,
 } from "pdf-lib";
 import {
+  PDF_URI_LIMIT,
   MARKUP_LABEL_COLOR,
   MARKUP_LABEL_FRAME_MM,
   STANDARD_SHEET_CAP_RATIO,
@@ -149,6 +150,18 @@ export function modelPrintOptions(model: Pick<ModelState, "elements" | "connecti
   return organizationOf(model).printBlackOnly ? { monochrome: true } : {};
 }
 
+/** Keep just the selected page, including its vector resources. No other pages travel with the model. */
+export async function copySheetPdfPage(bytes: Uint8Array, page: number): Promise<string> {
+  const src = await PDFDocument.load(bytes);
+  const target = await PDFDocument.create();
+  const [selected] = await target.copyPages(src, [page - 1]);
+  if (!selected) throw new Error("Choose an existing PDF page.");
+  target.addPage(selected);
+  const uri = await target.saveAsBase64({ dataUri: true });
+  if (uri.length > PDF_URI_LIMIT) throw new Error("This page exceeds the model limit (750 KB). Optimize the PDF and try again.");
+  return uri;
+}
+
 export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, details: DetailSource | null, noteFonts: NoteFontSource | null = null, images: SheetImageSource | null = null, print: PdfPrintOptions = {}): Promise<RenderedPdf> {
   const doc = await PDFDocument.create();
   doc.setTitle(meta.title);
@@ -241,6 +254,35 @@ export async function renderSheetPdfWith(scene: SheetScene, meta: PdfMetadata, d
 
   // Pictures sit under the linework, stretched to their frames as placed.
   for (const im of scene.images ?? []) {
+    if (im.pdf) {
+      const { pdf } = im;
+      try {
+        const src = await PDFDocument.load(pdf.uri);
+        const original = src.getPage(pdf.page - 1);
+        const box = original.getCropBox();
+        const angle = ((original.getRotation().angle % 360) + 360) % 360;
+        const sideways = angle === 90 || angle === 270;
+        const ratio = sideways ? box.height / box.width : box.width / box.height;
+        if (Math.abs(ratio / pdf.aspect - 1) > 0.001) throw new Error("Check the page aspect ratio.");
+        // Rotate the four screen margins back into unrotated PDF coordinates.
+        let { left, top, right, bottom } = pdf.crop;
+        for (let i = 0; i < angle; i += 90) [left, top, right, bottom] = [top, right, bottom, left];
+        const embedded = await doc.embedPage(original, {
+          left: box.x + left * box.width, right: box.x + (1 - right) * box.width,
+          bottom: box.y + bottom * box.height, top: box.y + (1 - top) * box.height,
+        });
+        await embedded.embed();
+        page.drawPage(embedded, {
+          x: x(im.at.x + (angle === 180 || angle === 270 ? im.size.x : 0)),
+          y: y(im.at.y + (angle === 90 || angle === 180 ? 0 : im.size.y)),
+          rotate: degrees(-angle),
+          width: x(sideways ? im.size.y : im.size.x), height: x(sideways ? im.size.x : im.size.y),
+        });
+      } catch (err) {
+        throw new Error(`Cannot print ${pdf.name}, page ${pdf.originalPage ?? pdf.page}. ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
     if (im.uri !== undefined) {
       await drawUriPicture(doc, page, im, { x, y, height, regular, monochrome: print.monochrome === true, fetchImage: print.fetchImage });
       continue;

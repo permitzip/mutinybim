@@ -4,7 +4,7 @@ import { pushTo } from "../collections";
 import { cleanPolygon, polygonBounds } from "../drawing/polygon-clip";
 import { z } from "zod";
 import { canonicalJson } from "../canonical";
-import { figureNeedsInlineImages, sheetFigureSchema } from "../annotation/figures";
+import { SHEET_PDF_FEATURE, pdfAspect, type SheetFigureSpec, figureNeedsInlineImages, sheetFigureSchema } from "../annotation/figures";
 import { SHEET_INLINE_IMAGES_FEATURE } from "../drawing/inline-picture";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
@@ -506,6 +506,19 @@ function checkViewGraphicsPatch(viewType: ViewElement["viewType"], patch: Readon
 const crop = z.object({ min: vec2, max: vec2 });
 
 const fields = z.record(z.string().min(1).max(40), z.string().max(200));
+
+function checkPdfFrame(figure: SheetFigureSpec | undefined, points: readonly { x: number; y: number }[], id: string) {
+  if (figure?.kind !== "pdf") return;
+  if (!peerReads(SHEET_PDF_FEATURE)) fail("Update the model server before placing PDF pages.", [id]);
+  const [a, b] = points;
+  if (!a || !b) return;
+  const width = Math.abs(a.x - b.x);
+  const height = Math.abs(a.y - b.y);
+  const ratio = pdfAspect(figure.pdf);
+  if (!width || !height || Math.abs(width - height * ratio) > 0.01 * Math.max(1, ratio)) {
+    fail("Resize the PDF proportionally to its cropped page.", [id]);
+  }
+}
 
 const drawingShape = z.enum(["text", "line", "rect", "cloud", "dimension", "tag", "arc", "circle", "polyline", "spline", "region", "component", "repeat", "batt", "callout", "figure", "field_block", "markup"]);
 
@@ -2442,6 +2455,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (command.shape === "markup") fail("Add a sheet review markup with add_sheet_markup.", [command.itemId]);
         if (command.shape === "callout" && !(owner.kind === "view" && (owner.viewType === "floor_plan" || owner.viewType === "ceiling_plan" || owner.viewType === "section" || owner.viewType === "elevation"))) fail("Callouts mark part of a plan, section or elevation, so they go in one.", [command.ownerId], "wrong_kind");
         const points = command.points.map(roundVec);
+        checkPdfFrame(command.figure, points, command.itemId);
         checkPoints(command.shape, points, command.text, command.itemId, command.dim, command.tag);
         checkCallout(reader, command.shape, command.callout, owner.id, command.itemId, points);
         checkDetail(command.shape, command, command.itemId, unitSystemOf(reader.model));
@@ -2501,6 +2515,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           command.tag ??
           (item.tag?.elbow && item.tag.elbow !== "auto" && command.points && head && to ? { ...item.tag, elbow: roundVec({ x: item.tag.elbow.x + to.x - head.x, y: item.tag.elbow.y + to.y - head.y }) } : item.tag);
         const callout = command.callout ?? item.callout;
+        checkPdfFrame(command.figure ?? item.figure, points, item.id);
         if (!item.note) checkPoints(item.shape, points, text, item.id, dim, tag);
         if (command.callout || command.points) checkCallout(reader, item.shape, callout, item.ownerId, item.id, points);
         if (command.dim || command.tag) checkReferences(reader, item.ownerId, item.id, command.dim, command.tag);
