@@ -6855,6 +6855,37 @@ export default defineScript({
 });
 ```
 
+## Use a four-column title block grid
+
+Places a two-column note using nonprinting alignment guides.
+
+Run it: `npm run example -- sheet-guides`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-guides.ts`](../../packages/bim-script/examples/sheet-guides.ts).
+
+```ts
+import { defineScript, documents, drafting, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const { mm } = units;
+    const titleBlockRow = documents.titleBlockDefinition({
+      alignmentGuides: { columns: 4, rows: 3, centerlines: true },
+      slots: [{ kind: "revisions" }, { kind: "sheet_id", heightMm: 30, titleCapMm: 3, numberCapMm: 9 }],
+    });
+    const sheet = documents.sheet(ctx, { number: "G-GRID", name: "Layout", titleBlockRow, showAlignmentGuides: true });
+    const grid = documents.alignmentGuides(ctx, sheet);
+    if (!grid) throw new Error("Show alignment guides on the sheet.");
+    const x = grid.columns[1]!;
+    drafting.note(ctx, { view: sheet, at: { x: mm(x), y: mm(grid.rows[1]!) }, width: mm(grid.columns[3]! - x), text: "TWO COLUMN NOTE" });
+    ctx.report("Column boundaries", grid.columns);
+    ctx.note({ publicNote: "Demonstrate the sheet layout on a synthetic example." });
+    ctx.label("Place a note across two columns");
+  },
+});
+```
+
 ## Move a viewport, edit a table's rows and note the sheet frame
 
 One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.

@@ -15,6 +15,7 @@ import {
   assessExternalPlot,
   type ExternalPlotEvidence,
   type ExternalPlotExpectation,
+  sheetAlignmentGuides, type AlignmentGrid,
   DETAIL_LINE_STYLES,
   HATCH_PATTERNS,
   KEYNOTE_FIELD,
@@ -62,6 +63,8 @@ import {
   elementsAabb,
   elementsLinkedToDetail,
   elementsOfKind,
+  compareSheetNumbers,
+  compareSheetReportOrder,
   enlargedPlanCommands,
   formatSchedulePaperCell,
   formScheduleKinds,
@@ -1115,6 +1118,7 @@ export interface TitleBlockGraphicSlotSpec {
 export type TitleBlockSlotSpec = Exclude<TitleBlockSlot, { readonly kind: "graphic" }> | TitleBlockGraphicSlotSpec;
 
 export interface TitleBlockDefinitionSpec {
+  readonly alignmentGuides?: TitleBlockDefinition["alignmentGuides"];
   readonly paperName?: string;
   readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength };
   readonly paperMm?: { readonly x: number; readonly y: number };
@@ -1340,6 +1344,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
   };
   return titleBlockDefinitionSchema.parse({
     schema: 1,
+    ...(spec.alignmentGuides ? { alignmentGuides: spec.alignmentGuides } : {}),
     paperName: spec.paperName ?? "ARCH D",
     paperMm,
     marginsMm,
@@ -1375,6 +1380,7 @@ function normalizeSheetTitleBlockRow(input: TitleBlockRow | TitleBlockDefinition
 
 /** A change to a sheet. Omit a field to leave it. `null` clears titleBlockRow, discipline, browser group, or sort order. */
 export interface SetSheetSpec {
+  readonly showAlignmentGuides?: boolean;
   readonly number?: string;
   readonly name?: string;
   readonly titleBlock?: SheetSpec["titleBlock"];
@@ -1401,6 +1407,7 @@ export interface SetSheetSpec {
 }
 
 export interface SheetSpec {
+  readonly showAlignmentGuides?: boolean;
   /** The sheet number people read ("M-101"). */
   readonly number: string;
   readonly name: string;
@@ -2925,6 +2932,10 @@ export const documents = {
   titleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDefinition {
     return buildTitleBlockDefinition(spec);
   },
+  /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
+  alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
+    return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(sheetIn(model, sheet)));
+  },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
     nameFits("Sheet name", spec.name, SHEET_NAME_MAX_CHARS);
@@ -2936,6 +2947,7 @@ export const documents = {
       sheetId,
       number: spec.number,
       name: spec.name,
+      ...(spec.showAlignmentGuides !== undefined ? { showAlignmentGuides: spec.showAlignmentGuides } : {}),
       ...(spec.titleBlock ? { titleBlock: spec.titleBlock } : {}),
       ...(titleBlockRow ? { titleBlockRow } : {}),
       ...(spec.fields ? { fields: spec.fields } : {}),
@@ -2958,6 +2970,7 @@ export const documents = {
       sheetId,
       ...(changes.number !== undefined ? { number: changes.number } : {}),
       ...(changes.name !== undefined ? { name: changes.name } : {}),
+      ...(changes.showAlignmentGuides !== undefined ? { showAlignmentGuides: changes.showAlignmentGuides } : {}),
       ...(changes.titleBlock !== undefined ? { titleBlock: changes.titleBlock } : {}),
       ...(titleBlockRow !== undefined ? { titleBlockRow } : {}),
       ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
@@ -2973,13 +2986,13 @@ export const documents = {
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
     return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, sheetIn(model, sheetRef)));
   },
-  /** Normalized metadata for every live sheet in the model, sorted by `sortOrder` then numeric sheet number. */
-  sheets(ctx: ScriptContext): readonly SheetSummary[] {
+  /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
+  sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
     return onWorking(ctx, "documents.sheets", (model) =>
       elementsOfKind(model.elements, "sheet")
         .filter((s) => !s.deleted)
         .map((s) => sheetSummaryOf(model, s))
-        .sort((a, b) => (a.sortOrder ?? 9999) - (b.sortOrder ?? 9999) || a.number.localeCompare(b.number, undefined, { numeric: true })),
+        .sort(options?.order === "number" ? compareSheetNumbers : compareSheetReportOrder),
     );
   },
   /**
