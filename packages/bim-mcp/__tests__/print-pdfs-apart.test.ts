@@ -21,6 +21,7 @@ import { LOCAL_SCHEMAS, createBimToolServer, exportScriptRequests, ViewRenderers
 import { createLocalHost, startInMemoryModelServer, starterModel } from "@permitzip/bim-mcp/local";
 import type { ScriptExportRequest, ScriptRenderRequest } from "@permitzip/bim-script";
 import { writeScriptExports } from "../src/scripts/deferred-export";
+import { printPdfsHere } from "../src/scripts/print-pdf";
 import { loadSolidEngine } from "../src/render/solid-engine";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -45,7 +46,7 @@ describe("limits, with a stand-in for the renderer", () => {
   const children: ChildProcess[] = [];
 
   /** A renderer that answers the first PDF (and a picture) and then does `then`, as code in its own process. */
-  const pool = (then: string, limits: Partial<ConstructorParameters<typeof ViewRenderers>[0]> = {}) => {
+  const pool = (then: string, limits: Partial<ConstructorParameters<typeof ViewRenderers>[0]> = {}, onFirst?: () => void) => {
     const made = new ViewRenderers({ timeoutMs: 15_000, printTimeoutMs: 15_000, ...limits }, () => {
       const child = spawn(process.execPath, ["-e", `
         const row = { target: "pdf", mediaType: "application/pdf", fileName: "a.pdf", summary: "", counts: {}, warnings: [] };
@@ -57,6 +58,7 @@ describe("limits, with a stand-in for the renderer", () => {
         });
         process.on("disconnect", () => process.exit(0));
       `], { stdio: ["ignore", "ignore", "pipe", "ipc"], serialization: "advanced" });
+      if (onFirst) child.once("message", onFirst);
       children.push(child);
       return child;
     });
@@ -123,13 +125,72 @@ describe("limits, with a stand-in for the renderer", () => {
 
   it("says so when the time went on waiting", async () => {
     const renderers = pool("", { printTimeoutMs: 1500 });
-    const words: string[] = [];
-    const first = exporting(renderers).files.catch((err: Error) => words.push(err.message));
-    await new Promise((next) => setTimeout(next, 400));
-    const second = exporting(renderers).files.catch((err: Error) => words.push(err.message));
-    await Promise.all([first, second]);
-    expect(words[0]).toContain("Printing the PDF ran past 1.5 s");
-    expect(words[1]).toMatch(/^The PDF waited 1(\.\d)? s of its 1\.5 s for other scripts' drawings and was stopped\. Nothing was written\. Run the script again in a minute\./);
+    // Control arrivals as in render-views-apart. Worker startup varies under CI load.
+    jest.useFakeTimers();
+    try {
+      const run = () => exporting(renderers).files.catch((err: Error) => err.message);
+      const first = run();
+      await jest.advanceTimersByTimeAsync(400);
+      const second = run();
+      expect(renderers.stats()).toMatchObject({ running: 1, waiting: 1 });
+      await jest.advanceTimersByTimeAsync(1100);
+      expect(await first).toContain("Printing the PDF ran past 1.5 s");
+      expect(renderers.stats()).toMatchObject({ running: 1, waiting: 0 });
+      await jest.advanceTimersByTimeAsync(400);
+      expect(await second).toBe("The PDF waited 1.1 s of its 1.5 s for other scripts' drawings and was stopped. Nothing was written. Run the script again in a minute.");
+      expect(renderers.stats()).toMatchObject({ running: 0, waiting: 0 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("rejects a completed PDF if the worker answers after the deadline before the timer runs", async () => {
+    const now = Date.now();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+    const persist = jest.fn(async () => {});
+    try {
+      const renderers = pool("process.send({ done: true })", {}, () => { clock.mockReturnValue(now + 15_001); });
+      const files = exportScriptRequests(model, [sheetPdf("a")], { pdfPrinter: (...args) => renderers.print(...args), persist });
+      await expect(files).rejects.toThrow("Printing the PDF ran past 15 s");
+      expect(persist).not.toHaveBeenCalled();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("does not start another linked read after a cancelled loader eventually returns", async () => {
+    const cancel = new AbortController();
+    let resume!: () => void;
+    const waiting = new Promise<void>((resolve) => { resume = resolve; });
+    const load = jest.fn(async () => {
+      cancel.abort();
+      await waiting;
+      return {};
+    });
+    const { files, persist } = exporting(pool(""), { signal: cancel.signal, loadBackgrounds: load });
+    await expect(files).rejects.toThrow("nobody was waiting");
+    resume();
+    await new Promise<void>((done) => setImmediate(done));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(children).toHaveLength(0);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it("discards completed PDFs when cancelled before publication", async () => {
+    const cancel = new AbortController();
+    const persist = jest.fn(async () => {});
+    const files = exportScriptRequests(model, [sheetPdf("a"), sheetPdf("b")], {
+      signal: cancel.signal, persist,
+      pdfPrinter: async (...args) => {
+        const built = await printPdfsHere(...args);
+        expect(built).toHaveLength(2);
+        expect(Buffer.from(built[0]!.bytes).subarray(0, 5).toString()).toBe("%PDF-");
+        cancel.abort();
+        return built;
+      },
+    });
+    await expect(files).rejects.toThrow("Nothing was written");
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it("stops at once when nobody waits any more: reading linked plans, printing or queued", async () => {
@@ -171,7 +232,7 @@ describe("limits, with a stand-in for the renderer", () => {
     const host = { exportFiles: async (...args: Parameters<NonNullable<BimToolHost["exportFiles"]>>) => { seen.push(args[4]); return []; } } as unknown as BimToolHost;
     const { signal } = new AbortController();
     await writeScriptExports(host, {}, { project_id: "p", model_id: "limits" }, model, [sheetPdf("a")], false, { signal });
-    await writeScriptExports(host, {}, { project_id: "p", model_id: "limits" }, model, [sheetPdf("a")], true);
+    await writeScriptExports(host, {}, { project_id: "p", model_id: "limits" }, model, [sheetPdf("a")], true, { signal });
     expect(seen).toEqual([{ approvedWrite: false, signal }, { approvedWrite: true }]);
   });
 

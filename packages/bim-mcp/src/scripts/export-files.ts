@@ -10,7 +10,7 @@ import { pdfExportIssue, type ScriptExportRequest } from "@permitzip/bim-script"
 import type { ScriptExportedFile } from "../host";
 import { preflightRenders, renderPresentation, type PresentationRenderArtifact, type PresentationRenderOptions, type PresentationRenderer } from "../render/job";
 import { reportLongCallProgress } from "./apply-ledger";
-import { printPdfsHere, type PdfPrintJob, type PdfPrinter } from "./print-pdf";
+import { printPdfsHere, requireActivePrint, type PdfPrintJob, type PdfPrinter } from "./print-pdf";
 
 export interface ExportArtifactToPersist {
   readonly request: ScriptExportRequest;
@@ -231,6 +231,9 @@ export async function exportScriptRequests(
     await ensureTargetLoaded(req.target);
     built.push({ req, artifact: exportTo(req.target, inputOf(req)) });
   }
+  // A printer may finish after cancellation, or another export in the batch
+  // may take time. Check once before the first write, never between files.
+  if (printed) requireActivePrint(opts.signal);
   for (const { req, artifact, render } of built) {
     const bytes = artifact.bytes;
     const mime = artifact.row.mediaType;

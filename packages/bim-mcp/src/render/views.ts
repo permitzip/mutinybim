@@ -7,7 +7,7 @@ import type { ExportedArtifact } from "@permitzip/bim-kernel/formats";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
 import type { ScriptRenderRequest } from "@permitzip/bim-script";
 import type { ScriptRenderedImage } from "../host";
-import { printBackgrounds, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "../scripts/print-pdf";
+import { PDF_STOPPED, printBackgrounds, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "../scripts/print-pdf";
 import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/render-images";
 import type { DrawOptions, DrawnImage, DrawnPdf, ImageDrawing, SavedDrawings, ViewPdfDrawing } from "./saved-drawings";
 import { startRenderProcess } from "./thread";
@@ -98,7 +98,7 @@ const PDFS: JobWords = {
   waited: (waitedMs, ms) => `The PDF waited ${seconds(waitedMs)} of its ${seconds(ms)} for other scripts' drawings and was stopped. Nothing was written. Run the script again in a minute.`,
   busy: (ms) => `The server was busy with other drawings for ${seconds(ms)}, so the PDF wasn't printed. Nothing was written. Run the script again in a minute.`,
   full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes. Nothing was written. Run the script again in a minute.`,
-  stopped: "The PDF was stopped: nobody was waiting for it any more. Nothing was written.",
+  stopped: PDF_STOPPED,
   nothing: " Nothing was written.",
 };
 /** The opt-in drawing tools': no script to run again, and no `linkedModels` setting to offer. */
@@ -348,6 +348,8 @@ export class ViewRenderers implements SavedDrawings {
         finish(`The view renderer stopped early (${by ?? `exit ${code}`}).${words.nothing}`);
       };
       const onMessage = (message: ViewRenderAnswer) => {
+        // A completed IPC message can beat an overdue timer after a busy tick.
+        if (Date.now() >= deadline) return finish(late);
         if ("done" in message) return finish(null);
         if ("failed" in message) return finish(message.failed);
         onPart(message);

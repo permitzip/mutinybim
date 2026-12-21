@@ -138,8 +138,10 @@ export async function writeScriptExports(
   model: ModelState,
   requests: readonly ScriptExportRequest[],
   approvedWrite: boolean,
-  { pinnedSheet, signal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly signal?: AbortSignal } = {},
+  { pinnedSheet, signal: callerSignal }: { readonly pinnedSheet?: PinnedSheetAccess; readonly signal?: AbortSignal } = {},
 ): Promise<readonly ScriptExportedFile[]> {
+  // Approval commits the export independently of the caller's connection.
+  const signal = approvedWrite ? undefined : callerSignal;
   // Name the exact model the files come from: a branch copy, not the base id the caller passed.
   const source = exportSourceArgs(args, model.modelId);
   const target: ExportTarget = { project_id: args.project_id, ...(source.model_id ? { model_id: source.model_id } : {}) };

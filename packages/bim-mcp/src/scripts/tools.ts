@@ -3423,8 +3423,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             const model = await confirmedExportModel(helpers, extra, target, run.head);
             exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, {
               ...(pinnedSheet ? { pinnedSheet } : {}),
-              // A presentation render takes minutes and is read back by the same call again: it outlives this one.
-              ...(exportRequests.some((r) => r.render) ? {} : { signal: extra.signal }),
+              // A presentation render lives beyond one call. Its presence
+              // must not make an unapproved PDF in the batch uncancellable.
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
             });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;

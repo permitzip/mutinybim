@@ -10,6 +10,12 @@ import { describeExport, type ExportTargetInput, type ExportedArtifact } from "@
  * access is checked, and draw in a process of its own (`../render/views`).
  */
 
+export const PDF_STOPPED = "The PDF was stopped: nobody was waiting for it any more. Nothing was written.";
+
+export function requireActivePrint(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error(PDF_STOPPED);
+}
+
 /** One PDF to print: an export's settings without its model, which travels once for the batch. */
 export interface PdfPrintJob {
   readonly input: Omit<ExportTargetInput, "model">;
@@ -39,8 +45,12 @@ const viewsOn = (model: ModelState, sheets: readonly Sheet[]) => sheets.flatMap(
 
 /** The linked plans one PDF shows, from the host's loader. Refuses a sheet that isn't there before anything is read. */
 export async function printBackgrounds(model: ModelState, job: PdfPrintJob, load: PrintPdfsOptions["loadBackgrounds"], signal?: AbortSignal): Promise<ViewBackgrounds | undefined> {
+  requireActivePrint(signal);
   const views = viewsOn(model, sheetsOf(model, job));
-  return load?.(job.sheetIds ? [...new Map(views.map((view) => [view.id, view])).values()] : views, signal);
+  const backgrounds = await load?.(job.sheetIds ? [...new Map(views.map((view) => [view.id, view])).values()] : views, signal);
+  // A loader can outlive a cancelled turn. Don't start the next read or draw.
+  requireActivePrint(signal);
+  return backgrounds;
 }
 
 /** Draws one PDF. The same model, job and backgrounds give the same bytes in any process. */
