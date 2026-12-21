@@ -53,7 +53,7 @@ export interface RuleContext {
   bodiesNear(box: Aabb): BodyRecord[];
   /** Native components whose conservative plan bounds meet this rectangle, regardless of height. */
   componentsNear(min: Vec2, max: Vec2): Component[];
-  /** Like bodiesNear, without linked bodies that are never clash obstacles (spaces, openings, ceilings, furniture). */
+  /** Like bodiesNear, without linked bodies that are never clash obstacles (spaces, openings, furniture). */
   obstaclesNear(box: Aabb): BodyRecord[];
   /** Surfaces (slabs, roofs, spaces, rooms) whose plan footprint contains the point. */
   surfacesAt(x: number, y: number): Surface[];
@@ -68,6 +68,11 @@ export interface RuleContext {
   nativeCeilings(): readonly string[];
   /** True when two of our elements are joined by a link, or both join the same fitting or segment (they meet by design). */
   joined(a: string, b: string): boolean;
+  /**
+   * False when two of our elements never stand at the same time by their phases (one is
+   * demolished before the other is built): they can't clash. True for linked or unknown ids.
+   */
+  coexists(a: string, b: string): boolean;
   levelNameOf(el: BimElement): string;
   /** Floor elevation of one of our levels by name (exact or normalised), or null. */
   elevationOfLevel(name: string): number | null;
