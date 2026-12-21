@@ -3325,7 +3325,10 @@ export interface PlanViewSpec {
 export interface CeilingViewSpec extends PlanViewSpec {
   showFloorUnderlay?: boolean;
 }
+type ViewLinkDisplay = NonNullable<Extract<EditCommand, { type: "create_3d_view" }>["references"]>[string];
 export interface ViewChanges {
+  /** Replace only the named placements. A null entry restores the default display. */
+  readonly references?: Readonly<Record<string, (Omit<ViewLinkDisplay, "hiddenElements"> & { readonly hiddenElements?: readonly string[] }) | null>>;
   viewTemplate?: string | null;
   discipline?: string | null; scale?: number; cutHeight?: Measure;
   viewTop?: Measure | null; viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
@@ -4212,6 +4215,21 @@ export type RegionTone = "ink" | "halftone" | "screened";
 export type NoteLeaderArrow = "arrow" | "filled_arrow" | "dot" | "filled_dot" | "tick" | "none";
 export type NoteAlign = "left" | "center" | "right";
 export interface DraftStyleSpec { lineStyle?: DetailLineStyleId; weight?: LineWeight2D; pattern?: LinePattern2D; category?: DraftingCategory; group?: string }
+export interface StructuralSymbolSpec {
+  view: string; at: PlanPoint; kind: "bare_deck" | "composite_deck" | "negative_moment";
+  note?: string; slab?: string; rotationDeg?: number; id?: string;
+  fields?: {
+    profile?: string; gauge?: string; deckType?: string; reference?: string; instructions?: string;
+    topping?: string | Measure; total?: string | Measure; wwr?: string; tosc?: string | Measure;
+    barSize?: string; barLength?: string | Measure; spacing?: string | Measure; cover?: string | Measure; location?: string;
+  };
+  options?: Readonly<Record<string, string | number | boolean | Measure>>;
+}
+export interface StructuralSymbolLink {
+  readonly itemId: string; readonly slabId: string;
+  readonly state: "current" | "stale" | "slab_missing" | "no_elevation" | "no_tosc_line";
+  readonly stated: string | null; readonly current: string | null;
+}
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
 export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
 export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
