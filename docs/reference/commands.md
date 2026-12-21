@@ -190,6 +190,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_model_addon`](#set_model_addon) | kernel |
 | [`set_model_unit_system`](#set_model_unit_system) | kernel |
 | [`set_mounting_plane`](#set_mounting_plane) | kernel |
+| [`set_opening_size`](#set_opening_size) | kernel |
 | [`set_parameters`](#set_parameters) | kernel |
 | [`set_part_clearances`](#set_part_clearances) | kernel |
 | [`set_part_host`](#set_part_host) | kernel |
@@ -212,6 +213,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`set_site_crs`](#set_site_crs) | kernel |
 | [`set_site_location`](#set_site_location) | kernel |
 | [`set_site_visual_context`](#set_site_visual_context) | kernel |
+| [`set_slab_edge_thickening`](#set_slab_edge_thickening) | kernel |
 | [`set_slope`](#set_slope) | kernel |
 | [`set_stack_checks`](#set_stack_checks) | add-on |
 | [`set_stage_plan`](#set_stage_plan) | kernel |
@@ -1688,6 +1690,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - corner1?: { x: number; y: number }
 - corner2?: { x: number; y: number }
 
+## set_opening_size
+
+- elementIds: string[]
+- widthMm?: number
+- heightMm?: number
+
 ## set_parameters
 
 - id: string
@@ -1844,6 +1852,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - surroundingMassing?: { id: string; label?: string; outline: { x: number; y: number }[]; baseElevationMm?: number; heightMm: number; materialId?: string }[] | null
 - scatterGroups?: { id: string; assetId: string; label?: string; instances: { x: number; y: number; z?: number; scale?: number; rotationDeg?: number }[] }[] | null
 - decals?: { id: string; label?: string; imageUri: string; positionMm: { x: number; y: number; z: number }; normal: { x: number; y: number; z: number }; widthMm: number; heightMm: number; rotationDeg?: number; opacity?: number; roughness?: number; kind?: "signage"|"artwork"|"marking"|"pavement"|"custom" }[] | null
+
+## set_slab_edge_thickening
+
+- slabId: string
+- thickeningId: string
+- thickening: { edge?: number; edgeCount?: number; widthMm: number; depthMm: number; profile?: "rectangular"|"tapered"; bottomWidthMm?: number } | null
 
 ## set_slope
 
