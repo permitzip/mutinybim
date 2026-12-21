@@ -1146,8 +1146,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "polygon-footings-join",
     title: "L-shaped footing and joined footings",
-    builds: "A 12 x 4 ft strip footing and a 4 x 10 ft footing overlapping at one end, joined with building.joinFootings into one exact L footprint (area 72 sq ft, not the 120 sq ft bounding rectangle), beside an L footing drawn directly from its corners. Two columns stand on the joined footing; a third footing at a different elevation is refused.",
-    topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "foundation", "concrete volume", "structure"],
+    builds: "A 12 x 4 ft strip footing and a 4 x 10 ft footing overlapping at one end, joined with building.joinFootings into one exact L footprint (area 72 sq ft, not the 120 sq ft bounding rectangle), beside an L footing drawn directly from its corners. Two columns stand on the joined footing. An 18 in. and a 24 in. footing at the same top join into one footing with a stepped bottom (each depth keeps its own area; the overlap is counted once at the deeper depth).",
+    topics: ["footing", "L-shaped footing", "polygon footing", "join footings", "combined footing", "irregular footing", "stepped footing", "different thickness footings", "foundation", "concrete volume", "structure"],
   },
   {
     name: "sleeve-openings",

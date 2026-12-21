@@ -34,7 +34,7 @@ import { CALC_SHEET_POINT } from "@permitzip/bim-kernel/calc-sheets";
 import { STRUCTURAL_BODIES, pileLengthMm } from "./bodies";
 import { STRUCTURAL_COMPONENT_FORMS, STRUCTURAL_DETAIL_SYMBOLS } from "./detail-components";
 import { SIMPLE_BEAM_CALC } from "./calc";
-import { readFootingOutline } from "./footing-outline";
+import { readFootingOutline, readFootingSteps } from "./footing-outline";
 import { FOOTING_BLOCK_DEPENDENCY, SPREAD_FOOTING_SHEET } from "./footing-sheet";
 import { RC_COLUMN_CALC } from "./rc-column";
 import { SPREAD_FOOTING_CALC } from "./spread-footing";
@@ -100,13 +100,15 @@ const FOOTING_OUTLINE_RULE: RuleDef = {
   run(ctx, el) {
     if (el.kind !== "component" || (el.category !== "footing" && !el.classId?.startsWith("struct.footing") && el.classId !== "struct.pile_cap")) return;
     const stated = readFootingOutline(el.values);
-    if (stated.kind !== "invalid") return;
+    const steps = readFootingSteps(el.values);
+    const problem = stated.kind === "invalid" ? stated.reason : steps.kind === "invalid" ? steps.reason : null;
+    if (problem === null) return;
     ctx.emit({
       rule: "struct.footing_outline_invalid",
       severity: "error",
       elementIds: [el.id],
       at: { level: ctx.levelNameOf(el), x_ft: el.position.x / 304.8, y_ft: el.position.y / 304.8, z_ft: 0 },
-      message: `The footing outline can't be used: ${stated.reason}. The footing has no body, area or volume until it is fixed.`.slice(0, 220),
+      message: `The footing outline or steps can't be used: ${problem}. The footing has no body, area or volume until it is fixed.`.slice(0, 220),
     });
   },
 };

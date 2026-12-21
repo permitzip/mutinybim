@@ -1,4 +1,4 @@
-import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, outlineText, polygonArea, readFootingOutline, statedFootingThicknessMm, toLocal, toWorld, unionPolygons, type OutlineRead } from "@permitzip/bim-pack-structural";
+import { FOOTING_JOINED_KEY, FOOTING_OUTLINE_KEY, FOOTING_STEPS_KEY, outlineText, polygonArea, readFootingOutline, readFootingSteps, statedFootingThicknessMm, stepsText, stepsVolumeMm3, toLocal, toWorld, unionPolygons, unionRegion, type FootingStep, type OutlineRead } from "@permitzip/bim-pack-structural";
 import type { BimElement, Command } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -9,10 +9,30 @@ import { ScriptRunError, type ScriptContext } from "./context";
  * overlap, and a join asserts nothing about structural continuity or a shared foundation design.
  *
  * Refusals (each says what to change): fewer than two footings; one that isn't a footing, has a polygon outline that
- * can't be used, or states no thickness; a top or bottom elevation more than `tolerance` apart; a different thickness;
+ * can't be used, or states no thickness; a top elevation more than `tolerance` apart (tops are one plane; bottoms and
+ * thicknesses may differ, see below);
  * a different class, type or material (unless `onConflict: "keepSurvivor"`, which keeps the survivor's and says what
  * was overridden); footings that don't overlap or share an edge, meet only at a corner, or would enclose a hole;
- * tags or dimensions on a footing that would go away (unless `annotations: "drop"`).
+ * an annotation on a footing that would go away that can't be kept truthfully (see `annotations`).
+ *
+ * Different thicknesses. Footings whose tops match but whose depths differ (beyond the tolerance) join into ONE footing
+ * with a stepped bottom (`struct.footing_steps`): the footprint is the exact union at the top, and each distinct depth
+ * covers the area that is at least that deep, so a deep footing next to a shallow one keeps its own depth and the
+ * shallow one is never deepened or the deep one cut short. Concrete is the sum of the slabs between depths over those
+ * areas: overlap between footings is counted once, at the deeper footing's depth. Depths within the tolerance of each
+ * other are one depth (the shallowest of them). A deeper stretch that would enclose a hole in plan is refused.
+ * Footings of one depth join exactly as before and store no steps.
+ *
+ * Survivor policy. The survivor keeps its element id, mark, type, class, material and schedule row. The marks of the
+ * footings it absorbs are recorded on it (`struct.footing_joined_from`) and they leave the schedule: the union is one
+ * footing and its concrete is counted once. Which columns or pedestals stand on it is read from geometry (a support
+ * stands on the footing whose footprint holds it), and the union footprint holds every point the old footprints held,
+ * so those relationships carry over without being rewritten. Annotations are reconciled one by one:
+ *  - a tag on an absorbed footing moves to the survivor (it still labels "the footing here"; it now reads the survivor's
+ *    mark, which the result reports);
+ *  - a dimension reference on an absorbed footing moves only when the survivor has the very same point (a footing
+ *    dimensions to its position, and a joined footing keeps one position), never to a nearby point;
+ *  - anything else can't be kept truthfully and is named in the refusal, with the owner's choices.
  */
 export interface JoinFootingsSpec {
   /** The footings to join, two or more. The first is the survivor unless `survivor` names another of them. */
@@ -22,24 +42,47 @@ export interface JoinFootingsSpec {
   readonly tolerance?: Measure;
   /** `refuse` (default) stops on a class, type or material difference; `keepSurvivor` keeps the survivor's and reports it. */
   readonly onConflict?: "refuse" | "keepSurvivor";
-  /** `refuse` (default) stops when a tag or dimension is on a footing that goes away; `drop` deletes those annotations. */
-  readonly annotations?: "refuse" | "drop";
+  /**
+   * What to do with a tag or dimension on a footing that goes away. `retarget` (default) moves every one that can be
+   * kept truthfully to the survivor and refuses, naming each, when any can't be. `refuse` refuses when there is any
+   * such annotation, as before. `drop` moves what can be moved and deletes only the annotations that can't be kept.
+   * `detach` moves what can be moved and leaves the rest where they are, no longer following any footing (they draw
+   * at their stored points and are flagged as orphaned, as when a footing is deleted).
+   */
+  readonly annotations?: "retarget" | "refuse" | "drop" | "detach";
+}
+
+export interface RetargetedAnnotation {
+  readonly id: string;
+  readonly kind: "tag" | "dimension";
+  readonly from: string;
+  readonly to: string;
+  /** What changed for the reader, when something did (a tag now reads the survivor's mark). */
+  readonly note?: string;
 }
 
 export interface JoinFootingsResult {
   readonly id: string;
   readonly absorbed: readonly string[];
   readonly areaMm2: number;
-  /** The concrete volume once, mm³: the exact footprint × the common thickness. */
+  /** The concrete volume once, mm³: the exact footprint × the common thickness, or the sum of a stepped bottom's slabs. */
   readonly volumeMm3: number;
   readonly corners: number;
+  /** The distinct depths of the result, mm below its top, shallowest first; one entry when the footing is one thickness. */
+  readonly depthsMm: readonly number[];
   /** Differences kept or overridden under `onConflict: "keepSurvivor"`. */
   readonly overridden: readonly string[];
-  /** Tags and dimensions dropped under `annotations: "drop"`. */
+  /** Tags and dimensions deleted under `annotations: "drop"`: only ones that could not be kept. */
   readonly droppedAnnotations: readonly string[];
+  /** Tags and dimension references moved to the survivor. */
+  readonly retargetedAnnotations: readonly RetargetedAnnotation[];
+  /** Annotations left where they were, orphaned, under `annotations: "detach"`. */
+  readonly detachedAnnotations: readonly string[];
 }
 
 const MAX_TOLERANCE_MM = 50;
+/** Two footing positions this close are the same point, so a dimension to one is a dimension to the other. */
+const POINT_TOLERANCE_MM = 0.5;
 const label = (el: BimElement) => (("values" in el && typeof (el.values as Record<string, unknown> | undefined)?.mark === "string" && (el.values as Record<string, string>).mark) || el.id) as string;
 
 export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFootingsResult {
@@ -54,7 +97,8 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
   if (!(tolMm >= 0) || !Number.isFinite(tolMm) || tolMm > MAX_TOLERANCE_MM) fail(`the elevation tolerance must be between 0 and ${MAX_TOLERANCE_MM} mm; it is ${Number.isFinite(tolMm) ? `${tolMm} mm` : "not a length"}. Matching elevations means a few millimetres, not a design decision.`);
   const onConflict = spec.onConflict ?? "refuse";
   if (onConflict !== "refuse" && onConflict !== "keepSurvivor") fail('onConflict is "refuse" or "keepSurvivor".');
-  if (spec.annotations !== undefined && spec.annotations !== "refuse" && spec.annotations !== "drop") fail('annotations is "refuse" or "drop".');
+  if (spec.annotations !== undefined && !["retarget", "refuse", "drop", "detach"].includes(spec.annotations)) fail('annotations is "retarget", "refuse", "drop" or "detach".');
+  const policy = spec.annotations ?? "retarget";
 
   type Footing = Extract<BimElement, { kind: "component" }>;
   const footings: Footing[] = ids.map((id) => {
@@ -84,6 +128,7 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
       if (type) elements[f.typeId] = type;
     }
   }
+  interface Layer { readonly depth: number; readonly polys: readonly (readonly { x: number; y: number }[])[] }
   const facts = footings.map((f) => {
     const p = f.placement;
     if (p?.kind !== "point") return fail(`${label(f)} has no point placement on a level, so its elevation is unknown.`);
@@ -91,16 +136,30 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
     if (level?.kind !== "level") return fail(`${label(f)}'s level ${p.levelId} isn't in the model, so its elevation is unknown. Include levels in the script's reads.`);
     const stated = statedFootingThicknessMm(elements as never, f);
     const thickness = stated ?? (f.classId === "struct.footing_pad" ? 18 * 25.4 : null);
-    if (thickness === null) return fail(`${label(f)} states no thickness, so its bottom elevation is unknown. Set struct.footing_thickness_mm on it or its type.`);
+    const steps = readFootingSteps(f.values);
+    if (steps.kind === "invalid") return fail(`${label(f)}'s stepped bottom can't be used (${steps.reason}). Fix it first.`);
+    if (steps.kind === "none" && thickness === null) return fail(`${label(f)} states no thickness, so its bottom elevation is unknown. Set struct.footing_thickness_mm on it or its type.`);
     const top = level.elevationMm + p.offsetMm;
-    return { f, top, bottom: top - thickness, thickness };
+    // What is how deep, in the world: one layer for a plain footing, a layer per step for a stepped one.
+    const layers: Layer[] = steps.kind === "ok" ? steps.steps.map((st) => ({ depth: st.thicknessMm, polys: st.outlines.map((o) => o.map((q) => toWorld(q, f.position, f.rotationDeg))) })) : [{ depth: thickness!, polys: [world.get(f.id)!] }];
+    return { f, top, thickness: layers[layers.length - 1]!.depth, layers, stepped: steps.kind === "ok" };
   });
   const ref = facts.find((x) => x.f.id === survivorId)!;
   for (const x of facts) {
-    if (Math.abs(x.thickness - ref.thickness) > tolMm) fail(`${label(x.f)} is ${x.thickness.toFixed(1)} mm thick and ${label(ref.f)} is ${ref.thickness.toFixed(1)} mm. Footings of different thickness aren't one slab of concrete: join footings of the same thickness, or change one first.`);
     if (Math.abs(x.top - ref.top) > tolMm) fail(`${label(x.f)}'s top is at ${x.top.toFixed(1)} mm and ${label(ref.f)}'s at ${ref.top.toFixed(1)} mm, more than the ${tolMm} mm tolerance apart. Footings at different elevations aren't joined; a step between them is a different detail.`);
-    if (Math.abs(x.bottom - ref.bottom) > tolMm) fail(`${label(x.f)}'s bottom is at ${x.bottom.toFixed(1)} mm and ${label(ref.f)}'s at ${ref.bottom.toFixed(1)} mm, more than the ${tolMm} mm tolerance apart.`);
   }
+  // Depths within the tolerance of each other are one depth: the shallowest of the cluster.
+  const allDepths = [...new Set(facts.flatMap((x) => x.layers.map((l) => l.depth)))].sort((p, q) => p - q);
+  const depthOf = new Map<number, number>();
+  let clusterStart = allDepths[0]!;
+  let clusterLast = allDepths[0]!;
+  for (const d of allDepths) {
+    if (d - clusterLast > tolMm) clusterStart = d;
+    depthOf.set(d, clusterStart);
+    clusterLast = d;
+  }
+  const depths = [...new Set(depthOf.values())].sort((p, q) => p - q);
+  const stepped = depths.length > 1 || facts.some((x) => x.stepped);
 
   // Class, type and material: transparent conflicts.
   const material = (f: Footing) => (typeof f.values?.["material.id"] === "string" ? f.values["material.id"] : null);
@@ -113,21 +172,67 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
   }
   if (conflicts.length > 0 && onConflict === "refuse") fail(`the footings differ: ${conflicts.join("; ")}. Make them match, or pass onConflict: "keepSurvivor" to keep ${label(survivor)}'s class, type and material.`);
 
-  // Annotations on a footing that goes away.
+  // Annotations on a footing that goes away: moved where that stays true, otherwise named.
   const absorbed = footings.filter((f) => f !== survivor);
-  const gone = new Set(absorbed.map((f) => f.id));
-  const marked: string[] = [];
+  const gone = new Set<string>(absorbed.map((f) => f.id));
+  const goneById = new Map<string, Footing>(absorbed.map((f) => [f.id, f]));
+  const names = (id: string) => label(goneById.get(id) ?? (ctx.model.find(id) as BimElement));
+  const samePoint = (f: Footing) => Math.hypot(f.position.x - survivor.position.x, f.position.y - survivor.position.y) <= POINT_TOLERANCE_MM;
+  const retargeted: RetargetedAnnotation[] = [];
+  const retargetEdits: Command[] = [];
+  const stuck: { readonly id: string; readonly why: string }[] = [];
+  const mentions = (value: unknown) => [...gone].some((id) => JSON.stringify(value).includes(`"${id}"`));
   let tagsChecked = true;
   try {
     for (const item of ctx.model.ofKind("drawing_item")) {
-      const text = JSON.stringify(item);
-      if ([...gone].some((id) => text.includes(`"${id}"`))) marked.push(item.id);
+      if (!mentions(item)) continue;
+      let next: typeof item = item;
+      const moved: RetargetedAnnotation[] = [];
+      const tag = item.tag;
+      if (tag && gone.has(tag.elementId)) {
+        next = { ...next, tag: { ...tag, elementId: survivor.id } };
+        moved.push({ id: item.id, kind: "tag", from: tag.elementId, to: survivor.id, note: `now reads ${label(survivor)}, not ${names(tag.elementId)}` });
+      }
+      const refs = item.dim?.refs;
+      let blocked: string | null = null;
+      if (item.dim && refs) {
+        const changed = refs.map((ref) => {
+          if (!ref || !gone.has(ref.elementId)) return ref;
+          const f = goneById.get(ref.elementId)!;
+          if (samePoint(f)) {
+            moved.push({ id: item.id, kind: "dimension", from: ref.elementId, to: survivor.id });
+            return { ...ref, elementId: survivor.id };
+          }
+          blocked ??= `measures to ${names(ref.elementId)}'s position, which ${label(survivor)} does not have (a joined footing keeps one position, ${Math.round(Math.hypot(f.position.x - survivor.position.x, f.position.y - survivor.position.y))} mm away)`;
+          return ref;
+        });
+        next = { ...next, dim: { ...item.dim, refs: changed as typeof refs } };
+      }
+      if (!blocked && mentions(next)) blocked = "names a footing that goes away in a field the join does not know how to move";
+      if (blocked) stuck.push({ id: item.id, why: blocked });
+      else {
+        if (!ctx.model.find(item.ownerId)) fail(`${item.id} is drawn in ${item.ownerId}, which the script does not read, so it can't be moved to ${label(survivor)}. Include "view" and "sheet" in the script's reads.kinds.`);
+        retargeted.push(...moved);
+        retargetEdits.push({ type: "update_drawing_item", itemId: item.id, ...(next.tag !== item.tag ? { tag: next.tag } : {}), ...(next.dim !== item.dim ? { dim: next.dim } : {}) } as Command);
+      }
     }
   } catch {
     tagsChecked = false;
   }
   if (!tagsChecked) fail('include "drawing_item" in the script\'s reads.kinds so tags and dimensions on the footings can be checked.');
-  if (marked.length > 0 && spec.annotations !== "drop") fail(`${marked.length} tag or dimension${marked.length === 1 ? "" : "s"} (${marked.slice(0, 5).join(", ")}) point at a footing that would go away. Move them to the surviving footing ${label(survivor)} first, or pass annotations: "drop" to delete them.`);
+  // The older dimension element (two element ends) can't be re-pointed by a command, so it is kept, dropped or refused whole.
+  try {
+    for (const old of ctx.model.ofKind("dimension")) if (gone.has(old.aId) || gone.has(old.bId)) stuck.push({ id: old.id, why: `is a dimension element between ${gone.has(old.aId) ? names(old.aId) : label(ctx.model.get(old.aId) as BimElement)} and ${gone.has(old.bId) ? names(old.bId) : label(ctx.model.get(old.bId) as BimElement)}, and its ends can't be moved` });
+  } catch {
+    // The model's slice doesn't read dimension elements: there are none to check.
+  }
+  const touched = retargeted.length > 0 || stuck.length > 0;
+  if (policy === "refuse" && touched) fail(`${new Set([...retargeted.map((r) => r.id), ...stuck.map((s) => s.id)]).size} tag or dimension${retargeted.length + stuck.length === 1 ? "" : "s"} (${[...new Set([...retargeted.map((r) => r.id), ...stuck.map((s) => s.id)])].slice(0, 5).join(", ")}) point at a footing that would go away. Move them to the surviving footing ${label(survivor)} first, or pass annotations: "retarget" to move the ones that can be kept.`);
+  if (policy === "retarget" && stuck.length > 0) {
+    fail(`${stuck.length} annotation${stuck.length === 1 ? "" : "s"} can't be kept on the surviving footing ${label(survivor)} without changing what ${stuck.length === 1 ? "it measures or says" : "they measure or say"}: ${stuck.slice(0, 5).map((s) => `${s.id} ${s.why}`).join("; ")}. Nothing was changed. Pass annotations: "drop" to delete just ${stuck.length === 1 ? "that one" : "those"}, "detach" to leave ${stuck.length === 1 ? "it" : "them"} in place as orphaned, or re-point ${stuck.length === 1 ? "it" : "them"} yourself first.`);
+  }
+  const marked = policy === "drop" ? stuck.map((x) => x.id) : [];
+  const detached = policy === "detach" ? stuck.map((x) => x.id) : [];
 
   // The exact union, folding in each footing that meets what is built so far.
   let outline = world.get(survivorId)!;
@@ -153,15 +258,46 @@ export function joinFootings(ctx: ScriptContext, spec: JoinFootingsSpec): JoinFo
   const local = outline.map((p) => toLocal(p, survivor.position, survivor.rotationDeg));
   const text = outlineText(local);
   const area = polygonArea(local);
+
+  // A stepped bottom: for each distinct depth, the area at least that deep, from every source's layers.
+  let steps: FootingStep[] | null = null;
+  if (stepped) {
+    steps = [];
+    for (const [i, depth] of depths.entries()) {
+      if (i === 0) {
+        steps.push({ thicknessMm: depth, outlines: [local] });
+        continue;
+      }
+      const polys: { x: number; y: number }[][] = [];
+      for (const x of facts) {
+        // The shallowest of this footing's layers that is at least this deep is the widest area it has that deep.
+        const layer = x.layers.find((l) => depthOf.get(l.depth)! >= depth);
+        if (layer) for (const poly of layer.polys) polys.push([...poly]);
+      }
+      const region = unionRegion(polys);
+      if (!region.ok) return fail(`at ${depth.toFixed(1)} mm deep: ${region.message} A deeper stretch can't surround shallower concrete; join in a different order or change a footing first.`);
+      steps.push({ thicknessMm: depth, outlines: region.pieces.map((piece) => piece.map((q) => toLocal(q, survivor.position, survivor.rotationDeg))) });
+    }
+  }
+  let stepsStored = "";
+  if (steps) {
+    try {
+      stepsStored = stepsText(steps);
+    } catch (e) {
+      return fail(`the joined bottom can't be described (${e instanceof Error ? e.message : String(e)}). Nothing was changed.`);
+    }
+  }
   const marks = absorbed.map((f) => label(f));
   const prior = typeof survivor.values?.[FOOTING_JOINED_KEY] === "string" ? [survivor.values[FOOTING_JOINED_KEY] as string] : [];
   const joinedText = [...prior, ...marks].join(", ").slice(0, 400);
 
   const edits: Command[] = [
-    { type: "set_element_values", elementIds: [survivor.id], values: { [FOOTING_OUTLINE_KEY]: text, [FOOTING_JOINED_KEY]: joinedText } } as Command,
+    { type: "set_element_values", elementIds: [survivor.id], values: { [FOOTING_OUTLINE_KEY]: text, [FOOTING_JOINED_KEY]: joinedText, ...(steps ? { [FOOTING_STEPS_KEY]: stepsStored, "struct.footing_thickness_mm": depths[depths.length - 1]! } : {}) } } as Command,
   ];
+  edits.push(...retargetEdits);
   if (marked.length > 0) edits.push({ type: "delete_elements", ids: marked, policy: "disconnect" } as Command);
   edits.push({ type: "delete_elements", ids: [...gone], policy: "disconnect" } as Command);
   for (const e of edits) ctx.edit(e);
-  return { id: survivor.id, absorbed: [...gone], areaMm2: area, volumeMm3: area * ref.thickness, corners: local.length, overridden: conflicts, droppedAnnotations: marked };
+  const volumeMm3 = steps ? stepsVolumeMm3(steps) : area * ref.thickness;
+  return { id: survivor.id, absorbed: [...gone], areaMm2: area, volumeMm3, corners: local.length, depthsMm: steps ? depths : [ref.thickness], overridden: conflicts, droppedAnnotations: marked, retargetedAnnotations: retargeted, detachedAnnotations: detached };
 }

@@ -284,3 +284,128 @@ export function unionPolygons(first: readonly Pt[], second: readonly Pt[]): Unio
   if (problem) return { ok: false, reason: "invalid", message: `The joined outline isn't a simple polygon: ${problem}.` };
   return { ok: true, points };
 }
+
+/* ---------- stepped bottoms ---------- */
+
+/** A footing's steps: JSON list of `{ thicknessMm, outlines }`, shallowest first, corners in the footing's own frame. */
+export const FOOTING_STEPS_KEY = "struct.footing_steps";
+export const STEPS_MAX = 8;
+export const STEPS_MAX_CORNERS = 400;
+/** Two depths closer than this, mm, are one depth. */
+export const STEP_MIN_DELTA_MM = 0.5;
+
+/**
+ * One depth of a footing with a stepped bottom. `outlines` is the part of the footprint that is AT LEAST `thicknessMm`
+ * deep, as separate simple polygons (a deeper stretch at each end of a shallower one is two). The first step is the
+ * whole footprint (the same polygon as `struct.footing_outline`) at the shallowest depth; every later step lies inside the
+ * one before. Every footing's top is the same plane, so each step's concrete is the slab between its depth and the
+ * next shallower one: nothing is counted twice and nothing is given a depth it does not have.
+ */
+export interface FootingStep {
+  readonly thicknessMm: number;
+  readonly outlines: readonly (readonly Pt[])[];
+}
+export type StepsRead = { readonly kind: "none" } | { readonly kind: "ok"; readonly steps: readonly FootingStep[] } | { readonly kind: "invalid"; readonly reason: string };
+
+/** Why these steps can't be used, in words; null when they can. */
+export function stepsProblem(steps: readonly FootingStep[]): string | null {
+  if (steps.length < 2) return "a stepped bottom needs at least two depths";
+  if (steps.length > STEPS_MAX) return `a stepped bottom takes at most ${STEPS_MAX} depths, and this has ${steps.length}`;
+  let corners = 0;
+  for (const [i, step] of steps.entries()) {
+    if (!Number.isFinite(step.thicknessMm) || !(step.thicknessMm > 0)) return `depth ${i + 1} is not a positive thickness`;
+    if (i > 0 && !(step.thicknessMm - steps[i - 1]!.thicknessMm >= STEP_MIN_DELTA_MM)) return `depth ${i + 1} (${step.thicknessMm} mm) is not deeper than depth ${i} (${steps[i - 1]!.thicknessMm} mm)`;
+    if (step.outlines.length === 0) return `depth ${i + 1} has no footprint`;
+    if (i === 0 && step.outlines.length !== 1) return "the shallowest depth is the whole footprint, which is one polygon";
+    for (const [j, o] of step.outlines.entries()) {
+      corners += o.length;
+      const why = outlineProblem(o);
+      if (why) return `depth ${i + 1}, piece ${j + 1}: ${why}`;
+    }
+    for (let a = 0; a < step.outlines.length; a++) {
+      for (let b = a + 1; b < step.outlines.length; b++) {
+        const r = unionPolygons(step.outlines[a]!, step.outlines[b]!);
+        if (r.ok) return `depth ${i + 1}: pieces ${a + 1} and ${b + 1} overlap or share an edge, so they are one piece`;
+        if (r.reason === "invalid" || r.reason === "hole") return `depth ${i + 1}: pieces ${a + 1} and ${b + 1} can't sit together (${r.message})`;
+      }
+    }
+    if (i > 0) {
+      const above = steps[i - 1]!.outlines;
+      for (const o of step.outlines) if (o.some((q) => !above.some((u) => containsPoint(u, q, SNAP_MM)))) return `depth ${i + 1} reaches outside the shallower depth above it`;
+    }
+  }
+  if (corners > STEPS_MAX_CORNERS) return `the steps have ${corners} corners in all, over the ${STEPS_MAX_CORNERS} allowed`;
+  return null;
+}
+
+/** The stored steps of a footing's values: none, valid steps, or why the stored text can't be used. */
+export function readFootingSteps(values: unknown): StepsRead {
+  const raw = values && typeof values === "object" ? (values as Record<string, unknown>)[FOOTING_STEPS_KEY] : undefined;
+  if (raw === undefined || raw === null || raw === "") return { kind: "none" };
+  let parsed: unknown;
+  try {
+    parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    return { kind: "invalid", reason: "the stored steps are not valid JSON" };
+  }
+  const corner = (c: unknown): c is [number, number] => Array.isArray(c) && c.length === 2 && typeof c[0] === "number" && typeof c[1] === "number";
+  if (!Array.isArray(parsed) || !parsed.every((s) => s && typeof s === "object" && typeof (s as { thicknessMm?: unknown }).thicknessMm === "number" && Array.isArray((s as { outlines?: unknown }).outlines) && (s as { outlines: unknown[] }).outlines.every((o) => Array.isArray(o) && o.every(corner)))) {
+    return { kind: "invalid", reason: "the stored steps are not a list of { thicknessMm, outlines }" };
+  }
+  const steps: FootingStep[] = (parsed as { thicknessMm: number; outlines: [number, number][][] }[]).map((s) => ({ thicknessMm: s.thicknessMm, outlines: s.outlines.map((o) => o.map(([x, y]) => ({ x, y }))) }));
+  const problem = stepsProblem(steps);
+  return problem ? { kind: "invalid", reason: problem } : { kind: "ok", steps };
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+/** Steps as stored text: pieces counter-clockwise, rounded to 0.001 mm. Throws in words for steps that can't be used. */
+export function stepsText(steps: readonly FootingStep[]): string {
+  const problem = stepsProblem(steps);
+  if (problem) throw new Error(`These footing steps can't be used: ${problem}.`);
+  return JSON.stringify(steps.map((s) => ({ thicknessMm: r3(s.thicknessMm), outlines: s.outlines.map((o) => (signedArea(o) < 0 ? [...o].reverse() : [...o]).map((p) => [r3(p.x), r3(p.y)])) })));
+}
+
+/** The footing's concrete, mm³: each depth's slab (its depth less the shallower one's) over the area that deep. Exact; counts nothing twice. */
+export function stepsVolumeMm3(steps: readonly FootingStep[]): number {
+  let volume = 0;
+  let above = 0;
+  for (const s of steps) {
+    volume += s.outlines.reduce((a, o) => a + polygonArea(o), 0) * (s.thicknessMm - above);
+    above = s.thicknessMm;
+  }
+  return volume;
+}
+
+/** The deepest bottom of a stepped footing, mm below its top. */
+export const stepsDeepestMm = (steps: readonly FootingStep[]): number => steps[steps.length - 1]!.thicknessMm;
+
+export type RegionResult = { readonly ok: true; readonly pieces: readonly (readonly Pt[])[] } | { readonly ok: false; readonly message: string };
+
+/**
+ * The union of several simple polygons as separate simple polygons: overlapping or edge-sharing ones are merged,
+ * ones apart or meeting only at a corner stay separate pieces. A union that would enclose a hole is refused in words,
+ * because a footing piece here is one solid outline.
+ */
+export function unionRegion(polys: readonly (readonly Pt[])[]): RegionResult {
+  let pieces: Pt[][] = polys.map((p) => (signedArea(p) < 0 ? [...p].reverse() : [...p]));
+  for (const p of pieces) {
+    const why = outlineProblem(p);
+    if (why) return { ok: false, message: `A footprint can't be used: ${why}.` };
+  }
+  let merged = true;
+  while (merged) {
+    merged = false;
+    outer: for (let i = 0; i < pieces.length; i++) {
+      for (let j = i + 1; j < pieces.length; j++) {
+        const r = unionPolygons(pieces[i]!, pieces[j]!);
+        if (r.ok) {
+          pieces = [...pieces.filter((_, k) => k !== i && k !== j), [...r.points]];
+          merged = true;
+          break outer;
+        }
+        if (r.reason === "hole" || r.reason === "invalid") return { ok: false, message: r.message };
+      }
+    }
+  }
+  return { ok: true, pieces };
+}

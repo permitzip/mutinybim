@@ -5,7 +5,7 @@ import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
-import { polygonArea, readFootingOutline, toWorld } from "./footing-outline";
+import { polygonArea, readFootingOutline, readFootingSteps, stepsVolumeMm3, toWorld } from "./footing-outline";
 import { precastSectionById, withFlangeWidth, type PrecastSection, type ProfilePoint } from "./sections-precast";
 
 /**
@@ -206,13 +206,46 @@ export function footingFootprintMm2(el: BimElement): number | null {
   return stated.kind === "ok" ? polygonArea(stated.points) : Math.abs(el.size.x) * Math.abs(el.size.y);
 }
 
-/** A footing's block: its plan outline, from its top of footing down by `thickMm`. */
+/**
+ * A footing's concrete, mm³, from the same facts as its body: a stepped bottom's slabs (each depth over the area that
+ * deep), else the footprint times its thickness. Null when the outline or steps can't be used, or no thickness is known.
+ */
+export function footingVolumeMm3(elements: Elements, el: BimElement, thicknessMm: number | null): number | null {
+  if (el.kind !== "component") return null;
+  const footprint = footingFootprintMm2(el);
+  if (footprint === null) return null;
+  const steps = readFootingSteps("values" in el ? el.values : undefined);
+  if (steps.kind === "invalid") return null;
+  if (steps.kind === "ok") return stepsVolumeMm3(steps.steps);
+  void elements;
+  return thicknessMm === null ? null : footprint * thicknessMm;
+}
+
+/**
+ * A footing's block: its plan outline, from its top of footing down by `thickMm`. A footing with a stepped bottom
+ * (`struct.footing_steps`) is the stack of slabs its steps describe instead: each depth's pieces from the one above's
+ * bottom down to its own, so the pieces never overlap and a section cuts every step where it really is.
+ */
 function footingBlock(el: BimElement, floorMm: number, thickMm: number | null): readonly ClassSolidPart[] | null {
-  if (el.kind !== "component" || thickMm === null) return null;
-  const outline = footingPlanOutline(el);
-  if (!outline) return null;
+  if (el.kind !== "component") return null;
   const offMm = el.placement?.kind === "point" ? el.placement.offsetMm : 0;
   const topZ = floorMm + offMm;
+  const steps = readFootingSteps(el.values);
+  if (steps.kind === "invalid") return null;
+  if (steps.kind === "ok") {
+    const parts: ClassSolidPart[] = [];
+    let above = 0;
+    for (const step of steps.steps) {
+      for (const piece of step.outlines) {
+        parts.push({ shape: { form: "prism", category: "structure", role: "architecture", outline: piece.map((q) => toWorld(q, el.position, el.rotationDeg)), z0: topZ - step.thicknessMm, z1: topZ - above } });
+      }
+      above = step.thicknessMm;
+    }
+    return parts;
+  }
+  if (thickMm === null) return null;
+  const outline = footingPlanOutline(el);
+  if (!outline) return null;
   return [{ shape: { form: "prism", category: "structure", role: "architecture", outline, z0: topZ - thickMm, z1: topZ } }];
 }
 

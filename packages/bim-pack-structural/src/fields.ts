@@ -1,7 +1,7 @@
 import { columnVerticalSpan, lineLengthsMm, memberSectionOutline, DEFAULT_SETTINGS, type BimElement, type FieldProvider, type FieldWriter, type ModelState } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to, type Quantity } from "@permitzip/bim-units";
-import { outlineExtent, readFootingOutline, perimeter, polygonArea } from "./footing-outline";
+import { outlineExtent, readFootingOutline, readFootingSteps, perimeter, polygonArea } from "./footing-outline";
 import { drawnFootingThicknessMm, pileLengthMm, precastSectionOf } from "./bodies";
 import { sectionNameOf } from "./frame";
 import { hasFootingReaction, LOAD_PATH_READ_KINDS, structuralLoadPath, type BeamLoadResult, type ColumnLoadResult, type FootingLoadResult } from "./load-path";
@@ -260,6 +260,21 @@ export const STRUCTURAL_FIELD_PROVIDER: FieldProvider = {
         if (el.kind !== "component") return null;
         const o = readFootingOutline(el.values);
         return o.kind === "ok" ? `Polygonal (${o.points.length} corners)` : o.kind === "invalid" ? "Outline can't be used" : "Rectangular";
+      },
+    },
+    // A stepped bottom: the depths a joined footing of different thicknesses keeps, mm below its top.
+    {
+      path: "bottom_steps",
+      label: "Bottom steps",
+      classes: ["struct.footing"],
+      valueType: "text",
+      writer: locked("Join footings of different thickness (building.joinFootings) to make a stepped bottom."),
+      group: "Dimensions",
+      read: (el) => {
+        if (el.kind !== "component") return null;
+        const st = readFootingSteps(el.values);
+        if (st.kind === "invalid") return "Steps can't be used";
+        return st.kind === "ok" ? `Stepped: ${st.steps.map((s) => `${Math.round(s.thicknessMm)} mm`).join(", ")}` : "One thickness";
       },
     },
     {

@@ -149,8 +149,8 @@ describe("an imported column or footing keeps its height, turn and height above 
     let checked = 0;
     for (const el of Object.values(source.elements)) {
       if (el.kind !== "column" && !(el.kind === "component" && el.category === "footing")) continue;
-      // A footing with a stored polygon outline (S-505's L) is not a level block: re-import keeps it linked, not editable.
-      if (el.kind === "component" && typeof el.values?.["struct.footing_outline"] === "string") continue;
+      // A footing with a stepped bottom (S-505's FB-J1) is written as stacked solids and comes back linked, not native: documented in import-polygon-footing.test.ts.
+      if (el.kind === "component" && el.values?.["struct.footing_steps"] !== undefined) continue;
       const got = of(el.id);
       if (!got) throw new Error(`Missing IFC placement for ${el.id}`);
       if (landedIds.has(got.id)) throw new Error(`${el.id} reused IFC placement ${got.id}`);
@@ -163,10 +163,10 @@ describe("an imported column or footing keeps its height, turn and height above 
     // 48 steel columns (24 Building A + 24 Building B) and 39 pad footings (15 Building A + 24 Building B),
     // S-501's four precast columns on their four pads (#1209), the S-601 precast bearing bay's 4 columns and 4 pad footings (#1226)
     // and its beam pocket's PC24X36 column on its pad,
-    // S-505's pad, strip and turned footings, and S-603's PC-6 on its pad.
+    // S-505's pad, strip, turned and polygon (L) footings, and S-603's PC-6 on its pad.
     // S-506 adds two steel columns with their own section outline.
     // The two precast columns on S-507 keep their placement after re-sectioning.
     // S-508 adds nine timber posts on four pad footings (#1513).
-    expect(checked).toBe(127);
+    expect(checked).toBe(128);
   }, 180_000);
 });

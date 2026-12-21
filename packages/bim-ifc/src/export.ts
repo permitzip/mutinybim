@@ -1705,7 +1705,13 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         // supplies a default depth. A fabricated depth becomes real concrete on re-import.
         const parts = classSolidsOf(el, { elements: els, floorMm: 0 }, registry);
         const shape = parts?.length === 1 ? parts[0]?.shape : null;
-        if (shape?.form === "prism" && shape.z1 > shape.z0) {
+        const stepSlabs = typeof el.values?.["struct.footing_steps"] === "string" && parts && parts.length > 1 ? parts.map((x) => x.shape) : null;
+        if (stepSlabs && stepSlabs.every((sh) => sh.form === "prism" && sh.z1 > sh.z0)) {
+          // A stepped bottom (`struct.footing_steps`) is written as the stack of slabs the model draws, in the footing's own frame.
+          const turn = (-el.rotationDeg * Math.PI) / 180;
+          const local = (q: { x: number; y: number }) => ({ x: (q.x - el.position.x) * Math.cos(turn) - (q.y - el.position.y) * Math.sin(turn), y: (q.x - el.position.x) * Math.sin(turn) + (q.y - el.position.y) * Math.cos(turn) });
+          body = geo.solids(stepSlabs.flatMap((sh) => (sh.form === "prism" ? [{ kind: "extrusion" as const, profile: sh.outline.map(local), z: sh.z0 - offsetZ, height: sh.z1 - sh.z0 }] : [])));
+        } else if (shape?.form === "prism" && shape.z1 > shape.z0) {
           // A footing with a stated polygon footprint (`struct.footing_outline`) is written as that outline extruded, in the footing's own frame.
           const polygonal = typeof el.values?.["struct.footing_outline"] === "string" && shape.outline.length >= 3;
           const turn = (-el.rotationDeg * Math.PI) / 180;

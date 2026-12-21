@@ -1613,13 +1613,15 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
   it("polygon-footings-join: two overlapping footings joined into one L, written as IfcFooting with an L-shaped body", async () => {
     const { model: m } = await run("polygon-footings-join");
     const footings = ofKind(m, "component").filter((c) => field<string>(c, "category") === "footing");
-    // The joined footing (F1, absorbing F2) and a footing drawn as an L (F3).
-    expect(footings).toHaveLength(2);
+    // The joined footing (F1, absorbing F2), a footing drawn as an L (F3) and a stepped footing (F4, absorbing the 24 in. F5).
+    expect(footings).toHaveLength(3);
     for (const f of footings) expect(field<Record<string, unknown>>(f, "values")?.["struct.footing_outline"]).toEqual(expect.any(String));
-    expect(footings.map((f) => field<Record<string, unknown>>(f, "values")?.["struct.footing_joined_from"]).filter(Boolean)).toEqual(["F2"]);
+    expect(footings.map((f) => field<Record<string, unknown>>(f, "values")?.["struct.footing_joined_from"]).filter(Boolean)).toEqual(["F2", "F5"]);
+    const stepped = footings.find((f) => field<Record<string, unknown>>(f, "values")?.["struct.footing_steps"] !== undefined);
+    expect(field<Record<string, unknown>>(stepped, "values")?.mark).toBe("F4");
     const file = readStep(exportIfc({ model: m, project: { id: "polygon-footings-join", name: "L footing" }, timeStamp: "2026-01-01T00:00:00Z" }).text);
     expect(danglingReferences(file)).toEqual([]);
-    expect(entityCounts(file)).toMatchObject({ IFCFOOTING: 2 });
+    expect(entityCounts(file)).toMatchObject({ IFCFOOTING: 3 });
     expect(entityCounts(file).IFCARBITRARYCLOSEDPROFILEDEF ?? 0).toBeGreaterThanOrEqual(1);
   }, 120_000);
 
