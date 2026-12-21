@@ -1581,7 +1581,11 @@ export default defineScript({
   reads: { levels: true, kinds: ["component"] },
   parameters: {},
   run(ctx) {
-    building.unbuttFooting(ctx, { strip: "WF1" });
+    const pad = building.footing(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(10) }, width: units.ft(6), depth: units.ft(6), thickness: units.in(24), mark: "F1" });
+    const strip = building.footing(ctx, { level: "L1", at: { x: units.ft(20), y: units.ft(10) }, width: units.ft(20), depth: units.ft(2), thickness: units.in(12), mark: "WF1" });
+    const butted = building.buttFooting(ctx, { strip, to: [pad] });
+    const released = building.unbuttFooting(ctx, { strip: butted.strip, from: [pad] });
+    ctx.report("Released pads", released.released);
   },
 });
 ```

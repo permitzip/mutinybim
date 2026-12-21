@@ -61,6 +61,10 @@ const exactCurrencyExample = layout(`    const source = { id: "approved", revisi
     });
     ctx.report("Reopened original quote", cost.reopenCurrencyEvidence(receipt));`, "{}").replace("defineScript, units", "defineScript, cost, units");
 
+const LINKED_FOOTINGS = `    const pad = building.footing(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(10) }, width: units.ft(6), depth: units.ft(6), thickness: units.in(24), mark: "F1" });
+    const strip = building.footing(ctx, { level: "L1", at: { x: units.ft(20), y: units.ft(10) }, width: units.ft(20), depth: units.ft(2), thickness: units.in(12), mark: "WF1" });
+    const butted = building.buttFooting(ctx, { strip, to: [pad] });`;
+
 const WALLS = `    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });`;
 const PLAN = `    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });`;
 const REFERENCE_PDF = `    // Synthetic demonstration. Use the actual verified source and calibration on a project.
@@ -1714,14 +1718,14 @@ export default defineScript({
     name: "building.buttFooting",
     summary: "Links a strip footing to the pad footings it runs into (`struct.footing_butts_to`). An explicit, reversible association, not a merge: the strip and each pad keep their own id, type, mark, tags and schedule row, and nothing is counted twice. The strip's 3D body, section, area and concrete leave out the part under each pad (that concrete is the pad's), and keep any part deeper than the pad's bottom as the strip's. It is live: move, resize, turn or re-thicken a pad and the strip's end follows with no other edit. Works for T, L and corner junctions, several strips on one pad, and turned footings. Tops must match within `tolerance` (default 1 mm, at most 50 mm); strips and pads must have convex, un-stepped outlines; a pad the strip doesn't overlap, a pile cap, a chain (a pad that itself butts, or a strip that is another's pad) and a pad whose top is out of tolerance are refused. If a later edit breaks a link (a pad deleted, lifted or stepped), the link is kept, the strip is drawn and counted without that pad, and the lint rule `struct.footing_butt_inactive` says why. It states nothing about structural continuity or load transfer; use `building.joinFootings` to merge footings into one. Returns `{ strip, pads, areaMm2, volumeMm3 }`. Undo restores the strip to whole. An IFC export writes the strip as its slabs and a re-import keeps it linked rather than native.",
     signature: "buttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly to: readonly string[]; readonly tolerance?: Measure }): { strip: string; pads: string[]; areaMm2: number; volumeMm3: number }",
-    example: layout(`    const pad = building.footing(ctx, { level: "L1", at: { x: units.ft(10), y: units.ft(10) }, width: units.ft(6), depth: units.ft(6), thickness: units.in(24), mark: "F1" });\n    const strip = building.footing(ctx, { level: "L1", at: { x: units.ft(20), y: units.ft(10) }, width: units.ft(20), depth: units.ft(2), thickness: units.in(12), mark: "WF1" });\n    const butted = building.buttFooting(ctx, { strip, to: [pad] });\n    ctx.report("Strip after the pad is taken out", butted);`, `{ levels: true, kinds: ["component"] }`),
+    example: layout(`${LINKED_FOOTINGS}\n    ctx.report("Strip after the pad is taken out", butted);`, `{ levels: true, kinds: ["component"] }`),
     topics: ["strip footing", "wall footing", "pad footing", "strip to pad", "butt footing", "footing junction", "footing T junction", "associative footing", "foundation", "concrete volume", "no double count", "structure"],
   },
   {
     name: "building.unbuttFooting",
     summary: "Releases a strip footing from some or all of the pads it butts to (`from`; all when omitted). The strip is drawn and counted whole again; the pads are untouched. Returns `{ strip, released, pads }`, where `pads` are the ones it still butts to.",
     signature: "unbuttFooting(ctx: ScriptContext, spec: { readonly strip: string; readonly from?: readonly string[] }): { strip: string; released: string[]; pads: string[] }",
-    example: layout(`    building.unbuttFooting(ctx, { strip: "WF1" });`, `{ levels: true, kinds: ["component"] }`),
+    example: layout(`${LINKED_FOOTINGS}\n    const released = building.unbuttFooting(ctx, { strip: butted.strip, from: [pad] });\n    ctx.report("Released pads", released.released);`, `{ levels: true, kinds: ["component"] }`),
     topics: ["strip footing", "release footing", "unbutt", "strip to pad", "footing junction", "foundation", "structure"],
   },
   {
