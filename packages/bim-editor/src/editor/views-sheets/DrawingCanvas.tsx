@@ -626,7 +626,7 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
         const pt = item.points[0] ? toPaperPoint(item.points[0]) : null
         return pt ? { x: pt.x, y: pt.y, w: 152.4, h: 30 } : null
       }
-      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint)
+      return item.dim || item.tag ? annotationBox(model, annotatedView, item, toPaperPoint) : detailBox(item, toPaperPoint, unitSystemOf(model))
     },
     [drawn.scene, blocks, model, annotatedView, toPaperPoint],
   )
@@ -4226,8 +4226,8 @@ function straighten(a: Vec2, b: Vec2): Vec2 {
 }
 
 /** Selection box for detailing items (arcs, splines, components, batts) and plain linework. */
-function detailBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2): { x: number; y: number; w: number; h: number } | null {
-  const b = item.shape === 'text' ? null : detailItemBounds(item, toPaper)
+function detailBox(item: DrawingItem, toPaper: (p: Vec2) => Vec2, units: UnitSystem): { x: number; y: number; w: number; h: number } | null {
+  const b = item.shape === 'text' ? null : detailItemBounds(item, toPaper, units)
   if (!b) return itemBox(item, toPaper)
   return { x: b.min.x, y: b.min.y, w: Math.max(1, b.max.x - b.min.x), h: Math.max(1, b.max.y - b.min.y) }
 }

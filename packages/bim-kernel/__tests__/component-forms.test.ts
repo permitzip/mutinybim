@@ -149,6 +149,29 @@ describe("kernel.component_form: parametric detail components", () => {
     });
   });
 
+  it("uses the same display units for shape, label, crop and selection after a unit change", () => {
+    const form: ComponentFormDef = {
+      ...FORM,
+      size: (_o, _given, context) => ({ widthMm: context?.unitSystem === "metric" ? 200 : 300, heightMm: 100 }),
+      draw: (_o, _size, context) => ({ prims: BOX.prims, labels: [
+        { text: context?.unitSystem ?? "missing", at: [0, 0], sizeMm: 2, anchor: "start" },
+      ] }),
+    };
+    withPackSet(acmeSet(form), () => {
+      const placed = run(withView(), place());
+      if (!placed.ok) throw new Error(placed.message);
+      const item = placed.model.elements.c1 as DrawingItem;
+      for (const unitSystem of ["imperial", "metric", "imperial"] as const) {
+        const prims: Primitive[] = [];
+        drawDetailItem({ prims, scale: 1, toPaper: (p) => p, unitSystem }, item);
+        const width = unitSystem === "metric" ? 200 : 300;
+        expect(prims.find((p) => p.kind === "text")).toMatchObject({ text: unitSystem });
+        expect(prims[0]).toMatchObject({ kind: "line", b: { x: width } });
+        expect(detailItemBounds(item, (p) => p, unitSystem)?.max.x).toBe(width);
+      }
+    });
+  });
+
   it.each([false, true])("rotates only local labels and their hanging offset (mirror %s)", (mirror) => {
     const form: ComponentFormDef = {
       ...FORM,
