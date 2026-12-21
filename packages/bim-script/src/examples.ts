@@ -224,6 +224,10 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
   { name: "door-schedule-category", title: "Door schedule category", builds: "Create a door schedule with the mark and fire rating fields. An optional control refuses the unsupported door category without staging an edit.",
     topics: ["door schedule", "schedule category", "fire rating", "classes", "refusal"] },
+  { name: "part-headroom", title: "Check part limits before saving",
+    builds: "Report the room left for sketches, profiles, features, planes, polygon corners and outline edges. Check the 30-tooth wheel on Showcase E-001 or a sample box in an empty model.",
+    fixture: "showcase",
+    topics: ["part limits", "PartBuilder.headroom", "polygon corners", "sketches", "outline edges", "gear"] },
   { name: "piece-mark-schedule", title: "Precast piece-mark schedule",
     builds: "Places six precast columns under two piece marks, one cast 1 in. taller, and schedules them one row per mark (itemize off, grouped by mark) with a count and the summed length and volume of each mark's pieces on its grouped row instead of <varies>.",
     topics: ["piece mark", "precast", "schedule", "itemize", "grouped rows", "combined rows", "count", "totals", "sum", "volume", "qto.volume", "quantity takeoff", "<varies>", "Calculate totals"] },
@@ -283,6 +287,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["issue variants", "preflight", "owner", "submission", "drawing set", "review", "scope"],
   },
   {
+    name: "which-elements-changed",
+    title: "Which added elements changed a result",
+    builds: "A landing lit by one luminaire, then a VAV box under it and a receptacle. Reruns the floor lighting without each in memory and names the VAV box.",
+    topics: ["ablation", "which changed", "lighting", "obstruction", "cross-trade", "snapshots"],
+  },
+  {
     name: "service-chase",
     title: "Check insulated pipes between two parallel walls",
     builds: "Check two wrapped runs against one named pair of walls with a 150 mm clear gap. Only the offset pipe lacks the 10 mm reserve.",
@@ -315,7 +325,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
-    builds: "A small plan placed on a sheet, then checked with Print Proof: two rooms whose name and number print on the same spot are reported as two collisions, with where they land on the paper.",
+    builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",
     topics: ["sheets", "print proof", "labels", "collisions", "checks", "review"],
   },
   {
@@ -779,6 +789,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Structural load path and beam deflection",
     builds: "A two-beam steel frame (two W16x26 beams on four W10x33 columns and pad footings, under an office floor deck), then reads it back with ctx.read(\"struct.load_path\") and reports each beam's end reactions and deflection and each footing's load.",
     topics: ["structural", "load path", "reactions", "beam", "column", "footing", "check beam deflection", "gravity load", "struct.load_path", "S-301", "column loads", "unsupported beam ends", "add-on read"],
+  },
+  {
+    name: "structural-3d-discipline",
+    title: "Structural 3D discipline context",
+    builds: "Creates synthetic W-beam, wall and packaged-unit examples, then saves a Structural 3D view. The beam is shown in ink; architecture and mechanical context stay visible as halftone. Category visibility overrides remain available, and the script performs no design check.",
+    topics: ["structural", "3D view", "discipline", "halftone", "visibility", "category override"],
   },
   {
     name: "swap-terminal-neck-size",
@@ -1316,6 +1332,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Printed 3D views of floors, roofs and ceilings",
     builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.",
     topics: ["3d view", "printed 3d view", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
+  },
+  {
+    name: "hide-linked-elements",
+    title: "Hide one linked element in a view",
+    builds: "Finds an IFC class with two or more elements on a linked model (proxies first), makes a 3D view around them, hides the first by GlobalId with `documents.hideLinkedElements` and renders it: the hidden one is gone and its neighbours of the same category still print. On the Showcase with its linked IFC files it hides the Classroom's exterior wall of rooms.ifc, as G-918 does; with no linked IFC it changes nothing.",
+    topics: ["linked", "linked model", "ifc", "hide linked element", "hide in view", "GlobalId", "proxy", "IfcBuildingElementProxy", "stale object", "superseded", "3d view", "render view", "visibility"],
   },
   {
     name: "parking-ramp",
