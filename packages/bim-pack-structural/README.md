@@ -80,8 +80,10 @@ ctx.edit({
 
 Use `struct.start_support` or `struct.end_support` only for an explicit
 beam-to-girder support. The referenced record must be a placed beam on the
-same level; the beam endpoint must lie on the girder centerline and at its
-elevation within the model's connector tolerance (0.5 mm by default).
+same level. The model's connector tolerance (0.5 mm by default) applies to
+the combined 3D gap at the projected station, including any distance beyond
+the girder's end. A 20 mm lateral gap and 20 mm vertical gap together exceed
+a 25 mm tolerance.
 The geometric lint can measure the gap to the closest eligible column.
 Gravity analysis requires one unambiguous support for each reaction. A crossing
 beam without a named end support is reported as unsupported; it is never

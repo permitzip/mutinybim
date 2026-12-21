@@ -1,13 +1,13 @@
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
-import { lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { len3, lengthText, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID } from "./catalog";
 import { frameOf, frameSupportsOf, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports } from "./frame";
 import { liveLoadRate } from "./live-loads";
-import { simpleBeam, SimpleBeamInputError, type PointLoad } from "./simple-beam";
+import { simpleBeam, simpleBeamWithShear, SimpleBeamInputError, type PointLoad } from "./simple-beam";
 import { carriesDeck, deckPointShares } from "./tributary";
 import { TRIBUTARY_RULE_ID } from "./tributary-zone";
 
@@ -534,6 +534,18 @@ function columnSupportCandidates(columns: Buckets<FrameColumn>, beam: FrameBeam,
   return columns.near(at).filter((c) => columnBearingDistanceMm(c, beam, at, z) !== null);
 }
 
+/** Keep gravity's plan station. Measure the single 3D gap to its actual
+ * seat, including any distance beyond the girder's end after clamping. */
+function girderSeat(target: FrameBeam, at: Vec2, z: number) {
+  const projection = onBeam(target, at);
+  const stationMm = Math.min(projection.length, Math.max(0, projection.station));
+  const fraction = projection.length > 0 ? stationMm / projection.length : 0;
+  const elevation = target.startZMm + (target.endZMm - target.startZMm) * fraction;
+  const heightGap = Math.abs(z - elevation);
+  const gap = len3({ x: projection.station - stationMm, y: projection.off, z: heightGap });
+  return { stationMm, projectedMm: projection.station, gap, heightGap };
+}
+
 function beamSupportAt(
   beam: FrameBeam,
   end: "start" | "end",
@@ -550,24 +562,20 @@ function beamSupportAt(
     return { support: null, reason: `${beam.label}'s ${end} support reference isn't a member id` };
   }
   const explicitId = end === "start" ? beam.startSupportId : beam.endSupportId;
-  if (directColumns.length > 1) return { support: null, reason: `${beam.label}'s ${end} end is within bearing range of multiple columns (${directColumns.map((c) => c.label).join(", ")})` };
+  if (directColumns.length > 1) return { support: null, reason: `${beam.label}'s ${end} is within bearing range of multiple columns (${directColumns.map((c) => c.label).join(", ")})` };
   if (explicitId) {
     const target = beamsById.get(explicitId);
     if (!target) return { support: null, reason: `${beam.label}'s ${end} support ${explicitId} isn't a placed structural beam or girder` };
-    if (target.id === beam.id) return { support: null, reason: `${beam.label} cannot support its own ${end} end` };
+    if (target.id === beam.id) return { support: null, reason: `${beam.label} cannot support its own ${end}` };
     if (target.levelId !== beam.levelId) return { support: null, reason: `${beam.label}'s ${end} girder ${target.label} is on a different level` };
-    const projection = onBeam(target, at);
-    const targetLength = projection.length;
-    if (projection.off > toleranceMm || projection.station < -toleranceMm || projection.station > targetLength + toleranceMm) {
-      return { support: null, reason: `${beam.label}'s ${end} end does not meet the named girder ${target.label} within the model connector tolerance` };
+    const { stationMm, projectedMm, gap, heightGap } = girderSeat(target, at, z);
+    if (heightGap > toleranceMm) return { support: null, reason: `${beam.label}'s ${end} and girder ${target.label} differ in elevation by more than the model connector tolerance` };
+    if (!(gap <= toleranceMm)) {
+      return { support: null, reason: `${beam.label}'s ${end} does not meet the named girder ${target.label} within the model connector tolerance` };
     }
-    const fraction = targetLength > 0 ? Math.min(1, Math.max(0, projection.station / targetLength)) : 0;
-    const targetZ = target.startZMm + (target.endZMm - target.startZMm) * fraction;
-    if (Math.abs(z - targetZ) > toleranceMm) return { support: null, reason: `${beam.label}'s ${end} end and girder ${target.label} differ in elevation by more than the model connector tolerance` };
-    if (directColumns.length > 0) return { support: null, reason: `${beam.label}'s ${end} end names girder ${target.label} and also reaches column ${directColumns[0]?.label}; the support is ambiguous` };
-    const stationMm = Math.min(targetLength, Math.max(0, projection.station));
+    if (directColumns.length > 0) return { support: null, reason: `${beam.label}'s ${end} names girder ${target.label} and also reaches column ${directColumns[0]?.label}; the support is ambiguous` };
     const station = fromCanonical("length", stationMm / 1000);
-    const projectedStation = stationMm === projection.station ? undefined : fromCanonical("length", projection.station / 1000);
+    const projectedStation = stationMm === projectedMm ? undefined : fromCanonical("length", projectedMm / 1000);
     return {
       support: { kind: "girder", id: target.id, station, ...(projectedStation === undefined ? {} : { projectedStation }) },
       reason: null,
@@ -577,15 +585,10 @@ function beamSupportAt(
   if (directColumns.length === 1 && column) return { support: { kind: "column", id: column.id }, reason: null };
   const beamCrossings = beamBuckets.near(at)
     .filter((target) => target.id !== beam.id && target.levelId === beam.levelId)
-    .map((target) => ({ target, projection: onBeam(target, at) }))
-    .filter(({ projection }) => projection.off <= toleranceMm && projection.station >= -toleranceMm && projection.station <= projection.length + toleranceMm)
-    .filter(({ target, projection }) => {
-      const fraction = projection.length > 0 ? Math.min(1, Math.max(0, projection.station / projection.length)) : 0;
-      return Math.abs(z - (target.startZMm + (target.endZMm - target.startZMm) * fraction)) <= toleranceMm;
-    });
-  if (beamCrossings.length > 1) return { support: null, reason: `${beam.label}'s ${end} end meets multiple beams (${beamCrossings.map(({ target }) => target.label).join(", ")}) but has no explicit support reference` };
+    .filter((target) => girderSeat(target, at, z).gap <= toleranceMm);
+  if (beamCrossings.length > 1) return { support: null, reason: `${beam.label}'s ${end} meets multiple beams (${beamCrossings.map((target) => target.label).join(", ")}) but has no explicit support reference` };
   const crossing = beamCrossings[0];
-  if (crossing) return { support: null, reason: `${beam.label}'s ${end} end meets ${crossing.target.label}, but a crossing alone is not support; set ${end === "start" ? "struct.start_support" : "struct.end_support"} to the receiving girder id` };
+  if (crossing) return { support: null, reason: `${beam.label}'s ${end} meets ${crossing.label}, but a crossing alone is not support. Set struct.${end}_support to the girder id only if the connection is confirmed.` };
   return { support: null, reason: null };
 }
 
@@ -630,24 +633,6 @@ function dependencyOrder(beams: readonly FrameBeam[], supports: ReadonlyMap<stri
     for (const childId of children.get(parentId) ?? []) blocked.add(childId);
   }
   return { order: order.filter((b) => !blocked.has(b.id)), blocked };
-}
-
-function maxAbsShear(spanM: number, uniformNPerM: number, points: readonly BeamPoint[], startReactionN: number): number {
-  // Sum coincident loads before looking at either side of each shear jump.
-  const forceAt = new Map<number, number>([[0, 0], [spanM, 0]]);
-  let passed = 0;
-  for (const point of points) {
-    if (point.atM < 0) passed += point.newtons;
-    else if (point.atM < spanM) forceAt.set(point.atM, (forceAt.get(point.atM) ?? 0) + point.newtons);
-  }
-  let maximum = 0;
-  for (const x of [...forceAt.keys()].sort((a, b) => a - b)) {
-    const before = startReactionN - uniformNPerM * x - passed;
-    const jump = forceAt.get(x) ?? 0;
-    maximum = Math.max(maximum, Math.abs(before), Math.abs(before - jump));
-    passed += jump;
-  }
-  return maximum;
 }
 
 interface Built {
@@ -736,7 +721,7 @@ function build(model: ModelState): Built {
     let start = ZERO;
     let end = ZERO;
     let live: ReturnType<typeof simpleBeam> | undefined;
-    let all: ReturnType<typeof simpleBeam>;
+    let diagram: ReturnType<typeof simpleBeamWithShear>;
     try {
       if (w.beam.invalidElasticModulus) {
         const message = "the explicitly supplied modulus of elasticity (E) must be a finite number greater than zero";
@@ -782,15 +767,15 @@ function build(model: ModelState): Built {
       const totalInput = { span, uniform: fromCanonical("line_load", w.deadNPerM + w.liveNPerM), pointLoads: w.points.map((p) => ({ load: fromCanonical("force", p.newtons), at: fromCanonical("length", p.atM), label: p.from })) };
       if (stiffness) {
         try {
-          all = simpleBeam({ ...totalInput, ...stiffness });
+          diagram = simpleBeamWithShear({ ...totalInput, ...stiffness });
         } catch (err) {
           if (!(err instanceof SimpleBeamInputError)) throw err;
-          all = simpleBeam(totalInput);
+          diagram = simpleBeamWithShear(totalInput);
           console.error("[struct.load_path] total deflection omitted", { beamId: w.beam.id, message: err.message });
           problems.push(`${w.beam.label}: total-load deflection omitted: ${err.message}`);
         }
       } else {
-        all = simpleBeam(totalInput);
+        diagram = simpleBeamWithShear(totalInput);
       }
     } catch (err) {
       if (!(err instanceof SimpleBeamInputError)) throw err;
@@ -798,11 +783,10 @@ function build(model: ModelState): Built {
       problems.push(`${w.beam.label}: ${err.message}`);
       continue;
     }
+    const { result: all, maxShear } = diagram;
     const endSupports = supports.get(w.beam.id) ?? { start: null, end: null };
     const startSupport = endSupports.start;
     const endSupport = endSupports.end;
-    const startCol = startSupport?.kind === "column" ? frame.columns.find((c) => c.id === startSupport.id) : undefined;
-    const endCol = endSupport?.kind === "column" ? frame.columns.find((c) => c.id === endSupport.id) : undefined;
     const directPoints = w.points.filter((p) => p.sourceMemberId === undefined);
     const direct: Vector = {
       dead: w.deadNPerM * w.lengthM + directPoints.filter((p) => p.loadCase === "dead").reduce((sum, p) => sum + p.newtons, 0),
@@ -827,13 +811,13 @@ function build(model: ModelState): Built {
       pointLoads: w.points.map((p) => ({ from: p.from, load: fromCanonical("force", p.newtons), at: fromCanonical("length", p.atM), loadCase: p.loadCase, ...(p.sourceMemberId ? { sourceMemberId: p.sourceMemberId } : {}), ...(p.sourceEnd ? { sourceEnd: p.sourceEnd } : {}) })),
       startSupport,
       endSupport,
-      startColumnId: startCol?.id ?? null,
-      endColumnId: endCol?.id ?? null,
+      startColumnId: startSupport?.kind === "column" ? startSupport.id : null,
+      endColumnId: endSupport?.kind === "column" ? endSupport.id : null,
       startReaction: loads(start),
       endReaction: loads(end),
       maxMoment: all.maxMoment,
       maxMomentAt: all.maxMomentAt,
-      maxShear: fromCanonical("force", maxAbsShear(w.lengthM, w.deadNPerM + w.liveNPerM, w.points, all.startReaction)),
+      maxShear,
       ...(all.maxDeflection !== undefined && all.maxDeflectionAt !== undefined
         ? { maxDeflection: all.maxDeflection, maxDeflectionAt: all.maxDeflectionAt }
         : {}),

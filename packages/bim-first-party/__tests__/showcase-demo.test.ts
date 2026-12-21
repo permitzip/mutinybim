@@ -23,7 +23,7 @@ import { circuitHomeRunsOnPaper, circuitJoinsOnPaper, collectPlacedLuminaires, E
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { plumbingDiagramGraph } from "@permitzip/bim-pack-plumbing";
 import { BEAM_SCHEDULE, COLUMN_SCHEDULE, beamStrips, footingUnsupportedAll, frameOf, structuralLoadPath } from "@permitzip/bim-pack-structural";
-import { SHOWCASE_WEIGHT_WARNINGS } from "./showcase-precast-weights";
+import { SHOWCASE_LOAD_PATH_WARNINGS } from "./showcase-precast-weights";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed";
 import { showcaseIssueVariantSelections } from "../src/seed/showcase-issue-variants";
 import { showcaseDataHall } from "../src/seed/showcase-data-hall";
@@ -2031,7 +2031,13 @@ describe("createShowcaseDemoModel", () => {
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
-    expect([...lp.problems].sort()).toEqual(SHOWCASE_WEIGHT_WARNINGS);
+    const s522 = BEAM_END_STRETCH_IDS;
+    const receiving = lp.beams.find((b) => b.id === s522.girder);
+    expect(receiving?.pointLoads).toEqual([]);
+    for (const joist of [s522.short, s522.long]) {
+      expect(lp.beams.find((b) => b.id === joist)?.endSupport).toBeNull();
+    }
+    expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(55); // 48 campus columns + S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5

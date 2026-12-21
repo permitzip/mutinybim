@@ -377,6 +377,32 @@ describe("secondary-beam reactions through the existing Structural gravity netwo
     expect(resultOf(missing).problems.some((p) => p.includes("isn't a placed structural beam or girder"))).toBe(true);
   });
 
+  it("checks the combined gap to the finite girder at the projected station", () => {
+    const model = supportedGirderFrame();
+    const b1 = name(model, "B1");
+    if (b1.kind !== "beam" || b1.placement?.kind !== "line") throw new Error("missing B1");
+    const placement = b1.placement;
+    const start = { ...b1.start, y: 20 };
+    const shifted = (z: number, explicit: boolean) => {
+      const values = { ...b1.values };
+      if (!explicit) delete values["struct.start_support"];
+      return resultOf({
+        ...model,
+        settings: { ...model.settings, connectorToleranceMm: 25 },
+        elements: { ...model.elements, B1: { ...b1, start, values, placement: { ...placement, start, startOffsetMm: z } } },
+      });
+    };
+    // At 20 mm in plan and 15 mm in elevation, the gap is exactly 25 mm.
+    expect(byId(shifted(15, true).beams, "B1").startSupport).toMatchObject({ kind: "girder", id: "G1" });
+    expect(shifted(15, false).problems.some((p) => p.includes("crossing alone"))).toBe(true);
+    // At 20 mm in each direction the 28.28 mm gap exceeds that same limit.
+    const outside = shifted(20, true);
+    expect(byId(outside.beams, "B1").startSupport).toBeNull();
+    expect(byId(outside.beams, "G1").pointLoads.some((p) => p.sourceMemberId === "B1")).toBe(false);
+    expect(outside.unsupportedBeamEnds).toContainEqual(expect.objectContaining({ beamId: "B1", end: "start" }));
+    expect(shifted(20, false).problems.some((p) => p.includes("crossing alone"))).toBe(false);
+  });
+
   it("reports ambiguous column support instead of selecting one by proximity", () => {
     const model = supportedGirderFrame();
     const duplicate = name(model, "C3");
