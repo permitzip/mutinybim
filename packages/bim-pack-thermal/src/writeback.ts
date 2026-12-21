@@ -21,6 +21,7 @@ import {
   type ThermalSolveResult,
   type ThermalSpaceLoadResult,
 } from "./solver/types";
+import { setAirflowBasis } from "./load-record";
 
 /**
  * Deterministic `load_point` writeback for calculated thermal loads
@@ -30,7 +31,9 @@ import {
  * solved space (`basis: "calc"`, `source: { kind: "calc", ref: "thermal:<engine>:<fingerprint>" }`)
  * carrying typed unit-checked HVAC load channels (`hvac.cooling_sensible`,
  * `hvac.cooling_latent`, `hvac.cooling_total`, `hvac.heating_total`,
- * `hvac.supply_airflow`) plus standard `cfm` on the `QuantityBag`.
+ * `hvac.supply_airflow`) plus standard `cfm` on the `QuantityBag`. When the
+ * solver says how it sized the airflow, the room's own loads and the assumed
+ * supply air differences are saved with it (`THERMAL_AIRFLOW_CHANNELS`).
  *
  * A space's load record is the coil-side load: the room plus its design
  * outdoor air, sensible and latent. Only a result that holds all of it is
@@ -81,7 +84,7 @@ function buildThermalQuantityBag(space: SolvedThermalSpaceLoadResult): QuantityB
   bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.coolingTotal, measure("thermal_power", clampCustomValue(space.coolingTotalW), "W"));
   bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.heatingTotal, measure("thermal_power", clampCustomValue(space.heatingTotalW), "W"));
   bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.supplyAirflow, measure("flow_air", Math.max(0, space.supplyAirflowM3PerS), "m3/s"));
-  return bag;
+  return space.airflowBasis ? setAirflowBasis(bag, space.airflowBasis) : bag;
 }
 
 function buildThermalSource(result: ThermalSolveResult): LoadSource {
@@ -99,7 +102,8 @@ function buildSpaceMark(model: ModelState, spaceId: ElementId): string {
 }
 
 function buildSpaceNote(space: SolvedThermalSpaceLoadResult): string {
-  const raw = `Peak cooling (${space.peakCoolingConditionId}): ${Math.round(space.coolingTotalW)} W; heating (${space.peakHeatingConditionId}): ${Math.round(space.heatingTotalW)} W; coil loads with outdoor air`;
+  const airflow = space.airflowBasis ? `; airflow set by room ${space.airflowBasis.governedBy === "ventilation" ? "outdoor air" : space.airflowBasis.governedBy}` : "";
+  const raw = `Peak cooling (${space.peakCoolingConditionId}): ${Math.round(space.coolingTotalW)} W; heating (${space.peakHeatingConditionId}): ${Math.round(space.heatingTotalW)} W; coil loads with outdoor air${airflow}`;
   return raw.slice(0, 200);
 }
 

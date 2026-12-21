@@ -44,6 +44,7 @@ import {
   evaluateMultiZoneSystemFromModel,
   type MultiZoneVentilationResult,
 } from "../calc/ventilation/multi-zone";
+import { outOfDateAirflowMessage, savedAirflowBasis, savedAirflowIsOutOfDate, type SavedAirflowBasis } from "@permitzip/bim-pack-thermal";
 import { THERMAL_LOAD_CHANNELS } from "../loads/thermal-channels";
 
 /**
@@ -121,6 +122,10 @@ interface SpaceThermalLoads {
   readonly coolingTotalBtuh: number | null;
   readonly heatingTotalBtuh: number | null;
   readonly supplyCfm: number | null;
+  /** The airflow could count the outdoor air's load. It may be shown, marked, but nothing may be checked with it. */
+  readonly supplyOutOfDate: boolean;
+  /** How each saved airflow was sized, for the records that say. */
+  readonly airflowBases: readonly SavedAirflowBasis[];
   readonly loadPointIds: readonly ElementId[];
 }
 
@@ -138,6 +143,8 @@ function readSpaceThermalLoads(
   let hasHeat = false;
   let cfmSum = 0;
   let hasCfm = false;
+  let supplyOutOfDate = false;
+  const airflowBases: SavedAirflowBasis[] = [];
   const loadPointIds: ElementId[] = [];
 
   for (const lp of allLoads) {
@@ -178,6 +185,9 @@ function readSpaceThermalLoads(
     if (cfmVal !== null) {
       cfmSum += cfmVal;
       hasCfm = true;
+      if (savedAirflowIsOutOfDate(lp)) supplyOutOfDate = true;
+      const basis = savedAirflowBasis(lp.values);
+      if (basis) airflowBases.push(basis);
     }
   }
 
@@ -195,6 +205,8 @@ function readSpaceThermalLoads(
     coolingTotalBtuh,
     heatingTotalBtuh: hasHeat ? heatSum : null,
     supplyCfm: hasCfm ? cfmSum : null,
+    supplyOutOfDate,
+    airflowBases,
     loadPointIds,
   };
 }
@@ -252,6 +264,18 @@ function formatSiteLine(model: BlockTableModel): string {
   const baroInHg = convert(baroPa, "Pa", "inHg");
   const elev = tableUnits(model)("ft", "length", 0);
   return `Site: ${label} · ${cz}${station} · Elev. ${elev.text(elevFt)} ${elev.symbol} · ISA Barometric Pressure ${fmtFixed(baroKpa, 2)} kPa${elev.same ? ` (${fmtFixed(baroPsi, 2)} psia / ${fmtFixed(baroInHg, 2)} in.Hg)` : ""}`;
+}
+
+/** The mark a sheet puts beside an airflow that must be calculated again. */
+const OUT_OF_DATE_MARK = " †";
+
+/** "20 °F" or "15 to 20 °F": the supply air differences the listed airflows assume, in the sheet's units. */
+function deltaRange(model: BlockTableModel, kelvins: readonly number[]): string {
+  const { unit, same, symbol } = tableUnits(model)("delta_degF", "temperature_delta", 0, 1);
+  const shown = kelvins.map((k) => Math.round(convert(k, "K", unit) * 10) / 10);
+  const low = Math.min(...shown);
+  const high = Math.max(...shown);
+  return `${low === high ? low : `${low} to ${high}`} ${same ? "°F" : symbol}`;
 }
 
 const HVAC_LOADS_HEADER = [
@@ -329,6 +353,8 @@ export function renderHvacLoadsTable(
   let anyCool = false;
   let anyHeat = false;
   let anySupply = false;
+  let supplyOutOfDate = 0;
+  const airflowBases: SavedAirflowBasis[] = [];
   let watertightCount = 0;
   const nonConvexSpaces: string[] = [];
 
@@ -380,6 +406,8 @@ export function renderHvacLoadsTable(
     if (loads.supplyCfm !== null) {
       totalSupplyCfm += loads.supplyCfm;
       anySupply = true;
+      if (loads.supplyOutOfDate) supplyOutOfDate += 1;
+      airflowBases.push(...loads.airflowBases);
     }
 
     if (shown.includes(b)) {
@@ -397,7 +425,7 @@ export function renderHvacLoadsTable(
           load.text(loads.coolingTotalBtuh),
           ...(metric ? [] : [fmtFixedOrDash(tons, 2)]),
           load.text(loads.heatingTotalBtuh),
-          air.text(loads.supplyCfm),
+          `${air.text(loads.supplyCfm)}${loads.supplyOutOfDate ? OUT_OF_DATE_MARK : ""}`,
           metric ? coolingDensityText(loads.coolingTotalBtuh, floorFt2) : fmtIntOrDash(ft2PerTon),
         ].join(" | "),
       );
@@ -418,7 +446,7 @@ export function renderHvacLoadsTable(
       load.text(anyCool ? totalCoolBtuh : null),
       ...(metric ? [] : [fmtFixedOrDash(totalTons, 2)]),
       load.text(anyHeat ? totalHeatBtuh : null),
-      air.text(anySupply ? totalSupplyCfm : null),
+      `${air.text(anySupply ? totalSupplyCfm : null)}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`,
       metric ? coolingDensityText(anyCool ? totalCoolBtuh : null, totalFloorFt2) : fmtIntOrDash(totalFt2PerTon),
     ].join(" | "),
   );
@@ -431,13 +459,23 @@ export function renderHvacLoadsTable(
     const parts: string[] = [];
     if (anyCool && totalTons !== null) parts.push(metric ? `Cooling ${load.text(totalCoolBtuh)} ${load.symbol}` : `Cooling ${fmtInt(totalCoolBtuh)} Btu/h (${fmtFixed(totalTons, 2)} tons)`);
     if (anyHeat) parts.push(`Heating ${load.text(totalHeatBtuh)} ${load.symbol}`);
-    if (anySupply) parts.push(`Supply ${air.text(totalSupplyCfm)} ${air.symbol}`);
+    if (anySupply) parts.push(`Supply ${air.text(totalSupplyCfm)} ${air.symbol}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`);
     parts.push(`Volume ${vol.text(totalVolumeFt3)} ${vol.symbol}`);
     lines.push(`Result: ${parts.join(" · ")}`);
   } else {
     lines.push("Result: No thermal load_point calculations recorded on spaces in this scope yet.");
   }
 
+  if (supplyOutOfDate > 0) {
+    lines.push(`CAN'T CHECK: † ${outOfDateAirflowMessage(supplyOutOfDate, spaces.length)}`);
+  }
+  if (airflowBases.length > 0) {
+    const cooling = deltaRange(model, airflowBases.map((b) => b.coolingSupplyDeltaTC));
+    const heating = deltaRange(model, airflowBases.map((b) => b.heatingSupplyDeltaTC));
+    lines.push(
+      `Supply airflow: from each room's own peak load without outdoor air, which is on the coil. Assumes supply air ${cooling} below the room in cooling and ${heating} above it in heating, and at least the outdoor air minimum. Check against the selected unit.`,
+    );
+  }
   lines.push(formatSiteLine(model));
   if (nonConvexSpaces.length > 0) {
     lines.push(
@@ -450,7 +488,7 @@ export function renderHvacLoadsTable(
 
   return {
     text: lines.join("\n"),
-    unresolved: anyCool || anyHeat || anySupply ? [] : ["hvac_loads"],
+    unresolved: anyCool || anyHeat || anySupply ? (supplyOutOfDate > 0 ? ["hvac_loads.supply_airflow"] : []) : ["hvac_loads"],
     dependsOn: [...deps].sort(),
   };
 }
@@ -592,6 +630,11 @@ function formatPsychStateRow(metric: boolean, pointLabel: string, basisLabel: st
   ].join(" | ");
 }
 
+/**
+ * Each zone's primary airflow Vpz from its rooms' saved airflows. A zone with
+ * an out-of-date room airflow gets none: an airflow that reads too high makes
+ * the 62.1 check ask for too little outdoor air.
+ */
 function buildZoneAirflowsFromSpaceLoads(
   elements: Elements,
   unitId: ElementId,
@@ -601,14 +644,16 @@ function buildZoneAirflowsFromSpaceLoads(
   for (const z of zonesServedBy(elements, unitId)) {
     let zoneCfm = 0;
     let found = false;
+    let outOfDate = false;
     for (const sp of spacesOfZone(elements, z.id)) {
       const l = readSpaceThermalLoads(allLoads, sp.id);
       if (l.supplyCfm !== null && l.supplyCfm > 0) {
         zoneCfm += l.supplyCfm;
         found = true;
+        if (l.supplyOutOfDate) outOfDate = true;
       }
     }
-    if (found && zoneCfm > 0) out[z.id] = zoneCfm;
+    if (found && !outOfDate && zoneCfm > 0) out[z.id] = zoneCfm;
   }
   return out;
 }
@@ -694,6 +739,7 @@ export function renderPsychrometricCoilTable(
   let hasSpaceCooling = false;
   let spaceSupplyCfm = 0;
   let hasSpaceSupply = false;
+  let supplyOutOfDate = 0;
 
   for (const b of spaces) {
     deps.add(b.spaceId);
@@ -706,6 +752,7 @@ export function renderPsychrometricCoilTable(
     if (l.supplyCfm !== null) {
       spaceSupplyCfm += l.supplyCfm;
       hasSpaceSupply = true;
+      if (l.supplyOutOfDate) supplyOutOfDate += 1;
     }
   }
 
@@ -738,7 +785,8 @@ export function renderPsychrometricCoilTable(
     }
   }
 
-  const designSupplyCfm = hasSpaceSupply ? spaceSupplyCfm : (ratedSupplyCfm ?? 2000);
+  // An out-of-date room airflow never sizes the coil: the unit's own airflow is the better figure until the loads run again.
+  const designSupplyCfm = hasSpaceSupply && supplyOutOfDate === 0 ? spaceSupplyCfm : (ratedSupplyCfm ?? 2000);
   const designOaCfm = Math.min(
     designSupplyCfm,
     Math.max(0, ratedOaCfm ?? multiZone?.votCfm ?? Math.round(designSupplyCfm * 0.2)),
@@ -898,6 +946,10 @@ export function renderPsychrometricCoilTable(
     }
   }
 
+  if (supplyOutOfDate > 0) {
+    unresolved.push("hvac_loads.supply_airflow");
+    lines.push(`CAN'T CHECK: the rooms' own airflows. The coil and ASHRAE 62.1 figures use the unit's airflow or the drawn air terminals instead. ${outOfDateAirflowMessage(supplyOutOfDate, spaces.length)}`);
+  }
   lines.push(formatSiteLine(model));
   if (metric) lines.push("Reference: Moist-air enthalpy in kJ/kg of dry air, ASHRAE SI datum at 0 °C.");
   lines.push(
