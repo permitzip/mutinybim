@@ -13,6 +13,7 @@ import {
   tradeSizeEnvelope,
   fieldProviderRegistry,
   hostLineOf,
+  rolledLineSection,
   hostVoidsOf,
   openingCutOf,
   ifcRelationRowsFor,
@@ -1686,17 +1687,24 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
         if (stated.depthMm !== undefined) bag.set("MutinyBIM_Placement", { kind: "number", name: "SectionDepth", value: stated.depthMm, unit: "mm" });
         warn(`${el.id}: beam section is incomplete. Only the reference axis is written, without a solid or volume.`);
       }
-      const placement = isSloped || meshBody || ownBody || axisOnly
+      // A plain rectangle uses the exact same section frame as the kernel's clash and drawing bodies.
+      const roll = p && !axisOnly && !stored && !classParts?.length
+        ? rolledLineSection({ ...p, start: el.start, end: el.end }, width, depth) : null;
+      if (roll && p && p.rollDeg !== undefined) {
+        bag.set("MutinyBIM_Placement", { kind: "number", name: "RollDeg", value: p.rollDeg });
+        bag.set("MutinyBIM_Placement", { kind: "text", name: "Lateral", value: p.lateral });
+      }
+      const placement = isSloped || roll || meshBody || ownBody || axisOnly
         ? geo.placement(frame, geo.axis({ x: 0, y: 0, z: 0 }))
         : geo.placement(frame, geo.turned({ x: el.start.x, y: el.start.y, z: startOff + zShift - depth }, (Math.atan2(dy, dx) * 180) / Math.PI));
       const body = axisOnly
         ? geo.polyline3d(context, [{ ...el.start, z: startOff }, { ...el.end, z: endOff }])
         : ownBody ?? meshBody ?? (len > 0
-          ? isSloped
+          ? isSloped || roll
             ? geo.plumbSweep(
-                { x: el.start.x, y: el.start.y, z: startOff + zShift - depth / 2 },
-                { x: el.end.x, y: el.end.y, z: endOff + zShift - depth / 2 },
-                { width, height: depth },
+                { x: el.start.x, y: el.start.y, z: roll ? startOff : startOff + zShift - depth / 2 },
+                { x: el.end.x, y: el.end.y, z: roll ? endOff : endOff + zShift - depth / 2 },
+                { width, height: depth }, roll,
               )
             : // Its section swept along its axis (local x), as a beam is: an importer reads the sweep as the beam's line.
               geo.sweep({ x: 0, y: 0, z: depth / 2 }, { x: len, y: 0, z: depth / 2 }, { width, height: depth })
