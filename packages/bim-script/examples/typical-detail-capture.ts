@@ -4,6 +4,7 @@
  * coordinates and refuses, naming the items, when the view holds something a
  * reusable detail cannot carry. The editor's "Save as reusable detail" uses
  * the same function, so a library detail and a scripted one are identical.
+ * `documents.detailAssemblyPreview` draws it as a picture without placing it.
  */
 import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
 
@@ -30,6 +31,7 @@ export default defineScript({
 
     const copy = drafting.view(ctx, { name: "Pad footing at grid B", scale: 20, discipline: "structure" });
     const placed = documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: pt(0, 0) });
-    ctx.label(`Captured ${captured.itemCount} items and placed ${placed.length} on a second view`);
+    const picture = documents.detailAssemblyPreview(ctx, captured.definition);
+    ctx.label(`Captured ${captured.itemCount} items, previewed them (${Math.round(picture.widthMm)} x ${Math.round(picture.heightMm)} mm) and placed ${placed.length} on a second view`);
   },
 });

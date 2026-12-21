@@ -102,12 +102,12 @@ describe("captureDetailAssembly", () => {
 
   it("refuses, and names the item, when the view holds something a reusable detail cannot carry", () => {
     let m = placed({ x: 0, y: 0 });
-    m = run(m, { type: "add_drawing_item", itemId: "dim1", ownerId: "v1", shape: "dimension", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] });
+    m = run(m, { type: "add_drawing_item", itemId: "dim1", ownerId: "v1", shape: "cloud", points: [{ x: 0, y: 0 }, { x: 100, y: 80 }] });
     const cap = captureDetailAssembly(m, "v1", OPTS);
     expect(cap.ok).toBe(false);
     if (cap.ok) return;
     expect(cap.unsupported.map((u) => u.itemId)).toEqual(["dim1"]);
-    expect(cap.unsupported[0]!.reason).toMatch(/dimension/);
+    expect(cap.unsupported[0]!.reason).toMatch(/revision cloud/);
     expect(cap.message).toMatch(/Nothing was saved/);
   });
 

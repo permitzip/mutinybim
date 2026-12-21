@@ -2,6 +2,7 @@ import type { DrawingItem } from "../documents";
 import type { BatchCommand } from "../commands/batch";
 import type { ViewCommand } from "../commands/views";
 import type { Vec2 } from "../types";
+import type { NoteLeader } from "./rich-text";
 import { crossingsWith, curveLength, curveOf, dist, endsOf, intersect, paramOf, piecePoints, withEndMoved, type Curve } from "./detail-curves";
 import { EndIndex, type EndName } from "./detail-lines";
 import { upgradeForEdit, type MigrationStep } from "./drafting-migrations";
@@ -98,6 +99,8 @@ type DetailUpdate = Pick<DrawingItem, "lineStyle" | "category" | "ccw" | "fill" 
 /** One step of the plan, in the shape of a views/sheets command (the caller adds the owner and wraps them in a batch). */
 export type ModifyStep =
   | ({ readonly type: "update_drawing_item"; readonly itemId: string; readonly points?: Vec2[]; readonly detailGroup?: string | null; readonly dim?: NonNullable<DrawingItem["dim"]> } & { readonly [K in keyof DetailUpdate]?: NonNullable<DetailUpdate[K]> })
+  /** A note moved with the geometry it points at: its box and every leader tip travel together. */
+  | { readonly type: "move_text_note"; readonly itemId: string; readonly at: Vec2; readonly leaders: NoteLeader[] }
   | { readonly type: "copy_drawing_items"; readonly itemIds: string[]; readonly offset: Vec2; readonly idPrefix: string }
   | { readonly type: "add_drawing_item"; readonly itemId: string; readonly shape: DrawingItem["shape"]; readonly points: Vec2[]; readonly lineStyle?: DrawingItem["lineStyle"]; readonly ccw?: boolean; readonly closed?: boolean; readonly component?: NonNullable<DrawingItem["component"]>; readonly fill?: DrawingItem["fill"]; readonly batt?: DrawingItem["batt"]; readonly category?: DrawingItem["category"]; readonly detailGroup?: string }
   | { readonly type: "delete_drawing_item"; readonly itemId: string };
@@ -112,6 +115,23 @@ const cross = (a: Vec2, b: Vec2) => a.x * b.y - a.y * b.x;
 const len = (a: Vec2) => Math.hypot(a.x, a.y);
 const r3 = (p: Vec2): Vec2 => ({ x: Math.round(p.x * 1000) / 1000, y: Math.round(p.y * 1000) / 1000 });
 const T_EPS = 1e-6;
+
+/** A note's leaders, every tip and elbow carried through `f` (a model point it followed is let go, as when the tip is dragged). */
+function carriedLeaders(it: DrawingItem, f: (p: Vec2) => Vec2): NoteLeader[] {
+  const note = it.note;
+  if (!note) return [];
+  return [...(note.leader ? [note.leader] : []), ...(note.leaders ?? [])].map((l) => {
+    const { anchor: _followed, ...rest } = l;
+    return { ...rest, to: r3(f(l.to)), ...(l.elbow ? { elbow: r3(f(l.elbow)) } : {}) };
+  });
+}
+
+/** A note that travels with geometry keeps its leaders pointing at the same parts; a note picked alone keeps its tips where they are. */
+function noteStep(it: DrawingItem, at: Vec2, withGeometry: boolean, f: (p: Vec2) => Vec2): ModifyStep {
+  return withGeometry && it.note && (it.note.leader || (it.note.leaders?.length ?? 0) > 0)
+    ? { type: "move_text_note", itemId: it.id, at, leaders: carriedLeaders(it, f) }
+    : { type: "update_drawing_item", itemId: it.id, points: [at] };
+}
 
 function rotateAbout(p: Vec2, c: Vec2, deg: number): Vec2 {
   const a = (deg * Math.PI) / 180;
@@ -597,8 +617,13 @@ export function planModify(items: readonly DrawingItem[], operation: ModifyOp, i
   const done = (steps: ModifyStep[] | string, summary: string): ModifyPlan => (typeof steps === "string" ? { ok: false, reason: steps } : { ok: true, steps, summary });
   switch (operation.op) {
     case "move": {
-      const changes = items.map((it) => ({ before: it, points: it.points.map((p) => r3(add(p, operation.delta))) }));
-      return done(withFollow(all, changes, operation.disjoin !== true), `Move ${what}`);
+      const withGeometry = items.some((i) => i.shape !== "text");
+      const shift = (p: Vec2) => add(p, operation.delta);
+      const own = items.filter((i) => i.shape !== "text").map((it) => ({ before: it, points: it.points.map((p) => r3(shift(p))) }));
+      const followed = withFollow(all, own, operation.disjoin !== true);
+      if (typeof followed === "string") return done(followed, "");
+      const noteSteps = items.filter((i) => i.shape === "text").flatMap((it) => (it.points[0] ? [noteStep(it, r3(shift(it.points[0])), withGeometry, shift)] : []));
+      return done([...followed, ...noteSteps], `Move ${what}`);
     }
     case "copy":
       return { ok: true, steps: [{ type: "copy_drawing_items", itemIds: items.map((i) => i.id), offset: operation.delta, idPrefix }], summary: `Copy ${what}` };
@@ -638,14 +663,22 @@ export function planModify(items: readonly DrawingItem[], operation: ModifyOp, i
             const at = it.points[0];
             if (!at) continue;
             const moved = r3(t.f(at));
-            if (makesCopies) steps.push({ type: "copy_drawing_items", itemIds: [it.id], offset: sub(moved, at), idPrefix: `${idPrefix}-${k}` });
-            else steps.push({ type: "update_drawing_item", itemId: it.id, points: [moved] });
+            if (makesCopies) {
+              steps.push({ type: "copy_drawing_items", itemIds: [it.id], offset: sub(moved, at), idPrefix: `${idPrefix}-${k}` });
+              // The copy's leaders were only shifted by the copy; turn them with the rest of the copied detail.
+              if (items.some((o) => o.shape !== "text") && (it.note?.leader || (it.note?.leaders?.length ?? 0) > 0)) {
+                steps.push({ type: "move_text_note", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), at: moved, leaders: carriedLeaders(it, t.f) });
+              }
+              // A copied detail is a group of its own, notes included.
+              if (it.detailGroup || grouped) steps.push({ type: "update_drawing_item", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), detailGroup: derivedId(`${idPrefix}-g${k}`, DETAIL_GROUP_MAX_LENGTH) });
+            }
+            else steps.push(noteStep(it, moved, items.some((o) => o.shape !== "text"), t.f));
             continue;
           }
           const next = transformItem(it, t.f, t.turn, t.flips);
           const ccw = it.shape === "arc" && t.flips ? it.ccw === false : it.ccw;
           if (makesCopies) {
-            steps.push({ type: "add_drawing_item", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), shape: it.shape, points: next.points, ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(ccw !== undefined ? { ccw } : {}), ...(it.closed !== undefined ? { closed: it.closed } : {}), ...(next.component ? { component: next.component } : {}), ...(it.fill ? { fill: it.fill } : {}), ...(it.batt ? { batt: it.batt } : {}), ...(it.category ? { category: it.category } : {}), ...(grouped ? { detailGroup: derivedId(`${idPrefix}-g${k}`, DETAIL_GROUP_MAX_LENGTH) } : it.detailGroup ? { detailGroup: it.detailGroup } : {}) });
+            steps.push({ type: "add_drawing_item", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), shape: it.shape, points: next.points, ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(ccw !== undefined ? { ccw } : {}), ...(it.closed !== undefined ? { closed: it.closed } : {}), ...(next.component ? { component: next.component } : {}), ...(it.fill ? { fill: it.fill } : {}), ...(it.batt ? { batt: it.batt } : {}), ...(it.category ? { category: it.category } : {}), ...(grouped || it.detailGroup ? { detailGroup: derivedId(`${idPrefix}-g${k}`, DETAIL_GROUP_MAX_LENGTH) } : {}) });
           } else {
             changes.push({ before: it, points: next.points, ...(it.shape === "arc" && ccw !== undefined ? { ccw } : {}), ...(next.component ? { component: next.component } : {}) });
           }

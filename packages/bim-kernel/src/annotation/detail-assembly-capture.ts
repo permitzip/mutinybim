@@ -4,6 +4,7 @@ import type { DrawingItem } from "../documents";
 import type { ModelState, Vec2, ViewElement } from "../types";
 import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
 import type { DetailAssemblyDef, DetailAssemblyItemSpec } from "./detail-assemblies";
+import { dimSpecSchema } from "./annotations";
 import { noteLeaderSchema, noteParagraphsSchema, NOTE_LIMITS, type NoteLeader } from "./rich-text";
 
 /**
@@ -33,6 +34,7 @@ const itemSchema = z.discriminatedUnion("kind", [
   z.object({ ...base, kind: z.literal("component"), at: vec2, component: componentPlacementSchema }).strict(),
   z.object({ ...base, kind: z.literal("repeat"), points: pair, component: componentPlacementSchema }).strict(),
   z.object({ ...base, kind: z.literal("batt"), points: pair, batt: battSpecSchema }).strict(),
+  z.object({ ...base, kind: z.literal("dimension"), points: z.array(vec2).min(2).max(50), dim: dimSpecSchema.omit({ refs: true, anchors3d: true, axis3d: true }) }).strict(),
   z
     .object({
       id: z.string().min(1).max(80).optional(),
@@ -106,11 +108,10 @@ export interface CaptureProblem {
 }
 
 export type CaptureDetailResult =
-  | { readonly ok: true; readonly definition: DetailAssemblyDef; readonly itemCount: number }
+  | { readonly ok: true; readonly definition: DetailAssemblyDef; readonly itemCount: number; readonly notices: readonly string[] }
   | { readonly ok: false; readonly message: string; readonly unsupported: readonly CaptureProblem[] };
 
 const SHAPE_WORDS: Readonly<Record<string, string>> = {
-  dimension: "dimension",
   tag: "tag",
   callout: "callout",
   cloud: "revision cloud",
@@ -124,6 +125,8 @@ function unsupportedReason(item: DrawingItem): string | null {
   switch (item.shape) {
     case "line": case "polyline": case "rect": case "arc": case "circle": case "spline": case "region": case "component": case "repeat": case "batt":
       return null;
+    case "dimension":
+      return item.dim && !item.dim.anchors3d && !item.dim.axis3d ? null : "it measures the 3D model, which a drawn detail does not carry";
     case "text":
       return item.note ? null : "it is an old plain-text note; retype it as a note so its box and wrapping are kept";
     default: {
@@ -155,6 +158,10 @@ function itemSpecOf(item: DrawingItem, origin: Vec2, id: string): DetailAssembly
     case "component": return { ...styled, kind: "component", at: t(p[0]!), component: { ...item.component! } };
     case "repeat": return { ...styled, kind: "repeat", points: [t(p[0]!), t(p[1]!)], component: { ...item.component! } };
     case "batt": return { ...styled, kind: "batt", points: [t(p[0]!), t(p[1]!)], batt: { ...item.batt! } };
+    case "dimension": {
+      const { refs: _followed, anchors3d: _a, axis3d: _x, ...dim } = item.dim!;
+      return { ...styled, kind: "dimension", points: p.map(t), dim };
+    }
     default: {
       const note = item.note!;
       const all: NoteLeader[] = [...(note.leader ? [note.leader] : []), ...(note.leaders ?? [])];
@@ -242,5 +249,11 @@ export function captureDetailAssembly(model: Pick<ModelState, "elements">, viewI
   };
   const problems = detailAssemblyDefProblems(definition);
   if (problems.length > 0) return { ok: false, message: `The detail could not be saved: ${problems[0]}`, unsupported: [] };
-  return { ok: true, definition, itemCount: specs.length };
+  // A dimension that followed another drawn item is saved as the plain measurement: say so, never keep a link the copy cannot honor.
+  const notices = items.flatMap((item) =>
+    item.shape === "dimension" && item.dim?.refs?.some((r) => r !== null)
+      ? [`A dimension followed other items in this view. It is saved as fixed measurements and will not follow anything when the detail is placed again.`]
+      : [],
+  );
+  return { ok: true, definition, itemCount: specs.length, notices: [...new Set(notices)] };
 }

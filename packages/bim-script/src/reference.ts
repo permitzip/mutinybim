@@ -3734,8 +3734,14 @@ export interface CapturedDetailAssembly {
   readonly ok: boolean;
   readonly definition?: DetailAssemblyDef;
   readonly itemCount?: number;
+  readonly notices?: readonly string[];
   readonly message?: string;
   readonly unsupported?: readonly { readonly itemId: string; readonly shape: string; readonly message: string }[];
+}
+export interface DetailAssemblyPreviewResult {
+  readonly svg: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
 }
 export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
 export interface SheetContentLibraryFilter {

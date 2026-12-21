@@ -4386,6 +4386,13 @@ export default defineScript({
     topics: ["capture detail", "save detail", "reusable detail", "typical detail", "detail library"],
   },
   {
+    name: "documents.detailAssemblyPreview",
+    summary: "Draws a detail (a registered assembly id or a whole drawing) as an SVG picture without placing it.",
+    signature: "detailAssemblyPreview(ctx: ScriptContext, assembly: string | DetailAssemblyDef): DetailAssemblyPreviewResult",
+    example: layout(`    const first = documents.detailAssemblies(ctx)[0];\n    if (first) {\n      const picture = documents.detailAssemblyPreview(ctx, first.id);\n      ctx.label(\`\${first.name}: \${Math.round(picture.widthMm)} x \${Math.round(picture.heightMm)} mm\`);\n    }`),
+    topics: ["preview detail", "detail picture", "detail svg", "detail library"],
+  },
+  {
     name: "documents.placeDetailAssembly",
     summary: "Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.",
     signature: "placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assembly: string | DetailAssemblyDef, opts?: PlaceDetailAssemblyOptions): readonly string[]",

@@ -146,13 +146,13 @@ describe('Save as reusable detail: save, find, place and reuse', () => {
     expect(ids).toEqual(expect.arrayContaining([one.itemId, two.itemId]))
   })
 
-  it('refuses, naming the item, when the drawing holds a dimension, and saves nothing', async () => {
+  it('refuses, naming the item, when the drawing holds a revision cloud, and saves nothing', async () => {
     const { model, view } = modelWithDrawnDetail()
-    const withDim = run(model, { type: 'add_drawing_item', itemId: 'dim-1', ownerId: 'v1', shape: 'dimension', points: [{ x: 4000, y: 2500 }, { x: 5000, y: 2500 }] })
+    const withDim = run(model, { type: 'add_drawing_item', itemId: 'dim-1', ownerId: 'v1', shape: 'cloud', points: [{ x: 4000, y: 2500 }, { x: 5000, y: 3000 }] })
     const a = access(uid('p'))
     const { scope, all } = await writable(a, 'firm')
     const before = (await loadDetailLibrary(a)).layers.flatMap((l) => l.items).length
-    const outcome = await saveReusableDetail(a, withDim, view.id, { name: uid('Has a dimension'), discipline: 'structure', category: 'Footings', scope }, all)
+    const outcome = await saveReusableDetail(a, withDim, view.id, { name: uid('Has a cloud'), discipline: 'structure', category: 'Footings', scope }, all)
     expect(outcome.ok).toBe(false)
     if (outcome.ok) return
     expect(outcome.message).toMatch(/Nothing was saved/)
@@ -182,7 +182,7 @@ describe('Save as reusable detail: save, find, place and reuse', () => {
     expect(onSaved.mock.calls[0]?.[0]).toMatch(/Saved/)
     unmount()
 
-    const withDim = run(model, { type: 'add_drawing_item', itemId: 'dim-1', ownerId: 'v1', shape: 'dimension', points: [{ x: 4000, y: 2500 }, { x: 5000, y: 2500 }] })
+    const withDim = run(model, { type: 'add_drawing_item', itemId: 'dim-1', ownerId: 'v1', shape: 'cloud', points: [{ x: 4000, y: 2500 }, { x: 5000, y: 3000 }] })
     const onSaved2 = jest.fn()
     render(<SaveDetailDialog model={withDim} view={view} library={a} onClose={jest.fn()} onSaved={onSaved2} />)
     await waitFor(() => expect(screen.getByTestId('save-detail-submit')).not.toBeDisabled())
@@ -190,7 +190,76 @@ describe('Save as reusable detail: save, find, place and reuse', () => {
       fireEvent.click(screen.getByTestId('save-detail-submit'))
     })
     expect(await screen.findByTestId('save-detail-error')).toHaveTextContent(/Nothing was saved/)
-    expect(screen.getByTestId('save-detail-unsupported')).toHaveTextContent(/dimension/i)
+    expect(screen.getByTestId('save-detail-unsupported')).toHaveTextContent(/cloud/i)
     expect(onSaved2).not.toHaveBeenCalled()
+  })
+})
+
+describe('Content Library preview', () => {
+  it('shows a saved detail as drawn, from the firm library, without placing it, and says why when a drawing cannot be shown', async () => {
+    const { model, view, sheet } = modelWithDrawnDetail()
+    const a = access(uid('p'))
+    const { scope, all } = await writable(a, 'firm')
+    const saved = await saveReusableDetail(a, model, view.id, { name: uid('Previewed'), discipline: 'structure', category: 'Footings', scope }, all)
+    if (!saved.ok) throw new Error(saved.message)
+    const submit = jest.fn(() => null)
+    render(<SheetContentLibraryDialog sheet={sheet} model={model} submit={submit} onClose={jest.fn()} onPlaced={jest.fn()} detailLibrary={a} />)
+    await screen.findByTestId(`sheet-content-row-${saved.itemId}`)
+    expect(screen.queryByTestId('sheet-content-preview')).toBeNull()
+    fireEvent.click(screen.getByTestId(`sheet-content-preview-${saved.itemId}`))
+    const image = await screen.findByTestId('sheet-content-preview-image')
+    const src = decodeURIComponent((image.getAttribute('src') ?? '').replace('data:image/svg+xml;charset=utf-8,', ''))
+    expect(src).toContain('<svg')
+    expect(src.replace(/\u00a0/g, ' ')).toContain('#5 EACH WAY')
+    expect(submit).not.toHaveBeenCalled()
+    // The row's checkbox is untouched by looking.
+    expect(screen.getByTestId('sheet-content-library-count')).toHaveTextContent('0 items selected')
+    fireEvent.click(screen.getByTestId('sheet-content-preview-close'))
+    expect(screen.queryByTestId('sheet-content-preview')).toBeNull()
+  })
+})
+
+describe('Editing a placed detail does not change the library', () => {
+  it('leaves the saved detail untouched and saves the modified copy as a new one', async () => {
+    const { model, view, sheet } = modelWithDrawnDetail()
+    const a = access(uid('p'))
+    const { scope, all } = await writable(a, 'firm')
+    const saved = await saveReusableDetail(a, model, view.id, { name: uid('Source'), discipline: 'structure', category: 'Footings', scope }, all)
+    if (!saved.ok) throw new Error(saved.message)
+    const before = (await loadDetailLibrary(a)).layers.flatMap((l) => l.items).find((i) => i.id === saved.itemId)
+
+    // Place it on the sheet, then change the placed copy.
+    let current = model
+    render(
+      <SheetContentLibraryDialog
+        sheet={sheet}
+        model={model}
+        submit={(cmd) => {
+          current = run(current, cmd as never)
+          return null
+        }}
+        onClose={jest.fn()}
+        onPlaced={jest.fn()}
+        detailLibrary={a}
+      />,
+    )
+    fireEvent.click(await screen.findByTestId(`sheet-content-check-${saved.itemId}`))
+    fireEvent.click(screen.getByTestId('sheet-content-library-place'))
+    const copyView = Object.values(current.elements).find((e): e is ViewElement => e.kind === 'view' && e.viewType === 'detail' && e.id !== view.id)
+    if (!copyView) throw new Error('the placed detail has no view')
+    current = run(current, { type: 'add_drawing_item', itemId: 'extra-line', ownerId: copyView.id, shape: 'line', points: [{ x: 0, y: 0 }, { x: 50, y: 50 }] })
+
+    const after = (await loadDetailLibrary(a)).layers.flatMap((l) => l.items).find((i) => i.id === saved.itemId)
+    expect(after).toEqual(before)
+    expect(after?.revision).toBe(1)
+
+    const second = await saveReusableDetail(a, current, copyView.id, { name: uid('Modified'), discipline: 'structure', category: 'Footings', scope }, all)
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    const items = (await loadDetailLibrary(a)).layers.flatMap((l) => l.items)
+    const original = items.find((i) => i.id === saved.itemId)
+    const modified = items.find((i) => i.id === second.itemId)
+    expect(original?.definition?.items).toHaveLength(3)
+    expect(modified?.definition?.items).toHaveLength(4)
   })
 })

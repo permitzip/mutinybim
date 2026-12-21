@@ -12,7 +12,7 @@ import {
  * again.
  *
  * The left detail is drawn with plain drafting items: a footing, a pier, a
- * hatched slab and a note with two leaders. The right detail is that same
+ * hatched slab, a dimension and a note with two leaders. The right detail is that same
  * drawing read back by `captureDetailAssembly` (what "Save as reusable
  * detail" in the Views panel and `documents.captureDetailAssembly` do) and
  * expanded again with `detailAssemblyCommands`, the way placing it from the
@@ -37,6 +37,7 @@ export function showcaseTypicalDetailSource(): readonly Command[] {
     item("footing", "rect", [{ x: 700, y: 0 }, { x: 1700, y: 400 }], { lineStyle: { weight: "wide" } }),
     item("pier", "rect", [{ x: 1000, y: 400 }, { x: 1400, y: 900 }], { lineStyle: { weight: "medium" } }),
     item("bars", "polyline", [{ x: 760, y: 80 }, { x: 1640, y: 80 }], { lineStyle: { weight: "thin", pattern: "dashed" } }),
+    { type: "add_drawing_item", itemId: "s523-src-dim", ownerId: TYPICAL_DETAIL_SOURCE_VIEW, shape: "dimension", points: [{ x: 700, y: 0 }, { x: 1700, y: 0 }], dim: { kind: "linear", direction: "horizontal", offsetMm: -9, style: { units: "mm", roundTo: 5 } } } as Command,
     {
       type: "create_text_note",
       itemId: "s523-src-note",

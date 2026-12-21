@@ -153,6 +153,7 @@ import {
   type DetailAssemblyDef,
   type CaptureDetailOptions,
   captureDetailAssembly,
+  detailAssemblyPreview,
   detailAssemblyDefProblems,
   type DetailLevel,
   type Discipline,
@@ -589,10 +590,19 @@ export interface CapturedDetailAssembly {
   /** The drawing in local coordinates (lower-left at 0,0), ready for `placeDetailAssembly` or a library item. Present when `ok`. */
   readonly definition?: DetailAssemblyDef;
   readonly itemCount?: number;
+  /** Things to know when `ok`: for example a dimension that followed other items is saved as fixed measurements. */
+  readonly notices?: readonly string[];
   /** In plain words, when `ok` is false: nothing was captured. */
   readonly message?: string;
   /** The drawn items a reusable detail cannot carry yet, when `ok` is false. */
   readonly unsupported?: readonly { readonly itemId: string; readonly shape: string; readonly message: string }[];
+}
+
+export interface DetailAssemblyPreviewResult {
+  /** The detail as an SVG picture (paper millimetres), drawn by the renderer sheets and PDFs use. */
+  readonly svg: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
 }
 
 export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
@@ -4724,14 +4734,27 @@ export const documents = {
   /**
    * Reads a drawn detail view as a reusable drawing definition (the same one the editor's "Save as reusable detail" uses).
    * Returns `{ ok: false, message, unsupported }` and captures nothing when the view holds something a reusable detail cannot carry
-   * (dimensions, tags, callouts, clouds, figures, markups, plain-text notes); it never drops content silently.
+   * (tags, callouts, clouds, figures, markups, plain-text notes); it never drops content silently.
    */
   captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly {
     return onWorking(ctx, "documents.captureDetailAssembly", (model) => {
       const viewId = detailOwnerIdIn(model, viewRef);
       const out = captureDetailAssembly(model, viewId, opts);
-      if (out.ok) return { ok: true, definition: out.definition, itemCount: out.itemCount };
+      if (out.ok) return { ok: true, definition: out.definition, itemCount: out.itemCount, notices: out.notices };
       return { ok: false, message: out.message, unsupported: out.unsupported.map((u) => ({ itemId: u.itemId, shape: u.shape, message: u.reason })) };
+    });
+  },
+  /**
+   * Draws a detail as an SVG picture without placing it: a registered assembly id, or a whole drawing definition
+   * (from `captureDetailAssembly` or a library item). Throws, in words, when the drawing is not valid.
+   */
+  detailAssemblyPreview(ctx: ScriptContext, assembly: string | DetailAssemblyDef): DetailAssemblyPreviewResult {
+    return onWorking(ctx, "documents.detailAssemblyPreview", () => {
+      const def = typeof assembly === "string" ? detailAssemblyById(assembly) : assembly;
+      if (!def) throw new ScriptRunError(`Detail assembly "${String(assembly)}" is not registered in active packs. Call documents.detailAssemblies(ctx) to list available assemblies.`);
+      const out = detailAssemblyPreview(def);
+      if (!out.ok) throw new ScriptRunError(out.message);
+      return { svg: out.svg, widthMm: out.widthMm, heightMm: out.heightMm };
     });
   },
   /**

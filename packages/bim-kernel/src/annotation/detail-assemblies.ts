@@ -19,6 +19,7 @@ import {
   type NoteLeader,
   type NoteParagraph,
 } from "./rich-text";
+import type { DimSpec } from "./annotations";
 import { derivedId } from "../derived-id";
 
 /**
@@ -97,6 +98,16 @@ export type DetailAssemblyItemSpec =
       readonly kind: "batt";
       readonly points: readonly [Vec2, Vec2];
       readonly batt: BattSpec;
+    })
+  | (DetailAssemblyItemBase & {
+      readonly kind: "dimension";
+      /** The measured points in local model mm (two, or the chain's points). */
+      readonly points: readonly Vec2[];
+      /**
+       * What it measures and how it reads: kind, direction, offset (paper mm), text override, prefix, suffix, units and
+       * terminators. A dimension in a detail measures its own points; it never follows another item, so there are no references.
+       */
+      readonly dim: Omit<DimSpec, "refs" | "anchors3d" | "axis3d">;
     })
   | {
       readonly id?: string;
@@ -314,6 +325,7 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
         paragraphs: paragraphsForCommand(paragraphs),
         ...(spec.leader ? { leader: xform(spec.leader) } : {}),
         ...(leaders && leaders.length > 0 ? { leaders } : {}),
+        ...(detailGroup ? { detailGroup } : {}),
       });
       return;
     }
@@ -393,6 +405,15 @@ export function detailAssemblyCommands(assembly: DetailAssemblyDef, opts: Detail
           points: [xform(spec.points[0]), xform(spec.points[1])],
           component: scaleComponent(spec.component, scale, 0),
         });
+        break;
+      case "dimension":
+        if (spec.dim.direction && Math.abs(rotationDeg % 360) > 1e-9) {
+          throw new Error(`detailAssemblyCommands: dimension "${itemId}" is fixed horizontal or vertical, so the detail cannot be turned. Place it without rotation.`);
+        }
+        if (spec.dim.textOverride && Math.abs(scale - 1) > 1e-9) {
+          throw new Error(`detailAssemblyCommands: dimension "${itemId}" has fixed text, so the detail cannot be scaled. Place it at scale 1.`);
+        }
+        out.push({ ...common, shape: "dimension", points: spec.points.map(xform), dim: { ...spec.dim } });
         break;
       case "batt":
         out.push({

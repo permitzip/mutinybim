@@ -5,6 +5,8 @@
  * and placed again. The copy draws the same content as new, independent items.
  */
 import { buildSheetSceneFor, captureDetailAssembly, sceneToSvg, sheetProof, type DrawingItem } from "@permitzip/bim-kernel";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- test-only PDF verification of the Showcase sheet scene
+import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { TYPICAL_DETAIL_ID, TYPICAL_DETAIL_REUSED_VIEW, TYPICAL_DETAIL_SHEET, TYPICAL_DETAIL_SOURCE_VIEW } from "../src/seed/showcase-typical-details";
 
@@ -27,6 +29,22 @@ describe("Showcase S-523: a typical detail saved and reused", () => {
     const b = captureDetailAssembly(model, TYPICAL_DETAIL_REUSED_VIEW, opts);
     if (!a.ok || !b.ok) throw new Error("capture refused");
     expect(b.definition.items).toEqual(a.definition.items);
+  });
+
+  it("keeps the dimension, its offset and units on the copy", () => {
+    const dims = (owner: string) => itemsOf(owner).filter((i) => i.shape === "dimension");
+    expect(dims(TYPICAL_DETAIL_SOURCE_VIEW)).toHaveLength(1);
+    const [copy] = dims(TYPICAL_DETAIL_REUSED_VIEW);
+    expect(copy?.dim).toMatchObject({ kind: "linear", direction: "horizontal", offsetMm: -9, style: { units: "mm", roundTo: 5 } });
+    expect(copy?.points.map((p) => p.x - copy.points[0]!.x)).toEqual([0, 1000]);
+  });
+
+  it("prints S-523 to a PDF with both details", async () => {
+    const pdf = await renderSheetPdf(buildSheetScene(), { title: "S-523", modelRevision: model.revision, snapshotSha256: "0".repeat(64), renderer: "test" });
+    const text = Buffer.from(pdf.bytes).toString("latin1");
+    expect(text.startsWith("%PDF-")).toBe(true);
+    expect(text).not.toContain("NaN");
+    expect(pdf.bytes.length).toBeGreaterThan(5000);
   });
 
   it("prints both details and the note on S-523", () => {

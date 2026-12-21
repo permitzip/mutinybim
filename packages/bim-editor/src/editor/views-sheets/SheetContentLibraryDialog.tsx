@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, Layers, LayoutList, Puzzle, Search } from 'lucide-react'
+import { BookOpen, Eye, Layers, LayoutList, Puzzle, Search } from 'lucide-react'
 import {
   BLOCK_MAX_LINES,
   DEFAULT_DETAIL_SCALE,
@@ -9,6 +9,7 @@ import {
   detailAssemblies,
   detailAssemblyById,
   detailAssemblyCommands,
+  detailAssemblyPreview,
   detailItemBounds,
   disciplineLabel,
   documentIndex,
@@ -525,6 +526,11 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
   }, [entries, discipline, kindFilter, search])
 
   const selectedEntries = useMemo(() => entries.filter((e) => selectedIds.has(e.id)), [entries, selectedIds])
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const previewEntry = previewId ? entries.find((e) => e.id === previewId) : undefined
+  // Drawn only for the one detail being looked at, by the renderer sheets and PDFs use.
+  const preview = useMemo(() => (previewEntry?.kind === 'detail_assembly' ? detailAssemblyPreview(previewEntry.assembly) : null), [previewEntry])
+  const previewSrc = preview?.ok ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(preview.svg)}` : null
 
   const toggleItem = (id: string) => {
     setError(null)
@@ -629,6 +635,27 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
             </div>
           </div>
 
+          {previewEntry?.kind === 'detail_assembly' && (
+            <div className="shrink-0 border-b border-border bg-muted/30 px-6 py-3" data-testid="sheet-content-preview">
+              <div className="mb-1 flex items-center justify-between text-xs text-muted-foreground">
+                <span>
+                  {previewEntry.name} · 1:{previewEntry.assembly.defaultScale ?? DEFAULT_DETAIL_SCALE}
+                </span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setPreviewId(null)} data-testid="sheet-content-preview-close">
+                  Close preview
+                </Button>
+              </div>
+              {previewSrc ? (
+                // Paper is white whatever the screen theme: this is the drawing as it prints.
+                <img src={previewSrc} alt={`Preview of ${previewEntry.name}`} className="mx-auto max-h-56 w-full rounded-md border border-border bg-white object-contain" data-testid="sheet-content-preview-image" />
+              ) : (
+                <p className="text-sm text-destructive" role="alert" data-testid="sheet-content-preview-error">
+                  {preview && !preview.ok ? preview.message : 'No preview.'}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Scrollable body */}
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-3" data-testid="sheet-content-library-list">
             {libraryNotes.length > 0 && (
@@ -679,6 +706,23 @@ export function SheetContentLibraryDialog({ sheet, model, submit, onClose, onPla
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{entry.subtitle}</p>
                       </div>
+                      {entry.kind === 'detail_assembly' && (
+                        <Button
+                          type="button"
+                          variant={previewId === entry.id ? 'secondary' : 'ghost'}
+                          size="sm"
+                          aria-label={`Preview ${entry.name}`}
+                          onClick={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            setPreviewId((cur) => (cur === entry.id ? null : entry.id))
+                          }}
+                          data-testid={`sheet-content-preview-${entry.id}`}
+                        >
+                          <Eye className="size-3.5" />
+                          Preview
+                        </Button>
+                      )}
                     </label>
                   )
                 })}
