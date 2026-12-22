@@ -260,6 +260,7 @@ Built in.
 | `duct-rated-crossing` | warning | 1 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
+| `energy-code-option-missing` | warning | 1 | `default`, `issue` | none | A unit is past an energy-code threshold without the option it requires |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |

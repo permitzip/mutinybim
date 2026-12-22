@@ -1594,6 +1594,29 @@ export interface HvacRatings {
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
 }
+/** What \`mechanical.energyCodeCheck\` needs beyond \`HvacRatings\`. Give only what the submittal states. */
+export interface EnergyCodeData {
+  readonly equipmentClass?: "split_air_conditioner" | "packaged_air_conditioner" | "split_heat_pump" | "packaged_heat_pump" | "ptac" | "pthp" | "other";
+  readonly ieer?: number; readonly cop17?: number; readonly zoning?: "single_zone" | "multiple_zone"; readonly economizer?: "none" | "air" | "water";
+  readonly economizerHighLimit?: "fixed_dry_bulb" | "differential_dry_bulb" | "fixed_enthalpy_fixed_dry_bulb" | "differential_enthalpy_fixed_dry_bulb";
+  /** High-limit settings, °F and Btu/lb. */
+  readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number; readonly economizerRelief?: "none" | "barometric" | "powered";
+  readonly economizerFaultDetection?: boolean; readonly modulatingOutdoorDamper?: boolean; readonly demandControlVentilation?: boolean;
+  /** Enthalpy recovery ratio at design, percent. 0 says the unit has no energy recovery. */
+  readonly energyRecoveryRatioPct?: number; readonly exhaustAirCfm?: number; readonly outdoorDamperMotorized?: boolean;
+  /** Damper leakage at 1 in. w.g., cfm per ft² of damper. */
+  readonly outdoorDamperLeakage?: number; readonly exhaustDamperMotorized?: boolean; readonly exhaustDamperLeakage?: number;
+  /** The damper's smaller dimension, inches. */
+  readonly exhaustDamperMinIn?: number;
+  /** Totals for every fan in the system: supply, return, relief, exhaust, terminal. */
+  readonly fanMotorHp?: number; readonly fanBhp?: number;
+  /** The code's pressure adjustment A, brake horsepower, with credits and deductions. */
+  readonly fanPressureAdjustmentHp?: number; readonly fanVolumeControl?: "constant" | "single_zone_variable" | "multiple_zone_variable";
+  readonly fanLowSpeedPct?: number; readonly fanLowPowerPct?: number; readonly automaticStart?: boolean; readonly setbackControl?: boolean;
+  readonly supplementalHeatLockout?: boolean;
+  /** Exceptions claimed for the unit, each to be confirmed by the reviewer. */
+  readonly exceptions?: readonly ("economizer:process_humidity" | "economizer:under_20_hours" | "economizer:open_refrigerated_cases" | "economizer:heat_recovery" | "economizer:vrf_with_doas" | "demand_control_ventilation:no_zone_ddc" | "demand_control_ventilation:makeup_air" | "demand_control_ventilation:exempt_space_use" | "energy_recovery:prohibited_by_imc" | "energy_recovery:lab_fume_hoods" | "energy_recovery:heated_only_below_60" | "energy_recovery:recovered_or_solar_heat" | "energy_recovery:small_exhaust" | "energy_recovery:under_20_hours" | "energy_recovery:hazardous_exhaust" | "energy_recovery:grease_hoods" | "energy_recovery:heating_ratio" | "energy_recovery:cooling_ratio" | "energy_recovery:dehumidification" | "fan_power:pressure_relationship" | "off_hours:continuous" | "off_hours:small_load")[];
+}
 /** One published capacity point. Sensible may be zero or negative only in a reheat mode. */
 export interface CoolingCapacityRow {
   readonly airflowCfm: number;
@@ -5691,6 +5714,64 @@ export interface UnitSelectionReport {
   } | null;
   readonly heating: { readonly mixedDryBulbF: number; readonly riseF: number; readonly leavingDryBulbF: number; readonly requiredLeavingDryBulbF: number } | null;
   readonly issues: readonly string[];
+}
+
+/** \`mechanical.energyCodeCheck\`: which units, and what the model does not state. */
+export interface EnergyCodeCheckSpec {
+  /** Placed units by id or mark, or part type ids. Default: every placed fan cooling unit. */
+  readonly units?: readonly string[];
+  readonly codeBasis?: "iecc_2021";
+  /** Such as "4A". Default: the site's stated zone; an estimated one is never used. */
+  readonly climateZone?: string;
+  /** Left out: checked as \`all_other\`, and the report says it was assumed. */
+  readonly occupancy?: "all_other" | "group_r";
+  readonly storiesAboveGrade?: number;
+  /** Hours a year the ventilation runs, for energy recovery. */
+  readonly ventilationHours?: "under_8000" | "8000_or_more";
+  /** Values for a unit the model doesn't hold yet, by the unit's id or mark. They win over the part's. */
+  readonly given?: Readonly<Record<string, EnergyCodeData & Partial<HvacRatings>>>;
+}
+
+export type EnergyCodeProvision =
+  | "minimum_cooling_efficiency" | "minimum_heating_efficiency" | "economizer" | "economizer_high_limit" | "economizer_relief" | "economizer_fault_detection"
+  | "demand_control_ventilation" | "energy_recovery" | "outdoor_damper" | "exhaust_damper" | "fan_power" | "fan_control" | "setback" | "automatic_start" | "electric_heat";
+
+export interface EnergyCodeProvisionResult {
+  readonly id: EnergyCodeProvision;
+  readonly label: string;
+  readonly requirement: "required" | "not_required" | "unknown";
+  /** Whether the selected product provides it; \`unknown\` when its data doesn't say. */
+  readonly provided: "yes" | "no" | "unknown";
+  readonly section: string;
+  readonly input: string;
+  readonly reason: string;
+}
+
+/** Columns and rows ready for \`documents.staticTable(ctx, table)\`. */
+export interface EnergyCodeTable {
+  readonly name: string;
+  readonly columns: readonly { readonly key: string; readonly label: string; readonly widthMm: number; readonly align?: "left" | "center" | "right" }[];
+  readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly footerNotes: readonly string[];
+}
+
+export interface EnergyCodeReport {
+  /** False when the check could not run (\`issues\` says why). It is not a verdict. */
+  readonly ok: boolean;
+  readonly climateZone: string | null;
+  readonly climateZoneNote: string;
+  readonly occupancy: "all_other" | "group_r";
+  readonly occupancyAssumed: boolean;
+  readonly units: readonly { readonly id: string; readonly label: string; readonly typeName: string; readonly checks: readonly EnergyCodeProvisionResult[] }[];
+  /** Required and not provided, required and not stated, or unknown. */
+  readonly openItems: readonly { readonly unit: string; readonly provision: EnergyCodeProvision; readonly requirement: "required" | "unknown"; readonly provided: "no" | "unknown" | "yes"; readonly section: string; readonly reason: string }[];
+  /** The checked units' cooling without economizers against the building limit. */
+  readonly building: { readonly section: string; readonly within: "yes" | "no" | "unknown"; readonly withoutEconomizerBtuh: number; readonly totalBtuh: number; readonly limitBtuh: number; readonly reason: string } | null;
+  readonly skipped: readonly string[];
+  readonly notChecked: readonly string[];
+  /** \`comcheck\` holds the values to type into COMcheck by hand. Nothing is sent there. */
+  readonly tables: { readonly requirements: EnergyCodeTable; readonly openItems: EnergyCodeTable; readonly comcheck: EnergyCodeTable } | null;
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
 }
 export interface PsychrometricsResult {
   readonly ok: boolean;

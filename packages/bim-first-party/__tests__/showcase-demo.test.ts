@@ -1175,6 +1175,7 @@ describe("createShowcaseDemoModel", () => {
       "M-306",
       "M-307",
       "M-308",
+      "M-309",
       "M-401",
       "M-402",
       "M-403",
@@ -1464,6 +1465,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: a rooftop unit checked against its published capacity at three humidity setpoints, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("SUBCOOLING AND HOT GAS REHEAT BY HUMIDITY SETPOINT");
+      } else if (sh.number === "M-309") {
+        // Three printed tables: unit types checked against IECC 2021 C403, the open items, and the values for COMcheck.
+        expect(scene.primitives.length).toBeGreaterThan(200);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC VALUES TO TYPE INTO COMCHECK");
       } else if (sh.number === "M-306") {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);

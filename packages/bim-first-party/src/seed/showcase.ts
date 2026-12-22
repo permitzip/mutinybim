@@ -219,6 +219,7 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseEnergyCodeSheet, showcaseEnergyCodeTypes } from "./showcase-energy-code";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
@@ -8966,6 +8967,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseThermalShellSheet(m));
   // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints. The type is saved, not placed.
   m = runCmds(m, showcaseUnitSelectionSheet());
+  // M-309: four rooftop unit types checked against IECC 2021 C403, one of them a size over the economizer limit. The types are saved, not placed.
+  m = runCmds(m, [showcaseEnergyCodeTypes()]);
+  m = runCmds(m, showcaseEnergyCodeSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

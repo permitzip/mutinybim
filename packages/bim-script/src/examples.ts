@@ -1098,6 +1098,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit"],
   },
   {
+    name: "hvac-energy-code-check",
+    title: "Rooftop units checked against the energy code",
+    builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
+    topics: ["energy code", "IECC 2021", "C403", "economizer", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "rooftop unit", "RTU", "energyCodeData", "energyCodeCheck", "M-309"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",

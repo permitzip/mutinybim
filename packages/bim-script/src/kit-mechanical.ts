@@ -40,6 +40,7 @@ import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
 import type { PlacedPart } from "./kit-building";
+import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-parts";
 import { levelOf } from "./levels";
 import { airLinkMembers } from "./link-members";
 import { onWorking, sliceOf } from "./working";
@@ -130,6 +131,12 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 function isSelectionDetail(v: unknown): v is Omit<UnitSelectionReport, "ok"> {
   const d = asRecord(v);
   return d !== null && typeof d.verdict === "string" && typeof d.summary === "string" && Array.isArray(d.checks) && Array.isArray(d.states) && Array.isArray(d.issues);
+}
+
+/** `mech.energy_code_check` returns null when it could not read the units. */
+function isEnergyCodeDetail(v: unknown): v is Omit<EnergyCodeReport, "ok" | "openItems" | "issues"> {
+  const d = asRecord(v);
+  return d !== null && typeof d.climateZoneNote === "string" && Array.isArray(d.units) && asRecord(d.building) !== null && asRecord(d.tables) !== null;
 }
 
 // ------------------------------------------------------------------ types
@@ -574,6 +581,64 @@ export interface UnitSelectionReport {
   } | null;
   readonly heating: { readonly mixedDryBulbF: number; readonly riseF: number; readonly leavingDryBulbF: number; readonly requiredLeavingDryBulbF: number } | null;
   readonly issues: readonly string[];
+}
+
+/** `mechanical.energyCodeCheck`: which units, and what the model can't say about the project. */
+export interface EnergyCodeCheckSpec {
+  /** Placed units by id or mark, or part type ids. Default: every placed fan cooling unit. */
+  readonly units?: readonly string[];
+  readonly codeBasis?: "iecc_2021";
+  /** Such as "4A". Default: the site's stated zone; an estimated one is never used. */
+  readonly climateZone?: string;
+  /** Left out: checked as `all_other`, and the report says it was assumed. */
+  readonly occupancy?: "all_other" | "group_r";
+  readonly storiesAboveGrade?: number;
+  /** Hours a year the ventilation runs, for energy recovery. */
+  readonly ventilationHours?: "under_8000" | "8000_or_more";
+  /** Values for a unit the model doesn't hold yet, by the unit's id or mark. They win over the part's. */
+  readonly given?: Readonly<Record<string, EnergyCodeData & Partial<HvacRatings>>>;
+}
+
+export type EnergyCodeProvision =
+  | "minimum_cooling_efficiency" | "minimum_heating_efficiency" | "economizer" | "economizer_high_limit" | "economizer_relief" | "economizer_fault_detection"
+  | "demand_control_ventilation" | "energy_recovery" | "outdoor_damper" | "exhaust_damper" | "fan_power" | "fan_control" | "setback" | "automatic_start" | "electric_heat";
+
+export interface EnergyCodeProvisionResult {
+  readonly id: EnergyCodeProvision;
+  readonly label: string;
+  readonly requirement: "required" | "not_required" | "unknown";
+  /** Whether the selected product provides it; `unknown` when its data doesn't say. */
+  readonly provided: "yes" | "no" | "unknown";
+  readonly section: string;
+  readonly input: string;
+  readonly reason: string;
+}
+
+/** Columns and rows ready for `documents.staticTable(ctx, table)`. */
+export interface EnergyCodeTable {
+  readonly name: string;
+  readonly columns: readonly { readonly key: string; readonly label: string; readonly widthMm: number; readonly align?: "left" | "center" | "right" }[];
+  readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly footerNotes: readonly string[];
+}
+
+export interface EnergyCodeReport {
+  /** False when the check could not run (`issues` says why). It is not a verdict. */
+  readonly ok: boolean;
+  readonly climateZone: string | null;
+  readonly climateZoneNote: string;
+  readonly occupancy: "all_other" | "group_r";
+  readonly occupancyAssumed: boolean;
+  readonly units: readonly { readonly id: string; readonly label: string; readonly typeName: string; readonly checks: readonly EnergyCodeProvisionResult[] }[];
+  /** Required and not provided, required and not stated, or unknown. */
+  readonly openItems: readonly { readonly unit: string; readonly provision: EnergyCodeProvision; readonly requirement: "required" | "unknown"; readonly provided: "no" | "unknown" | "yes"; readonly section: string; readonly reason: string }[];
+  /** The checked units' cooling without economizers against the building limit. */
+  readonly building: { readonly section: string; readonly within: "yes" | "no" | "unknown"; readonly withoutEconomizerBtuh: number; readonly totalBtuh: number; readonly limitBtuh: number; readonly reason: string } | null;
+  readonly skipped: readonly string[];
+  readonly notChecked: readonly string[];
+  /** `comcheck` holds the values to type into COMcheck by hand. Nothing is sent there. */
+  readonly tables: { readonly requirements: EnergyCodeTable; readonly openItems: EnergyCodeTable; readonly comcheck: EnergyCodeTable } | null;
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
 }
 
 export interface MultiZoneVentilationZoneSpec {
@@ -1822,6 +1887,38 @@ export const mechanical = {
       return { ok: false, verdict: "not_verified", summary, source: null, checks: [], states: [], stages: [], balance: null, dehumidification: null, heating: null, issues: [summary] };
     }
     return { ok: true, ...detail };
+  },
+
+  /**
+   * Checks each fan cooling unit against IECC 2021 C403 from its published
+   * data (`PartBuilder.hvacRatings`, `coolingCapacityTables`,
+   * `energyCodeData`): required, not required or unknown, the section, the
+   * input used and whether the product provides it. A missing input is
+   * unknown, never a pass. Needs `mech.energy_code_check` in reads.calc and
+   * licensed review against the locally adopted, amended code.
+   */
+  energyCodeCheck(ctx: ScriptContext, spec: EnergyCodeCheckSpec = {}): EnergyCodeReport {
+    const given = Object.fromEntries(Object.entries(spec.given ?? {}).map(([unit, data]) => [unit, energyCodeValues(data, `energyCodeCheck given["${unit}"]`)]));
+    const res = ctx.calc({
+      calc: "mech.energy_code_check",
+      inputs: {
+        ...(spec.units ? { units: [...spec.units] } : {}),
+        ...(spec.codeBasis ? { code_basis: spec.codeBasis } : {}),
+        ...(spec.climateZone !== undefined ? { climate_zone: spec.climateZone } : {}),
+        ...(spec.occupancy ? { occupancy: spec.occupancy } : {}),
+        ...(spec.storiesAboveGrade !== undefined ? { stories_above_grade: spec.storiesAboveGrade } : {}),
+        ...(spec.ventilationHours ? { ventilation_hours: spec.ventilationHours } : {}),
+        ...(spec.given ? { given } : {}),
+      },
+    });
+    const issues = res.ok ? res.run.issues.map((i) => ({ severity: i.severity, message: i.message })) : [{ severity: "error", message: res.reason }];
+    const detail = res.ok ? res.run.detail : null;
+    if (!isEnergyCodeDetail(detail)) {
+      return { ok: false, climateZone: null, climateZoneNote: "", occupancy: spec.occupancy ?? "all_other", occupancyAssumed: !spec.occupancy, units: [], openItems: [], building: null, skipped: [], notChecked: [], tables: null, issues };
+    }
+    const openItems = detail.units.flatMap((u) => u.checks.flatMap((c) =>
+      c.requirement === "not_required" || (c.requirement === "required" && c.provided === "yes") ? [] : [{ unit: u.label, provision: c.id, requirement: c.requirement, provided: c.provided, section: c.section, reason: c.reason }]));
+    return { ok: true, ...detail, openItems, issues };
   },
 
   /**

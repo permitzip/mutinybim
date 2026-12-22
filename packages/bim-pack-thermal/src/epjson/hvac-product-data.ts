@@ -69,7 +69,7 @@ export const HVAC_RATING_PARAM_DEFS: readonly HvacRatingParamDef[] = [
   { name: HVAC_RATING_PARAMS.seer2, label: "SEER2", kind: "number", unit: "none", min: 0, max: 60 },
   { name: HVAC_RATING_PARAMS.eer2, label: "EER2", kind: "number", unit: "none", min: 0, max: 40 },
   { name: HVAC_RATING_PARAMS.hspf2, label: "HSPF2", kind: "number", unit: "none", min: 0, max: 20 },
-  { name: HVAC_RATING_PARAMS.eer, label: "EER (AHRI 310/380)", kind: "number", unit: "none", min: 0, max: 40 },
+  { name: HVAC_RATING_PARAMS.eer, label: "EER (AHRI 310/380 or 340/360)", kind: "number", unit: "none", min: 0, max: 40 },
   { name: HVAC_RATING_PARAMS.cop47, label: "Heating COP at 47 °F", kind: "number", unit: "none", min: 0, max: 10 },
   { name: HVAC_RATING_PARAMS.afue, label: "AFUE / thermal efficiency", kind: "number", unit: "percent", min: 0, max: 100 },
 ];

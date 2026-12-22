@@ -116,7 +116,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 5 |
 | Block tables | 6 |
 | Built-in part types | 41 |
-| Calculations | 17 |
+| Calculations | 18 |
 | Clearance purposes | 1 |
 | Commands | 6 |
 | Connector end types | 6 |
@@ -131,7 +131,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 8 |
+| Lint rules | 9 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |

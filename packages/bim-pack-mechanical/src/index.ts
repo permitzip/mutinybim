@@ -35,6 +35,8 @@ export * from "./calc/mechanical/makeup-air";
 export * from "./calc/mechanical/pressurization";
 export * from "./calc/ventilation";
 export * from "./calc/psychrometrics";
+export * from "./energy-code";
+export { energyCodeOptionRule } from "./lint/energy-code";
 export * from "./lint/balance";
 export { MECHANICAL_END_TYPES } from "./connections/end-types";
 export { mechanicalStarterTypes, supersededMechanicalStarterTypes } from "./library/mechanical";

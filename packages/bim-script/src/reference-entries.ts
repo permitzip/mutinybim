@@ -1485,6 +1485,13 @@ export default defineScript({
     topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve"],
   },
   {
+    name: "PartBuilder.energyCodeData",
+    summary: "Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.",
+    signature: "energyCodeData(data: EnergyCodeData): PartBuilder",
+    example: kitExampleSource("hvac-energy-code-check"),
+    topics: ["energy code", "product data", "submittal", "economizer", "high limit", "relief", "demand control ventilation", "DCV", "energy recovery", "ERV", "IEER", "damper leakage", "fan horsepower", "brake horsepower", "optimum start", "setback", "equipment class", "IECC", "C403", "exception"],
+  },
+  {
     name: "PartBuilder.airPressureDrop",
     summary: "Put a part's air pressure drop on its type, for the duct pressure report: `{ inWc, atCfm? }` (inches of water at the airflow it is rated at; leave `atCfm` out when the drop is already at the design airflow) or `{ lossCoefficient }` (C on the velocity pressure at the part's fan-side duct connector). Declares the type parameters `pressure_drop` (in. w.g.), `pressure_drop_airflow` (CFM) or `loss_coefficient`. Use it on a damper, sound attenuator, filter, coil or modeled fitting the air passes through, and on the diffuser, grille, register or louver a path ends on. `mechanical.airBalance(ctx, { system })` and the air schematic's required ESP then count it on every placement: the drop scaled by (airflow / rated airflow)², or C x velocity pressure. The value is the manufacturer's published figure or the engineer's own; nothing is built in. One placement can carry its own value with `mechanical.setPressureDrop`.",
     signature: "airPressureDrop(spec: AirPressureDrop): PartBuilder",
@@ -4848,6 +4855,14 @@ export default defineScript({
     signature: "selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport",
     example: kitExampleSource("rtu-real-performance"),
     topics: ["equipment selection", "unit selection", "RTU", "capacity check", "undersized unit", "shortfall", "psychrometrics", "mixed air", "coil leaving air", "supply air temperature", "latent load", "sensible heat ratio", "humidity setpoint", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "room humidity", "heating rise"],
+  },
+  {
+    name: "mechanical.energyCodeCheck",
+    summary: "Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input` and `reason`. A missing input is `unknown` with the reason, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `building` the cooling without economizers against its limit, `notChecked` what the check leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable`; the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. For review by a licensed professional against the locally adopted, amended code.",
+    signature: "energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport",
+    example: kitExampleSource("hvac-energy-code-check"),
+    searchPhrases: ["does this rooftop unit need an economizer", "hvac energy code check", "comcheck mechanical", "is demand control ventilation required", "equipment efficiency meets code"],
+    topics: ["energy code", "IECC", "IECC 2021", "C403", "economizer", "economizer required", "54,000 Btu/h", "relief air", "high limit", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "SEER2", "IEER", "EER", "fan power", "fan horsepower", "damper leakage", "optimum start", "automatic start", "setback", "electric resistance heat", "COMcheck", "compliance", "rooftop unit", "RTU", "climate zone"],
   },
   {
     name: "mechanical.ventilationMultiZone",
