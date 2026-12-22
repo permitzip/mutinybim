@@ -256,6 +256,7 @@ import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesShe
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
+import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
@@ -8202,6 +8203,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
+  // S-510: square and rectangular steel tubes drawn hollow (a void inside the section outline).
+  m = runCmds(m, showcaseHssTubes());
+  m = runCmds(m, showcaseHssTubesSheet(m));
   // S-507: a precast column and tee re-sectioned in place (struct.section redraws the member; building.setSection).
   m = runCmds(m, showcaseColumnResectionMembers());
   m = runCmds(m, showcaseColumnResection());

@@ -2434,16 +2434,19 @@ export const building = {
       readonly columnMaterial?: string;
       readonly material?: string;
       /**
-       * Its own plan section, one closed outline with no holes (an H or a cruciform), in its turned axes around `at`.
+       * Its own plan section, one closed outline (an H, a cruciform or a tube's outside), in its turned axes around `at`.
        * Its box is its width and depth (leave those out). Drawn, cut, measured and exported as that outline.
        */
       readonly outline?: readonly PlanPoint[];
+      /** A void inside `outline`, one closed ring in the same axes: a tube. It lies wholly inside the outline and touches it nowhere. Needs `outline`. See `building.hollowRectangle`. */
+      readonly hole?: readonly PlanPoint[];
       readonly values?: Readonly<Record<string, number | string | boolean>>;
       readonly id?: string;
     },
   ): string {
     const sec = spec.section !== undefined ? memberSection(spec.section, "column") : null;
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.column: an outline sets the column's width and depth; leave width and depth out.");
+    if (spec.hole && !spec.outline) throw new ScriptRunError("building.column: a hole goes inside an outline; give the outline too.");
     checkPrecastSize(ctx, sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
     const size = sizeMm({
@@ -2480,10 +2483,35 @@ export const building = {
       ...(spec.topOffset ? { topOffsetMm: mm(spec.topOffset, "Top offset") } : {}),
       ...(spec.baseOffset ? { baseOffsetMm: mm(spec.baseOffset, "Base offset") } : {}),
       ...(spec.outline ? { sectionOutline: spec.outline.map((q, i) => planMm(q, `Column outline corner ${i + 1}`)) } : {}),
+      ...(spec.hole ? { sectionHole: spec.hole.map((q, i) => planMm(q, `Column hole corner ${i + 1}`)) } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /**
+   * The outline and void of a rectangular tube, `width` across by `depth` deep with a wall of `wall` all round, for
+   * `building.beam` or `building.column` (`{ ...building.hollowRectangle(ctx, ...), ... }`). Corners are square: a
+   * rolled tube's rounded corners are not drawn. `for: "beam"` puts the top on the line with `x` across it; `for:
+   * "column"` centres it on the point. The wall is the one drawn, so pass the nominal wall if that is the one to draw;
+   * a design wall is a smaller figure used for capacity, not for the shape. Refused when the wall leaves no void.
+   */
+  hollowRectangle(
+    _ctx: ScriptContext,
+    spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure },
+  ): { readonly outline: readonly PlanPoint[]; readonly hole: readonly PlanPoint[] } {
+    const w = mm(spec.width, "Tube width");
+    const d = mm(spec.depth, "Tube depth");
+    const t = mm(spec.wall, "Tube wall");
+    if (!(w > 0) || !(d > 0)) throw new ScriptRunError("building.hollowRectangle: the width and depth must be greater than zero.");
+    if (!(t > 0)) throw new ScriptRunError("building.hollowRectangle: the wall must be greater than zero.");
+    if (2 * t >= Math.min(w, d)) throw new ScriptRunError(`building.hollowRectangle: a wall of ${t} mm leaves no void in a ${w} x ${d} mm tube; the wall must be under half the smaller side.`);
+    const corner = (x: number, y: number): PlanPoint => ({ x: measure("length", x, "mm"), y: measure("length", y, "mm") });
+    const ring = (x0: number, x1: number, yTop: number, yBottom: number): readonly PlanPoint[] =>
+      [corner(x0, yTop), corner(x1, yTop), corner(x1, yBottom), corner(x0, yBottom)];
+    return spec.for === "beam"
+      ? { outline: ring(-w / 2, w / 2, 0, -d), hole: ring(-w / 2 + t, w / 2 - t, -t, -d + t) }
+      : { outline: ring(-w / 2, w / 2, -d / 2, d / 2), hole: ring(-w / 2 + t, w / 2 - t, -d / 2 + t, d / 2 - t) };
   },
   /** Declare contact over a column's entire head. Neither member is moved or cut. */
   columnHeadContact(ctx: ScriptContext, spec: { readonly columnId: string; readonly targetId: string; readonly clearance?: Measure; readonly id?: string }): string {
@@ -2519,11 +2547,13 @@ export const building = {
       readonly classId?: string;
       readonly material?: string;
       /**
-       * Its own section, one closed outline with no holes, across its line: `x` to its left looking from `from` to
+       * Its own section, one closed outline, across its line: `x` to its left looking from `from` to
        * `to`, `y` up. Its top is placed on the line, at whatever height it was drawn (top at 0 is usual). Its box is its width and depth (leave those out).
        * Drawn, cut, measured and exported as that outline.
        */
       readonly outline?: readonly PlanPoint[];
+      /** A void inside `outline`, one closed ring in the same axes: a tube. It lies wholly inside the outline and touches it nowhere. Needs `outline`. See `building.hollowRectangle`. */
+      readonly hole?: readonly PlanPoint[];
       /** Its section's name as written (`L4X3X3/8`), shown in its tag and Properties when `section` names no catalogue row. */
       readonly label?: string;
       readonly values?: Readonly<Record<string, number | string | boolean>>;
@@ -2531,6 +2561,7 @@ export const building = {
     },
   ): string {
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.beam: an outline sets the beam's width and depth; leave width and depth out.");
+    if (spec.hole && !spec.outline) throw new ScriptRunError("building.beam: a hole goes inside an outline; give the outline too.");
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
     if (spec.values?.[BLOCKOUTS_KEY] !== undefined) throw new ScriptRunError("building.beam: give a precast beam's blockouts as blockouts so they can be checked against it.");
     const sec = spec.section !== undefined ? memberSection(spec.section, "beam") : null;
@@ -2586,6 +2617,7 @@ export const building = {
       ...(endOffsetMm !== undefined && endOffsetMm !== (startOffsetMm ?? 0) ? { endOffsetMm } : {}),
       ...(size && !spec.outline ? { size } : {}),
       ...(spec.outline ? { sectionOutline: spec.outline.map((q, i) => planMm(q, `Beam outline corner ${i + 1}`)) } : {}),
+      ...(spec.hole ? { sectionHole: spec.hole.map((q, i) => planMm(q, `Beam hole corner ${i + 1}`)) } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
     };
     ctx.edit(command);
