@@ -2,8 +2,8 @@
 
 import { elementsOfKind, type BimElement, type Command, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
 import {
-  STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_MODE_KEY,
-  isStructuralWall, isWallFooting, planWallSupport, wallSupportStatus, type WallSupportMode,
+  STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_ALIGNMENT_KEY, WALL_MARK_KEY, WALL_OFFSET_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_MODE_KEY,
+  isStructuralWall, isWallFooting, planWallAlignment, planWallSupport, wallSupportStatus, type WallSupportMode,
 } from '@permitzip/bim-pack-structural'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NativeSelect } from '@permitzip/bim-ui'
@@ -96,6 +96,19 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
     }
     setProblem(failure)
   }
+  const alignTo = (to: { readonly alignment?: 'center' | 'left' | 'right'; readonly offsetMm?: number }, label: string) => {
+    const plan = planWallAlignment(model.elements, wall.id, to)
+    if (!plan.ok) return setProblem(plan.reason)
+    let failure: string | null = null
+    for (const command of plan.commands) {
+      failure = onSubmit(command as Command, label)
+      if (failure) break
+    }
+    setProblem(failure)
+  }
+  const alignment = text(WALL_ALIGNMENT_KEY) || 'center'
+  const offsetMm = typeof valuesOf(wall)[WALL_OFFSET_KEY] === 'number' ? (valuesOf(wall)[WALL_OFFSET_KEY] as number) : null
+  const inches = (mm: number): string => String(Math.round((mm / 25.4) * 1000) / 1000)
   const fc = typeof valuesOf(wall)[WALL_FC_KEY] === 'number' ? String(valuesOf(wall)[WALL_FC_KEY]) : ''
 
   return (
@@ -132,6 +145,28 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
             </NativeSelect>
             <FieldDescription>{`Stored as ${text(WALL_SUPPORT_MODE_KEY) || 'associative'}. A fixed wall keeps its own elevation and says so if the footing top moves.`}</FieldDescription>
           </Field>
+        ) : null}
+        {footingId ? (
+          <>
+            <Field>
+              <FieldLabel htmlFor="struct-wall-align">Across the footing</FieldLabel>
+              <NativeSelect id="struct-wall-align" value={alignment} disabled={!canEdit} onChange={(e) => { const v = e.target.value; if (v === 'center' || v === 'left' || v === 'right') alignTo({ alignment: v }, 'Align the wall on its footing') }}>
+                <option value="center">Centered</option>
+                <option value="left">Left face flush with the footing edge</option>
+                <option value="right">Right face flush with the footing edge</option>
+                {alignment === 'offset' ? <option value="offset" disabled>Off-center by a distance</option> : null}
+              </NativeSelect>
+            </Field>
+            <ValueInput id="struct-wall-offset" label="Offset from footing centerline (in)" placeholder="0" value={offsetMm === null ? '' : inches(offsetMm)} disabled={!canEdit} inputMode="decimal"
+              description="Any distance that keeps the whole wall over the footing. Positive is to the left of the footing's direction (north of an east-running footing), negative to the right. Clear it to center the wall."
+              onApply={(v) => {
+                const t = v.trim()
+                if (t === '') return alignTo({ alignment: 'center' }, 'Center the wall on its footing')
+                const n = Number(t)
+                if (!Number.isFinite(n)) return setProblem('The offset is a number of inches, for example 2 or -3. Clear it to center the wall.')
+                alignTo({ offsetMm: Math.round(n * 25.4 * 10) / 10 }, 'Offset the wall on its footing')
+              }} />
+          </>
         ) : null}
         {status.state !== 'ok' && status.state !== 'unlinked' ? <Alert role="status" data-testid="structural-wall-status"><AlertDescription>{status.message}</AlertDescription></Alert> : null}
         {status.footingId && status.state !== 'ok' && status.state !== 'unlinked' && canEdit ? (

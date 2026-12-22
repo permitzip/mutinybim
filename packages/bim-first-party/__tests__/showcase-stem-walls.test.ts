@@ -7,7 +7,7 @@ import { buildSheetSceneFor, buildViewScene, sceneToSvg, type BimElement, type M
 import { elementShape } from "@permitzip/bim-lint";
 import { wallSupportStatus } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { STEM_WALLS_EXTRA_IDS, STEM_WALLS_FOOTINGS, STEM_WALLS_RING_IDS, STEM_WALLS_SHEET, STEM_WALLS_TOP_OFFSET_MM, STEM_WALLS_VIEWS } from "../src/seed/showcase-stem-walls";
+import { STEM_WALLS_EXTRA_IDS, STEM_WALLS_FOOTINGS, STEM_WALLS_OFFSET_MM, STEM_WALLS_RING_IDS, STEM_WALLS_SHEET, STEM_WALLS_TOP_OFFSET_MM, STEM_WALLS_VIEWS } from "../src/seed/showcase-stem-walls";
 
 let model: ModelState;
 beforeAll(() => {
@@ -30,6 +30,9 @@ describe("S-531 stem walls", () => {
     }
     expect(values(wall("s531-sw-6"))["struct.wall_support_mode"]).toBe("fixed");
     expect(values(wall("s531-sw-5"))["struct.wall_alignment"]).toBe("left");
+    // SW6 is off-center by a chosen distance, and its centerline really is that far from the footing's.
+    expect(values(wall("s531-sw-6"))["struct.wall_alignment"]).toBe("offset");
+    expect(wall("s531-sw-6").start.y - (model.elements["s531-fx"] as { placement: { position: { y: number } } }).placement.position.y).toBeCloseTo(STEM_WALLS_OFFSET_MM, 0);
   });
 
   it("stands every wall on its footing top, narrower than the footing, with the footing untouched and f'c left blank", () => {

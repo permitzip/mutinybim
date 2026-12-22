@@ -11,7 +11,7 @@ import { DEFAULT_SETTINGS, asElementId, executeCommand, measureElement, takeoffT
 import { buildClassIndex, activeClassRegistry } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import {
-  STRUCTURAL_CLASSES, STRUCT_PARAMETER_SET, planStemWall, planStemWallPerimeter, planWallSupport, wallSupportStatus, footingRun, isStructuralWall,
+  STRUCTURAL_CLASSES, STRUCT_PARAMETER_SET, planStemWall, planStemWallPerimeter, planWallAlignment, planWallSupport, wallSupportStatus, footingRun, isStructuralWall,
   type StemWallInput,
 } from "../src";
 
@@ -125,6 +125,54 @@ describe("a stem wall over a continuous footing", () => {
       expect(planStemWall(model.elements, input({ heightMm: 100, topElevationMm: 500 })).ok).toBe(false);
       const below = planStemWall(model.elements, input({ heightMm: undefined, topElevationMm: FOOTING_TOP - 10 }));
       expect(below).toMatchObject({ ok: false });
+    });
+  });
+
+  it("places a wall off-center by any distance that keeps it over the footing, either side, and records it", () => {
+    inPack(() => {
+      const t = 10 * IN;
+      const room = (24 * IN) / 2 - t / 2;
+      for (const offset of [2 * IN, -3.5 * IN, 0.4 * IN, room]) {
+        const w = el("w1", withWall({ offsetMm: offset }));
+        if (w.kind !== "wall") throw new Error("not a wall");
+        expect(w.start.y).toBeCloseTo(offset, 0);
+        expect(w.end.y).toBeCloseTo(offset, 0);
+        expect(w.values?.["struct.wall_alignment"]).toBe("offset");
+        expect(w.values?.["struct.wall_offset_mm"]).toBeCloseTo(offset, 0);
+        expect(wallSupportStatus(withWall({ offsetMm: offset }).elements, w).state).toBe("ok");
+      }
+      // Past the edge, and mixed with an alignment or with ends: refused in words, nothing created.
+      const over = planStemWall(model.elements, input({ offsetMm: room + 2 * IN }));
+      expect(over).toMatchObject({ ok: false });
+      if (!over.ok) expect(over.reason).toMatch(/past the edge of a .* footing; the most it can be offset is/);
+      expect(planStemWall(model.elements, input({ offsetMm: 1 * IN, alignment: "left" }))).toMatchObject({ ok: false });
+      expect(planStemWall(model.elements, input({ offsetMm: Number.NaN }))).toMatchObject({ ok: false });
+    });
+  });
+
+  it("moves an existing wall across its footing, keeping its length and base, and never moves the footing", () => {
+    inPack(() => {
+      const m = withWall({ from: undefined });
+      const footingBefore = JSON.stringify(m.elements.cf1);
+      const plan = planWallAlignment(m.elements, "w1", { offsetMm: -2 * IN });
+      if (!plan.ok) throw new Error(plan.reason);
+      const moved = run(plan.commands as Command[], m);
+      const w = el("w1", moved);
+      if (w.kind !== "wall") throw new Error("not a wall");
+      expect(w.start.y).toBeCloseTo(-2 * IN, 0);
+      expect(w.end.x - w.start.x).toBeCloseTo(20 * FT, 0);
+      expect(w.placement?.kind === "line" ? w.placement.baseSurface : undefined).toMatchObject({ elementId: "cf1" });
+      expect(w.values?.["struct.wall_alignment"]).toBe("offset");
+      expect(JSON.stringify(moved.elements.cf1)).toBe(footingBefore);
+      // Back to an edge: the offset value goes away.
+      const edge = planWallAlignment(moved.elements, "w1", { alignment: "right" });
+      if (!edge.ok) throw new Error(edge.reason);
+      const flush = el("w1", run(edge.commands as Command[], moved));
+      if (flush.kind !== "wall") throw new Error("not a wall");
+      expect(flush.start.y).toBeCloseTo(-((24 * IN) / 2 - (10 * IN) / 2), 0);
+      expect(flush.values?.["struct.wall_offset_mm"]).toBeUndefined();
+      expect(planWallAlignment(moved.elements, "w1", { offsetMm: 20 * IN })).toMatchObject({ ok: false });
+      expect(planWallAlignment(moved.elements, "w1", {})).toMatchObject({ ok: false });
     });
   });
 

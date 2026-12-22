@@ -2022,6 +2022,7 @@ export interface StemWallSpec {
   readonly height?: Measure;
   readonly topElevation?: Measure;
   readonly align?: "center" | "left" | "right";
+  readonly offset?: Measure;
   readonly from?: PlanPoint;
   readonly to?: PlanPoint;
   readonly associative?: boolean;
@@ -2041,6 +2042,11 @@ export interface StructuralWallSpec extends WallSpec {
   readonly mark?: string;
   readonly fc?: Measure;
   readonly reinforcementNotes?: string;
+}
+export interface AlignWallSpec {
+  readonly wall: string;
+  readonly align?: "center" | "left" | "right";
+  readonly offset?: Measure;
 }
 export interface SetWallSupportSpec {
   readonly wall: string;
