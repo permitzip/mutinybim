@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from 'react'
 import { z } from 'zod'
+import { hubChangeOrderMoves } from '../../contracts/bim/change-orders/model'
+import { hasConsistentOrderStatus, hasDistinctOrderIds, savedIdSchema } from '../../contracts/bim/change-orders/schemas'
 import { readAnswer } from '../../contracts/read-answer'
 import { openChangeOrderBodyFrom, setChangeOrderStatusFrom, type ChangeOrderAction } from '../../contracts/bim/change-orders/client'
 import { Alert, AlertDescription } from '../../ui/alert'
@@ -69,6 +71,9 @@ export interface HubChangeOrderRow {
   readonly description?: string | null
   readonly status: string
   readonly statusWords: string
+  readonly iOpenedIt?: boolean
+  readonly iAmAddressee?: boolean
+  readonly canReviewScope?: boolean
   readonly targetWords: string
   readonly addressee?: { readonly label?: string | null } | null
   readonly openedByLabel?: string | null
@@ -89,14 +94,20 @@ interface ChangeOrderEventRow {
 const words = z.string().nullish()
 const ids = z.array(z.string()).nullish()
 
-const hubOrdersSchema: z.ZodType<{ readonly orders: readonly HubChangeOrderRow[] }> = z.looseObject({
+const hubOrdersSchema = z.looseObject({
+  modelId: words,
+  powers: z.looseObject({ canOpen: z.boolean(), onProject: z.boolean() }).optional(),
   orders: z.array(z.looseObject({
-    id: z.string(),
+    id: savedIdSchema.shape.id,
+    iOpenedIt: z.boolean().optional(),
+    iAmAddressee: z.boolean().optional(),
+    canReviewScope: z.boolean().optional(),
     number: words,
     contractTrack: words,
     title: z.string(),
     description: words,
     status: z.string(),
+    statusKnown: words,
     statusWords: z.string(),
     targetWords: z.string(),
     addressee: z.looseObject({ label: words }).nullish(),
@@ -112,7 +123,7 @@ const hubOrdersSchema: z.ZodType<{ readonly orders: readonly HubChangeOrderRow[]
       system: words,
       measure: words,
     })).nullish(),
-  })),
+  }).refine(hasConsistentOrderStatus, 'contradictory change order status')).refine(hasDistinctOrderIds, 'ambiguous change order id'),
 })
 
 const historySchema = (id: string): z.ZodType<{ readonly events: readonly ChangeOrderEventRow[] }> =>
@@ -122,8 +133,9 @@ const historySchema = (id: string): z.ZodType<{ readonly events: readonly Change
   })
 
 /** The hub reads the list on its own: a host may add tracks, quantities and links to an order, or leave them out. */
-export async function fetchHubChangeOrders(port: EditorChangeOrdersPort, projectId: string, signal: AbortSignal): Promise<readonly HubChangeOrderRow[]> {
-  return (await readAnswer(port.list({ projectId }, { signal }), hubOrdersSchema, 'load change orders')).orders
+export async function fetchHubChangeOrders(port: EditorChangeOrdersPort, projectId: string, signal: AbortSignal) {
+  const { orders, modelId, powers } = await readAnswer(port.list({ projectId }, { signal }), hubOrdersSchema, 'load change orders')
+  return { orders, canOpen: powers?.onProject === true && powers.canOpen && modelId !== null }
 }
 
 type ActingRole = 'owner' | 'gc' | 'eor'
@@ -140,6 +152,7 @@ interface HubProps {
   model: ModelState | null
   port: EditorChangeOrdersPort | undefined
   orders: readonly HubChangeOrderRow[]
+  canOpen?: boolean
   /** How the list stands; `orders` is empty unless it is ready. */
   loadState?: HubLoadState
   onOrdersChanged: () => void
@@ -159,6 +172,7 @@ function ProjectOrders({
   model,
   port,
   orders,
+  canOpen = false,
   loadState = READY,
   onOrdersChanged,
   onShowInModel,
@@ -216,10 +230,11 @@ function ProjectOrders({
   const events = history.data ?? []
 
   // Until the list is back, the order on screen may already have been decided.
-  const locked = busy || (loadState.status === 'ready' && loadState.refreshing)
+  const locked = busy || loadState.status !== 'ready' || loadState.refreshing
+  const moves = selected ? hubChangeOrderMoves(selected) : []
 
   async function transition(nextStatus: ChangeOrderAction, defaultReason: string) {
-    if (!selected || locked) return
+    if (!selected || locked || !moves.includes(nextStatus)) return
     const { id, citation } = selected
     setBusy(true)
     saveDecision(actionNote)
@@ -240,7 +255,7 @@ function ProjectOrders({
   }
 
   async function createOrder() {
-    if (busy || !newTitle.trim()) return
+    if (locked || !canOpen || !newTitle.trim()) return
     setBusy(true)
     setOpenError(null)
     try {
@@ -317,7 +332,7 @@ function ProjectOrders({
               </SelectContent>
             </Select>
           </div>
-          <Button size="sm" disabled={busy} onClick={() => setComposerOpen((v) => !v)} data-testid="co-toggle-new">
+          <Button size="sm" disabled={busy || (!composerOpen && (locked || !canOpen))} onClick={() => setComposerOpen((v) => !v)} data-testid="co-toggle-new">
             <FilePlus2 className="size-3.5" data-icon="inline-start" />
             {composerOpen ? 'Close Form' : 'New PCO / ASR'}
           </Button>
@@ -326,7 +341,7 @@ function ProjectOrders({
 
       {/* Inline New PCO / ASR Form (Zero Modals!) */}
       {composerOpen && (
-        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4" data-testid="co-inline-composer">
+        <fieldset disabled={locked || !canOpen} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4" data-testid="co-inline-composer">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-semibold">Open New Commercial Record</div>
             <div className="flex gap-1.5">
@@ -378,7 +393,7 @@ function ProjectOrders({
             <Button size="sm" variant="ghost" onClick={() => setComposerOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" disabled={busy || !newTitle.trim()} onClick={() => void createOrder()}>
+            <Button size="sm" disabled={locked || !canOpen || !newTitle.trim()} onClick={() => void createOrder()}>
               Create {newTrack === 'design_asr' ? 'Additional Services Draft' : 'Construction PCO Draft'}
             </Button>
           </div>
@@ -412,7 +427,7 @@ function ProjectOrders({
         <p role="status" className="rounded-lg border p-6 text-sm text-muted-foreground">Loading change orders…</p>
       ) : filtered.length === 0 ? (
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">
-          No commercial records in this track yet. Click <strong>New PCO / ASR</strong> above to open one.
+          No commercial records in this track yet.{canOpen && <> Click <strong>New PCO / ASR</strong> above to open one.</>}
         </div>
       ) : (
         <div className="grid gap-5 lg:grid-cols-12">
@@ -607,7 +622,7 @@ function ProjectOrders({
                 <Input
                   placeholder="Optional review note or basis for decision..."
                   value={actionNote}
-                  disabled={busy}
+                  disabled={locked || moves.length === 0}
                   onChange={(e) => saveDecision(e.target.value)}
                 />
                 {decision?.error ? (
@@ -616,7 +631,7 @@ function ProjectOrders({
                   </Alert>
                 ) : null}
                 <div className="flex flex-wrap gap-2">
-                  {(actingRole === 'gc' || (isDesignAsr && actingRole === 'eor')) && selected.status === 'draft' && (
+                  {(actingRole === 'gc' || (isDesignAsr && actingRole === 'eor')) && moves.includes('sent') && (
                     <Button
                       size="sm"
                       disabled={locked}
@@ -626,7 +641,7 @@ function ProjectOrders({
                       Submit Proposal for Review
                     </Button>
                   )}
-                  {actingRole === 'eor' && !isDesignAsr && selected.status === 'sent' && (
+                  {actingRole === 'eor' && !isDesignAsr && moves.includes('eor_reviewed') && (
                     <Button
                       size="sm"
                       disabled={locked}
@@ -636,7 +651,7 @@ function ProjectOrders({
                       Record EOR Technical Review
                     </Button>
                   )}
-                  {actingRole === 'owner' && selected.status !== 'accepted' && selected.status !== 'refused' && selected.status !== 'no_cost' && (
+                  {actingRole === 'owner' && moves.includes('accepted') && (
                     <>
                       <Button
                         size="sm"
@@ -665,7 +680,7 @@ function ProjectOrders({
                       </Button>
                     </>
                   )}
-                  {actingRole !== 'owner' && selected.status === 'eor_reviewed' && (
+                  {actingRole !== 'owner' && moves.includes('accepted') && selected.status === 'eor_reviewed' && (
                     <span className="self-center text-xs text-muted-foreground">
                       Switch &quot;Acting as&quot; to <strong>Owner</strong> above to execute or refuse this reviewed CO.
                     </span>

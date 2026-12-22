@@ -398,7 +398,8 @@ function ProjectRecords({
             projectId={projectId}
             model={model}
             port={host.data.changeOrders}
-            orders={orders.data ?? NO_ORDERS}
+            orders={orders.data?.orders ?? NO_ORDERS}
+            canOpen={orders.data?.canOpen ?? false}
             loadState={orders.state}
             onOrdersChanged={orders.reload}
             onShowInModel={onShowInModel}

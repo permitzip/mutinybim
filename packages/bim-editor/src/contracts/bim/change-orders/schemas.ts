@@ -9,13 +9,23 @@ const words = z.string().nullable()
 
 export const savedIdSchema = z.looseObject({ id: z.string().regex(/\S/) })
 
+// The hub and the dedicated dialog may receive different fields, but a decision always
+// needs one unambiguous order and a single status.
+export function hasDistinctOrderIds(rows: readonly { readonly id: string }[]): boolean {
+  return new Set(rows.map((row) => row.id)).size === rows.length
+}
+
+export function hasConsistentOrderStatus(order: { readonly status: string; readonly statusKnown?: string | null | undefined }): boolean {
+  return order.statusKnown == null || order.statusKnown === order.status
+}
+
 const targetSchema: z.ZodType<ChangeTarget> = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("version_range"), modelId: z.string(), fromRevision: z.number(), toRevision: z.number() }),
   z.looseObject({ kind: z.literal("branch"), modelId: z.string(), branchId: z.string(), branchHead: z.number() }),
 ])
 
 const changeOrderSchema: z.ZodType<ChangeOrderView> = z.looseObject({
-  id: z.string(),
+  id: savedIdSchema.shape.id,
   target: targetSchema,
   targetWords: z.string(),
   title: z.string(),
@@ -38,12 +48,12 @@ const changeOrderSchema: z.ZodType<ChangeOrderView> = z.looseObject({
   invitePending: z.boolean(),
   addresseeEmail: words,
   waitingWords: words,
-})
+}).refine(hasConsistentOrderStatus, "contradictory change order status")
 
 export const changeOrdersSchema: z.ZodType<ChangeOrdersResponse> = z.looseObject({
   modelId: words,
   powers: z.looseObject({ canOpen: z.boolean(), canInvite: z.boolean(), onProject: z.boolean() }),
-  orders: z.array(changeOrderSchema),
+  orders: z.array(changeOrderSchema).refine(hasDistinctOrderIds, "ambiguous change order id"),
 })
 
 /** Another order's detail must never open under the one that was asked for. */

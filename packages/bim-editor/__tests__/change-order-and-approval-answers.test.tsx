@@ -97,6 +97,52 @@ describe('Project hub › Change orders', () => {
     expect(screen.getByRole('button', { name: 'All Records (0)' })).toBeInTheDocument()
   })
 
+  it.each(['draft', 'withdrawn', 'future_status'])('cannot execute a %s order by choosing the owner role', async (status) => {
+    const order = { ...changeOrderView(ORDER_ROW, 'u1'), status, statusKnown: status }
+    show(hub('change-orders'), { orders: { list: answers({ orders: [order] }), read: answers({ order, events: [] }) } })
+    await settle()
+    expect(screen.getByTestId('co-list-item-o1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Approve & Execute CO/ })).toBeNull()
+  })
+
+  it.each(['duplicate', 'contradictory'])('rejects a %s order before using its id for an approval', async (failure) => {
+    const order = changeOrderView(ORDER_ROW, 'u1')
+    const list = answers({ modelId: 'demo', powers: { canOpen: true, canInvite: false, onProject: true },
+      orders: failure === 'duplicate' ? [order, order] : [{ ...order, status: 'accepted', statusKnown: 'sent' }] })
+    await expect(fetchChangeOrdersFrom({ ...orderPort, list }, 'demo')).rejects.toThrow(UNREADABLE)
+    show(hub('change-orders'), { orders: { list } })
+    await settle()
+    expect(screen.getByTestId('hub-load-error')).toHaveTextContent(UNREADABLE)
+    expect(screen.queryByRole('button', { name: /Approve & Execute CO/ })).toBeNull()
+  })
+
+  it('does not grant new orders or approval rights based on the chosen role', async () => {
+    const order = { ...changeOrderView(ORDER_ROW, 'u1'), iAmAddressee: false }
+    show(hub('change-orders'), { orders: { list: answers({ orders: [order], powers: { canOpen: false, onProject: true } }), read: answers({ order, events: [] }) } })
+    await settle()
+    expect(screen.getByTestId('co-toggle-new')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /Approve & Execute CO/ })).toBeNull()
+  })
+
+  it('lets an addressee answer without opening rights, then freezes their draft if the list is refused', async () => {
+    const order = changeOrderView(ORDER_ROW, 'u1')
+    const list = jest.fn().mockImplementationOnce(answers({ orders: [order], powers: { canOpen: true, onProject: true } }))
+      .mockImplementationOnce(answers({ error: 'Access revoked' }, 403))
+      .mockImplementation(answers({ orders: [order], powers: { canOpen: false, onProject: false } }))
+    show(hub('change-orders'), { orders: { list, read: answers({ order, events: [] }), setStatus: answers({ id: 'o1', status: 'no_cost' }) } })
+    await settle()
+    await press(screen.getByTestId('co-toggle-new'))
+    const title = screen.getByPlaceholderText(/^Title/)
+    fireEvent.change(title, { target: { value: 'Keep this draft' } })
+    await press(screen.getByRole('button', { name: /Mark No Cost/ }))
+    expect(screen.getByTestId('hub-load-error')).toHaveTextContent('Access revoked')
+    expect(title).toBeDisabled()
+    await press(screen.getByRole('button', { name: 'Retry' }))
+    expect(title).toHaveValue('Keep this draft')
+    expect(title).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Approve & Execute CO/ })).toBeEnabled()
+  })
+
   it('takes an approval back off the screen when the list can’t be read after it', async () => {
     let body: unknown = null
     show(hub('change-orders'), { orders: { list: async (...a) => (body ? jsonAnswer(body) : orderPort.list(...a)), setStatus: answers({ id: 'pco-campus-001', status: 'no_cost' }) } })
@@ -252,6 +298,20 @@ describe('the clients', () => {
     await expect(fetchMergesFrom(people({ merges: answers(merges) }), 'demo')).resolves.toEqual(JSON.parse(JSON.stringify(merges)))
     const list = { modelId: null, powers: { canOpen: false, canInvite: false, onProject: false }, orders: [{ ...changeOrderView(ORDER_ROW, 'u1'), addedLater: 1 }] }
     await expect(fetchChangeOrdersFrom(orders({ list: answers(list) }), 'demo')).resolves.toEqual(list)
+  })
+
+  it('isolates local projects, including histories and decisions on the same sample id', async () => {
+    const port = createLocalEditorHost({ authorityUrl: 'ws://127.0.0.1:3095/sync', showcaseSeed: true }).data.changeOrders
+    const { id } = await openChangeOrderFrom(port, 'demo', { target, title: 'Private draft', addressee: { kind: 'contact', id: 'c1' } })
+    expect((await fetchChangeOrdersFrom(port, 'other')).orders.map((o) => o.id)).not.toContain(id)
+    await expect(fetchChangeOrderFrom(port, 'other', id)).rejects.toThrow(/not found/)
+    await expect(setChangeOrderStatusFrom(port, 'other', id, { status: 'sent' })).rejects.toThrow(/not found/)
+    await expect(setChangeOrderStatusFrom(port, 'demo', id, { status: 'accepted' })).rejects.toThrow()
+    const sample = 'pco-campus-001'
+    const before = await fetchChangeOrderFrom(port, 'other', sample)
+    await setChangeOrderStatusFrom(port, 'demo', sample, { status: 'no_cost', reason: 'Already covered' })
+    await expect(setChangeOrderStatusFrom(port, 'demo', sample, { status: 'accepted' })).rejects.toThrow()
+    await expect(fetchChangeOrderFrom(port, 'other', sample)).resolves.toEqual(before)
   })
 
   it('read everything the Showcase answers, through opening, review and approval', async () => {

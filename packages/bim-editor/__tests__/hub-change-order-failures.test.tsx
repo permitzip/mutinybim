@@ -20,7 +20,7 @@ const refused = async (): Promise<EditorDataAnswer> => ({
   text: async () => JSON.stringify({ error: REFUSAL }),
 })
 
-const row = (id: string, status: string): HubChangeOrderRow => ({ id, title: `Order ${id}`, status, statusWords: status, targetWords: 'Bulletin 1' })
+const row = (id: string, status: string): HubChangeOrderRow => ({ id, title: `Order ${id}`, iAmAddressee: true, status, statusWords: status, targetWords: 'Bulletin 1' })
 
 function localPort(overrides: Partial<EditorChangeOrdersPort> = {}): EditorChangeOrdersPort {
   const port = createLocalDataHost(undefined, undefined, { showcaseSeed: true }).changeOrders
@@ -31,7 +31,7 @@ function localPort(overrides: Partial<EditorChangeOrdersPort> = {}): EditorChang
 
 function renderHub(port: EditorChangeOrdersPort | undefined, orders: readonly HubChangeOrderRow[] = [row('a', 'sent'), row('b', 'sent')]) {
   const onOrdersChanged = jest.fn()
-  render(<ChangeOrdersHubSection projectId="demo" model={null} port={port} orders={orders} onOrdersChanged={onOrdersChanged} onShowInModel={() => {}} onFocusRecord={() => {}} />)
+  render(<ChangeOrdersHubSection projectId="demo" model={null} port={port} orders={orders} canOpen onOrdersChanged={onOrdersChanged} onShowInModel={() => {}} onFocusRecord={() => {}} />)
   return onOrdersChanged
 }
 
