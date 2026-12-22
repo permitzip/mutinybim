@@ -998,6 +998,11 @@ describe("createShowcaseDemoModel", () => {
     if (e201?.kind !== "viewport" || oneLine?.kind !== "view") throw new Error("Missing E-201 one-line");
     const diagram = evaluateDiagram(model.elements, oneLine, "imperial")!;
     expect(diagram.equipment).toEqual(expect.arrayContaining(["mdp", "hp-1", "t-1", "lp-1", "rtu-1", "rec-tl", "sd-1e", "sd-2d"]));
+    const labels = diagram.items.flatMap((item) => item.shape === "text"
+      ? (item.note?.paragraphs ?? []).map((p) => p.runs.map((r) => r.text).join(""))
+      : []);
+    expect(labels).toContain("100A MCB");
+    expect(labels).toContain("100A, 80A FUSES");
     expect(diagram.extent.max.x - diagram.extent.min.x).toBeLessThanOrEqual(e201.size.x);
     expect(diagram.extent.max.y - diagram.extent.min.y).toBeLessThanOrEqual(e201.size.y);
 
@@ -1267,6 +1272,7 @@ describe("createShowcaseDemoModel", () => {
       "M-310",
       "M-311",
       "M-312",
+      "M-313",
       "M-401",
       "M-402",
       "M-403",
@@ -1578,6 +1584,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the return path and sides of a ceiling return plenum in the energy export, no views.
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WHAT A NATIVE RUN REPORTS");
+      } else if (sh.number === "M-313") {
+        // Three printed tables: unit types checked against IECC 2021 C403, the open items, and the values for COMcheck.
+        expect(scene.primitives.length).toBeGreaterThan(200);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("HVAC VALUES TO TYPE INTO COMCHECK");
       } else if (sh.number === "M-306") {
         // A text sheet: the ventilation engine's table for three school rooms and its recirculation check, no views.
         expect(scene.primitives.length).toBeGreaterThan(50);

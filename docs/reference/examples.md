@@ -2229,6 +2229,52 @@ export default defineScript({
 });
 ```
 
+## Check parallel sources on a shared supply header
+
+Flags an unresolved flow split between two chillers as a coil starts drawing from their shared pipe. On Showcase, checks the separate cooling loops on M-152 without editing.
+
+Run it: `npm run example -- parallel-supply-flow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parallel-supply-flow.ts`](../../packages/bim-script/examples/parallel-supply-flow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check for an unresolved flow split before sizing a shared supply header. */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const review = () => checks.clashes(ctx, { scope: "all", onlyRules: ["parallel-supply-flow"] });
+    // The two chillers on Showcase M-152 serve separate loops. Inspect them without editing.
+    if (ctx.model.find("show-hall-supply")) {
+      ctx.report("M-152 shared headers", review().filter(f => f.elementIds.includes("show-hall-supply")));
+      return;
+    }
+    ctx.note({ publicNote: "Synthetic chilled water header. Confirm how the sources share demand separately." });
+    const { ft, in: inch } = units;
+    const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "test-supply", kind: "chilled_water_supply", name: "Shared supply" };
+    const pipe = { level, domain: "pipe", system, size: routes.pipe(inch(4), "black_steel"), height: ft(10) } as const;
+    const port = (id: string, x: number, y: number, source: boolean) => {
+      const part = parts.part(source ? "Chiller" : "Coil", { type: id, category: "mechanical_equipment" });
+      part.box({ length: ft(2), width: ft(2), height: ft(2) });
+      part.connector(source ? "front" : "back", {
+        id: "water", label: "Water", domain: "pipe", systemKind: system.kind, shape: "round", diameter: inch(4),
+        ...(source ? { role: "source", flowDirection: "out" } : { role: "load", flowDirection: "in", flow: 150 }),
+      });
+      return equipment.place(ctx, { id, level, type: "example." + id, definition: part.build(), at: at(x, y), height: ft(9) }).connector("water");
+    };
+    const header = routes.along(ctx, { ...pipe, id: "header", from: port("north", 0, 20, true), to: port("south", 0, 0, true),
+      points: [at(10, 20), at(10, 0)] });
+    ctx.report("Unloaded header", review());
+    routes.branch(ctx, { ...pipe, id: "main", trunk: header.segment(2), points: [at(10, 10)], to: port("coil", 30, 10, false) });
+    ctx.report("Shared header serving 150 GPM", review());
+  },
+});
+```
+
 ## Check a duct tap for overhang
 
 Find a conical tap rim wider than its host, change the fitting and check again.
@@ -11750,6 +11796,44 @@ export default defineScript({
 });
 ```
 
+## Service disconnect with an enclosed breaker
+
+Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.
+
+Run it: `npm run example -- disconnect-protection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/disconnect-protection.ts`](../../packages/bim-script/examples/disconnect-protection.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Read the breaker feeding a panel. Run with npm run example -- disconnect-protection. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Show the protective device supplying a panel and compare it with the disconnect rating." });
+    const level = building.level(ctx, { name: "Service level", elevation: units.ft(0) });
+    const ds = parts.part("Service disconnect", { type: "Enclosed circuit breaker", category: "electrical_equipment" });
+    ds.box({ length: units.in(20), width: units.in(8), height: units.in(32) });
+    ds.param("voltage", { label: "Voltage", value: 480, unit: "v" });
+    ds.param("phases", { label: "Phases", value: 3 });
+    ds.param("bus_rating", { label: "Bus rating", value: 300, unit: "a" });
+    ds.param("mains", { label: "Mains", value: "225A MCB" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.enclosed-breaker", definition: ds.build() }] });
+    const source = equipment.place(ctx, { level, type: "example.enclosed-breaker", at: { x: units.ft(2), y: units.ft(4) }, mark: "DS-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-480@3", at: { x: units.ft(6), y: units.ft(4) }, mark: "P-1" });
+    ctx.edit({ type: "create_service_link", linkId: "example.panel-feed", sourceId: source.id, members: [{ elementId: panel.id }] });
+    // An empty panel has incomplete loads. Give it a known lighting circuit.
+    const light = equipment.place(ctx, { level, type: "builtin:troffer-2x4-led-em@1", at: { x: units.ft(6), y: units.ft(10) }, height: units.ft(9), mark: "L-1" });
+    ctx.edit({ type: "create_service_link", linkId: "example.lighting", sourceId: panel.id, members: [{ elementId: light.id }], electrical: { ratingA: 20 } });
+    const loads = ctx.read<{ supplyFrom: { text: string } | null }>("electrical.loads", { panel: panel.id });
+    ctx.report("P-1 supply", loads.supplyFrom?.text ?? "No supply");
+    ctx.label("Feed P-1 from an enclosed breaker");
+  },
+});
+```
+
 ## Feeder schedule
 
 Lists the two feeders using F225 and updates their shared description on Showcase E-101. Add a remarks column in Edit template to see the change.
@@ -17556,6 +17640,219 @@ export default defineScript({
 });
 ```
 
+## Rooftop units checked against the energy code
+
+Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.
+
+Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-energy-code-check.ts`](../../packages/bim-script/examples/hvac-energy-code-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check rooftop units against the energy code, and see what one size up brings in.
+ *
+ * Four units from one synthetic product line sit on a roof in climate zone 4A:
+ * a 4 ton size, the same unit at 5 tons with the same options, a 7.5 ton size
+ * with every option, and one that states only its nominal tons.
+ *
+ * 1. `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData` put what the
+ *    submittal states on each type. Leave out what it doesn't state.
+ * 2. `mechanical.energyCodeCheck` compares each unit with a code. This example
+ *    names IECC 2021 C403; without `code` it uses the project's energy code of
+ *    record, and there is no default edition. See energy-code-local-amendment
+ *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
+ *    and whether the product provides it. A missing input is never a pass.
+ * 3. The report's tables go on a sheet: provisions by unit, the open items,
+ *    and the values to type into COMcheck by hand.
+ *
+ * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
+ * and demand control ventilation that the 4 ton one doesn't. The check rule
+ * `energy-code-option-missing` warns about it too, once the project records its
+ * energy code and the site states its climate zone.
+ *
+ * Every number is synthetic. For review by a licensed professional against the
+ * locally adopted, amended code.
+ *
+ * Run it: `npm run example -- hvac-energy-code-check`.
+ */
+import { building, defineScript, documents, equipment, mechanical, parts, units, type EnergyCodeData, type HvacRatings } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const mm = units.mm;
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1500 + y) });
+
+interface Size { readonly mark: string; readonly type: string; readonly ratings?: HvacRatings; readonly code?: EnergyCodeData; readonly nominalTons?: number }
+const COMMON: EnergyCodeData = { equipmentClass: "packaged_air_conditioner", zoning: "single_zone", fanVolumeControl: "constant", automaticStart: true, setbackControl: true, outdoorDamperMotorized: true, outdoorDamperLeakage: 4 };
+const SIZES: readonly Size[] = [
+  { mark: "RTU-E1", type: "4 ton (synthetic)", ratings: { heating: "gas", coolingBtuh: 48_000, heatingBtuh: 64_000, airflowCfm: 1_600, outdoorAirCfm: 150, seer2: 14, eer: 11.5, afue: 81 }, code: { ...COMMON, economizer: "none", modulatingOutdoorDamper: false, exhaustAirCfm: 0, fanMotorHp: 1 } },
+  { mark: "RTU-E2", type: "5 ton (synthetic)", ratings: { heating: "gas", coolingBtuh: 60_000, heatingBtuh: 64_000, airflowCfm: 2_000, outdoorAirCfm: 190, seer2: 14, eer: 11.5, afue: 81 }, code: { ...COMMON, economizer: "none", modulatingOutdoorDamper: false, exhaustAirCfm: 0, fanMotorHp: 1.5 } },
+  {
+    mark: "RTU-E3", type: "7.5 ton, all options (synthetic)",
+    ratings: { heating: "gas", coolingBtuh: 88_000, heatingBtuh: 120_000, airflowCfm: 3_000, outdoorAirCfm: 290, eer: 11.2, afue: 81 },
+    code: {
+      ...COMMON, ieer: 15, economizer: "air", economizerHighLimit: "fixed_dry_bulb", economizerHighLimitF: 65, economizerRelief: "barometric", economizerFaultDetection: true, modulatingOutdoorDamper: true, demandControlVentilation: true,
+      exhaustAirCfm: 2_700, exhaustDamperMotorized: false, exhaustDamperLeakage: 20, fanMotorHp: 3, fanVolumeControl: "single_zone_variable", fanLowSpeedPct: 60, fanLowPowerPct: 30,
+    },
+  },
+  { mark: "RTU-E4", type: "5 ton, nominal size only (synthetic)", nominalTons: 5 },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check four synthetic rooftop units against IECC 2021 C403 and print the result, the open items and the values to type into COMcheck." },
+  reads: { all: true, calc: ["mech.energy_code_check"] },
+  parameters: {
+    climate_zone: { type: "text", label: "Climate zone", default: "4A" },
+    stories: { type: "number", label: "Stories above grade", default: 1 },
+  },
+  run(ctx, { climate_zone, stories }) {
+    const level = building.level(ctx, { name: "Energy code roof", elevation: ft(14) });
+    const marks = SIZES.map((size, i) => {
+      const rtu = parts.part("Packaged rooftop unit", { type: size.type, category: "mechanical_equipment" });
+      rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
+      if (size.ratings) rtu.hvacRatings(size.ratings);
+      if (size.code) rtu.energyCodeData(size.code);
+      if (size.nominalTons) {
+        rtu.param("cooling_tons", { kind: "number", label: "Nominal cooling", unit: "tons", value: size.nominalTons });
+        rtu.param("supply_cfm", { kind: "number", label: "Supply airflow", unit: "cfm", value: 2_000 });
+      }
+      const typeId = `example.energy-code-${size.mark.toLowerCase()}`;
+      ctx.edit({ type: "save_part_types", label: `${size.mark} type`, types: [{ typeId, definition: rtu.build() }] });
+      equipment.place(ctx, { level, type: typeId, at: at(i * 14, 0), mark: size.mark });
+      return size.mark;
+    });
+
+    const report = mechanical.energyCodeCheck(ctx, { units: marks, code: "iecc_2021", climateZone: climate_zone, occupancy: "all_other", storiesAboveGrade: stories, ventilationHoursPerYear: 4_000 });
+    if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
+    ctx.report("Climate zone", report.climateZoneNote);
+    ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
+    ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
+    ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
+    ctx.report("Not checked", report.notChecked);
+
+    // The three tables, one under the other. View names are unique in a model, so a second check needs names of its own.
+    const sheet = documents.sheet(ctx, { number: "M-EC1", name: "HVAC ENERGY CODE CHECK" });
+    let top = 30;
+    for (const table of [report.tables.requirements, report.tables.openItems, report.tables.comcheck]) {
+      const view = documents.staticTable(ctx, { ...table, name: `${table.name}, RTU-E units` });
+      const size = documents.printedSize(ctx, view);
+      documents.place(ctx, sheet, view, { x: mm(40 + size.widthMm / 2), y: mm(top + size.heightMm / 2) });
+      top += size.heightMm + 18;
+    }
+    const open = report.openItems.filter((o) => o.requirement === "required").length;
+    ctx.label(`${marks.length} units: ${open} required provisions not on the product data`);
+  },
+});
+```
+
+## A place's amendments to the energy code
+
+Saves a made-up city's amendments to IECC 2021 C403 as data (mechanical.saveEnergyCode): a lower economizer limit, and a new provision that reads a parameter of its own from the unit. Checks one synthetic 4 ton rooftop unit under the edition and under the city's code, reports which answers change and why, and prints the amended check on a sheet with each local change noted.
+
+Run it: `npm run example -- energy-code-local-amendment`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/energy-code-local-amendment.ts`](../../packages/bim-script/examples/energy-code-local-amendment.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Add a place's amendments to an energy code, as data.
+ *
+ * MutinyBIM supplies IECC 2021 C403 as a set of numbers, tables and formulas.
+ * Another edition, a state's changes or a firm's own rule is another set like
+ * it, saved from a script. Nothing about it is built in.
+ *
+ * 1. `mechanical.energyCode` gives a code as data: read its parameter names,
+ *    tables, exceptions and what a formula may read before you change one.
+ * 2. `mechanical.saveEnergyCode` saves an amended code: the `base` it starts
+ *    from, and `changes`, each with its reason. This one lowers the economizer
+ *    limit and adds a provision that reads a value MutinyBIM has never heard
+ *    of (`refrigerant_leak_alarm`) from the unit's own parameter.
+ * 3. `mechanical.energyCodeCheck` runs the same unit under both. Each answer
+ *    that rests on a change names it.
+ *
+ * Without `code`, the check uses the project's energy code of record
+ * (`code_of_record.energy`, on Codes of Record), and an amended code whose
+ * `jurisdiction` is the project's is used before the plain edition. The check
+ * rule `energy-code-option-missing` follows the same record.
+ *
+ * The city, its amendments and the unit are made up. Transcribe real ones from
+ * the adopted text, say where you read them in `source`, and have a licensed
+ * professional review the result.
+ *
+ * Run it: `npm run example -- energy-code-local-amendment`.
+ */
+import { building, defineScript, documents, equipment, mechanical, parts, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Save a made-up city's energy code amendments and check one synthetic rooftop unit with and without them." },
+  reads: { all: true, calc: ["mech.energy_code_check"] },
+  parameters: {
+    limit_btuh: { type: "number", label: "Local economizer limit, Btu/h", default: 36_000, min: 1_000, max: 54_000 },
+  },
+  run(ctx, { limit_btuh }) {
+    // A 4 ton unit: under the edition's 54,000 Btu/h.
+    const rtu = parts.part("Packaged rooftop unit", { type: "4 ton, local code (synthetic)", category: "mechanical_equipment" });
+    rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
+    rtu.hvacRatings({ heating: "gas", coolingBtuh: 48_000, airflowCfm: 1_600, outdoorAirCfm: 150, seer2: 14 });
+    rtu.energyCodeData({ equipmentClass: "packaged_air_conditioner", zoning: "single_zone", economizer: "none" });
+    // The code below reads this one by its name.
+    rtu.param("refrigerant_leak_alarm", { kind: "boolean", label: "Refrigerant leak alarm", value: false });
+    ctx.edit({ type: "save_part_types", label: "RTU-L1 type", types: [{ typeId: "example.energy-code-local", definition: rtu.build() }] });
+    const level = building.level(ctx, { name: "Local code roof", elevation: ft(14) });
+    equipment.place(ctx, { level, type: "example.energy-code-local", at: { x: ft(2600), y: ft(1560) }, mark: "RTU-L1" });
+
+    const base = mechanical.energyCode(ctx, "iecc_2021");
+    const limit = base.code?.parameters.find((p) => p.name === "economizer_from");
+    ctx.report("The edition's limit", limit);
+
+    const local = mechanical.saveEnergyCode(ctx, {
+      schema: 1,
+      id: "example-city-2021",
+      label: "Example City energy code (made up)",
+      base: "iecc_2021",
+      jurisdiction: "Example City (made up)",
+      source: "Made up for this example",
+      changes: [
+        { change: "parameter", name: "economizer_from", value: limit_btuh, unit: "Btu/h", reason: "Example City lowers the economizer limit (made up)", section: "EC-1" },
+        { change: "fact", fact: { name: "refrigerant_leak_alarm", of: "item", label: "refrigerant leak alarm", type: "boolean" }, reason: "Read for EC-2" },
+        {
+          change: "provision",
+          reason: "Example City adds a leak alarm (made up)",
+          section: "EC-2",
+          provision: {
+            id: "leak_alarm", label: "Refrigerant leak alarm", section: "EC-2", warn: true,
+            cases: [
+              { when: `{unit.cooling_capacity_btuh} >= ${limit_btuh} Btu/h`, then: "required", reason: "Units at or above the local limit." },
+              { then: "not_required", reason: "Under the local limit." },
+            ],
+            provided: "{unit.refrigerant_leak_alarm}",
+          },
+        },
+      ],
+    });
+
+    const check = (code: string) => mechanical.energyCodeCheck(ctx, { units: ["RTU-L1"], code, climateZone: "4A", occupancy: "all_other", storiesAboveGrade: 1, ventilationHoursPerYear: 4_000 });
+    const [edition, amended] = [check("iecc_2021"), check(local)];
+    if (!edition.ok || !amended.ok || !amended.tables) throw new Error([...edition.issues, ...amended.issues].map((i) => i.message).join(" "));
+    const answers = (r: typeof edition) => new Map(r.units.flatMap((u) => u.checks.map((c) => [c.id, c] as const)));
+    const before = answers(edition);
+    const changed = [...answers(amended).values()].filter((c) => c.requirement !== before.get(c.id)?.requirement);
+    ctx.report("What the local code changes", changed.map((c) => ({ provision: c.label, was: before.get(c.id)?.requirement ?? "not in the edition", now: c.requirement, provided: c.provided, because: c.amendments })));
+
+    const sheet = documents.sheet(ctx, { number: "M-EC2", name: "LOCAL ENERGY CODE CHECK" });
+    const view = documents.staticTable(ctx, { ...amended.tables.requirements, name: "Local energy code check, RTU-L1" });
+    const size = documents.printedSize(ctx, view);
+    documents.place(ctx, sheet, view, { x: units.mm(40 + size.widthMm / 2), y: units.mm(30 + size.heightMm / 2) });
+    ctx.label(`${changed.length} answers change under ${amended.code?.label ?? local}`);
+  },
+});
+```
+
 ## A ceiling return plenum in the energy model
 
 Two offices and a file room under one flat roof, with a ceiling return plenum over all three (thermal.returnPlenum) and a rooftop unit with diffusers. The offices' return air passes through the plenum on its way to the unit and the file room's returns in duct. Reports which rooms return through the plenum from thermal.compileEpJson, then queues an EnergyPlus run whose result gives the heat the return air picks up there. The unit's numbers are synthetic.
@@ -18713,7 +19010,7 @@ export default defineScript({
 
 ## Angled air and power connectors
 
-Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.
+Check an outward connector at the centre of a revolved end cap. Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.
 
 Run it: `npm run example -- angled-connectors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/angled-connectors.ts`](../../packages/bim-script/examples/angled-connectors.ts).
 
@@ -18726,6 +19023,19 @@ export default defineScript({
   reads: { levels: true, kinds: ["part_type"] },
   parameters: {},
   run(ctx) {
+    // An outward end cap can be inside an angled body's bounding box.
+    // Check the end centre before saving a type, even without a mesh provider.
+    const m = units.mm;
+    const stub = parts.part("Turned stock", { type: "Diagonal", category: "generic" });
+    stub.revolve(parts.polygon([
+      [m(0), m(0)], [m(100), m(100)], [m(95), m(105)], [m(-5), m(5)],
+    ]), { on: "plan", at: m(40), axis: [[m(0), m(0)], [m(100), m(100)]] });
+    stub.connectorAt({
+      id: "tip", label: "Tip", domain: "pipe", systemKind: "other", shape: "round",
+      diameter: m(10 * Math.SQRT2), at: [m(0), m(0), m(40)], facing: [-1, -1, 0],
+    });
+    ctx.report("Diagonal end cap warnings", stub.check().warnings);
+
     const typeId = "example.angled-connectors";
     if (ctx.model.find(typeId)) throw new Error("Choose a fresh type ID before running this example again.");
     const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
@@ -21426,7 +21736,7 @@ export default defineScript({
 
 ## Flush outlet in a one-sided wall recess
 
-A wall-face electrical device with a recessed back box and a larger proud plate. Three type lengths describe the recess for clash checks without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.
+Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.
 
 Run it: `npm run example -- wall-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-recess.ts`](../../packages/bim-script/examples/wall-recess.ts).
 
@@ -21434,7 +21744,8 @@ Run it: `npm run example -- wall-recess`, or paste it to an assistant connected 
 /**
  * Flush device with a one-sided back box. Run with npm run example -- wall-recess.
  * Positive length type values centre the pocket on the wall station and
- * mounting height. Local -Y is into the wall. Only proud trim can overhang.
+ * mounting height unless wall_recess_offset shifts the centre vertically.
+ * Local -Y is into the wall. Only proud trim can overhang.
  * Coordination still checks the opposite face, other equipment and openings.
  * On disposable Showcase with the Studio IFC, set showcase=true to preview
  * a temporary native host over the link. Keep the linked clash for review.
@@ -21485,8 +21796,12 @@ export default defineScript({
     ctx.edit({ type: "save_part_types", label: "Flush outlet", types: [{ typeId: type, definition: p.build() }] });
     const onWall = { wall, along: mm(1000), toward: { x: mm(821000), y: mm(500) } };
     const outlet = equipment.place(ctx, { type, level, onWall, height: mm(450), mark: "R1" });
-    // Reducing the declared depth to 40 mm here leaves a hard clash with the wall.
-    ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id], involving: true, types: ["hard"] }));
+    // The starter boxes are 55 × 95 × 20 mm. Their centres are 60 mm above
+    // the insertion point, so at 450 mm the box and connector sit at 510 mm.
+    const duplex = equipment.place(ctx, { type: "builtin:duplex-receptacle@1", level, onWall: { wall, along: mm(2000), side: 1 }, height: mm(450), mark: "R2" });
+    const gfci = equipment.place(ctx, { type: "builtin:gfci-receptacle@1", level, onWall: { wall, along: mm(3000), side: -1 }, height: mm(450), mark: "G1" });
+    // Reducing the custom box's declared depth to 40 mm leaves a hard clash.
+    ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id, duplex.id, gfci.id], involving: true, types: ["hard"] }));
     ctx.label("Check recessed outlet fit");
   },
 });
