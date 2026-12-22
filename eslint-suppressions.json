@@ -290,9 +290,6 @@
   "packages/bim-editor/src/editor/architecture/AssetLibraryPanel.tsx": {
     "no-restricted-syntax": {
       "count": 1
-    },
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 3
     }
   },
   "packages/bim-editor/src/editor/architecture/MaterialFinishPanel.tsx": {
