@@ -6,6 +6,7 @@ import { readAnswer } from '../../contracts/read-answer'
 import { proposalQueueSchema } from './schemas'
 
 export interface QueuedAgentProposal {
+  readonly reviewVersion?: string
   readonly id: string
   readonly title: string
   readonly summary: string

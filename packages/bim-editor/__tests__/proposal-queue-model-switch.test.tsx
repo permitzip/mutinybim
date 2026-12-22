@@ -8,7 +8,7 @@ import { useAgentProposalQueue, type QueuedAgentProposal } from '../src/editor/p
 
 function proposal(id: string, modelId: string): QueuedAgentProposal {
   return {
-    id, title: `Proposal ${id}`, summary: '', agent: 'test agent', modelId, baseRevision: 1, currentRevision: 1,
+    id, reviewVersion: 'test-review', title: `Proposal ${id}`, summary: '', agent: 'test agent', modelId, baseRevision: 1, currentRevision: 1,
     stale: false, createdAt: '2026-12-08T00:00:00.000Z', status: 'pending', stepCount: 1,
     diff: { changedIds: [], added: [], removed: [], modified: [], counts: { added: 0, modified: 0, removed: 0, total: 0 } },
     beforeElements: {}, afterElements: {},
@@ -62,6 +62,7 @@ test.each([
   ['missing list', {}],
   ['non-array list', { proposals: {} }],
   ['incomplete pending proposal', { proposals: [{ modelId: 'model-a', status: 'pending' }] }],
+  ['empty review version', { proposals: [{ ...valid, reviewVersion: '' }] }],
   ['unknown status', { proposals: [{ ...valid, status: 'waiting' }] }],
   ['non-iterable endpoints', { proposals: [{ ...valid, diff: { ...valid.diff, connectionEndpointIds: 5 } }] }],
   ['invalid settings flag', { proposals: [{ ...valid, diff: { ...valid.diff, settingsChanged: 'no' } }] }],
@@ -242,7 +243,7 @@ test('action receipts confirm the reviewed item, decision and landed revision', 
   const schema = actionReply(valid, 'approve').schema
   const approved = { ...valid, status: 'approved', landedRevision: 7 }
   expect(schema.safeParse({ ok: true, revision: 7, proposal: approved }).success).toBe(true)
-  for (const proposal of [valid, { ...approved, id: 'other' }, { ...approved, modelId: 'other' }, { ...approved, landedRevision: 6 }]) {
+  for (const proposal of [valid, { ...approved, reviewVersion: 'other' }, { ...approved, id: 'other' }, { ...approved, modelId: 'other' }, { ...approved, landedRevision: 6 }]) {
     expect(schema.safeParse({ ok: true, revision: 7, proposal }).success).toBe(false)
   }
   expect(schema.safeParse({}).success).toBe(false)

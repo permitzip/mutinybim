@@ -25,6 +25,7 @@ function rows(status: ElementRecordDiff['status']) {
 
 const proposalSchema: z.ZodType<QueuedAgentProposal> = z.looseObject({
   id,
+  reviewVersion: id.optional(),
   title: z.string(),
   summary: z.string(),
   agent: z.string(),
@@ -92,6 +93,8 @@ export function actionReply(proposal: QueuedAgentProposal, action: 'approve' | '
   const status = { approve: 'approved', return: 'returned', decline: 'declined', rebase: 'pending' }[action]
   const success = z.looseObject({ ok: z.literal(true), proposal: proposalSchema, revision: revision.optional() }).refine(
     reply => reply.proposal.id === proposal.id && reply.proposal.modelId === proposal.modelId &&
+      (action === 'rebase' ? !!reply.proposal.reviewVersion && reply.proposal.reviewVersion !== proposal.reviewVersion :
+        reply.proposal.reviewVersion === proposal.reviewVersion) &&
       reply.proposal.status === status && (action !== 'approve' ||
         (reply.revision !== undefined && reply.proposal.landedRevision === reply.revision)),
     { message: 'the proposal decision was not confirmed' },
