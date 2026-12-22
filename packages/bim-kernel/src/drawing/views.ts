@@ -546,7 +546,7 @@ function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, de
     standing: organizationStanding(model, view),
   });
   // The default RCP projection looks up from 9 ft. Applying that height to
-  // architectural context would fill in ordinary doors and windows. Keep
+  // background geometry would fill in ordinary doors and windows. Keep
   // the host's standard plan cut unless the view or template changes the
   // projection. New views persist the default, while old views can omit it.
   if (ctx.lookingUp && planCutHeightMm(view) === DEFAULT_RCP_CUT_HEIGHT_MM) return ctx;
