@@ -48,7 +48,9 @@ function linesOf(graph: ReturnType<typeof electricalDiagramGraph>, id: string): 
 }
 
 function symbolsOf(b: Building): string[] {
-  const view = { id: "one-line", props: { diagram: { kind: "one_line", hints: {} } } };
+  b.ok({ type: "create_view", viewId: "one-line", name: "One-line", viewType: "detail", props: { diagram: { kind: "one_line", hints: {} } } });
+  const view = b.el("one-line");
+  if (view.kind !== "view") throw new Error("Missing one-line view");
   const drawing = evaluateDiagram(b.head.elements, view, "imperial");
   return drawing?.items.flatMap((item) => item.component ? [item.component.symbolId] : []) ?? [];
 }
