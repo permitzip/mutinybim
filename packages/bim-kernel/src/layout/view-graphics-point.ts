@@ -5,7 +5,7 @@ import type { Primitive } from "../drawing/sheet";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { DetailLevel } from "../part-model/schema";
-import type { ModelState, PartInstance, Vec2, ViewElement } from "../types";
+import type { BimElement, ModelState, PartInstance, Vec2, ViewElement } from "../types";
 
 /**
  * View graphics (contract 1.10.0, `kernel.view_graphics` v1).
@@ -65,6 +65,11 @@ export interface ViewGraphicsRow {
    * default can change what new views draw and never what a stored view draws. `discipline` is the view's, through its template.
    */
   newViewHints?(view: { readonly viewType: ViewElement["viewType"]; readonly discipline?: string }): object | null;
+  /**
+   * Whether `hints` makes the view draw this element, which has no body of its own, from its box (`component-box.ts`).
+   * The view range then clips the element and its tags by that box. Absent: never.
+   */
+  drawsBox?(el: BimElement, hints: unknown): boolean;
 }
 
 /**
@@ -147,6 +152,13 @@ export function newViewGraphicsHints(viewType: ViewElement["viewType"], resolved
     if (hints) out[row.hintsKey] = hints;
   }
   return out;
+}
+
+/** Whether a setting stored on the view draws an element from its box, by the rows in force that say so. */
+export function viewDrawsBox(viewProps: ViewProps | undefined): (el: BimElement) => boolean {
+  const props = (viewProps ?? {}) as Readonly<Record<string, unknown>>;
+  const rows = viewGraphicsRows().filter((row) => row.drawsBox && props[row.hintsKey] !== undefined);
+  return (el) => rows.some((row) => row.drawsBox?.(el, props[row.hintsKey]) === true);
 }
 
 /** The set in force's view graphics rows, in draw order. */

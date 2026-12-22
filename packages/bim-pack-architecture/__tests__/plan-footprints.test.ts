@@ -117,6 +117,21 @@ describe("furniture and casework footprints in plans", () => {
     expect(lines(run([LEVEL, piece("table", "furniture", 2000), plan({ viewBottomMm: 1000 })]))).toEqual([]);
   });
 
+  it("clips a piece's tag with it, but only on a plan that draws the piece", () => {
+    const tag = { type: "add_drawing_item", itemId: "tag", ownerId: "plan", shape: "tag", points: [{ x: 4000, y: 3000 }], tag: { elementId: "table", template: "auto", leader: false } };
+    const m = run([LEVEL, piece("table", "furniture", 2000), plan({ viewBottomMm: 1000 }), tag]);
+    const texts = (props: object) => {
+      const view = m.elements.plan as ViewElement;
+      const { componentFootprints: _setting, ...rest } = view.props ?? {};
+      const stored = { ...m, elements: { ...m.elements, plan: { ...view, props: { ...rest, ...props } } as ViewElement } };
+      return inPack(() => buildViewScene(stored, "plan").scene.primitives.filter((p) => p.kind === "text"));
+    };
+    // A plan stored before the setting printed the tag whatever its range, and still does.
+    expect(texts({})).toHaveLength(1);
+    expect(texts({ componentFootprints: { casework: true } })).toHaveLength(1);
+    expect(texts({ componentFootprints: { furniture: true } })).toEqual([]);
+  });
+
   it("draws a piece demolished in the view's phase dashed, and leaves it out of the phase after", () => {
     const phases = [
       { type: "create_phase", phaseId: "ph-old", name: "Before" },

@@ -1,4 +1,4 @@
-import { componentBaseMm, componentPlanOutline, DEFAULT_CUT_HEIGHT_MM, disciplineCovers, peerReads, VIEW_COMPONENT_FOOTPRINTS_FEATURE, type ClassPlanGraphicsRow, type ViewGraphicsRow } from "@permitzip/bim-kernel";
+import { componentBaseMm, componentPlanOutline, DEFAULT_CUT_HEIGHT_MM, disciplineCovers, peerReads, VIEW_COMPONENT_FOOTPRINTS_FEATURE, type BimElement, type ClassPlanGraphicsRow, type ViewGraphicsRow } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /**
@@ -33,6 +33,12 @@ export function componentFootprintsOf(props: { readonly componentFootprints?: Co
   return { furniture: stored?.furniture === true, casework: stored?.casework === true };
 }
 
+const draws = (el: BimElement, props: { readonly componentFootprints?: ComponentFootprints } | undefined): boolean => {
+  if (el.kind !== "component") return false;
+  const shown = componentFootprintsOf(props);
+  return el.category === "furniture" ? shown.furniture : el.category === "casework" && shown.casework;
+};
+
 /** Keeps the setting on the view. The outlines draw with their elements, so each follows its own phase, category and tone. */
 export const COMPONENT_FOOTPRINT_VIEW_ROW: ViewGraphicsRow = {
   id: "architecture.component_footprints",
@@ -50,15 +56,17 @@ export const COMPONENT_FOOTPRINT_VIEW_ROW: ViewGraphicsRow = {
     viewType === "floor_plan" && (discipline === undefined || disciplineCovers("architecture", discipline)) && peerReads(VIEW_COMPONENT_FOOTPRINTS_FEATURE)
       ? { furniture: true, casework: true }
       : null,
+  drawsBox: (el, hints) => {
+    const stored = schema.safeParse(hints);
+    return stored.success && draws(el, { componentFootprints: stored.data });
+  },
 };
 
 export const COMPONENT_FOOTPRINT_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
   classId: "arch.component",
   label: "Furniture and casework footprints",
   planGraphics: (el, ctx) => {
-    if (el.kind !== "component" || ctx.lookingUp) return null;
-    const shown = componentFootprintsOf(ctx.viewHints);
-    if (!(el.category === "furniture" ? shown.furniture : el.category === "casework" && shown.casework)) return null;
+    if (el.kind !== "component" || ctx.lookingUp || !draws(el, ctx.viewHints)) return null;
     // The same base the 3D view stands the piece on. A plan of every level has no one cut plane: each piece reads its own floor's.
     const cutMm = (ctx.levelId === "" ? undefined : ctx.cutHeightMmOf?.(el)) ?? DEFAULT_CUT_HEIGHT_MM;
     const overhead = componentBaseMm(el) >= cutMm;
