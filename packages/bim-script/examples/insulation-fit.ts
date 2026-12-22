@@ -22,7 +22,7 @@ export default defineScript({
     ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
     ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
     ctx.report("Air gap required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
-    // The RTU duct and gas penetrations preclude a convex, uncut solid check on the east roof.
+    // Check the remaining material around the east deck’s duct and gas openings.
     ctx.report("East deck with openings", checks.insulationPenetration(ctx, {
       insulationId: "roof-east-flat", counterpartId: "deck-roof-east",
     }));

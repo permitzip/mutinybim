@@ -1496,7 +1496,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "insulation-fit",
     title: "Roof insulation fit and penetration",
-    builds: "Check contact and an air gap on the uncut data hall roof. See why the east roof with RTU openings needs separate review.",
+    builds: "Check contact and an air gap on the data hall roof. Test the east deck around the duct and gas openings.",
     fixture: "showcase",
     topics: ["insulation fit example", "roof insulation example", "insulation", "lining", "air gap", "penetration"],
   },
