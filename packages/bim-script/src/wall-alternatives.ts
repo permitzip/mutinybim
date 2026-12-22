@@ -1,5 +1,4 @@
-import { isReadonlyArray } from "./is-readonly-array";
-import { wallLength, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { isReadonlyArray, wallLength, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { measure, type Measure } from "@permitzip/bim-units";
 import { checkScriptOutput } from "./check";
 import type { ScriptContext } from "./context";

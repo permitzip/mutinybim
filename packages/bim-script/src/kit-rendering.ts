@@ -1,5 +1,5 @@
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   MATERIAL_BOTTOM_ID_KEY,
   MATERIAL_EXTERIOR_ID_KEY,
   MATERIAL_ID_KEY,

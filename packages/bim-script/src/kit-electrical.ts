@@ -1,5 +1,4 @@
-import { isReadonlyArray } from "./is-readonly-array";
-import { builtinPartType, elementsOfKind, type ModelState, type ParamValue, type PartInstance, type ServiceLink, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { isReadonlyArray, builtinPartType, elementsOfKind, type ModelState, type ParamValue, type PartInstance, type ServiceLink, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";

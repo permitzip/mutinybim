@@ -1,5 +1,4 @@
-import { isReadonlyArray } from "./is-readonly-array";
-import { canonicalJson, clipPolygonToPieces, decomposePolygonConvex, isPlaced, levelOf,
+import { isReadonlyArray, canonicalJson, clipPolygonToPieces, decomposePolygonConvex, isPlaced, levelOf,
   partFootprint, pointInPolygon, serviceHasMember, sha256HexOf, signedPolygonArea, spaceOutlines, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import { type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";

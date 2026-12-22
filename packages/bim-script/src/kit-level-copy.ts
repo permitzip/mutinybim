@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
-import { KernelError, collectHeightChange, commandSchema, executeCommand, planCopyToLevels, type Command, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
+import { isReadonlyArray, KernelError, collectHeightChange, commandSchema, executeCommand, planCopyToLevels, type Command, type CopyDetached, type CopyOpenEnd, type CopyRejoined, type CopyToLevels, type CopyToLevelsPlan } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { levelOf } from "./levels";

@@ -1,4 +1,4 @@
-import { isReadonlyArray } from "../src/is-readonly-array";
+import { isReadonlyArray } from "@permitzip/bim-kernel";
 
 it("keeps declared row types when checking a readonly script input", () => {
   const rows: readonly { elementId: string }[] = Object.freeze([{ elementId: "wall-1" }]);

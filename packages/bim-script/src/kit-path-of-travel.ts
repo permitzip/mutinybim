@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   convexHull2D,
   doorwayObstructions,
   findPathsOfTravel,

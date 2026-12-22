@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   HOST_VOID_POINT, areaOf, areaPlacementMatchesOutline, asElementId, elementsOfKind, flatSlabTopOffsetMm, hostedIds, isLiveElement, planAreaCoverage, roundVec,
   type AreaPlacement, type BimElement, type ModelState, type PlanAreaCoverage, type Vec2,
 } from "@permitzip/bim-kernel";

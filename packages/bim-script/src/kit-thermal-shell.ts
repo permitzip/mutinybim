@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   ANALYTICAL_SHELL_DEFAULTS,
   ANALYTICAL_STAND_IN_KEY,
   OPENING_SILL_KEY,

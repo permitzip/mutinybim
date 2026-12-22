@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
-import { elbowFrame, fittingBody, samePoint, straightPiece, type ModelState, type RunPoint, type RunSegment } from "@permitzip/bim-kernel";
+import { isReadonlyArray, elbowFrame, fittingBody, samePoint, straightPiece, type ModelState, type RunPoint, type RunSegment } from "@permitzip/bim-kernel";
 import type { ScriptContext } from "./context";
 
 export interface PathPiece {

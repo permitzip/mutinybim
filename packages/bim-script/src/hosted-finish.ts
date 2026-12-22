@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   asElementId, axisRectangle, boxOf, canonicalBytes, ceilingStructureProblem, contentDigestOfSync, elementsOfKind, executeCommand, hostedIds, isBuildingStoryLevel, parseContentDigest, slabCutKinds, storedCeilingThicknessMm,
   type Box, type Command, type ModelState, type Vec2,
 } from "@permitzip/bim-kernel";

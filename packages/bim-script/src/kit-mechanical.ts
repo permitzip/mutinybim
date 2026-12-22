@@ -1,7 +1,7 @@
-import { isReadonlyArray } from "./is-readonly-array";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { DAMPER_LABELS, roundDamperType, type DamperKind } from "@permitzip/bim-library";
 import {
+  isReadonlyArray,
   asElementId,
   builtinPartType,
   elementsOfKind,

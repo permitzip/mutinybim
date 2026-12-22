@@ -1,7 +1,7 @@
-import { isReadonlyArray } from "./is-readonly-array";
 import { requiredFixturesOf, type RequiredFixturesSpec, type RequiredFixturesResult } from "@permitzip/bim-calc";
 export type { FixtureTableRow, RequiredFixtureGroup, RequiredFixturesResult, RequiredFixturesSpec } from "@permitzip/bim-calc";
 import {
+  isReadonlyArray,
   add3,
   asElementId,
   builtinPartType,

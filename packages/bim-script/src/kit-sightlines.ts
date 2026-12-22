@@ -1,5 +1,5 @@
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   SIGHTLINE_EYE_HEIGHT_MM,
   elementsOfKind,
   readonlyElementValues,

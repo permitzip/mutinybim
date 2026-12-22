@@ -1,5 +1,5 @@
-import { isReadonlyArray } from "./is-readonly-array";
 import {
+  isReadonlyArray,
   DEFAULT_NOTE_SIZE_MM,
   DETAIL_LINE_STYLES,
   DRAFTING_CAD_STANDARDS_FEATURE,
