@@ -40,8 +40,9 @@ export default defineScript({
     ctx.report("Building", {
       rooms: report.building.roomCount,
       heatingBtuh: Math.round(report.building.heatingBtuh),
-      roomPeaksAddedUpBtuh: Math.round(report.building.sumOfRoomPeaksBtuh),
-      note: "Rooms peak at different hours. Each unit has its own peak hour, below.",
+      roomPeaksAddedUpBtuh: report.building.roomOnly.coolingBtuh,
+      peaksWithRawOutdoorAirBtuh: Math.round(report.building.sumOfRoomPeaksBtuh),
+      note: "Reference totals include untreated outdoor air at each room’s peak. Use roomCoolingPeak and roomHeatingBtuh for room loads. Each unit has its own peak hour.",
     });
     ctx.report(
       "Units at their own peak hour",

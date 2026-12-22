@@ -8,6 +8,7 @@ import {
   leafSpaceIndex,
   siteOf,
   spaceLabel,
+  spaceRoleOf,
   spacesOfZone,
   unitSystemOf,
   type AirTableScope,
@@ -95,9 +96,16 @@ export interface LoadCalculationReport {
     readonly method: string;
   };
   readonly building: {
+    /** Noncoincident sum of room-only peaks, before ventilation and fan heat. */
+    readonly roomOnly: {
+      readonly sensibleBtuh: number | null;
+      readonly latentBtuh: number | null;
+      readonly coolingBtuh: number | null;
+      readonly heatingBtuh: number;
+    };
     readonly roomCount: number;
     readonly floorAreaFt2: number;
-    /** Every room's own peak added up. No unit sees this load at one time. */
+    /** Reference sum with untreated outdoor air at each room’s own peak. */
     readonly sumOfRoomPeaksBtuh: number;
     readonly sensibleBtuh: number;
     readonly latentBtuh: number;
@@ -187,8 +195,12 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   const scope = scopeOf(model, options.scope ?? { kind: "model" });
   if (!scope) return { problem: "The level or zone this report covers no longer exists. Pick another, or report the whole building." };
   const zones = zoneBySpace(model);
-  const asked = options.spaceIds ? new Set(options.spaceIds) : null;
-  const inScope = [...scope.spaceIds].filter((id) => !asked || asked.has(id));
+  const leavesOf = leafSpaceIndex(elements);
+  const asked = options.spaceIds ? new Set<string>(options.spaceIds.flatMap((id) => leavesOf(asElementId(id)))) : null;
+  const inScope = [...scope.spaceIds].filter((id) => {
+    const space = elements[id];
+    return (!asked || asked.has(id)) && space?.kind === "space" && spaceRoleOf(space) !== "plenum";
+  });
   // With no zones at all, every room counts. With zones, a room in none of them is left out and said so.
   const unzoned = zones.size > 0 ? inScope.filter((id) => !zones.has(id)) : [];
   const wanted = new Set(zones.size > 0 ? inScope.filter((id) => zones.has(id)) : inScope);
@@ -216,7 +228,14 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
     const el = elements[id];
     return el?.kind === "space" ? spaceLabel(el) : id;
   };
-  const marksOf = (id: string): string[] => served.filter((s) => (s.spaceIds as readonly string[]).includes(id)).map((s) => s.unit.mark || s.unit.id);
+  const marksBySpace = new Map<string, string[]>();
+  for (const { spaceIds, unit } of served) {
+    for (const id of spaceIds) {
+      const marks = marksBySpace.get(id) ?? [];
+      marks.push(unit.mark || unit.id);
+      marksBySpace.set(id, marks);
+    }
+  }
   const savedIds: ElementId[] = [];
   const rooms: LoadReportRoom[] = worked
     .map((row): LoadReportRoom => {
@@ -227,7 +246,7 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
         ...row,
         label: labelOf(row.spaceId),
         zoneName: zones.get(row.spaceId)?.name ?? null,
-        unitMarks: marksOf(row.spaceId),
+        unitMarks: marksBySpace.get(row.spaceId) ?? [],
         savedCoolingBtuh: saved.coolingTotalBtuh === null ? null : round(saved.coolingTotalBtuh),
         savedHeatingBtuh: saved.heatingTotalBtuh === null ? null : round(saved.heatingTotalBtuh),
       };
@@ -235,6 +254,14 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
     .sort((a, b) => COLLATOR.compare(a.label, b.label) || (a.spaceId < b.spaceId ? -1 : 1));
 
   const floorAreaFt2 = sum(rooms, (r) => r.floorAreaFt2);
+  const totalRoomPeak = (key: "sensibleBtuh" | "latentBtuh" | "totalBtuh") => {
+    let total = 0;
+    for (const r of rooms) {
+      if (!r.roomCoolingPeak) return null;
+      total += r.roomCoolingPeak[key];
+    }
+    return round(total);
+  };
   const cooling = sum(rooms, (r) => r.coolingTotalBtuh);
   const heating = sum(rooms, (r) => r.heatingTotalBtuh);
   const cooled = (of: (c: LoadReportRoom["components"]) => number): number => round(sum(rooms, (r) => of(r.components)));
@@ -305,35 +332,40 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   const atLast = [
     ...detail.units.filter((u) => u.hour === last).map((u) => u.mark),
     ...detail.incompleteUnits.filter((u) => u.roomPeak?.hour === last).map((u) => u.mark),
-    ...rooms.filter((r) => r.peakCoolingHour === last || r.peakRoomSensibleHour === last).map((r) => r.label),
+    ...rooms.filter((r) => r.roomCoolingPeak?.hour === last).map((r) => r.label),
   ];
   if (atLast.length > 0) add("peak_hour", `The cooling peak is at ${hourText(last)} solar time, the last hour worked, so a later peak would not show here. Glass facing northwest can do this. Check the evening hours in EnergyPlus before you size these.`, atLast);
+  add("outdoor_air", "Room loads exclude outdoor air. With separate delivery, check the supply temperature, humidity and flow where the air enters the room or return. Count it only once.");
+  const underPlenum = worked.filter((r) => r.underReturnPlenum).map((r) => labelOf(r.spaceId));
+  add("supply_air", "Lighting counts once in the room. This method omits return plenum heat pickup. Check the return path separately in EnergyPlus before sizing.", underPlenum);
   const unserved = rooms.filter((r) => r.unitMarks.length === 0).map((r) => r.label);
   if (unserved.length > 0) add("rooms", "No unit serves these rooms. Assign their zone to a unit.", unserved);
   if (unzoned.length > 0) add("rooms", "These rooms are in no thermal zone, so they are left out of every total.", unzoned.map(labelOf).sort(COLLATOR.compare));
-  const missing = [...wanted].filter((id) => !worked.some((r) => r.spaceId === id));
+  const workedIds = new Set<string>(worked.map((r) => r.spaceId));
+  const missing = [...wanted].filter((id) => !workedIds.has(id));
   if (missing.length > 0) add("rooms", "These rooms have no floor outline, so they are left out of every total.", missing.map(labelOf).sort(COLLATOR.compare));
   const nonConvex = rooms.filter((r) => !r.isConvex).map((r) => r.label);
   if (nonConvex.length > 0) add("geometry", "These rooms have inside corners. EnergyPlus spreads sun differently in them, so its loads can differ more here.", nonConvex);
 
   // ------------------------------------------------------------------ saved loads
   const engine = basis.solverProvenance;
-  const withSaved = rooms.filter((r) => r.savedCoolingBtuh !== null || r.savedHeatingBtuh !== null);
+  const noSaved = rooms.every((r) => r.savedCoolingBtuh === null && r.savedHeatingBtuh === null);
+  const incomplete = rooms.filter((r) => r.savedCoolingBtuh === null || r.savedHeatingBtuh === null);
   const differ = rooms.filter(
     (r) => doubled.has(r.spaceId) || (r.savedCoolingBtuh !== null && !sameLoad(r.savedCoolingBtuh, r.coolingTotalBtuh)) || (r.savedHeatingBtuh !== null && !sameLoad(r.savedHeatingBtuh, r.heatingTotalBtuh)),
   );
   const status: SavedLoadStatus =
-    withSaved.length === 0 && doubled.size === 0 ? "not_saved" : engine.mode !== "ashrae_design_day_reference" && engine.mode !== "not_run" ? "another_engine" : differ.length > 0 ? "differ" : withSaved.length < rooms.length ? "incomplete" : "agree";
+    noSaved && doubled.size === 0 ? "not_saved" : engine.mode !== "ashrae_design_day_reference" && engine.mode !== "not_run" ? "another_engine" : differ.length > 0 ? "differ" : incomplete.length > 0 ? "incomplete" : "agree";
   const savedMessage: Readonly<Record<SavedLoadStatus, string>> = {
     not_saved: "No loads are saved on these rooms. The load schedules on other sheets stay empty until you run the design-day loads and save them.",
     another_engine: `The loads saved on the rooms come from another run (${engine.label}), so they aren't expected to match this calculation.`,
     differ: `The loads saved on ${differ.length} of ${rooms.length} rooms differ from this calculation, so schedules on other sheets show different numbers. The model changed, someone entered a load, or the run used other settings. Run the design-day loads again and save them.`,
-    incomplete: `${rooms.length - withSaved.length} of ${rooms.length} rooms have no saved loads. Run the design-day loads and save them.`,
+    incomplete: `${incomplete.length} of ${rooms.length} rooms lack saved cooling or heating. Run the design-day loads and save them.`,
     agree: "The loads saved on the rooms agree with this calculation.",
   };
   if (doubled.size > 0) add("saved_loads", "These rooms have more than one calculated load saved, so none is used. Keep one.", rooms.filter((r) => doubled.has(r.spaceId)).map((r) => r.label));
   if (status !== "agree") {
-    const where = status === "differ" ? differ : status === "incomplete" ? rooms.filter((r) => !withSaved.includes(r)) : [];
+    const where = status === "differ" ? differ : status === "incomplete" ? incomplete : [];
     add("saved_loads", savedMessage[status], where.map((r) => r.label));
   }
 
@@ -361,6 +393,12 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
       method: LOAD_REPORT_METHOD,
     },
     building: {
+      roomOnly: {
+        sensibleBtuh: totalRoomPeak("sensibleBtuh"),
+        latentBtuh: totalRoomPeak("latentBtuh"),
+        coolingBtuh: totalRoomPeak("totalBtuh"),
+        heatingBtuh: round(sum(rooms, (r) => r.roomHeatingBtuh)),
+      },
       roomCount: rooms.length,
       floorAreaFt2: round(floorAreaFt2),
       sumOfRoomPeaksBtuh: round(cooling),
@@ -410,7 +448,7 @@ export const loadCalculationReportCalc = defineCalc({
     const report = ctx.model
       ? buildLoadCalculationReport(ctx.model, {
           scope: args.zone_id !== undefined ? { kind: "zone", zoneId: asElementId(args.zone_id) } : args.level_id !== undefined ? { kind: "level", levelId: asElementId(args.level_id) } : { kind: "model" },
-          ...(args.space_ids && args.space_ids.length > 0 ? { spaceIds: args.space_ids } : {}),
+          ...(args.space_ids !== undefined ? { spaceIds: args.space_ids } : {}),
           ...(args.indoor_cooling_f !== undefined ? { indoorCoolingF: args.indoor_cooling_f } : {}),
           ...(args.indoor_heating_f !== undefined ? { indoorHeatingF: args.indoor_heating_f } : {}),
           ...(args.indoor_rh_pct !== undefined ? { indoorRhPct: args.indoor_rh_pct } : {}),
@@ -423,8 +461,8 @@ export const loadCalculationReportCalc = defineCalc({
     return {
       values: [
         { key: "room_count", label: "Rooms", value: building.roomCount, unit: null, cite: [] },
-        { key: "sum_of_room_peaks_btuh", label: "Room cooling peaks added up", value: building.sumOfRoomPeaksBtuh, unit: "Btu/h", cite: [] },
-        { key: "heating_btuh", label: "Heating", value: building.heatingBtuh, unit: "Btu/h", cite: [] },
+        { key: "sum_of_room_peaks_btuh", label: "Cooling peaks with untreated outdoor air added up", value: building.sumOfRoomPeaksBtuh, unit: "Btu/h", cite: [] },
+        { key: "heating_btuh", label: "Heating with untreated outdoor air", value: building.heatingBtuh, unit: "Btu/h", cite: [] },
         { key: "supply_cfm", label: "Room supply airflows added up", value: building.supplyCfm, unit: "cfm", cite: [] },
         { key: "to_confirm", label: "Items to confirm", value: report.toConfirm.length, unit: null, cite: [] },
       ],

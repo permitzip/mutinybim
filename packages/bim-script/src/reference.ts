@@ -5913,13 +5913,17 @@ export interface LoadCalculationReportSpec {
   readonly heatingSupplyDeltaTF?: number;
 }
 
-/** One room of a load calculation report. Loads are at the coil, with the room's outdoor air. */
+/** Room-only peaks exclude ventilation and fan heat. The separate design-day reference includes untreated outdoor air. */
 export interface LoadReportRoom {
   readonly spaceId: string;
   readonly label: string;
   readonly zoneName: string | null;
   readonly unitMarks: readonly string[];
   readonly floorAreaFt2: number;
+  /** Room load at its own peak hour, before outdoor air and fan heat. */
+  readonly roomCoolingPeak: IncompleteUnitLoad["roomPeak"];
+  readonly roomHeatingBtuh: number;
+  /** Design-day reference values with untreated outdoor air, for comparison with saved loads. */
   readonly coolingSensibleBtuh: number;
   readonly coolingLatentBtuh: number;
   readonly coolingTotalBtuh: number;
@@ -5927,9 +5931,6 @@ export interface LoadReportRoom {
   readonly supplyCfm: number;
   readonly airflowGovernedBy: "cooling" | "heating" | "ventilation";
   readonly oaCfm: number;
-  /** Solar hours (0 to 24) of the room's coil peak, and of the peak without outdoor air that sizes its airflow. */
-  readonly peakCoolingHour: number | null;
-  readonly peakRoomSensibleHour: number | null;
   /** The loads saved on the room, or null when none are. */
   readonly savedCoolingBtuh: number | null;
   readonly savedHeatingBtuh: number | null;
@@ -5944,7 +5945,14 @@ export interface LoadCalculationReportResult {
   readonly building: {
     readonly roomCount: number;
     readonly floorAreaFt2: number;
-    /** Every room's own peak added up. Rooms peak at different hours, so this is not a unit's load. */
+    /** Noncoincident sum of room-only peaks, before ventilation and fan heat. */
+    readonly roomOnly: {
+      readonly sensibleBtuh: number | null;
+      readonly latentBtuh: number | null;
+      readonly coolingBtuh: number | null;
+      readonly heatingBtuh: number;
+    };
+    /** Reference sum with untreated outdoor air at each room’s own peak. */
     readonly sumOfRoomPeaksBtuh: number;
     readonly sensibleBtuh: number;
     readonly latentBtuh: number;
@@ -5960,7 +5968,7 @@ export interface LoadCalculationReportResult {
   /** Units whose coil load can't be worked, with the reason and what their rooms need at one hour. */
   readonly incompleteUnits: readonly IncompleteUnitLoad[];
   readonly rooms: readonly LoadReportRoom[];
-  /** What makes up the room peaks. */
+  /** What makes up the reference peaks including untreated outdoor air. */
   readonly parts: readonly { readonly part: string; readonly coolingBtuh: number | null; readonly heatingBtuh: number | null }[];
   /** Whether the loads saved in the model agree with this calculation. */
   readonly savedLoads: { readonly status: "agree" | "differ" | "incomplete" | "not_saved" | "another_engine"; readonly message: string } | null;
