@@ -14,6 +14,7 @@ export {
   AGENT_TASK_CLASSES, agentSystemPrompt, PLAN_INSTRUCTION, runAgent, shortenToolResults, type AgentApply, type AgentEvent,
   type AgentOptions, type AgentResult,
 } from "./loop";
+export { problemNote, redactSecrets, SAME_ERROR_LIMIT, type AgentProblem } from "./problems";
 export { AGENT_RUN_META_KEY, agentRunFrom, agentRunOf, type AgentRun, type AgentRunCost, type AgentRunTokens } from "./provenance";
 export { rehearseOnCopy, type BuildingModel, type CopyRehearsalOptions } from "./rehearsal";
 export { createAgentRunState, type AgentRunState } from "./state";

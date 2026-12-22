@@ -19,6 +19,7 @@ import { verificationOf, type AgentScript } from "./approval";
 import { AGENT_RUN_META_KEY, type AgentRun } from "./provenance";
 import type { AgentRunState } from "./state";
 import { AGENT_TOOLS, type AgentTools, type ToolAnswer } from "./tools";
+import { problemNote, ProblemList, SAME_ERROR_LIMIT, type AgentProblem } from "./problems";
 
 /** The task classes a run routes by; give the router a route for each, or a "default". */
 export const AGENT_TASK_CLASSES = Object.freeze({ plan: "plan", script: "script", review: "review" } as const);
@@ -66,11 +67,13 @@ export interface AgentApply {
 }
 
 export interface AgentResult {
-  /** done: the LLM finished; stopped: a limit or a cancel ended it; failed: an error did. */
+  /** done: the LLM finished; stopped: a limit, a cancel or a problem it cannot fix ended it; failed: an error did. */
   readonly status: "done" | "stopped" | "failed";
-  readonly reason: "finished" | "budget" | "steps" | "aborted" | "refused" | "error";
-  /** The LLM's final answer, or why the run ended. */
+  readonly reason: "finished" | "budget" | "steps" | "aborted" | "refused" | "error" | "problem";
+  /** The LLM's final answer, or why the run ended; ends with "The agent hit a problem: …" when `problems` is not empty. */
   readonly message: string;
+  /** Tool or AI problems the run could not fix (deduplicated, at most a few, keys and tokens cut out). */
+  readonly problems: readonly AgentProblem[];
   readonly steps: number;
   readonly applies: readonly AgentApply[];
   readonly toolCalls: readonly { readonly step: number; readonly name: string; readonly ok: boolean; readonly status: string | null }[];
@@ -139,6 +142,12 @@ function valuesOf(args: Record<string, unknown>): AgentScript["values"] | undefi
   return out;
 }
 
+/** A tool error's words, for telling one repeated error from a new one. */
+function errorOf(answer: ToolAnswer): string {
+  const words = typeof answer.body.message === "string" ? answer.body.message : answer.text || JSON.stringify(answer.body);
+  return words.replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
 const statusOf = (a: ToolAnswer) => (typeof a.body.status === "string" ? a.body.status : null);
 
 function toolLine(name: string, answer: ToolAnswer): string {
@@ -172,17 +181,22 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   let afterApply = false;
   let shortened = false;
   let preview: { args: Record<string, unknown>; script: AgentScript | null } | undefined;
+  const problems = new ProblemList();
+  const repeats = new Map<string, { error: string; count: number }>();
 
-  const end = (status: AgentResult["status"], reason: AgentResult["reason"], message: string): AgentResult => {
+  const end = (status: AgentResult["status"], reason: AgentResult["reason"], said: string): AgentResult => {
+    const note = problemNote(problems.items);
+    const message = note ? `${said}\n\n${note}` : said;
     if (status !== "done") emit({ type: "stopped", step: steps, line: message });
-    return { status, reason, message, steps, applies, toolCalls, receipts: [...state.receipts], agentRun: state.agentRun() };
+    return { status, reason, message, problems: [...problems.items], steps, applies, toolCalls, receipts: [...state.receipts], agentRun: state.agentRun() };
   };
 
   try {
     if (!Number.isSafeInteger(maxSteps) || maxSteps < 1) return end("failed", "error", "maxSteps must be a positive whole number.");
     specs = await tools.list();
   } catch (err) {
-    return end("failed", "error", `The tools could not be listed: ${err instanceof Error ? err.message : String(err)}`);
+    problems.add("tool", `the core tools could not be listed (${err instanceof Error ? err.message : String(err)})`);
+    return end("failed", "error", "The tools could not be listed.");
   }
   for (const s of specs) offered.add(s.name);
 
@@ -214,7 +228,9 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
         }
         if (isLlmError(err) && err.kind === "budget") return end("stopped", "budget", `Stopped: ${err.message}`);
         if (options.signal?.aborted || (isLlmError(err) && err.kind === "aborted")) return end("stopped", "aborted", "Stopped: the run was cancelled.");
-        return end("failed", "error", `The AI call failed: ${isLlmError(err) ? PLAIN_WORDS[err.kind] : "Unexpected provider error."}`);
+        const words = isLlmError(err) ? PLAIN_WORDS[err.kind] : "Unexpected provider error.";
+        problems.add("model", `the AI could not answer (${words})`);
+        return end("failed", "error", "The AI call failed.");
       }
     }
   }
@@ -247,6 +263,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     nudges = 0;
 
     const results: Part[] = [];
+    let stuck: { tool: string; error: string } | undefined;
     for (const tc of reply.toolCalls) {
       if (options.signal?.aborted) return end("stopped", "aborted", "Stopped: the run was cancelled.");
       const args = isObject(tc.input) ? tc.input : null;
@@ -282,6 +299,12 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
               && isObject(next.args) && next.args.model_id === modelId ? { args: next.args, script } : undefined;
           }
         }
+        const error = answer.isError ? errorOf(answer) : null;
+        const seen = repeats.get(tc.name);
+        if (error === null) repeats.delete(tc.name);
+        else if (seen?.error === error) seen.count++;
+        else repeats.set(tc.name, { error, count: 1 });
+        if (error !== null && (repeats.get(tc.name)?.count ?? 0) >= SAME_ERROR_LIMIT) stuck = { tool: tc.name, error };
         if (tc.name === AGENT_TOOLS.apply) {
           const apply = recordApply(steps, args, answer, meta?.[AGENT_RUN_META_KEY] as AgentRun);
           applies.push(apply);
@@ -296,6 +319,10 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
       results.push({ type: "tool-result", callId: tc.id, output: clip(text, resultChars), ...(answer.isError ? { isError: true } : {}) });
     }
     messages.push({ role: "tool", parts: results });
+    if (stuck) {
+      problems.add(stuck.tool === AGENT_TOOLS.reference ? "reference" : "tool", `${stuck.tool} failed ${SAME_ERROR_LIMIT} times in a row with the same error (${stuck.error})`);
+      return end("stopped", "problem", `Stopped: ${stuck.tool} kept failing the same way, so trying again would not help.`);
+    }
   }
 
   function recordApply(step: number, args: Record<string, unknown>, answer: ToolAnswer, agentRun: AgentRun): AgentApply {

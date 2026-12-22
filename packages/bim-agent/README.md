@@ -47,6 +47,13 @@ stops the run cleanly (`status: "stopped"`, `reason: "budget"`) with every
 receipt so far. A step limit does the same (`reason: "steps"`). A full context
 shortens older tool answers once and retries.
 
+A problem the LLM cannot fix by writing a better script (a core tool failing
+the same way three times in a row, an AI endpoint it cannot reach, a kit
+reference that is not there) stops the run (`reason: "problem"`, or `"error"`
+for the AI) instead of retrying until the step limit: the result lists it in
+`problems: [{ kind, what }]` (deduplicated, at most five, keys and tokens cut
+out) and the summary ends with one plain line, "The agent hit a problem: …".
+
 ## Approval
 
 The agent never approves its own edits. The host owns the gate; the loop's
