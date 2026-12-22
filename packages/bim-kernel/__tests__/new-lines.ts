@@ -25,12 +25,16 @@ export interface Rise {
 /** Every match of `patterns` in `source`, one hit per match. */
 export function hitsIn(file: string, source: string, patterns: readonly RegExp[]): Hit[] {
   const lines = source.split("\n");
-  return patterns.flatMap((pattern) =>
-    [...source.matchAll(pattern)].map((match) => {
-      const line = source.slice(0, match.index).split("\n").length;
-      return { file, line, text: (lines[line - 1] ?? "").trim() };
-    }),
-  );
+  // matchAll walks forward within each pattern, including matches that span lines.
+  // Advance once per line instead of splitting the whole prefix again for every hit.
+  return patterns.flatMap((pattern) => {
+    let line = 0;
+    let end = lines[0]!.length;
+    return [...source.matchAll(pattern)].map((match) => {
+      while (match.index > end) end += 1 + lines[++line]!.length;
+      return { file, line: line + 1, text: lines[line]!.trim() };
+    });
+  });
 }
 
 function git(root: string, ...args: string[]): string | null {

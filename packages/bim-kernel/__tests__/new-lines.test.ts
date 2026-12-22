@@ -57,3 +57,8 @@ it("lists every match, with the counts, when Git can't tell which is new", () =>
   expect(where(2)).toEqual(["  a.ts went from 2 to 3. Look for what you added among:", "  a.ts:1: bad one", "  a.ts:2: bad three", "  a.ts:4: bad two"]);
   expect(where(0)).toEqual(["  a.ts:1: bad one", "  a.ts:2: bad three", "  a.ts:4: bad two"]);
 });
+
+it("keeps line numbers across CRLF, blank lines, multiline matches and a fresh pattern", () => {
+  const hits = hitsIn("x", "one\r\n\ntwo\nthree\n", [/two\nthree|three/g, /one|three/g, /$/g]);
+  expect(hits.map(({ line, text }) => [line, text])).toEqual([[3, "two"], [1, "one"], [4, "three"], [5, ""]]);
+});
