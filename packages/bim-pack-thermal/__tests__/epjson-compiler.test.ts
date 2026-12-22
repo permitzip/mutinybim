@@ -176,7 +176,7 @@ describe("EnergyPlus coincident vertex threshold", () => {
     expect(result.ok).toBe(false);
     expect(result.errors).toContainEqual(expect.objectContaining({
       code: "polygon_short_edge", path: expect.stringMatching(/^BuildingSurface:Detailed\..+\.vertices$/),
-      message: expect.stringContaining("10 mm"),
+      message: expect.stringContaining("0.006 m apart in epJSON, below the EnergyPlus 10 mm threshold"),
     }));
     expect(result.warnings.filter((w) => w.code === "polygon_short_edge")).toHaveLength(2);
     expect(validateEpJsonDocument(jog(10))).toEqual({ ok: true, errors: [], warnings: [] });

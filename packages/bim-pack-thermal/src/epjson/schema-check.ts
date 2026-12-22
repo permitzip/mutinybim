@@ -103,11 +103,10 @@ function checkCoincidentVertices(
     const collapses = pts.length === 3 || (pts.length === 4 && lengthM((i + 2) % 4) < minEdgeM);
     const effect = collapses ? "The face collapses below three vertices." : "EnergyPlus may remove a vertex.";
     const target = collapses ? errors : warnings;
-    const gapMm = Number((length * 1000).toPrecision(6));
     target.push({
       code: "polygon_short_edge",
       path,
-      message: `Vertices ${i + 1} and ${(i + 1) % pts.length + 1} are ${gapMm} mm apart, below the EnergyPlus 10 mm threshold. ${effect} Check the boundary before simulation.`,
+      message: `Vertices ${i + 1} and ${(i + 1) % pts.length + 1} are ${length} m apart in epJSON, below the EnergyPlus 10 mm threshold. ${effect} Check the boundary before simulation.`,
     });
     return;
   }
