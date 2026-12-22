@@ -7229,14 +7229,14 @@ export default defineScript({
 
 ## High-lift sectional door clearance
 
-A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.
+A synthetic 15 in high-lift door with six panels, fixed clearance zones and a 2860 mm duct that ends 70 mm inside each rail while entering headroom by 200 mm.
 
 Run it: `npm run example -- sectional-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sectional-door.ts`](../../packages/bim-script/examples/sectional-door.ts).
 
 ```ts
 /**
- * A generic high-lift sectional door with a supply duct passing the overhead
- * track. Its bare body clears the track body by 70 mm and intrudes 200 mm into the
+ * A generic high-lift sectional door with a supply duct between the overhead
+ * tracks. Its 2860 mm length clears each rail by 70 mm and intrudes 200 mm into the
  * headroom zone. The clearances are synthetic planning values, not manufacturer data.
  *
  * Run it with `npm run example -- sectional-door`.
@@ -7281,13 +7281,39 @@ export default defineScript({
       height: units.mm(3289),
       insulation: null,
       points: [
-        { x: units.mm(204300), y: units.mm(101000) },
-        { x: units.mm(207700), y: units.mm(101000) },
+        { x: units.mm(204570), y: units.mm(101000) },
+        { x: units.mm(207430), y: units.mm(101000) },
       ],
     });
     ctx.report("High-lift headroom check", checks.clashReport(ctx, { ids: [door], types: ["clearance"], scope: "touched", detail: "full" }));
     ctx.note({ publicNote: `Sectional door ${door} carries fixed high-lift clearance zones for lint review.` });
     ctx.label("High-lift sectional door clearances");
+  },
+});
+```
+
+## The Garage · moving door panels
+
+Read Showcase A-109 and check six moving panels against the supply duct. Compare a hypothetical 300 mm rise. A height bound checks the entire ideal sweep, including the joins.
+
+Run it: `npm run example -- the-garage --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/the-garage.ts`](../../packages/bim-script/examples/the-garage.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Open Showcase A-109. Compare a hypothetical 300 mm rise without editing the duct.
+import { defineScript, units, workcells } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  async run(ctx) {
+    const result = await workcells.checkSectionalDuct(ctx, "showcase-ohdoor-door", "showcase-ohdoor-duct-s1");
+    ctx.report("The Garage · OH-1 against its supply duct", { ...result });
+    if (result.state === "blocked") {
+      const raised = await workcells.checkSectionalDuct(ctx, result.doorId, result.ductId, units.mm(300));
+      ctx.report("What if the duct rose 300 mm? No edits made", { ...raised });
+    }
   },
 });
 ```

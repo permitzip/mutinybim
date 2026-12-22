@@ -43,6 +43,18 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("runs The Garage as a read-only report on Showcase A-109 through the core tools", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["the-garage"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
+    expect(result.report?.[0]?.value).toMatchObject({
+      state: "blocked", search: "quick", evidence: "point", doorId: "showcase-ohdoor-door", ductId: "showcase-ohdoor-duct-s1",
+      phasesTotal: 14, contact: { panel: "S6 panel" },
+    });
+    expect(result.report?.[1]?.value).toMatchObject({
+      state: "separated", evidence: "height_bound", hypotheticalRaiseMm: 300, phasesChecked: 14, contact: null,
+      envelope: { continuous: true, verticalGapLowerBoundMm: 86 },
+    });
+  }, 60000);
+
   it("previews symbol-less controls once without counting them as duplicates", async () => {
     const source = `import { defineScript, parts, units } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {

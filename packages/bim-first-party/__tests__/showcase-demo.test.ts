@@ -18,7 +18,7 @@ import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
-import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
+import { activeClassRegistry, classSolidsOf, buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { decodeFeatureLineRecord } from "@permitzip/bim-pack-civil";
@@ -925,7 +925,72 @@ describe("createShowcaseDemoModel", () => {
     expect(clashes).toEqual([]);
   });
 
-  it("seeds the A-109 duct 70 mm above the specified track and 200 mm into the headroom zone", () => {
+  it("replays The Garage against A-109 and distinguishes lifting the duct from losing it", async () => {
+    const { defineScript, runScript, sliceModel, workcells } = await import("@permitzip/bim-script");
+    const { default: script } = await import("../../bim-script/examples/the-garage");
+    const read = async (input: typeof model) => {
+      const output = await runScript(script, { slice: sliceModel(input, { all: true }), values: {}, scriptHash: "sha256:garage" });
+      return output.report?.[0]?.value;
+    };
+    const duct = model.elements["showcase-ohdoor-duct-s1"];
+    if (duct?.kind !== "run_segment") throw new Error("Missing A-109 duct");
+    expect(await read(model)).toMatchObject({ state: "blocked", phasesTotal: 14,
+      search: "quick", evidence: "point", phasesChecked: 5, unresolvedPhases: [1, 2, 3, 4, 5],
+      contact: { phase: 5, panel: "S6 panel", travelBand: [expect.closeTo(0.39616, 4), expect.closeTo(0.39616, 4)] } });
+    const raised = { ...duct, start: { ...duct.start, z: duct.start.z + 300 }, end: { ...duct.end, z: duct.end.z + 300 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: raised } })).toMatchObject({
+      state: "separated", evidence: "height_bound", phasesChecked: 14, unresolvedPhases: [], contact: null,
+      envelope: { continuous: true, panelTopBoundMm: 3314, ductBottomMm: 3400, verticalGapLowerBoundMm: 86 } });
+    const twelveInch = { ...raised, size: { ...raised.size, height: 304.8 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: twelveInch } })).toMatchObject({
+      state: "separated", evidence: "height_bound", envelope: { verticalGapLowerBoundMm: expect.closeTo(133.6, 5) } });
+    const touching = { ...duct, start: { ...duct.start, z: 3514 }, end: { ...duct.end, z: 3514 } };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: touching } })).toMatchObject({
+      state: "not_proven", envelope: { verticalGapLowerBoundMm: 0 } });
+    const gone = { ...duct, phaseCreated: "phase-existing", phaseDemolished: "phase-new" };
+    expect(await read({ ...model, elements: { ...model.elements, [duct.id]: gone } })).toMatchObject({
+      state: "not_proven", phasesChecked: 0, reason: expect.stringContaining("construction phase"),
+    });
+    // A single panel initially inside a duct lets detailed search demonstrate
+    // a verified interval without spending the full six-panel search budget.
+    const door = model.elements["showcase-ohdoor-door"];
+    if (door?.kind !== "opening") throw new Error("Missing A-109 door");
+    const one = { ...door, values: { ...door.values, "architecture.sectional_section_count": 1 } };
+    const low = { ...duct, start: { ...duct.start, y: 50085, z: 1200 }, end: { ...duct.end, y: 50085, z: 1200 } };
+    const trial = { ...model, elements: { ...model.elements, [duct.id]: low, [door.id]: one } };
+    // A short modeled rail cannot support the assumed full travel, even
+    // when the duct height alone would be enough to rule out contact.
+    const short = { ...one, values: { ...one.values, "architecture.keep_out_backroom_mm": 2818 } };
+    expect(await read({ ...trial, elements: { ...trial.elements, [door.id]: short, [duct.id]: raised } })).toMatchObject({
+      state: "not_proven", evidence: "none", reason: expect.stringContaining("backroom"),
+    });
+    // Move the fill and the duct together on both sides of the wall. The
+    // closed panel centre is 100 + 37.5 - 25 - 25.5 = 87 from the fill axis.
+    for (const side of [-1, 1]) {
+      const shifted = { ...one, values: { ...one.values, "host.side": side, "opening.fill_offset_mm": -400 * side } };
+      const y = 50000 + side * (87 - 400);
+      const narrow = { ...low, size: { ...low.size, width: 20 }, start: { ...low.start, y }, end: { ...low.end, y } };
+      expect(await read({ ...trial, elements: { ...trial.elements, [duct.id]: narrow, [door.id]: shifted } })).toMatchObject({
+        state: "blocked", contact: { phase: 1, panel: "S1 panel" },
+      });
+    }
+    const report = defineScript({
+      kind: "report", reads: { all: true }, parameters: {},
+      async run(ctx) {
+        const result = await workcells.checkSectionalDuct(ctx, one.id, low.id, undefined, "detailed");
+        ctx.report("Detailed", { ...result });
+      },
+    });
+    const detailed = await runScript(report, { slice: sliceModel(trial, { all: true }), values: {}, scriptHash: "sha256:garage-detail" });
+    expect(detailed.report?.[0]?.value).toMatchObject({
+      state: "blocked", search: "detailed", evidence: "interval", contact: { phase: 1, panel: "S1 panel" },
+    });
+    const elements = { ...model.elements };
+    delete elements[duct.id];
+    expect(await read({ ...model, elements })).toMatchObject({ state: "not_proven", phasesChecked: 0, contact: null });
+  }, 60000);
+
+  it("seeds the A-109 duct 70 mm inside each specified track and 200 mm into the headroom zone", () => {
     const door = model.elements["showcase-ohdoor-door"];
     const duct = model.elements["showcase-ohdoor-duct-s1"];
     const doorType = model.elements["showcase-ohdoor-high-lift"];
@@ -951,15 +1016,20 @@ describe("createShowcaseDemoModel", () => {
     const zones = openingKeepOutZones(model, door);
     const headroom = zones.find((zone) => zone.id === "headroom");
     if (!headroom) throw new Error("A-109 sectional door has no headroom zone");
-    const headroomMm = doorType.values?.["architecture.keep_out_headroom_mm"];
-    if (typeof headroomMm !== "number") throw new Error("A-109 has no headroom dimension");
-    const trackTopMm = headroom.bottomMm + Math.max(0, headroomMm - 270);
     const level = model.elements[duct.levelId];
     if (level?.kind !== "level") throw new Error("A-109 duct level is missing");
     const ductBottomMm = level.elevationMm + duct.start.z - duct.size.height / 2;
     expect(level.id).toBe("L1");
-    expect(trackTopMm).toBe(3030);
-    expect(ductBottomMm - trackTopMm).toBe(70);
+    const body = classSolidsOf(door, { elements: model.elements, floorMm: level.elevationMm }, activeClassRegistry());
+    const rails = body?.flatMap(({ shape }) => shape.form === "prism" && shape.z1 === 3275.5
+      ? [shape.outline.map(p => p.x)] : []);
+    expect(rails).toHaveLength(2);
+    const railEnds = body?.flatMap(({ shape }) => shape.form === "prism" && shape.z1 === 3275.5
+      ? [Math.max(...shape.outline.map(p => p.y))] : []);
+    expect(railEnds).toEqual([52919, 52919]); // Full-open roller reaches 50,100 + 37.5 + 381 + 2,400.
+    expect(duct.start.x - Math.max(...(rails?.[0] ?? []))).toBe(70);
+    expect(Math.min(...(rails?.[1] ?? [])) - duct.end.x).toBe(70);
+    expect(ductBottomMm).toBe(3100);
     expect(headroom.topMm - ductBottomMm).toBe(200);
 
     // The architectural plan template hides ducts. Prove the two long edges
@@ -968,9 +1038,9 @@ describe("createShowcaseDemoModel", () => {
       buildViewScene(model, viewId).scene.primitives.filter(p => p.kind === "line"
         && Math.abs(Math.abs(p.a.x - p.b.x) * scale - width) < 0.1
         && Math.abs(Math.abs(p.a.y - p.b.y) * scale - height) < 0.1);
-    expect(edges("view-ohdoor-high-lift", 24, 3400, 0)).toHaveLength(2);
+    expect(edges("view-ohdoor-high-lift", 24, 2860, 0)).toHaveLength(2);
     // Both pairs of plan guides run to the same depth as the 3D tracks, regardless of the hole.
-    expect(edges("view-ohdoor-high-lift", 24, 0, 2019)).toHaveLength(4);
+    expect(edges("view-ohdoor-high-lift", 24, 0, 2819)).toHaveLength(4);
     expect(edges("view-ohdoor-track-section", 12, duct.size.width, duct.size.height)).toHaveLength(2);
   });
 
