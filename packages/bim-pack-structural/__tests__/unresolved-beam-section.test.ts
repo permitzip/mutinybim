@@ -143,6 +143,19 @@ describe("unresolved steel beam sections", () => {
     expect(beamSectionUnresolved(current, member)).toBeNull();
   });
 
+  it("checks a W8X10 against its real flange and web thicknesses", () => {
+    if (beam.kind !== "beam") throw new Error("missing beam");
+    const member = { ...beam, sectionName: "W8X10" };
+    const shape = STEEL_BEAM_BODY.solids(member, { elements: { ...model.elements, sample: member }, floorMm: 0 })?.[0]?.shape;
+    if (shape?.form !== "prisms") throw new Error("missing steel shape");
+    const [top, web, bottom] = shape.blocks;
+    if (!top || !web || !bottom) throw new Error("missing steel plates");
+    expect(top.z1 - top.z0).toBeCloseTo(0.205 * 25.4, 5);
+    expect(bottom.z1 - bottom.z0).toBeCloseTo(0.205 * 25.4, 5);
+    const edges = web.outline.map(point => point.y);
+    expect(Math.max(...edges) - Math.min(...edges)).toBeCloseTo(0.17 * 25.4, 5);
+  });
+
   it("keeps catalogue sections' normal clash body", () => {
     const known = { ...beam, sectionName: "W14X22" } as BimElement;
     const solids = STEEL_BEAM_BODY.solids(known, { elements: { ...model.elements, sample: known }, floorMm: 0 });

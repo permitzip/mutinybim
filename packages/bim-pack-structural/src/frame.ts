@@ -188,6 +188,18 @@ export function sectionNameOf(elements: Elements, el: BimElement): string | null
   return label;
 }
 
+/** Resolve through the same instance, type and legacy-label ordering in checks, solids and plans. */
+export function steelSectionOf(elements: Elements, el: BimElement) {
+  const name = sectionNameOf(elements, el);
+  return name ? sectionById(name) : null;
+}
+
+/** The steel or precast section before any flange width override. */
+export function memberSectionOf(elements: Elements, el: BimElement): MemberSection | null {
+  const name = sectionNameOf(elements, el);
+  return name ? memberSectionById(name) : null;
+}
+
 const nameOf = (el: BimElement & { readonly values?: Readonly<Record<string, unknown>> }, fallback: string) => textValue(el, "mark") ?? fallback;
 
 function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
@@ -320,7 +332,7 @@ function read(elements: Elements): Frame {
       startZMm: at.z0 + p.startOffsetMm,
       endZMm: at.z0 + p.endOffsetMm,
       sectionName,
-      section: sectionAt(memberSectionById(sectionName), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)),
+      section: sectionAt(memberSectionOf(elements, b), elementTypeValue(elements, b, STRUCT_KEYS.flangeWidth)),
       elasticModulus,
       invalidElasticModulus,
       startSupportId: supportId(startRaw),
@@ -337,7 +349,7 @@ function read(elements: Elements): Frame {
       continue;
     }
     const sectionName = sectionNameOf(elements, c) ?? "";
-    columns.push({ ...column, sectionName, section: memberSectionById(sectionName) });
+    columns.push({ ...column, sectionName, section: memberSectionOf(elements, c) });
   }
 
   for (const k of elementsOfKind(elements, "component")) {

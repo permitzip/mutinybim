@@ -1,9 +1,8 @@
 import { memberSectionOutline, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue, type RuleContext } from "@permitzip/bim-pack/runtime";
-import { frameSupportsOf, sectionNameOf, STRUCT_KEYS, type FrameSupportColumn } from "./frame";
+import { frameSupportsOf, sectionNameOf, steelSectionOf, STRUCT_KEYS, type FrameSupportColumn } from "./frame";
 import { supportBearings } from "./load-path";
 import { beamsUnderPost, nameOf } from "./member-checks";
-import { sectionById } from "./sections";
 
 /**
  * What a column bears on, as two rules under their own ids, since a finding is
@@ -121,8 +120,8 @@ export function beamSectionUnresolved(model: ModelState, el: BimElement): Struct
   if (el.kind !== "beam" || el.classId !== "struct.beam_steel") return null;
   // A valid imported section supplies its own clash geometry even without a catalogue match.
   if (memberSectionOutline(el)) return null;
+  if (steelSectionOf(model.elements, el)) return null;
   const sectionName = sectionNameOf(model.elements, el);
-  if (sectionName && sectionById(sectionName)) return null;
   const placement = elementPlacementOf(model.elements, el)?.placement;
   const levelId = placement?.levelId ?? "";
   const level = model.elements[levelId];

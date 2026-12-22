@@ -1,7 +1,7 @@
 import { beamTopZ, columnVerticalSpan, convexSections as kernelConvexSections, extrudeSection, memberSectionOutline, sweptSectionPieces, type BimElement, type ClassSolidPart, type ClassSolidsRow, type ConvexLoft, type Vec2 } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
-import { pedestalHeightMm, pedestalIsRound, sectionNameOf, STRUCT_KEYS } from "./frame";
+import { pedestalHeightMm, pedestalIsRound, sectionNameOf, steelSectionOf as sectionOf, STRUCT_KEYS } from "./frame";
 import { STRUCTURAL_MATERIAL } from "./materials";
 import { sectionById } from "./sections";
 import { BLOCKOUTS_KEY, blockedOutSweep, readBlockouts, type Blockout } from "./blockouts";
@@ -56,11 +56,6 @@ function rectPoly(c: Vec2, x0: number, x1: number, y0: number, y1: number, cos: 
   return [rotPoint(c, x0, y0, cos, sin), rotPoint(c, x1, y0, cos, sin), rotPoint(c, x1, y1, cos, sin), rotPoint(c, x0, y1, cos, sin)];
 }
 
-function sectionOf(elements: Elements, el: BimElement) {
-  const name = sectionNameOf(elements, el);
-  return name ? sectionById(name) : null;
-}
-
 /** Physical catalogue dimensions, independent of the minimum thickness used for display. */
 function steelProfile(name: string, column = false) {
   const sec = sectionById(name);
@@ -95,8 +90,9 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     if (!sec) return [];
     const depth = to(sec.depth, "mm");
     const bf = to(sec.flangeWidth, "mm");
-    const tf = Math.max(10, to(sec.flangeThickness, "mm"));
-    const tw = Math.max(8, to(sec.webThickness, "mm"));
+    // Display minima cannot change the clearance available inside the section.
+    const tf = to(sec.flangeThickness, "mm");
+    const tw = to(sec.webThickness, "mm");
     const p = el.placement?.kind === "line" ? el.placement : null;
     const startOff = p?.startOffsetMm ?? 0;
     const endOff = p?.endOffsetMm ?? 0;
@@ -121,7 +117,7 @@ export const STEEL_BEAM_BODY: ClassSolidsRow = {
     const t = tilt ? { tilt0: tilt, tilt1: tilt } : {};
     const parts: ClassSolidPart[] = [
       {
-        ...(sec ? { resolvedSection: true as const } : {}),
+        resolvedSection: true,
         shape: {
           form: "prisms",
           category: "structure",
