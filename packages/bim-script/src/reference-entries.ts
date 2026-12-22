@@ -3352,10 +3352,10 @@ export default defineScript({
   },
   {
     name: "electrical.runExteriorPhotometrics",
-    summary: "Exterior site lighting footcandle grid, property-line trespass, BUG rating & luminaire schedule (`electrical.photometrics_site`).",
-    signature: "runExteriorPhotometrics(ctx: ScriptContext, spec?: ExteriorPhotometricsSpec): unknown",
+    summary: "Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`). PASS needs a sampled property line and at least one zone with samples in every zone. See site-photometrics for NOT CHECKED results.",
+    signature: "runExteriorPhotometrics(ctx: ScriptContext, spec?: ExteriorPhotometricsSpec): RunResult",
     example: layout(`    const res = electrical.runExteriorPhotometrics(ctx, { gridSpacing: units.ft(10), maxPropertyLineFc: 0.5 });\n    ctx.report("Exterior photometrics", res);`, '{ levels: true, kinds: ["part", "zone", "slab", "civil.grading_surface"], calc: ["electrical.photometrics_site"] }'),
-    topics: ["exterior lighting", "site photometrics", "pole light", "bug rating", "dark sky", "light trespass", "parking lighting"],
+    topics: ["exterior lighting", "site photometrics", "pole light", "bug rating", "dark sky", "light trespass", "parking lighting", "property line spill", "exterior photometrics", "site lighting"],
   },
   {
     name: "electrical.enablePhotometricOverlay",

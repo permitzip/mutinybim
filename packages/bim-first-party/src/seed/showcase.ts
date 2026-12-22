@@ -7300,7 +7300,7 @@ function buildShowcase(modelId: string): ModelState {
           showContours: true,
           showGridValues: true,
           showFailingHighlights: true,
-          gridSpacingFt: 12,
+          gridSpacingFt: 6, // Match the sample points in the live C-105 summary.
           contourLevels: [0.5, 1.0, 2.0, 4.0],
         },
       },

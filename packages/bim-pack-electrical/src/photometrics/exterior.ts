@@ -133,6 +133,8 @@ export interface ExteriorSitePhotometricsResult {
   readonly overallMaxMinRatio: number;
   readonly overallAvgMinRatio: number;
   readonly gridPoints: readonly PhotometricGridPoint[];
+  /** A complete site check needs a sampled perimeter and samples in every calculation zone. */
+  readonly status: "pass" | "fail" | "not_checked";
   readonly passZones: boolean;
   readonly pass: boolean;
   readonly elapsedMs: number;
@@ -287,7 +289,7 @@ export function evaluateExteriorSitePhotometrics(
   model: ModelState,
   options: ExteriorSitePhotometricsOptions = {},
 ): ExteriorSitePhotometricsResult {
-  const canMemo = !options.zones && !options.propertyLine;
+  const canMemo = !options.zones && !options.zonesOnly && !options.propertyLine;
   const cacheKey = canMemo
     ? `${options.gridSpacingFt ?? 10}|${options.propertyLineSpacingFt ?? 10}|${options.maxPropertyLineFc ?? 0.5}|${options.targetAvgFc ?? 1.0}|${options.targetMinFc ?? 0.2}|${options.maxToMinRatio ?? 15}|${options.includeBuildingShadows ?? true}`
     : null;
@@ -532,7 +534,7 @@ export function evaluateExteriorSitePhotometrics(
       targetAvgFc: tz.targetAvgFc,
       targetMinFc: tz.targetMinFc,
       maxToMinLimit: tz.maxUniformityRatio,
-      pass: failReasons.length === 0,
+      pass: pts.length > 0 && failReasons.length === 0,
       failReasons,
       gridPoints: pts,
     });
@@ -593,8 +595,11 @@ export function evaluateExteriorSitePhotometrics(
   const overallMaxMinRatio = safeOverallMin > 0.01 ? roundNum(safeOverallMax / safeOverallMin, 1) : safeOverallMax > 0 ? 999 : 1;
   const overallAvgMinRatio = safeOverallMin > 0.01 ? roundNum(overallAvgFc / safeOverallMin, 1) : overallAvgFc > 0 ? 999 : 1;
   const avgSpillFc = propertyLinePoints.length > 0 ? roundNum(sumSpillFc / propertyLinePoints.length, 2) : 0;
-  const passSpillLight = spillViolations === 0;
-  const passZones = zoneSummaries.every((z) => z.pass);
+  const passSpillLight = propertyLinePoints.length > 0 && spillViolations === 0;
+  const passZones = zoneSummaries.length > 0 && zoneSummaries.every((z) => z.pass);
+  const pass = passZones && passSpillLight;
+  // Missing samples cannot clear a site or conceal an observed violation.
+  const failed = spillViolations > 0 || zoneSummaries.some((z) => z.failReasons.length > 0);
 
   const result: ExteriorSitePhotometricsResult = {
     gridSpacingFt,
@@ -617,7 +622,8 @@ export function evaluateExteriorSitePhotometrics(
     overallAvgMinRatio,
     gridPoints: allGridPoints,
     passZones,
-    pass: passZones && passSpillLight,
+    pass,
+    status: pass ? "pass" : failed ? "fail" : "not_checked",
     elapsedMs: Date.now() - t0,
   };
 

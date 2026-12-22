@@ -872,6 +872,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "generator", "transfer switch", "ats", "ups", "inverter", "standby", "emergency", "life safety", "one-line", "electrical.standby", "add-on read"],
   },
   {
+    name: "site-photometrics",
+    title: "Exterior site lighting status",
+    builds: "Reads the site lighting status and issues on a 6 ft grid. Expect NOT CHECKED on an empty site. Showcase C-105 supplies the sampled zones and parcel for a passing control.",
+    topics: ["site photometrics", "exterior lighting", "property line spill", "missing samples"],
+  },
+  {
     name: "school-lighting",
     title: "School lighting minimum",
     builds: "Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.",

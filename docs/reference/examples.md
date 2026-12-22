@@ -12060,6 +12060,35 @@ function buildTree(ctx: ScriptContext): void {
 }
 ```
 
+## Exterior site lighting status
+
+Reads the site lighting status and issues on a 6 ft grid. Expect NOT CHECKED on an empty site. Showcase C-105 supplies the sampled zones and parcel for a passing control.
+
+Run it: `npm run example -- site-photometrics`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/site-photometrics.ts`](../../packages/bim-script/examples/site-photometrics.ts).
+
+```ts
+/**
+ * Read the site lighting status using the same grid as Showcase C-105.
+ * On a blank model the expected result is NOT CHECKED. The issues explain
+ * what to add before the calculation can assess the site.
+ */
+import { defineScript, electrical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, calc: ["electrical.photometrics_site"] },
+  parameters: {},
+  run(ctx) {
+    const result = electrical.runExteriorPhotometrics(ctx, { gridSpacing: units.ft(6) });
+    if (!result.ok) throw new Error(result.reason);
+    ctx.report("Site photometrics", {
+      status: result.run.values.find((v) => v.key === "status")?.value,
+      issues: result.run.issues.map((issue) => issue.message),
+    });
+  },
+});
+```
+
 ## School lighting minimum
 
 Checks a school or university general lighting minimum from 1,000 ft² using NEC 2020 Table 220.12. Reports 3,000 VA including continuous loading, separately from panel demand.
