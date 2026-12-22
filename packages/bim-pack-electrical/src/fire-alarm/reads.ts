@@ -3,6 +3,7 @@ import type { BimElement, ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { ElectricalPackRead } from "../agent-tools";
 import { fireAlarmRoleOf, fireAlarmCircuits } from "./model";
+import { notificationInventory } from "./notification";
 import { FIRE_ALARM_BATTERY_METHOD, FIRE_ALARM_LOAD_NOTE, FIRE_ALARM_VOLTAGE_DROP_METHOD, fireAlarmBatteryCapacity, fireAlarmPanelLoads, fireAlarmVoltageDrop } from "./power";
 
 /**
@@ -12,6 +13,7 @@ import { FIRE_ALARM_BATTERY_METHOD, FIRE_ALARM_LOAD_NOTE, FIRE_ALARM_VOLTAGE_DRO
  */
 
 const KINDS = ["part", "part_type", "service_link"] as const;
+const NOTIFICATION_KINDS = ["level", "part", "part_type", "room", "space"] as const;
 const num = (what: string) => z.number().finite().describe(what);
 
 const LOADS_INPUT = z.object({ panel: z.string().min(1).max(200).optional().describe("One fire-alarm panel (mark or id); absent: every panel.") }).strict();
@@ -42,6 +44,8 @@ function panelKey(elements: ModelState["elements"], key: string): string | null 
   const hit = Object.values(elements).find((el: BimElement) => el.kind === "part" && fireAlarmRoleOf(elements, el) === "panel" && (el.id === key || el.mark.trim().toLowerCase() === k));
   return hit?.id ?? null;
 }
+
+const NOTIFICATION_INPUT = z.object({ space: z.string().min(1).max(200).optional().describe("One space (id, number or name); absent: every space.") }).strict();
 
 export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
   {
@@ -86,6 +90,22 @@ export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
       if (id === null) return { refused: `No fire-alarm panel "${parsed.data.panel}".` };
       const { panel: _panel, ...rest } = parsed.data;
       return fireAlarmBatteryCapacity(model.elements, { panelId: id, ...rest });
+    },
+  },
+  {
+    id: "fire_alarm.notification",
+    label: "Notification appliances by space with the visual and audible outputs each declares; coverage always unverified",
+    run(model, input, scope) {
+      const parsed = NOTIFICATION_INPUT.safeParse(input ?? {});
+      if (!parsed.success) return issues(parsed.error);
+      const missing = scope ? NOTIFICATION_KINDS.filter((k) => !scope.holdsAll(k)) : [];
+      if (missing.length > 0) return { refused: `Where an appliance stands follows every level, space and part, and this script's reads don't bring every ${missing.join(", ")}. Add them to reads.kinds, or read the whole model.` };
+      const inventory = notificationInventory(model.elements);
+      const key = parsed.data.space?.trim().toLowerCase();
+      if (key === undefined) return inventory;
+      const spaces = inventory.spaces.filter((s) => s.spaceId === parsed.data.space || [s.space, s.number, s.name].some((v) => v.trim().toLowerCase() === key));
+      if (spaces.length === 0) return { refused: `No space "${parsed.data.space}".` };
+      return { ...inventory, spaces, outsideAnySpace: [], withoutRatings: inventory.withoutRatings.filter((m) => spaces.some((s) => s.appliances.some((a) => a.mark === m))) };
     },
   },
 ];
