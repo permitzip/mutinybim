@@ -7,7 +7,7 @@
  * sheet's calc block reads it with no input option, and the printed sheet
  * carries the checks' numbers. Synthetic data.
  */
-import { buildSheetSceneFor, commandSchema, executeCommand, imperialUnitIn, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, commandSchema, executeCommand, imperialUnitIn, lengthText, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { designPadAssembly, padApplyPlan, padInputFromModel, padAssemblySheetSpec, padCalcRecordFor, padFootingAssemblyInputSchema, padStaleOf, readAnchorAssembly } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed";
 import { FOUNDATION_TYPE_IDS } from "../src/seed/showcase-foundation-types";
@@ -55,6 +55,18 @@ describe("check wording follows the model's unit system", () => {
     if (!r.ok) throw new Error(r.error.message);
     return r.model;
   })();
+
+  it("reports a rejected resize in the project's display units even for a US design", () => {
+    const ftg = model.elements[PAD_DESIGN_FOOTING];
+    if (ftg?.kind !== "component" || !ftg.values) throw new Error("Missing pad fixture");
+    const find = (id: string) => id === ftg.id ? { ...ftg, size: { x: 1524, y: 1524 } } : model.elements[id];
+    const detail = designPadAssembly(padFootingAssemblyInputSchema.parse(PAD_DESIGN_INPUT));
+    for (const unitSystem of ["imperial", "metric"] as const) {
+      const spec = { unitSystem, column: PAD_DESIGN_COLUMN, footing: ftg.id, anchorAssembly: String(ftg.values["struct.pad_design_anchor_assembly"]), allowFootingResize: false, savedAt: "2026-12-21T00:00:00.000Z", newId: (prefix: string) => prefix };
+      const side = lengthText(1524, unitSystem);
+      expect(() => padApplyPlan(find, detail, spec)).toThrow(`Footing ${ftg.id} is ${side} × ${side}`);
+    }
+  });
 
   it("every check has SI wording with no US unit in it, and its coefficients unchanged", () => {
     const detail = designPadAssembly(padFootingAssemblyInputSchema.parse(PAD_DESIGN_INPUT));

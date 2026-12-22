@@ -71,6 +71,9 @@ const typeNameOf = (p: ImportProduct, fallback: string): string => (p.typeName?.
 /** To 0.1 mm; a rounded-away negative reads 0, never -0. */
 const round = (n: number): number => Math.round(n * 10) / 10 + 0;
 
+/** Keep fractional plate and grout seats through a round trip. Remove only frame arithmetic noise. */
+const pointOffset = (z: number, level: Level): number => Math.round((z - level.elevationMm) * 1e6) / 1e6 + 0;
+
 /**
  * To 0.1 mm, steadily: float noise is taken out first (to a millionth of a millimetre), so one length read through
  * differently turned frames rounds the same way every time. Plain `round` tips either side of a half on that noise:
@@ -934,8 +937,8 @@ const column: ImportRuleDef = {
       ...(own && !p.catalogueProfile ? { sectionOutline: own.outline } : {}),
       height: round(prism.top - prism.bottom),
       placement: {
-        kind: "point", levelId: level.id, position, offsetMm: round(prism.bottom - level.elevationMm), rotationDeg: own ? own.rotationDeg : turn!.rotationDeg,
-        ...(top ? { topLevelId: top.id, topOffsetMm: round(prism.top - top.elevationMm) } : {}),
+        kind: "point", levelId: level.id, position, offsetMm: pointOffset(prism.bottom, level), rotationDeg: own ? own.rotationDeg : turn!.rotationDeg,
+        ...(top ? { topLevelId: top.id, topOffsetMm: pointOffset(prism.top, top) } : {}),
       },
     };
     if (p.catalogueProfile && (!own || !matchesCatalogueOutline(record, own.outline))) return fail(CATALOGUE_MISMATCH);
@@ -2902,7 +2905,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
         // A footing with an outline keeps its outline's bounding box as its size, as the one that wrote it does.
         size: { x: steady(Math.max(...xs) - Math.min(...xs)), y: steady(Math.max(...ys) - Math.min(...ys)) },
         rotationDeg: rotation,
-        placement: { kind: "point", levelId: level.id, position, offsetMm: round(bottomZ + depthMm - level.elevationMm), rotationDeg: rotation },
+        placement: { kind: "point", levelId: level.id, position, offsetMm: pointOffset(bottomZ + depthMm, level), rotationDeg: rotation },
       };
       return { ok: true, records: [polygonal] };
     }
@@ -2924,7 +2927,7 @@ function footingRecord(p: ImportProduct, ctx: ImportRuleContext, level: Level, b
     position,
     size: { x: steady(size.x), y: steady(size.y) },
     rotationDeg,
-    placement: { kind: "point", levelId: level.id, position, offsetMm: round(origin.z + size.z - level.elevationMm), rotationDeg },
+    placement: { kind: "point", levelId: level.id, position, offsetMm: pointOffset(origin.z + size.z, level), rotationDeg },
   };
   return { ok: true, records: [component] };
 }
