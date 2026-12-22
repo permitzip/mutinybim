@@ -103,3 +103,16 @@ it("keeps host code out of the kernel and closed packages out of add-ons", () =>
   expect(lint(civil, 'import "@permitzip/private";'))
     .toContainEqual(["permitzip-mutinybim-oss/no-closed-or-copyleft-import", 2]);
 });
+
+it("triggers every local ESLint rule on an invalid source file", () => {
+  const rules = config.flatMap(({ plugins }) => Object.entries(plugins ?? {})
+    .filter(([name]) => name.startsWith("permitzip-mutinybim-"))
+    .flatMap(([name, plugin]) => Object.keys(plugin.rules ?? {}).map(rule => `${name}/${rule}`)));
+  const findings = lint(resolve("packages/bim-kernel/src/model.ts"), `
+    import "@/lib/code-study";
+    import "@permitzip/private";
+    async function read(res: Response) { return (await res.json()) as Thing; }
+  `);
+  const missing = rules.filter(rule => !findings.some(([id]) => id === rule));
+  if (missing.length) throw new Error(`Add invalid source to this test that triggers ${missing.join(", ")}.`);
+});
