@@ -265,3 +265,54 @@ describe("elbow limits", () => {
     expect(m.refused({ type: "drag_run", elementId: "L-s1", reroute: true, delta: { x: 20.5 * FT, y: 0, z: 0 } })).toMatch(/too short|shortest straight piece/);
   });
 });
+
+describe("vertical jog at a duct takeoff", () => {
+  function branch(reverse: boolean): Model {
+    const m = new Model();
+    m.route("trunk", 10 * FT, [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }]);
+    const points = [{ x: 10 * FT, y: 0 }, { x: 10 * FT, y: 12 * FT }];
+    const tap = { kind: "run_branch" as const, segmentId: "trunk-s1" };
+    m.ok({
+      type: "route_run", idPrefix: "take", levelId: "lvl-1", domain: "duct", system: SA,
+      size: { shape: "round", diameter: 6 * IN }, elevationMm: 10 * FT,
+      fittings: { branch_round: { family: "duct.tap.conical" } },
+      ...(reverse ? { points: points.reverse(), to: tap } : { points, from: tap }),
+    });
+    return m;
+  }
+
+  it.each([false, true])("keeps a new elbow clear of the takeoff (reversed: %s)", (reverse) => {
+    const m = branch(reverse);
+    const port = reverse ? "end" : "start";
+    const tap = m.seg("take-s1").links[port]?.elementId;
+    if (!tap) throw new Error("Missing branch connection");
+    m.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    const lead = Object.values(m.head.elements).find((el): el is RunSegment =>
+      el.kind === "run_segment" && el.links[port]?.elementId === tap);
+    if (!lead) throw new Error("The new elbow needs a straight piece between it and the tap");
+    // A 4-inch collar, 9-inch elbow takeoff and the configured straight length.
+    expect(Math.abs(lead.end.y - lead.start.y)).toBeCloseTo(13 * IN + m.head.settings.minStraightMm, 2);
+    expect(m.elbows()).toHaveLength(2);
+    expect(m.elbows().every(e => e.position.y > 20 * IN)).toBe(true);
+    expect(m.seg("take-s1").start.z).toBeCloseTo(8 * FT);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("refuses an offset that consumes the whole branch", () => {
+    const m = branch(false);
+    m.ok({ type: "drag_run", elementId: "take-s1", grip: "end", delta: { x: 0, y: -10 * FT, z: 0 } });
+    expect(m.refused({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } })).toMatch(/leave more room|shortest straight piece/i);
+  });
+
+  it("keeps another tap at its original plan point after shortening the start", () => {
+    const m = branch(false);
+    m.ok({
+      type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "duct", system: SA,
+      size: { shape: "round", diameter: 4 * IN }, from: { kind: "run_branch", segmentId: "take-s1" },
+      points: [{ x: 10 * FT, y: 7 * FT }, { x: 14 * FT, y: 7 * FT }],
+    });
+    m.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    close(m.seg("side-s1").start, ft(10.25, 7, 8));
+    expect(validateModel(m.head)).toEqual([]);
+  });
+});
