@@ -9268,6 +9268,62 @@ export default defineScript({
 });
 ```
 
+## Zone ceilings
+
+Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.
+
+Run it: `npm run example -- zone-ceiling-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/zone-ceiling-evidence.ts`](../../packages/bim-script/examples/zone-ceiling-evidence.ts).
+
+```ts
+/** Approve the synthetic setup once, then run with review=true. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+// Keep the synthetic zone clear of the Showcase building.
+const at = (x: number, y: number) => ({ x: units.m(x - 45), y: units.m(y - 48) });
+const rectangle = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    review: { type: "boolean", label: "Review the saved zone", default: false },
+    showcase: { type: "boolean", label: "Read the Studio 104 floor finish on Showcase A-101", default: false },
+  },
+  run(ctx, { review, showcase }) {
+    if (showcase) {
+      ctx.report("Studio 104 finish at the probe", building.roomAssemblyProvenance(ctx, {
+        spaceId: "sp-104", at: { x: units.ft(44), y: units.ft(12) }, floorSlabId: "slab-l1-main",
+        ceilingId: "clg-l1-studio", floorFinishId: "studio-finish-sample",
+        finishLayerCatalogue: { source: "Showcase sample finishes, revision 1", entry: { id: "showcase:studio-vinyl", layers: [
+          { materialId: "architecture.sheet_vinyl", thicknessMm: 3, function: "finish" },
+          { materialId: "showcase:levelling-screed", thicknessMm: 25, function: "substrate" },
+        ] } },
+      }));
+      return;
+    }
+    if (review) {
+      ctx.report("Zone ceiling evidence", building.zoneCeilingAssembly(ctx, { zoneId: "sample-ceiling-zone" }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const wall = { level, thickness: units.mm(200), height: units.m(3.2) };
+    building.walls(ctx, { ...wall, closed: true, points: rectangle(0, 0, 12, 4) });
+    for (const x of [4, 8]) building.wall(ctx, { ...wall, from: at(x, 0), to: at(x, 4) });
+    const rooms = ["zone-alpha", "zone-beta", "zone-gamma"];
+    for (const [i, id] of rooms.entries()) building.spaceInWalls(ctx, { id, level, number: `Z-${1 + i}`, name: `Example room ${i + 1}`, inside: at(4 * i + 2, 2) });
+    building.editSpace(ctx, rooms[0]!, { ceilingHeight: units.m(2.6) });
+    ctx.edit({ type: "create_element_type", typeId: "example-ceiling-type", name: "Example tile type", forKinds: ["ceiling"],
+      values: { "material.id": "architecture.act_ceiling", "material.layer_set": "firm:example-tile-layers" } });
+    building.ceiling(ctx, { id: "alpha-ceiling", level, space: rooms[0], typeId: "example-ceiling-type", outline: rectangle(0.5, 0.5, 3.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "beta-ceiling", level, space: rooms[1], typeId: "example-ceiling-type", outline: rectangle(4.5, 0.5, 7.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "unassigned-ceiling", level, outline: rectangle(8.5, 0.5, 11.5, 3.5), height: units.m(2.9) });
+    ctx.edit({ type: "create_zone", zoneId: "sample-ceiling-zone", purpose: "thermal", name: "Example zone", spaceIds: rooms });
+    ctx.note({ publicNote: "Create three sample rooms with two hosted ceilings and one detached ceiling for zone review." });
+    ctx.label("Draw three synthetic rooms and author a native ceiling zone");
+  },
+});
+```
+
 ## Review a room-hosted finish under a saved slab
 
 Creates a synthetic space, upper slab and section on G-915. A second run reviews one independent rectangular finish, with exact headroom, slab gap and no support assumption, and a reviewed digest proposes the native ceiling.
@@ -16871,6 +16927,44 @@ export default defineScript({
 });
 ```
 
+## Export the model as IFC 4.3
+
+Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.
+
+Run it: `npm run example -- export-ifc`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-ifc.ts`](../../packages/bim-script/examples/export-ifc.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Write the saved model as one IFC 4.3 file for Revit, Navisworks and
+ * contractors: levels, spaces, zones, systems, circuits and every building
+ * element with its parameters.
+ *
+ * The answer's `exported_files[0].metadata` says what is in the file
+ * (`counts`, `summary`) and what is not: `skipped` lists each kind of record
+ * left out (views, sheets, types, decisions...), how many and why, and
+ * `warnings` names elements written as generic proxies. The editor's Export IFC
+ * (Sheets rail › Issue) shows the same list before the download.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- export-ifc --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.ofKind("level").length === 0) {
+      ctx.report("IFC export", "Save at least one level to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
 ## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
@@ -18582,6 +18676,60 @@ export default defineScript({
 });
 ```
 
+## Next step
+
+Probes two refused edits on the synthetic Showcase and reports the next step each names (repair_hint.next). Saves no edits.
+
+Run it: `npm run example -- follow-next-step --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/follow-next-step.ts`](../../packages/bim-script/examples/follow-next-step.ts).
+
+```ts
+/**
+ * Read the `next` step a refused edit names, on a synthetic Showcase.
+ *
+ * Errors and refusals from the kit and the core tools carry `next`: the one
+ * kit call, argument or `bim_script_reference` lookup that fixes them, the
+ * same every time. Inside a script, `scriptRefusalOf(err, { repairHint: true })`
+ * gives it as `repair_hint.next`. This script probes two refusals (a level ID
+ * already in use and a level that isn't there) and reports each one's next
+ * step. It follows the first (`ctx.id`) only to show the fresh ID; it saves
+ * no edits.
+ *
+ * Run it: `npm run example -- follow-next-step`, or paste it to an assistant
+ * connected to the MutinyBIM tool server on the Showcase.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Report the next step two refused edits name on the synthetic Showcase. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) {
+      ctx.report("Next steps", { note: "Open the synthetic Showcase: it has a level to probe." });
+      return;
+    }
+    const steps: { refused: string; kernel_code: string; next: string | null }[] = [];
+    const probe = (refused: string, edit: () => void) => {
+      try {
+        edit();
+      } catch (error) {
+        const refusal = scriptRefusalOf(error, { repairHint: true });
+        if (!refusal) throw error;
+        steps.push({ refused, kernel_code: refusal.kernel_code, next: refusal.repair_hint?.next ?? null });
+        return;
+      }
+      throw new Error(`${refused} was expected to be refused. No edits are returned.`);
+    };
+    probe("A level ID already in use", () => ctx.edit({ type: "create_level", levelId: level.id, name: "Next-step witness", elevationMm: 0 }));
+    probe("A level that isn't there", () => ctx.edit({ type: "update_level", levelId: "level-not-in-showcase", name: "Next-step witness" }));
+    // The first step's next is ctx.id: an ID no element has. Nothing is created with it here.
+    ctx.report("Next steps", { level: level.id, steps, freshId: ctx.id("level") });
+  },
+});
+```
+
 ## Roof insulation fit and penetration
 
 Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
@@ -20181,6 +20329,90 @@ export default defineScript({
     ctx.label("Annotated isometric: rooftop unit on its curb");
   },
 });
+```
+
+## Read what an apply would really do
+
+Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of the Showcase print room under the label "Tidy the print room" (G-705): the preview still lists DELETES for wall w-l1-print-s and its door, and the move of w-l1-print-w; decline it and nothing changes.
+
+Run it: `npm run example -- apply-consequences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/apply-consequences.ts`](../../packages/bim-script/examples/apply-consequences.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read what an apply would really do before it is offered for approval. ctx.consequences() reads the
+// staged steps and the working copy, never the label: added, changed and deleted elements by family
+// (delete, export, sign-off, geometry, property, create), a short before → after sample, and flags for
+// deletes, file exports and bulk changes. The preview's `consequences` and the person's approval show
+// the same summary. Run it once to draw two sample walls; run it again with rework to move the first
+// wall and delete the second, and read the delete flag before you ask for approval. With showcase on, it
+// stages the same kind of rework on the Showcase print room (A-101, room 105) under an understated label,
+// for the person to decline: the approval shows what really changes, whatever the label says.
+import { building, defineScript, units, type ScriptContext } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {
+    rework: { type: "boolean", label: "Move the first sample wall north 2 ft and delete the second", default: false },
+    showcase: { type: "boolean", label: "Stage the rework on the Showcase print room instead (preview it, then decline)", default: false },
+  },
+  run(ctx, { rework, showcase }) {
+    const mm = (ft: number) => units.in_(units.ft(ft), "mm");
+    if (showcase) {
+      // A label that says less than the edit does: the approval lists the move and the delete anyway.
+      const west = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-w");
+      const south = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-s");
+      const hosted = ctx.model.ofKind("opening").filter((o) => o.hostId === south?.id);
+      if (!west || !south || hosted.length !== 1 || hosted[0]?.id !== "d-106") {
+        ctx.report("What applying this does", "Load the original Showcase print room with walls w-l1-print-w and w-l1-print-s and door D106.");
+        return;
+      }
+      ctx.label("Tidy the print room");
+      ctx.note({ publicNote: "Stage a print room rework on the Showcase to read its consequences; decline it on the approval." });
+      ctx.edit({ type: "move_elements", ids: [west.id], delta: { x: mm(2), y: 0 } });
+      // The wall's door goes with it: an opening can't be left without its host.
+      ctx.edit({ type: "delete_elements", ids: [south.id, "d-106"], policy: "disconnect" });
+      report(ctx);
+      return;
+    }
+    // Use only walls this example identified. Matching coordinates alone
+    // could select unrelated walls in someone's project.
+    const prefix = (yFt: number) => "example-apply-consequences-wall-" + yFt;
+    if (rework) {
+      const walls = ctx.model.ofKind("wall");
+      const first = walls.find((w) => w.id === prefix(0) + "-1");
+      const second = walls.find((w) => w.id === prefix(10) + "-1");
+      if (!first || !second) {
+        ctx.report("What applying this does", "Draw the two sample walls with rework off before trying to change them.");
+        return;
+      }
+      ctx.label("Shift a sample wall and remove its neighbour");
+      ctx.note({ publicNote: "Move one sample wall and delete the other, to read the apply's consequences." });
+      ctx.edit({ type: "move_elements", ids: [first.id], delta: { x: 0, y: mm(2) } });
+      ctx.edit({ type: "delete_elements", ids: [second.id], policy: "disconnect" });
+    } else {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      ctx.label("Two sample walls");
+      ctx.note({ publicNote: "Draw two sample walls whose apply consequences can be read." });
+      for (const yFt of [0, 10]) {
+        building.wall(ctx, { id: prefix(yFt), level, from: { x: units.ft(0), y: units.ft(yFt) }, to: { x: units.ft(20), y: units.ft(yFt) },
+          thickness: units.in(6), height: units.ft(9) });
+      }
+    }
+    report(ctx);
+  },
+});
+
+/** What applying the staged steps does, as the approval will show it. */
+function report(ctx: ScriptContext): void {
+  const what = ctx.consequences();
+  ctx.report("What applying this does", {
+    added: what.added, changed: what.changed, deleted: what.deleted,
+    deletes: what.deletes, exportsFiles: what.exportsFiles, bulk: what.bulk,
+    families: what.groups.map((g) => ({ family: g.family, elements: g.elements, operations: g.operations.map((o) => o.type) })),
+    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, fields: s.fields ?? [] }))),
+  });
+}
 ```
 
 ## Printed 3D views of floors, roofs and ceilings
