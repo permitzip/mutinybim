@@ -163,13 +163,13 @@ export function categoryOf(item: Pick<DrawingItem, "shape" | "category" | "fill"
 
 // ── Schemas ──────────────────────────────────────────────────────────────────
 
-export const lineStyleSchema = z.object({ weight: z.enum(LINE_WEIGHTS_2D).optional(), pattern: z.enum(LINE_PATTERNS).optional() }).strict();
+export const lineStyleSchema = z.object({ weight: z.enum(LINE_WEIGHTS_2D).optional(), pattern: z.enum(LINE_PATTERNS).optional(), tone: z.enum(REGION_TONES).optional() }).strict();
 export const regionFillSchema = z
   .object({
     pattern: z.enum(HATCH_PATTERNS),
     spacingMm: z.number().min(0.5).max(20).optional(),
     grey: z.number().min(0).max(1).optional(),
-    tone: z.enum(["ink", "halftone", "screened"]).optional(),
+    tone: z.enum(REGION_TONES).optional(),
     masking: z.boolean().optional(),
     boundary: z.boolean().optional(),
   })
