@@ -81,6 +81,30 @@ const byMark = (m: ModelState, mark: string) => {
 const ductFlows = (m: ModelState) =>
   Object.values(m.elements).filter((e): e is RunSegment => e.kind === "run_segment" && e.domain === "duct").map((s) => s.flow);
 
+it("routes one transfer flow between two grilles without a return system", async () => {
+  const kind = "mechanical.transfer_air";
+  expect(parts.systemKinds("duct").map((s) => s.id)).toContain(kind);
+  expect(parts.systemKinds("pipe").map((s) => s.id)).not.toContain(kind);
+  const { model } = await run((ctx) => {
+    const terminals = (["out", "in"] as const).map((flowDirection, i) => {
+      const type = "demo.grille-" + flowDirection;
+      const g = parts.part("Transfer grille", { type, category: "air_terminal" });
+      g.box({ length: inch(10), width: inch(10), height: inch(2) });
+      g.connector("top", { id: "neck", label: "Neck", domain: "duct", systemKind: kind, shape: "round", diameter: inch(6), flowDirection });
+      g.terminalParams();
+      ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: g.build() }] });
+      return equipment.place(ctx, { type, level: "L1", mark: "TG-" + i, at: { x: ft(2 + 6 * i), y: ft(4) }, height: ft(8), values: { airflow: 75 } });
+    });
+    routes.along(ctx, { level: "L1", domain: "duct", size: routes.round(inch(6)), system: { id: "jumper", kind },
+      from: terminals[0]!.connector("neck"), to: terminals[1]!.connector("neck"), height: ft(10),
+      points: [{ x: ft(2), y: ft(4) }, { x: ft(8), y: ft(4) }] });
+  });
+  expect(model.elements.jumper).toMatchObject({ kind: "mep_system", systemKind: kind, domain: "duct" });
+  expect(ductFlows(model)).toEqual([75, 75, 75]);
+  expect(JSON.stringify(scheduleV2Paper(model, AIR_DEVICE_SCHEDULE))).toContain('"75 CFM"');
+  for (const mark of ["TG-0", "TG-1"]) expect(byMark(model, mark).links?.neck).toBeDefined();
+});
+
 describe("small air terminals in the built-in library", () => {
   it.each(ALL)("%s is a versioned air terminal with the builtin terminals' params, connectors, symbol and tags", (id) => {
     expect(id).toMatch(/^builtin:[a-z0-9-]+@1$/);

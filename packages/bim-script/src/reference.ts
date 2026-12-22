@@ -751,6 +751,7 @@ export function systemKindsRecipe(): KitRecipe {
     steps: [
       ...(domainSteps.length > 0 ? domainSteps : ["Call parts.systemKinds() to list active registered systemKind IDs."]),
       'Unregistered systemKind IDs are rejected by PartBuilder.build(), bim_check_output, and bim_save_part_type before a part can be saved to the library.',
+      'For a room-to-room transfer duct, use mechanical.transfer_air on both grille necks and the route. See air-terminals-and-wall-caps. The generic other service routes in pipe.',
       'For project-specific specialty fluids not yet in a pack (e.g. chemical injection or RO reclaim), use systemKind: "other" on the connector and customize the system name / lineCode on the mep_system.',
     ],
     uses: ["parts.systemKinds", "PartBuilder.connector", "PartBuilder.connectorAt", "routes.along"],

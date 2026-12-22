@@ -302,6 +302,7 @@ const AIR_SYSTEM_TAG: Readonly<Record<string, string>> = {
   outside_air: "OA",
   relief_air: "RLA",
   transfer_air: "TA",
+  "mechanical.transfer_air": "TA",
 };
 
 function airServiceTag(kind: string): string {

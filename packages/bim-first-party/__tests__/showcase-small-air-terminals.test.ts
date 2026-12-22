@@ -110,6 +110,9 @@ describe("Showcase M-403: small air terminals, exterior wall caps and intake hoo
     const print = (id: string) => sceneToSvg(buildSheetSceneFor(m, id, { projectName: "Showcase" }));
     const sheet = print(SMALL_AIR_TERMINALS_SHEET);
     expect(sheet).toContain("SMALL AIR TERMINALS");
+    expect(sheet).toContain("TG-1");
+    expect(sheet).toContain("TG-2");
+    expect(segments("m403-ta-").map((segment) => segment.flow)).toEqual([50, 50, 50]);
     for (const text of ["WC-1", "IH-1", "SR-1", "RG-1", "Exterior wall cap, hooded", "Exterior intake hood", "Return filter grille", "450"]) expect(sheet).toContain(text);
     // The building's plan, air device schedule and schematics leave the demo out.
     for (const building of ["sheet-m101", "sheet-m201", "sheet-m202"]) {
