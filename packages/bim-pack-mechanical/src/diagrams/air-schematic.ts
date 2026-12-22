@@ -25,6 +25,7 @@ import {
 } from "@permitzip/bim-kernel";
 import type { BimElement, DiagramBuildContext, DiagramEdge, DiagramGraph, DiagramGraphDef, DiagramGraphLayoutInput, DiagramGraphLayoutResult, DiagramHints, DiagramLayoutNode, DiagramLayoutRow, DiagramNode, DiagramPieceRef, DiagramPipeRole, ElementId, MepSystem, ModelState, OneLineItem, OneLineTextLine, RunGraphNode, RunSegment, UnitSystem, Vec2 } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
+import { airflowText } from "../connections/air-link-flow";
 import { systemPressure, type SystemPressureReport } from "../routing/pressure";
 import { AIR_SCHEMATIC_KIND } from "../ui";
 import { EDGE_LABEL_CHAR_MM, EDGE_LABEL_LINE_MM, edgeLabelTopY } from "./edge-labels";
@@ -46,7 +47,6 @@ type Elements = Readonly<Record<string, BimElement>>;
 const LABEL = "Air schematic";
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const elementOf = (elements: Elements, n: RunGraphNode): BimElement | undefined => elements[n.includes("#") ? n.slice(0, n.indexOf("#")) : n];
-const cfmText = (cfm: number) => `${Math.round(cfm).toLocaleString("en-US")} CFM`;
 /** A straight piece whose ends are within this of the same height runs level, mm. */
 const LEVEL_MM = 1;
 
@@ -205,7 +205,7 @@ function stationNode(
       : role === "device"
         ? marked
         : isPart || n === w.root
-          ? [...marked, { text: dischargeBranch && cfm === 0 ? "ROOF DISCHARGE" : cfmText(cfm) }]
+          ? [...marked, { text: dischargeBranch && cfm === 0 ? "ROOF DISCHARGE" : airflowText(cfm, w.units) }]
           : [];
   // A discharge leg left open ends at the roof hood symbol, as before; only a cap closes it.
   const kind =
@@ -258,7 +258,7 @@ function edgeFor(elements: Elements, w: Walk, ids: readonly ElementId[], segment
   // The run into a cap or an open end carries no air: it prints its size alone, never "0 CFM".
   const endKind = (w.children.get(end)?.length ?? 0) === 0 ? deadEndKind(elements, end) : null;
   const dead = endKind === "cap" || (carried <= 0 && endKind === "open_end");
-  return { linkId: null, device: "duct", label: size, elementIds: ids, ...(selects ? { selects } : {}), ...(dead ? {} : { load: cfmText(carried) }) };
+  return { linkId: null, device: "duct", label: size, elementIds: ids, ...(selects ? { selects } : {}), ...(dead ? {} : { load: airflowText(carried, w.units) }) };
 }
 
 /**
@@ -423,7 +423,7 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
       const root = treeOf(elements, system, w, w.root, undefined, hidden, isDischargeLeg, fallbackCfm);
       const tag = isDischargeLeg ? "DISCH" : airServiceTag(system.systemKind);
       const rootLoad = w.load.get(w.root) ?? 0;
-      const cfm = cfmText(rootLoad > 0 ? rootLoad : fallbackCfm);
+      const flow = airflowText(rootLoad > 0 ? rootLoad : fallbackCfm, w.units);
       const taggedChildren = root.children.map((c) =>
         c.feed
           ? {
@@ -435,7 +435,7 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
 
       if (unitId && existing) {
         if (!isDischargeLeg) {
-          existing.summaries.push(`${tag} ${cfm}`);
+          existing.summaries.push(`${tag} ${flow}`);
           existing.primaryCfm = Math.max(existing.primaryCfm, rootLoad);
         }
         const prev = roots[existing.idx]!;
@@ -445,7 +445,7 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
           children: [...prev.children, ...taggedChildren],
         };
       } else {
-        const summary = `${tag} ${cfm}`;
+        const summary = `${tag} ${flow}`;
         const mergedRoot: DiagramNode = {
           ...root,
           lines: [{ text: root.name, bold: true }, { text: summary }],
@@ -816,9 +816,9 @@ export interface AirSchematicLayoutOptions {
  * Publication-grade ASHRAE HVAC air schematic layout:
  * - Source units (RTU, AHU, EF) on the left with crisp unwrapped SA / RA / EA / DISCH port stubs aligned horizontally to each trunk.
  * - Single clean vertical branch header bus with solid junction dots (zero floating mystery squares, zero overlapping vertical lines).
- * - Crisp ASHRAE terminal symbols (X = supply diffuser, / = return grille, \+box = exhaust grille, sloped hood = roof discharge) with mark + CFM cleanly to the right.
+ * - Crisp ASHRAE terminal symbols (X = supply diffuser, / = return grille, \+box = exhaust grille, sloped hood = roof discharge) with mark + airflow cleanly to the right.
  * - A part on the line (a damper, a fitting that splits the air) drawn once, on the line, with its mark under it; a cap or an open end as a bar across the line.
- * - Duct size & CFM labels floating cleanly ABOVE each horizontal line with directional airflow arrowheads (zero white masks erasing lines).
+ * - Duct size & airflow labels floating cleanly ABOVE each horizontal line with directional airflow arrowheads (zero white masks erasing lines).
  * - Every run is at least as long as its label, so no label reaches the station at its end; `compact`, `maxWidthMm`
  *   and `sheetIndex` / `sheetCount` tighten, wrap and split the drawing (the shared diagram pagination rules).
  */
@@ -1128,7 +1128,7 @@ function drawBands(bands: readonly Band[], spacing: Spacing, pressure: AirPressu
               isCritTerminal && lossInWc !== undefined
                 ? [...n.lines, { text: `CRIT · ΔP ${lossInWc.toFixed(2)} in.w.g.`, bold: true }]
                 : n.lines;
-            // Place terminal mark + CFM (+ CRIT ΔP when governing) cleanly to the RIGHT of the symbol
+            // Place terminal mark + airflow (+ CRIT ΔP when governing) cleanly to the RIGHT of the symbol
             items.push({
               shape: "text",
               at: pt(center.x + sym.w / 2 + 2.8, y + 2.6),
