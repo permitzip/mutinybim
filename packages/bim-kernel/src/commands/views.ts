@@ -12,6 +12,7 @@ import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "..
 import { recomputeDerivedAfter } from "../derived";
 import { guard, recordDirectTouched, refuseMissing, type ExecuteOk } from "../command-core";
 import { decidingUndo, peerReads } from "../elements/feature";
+import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
@@ -535,14 +536,14 @@ const LIST_FILTERS_UNREAD = "Schedule filters with several values can't be saved
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
   if ((restored.kind !== "view" && restored.kind !== "view_template") || restored.deleted) return null;
   const existing = current?.kind === restored.kind && !current.deleted ? current.props : undefined;
-  if (restored.props?.gridHeads && !peerReads(VIEW_GRID_HEADS_FEATURE)) {
+  if (restored.props?.gridHeads && !peersReadStoredFeature(VIEW_GRID_HEADS_FEATURE)) {
     if (!existing?.gridHeads || canonicalJson(existing.gridHeads) !== canonicalJson(restored.props.gridHeads)) return GRID_HEADS_UNREAD;
   }
-  if (restored.kind === "view" && restored.props?.scheduleV2?.showAutoCount !== undefined && !peerReads(SCHEDULE_AUTO_COUNT_FEATURE)) {
+  if (restored.kind === "view" && restored.props?.scheduleV2?.showAutoCount !== undefined && !peersReadStoredFeature(SCHEDULE_AUTO_COUNT_FEATURE)) {
     const previous = current?.kind === "view" && !current.deleted ? current.props?.scheduleV2 : undefined;
     if (previous?.showAutoCount !== restored.props.scheduleV2.showAutoCount) return "Update the model server and all open pages before changing the automatic Count column.";
   }
-  if (restored.kind === "view" && restored.props?.scheduleV2?.filters.some(isListFilter) && !peerReads(SCHEDULES_LIST_FILTERS_FEATURE)) {
+  if (restored.kind === "view" && restored.props?.scheduleV2?.filters.some(isListFilter) && !peersReadStoredFeature(SCHEDULES_LIST_FILTERS_FEATURE)) {
     const previous = current?.kind === "view" && !current.deleted ? current.props?.scheduleV2 : undefined;
     if (!previous || canonicalJson(previous.filters) !== canonicalJson(restored.props.scheduleV2.filters)) return LIST_FILTERS_UNREAD;
   }
