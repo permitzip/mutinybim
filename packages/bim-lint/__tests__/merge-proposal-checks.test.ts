@@ -5,8 +5,8 @@
  * changed, validation issues naming it, and Print Proof on the sheets it
  * changed. They inform the review and never block it.
  */
-import { MODEL_SETTINGS_MERGE_ID } from "@permitzip/bim-kernel";
-import { changedSheets, mergeProposalChecks, mergeProposalChecksAsync } from "../src";
+import { MODEL_SETTINGS_MERGE_ID, OPENING_SILL_KEY, withUpgradePolicy } from "@permitzip/bim-kernel";
+import { ProposalCheckReuse, changedSheets, mergeProposalChecks, mergeProposalChecksAsync } from "../src";
 import { FT, id, Model, RETURN, SUPPLY } from "./fixtures";
 
 const LONG_CLIENT = "Metropolitan Regional Transit Authority, Capital Programs and Facilities Design Division";
@@ -136,6 +136,32 @@ describe("mergeProposalChecks", () => {
     const overflow = checks.top.find((f) => f.check === "sheet" && f.rule === "title_block_overflow");
     expect(overflow).toMatchObject({ severity: "error", sheet: "A-102" });
     expect(checks.checks.sheet.error).toBeGreaterThan(0);
+  });
+
+  it("checks the surviving host when the only change removes a wall opening", async () => {
+    const m = new Model();
+    withUpgradePolicy(() => true, () => {
+      m.ok({ type: "create_element", elementId: "wall", kind: "wall", levelId: "lvl-1",
+        size: { thicknessMm: 150, heightMm: 3200 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
+      m.ok({ type: "create_hosted", elementId: "cut", kind: "opening", openingType: "opening",
+        hostId: "wall", s: 10 * FT, side: 1, size: { widthMm: 700, heightMm: 500 }, values: { [OPENING_SILL_KEY]: 8 * FT - 250 } });
+    });
+    const run = seg(m, m.duct("through", SUPPLY, [[10, -6], [10, 6]], 8));
+    const before = m.head;
+    expect(mergeProposalChecks(before, ["wall"]).checks.clash.error).toBe(0);
+    const ids = m.ok({ type: "delete_elements", ids: ["cut"], policy: "disconnect" });
+    expect(ids).toEqual(["cut"]);
+    expect(m.head.elements.cut).toBeUndefined();
+    const reuse = new ProposalCheckReuse();
+    expect(mergeProposalChecks(m.head, ids, { reuse }).total).toBe(0);
+    const options = { removedOpeningHostIds: ["wall", "wall", "gone"], reuse };
+    const checks = await mergeProposalChecksAsync(m.head, ids, options);
+    expect(checks).toMatchObject({ checked: 0, removed: 1, checks: { clash: { error: 1 } }, blocking: false });
+    expect(checks.top).toContainEqual(expect.objectContaining({ rule: "clash-hard", elementIds: expect.arrayContaining(["wall", run]) }));
+    expect(checks.words).toContain("1 error");
+    expect(checks.words).toContain("1 removed element");
+    expect(mergeProposalChecks(m.head, [...ids, "wall", run], options).checks.clash.error).toBe(1);
+    expect(mergeProposalChecks(before, ids).checks.clash.error).toBe(0);
   });
 
   it("distinguishes unchecked removals from an empty change", () => {
