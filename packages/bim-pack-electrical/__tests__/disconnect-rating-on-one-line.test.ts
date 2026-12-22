@@ -74,6 +74,21 @@ describe("a disconnect prints its rating on the one-line", () => {
     expect(linesOf(electricalDiagramGraph(b.head.elements), "ds")).toContain(line);
   });
 
+  it("uses the installed fuse amperage even when the type also carries a breaker rating", () => {
+    const b = new Building();
+    const base = disconnectType(true, 100, 30);
+    place(b, "ds", {
+      ...base,
+      typeParams: [...base.typeParams, num("main_breaker", "Breaker", "a")],
+      typeValues: { ...base.typeValues, main_breaker: 80 },
+    }, "DS-1");
+    const ds = b.el("ds");
+    expect(ds.kind === "part" && distributionOf(b.head.elements, ds)).toMatchObject({ fused: true, mainA: 30 });
+    expect(linesOf(electricalDiagramGraph(b.head.elements), "ds")).toContain("100A, 30A FUSES");
+    const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    expect(engine.report(b.head, "ds")?.capacity.limits.find((l) => l.kind === "main")?.amps).toBe(30);
+  });
+
   it("uses the breaker's trip rating for the overload and the nameplate warning", () => {
     const b = new Building();
     const base = disconnectType(false, 60, null);

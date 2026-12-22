@@ -225,7 +225,13 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   const busA = num(type, part, "bus_rating", "bus_a", "amps", "rating");
   const mains = str(type, part, "mains");
   const breakerMains = mains !== null && /MCB|MAIN BREAKER/i.test(mains);
-  const mainA = num(type, part, "main_rating", "main_a", "main_breaker", "fuse_rating", "fuse_a") ?? (breakerMains ? (Number(/(\d{1,32})\s{0,32}A/i.exec(mains)?.[1]) || busA) : null);
+  // Resolve the protective device and its amperage from the same fields.
+  // A disconnect may retain other ratings when its installed device changes.
+  const fuseA = num(type, part, "fuse_rating", "fuse_a");
+  const breakerA = num(type, part, "main_breaker");
+  const genericA = num(type, part, "main_rating", "main_a");
+  const ratedA = kind === "disconnect" ? fuseA ?? breakerA ?? genericA : genericA ?? breakerA ?? fuseA;
+  const mainA = ratedA ?? (breakerMains ? (Number(/(\d{1,32})\s{0,32}A/i.exec(mains)?.[1]) || busA) : null);
   const spaces = num(type, part, "circuits", "spaces", "poles");
   const name = partName(type, part);
   if (kind === "transformer") {
@@ -249,7 +255,7 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
       const words = `${type.definition.familyName} ${type.definition.typeName}`;
       // A specific fuse rating takes precedence. Retain the legacy fuse interpretation
       // of a generic main rating unless the type explicitly declares a breaker.
-      const breaker = (breakerMains || num(type, part, "main_breaker") !== null) && num(type, part, "fuse_rating", "fuse_a") === null;
+      const breaker = fuseA === null && (breakerMains || breakerA !== null);
       const fused = !breaker && (mainA !== null || (!/non[- ]?fused/i.test(words) && /\bfused\b/i.test(words)));
       const ocpdRole: OcpdRole = fused || breaker ? "integral_ocpd" : "passthrough";
       return { kind, name, system, supply: system, spaces: null, busA, mainA, kva, input, alternateInput, port: "load", ocpdRole, fused };
