@@ -39,7 +39,7 @@ const seen = new WeakMap<Building, Set<Kind>>();
 function part(b: Building, id: string, kind: Kind, values: Values): void {
   const def = STARTERS[kind];
   if (!def) throw new Error(kind);
-  const placed = seen.get(b) ?? new Set<string>();
+  const placed = seen.get(b) ?? new Set<Kind>();
   seen.set(b, placed);
   const first = !placed.has(kind);
   placed.add(kind);
