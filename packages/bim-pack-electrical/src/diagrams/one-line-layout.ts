@@ -46,6 +46,7 @@ export const ONE_LINE_KINDS = [
   "utility",
   "meter",
   "ct_cabinet",
+  "tap_box",
   "switchboard",
   "panelboard",
   "mcc",
@@ -72,6 +73,7 @@ const KIND_SYMBOL: Readonly<Record<OneLineEquipmentKind, string>> = {
   utility: "elec_utility_source",
   meter: "elec_meter",
   ct_cabinet: "elec_ct_cabinet",
+  tap_box: "elec_equipment",
   switchboard: "elec_bus",
   panelboard: "elec_bus",
   mcc: "elec_bus",
@@ -522,7 +524,7 @@ function drawFeed(b: Builder, node: ElectricalOneLineNode, x: number, y: number,
 }
 
 /** Children under a point: from a bus (each through its own device) or a tap off an inline piece. */
-function drawChildren(b: Builder, kids: readonly Measured[], parent: Measured, left: number, from: Vec2, fromBus: boolean, depth: number): void {
+function drawChildren(b: Builder, kids: readonly Measured[], parent: Measured, left: number, from: Vec2, fromBus: boolean, depth: number, tapBottom?: Vec2): void {
   if (kids.length === 0) return;
   const metrics = b.metrics;
   const s = span(parent, left, metrics);
@@ -536,9 +538,22 @@ function drawChildren(b: Builder, kids: readonly Measured[], parent: Measured, l
       cxCursor += k.width;
       return cx;
     });
-    y = from.y - metrics.gap * 2;
-    b.line(from, { x: from.x, y }, parent.node.id);
-    b.line({ x: Math.min(...centers, from.x), y }, { x: Math.max(...centers, from.x), y }, parent.node.id, "wide");
+    if (tapBottom) {
+      // Each conductor leaves its own point on the enclosure. Bend the outer runs first.
+      const pitch = sym(KIND_SYMBOL.tap_box).w / (kids.length + 1);
+      const outlet = (i: number) => tapBottom.x + (i - (kids.length - 1) / 2) * pitch;
+      const split = centers.filter((cx, i) => cx < outlet(i)).length;
+      y = from.y - metrics.gap * Math.max(split, kids.length - split);
+      centers.forEach((cx, i) => {
+        const x = outlet(i);
+        const bend = from.y - metrics.gap * (i < split ? i : kids.length - 1 - i);
+        b.polyline([{ x, y: tapBottom.y }, { x, y: bend }, { x: cx, y: bend }, { x: cx, y }], parent.node.id, "thin");
+      });
+    } else {
+      y = from.y - metrics.gap * 2;
+      b.line(from, { x: from.x, y }, parent.node.id);
+      b.line({ x: Math.min(...centers, from.x), y }, { x: Math.max(...centers, from.x), y }, parent.node.id, "wide");
+    }
   }
   for (const k of kids) {
     place(b, k, cursor, { x: kids.length === 1 && !fromBus ? from.x : anchorX(k, cursor, metrics), y }, fromBus, depth, sibDevice);
@@ -649,8 +664,9 @@ function placeBody(b: Builder, m: Measured, left: number, entry: Vec2, parentIsB
   const exit = terms.load ?? terms.bottom;
   if (!exit) return;
   const bottom = y - body;
-  if (exit.y > bottom) b.line(exit, { x: exit.x, y: bottom }, node.id);
-  drawChildren(b, kids, m, left, { x: exit.x, y: bottom }, false, depth + 1);
+  const taps = node.kind === "tap_box" && kids.length > 1;
+  if (!taps && exit.y > bottom) b.line(exit, { x: exit.x, y: bottom }, node.id);
+  drawChildren(b, kids, m, left, { x: exit.x, y: bottom }, false, depth + 1, taps ? exit : undefined);
 }
 
 /** A source drawn from `topY` down: symbol, its own device and conductor. Returns the y its conductor ends at. */

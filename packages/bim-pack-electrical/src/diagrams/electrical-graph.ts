@@ -2,7 +2,7 @@ import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, t
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
 import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
-import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
+import { ONE_LINE_KINDS, type OneLineEquipmentKind as OneLineKind, type OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { feederEdgeLabels, voltageSystemText } from "../fields/electrical-resolver";
 import { equipmentRole } from "../connections/equipment-role";
@@ -20,7 +20,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 const BUS: ReadonlySet<OneLineKind> = new Set(["switchboard", "panelboard", "mcc"]);
 /** Equipment that may start a service (no warning when nothing feeds it). */
-const SERVICE_START: ReadonlySet<string> = new Set<OneLineKind>(["utility", "meter", "ct_cabinet", "switchboard", "generator"]);
+const SERVICE_START: ReadonlySet<string> = new Set<OneLineKind>(["utility", "meter", "ct_cabinet", "tap_box", "switchboard", "generator"]);
 
 function typeOf(elements: Elements, part: PartInstance): PartTypeElement | null {
   const t = elements[part.typeId];
@@ -33,8 +33,9 @@ export function oneLineKindOf(elements: Elements, part: PartInstance, info: Dist
   if (typeof explicit === "string") {
     const k = explicit.trim().toLowerCase().replace(/[\s-]+/g, "_");
     if (k === "meter_stack" || k === "meter_center") return "switchboard";
-    const known: readonly OneLineKind[] = ["utility", "meter", "ct_cabinet", "switchboard", "panelboard", "mcc", "transformer", "generator", "ats", "disconnect", "fused_disconnect", "vfd", "ups", "motor", "equipment"];
-    const hit = known.find((x) => x === k);
+    // A generic equipment box cannot carry children. Keep the tap role so its leads stay connected.
+    if (k === "wireway" || (k === "equipment" && info?.kind === "tap_box")) return "tap_box";
+    const hit = ONE_LINE_KINDS.find((x) => x === k);
     if (hit) return hit;
   }
   const type = typeOf(elements, part);

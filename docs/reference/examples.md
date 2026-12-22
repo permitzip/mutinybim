@@ -7787,6 +7787,45 @@ export default defineScript({
 });
 ```
 
+## Draw a wireway on an electrical one-line
+
+A CT cabinet feeds a tap box with two separate leads to disconnects on E-601. Use tap_box for a passive enclosure.
+
+Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Draw separate conductors from a wireway to two disconnects. Run with npm run example -- wireway. */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show the separate conductors from a wireway to two disconnects on the service one-line." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const view = documents.oneLine(ctx, {
+      name: "Wireway to two disconnects",
+      diagram: {
+        roots: [{
+          id: "ct", kind: "ct_cabinet", name: "CT-1",
+          children: [{
+            id: "tap", kind: "tap_box", name: "WIREWAY",
+            children: [
+              { id: "ds1", kind: "disconnect", name: "DS-1" },
+              { id: "ds2", kind: "disconnect", name: "DS-2" },
+            ],
+          }],
+        }],
+      },
+    });
+    const sheet = documents.sheet(ctx, { number: "E-601", name: "Service wireway", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: units.mm(300), y: units.mm(200) }, 1);
+    ctx.report("Wireway one-line", documents.printedSize(ctx, view));
+  },
+});
+```
+
 ## Fit an HVAC system schematic to a sheet
 
 A rooftop unit ducted into one room, its live HVAC system schematic and an empty hydronic schematic. documents.printedSize reads the size each prints at (a live diagram isn't drawn to a scale, so scale: null); each is placed from that size with its frame starting 40 mm in from the sheet's corner, and Print Proof finds no frame past the border or overlapping. The empty schematic prints a 4 in x 2 in frame.

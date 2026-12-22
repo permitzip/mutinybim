@@ -430,6 +430,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheet values", "assumed", "generator", "pinned read", "literal", "unread sheet"],
   },
   {
+    name: "wireway",
+    title: "Draw a wireway on an electrical one-line",
+    builds: "A CT cabinet feeds a tap box with two separate leads to disconnects on E-601. Use tap_box for a passive enclosure.",
+    topics: ["wireway", "tap box", "one-line", "service conductors", "disconnects"],
+  },
+  {
     name: "schematic-sheet-fit",
     title: "Fit an HVAC system schematic to a sheet",
     builds: "A rooftop unit ducted into one room, its live HVAC system schematic and an empty hydronic schematic. documents.printedSize reads the size each prints at (a live diagram isn't drawn to a scale, so scale: null); each is placed from that size with its frame starting 40 mm in from the sheet's corner, and Print Proof finds no frame past the border or overlapping. The empty schematic prints a 4 in x 2 in frame.",

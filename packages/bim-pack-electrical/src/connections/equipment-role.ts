@@ -14,7 +14,7 @@ const KIND_WORDS = [
   [/variable frequency|\bvfd\b/i, "vfd"],
   [/\bups\b|uninterruptible/i, "ups"],
   [/motor control|\bmcc\b/i, "mcc"],
-  [/tap box|tap can|wireway|gutter|splice/i, "switchboard"],
+  [/tap box|tap can|wireway|gutter|splice/i, "tap_box"],
 ] as const;
 
 /** The live graph, diagram builder and class registry share priority for named equipment.
