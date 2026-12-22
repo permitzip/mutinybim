@@ -2,7 +2,7 @@ import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import { asElementId } from "@permitzip/bim-kernel";
 import { PAD_CALC_RECORD } from "./pad-calc-record";
 import type { CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
-import { elementValueSource, recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { elementValueSource, recordsOfKinds, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { barSizeSchema, fmt, passes, round, type BarSize } from "./aci-concrete";
 import { footingThicknessMm } from "./bodies";
@@ -146,6 +146,7 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
   if (!parsed.success) return { refused: `${found.label} can't be checked: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}` };
   const i = parsed.data;
   const r = spreadFooting(i);
+  const metric = unitSystemOf(model) === "metric";
   const worst = r.checks.reduce((a, b) => (b.utilisation > a.utilisation ? b : a));
   const gaps: string[] = [];
   if (!found.thicknessStated) gaps.push(`Footing thickness is not established: ${fmt(i.thickness_in, 0)} in. is the modeling default. State it on ${found.label} or its type.`);
@@ -194,7 +195,8 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
         title: "ACI 318-19 checks",
         headers: ["Check", "Demand vs capacity", "D/C", "", "Clause"],
         // Sheet fonts carry no φ: spell it out on paper.
-        rows: r.checks.map((c) => [c.label, c.words.replace(/φ/g, "phi "), fmt(c.utilisation, 2), rowStatus(c), clauseOf(c)]),
+        // A metric model prints the SI wording (mm, kN, kN·m, kPa); coefficients and bar marks are unchanged.
+        rows: r.checks.map((c) => [c.label, (metric ? c.wordsMetric ?? c.words : c.words).replace(/φ/g, "phi "), fmt(c.utilisation, 2), rowStatus(c), clauseOf(c)]),
       },
     ],
     result: { key: "max_utilisation", label: resultLabel(status, r.passes) },

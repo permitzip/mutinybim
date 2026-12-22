@@ -46,6 +46,23 @@ describe("rc1225 spread footing calculation block", () => {
     });
   });
 
+  it("words the checks in SI on a metric model and in US units on an imperial one, with the same utilisation", () => {
+    withPackSet(SET, () => {
+      const model = twoBayFrame();
+      const metric = { ...model, settings: { ...model.settings, unitSystem: "metric" as const } };
+      const us = renderCalcBlock(model, { template: SPREAD_FOOTING_SHEET_ID, options: OPTIONS }, "F2A" as ElementId).text;
+      const si = renderCalcBlock(metric, { template: SPREAD_FOOTING_SHEET_ID, options: OPTIONS }, "F2A" as ElementId).text;
+      const row = (text: string, label: string) => text.split("\n").find((l) => l.startsWith(`${label} |`)) ?? "";
+      expect(row(us, "Two-way (punching) shear")).toMatch(/\| Vu [\d.]+ kip vs phi Vc [\d.,]+ kip \| ([\d.]+) \|/);
+      expect(row(si, "Two-way (punching) shear")).toMatch(/\| Vu [\d. ]+ kN vs phi Vc [\d. ]+ kN \| ([\d.]+) \|/);
+      expect(row(si, "Depth above the bottom bars")).toMatch(/\| \d+ mm vs 152 mm \|/);
+      expect(row(si, "Flexure, x direction")).toContain("kN·m");
+      // The ratio column is the calc's and does not change with the wording.
+      const ratio = (line: string) => line.split(" | ")[2];
+      for (const label of ["Two-way (punching) shear", "Flexure, x direction", "Depth above the bottom bars"]) expect(ratio(row(si, label))).toBe(ratio(row(us, label)));
+    });
+  });
+
   it("identifies an assumed thickness and follows a pad override without hiding invalid values", () => {
     withPackSet(SET, () => {
       const model = twoBayFrame();
