@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { convert } from "@permitzip/bim-units";
+import { convert, STANDARD_GRAVITY } from "@permitzip/bim-units";
 import type { SteelPropertyDef } from "./properties";
-
-const STANDARD_GRAVITY = 9.80665;
 
 /** Half a unit in the third significant digit printed by the shapes catalogue. */
 export function halfSourceStep(value: number): number {
