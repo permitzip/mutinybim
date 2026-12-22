@@ -153,6 +153,12 @@ test, and also checks sign-offs, builds and speed. `scripts/check-guards.mjs`
 lists the source guards, and fails if a test that only reads files is missing
 from it.
 
+`packages/bim-mcp/__tests__/examples-run.test.ts` takes many minutes, so
+`npm test` and CI run it as four parts, several at once. Add tests to that
+file as usual, and each gets a part by itself. To run it by hand, name the
+file, with `-t "<test name>"` for one test.
+[tools/jest/parts.cjs](tools/jest/parts.cjs) explains how it works.
+
 Run `npm run check:quality` for the lint and TypeScript checks together.
 CI compares with the base of the PR or merge group. Local checks use the commit
 where your branch left `main`, and print it. They never fetch. If your copy
