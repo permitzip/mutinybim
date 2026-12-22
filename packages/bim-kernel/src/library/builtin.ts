@@ -43,11 +43,11 @@ function power(id: string, z: Dim, voltage: Dim, poles: number, load: Dim): Part
 }
 
 /** The mounting pocket follows the inset body. The plate stays proud of the face. */
-const inset = { kind: "box", center: [0, -10, 60], size: [55, 20, 95] } as const;
+const inset = { kind: "box", center: [0, -10, 60], size: [55, 20, 95] } satisfies PartTypeDefinition["geometry"][number];
 export const STARTER_WALL_BOX_GEOMETRY = [
   inset,
   { kind: "box", center: [0, 3, 60], size: [70, 6, 115] },
-] as const satisfies PartTypeDefinition["geometry"];
+] satisfies PartTypeDefinition["geometry"];
 export const STARTER_WALL_BOX_PARAMS = [
   { ...WALL_RECESS_PARAMS[0], default: inset.size[0] },
   { ...WALL_RECESS_PARAMS[1], default: inset.size[2] },
