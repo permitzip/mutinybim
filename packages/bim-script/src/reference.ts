@@ -2765,7 +2765,7 @@ export type ScheduleEditStep = Extract<EditCommand, { type: "edit_schedule" }>["
 /** The kernel's refusal code and named element IDs (scriptRefusalOf). */
 export interface ScriptRefusal { readonly kernel_code: string; readonly element_ids: readonly string[]; readonly repair_hint?: ScriptRepairHint }
 /** One fixed next step from what the script could see. The revision is the run's saved starting point. Nothing retries for you. */
-export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string }
+export interface ScriptRepairHint { readonly action: "use_fresh_id" | "add_to_reads" | "check_id"; readonly element_ids: readonly string[]; readonly revision: number; readonly text: string; /** The kit call or argument that fixes it (the next convention). */ readonly next: string }
 /** A device an add-on's proposer would place (not in the model yet), with the requirement it meets. Positions are plan mm. */
 export interface GhostPlacement { readonly key: string; readonly roomId: string; readonly hostId?: string; readonly typeId: string; readonly position: { readonly x: number; readonly y: number }; readonly levelId?: string; readonly heightMm: number; readonly rotationDeg: number; readonly requirementId?: string; readonly reason: string; readonly cite?: string }
 export interface ProposerRequest { readonly typeId: string; readonly roomIds: readonly string[]; readonly options?: Readonly<Record<string, unknown>> }
@@ -5833,6 +5833,47 @@ export interface DesignDayLoadsSpec {
   readonly includeUnconditioned?: boolean;
   readonly apply?: boolean;
 }
+/** One unit's cooling load at its own peak hour: its rooms at the same hour, its outdoor air after energy recovery and its fan's heat. */
+export interface UnitPeakLoad {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  /** The design day and the solar hour (0 to 24) of the peak. */
+  readonly conditionId: string;
+  readonly hour: number;
+  readonly roomSensibleBtuh: number;
+  readonly roomLatentBtuh: number;
+  readonly outdoorAirSensibleBtuh: number;
+  readonly outdoorAirLatentBtuh: number;
+  readonly fanHeatBtuh: number;
+  readonly sensibleBtuh: number;
+  readonly latentBtuh: number;
+  /** Estimated gross coil load, including supply fan heat. */
+  readonly totalBtuh: number;
+  /** Sum of each room’s individual peak. These may occur at different hours. */
+  readonly sumOfRoomPeaksBtuh: number;
+  readonly supplyCfm: number;
+  readonly outdoorAirCfm: number;
+  /** Published net or nominal rating for reference. Verify capacity at actual design conditions. */
+  readonly ratedBtuh: number | null;
+  readonly ratedFrom: "net_rating" | "nominal_tons" | null;
+  /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
+  readonly fanAssumed: boolean;
+}
+export interface IncompleteUnitLoad {
+  readonly unitId: string;
+  readonly mark: string;
+  readonly spaceIds: readonly string[];
+  readonly reason: string;
+  /** Simultaneous room demand, excluding outdoor air and fan heat, when all served rooms are known. */
+  readonly roomPeak: {
+    readonly conditionId: string;
+    readonly hour: number;
+    readonly sensibleBtuh: number;
+    readonly latentBtuh: number;
+    readonly totalBtuh: number;
+  } | null;
+}
 export interface DesignDayLoadsResult {
   readonly ok: boolean;
   readonly coolingTotalBtuh: number;
@@ -5848,6 +5889,10 @@ export interface DesignDayLoadsResult {
   readonly ft2PerTon: number | null;
   readonly appliedLoadPoints: number;
   readonly spaces: readonly Record<string, unknown>[];
+  /** Preliminary estimates at each unit's peak hour. */
+  readonly units: readonly UnitPeakLoad[];
+  /** Units that could not be evaluated, with a reason for each. */
+  readonly incompleteUnits: readonly IncompleteUnitLoad[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly detail: unknown;
   readonly raw: CalcRun;
