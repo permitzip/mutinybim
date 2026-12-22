@@ -18,6 +18,7 @@ import { modelCodeOutsideNec, readModelElectricalCodeRecord } from "./connection
 import { CONNECTED_LOAD_ONLY, connectedLoadsOnly } from "./connections/rules";
 import { outageFrom } from "./connections/outage";
 import { standbyReport, standbySources } from "./connections/standby";
+import { disconnectPlanInput, planDisconnect } from "./connections/disconnect";
 import { distributionOf } from "./connections/systems";
 import { planCircuitTemplate } from "./connections/templates";
 import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
@@ -616,6 +617,11 @@ function luminaireSourceRead(model: ModelState, input: unknown) {
   return reviewSelectedLuminaireSources(model, fixtureIds);
 }
 
+function disconnectRead(model: ModelState, input: unknown) {
+  const parsed = disconnectPlanInput.safeParse(input);
+  return parsed.success ? planDisconnect(model, parsed.data) : issuesIn(parsed.error);
+}
+
 const SOURCE_SYSTEM_INPUT = z.object({ sourceId: z.string().min(1) }).strict();
 
 /** Read the outgoing system, including a transformer's secondary, without computing a panel schedule. */
@@ -628,6 +634,7 @@ function sourceSystemRead(model: ModelState, input: unknown) {
 }
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
+  { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
   { id: "electrical.source_system", label: "Voltage system supplied by a distribution part", run: sourceSystemRead },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
