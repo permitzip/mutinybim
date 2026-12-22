@@ -25,6 +25,26 @@ const NO_ONE_NAMED = "No one is named for this part."
  * from the model and re-reads approvals when it applies.
  */
 
+/**
+ * What a merge that didn't land everything did, in words: which parts landed,
+ * which didn't and why. `part` and `landed` are discipline labels; one reason
+ * shared by several parts is said once. One line per reason.
+ */
+export function mergeResultWords(result: {
+  readonly landed: readonly string[]
+  readonly waiting: readonly { readonly part: string; readonly words: string }[]
+}): string {
+  const list = (names: Iterable<string>) => [...new Set(names)].filter(Boolean).join(", ")
+  const partsOf = new Map<string, string[]>()
+  for (const { part, words } of result.waiting) partsOf.set(words, [...(partsOf.get(words) ?? []), part])
+  const landed = list(result.landed)
+  return [
+    landed ? `Merged: ${landed}. Not merged: ${list(result.waiting.map(w => w.part))}.` : "Nothing was merged.",
+    // Some reasons already open with the part's name.
+    ...[...partsOf].map(([words, parts]) => !list(parts) || parts.some(p => p && words.startsWith(p)) ? words : `${list(parts)}: ${words}`),
+  ].join("\n")
+}
+
 // db-shape: the columns of a `bim_merge_proposals` row this view reads; lib/bim/editor-shape-checks.ts holds them to the database row
 export type MergeProposalRowForView = {
   readonly id: string
