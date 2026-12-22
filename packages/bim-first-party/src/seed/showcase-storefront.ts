@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command } from "@permitzip/bim-kernel";
 
+const GROUP = "group-a1111-storefront";
+
+/** A study beside the campus: its wall, door and window stay out of the building's schedules and takeoffs. */
+export const EXCLUDE_STOREFRONT = { path: "group_id", op: "not_equals", value: GROUP } as const;
+
 /**
  * A-1111: a storefront with a double door and a window in it. Its frame has an upright at each jamb and a bar at each
  * head and raised sill, the bays between are even, and no mullion, track or glass crosses an opening. The plan on the
@@ -11,7 +16,7 @@ export function showcaseStorefront(): readonly Command[] {
   const viewId = "view-a1111-storefront";
   const planId = "view-a1111-storefront-plan";
   const sheetId = "sheet-a1111-storefront";
-  const groupId = "group-a1111-storefront";
+  const groupId = GROUP;
   const doorId = "showcase-storefront-door";
   const windowId = "showcase-storefront-window";
   // Away from the campus plans and schedules, beside the door holes (A-1098).
