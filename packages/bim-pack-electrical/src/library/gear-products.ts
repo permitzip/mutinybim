@@ -135,15 +135,19 @@ function disconnects(add: AddProduct) {
     box(steel, w(-0.3), d(1, -4), z(0.15), 32, 8, 25);
     for (const level of [0.27, 0.74]) cylinder(steel, w(-0.5, 5), d(1, -9), z(level), 5, 40);
     if (model.endsWith("RB")) box(steel, 0, d(1, -7), z(1, -3), w(), 14, 6);
-    add("disconnect-" + slug + "-480", {
-      manufacturer: "Square D", model, sheet: dataSheet(model), geometry, material: finish, access: ["left", 1067],
-      values: { width, depth, height },
-      reference: `Data sheet pp. 1–2. 3-pole, 600 V maximum, 480 V project use. AWG ${lug}. ${slug.startsWith("fused") ? "Class H or K. Fuse amps are a project choice." : "Non-fusible."}`,
-      connectors: [
-        power("line", "Line", [0, d(0.5), z(1)], true, true),
-        power("load", "Switched load", [0, d(0.5), wallBase], false, false),
-      ],
-    }, {}, { motor_hp_at_480v_three_phase: hp });
+    // Both systems use the same 600 V switch. The published 480 V horsepower
+    // value cannot be used to size a motor on a 208 V system.
+    for (const voltage of [480, 208]) {
+      add(`disconnect-${slug}-${voltage}`, {
+        manufacturer: "Square D", model, sheet: dataSheet(model), geometry, material: finish, access: ["left", 1067],
+        values: { width, depth, height },
+        reference: `Data sheet pp. 1–2. 3-pole, 600 V maximum, ${voltage} V project use. AWG ${lug}. ${slug.startsWith("fused") ? "Class H or K. Fuse amps are a project choice." : "Non-fusible."}`,
+        connectors: [
+          power("line", "Line", [0, d(0.5), z(1)], true, true),
+          power("load", "Switched load", [0, d(0.5), wallBase], false, false),
+        ],
+      }, {}, voltage === 480 ? { motor_hp_at_480v_three_phase: hp } : {});
+    }
   }
 }
 

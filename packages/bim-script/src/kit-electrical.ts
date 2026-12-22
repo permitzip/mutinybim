@@ -662,19 +662,11 @@ export const electrical = {
       const upstream: ServiceLink | undefined = links.find((l) => l.members.some((mem) => mem.elementId === part.id));
       const ratingA = spec.ratingA ?? upstream?.electrical?.ratingA ?? 30;
       const sourceId = upstream?.source.elementId ?? spec.sourceId;
-      let typeId = spec.typeId;
-      if (typeId === undefined) {
-        // Match the system voltage, not the disconnect's 600 V nameplate.
-        // Keep the original 480 V default when no upstream source is known.
-        const system = sourceId ? ctx.read<{ lineToLine: number; phases: number }>("electrical.source_system", { sourceId }) : null;
-        const voltage = system?.lineToLine ?? 480;
-        if (system && (system.phases !== 3 || (voltage !== 208 && voltage !== 480))) {
-          throw new ScriptRunError(`No starter disconnect for ${voltage} V, ${system.phases}-phase. Specify a compatible typeId.`);
-        }
-        const amps = spec.fused ? (ratingA > 60 ? 100 : 60) : (ratingA > 30 ? 60 : 30);
-        if (ratingA > amps) throw new ScriptRunError(`No starter disconnect rated for ${ratingA} A. Specify a compatible typeId.`);
-        typeId = `builtin:disconnect-${spec.fused ? "fused" : "nf"}-${amps}-${voltage}@1`;
-      }
+      const typeId = spec.typeId ?? ctx.read<{ typeId: string }>("electrical.disconnect_starter", {
+        sourceId: sourceId ?? null,
+        ratingA,
+        fused: spec.fused ?? false,
+      }).typeId;
       const inModel = m.elements[typeId]?.kind === "part_type";
       const libraryDef = inModel ? undefined : builtinPartType(typeId)?.definition;
       return { part, upstream, ratingA, typeId, libraryDef };

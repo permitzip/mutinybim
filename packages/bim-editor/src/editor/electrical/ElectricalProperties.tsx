@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Cable, CircleDot, Power, ToggleLeft, Unplug, Waypoints } from 'lucide-react'
-import { faultCurrentAt, faultCurrentSummary, electricalConnections, hasPositions, isLocalDisconnectPart, panelSchedule, upstreamLinkOfPart } from '@permitzip/bim-pack-electrical'
+import { disconnectStarter, faultCurrentAt, faultCurrentSummary, electricalConnections, hasPositions, isLocalDisconnectPart, panelSchedule, upstreamLinkOfPart } from '@permitzip/bim-pack-electrical'
 import { builtinPartType, serviceLinkName, type Command, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
@@ -209,11 +209,14 @@ export function ElectricalProperties({
         )
       }
 
+      const currentLink = circuit ? els[circuit.linkId] : undefined
+      const ratingA = (currentLink?.kind === 'service_link' ? currentLink.electrical?.ratingA : undefined) ?? 30
+      const starter = showDisconnectControls && !localDisc ? disconnectStarter(els, circuit?.sourceId ?? null, ratingA) : null
+      const disconnectProblem = starter && 'refused' in starter ? starter.refused : null
+
       const handleAddDisconnect = () => {
-        if (part?.kind !== 'part') return
-        const currentLink = circuit ? els[circuit.linkId] : undefined
-        const ratingA = (currentLink?.kind === 'service_link' ? currentLink.electrical?.ratingA : undefined) ?? 30
-        const typeId = ratingA > 30 ? 'builtin:disconnect-nf-60-480@1' : 'builtin:disconnect-nf-30-480@1'
+        if (part?.kind !== 'part' || !starter || 'refused' in starter) return
+        const { typeId } = starter
         const def = els[typeId]?.kind === 'part_type' ? undefined : builtinPartType(typeId)?.definition
         const slug = (part.mark.trim() || part.id).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'eq'
         let discId = `disc-${slug}`
@@ -342,12 +345,13 @@ export function ElectricalProperties({
                     Remove disconnect
                   </Button>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={handleAddDisconnect} disabled={editBlocked !== null} title={editBlocked ?? undefined} data-testid="electrical-props-add-disconnect">
+                  <Button variant="outline" size="sm" onClick={handleAddDisconnect} disabled={editBlocked !== null || disconnectProblem !== null} title={editBlocked ?? disconnectProblem ?? undefined} data-testid="electrical-props-add-disconnect">
                     <Power data-icon="inline-start" />
                     Add local disconnect
                   </Button>
                 )}
               </div>
+              {disconnectProblem && <p className="text-xs text-muted-foreground">{disconnectProblem}</p>}
               {!localDisc && (
                 <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
                   <Checkbox

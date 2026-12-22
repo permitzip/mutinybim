@@ -276,6 +276,30 @@ export function distributionOf(elements: Elements, part: PartInstance): Distribu
   return { kind, name, system, supply: system, spaces: spaces !== null ? Math.floor(spaces) : null, busA, mainA, kva, input, alternateInput: null, port: "bus", ocpdRole: "branch_ocpd" };
 }
 
+/** A local switch must match the outgoing system, including a transformer’s
+ * secondary. The 600 V nameplate is a rating, distinct from the circuit voltage.
+ * Preserve the old 480 V default only for loads with no source yet. */
+export function disconnectStarter(
+  elements: Elements,
+  sourceId: string | null,
+  ratingA: number,
+  fused = false,
+): { typeId: string } | { refused: string } {
+  let voltage = 480;
+  if (sourceId !== null) {
+    const source = elements[sourceId];
+    const info = source?.kind === "part" ? distributionOf(elements, source) : null;
+    if (!info) return { refused: `Cannot read the supply voltage of "${sourceId}". Include the source and its part type and check its voltage and phases.` };
+    voltage = info.system.lineToLine;
+    if (info.system.phases !== 3 || (voltage !== 208 && voltage !== 480)) {
+      return { refused: `No starter disconnect matches ${voltageSystemLabel(info.system)}. Choose a compatible switch type.` };
+    }
+  }
+  const amps = fused ? (ratingA > 60 ? 100 : 60) : (ratingA > 30 ? 60 : 30);
+  if (ratingA > amps) return { refused: `No ${fused ? "fused" : "non-fused"} starter disconnect rated for ${ratingA} A. Choose a compatible switch type.` };
+  return { typeId: `builtin:disconnect-${fused ? "fused" : "nf"}-${amps}-${voltage}@1` };
+}
+
 /** A generator's branch connection serves its own accessories, independent of its output. */
 export function isGeneratorAccessory(link: ServiceLink, info: DistributionInfo | null): boolean {
   return link.role === "branch" && info?.kind === "generator";
