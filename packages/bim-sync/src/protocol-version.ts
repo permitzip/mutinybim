@@ -48,6 +48,8 @@ export const PROTOCOL_FEATURES = {
   /** Served only by an authority that lets a reader check an earlier save without executing a command. */
   saveReceipts: "model:save_receipts",
   savedSnapshotReceipts: "model:saved_snapshot_receipts",
+  /** The client reads a large welcome in parts, so it can tell a slow download from a dead line. */
+  welcomeParts: "model:welcome_parts",
   /** The authority checks a reviewed batch's expected head at commit time. */
   scriptExactReview: "script:exact_action_review",
   /** Unknown or unreadable messages are answered with an `error` carrying `code` (never dropped). */
@@ -241,8 +243,9 @@ export const PROTOCOL_FEATURES = {
   tagsMaskLeader: TAGS_MASK_LEADER_FEATURE,
   /** Batch 16-B: `edit_schedule`'s `resize_column` step (a column's width dragged on a sheet). */
   schedulesColumnWidths: SCHEDULES_COLUMN_WIDTHS_FEATURE,
-  /** Schedule filters holding a list of values (`in`, `not_in`). An older page reads one text there and can't draw the schedule, so writers refuse to store one while it is connected. Advertised by both peers. */
+  /** Combined schedule rows may omit the automatic Count column. Older pages would add it back. */
   scheduleAutoCount: SCHEDULE_AUTO_COUNT_FEATURE,
+  /** Schedule filters holding a list of values (`in`, `not_in`). An older page reads one text there and can't draw the schedule, so writers refuse to store one while it is connected. Advertised by both peers. */
   schedulesListFilters: SCHEDULES_LIST_FILTERS_FEATURE,
   /** Nov 2026 batch 16-C: the "+" on every run kind, an elbow right at a continued end, and a route finished with flex. No new records; advertised by both peers. */
   routingPlusEveryRun: ROUTING_PLUS_EVERY_RUN_FEATURE,
@@ -374,6 +377,7 @@ export function peerHas(protocol: Protocol | undefined, feature: string): boolea
 
 /** Features a client of this release reads. */
 export const CLIENT_FEATURES: readonly string[] = [
+  PROTOCOL_FEATURES.welcomeParts,
   PROTOCOL_FEATURES.savedSnapshotReceipts,
   PROTOCOL_FEATURES.modelWriteAccess,
   PROTOCOL_FEATURES.unknownMessageAck,
