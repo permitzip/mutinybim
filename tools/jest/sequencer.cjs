@@ -1,6 +1,7 @@
 const path = require("node:path");
 const JestSequencer = require("@jest/test-sequencer").default;
 const DURATIONS = require("./durations.json");
+const { familyOf, partOf } = require("./parts.cjs").default;
 
 // Seconds a suite missing from durations.json is counted as: about the mean CI time of the
 // suites under 5 s, which the file leaves out. New suites land here until the file is refreshed,
@@ -37,6 +38,13 @@ module.exports = class TestSequencer extends JestSequencer {
       if (least === shardIndex - 1) mine.push(suite.test);
     }
     return mine;
+  }
+
+  // For --onlyFailures. A new test can move the ones after it to other parts, so when one part of a
+  // slow file failed (parts.cjs), or the whole file did, all its parts run again.
+  hasFailed(test) {
+    const files = partOf(test.path) ? familyOf(test.path) : [test.path];
+    return files.some((file) => super.hasFailed({ ...test, path: file }));
   }
 
   // Jest's order (suites that failed last time first), except that long suites start right after those.
