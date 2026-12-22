@@ -95,12 +95,11 @@ describe("arch drag one wall end", () => {
 });
 
 describe("face-mounted parts on a resized wall", () => {
-  function mounted() {
-    const m = room();
+  function mounted(elementId = "w-1", m = room()) {
     m.ok({
       type: "place_part", partId: "mounted", typeId: "indicator", levelId: "L1",
       position: { x: 0, y: 0 }, mark: "S1", offsetMm: 1200,
-      host: { kind: "wall_face", elementId: "w-1", stationMm: 1200, side: -1, faceOffsetMm: 15 },
+      host: { kind: "wall_face", elementId, stationMm: 1200, side: -1, faceOffsetMm: 15 },
       partType: {
         familyName: "Indicator", typeName: "Flush", category: "generic", hosting: "wall_face",
         typeParams: [...WALL_RECESS_PARAMS], typeValues: { wall_recess_width: 80, wall_recess_height: 100, wall_recess_depth: 40 },
@@ -121,6 +120,55 @@ describe("face-mounted parts on a resized wall", () => {
     });
     m.ok({ type: "undo", revision: cs.revision });
     expect(element(m.head, "mounted")).toMatchObject({ position: { x: 1200, y: -115 }, host: before.kind === "part" && before.host });
+  });
+
+  it.each(["start", "end"] as const)("rejects flipping a wall past its fixed %s with a mounted part", fixed => {
+    const m = mounted();
+    const before = m.head;
+    expect(m.refused({ type: "move_line_end", elementId: "w-1", end: fixed === "start" ? "end" : "start",
+      to: { x: fixed === "start" ? -2000 : 8000, y: 0 }, disjoin: true })).toMatch(/S1 would no longer fit/);
+    expect(m.head).toBe(before);
+  });
+
+  it.each(["move_wall", "move_line_end"] as const)("keeps a mount on the shortened neighbour during %s and undo", type => {
+    const m = mounted("w-2");
+    const before = element(m.head, "mounted");
+    const cs = m.ok(type === "move_wall"
+      ? { type, wallId: "w-1", delta: { x: 0, y: 500 } }
+      : { type, elementId: "w-1", end: "end", to: { x: 6000, y: 500 } });
+    expect(ends(element(m.head, "w-2"))[0]).toEqual({ x: 6000, y: 500 });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 6115, y: 1200 }, host: { stationMm: 700 } });
+    m.ok({ type: "undo", revision: cs.revision });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 6115, y: 1200 }, host: before.kind === "part" && before.host });
+  });
+
+  it("applies a selected mount's translation only once when the neighbour follows", () => {
+    const m = mounted("w-2");
+    m.ok({ type: "move_elements", ids: ["w-1", "mounted"], delta: { x: 0, y: 500 } });
+    expect(ends(element(m.head, "w-2"))[0]).toEqual({ x: 6000, y: 500 });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 6115, y: 1700 }, host: { stationMm: 1200 } });
+  });
+
+  it("checks the recess edges on a reversed wall", () => {
+    const m = mounted("w-3");
+    m.ok({ type: "move_line_end", elementId: "w-3", end: "start", to: { x: 4840, y: 4000 }, disjoin: true });
+    m.ok({ type: "move_line_end", elementId: "w-3", end: "end", to: { x: 4700, y: 4000 }, disjoin: true });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 4800, y: 4115 }, host: { stationMm: 40 } });
+  });
+
+  it("keeps a diagonal mount at its original station in world coordinates after rounding the end", () => {
+    const m = twoLevels("arch-diagonal");
+    m.ok({ type: "create_element", elementId: "diagonal", kind: "wall", levelId: "L1",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 5000, y: 3000 } }, size: { thicknessMm: 200 } });
+    mounted("diagonal", m);
+    const before = element(m.head, "mounted");
+    const scale = 100 / Math.hypot(5, 3);
+    m.ok({ type: "move_line_end", elementId: "diagonal", end: "start", to: { x: 5 * scale, y: 3 * scale } });
+    const after = element(m.head, "mounted");
+    if (before.kind !== "part" || after.kind !== "part" || after.host?.kind !== "wall_face") throw Error("Missing mount");
+    expect(after.host.stationMm).toBeCloseTo(1100, 2);
+    expect(after.position.x).toBeCloseTo(before.position.x, 2);
+    expect(after.position.y).toBeCloseTo(before.position.y, 2);
   });
 
   it("preserves a connection on the other face without moving the adjoining part", () => {
