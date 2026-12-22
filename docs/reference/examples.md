@@ -15806,6 +15806,8 @@ import { building, defineScript, documents, units } from "@permitzip/bim-script"
 
 const PLIES = 2;
 const PLY_IN = 1.5;
+/** Top of the header above the floor. */
+const TOP_FT = 8;
 /** Actual (dressed) depths, each with the size factor CF from the same table as Fb. Sample factors. */
 const DEPTHS = [{ depth_in: 5.5, size_factor: 1 }, { depth_in: 7.25, size_factor: 1 }, { depth_in: 9.25, size_factor: 1 }, { depth_in: 11.25, size_factor: 1 }];
 const HEADER = {
@@ -15852,7 +15854,7 @@ export default defineScript({
       return;
     }
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-    const header = building.beam(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(span_ft), y: units.ft(0) }, width: units.in(PLIES * PLY_IN), depth: units.in(pick.depth_in), mark: HEADER.mark });
+    const header = building.beam(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(span_ft), y: units.ft(0) }, width: units.in(PLIES * PLY_IN), depth: units.in(pick.depth_in), baseOffset: units.ft(TOP_FT), mark: HEADER.mark });
     // The live block reads the span, size and mark from the header. The other inputs are its options.
     const { mark: _mark, ...options } = HEADER;
     const sheet = documents.sheet(ctx, { number: "S-CALC-H1", name: "WOOD HEADER CALCULATION" });
