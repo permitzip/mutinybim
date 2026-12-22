@@ -82,8 +82,9 @@ describe("#1226 structure against structure: the precast bay example", () => {
     // Each finding names its members and carries a marker point at the joint.
     const seat = before.findings?.find((f: Finding) => f.message.includes("IT-1"));
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
-    // The trial steel tube overlaps C-6 by 1 in., which is no precast seat: its centerline reaches the column, so neither rule reports it.
-    expect(report<string[][]>(output, "Steel connection review")).toEqual([]);
+    expect(report<string[][]>(output, "Steel connection review")).toEqual([
+      ["steel_connection:start", expect.stringContaining('HSS-1 bears 1" on C-6'), expect.stringContaining("Verify the steel connection")],
+    ]);
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
     const rules = report<{ id: string; severity: string; parameters: string[]; limits?: string }[]>(output, "The rules and their settings");
     expect(rules.map((r) => r.id)).toEqual(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
@@ -362,9 +363,13 @@ describe("#1226 struct.bearing_length", () => {
       building.beam(ctx, { id: "beam", level: l.l2, from: { x: inch(inset), y: ft(0) }, to: { x: inch(144 - inset), y: ft(0) },
         width: inch(5), depth: inch(8), baseOffset: inch(8), material, values });
     }, { compact: { onlyRules: ["struct.bearing_length"], detail: "compact" } });
-    // A steel end is a connection on its centerline unless it is said to be seated: no seat finding at all.
+    // A short physical overlap needs review even though the centerline reaches the support.
     const connected = await bay("steel");
     for (const detail of ["structure", "compact"]) expect(connected(detail).by_severity.error).toBe(0);
+    expect(connected().findings?.map((f) => [f.rule, f.severity, f.subject]).sort()).toEqual([
+      ["struct.steel_connectivity", "warning", "steel_connection:end"],
+      ["struct.steel_connectivity", "warning", "steel_connection:start"],
+    ]);
     const steel = await bay("steel", 16, { "struct.end_condition_start": "seated", "struct.end_condition_end": "seated" });
     const concrete = await bay("concrete");
     for (const detail of ["structure", "compact"]) {
@@ -411,11 +416,15 @@ describe("#1226 struct.bearing_length", () => {
     // Not said to be seated, a steel type's end is a connection and this rule reports nothing.
     expect(await findings(await frame(type))).toEqual([]);
     expect(await findings(beam, false)).toMatchObject([{ severity: "error", subject: "beam_type:start", fix: { hint: expect.stringContaining("element_type") } }]);
+    // The stored type name "Member" takes precedence over the free label.
+    // A concrete or unresolved instance assignment replaces the type's steel.
     for (const model of [
       await frame(type, { "material.id": "concrete" }),
       await frame(type, { material_id: "unregistered_paint" }),
-      await frame({ "struct.section": "12DT30" }, { "material.id": "steel" }),
     ]) expect(await findings(model)).toMatchObject([{ message: expect.stringContaining('it needs 3"') }]);
+    const conflict = await findings(await frame({ "struct.section": "12DT30" }, { "material.id": "steel" }));
+    expect(conflict).toMatchObject([{ message: expect.stringContaining("Resolve the material conflict.") }]);
+    expect(JSON.stringify(conflict)).not.toMatch(/lengthen|it needs/);
   });
 
   it("a rolled steel filler framed into a girder's web is a connection, not a seat, unless check_steel asks", async () => {

@@ -12,7 +12,7 @@
  * - `struct.end_condition_start` / `_end`: "seated" (measure the seat with
  *   `struct.bearing_length`) or "free" (a cantilever or open end);
  * - `struct.start_support` / `struct.end_support`: the id of the support, when two are
- *   plausible or the connection is offset;
+ *   plausible. The configured tolerance still applies to named supports.
  * - `struct.separation_group`: members of different names never connect.
  *
  * A connected end says nothing about moment restraint, capacity or the

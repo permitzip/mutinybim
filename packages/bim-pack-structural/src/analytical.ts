@@ -144,7 +144,7 @@ export type Inference =
   | { readonly kind: "ambiguous"; readonly supportIds: readonly string[] }
   | { readonly kind: "none" };
 
-const sameNode = (a: Reach, b: Reach, toleranceMm: number) => Math.hypot(a.node.x - b.node.x, a.node.y - b.node.y) <= toleranceMm;
+const sameNode = (a: Reach, b: Reach, toleranceMm: number) => Math.hypot(a.node.x - b.node.x, a.node.y - b.node.y, a.node.z - b.node.z) <= toleranceMm;
 
 /**
  * What the end connects to, from the supports that reach it. A column wins: girders and beams framing into the same
@@ -159,7 +159,13 @@ export function infer(found: readonly Reach[], toleranceMm: number, freeTip: (id
     if (r.kind !== "beam" || r.atSupportEnd === null || freeTip(r.id, r.atSupportEnd)) return true;
     const d = r.direction;
     if (!d) return false;
-    return found.some((o) => o.id !== r.id && o.direction !== null && sameNode(r, o, toleranceMm) && Math.abs(d.x * o.direction.y - d.y * o.direction.x) < PARALLEL_SIN);
+    return found.some((o) => {
+      if (o.id === r.id || !o.direction || !sameNode(r, o, toleranceMm)) return false;
+      if (Math.abs(d.x * o.direction.y - d.y * o.direction.x) >= PARALLEL_SIN) return false;
+      // Two ends running away from the node on the same side do not form a splice.
+      const dot = d.x * o.direction.x + d.y * o.direction.y;
+      return o.atSupportEnd === null || (o.atSupportEnd === r.atSupportEnd ? dot < 0 : dot > 0);
+    });
   });
   const nodes: Reach[] = [];
   for (const r of [...holding].sort((a, b) => a.faceGapMm - b.faceGapMm || a.id.localeCompare(b.id))) if (!nodes.some((n) => sameNode(n, r, toleranceMm))) nodes.push(r);

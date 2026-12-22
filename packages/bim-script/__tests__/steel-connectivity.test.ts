@@ -99,7 +99,10 @@ describe("steel is not precast", () => {
       beam(ctx, l, "G-1", [0, 0], [240, 0]);
       beam(ctx, l, "G-2", [0, 240], [240, 240]);
       beam(ctx, l, "J-1", [120, 2], [120, 238], { z: 16 });
-    })).toEqual([]);
+    })).toEqual([
+      expect.stringMatching(/struct.steel_connectivity: J-1 bears 1" on G-1 at its start. Review the steel connection/),
+      expect.stringMatching(/struct.steel_connectivity: J-1 bears 1" on G-2 at its end. Review the steel connection/),
+    ]);
   });
 
   it.each([
@@ -215,6 +218,11 @@ describe("struct.steel_connectivity", () => {
     expect(await run(out({}))).toEqual([free("B-1", "end")]);
     expect(await run(out({ "struct.end_condition_end": "free" }))).toEqual([]);
     expect(await run(out({ "struct.boundary_condition": "Cantilever" }))).toEqual([]);
+    for (const start of ["free", undefined]) {
+      expect(await run((ctx, l) => {
+        beam(ctx, l, "B-1", [6, 0], [96, 0], { values: { "struct.boundary_condition": "Cantilever", "struct.end_condition_end": "free", ...(start ? { "struct.end_condition_start": start } : {}) } });
+      })).toEqual(start ? [free("B-1", "end"), free("B-1", "start")] : [free("B-1", "start")]);
+    }
     // A cantilever holds on somewhere: both ends on nothing are both reported.
     expect(await run((ctx, l) => {
       beam(ctx, l, "B-1", [6, 0], [96, 0], { values: { "struct.boundary_condition": "Cantilever" } });
@@ -255,9 +263,9 @@ describe("struct.steel_connectivity", () => {
       posts(ctx, l);
       beam(ctx, l, "B-1", [6, 0], [216, 0], { values: { "struct.end_support": to } });
     };
-    // An offset connection the geometry alone would not take.
-    expect(await run(linked("C-2"))).toEqual([]);
-    expect(await run(linked("C-1"))).toEqual(["struct.steel_connectivity: B-1's end is linked to C-1, more than 2'-0\" away: its centerline connects to nothing"]);
+    // A named support resolves identity, never the 19 in. separation from its face.
+    expect(await run(linked("C-2"))).toEqual([expect.stringMatching(/end stops 1.-7" from the face of C-2/)]);
+    expect(await run(linked("C-1"))).toEqual([expect.stringMatching(/end stops .* from the face of C-1/)]);
     expect(await run(linked("nope"))).toEqual(["struct.steel_connectivity: B-1's end is linked to \"nope\", which isn't a beam, column or wall in this check: its centerline connects to nothing"]);
   });
 
@@ -306,7 +314,10 @@ describe("struct.bearing_length applicability", () => {
   });
 
   it("measures a steel end said to be seated, at that end only", async () => {
-    expect(await run(onWalls(1, { "struct.end_condition_start": "seated" }))).toEqual(['struct.bearing_length: B-1 bears 1" on wall Wall at its start. Below screening threshold 3". Review the steel connection.']);
+    expect(await run(onWalls(1, { "struct.end_condition_start": "seated" }))).toEqual([
+      'struct.bearing_length: B-1 bears 1" on wall Wall at its start. Below screening threshold 3". Review the steel connection.',
+      'struct.steel_connectivity: B-1 bears 1" on wall Wall at its end. Review the steel connection.',
+    ]);
     expect(await run(onWalls(4, { "struct.end_condition_start": "seated", "struct.end_condition_end": "seated" }))).toEqual([]);
   });
 });

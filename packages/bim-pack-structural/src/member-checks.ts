@@ -311,10 +311,11 @@ function openingMiss(ctx: RuleContext, missed: MissedWallOpening, memberId: stri
  * Advice only. A short seat on a steel end that is measured as a seat (said to be seated, or check_steel) is for connection
  * review: the precast minimum cannot size it. A member whose type a partial read left out asks for the type first.
  */
-function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>, material: MemberMaterial): "steel" | "type" | null {
+function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>, material: MemberMaterial): "steel" | "type" | "conflict" | null {
   if (material === "precast") return null;
   // A partial script read can omit the type that supplies the section or material.
   if (el.typeId && !ctx.model.elements[el.typeId]) return "type";
+  if (material === "conflict") return "conflict";
   return material === "steel" ? "steel" : null;
 }
 
@@ -379,7 +380,7 @@ type EndSupport =
   /** Nothing: no seat, no member it frames into, no column. A nearby structural part is a review lead only: it cannot establish a seat or carry a reaction here. */
   | { readonly kind: "none"; readonly nearbyPartId?: string }
   /** A steel end whose analytical line reaches this support. */
-  | { readonly kind: "connected"; readonly supportId: string }
+  | { readonly kind: "connected"; readonly supportId: string; readonly overlapMm?: number }
   | { readonly kind: "ambiguous"; readonly supportIds: readonly string[] }
   /** A steel end that misses a support it was evidently meant for; `why` finishes "B-1's start ...". */
   | { readonly kind: "disconnected"; readonly supportId: string | null; readonly why: string }
@@ -535,19 +536,29 @@ function analyticalEnd(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" 
     const target = linkId === el.id ? null : memberOf(ctx, linkId);
     if (!target || target.kind === "slab") return { kind: "disconnected", supportId: null, why: `is linked to "${linkId}", which isn't a beam, column or wall in this check` };
     if (!sameStructure(ctx, el.id, linkId)) return { kind: "disconnected", supportId: linkId, why: `is linked to ${nameOf(ctx, linkId)}, which is in another structure or phase` };
-    // A link says which member and allows an eccentric or offset connection, not one across a room.
-    const reach = reachOf(target) ?? (mine && target.frame ? { faceGapMm: gapTo(mine, end, target.pieces, s.endZoneMm) } : null);
-    const linkMm = Math.max(NEAR_MM, s.connectionMm);
-    const reached = reach !== null && ("node" in reach ? nearly(reach, linkMm, linkMm) : reach.faceGapMm <= linkMm);
-    return reached ? { kind: "connected", supportId: linkId } : { kind: "disconnected", supportId: linkId, why: `is linked to ${nameOf(ctx, linkId)}, more than ${depthText(linkMm, units)} away` };
+    // A reference resolves competing candidates, but stores no offset or connection detail.
+    const reach = reachOf(target);
+    if (!reach) return { kind: "disconnected", supportId: linkId, why: `is linked to ${nameOf(ctx, linkId)} without a matching support axis` };
+    if (!reaches(reach, s.connectionMm)) return { kind: "disconnected", supportId: linkId, why: missText(ctx, reach, s.connectionMm, units) };
+    return { kind: "connected", supportId: linkId };
   }
   const near: Reach[] = [];
   for (const m of supports) {
-    if (!sameStructure(ctx, el.id, m.id)) continue;
     const r = reachOf(m);
     if (r && nearly(r, Math.max(NEAR_MM, s.connectionMm), Math.max(NEAR_BESIDE_MM, s.connectionMm))) near.push(r);
   }
   const found = infer(near.filter((r) => reaches(r, s.connectionMm)), s.connectionMm, (id, at2) => textOf(ctx, ctx.model.elements[id], END_CONDITION_KEYS[at2]) === "free");
+  if (found.kind === "connected" && mine) {
+    // Distinguish a setback at a web from actual contact on a top face.
+    // A beam resting short of the axis still needs its detail reviewed.
+    const support = supports.find((m) => m.id === found.supportId);
+    const reach = near.find((r) => r.id === found.supportId);
+    if (support && reach && (reach.node.x - point.x) * at.ux + (reach.node.y - point.y) * at.uy > EPS_MM &&
+        Math.abs(stationRange(mine, 2, support.pieces)[1] - mine.ranges[2][0]) <= EPS_MM) {
+      const contact = seatAt(mine, end, support, s.seatGapMm, s.endZoneMm);
+      if (contact) return { ...found, overlapMm: contact.lengthMm };
+    }
+  }
   if (found.kind !== "none") return found;
   const miss = near.filter((r) => !reaches(r, s.connectionMm)).sort((a, b) => Math.max(a.faceGapMm, a.besideMm, a.riseMm) - Math.max(b.faceGapMm, b.besideMm, b.riseMm) || a.id.localeCompare(b.id))[0];
   if (miss) return { kind: "disconnected", supportId: miss.id, why: missText(ctx, miss, s.connectionMm, units) };
@@ -585,7 +596,7 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
       continue;
     }
     const m = memberOf(ctx, id);
-    if (m && m.kind !== "slab") supports.push(m);
+    if (m && m.kind !== "slab" && sameStructure(ctx, el.id, id)) supports.push(m);
   }
   const [lo0, hi0] = f.ranges[0];
   const level = ctx.levelNameOf(el);
@@ -609,7 +620,7 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
     if (seat) return made({ kind: "seat", ...seat });
     if (supports.some((support) => framedInto(f, end, support, s.tolMm, s.endZoneMm))) return made({ kind: "framed" });
     const column = beamEndColumn(ctx.model, el.id, end);
-    if (!column) {
+    if (!column || !sameStructure(ctx, el.id, column.id)) {
       const nearbyPartId = nearbyFramePart(f, end, frameParts, s);
       return made(nearbyPartId ? { kind: "none", nearbyPartId } : { kind: "none" });
     }
@@ -643,7 +654,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
       // Bare end keys used to cover seats, steel connections and even gaps.
       // Existing acceptances cannot tell which was reviewed. Give each a
       // separate subject so an old decision cannot silence a new condition.
-      const basisId = review === "steel" ? "steel_connection" : review === "type" ? "beam_type" : "bearing_seat";
+      const basisId = review === "steel" ? "steel_connection" : review === "type" ? "beam_type" : review === "conflict" ? "material_review" : "bearing_seat";
       const subject = `${basisId}:${end}`;
       const supportName = nameOf(ctx, support.supportId);
       // Bound the names, keeping the measured contact and next action visible.
@@ -654,10 +665,11 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
       ctx.emit({
         rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject,
         message: clip(review
-          ? `${contact}. Below screening threshold ${threshold}. ${review === "steel" ? "Review the steel connection." : "Verify the beam type."}`
+          ? `${contact}. Below screening threshold ${threshold}. ${review === "steel" ? "Review the steel connection." : review === "conflict" ? "Resolve the material conflict." : "Verify the beam type."}`
           : `${contact}; it needs ${threshold}${basis}`),
         fix: { tool: "bim_run_script", hint: review === "steel"
           ? "Verify the steel connection and load path against its detail. The precast criterion cannot size this seat."
+          : review === "conflict" ? "Confirm the member material and connection detail before sizing its seat."
           : review === "type" ? "Check the beam type before changing its seat. Include element_type in reads.kinds."
           : clip(`lengthen ${name} or widen its seat by at least ${short}`, 120) },
       });
@@ -682,9 +694,11 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   const misses = ctx.config.disabled_rules.includes(STEEL_CONNECTIVITY_RULE_ID) || ctx.config.rule_overrides?.[STEEL_CONNECTIVITY_RULE_ID]?.enabled === false;
   const bare = (s: EndSupport) => s.kind === "none" || (misses && s.kind === "disconnected");
   // A member said to be a cantilever has one end that is meant to be free.
-  const cantilever = textOf(ctx, el, "struct.boundary_condition") === "Cantilever" && !measured.ends.every((e) => bare(e.support));
+  const bothFree = measured.ends.every((e) => e.support.kind === "free");
+  const supported = measured.ends.some(({ support }) => support.kind === "seat" || support.kind === "framed" || support.kind === "connected");
+  const cantilever = textOf(ctx, el, "struct.boundary_condition") === "Cantilever" && supported;
   for (const { end, support, at } of measured.ends) {
-    if (!bare(support) || cantilever) continue;
+    if ((!bothFree && !bare(support)) || cantilever) continue;
     const part = support.kind === "none" ? support.nearbyPartId : undefined;
     const issue = `${clip(name, 20)} has no verified support at its ${end}.`;
     ctx.emit({
@@ -695,7 +709,7 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
       fix: { tool: "bim_run_script", hint: part
         ? "Check the connection detail and reaction capacity. Proximity alone does not establish bearing."
         : measured.material === "steel"
-          ? clip(`Run ${name} to a support's centerline, or set ${END_CONDITION_KEYS[end]} to "free" for a confirmed cantilever.`, 120)
+          ? clip(`Verify ${name}'s supports and connection detail. A cantilever needs a supported root.`, 120)
           : "Verify the seat or framing connection. Accept this warning only for a confirmed cantilever." },
     });
   }
@@ -715,11 +729,18 @@ function runSteelConnectivity(ctx: RuleContext, el: BimElement): void {
     return;
   }
   for (const { end, support, at } of measured.ends) {
-    if (support.kind === "disconnected") {
+    if (support.kind === "connected" && support.overlapMm !== undefined) {
+      const measuredLength = depthText(support.overlapMm, unitSystemOf(ctx.model));
+      ctx.emit({
+        rule: STEEL_CONNECTIVITY_RULE_ID, severity: "warning", elementIds: [el.id, support.supportId], at, subject: `steel_connection:${end}`,
+        message: clip(`${clip(name, 24)} bears ${measuredLength} on ${clip(nameOf(ctx, support.supportId), 24)} at its ${end}. Review the steel connection.`),
+        fix: { tool: "bim_run_script", hint: "Verify the steel connection and load path against its detail. This overlap establishes no capacity." },
+      });
+    } else if (support.kind === "disconnected") {
       ctx.emit({
         rule: STEEL_CONNECTIVITY_RULE_ID, severity: "error", elementIds: support.supportId ? [el.id, support.supportId] : [el.id], at, subject: end,
         message: clip(`${name}'s ${end} ${support.why}: its centerline connects to nothing`),
-        fix: { tool: "bim_run_script", hint: clip(`run ${name}'s ${end} to the support's centerline or face, or name the support in ${END_LINK_KEYS[end]}`, 120) },
+        fix: { tool: "bim_run_script", hint: clip(`Verify the ${end} connection, offset and support in ${END_LINK_KEYS[end]}. Naming it cannot close a gap.`, 120) },
       });
     } else if (support.kind === "ambiguous") {
       ctx.emit({
@@ -850,8 +871,9 @@ export function bearingLengthRule(pack: string): RuleDef {
     title: "Precast beam end (or a steel end said to be seated) on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in.), or a non-steel end short of the column the load path counts under it",
     scope: "element",
     kinds: ["beam"],
+    reads: ["element_type", "service_catalog"],
     params: BEARING_PARAMS,
-    limits: "The ACI criterion is for precast seats. A steel end is held to it only when said to be seated (or with check_steel); a short seat there calls for connection review, and the threshold establishes no connection capacity. Other steel ends are struct.steel_connectivity's.",
+    limits: "The ACI criterion is for precast seats. An explicitly seated steel end or check_steel uses the threshold only to request a connection review. It establishes no connection capacity. Other steel ends are struct.steel_connectivity's.",
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };
@@ -870,13 +892,14 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
     title: "Beam end with no verified support. Check the seat, framing connection or cantilever",
     scope: "element",
     kinds: ["beam"],
+    reads: ["element_type", "service_catalog"],
     params: {
       candidate_part_ids: {
         type: "string_list", default: [],
         description: "Also review these generic part instance IDs at unresolved beam ends. No change to classes, clash roles, support or capacity.",
       },
     },
-    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one end of a beam whose struct.boundary_condition is Cantilever, is not reported. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, and a steel end's reach on ${STEEL_CONNECTIVITY_RULE_ID}, so the rules read each beam end alike. An end said to be free (struct.end_condition_start or _end), or one tip of a Cantilever with a supported root, is not reported. Declaring both ends free does not establish support. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside. Proximity does not establish bearing or capacity. Turn this rule off to stop reporting free ends.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,
   };
@@ -892,11 +915,12 @@ export function steelConnectivityRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "error",
-    title: "Steel beam end whose analytical centerline misses the support it runs to (error), or could connect to more than one, or whose material conflicts (warnings)",
+    title: "Steel beam end whose analytical centerline misses the support it runs to (error), or has a partial overlap on top, rival supports or conflicting materials (warnings)",
     scope: "element",
     kinds: ["beam"],
+    reads: ["element_type", "service_catalog"],
     params: CONNECTIVITY_PARAMS,
-    limits: `Geometric inference from member centerlines and solids, or an explicit struct.start_support or struct.end_support. It checks no moment restraint, capacity, connection design or whether the support itself is carried. Members with different struct.separation_group values never connect. An end with no support near it is ${BEAM_END_UNSUPPORTED_RULE_ID}'s.`,
+    limits: `Geometric inference from member centerlines and solids, or an explicit struct.start_support or struct.end_support. Naming a support does not waive the geometric tolerance. It checks no moment restraint, capacity, connection design or whether the support itself is carried. Members with different struct.separation_group values never connect. An end with no support near it is ${BEAM_END_UNSUPPORTED_RULE_ID}'s.`,
     partialReadIssue: membersReadIssue(STEEL_CONNECTIVITY_RULE_ID),
     run: runSteelConnectivity,
   };

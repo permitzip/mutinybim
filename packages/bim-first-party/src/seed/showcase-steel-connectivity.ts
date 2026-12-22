@@ -66,7 +66,7 @@ export function showcaseSteelConnectivity(): readonly Command[] {
       props: { level: "Level 2", scale: 48, discipline: "structure", groupDisplay: { [groupId]: "show" } },
     },
     ...([["SC-1", -1.8, -1.2], ["SC-2", 20.8, -1.2], ["SC-3", -1.8, 13.6], ["SC-4", 18.6, 13.6], ["SG-1", 10, -0.9], ["SG-2", 10, 13.4], ["SB-1", 8, 6], ["SB-2 (FREE END)", 21.5, 13.4]] as const).map(([mark, x, y]): Command => ({
-      type: "create_text_note", itemId: `note-s602-${mark.slice(0, 4).toLowerCase()}`, ownerId: viewId, at: at(x, y), width: 30, textSize: 2.4,
+      type: "create_text_note", itemId: `note-s602-${mark.slice(0, 4).toLowerCase()}`, ownerId: viewId, at: at(x, y), width: mark.length === 4 ? 12 : 32, textSize: 2.4,
       paragraphs: [{ runs: [{ text: mark }] }],
     })),
     // The columns and each girder's stop short of their faces show in elevation.
@@ -82,13 +82,13 @@ export function showcaseSteelConnectivity(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-s602-plan", sheetId, viewId, center: { x: 280, y: 200 } },
     { type: "place_viewport", viewportId: "vp-s602-section", sheetId, viewId: "view-s602-steel-section", center: { x: 280, y: 440 } },
     {
-      type: "create_text_note", itemId: "note-s602-checks", ownerId: sheetId, at: { x: 520, y: 200 }, width: 240, textSize: 2.4,
+      type: "create_text_note", itemId: "note-s602-checks", ownerId: sheetId, at: { x: 520, y: 200 }, width: 240, textSize: 3,
       paragraphs: [
         { runs: [{ text: "STEEL CONNECTS ON CENTERLINES", bold: true }] },
-        { runs: [{ text: "1. STEEL ENDS STOP SHORT OF THEIR SUPPORTS FOR THE CONNECTION. THEY ARE NOT SEATS, SO THE PRECAST MINIMUM BEARING DOES NOT APPLY." }] },
-        { runs: [{ text: "2. struct.steel_connectivity RUNS EACH END TO A SUPPORT'S CENTERLINE, AT THE RIGHT ELEVATION. SB-1 FRAMES INTO BOTH GIRDERS. SB-2 IS A CANTILEVER, SAID TO BE FREE." }] },
-        { runs: [{ text: "3. A CONNECTED END SAYS NOTHING ABOUT RESTRAINT, CAPACITY OR CONNECTION TYPE. NO CONNECTION IS DESIGNED." }] },
-        { runs: [{ text: "4. SEE THE steel-connectivity-check EXAMPLE FOR A SHORT END AND A SEATED END." }] },
+        { runs: [{ text: "1. THE BEAMS IN THIS BAY STOP 1 IN. FROM THE SUPPORT FACES. THE EXAMPLE ALLOWS A 2 IN. MODELING TOLERANCE." }] },
+        { runs: [{ text: "2. SB-1 FRAMES INTO BOTH GIRDERS. THE DESIGNER MARKED THE OUTER TIP OF CANTILEVER SB-2 AS FREE." }] },
+        { runs: [{ text: "3. VERIFY EACH CONNECTION DETAIL, RESTRAINT AND CAPACITY SEPARATELY." }] },
+        { runs: [{ text: "4. RUN steel-connectivity-check TO SEE A 9 IN. GAP AT SB-1 AND ITS CORRECTION." }] },
       ],
     },
   ];

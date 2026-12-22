@@ -1,6 +1,5 @@
-import { materialIn, type MaterialDef } from "@permitzip/bim-kernel";
+import { assignedMaterialId, materialIn, type MaterialDef } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
-import { elementTypeValue } from "@permitzip/bim-pack/runtime";
 import { sectionNameOf } from "./frame";
 import { isPrecastSection, memberSectionById, sectionById } from "./sections";
 
@@ -38,7 +37,7 @@ type Family = "steel" | "concrete" | "timber" | "masonry";
  * TAPERED...). The angle and channel forms need their "X", so a precast
  * L32/20 or a concrete column marked C12 is not read as steel.
  */
-const STEEL_DESIGNATION = /^(?:(?:W|WT|S|ST|M|MT|HP|C|MC|L|2L)\d+(?:\.\d+)?X[\d./-]+(?:X[\d./-]+)*(?:LLBB|SLBB)?|HSS\d.*|PIPE\d.*|\d+(?:\.\d+)?[CZ]S?\d[\d./X-]*|[CZ]\d+(?:\.\d+)?X\d.*|\d{3,4}[SZTU]\d{3}-\d{2}|TAPERED.*)$/;
+const STEEL_DESIGNATION = /^(?:(?:W|WT|S|ST|M|MT|HP|C|MC|L|2L)\d+(?:\.\d+)?X[\d./-]+(?:X[\d./-]+)*(?:LLBB|SLBB)?|HSS\d[\d./-]*(?:X[\d./-]+){1,2}|PIPE\d[\d./-]*(?:STD|XS|XXS|SCH\d+)|\d+(?:\.\d+)?[CZ]S?\d[\d./X-]*|[CZ]\d+(?:\.\d+)?X\d.*|\d{3,4}[SZTU]\d{3}-\d{2}|TAPERED\d+(?:\.\d+)?-\d+(?:\.\d+)?)$/;
 
 function designationFamily(name: string): { readonly family: Family; readonly precast: boolean } | null {
   const catalogued = memberSectionById(name);
@@ -56,14 +55,11 @@ function materialFamily(text: string): { readonly family: Family; readonly preca
   return null;
 }
 
-type Valued = { readonly values?: Readonly<Record<string, unknown>> };
-
 const UNREGISTERED_WORDS = new Set(["steel", "concrete", "precast", "precast concrete", "timber", "wood", "masonry"]);
 
 /** The material as stated on the member, its type or its own `material` field. An unregistered word ("steel") still counts. */
 function statedMaterial(elements: ModelState["elements"], el: BimElement): { readonly text: string; readonly shown: string } | null {
-  const own = (el as Valued).values;
-  const raw = own?.["material.id"] ?? own?.["material_id"] ?? elementTypeValue(elements, el, "material.id") ?? (el as { readonly material?: unknown }).material;
+  const raw = assignedMaterialId(elements, el) ?? (el as { readonly material?: unknown }).material;
   if (typeof raw !== "string" || !raw.trim()) return null;
   const def: MaterialDef | null = materialIn(elements, raw);
   if (def) return { text: `${def.id} ${def.name} ${def.category}`, shown: def.name };
@@ -87,10 +83,10 @@ export function memberMaterial(model: Pick<ModelState, "elements">, el: BimEleme
   if (material && fromMaterial) found.push({ ...fromMaterial, says: `material ${material.shown}` });
 
   // A plain beam whose only statement is an old free label naming a catalogue steel section.
-  if (found.length === 0 && el.kind === "beam" && sectionById(el.sectionName)) found.push({ family: "steel", precast: false, cast: false, says: `section ${el.sectionName}` });
+  if (found.length === 0 && el.kind === "beam" && !el.typeId && !section && sectionById(el.sectionName)) found.push({ family: "steel", precast: false, cast: false, says: `section ${el.sectionName}` });
 
   const families = new Set(found.map((f) => f.family));
-  if (families.size > 1) return { material: "conflict", statements: found.map((f) => f.says) };
+  if (families.size > 1 || (found.some((f) => f.precast) && found.some((f) => f.cast))) return { material: "conflict", statements: found.map((f) => f.says) };
   const [family] = families;
   if (family === undefined) return { material: "unstated", statements: [] };
   if (family === "steel") return { material: "steel", statements: [] };

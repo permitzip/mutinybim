@@ -4,6 +4,7 @@
  * Showcase S-602: conceptual steel stopped short of its supports reports no
  * bearing length and no connectivity finding, and pulling one end back does.
  */
+import { sheetProof } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -23,6 +24,7 @@ function structure(m: typeof model) {
 describe("Showcase S-602: steel analytical connectivity", () => {
   it("reports nothing on the conceptual steel bay", () => {
     expect(model.elements["sheet-s602-steel-connectivity"]).toMatchObject({ kind: "sheet", number: "S-602" });
+    expect(sheetProof(model, "sheet-s602-steel-connectivity", { projectName: "Showcase" }).findings).toEqual([]);
     expect(structure(model).map((f) => f.message)).toEqual([]);
   });
 
