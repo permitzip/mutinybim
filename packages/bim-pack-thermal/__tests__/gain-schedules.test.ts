@@ -114,6 +114,22 @@ describe("people, lights and equipment on a cooling design day", () => {
     expect(gainScheduleData(roomGainSchedules(shifted).bySpace.get(asElementId("sp-104"))).map((v) => v.field)).toContain("Until: 22:00");
   });
 
+  it("keeps the all-day schedule distinct from a room's similarly named EnergyPlus schedule", () => {
+    const { id } = organizationOf(model).operatingScheduleByKey.get("occ_showcase_office")!;
+    const el = model.elements[id]!;
+    const renamed = JSON.parse(JSON.stringify(el).replaceAll('"occ_showcase_office"', '"designday"')) as typeof el;
+    const office = model.elements[asElementId("sp-104")]!;
+    if (office.kind !== "space") throw new Error("expected a room");
+    const custom = { ...model, elements: {
+      ...model.elements,
+      [id]: renamed,
+      [office.id]: { ...office, values: { ...office.values, [GAIN_SCHEDULE_PARAM]: "designday" } },
+    } } as ModelState;
+    const doc = compileModelToEpJson(custom, {}).epJson as unknown as Objects;
+    expect(doc.People!["People_Zone_104_sp-104"]!.number_of_people_schedule_name).toBe("InternalGains_designday_2");
+    expect(doc.People!["People_Zone_218_sp-218"]!.number_of_people_schedule_name).toBe("InternalGains_DesignDay");
+  });
+
   it("change the built-in calculation by the same rule", () => {
     const { id, entry } = organizationOf(model).operatingScheduleByKey.get("occ_showcase_office")!;
     const el = model.elements[id]!;

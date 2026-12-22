@@ -344,22 +344,17 @@ function sanitizeEpName(raw: string): string {
   return cleaned.length > 0 ? cleaned.slice(0, 96) : "Unnamed";
 }
 
+// EnergyPlus compares object names without regard to case. Keep the original
+// spelling in the file but reserve names in the same namespace as its reader.
 function makeUniqueName(preferred: string, used: Set<string>): string {
   const base = sanitizeEpName(preferred);
-  if (!used.has(base)) {
-    used.add(base);
-    return base;
+  let candidate = base;
+  for (let i = 2; used.has(candidate.toUpperCase()); i++) {
+    const suffix = `_${i}`;
+    candidate = base.slice(0, 100 - suffix.length) + suffix;
   }
-  for (let i = 2; i < 10_000; i++) {
-    const candidate = `${base}_${i}`;
-    if (!used.has(candidate)) {
-      used.add(candidate);
-      return candidate;
-    }
-  }
-  const fallback = `${base}_${used.size}`;
-  used.add(fallback);
-  return fallback;
+  used.add(candidate.toUpperCase());
+  return candidate;
 }
 
 /** Magnus-Tetens dew-point (°C) from dry-bulb (°C) and relative humidity fraction in (0, 1]. */
@@ -941,7 +936,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   warnings.push(...roomGains.warnings);
   const gainSchedulesObj: Record<string, Record<string, unknown>> = {};
   const gainScheduleNames = new Map<string, string>();
-  const usedGainNames = new Set<string>(["InternalGains_DesignDay"]);
+  const usedGainNames = new Set<string>(["InternalGains_DesignDay".toUpperCase()]);
   const gainScheduleName = (spaceId: ElementId): string => {
     const room = roomGains.bySpace.get(spaceId);
     if (!room) return "InternalGains_DesignDay";
