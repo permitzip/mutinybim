@@ -113,10 +113,11 @@ it("triggers every local ESLint rule on an invalid source file", () => {
     .filter(([, plugin]) => local.has(plugin))
     .flatMap(([name, plugin]) => Object.keys(plugin.rules ?? {}).map(rule => `${name}/${rule}`)));
   expect(rules.length).toBeGreaterThan(0);
-  const findings = lint(resolve("packages/bim-kernel/src/model.ts"), `
+  const findings = lint(resolve("packages/bim-lint/src/rules/packs/example.ts"), `
     import "@/lib/code-study";
     import "@permitzip/private";
     async function read(res: Response) { return (await res.json()) as Thing; }
+    function run(ctx, el) { try { ctx.emit(check(el)); } catch { return; } }
   `);
   const missing = rules.filter(rule => !findings.some(([id]) => id === rule));
   if (missing.length) throw new Error(`Add invalid source to this test that triggers ${missing.join(", ")}.`);
