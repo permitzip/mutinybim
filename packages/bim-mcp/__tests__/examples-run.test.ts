@@ -2287,6 +2287,14 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(saved?.kind === "view" ? saved.props?.scheduleV2?.filters : null).toEqual([{ path: "stack.number", op: "in", value: ["1", "3"] }]);
   }, 120_000);
 
+  it("schedule-stored-values: a schedule reads the values a script stored on its beams, and follows a change", async () => {
+    const r = await run("schedule-stored-values");
+    const rows = (label: string) => r.report?.find((x) => x.label === label)?.value;
+    expect(rows("As stored")).toEqual([["SB-1", "Shop", 10, true], ["SB-3", "Shop", 8, false], ["SB-2", "Field", 2.5, false]]);
+    expect(rows("After SB-2 changed")).toEqual([["SB-2", "Field", 12, true], ["SB-1", "Shop", 10, true], ["SB-3", "Shop", 8, false]]);
+    expect(r.model.elements["sched-stored-values"]).toMatchObject({ kind: "view", viewType: "schedule" });
+  }, 120_000);
+
   it("riser-trap-arm: a side branch off a vertical riser with no height takes the waste's height and falls to its tee (#1243)", async () => {
     const r = await run("riser-trap-arm");
     const value = r.report?.find((x) => x.label === "riser-trap-arm")?.value as { tee: { label: string } | null; wasteHeightMm: number; teeHeightMm: number; fallIn: number } | undefined;
