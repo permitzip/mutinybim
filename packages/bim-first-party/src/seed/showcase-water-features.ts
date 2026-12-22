@@ -162,7 +162,7 @@ export function showcaseWaterFeaturesSheet(): readonly Command[] {
         { runs: [{ text: "Also: civil.water_fountain (agitated) and civil.water_retention (turbid). Script: water-features example; rendering.materials({ pattern: \"water\" })." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-a1095-plan", sheetId: WATER_FEATURES_SHEET, viewId: WATER_FEATURES_PLAN, center: { x: 127, y: 84 }, scale: 96, title: "none" },
+    { type: "place_viewport", viewportId: "vp-a1095-plan", sheetId: WATER_FEATURES_SHEET, viewId: WATER_FEATURES_PLAN, center: { x: 127, y: 76 }, scale: 96, title: "none" },
     { type: "place_viewport", viewportId: "vp-a1095-section", sheetId: WATER_FEATURES_SHEET, viewId: WATER_FEATURES_SECTION, center: { x: 127, y: 166 }, scale: 96, title: "none" },
   ];
 }

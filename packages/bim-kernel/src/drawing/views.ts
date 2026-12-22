@@ -3782,9 +3782,15 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
   const out: ViewportOverhang[] = [];
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
+    // Match the stored frame warning exactly when the frame itself is out.
+    // If only the annotations run over, report the complete printed extent.
     const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
-    const { min, max } = boundsOfPoints(boxes.flatMap(b => [b.min, b.max]));
-    const found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, unitSystemOf(model));
+    const units = unitSystemOf(model);
+    let found = frameOverhang(sheet, view, viewport.id, boxes[0].min, frame.size, units);
+    if (!found && boxes.length > 1) {
+      const { min, max } = boundsOfPoints(boxes.flatMap(b => [b.min, b.max]));
+      found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, units);
+    }
     if (found) out.push(found);
   }
   return out;
