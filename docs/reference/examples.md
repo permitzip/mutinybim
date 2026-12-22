@@ -12537,7 +12537,8 @@ export default defineScript({
     const copy = drafting.view(ctx, { name: "Pad footing at grid B", scale: 20, discipline: "structure" });
     const placed = documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: pt(0, 0) });
     const picture = documents.detailAssemblyPreview(ctx, captured.definition);
-    ctx.label(`Captured ${captured.itemCount} items, previewed them (${Math.round(picture.widthMm)} x ${Math.round(picture.heightMm)} mm) and placed ${placed.length} on a second view`);
+    ctx.report("Detail preview", { widthMm: picture.widthMm, heightMm: picture.heightMm });
+    ctx.label(`Captured ${captured.itemCount} items and placed ${placed.length} on a second view`);
   },
 });
 ```
