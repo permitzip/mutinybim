@@ -5,7 +5,7 @@
  * drawing: the grid lines, their names and their ids never change. A head a
  * person places stays put through save, reopen, undo and redo.
  */
-import { buildViewScene, canonicalJson, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, layoutGridHeads, VIEW_GRID_HEADS_FEATURE, withGridHeadOffset, type GridHeadInput, type ModelState, type Primitive } from "../src";
+import { buildViewScene, canonicalJson, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, layoutGridHeads, toDocumentRecord, VIEW_GRID_HEADS_FEATURE, withGridHeadOffset, type GridHeadInput, type ModelState, type Primitive } from "../src";
 import { twoLevels, type Log } from "./a13a-fixtures";
 
 const R = GRID_BUBBLE_RADIUS_MM;
@@ -115,6 +115,22 @@ const bubbles = (m: ModelState) => buildViewScene(m, "plan").scene.primitives.fi
 const gridsOf = (m: ModelState) => ["g0", "g1", "g2", "g3"].map((id) => m.elements[id]);
 
 describe("grid heads on a plan", () => {
+  it("lets older peers change scale and undo it without writing grid head settings", () => {
+    const m = plan(500, 96);
+    const peerWithoutGridHeads = (feature: string) => feature !== VIEW_GRID_HEADS_FEATURE;
+    const edit = m.ok({ type: "set_view_properties", viewId: "plan", props: { scale: 48 } }, peerWithoutGridHeads);
+    const view = m.head.elements.plan;
+    expect(view?.kind === "view" && view.props?.gridHeads).toEqual({ auto: true });
+    m.ok({ type: "undo", revision: edit.revision }, peerWithoutGridHeads);
+    expect(m.refused({ type: "set_view_properties", viewId: "plan", props: { gridHeads: null } }, peerWithoutGridHeads)).toMatch(/older version/);
+    expect(m.refused({ type: "duplicate_view", viewId: "plan", newViewId: "copy" }, peerWithoutGridHeads)).toMatch(/older version/);
+    const before = toDocumentRecord(m.head.elements.plan!);
+    const changed = m.ok({ type: "set_view_properties", viewId: "plan", props: { gridHeads: { auto: false } } });
+    const restore = { type: "restore_document_elements", items: [{ elementId: "plan", before, expectedVersion: m.head.elements.plan!.version }] };
+    expect(m.refused(restore, peerWithoutGridHeads)).toMatch(/older version/);
+    expect(m.refused({ type: "undo", revision: changed.revision }, peerWithoutGridHeads)).toMatch(/older version/);
+  });
+
   it("keeps unmarked stored plans straight until explicitly opted in, then restores them on undo", () => {
     const m = plan(500, 96);
     const peerWithoutGridHeads = (feature: string) => feature !== VIEW_GRID_HEADS_FEATURE;
