@@ -1948,10 +1948,10 @@ export default defineScript({
   },
   {
     name: "building.moveWallEnd",
-    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`.",
+    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
     signature: "moveWallEnd(ctx: ScriptContext, wallId: string, end: \"start\" | \"end\", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWallEnd(ctx, walls.element(1), "end", { x: units.ft(32), y: units.ft(0) });`),
-    topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture"],
+    topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture", "trim wall", "extend wall", "wall start", "hosted device", "receptacle"],
   },
   {
     name: "building.materials",

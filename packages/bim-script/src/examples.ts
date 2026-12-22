@@ -1280,6 +1280,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "trim-wall-at-device",
+    title: "Trim or extend a wall with a mounted device",
+    fixture: "showcase",
+    builds: "Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.",
+    topics: ["trim wall", "extend wall", "wall start", "wall end", "hosted device", "receptacle", "moveWallEnd", "wall station"],
+  },
+  {
     name: "wall-symbol-under-run",
     title: "Wall symbol below an overhead duct",
     fixture: "showcase",

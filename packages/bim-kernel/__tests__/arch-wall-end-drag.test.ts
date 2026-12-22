@@ -11,7 +11,8 @@
  * Fails on the previous code: there was no single-end move, and the joined
  * carry only knew a rigid move, which drags both ends' corners.
  */
-import { joinedEndFollowers, type BimElement, type Vec2 } from "../src";
+import { joinedEndFollowers, WALL_RECESS_PARAMS, type BimElement, type Vec2 } from "../src";
+import { straightPiece } from "./fixtures/j9-pieces";
 import { element, twoLevels } from "./a13a-fixtures";
 
 const ROOM: Vec2[] = [
@@ -90,5 +91,63 @@ describe("arch drag one wall end", () => {
     const m = room();
     m.ok({ type: "move_line_end", elementId: "w-1", end: "end", to: { x: 7000, y: 0 }, disjoin: true });
     expect(ends(element(m.head, "w-2"))[0]).toEqual({ x: 6000, y: 0 });
+  });
+});
+
+describe("face-mounted parts on a resized wall", () => {
+  function mounted() {
+    const m = room();
+    m.ok({
+      type: "place_part", partId: "mounted", typeId: "indicator", levelId: "L1",
+      position: { x: 0, y: 0 }, mark: "S1", offsetMm: 1200,
+      host: { kind: "wall_face", elementId: "w-1", stationMm: 1200, side: -1, faceOffsetMm: 15 },
+      partType: {
+        familyName: "Indicator", typeName: "Flush", category: "generic", hosting: "wall_face",
+        typeParams: [...WALL_RECESS_PARAMS], typeValues: { wall_recess_width: 80, wall_recess_height: 100, wall_recess_depth: 40 },
+        instanceParams: [], connectors: [], geometry: [{ kind: "box", center: [0, -20, 0], size: [80, 40, 100] }],
+        symbol: [{ kind: "rect", center: [0, 0], size: [80, 40], pen: "medium" }], tagFields: ["mark"], source: { kind: "script" },
+      },
+    });
+    return m;
+  }
+
+  it.each([200, -500])("keeps the mount in plan when the start moves to %i mm, including undo", x => {
+    const m = mounted();
+    const before = element(m.head, "mounted");
+    const cs = m.ok({ type: "move_line_end", elementId: "w-1", end: "start", to: { x, y: 0 }, disjoin: true });
+    expect(element(m.head, "mounted")).toMatchObject({
+      position: { x: 1200, y: -115 }, offsetMm: 1200,
+      host: { kind: "wall_face", elementId: "w-1", stationMm: 1200 - x, side: -1, faceOffsetMm: 15 },
+    });
+    m.ok({ type: "undo", revision: cs.revision });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 1200, y: -115 }, host: before.kind === "part" && before.host });
+  });
+
+  it("preserves a connection on the other face without moving the adjoining part", () => {
+    const m = room();
+    for (const [id, x] of [["left", 2000], ["right", 2300]] as const) {
+      m.ok({
+        type: "place_part", partId: id, typeId: id + "-type", partType: straightPiece(id),
+        levelId: "L1", position: { x, y: 100 }, offsetMm: 1000,
+        ...(id === "left" ? { host: { kind: "wall_face", elementId: "w-1", stationMm: x, side: 1 } } : {}),
+      });
+    }
+    m.ok({ type: "join_parts", a: { elementId: "left", port: "b" }, b: { elementId: "right", port: "a" } });
+    const right = element(m.head, "right");
+    m.ok({ type: "move_line_end", elementId: "w-1", end: "start", to: { x: 125, y: 0 } });
+    expect(element(m.head, "left")).toMatchObject({
+      position: { x: 2000, y: 100 }, host: { stationMm: 1875, side: 1 },
+      links: { b: { elementId: "right", port: "a" } },
+    });
+    expect(element(m.head, "right")).toEqual(right);
+  });
+
+  it("refuses a trim through the pocket from either end, but a rigid move carries the mount", () => {
+    const m = mounted();
+    for (const end of ["start", "end"] as const) {
+      expect(m.refused({ type: "move_line_end", elementId: "w-1", end, to: { x: end === "start" ? 1170 : 1230, y: 0 } })).toMatch(/S1 would no longer fit/);
+    }
+    m.ok({ type: "move_wall", wallId: "w-1", delta: { x: 0, y: 500 } });
+    expect(element(m.head, "mounted")).toMatchObject({ position: { x: 1200, y: 385 }, host: { stationMm: 1200 } });
   });
 });

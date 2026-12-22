@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { lengthText, unitSystemOf } from "../display-units";
 import { finish, refuse, type AuthoredWrite, type ExecuteResult } from "../command-core";
+import { canonicalJson } from "../canonical";
+import { wallRecessOf } from "../parts";
+import { partsHostedOnWalls } from "../spatial";
 import { dot, roundVec, sub } from "../geometry";
 import type { TrackedReader } from "../model";
 import { networkOf } from "../network";
@@ -85,6 +88,30 @@ export function executeLineEndCommand(reader: TrackedReader, working: Record<str
       working[o.id] = { ...o, offset: s };
       touched.add(o.id);
       authored.push({ elementId: o.id, field: "offset", value: s });
+    }
+  }
+  // A collinear trim or extension changes the station origin, not the
+  // installation. Rebase the host before the finish-face hook runs so
+  // connected runs never have to follow a spurious displacement.
+  const axis = sub(line.end, line.start);
+  if (el.kind === "wall" && dot(axis, u) > 0 && Math.abs(axis.x * u.y - axis.y * u.x) < 1e-6) {
+    const shift = dot(sub(after.start, line.start), u);
+    for (const part of partsHostedOnWalls(model.elements, working, new Set([el.id]))) {
+      if (part.host?.kind !== "wall_face") continue;
+      reader.get(part.id);
+      const type = reader.get(part.typeId);
+      const recess = type.kind === "part_type" ? wallRecessOf(type.definition) : null;
+      const half = (recess?.widthMm ?? 0) / 2;
+      const stationMm = part.host.stationMm - shift;
+      if (stationMm < half || stationMm + half > length) {
+        refuse("invalid_value", `${part.mark || part.id} would no longer fit on ${name}. Move the part first or shorten the wall less.`, [el.id, part.id]);
+      }
+      if (stationMm !== part.host.stationMm) {
+        const host = { ...part.host, stationMm };
+        working[part.id] = { ...part, host };
+        touched.add(part.id);
+        authored.push({ elementId: part.id, field: "host", value: canonicalJson(host) + canonicalJson(part.curbMm ?? null) });
+      }
     }
   }
   for (const dep of networkOf(model).dependents(el.id)) reader.get(dep);
