@@ -137,6 +137,16 @@ export function usedFoundationMarks(els: Elements, except?: string): string[] {
     .filter((m): m is string => m !== null);
 }
 
+const markNamespace = (family: FoundationFamily | null) => family === "pad" || family === "continuous" ? "footing" : family;
+
+/** One mark policy for schedule edits and BIMScript renames. */
+function markRefusal(elements: Elements, typeId: string, family: FoundationFamily | null, mark: string | null): string | null {
+  if (!mark) return "A mark can't be empty.";
+  return foundationTypes(elements).some((t) => t.id !== typeId && markNamespace(foundationFamilyOf(t)) === markNamespace(family) && foundationMarkOf(t)?.toUpperCase() === mark.toUpperCase())
+    ? `${mark} is already the mark of another type in this schedule.`
+    : null;
+}
+
 /** Types that share a mark (case-insensitive). Marks are unique within a schedule; this is what breaks that. */
 export function duplicateFoundationMarks(els: Elements): ReadonlyMap<string, readonly ElementId[]> {
   const by = new Map<string, ElementId[]>();
@@ -145,7 +155,7 @@ export function duplicateFoundationMarks(els: Elements): ReadonlyMap<string, rea
     const family = foundationFamilyOf(t);
     if (m === null || family === null) continue;
     // Pier and pedestal marks are a different schedule from the footing marks.
-    const key = `${family === "pad" || family === "continuous" ? "footing" : family}:${m.toUpperCase()}`;
+    const key = `${markNamespace(family)}:${m.toUpperCase()}`;
     by.set(key, [...(by.get(key) ?? []), t.id as ElementId]);
   }
   return new Map([...by].filter(([, ids]) => ids.length > 1));
@@ -274,12 +284,23 @@ const typeField = (path: string, label: string, key: string | null, read: (t: Bi
   path,
   label,
   classes: CLASSES,
-  valueType: opts.quantity ? "quantity" : "text",
+  valueType: opts.quantity ? "quantity" : key === FND_KEYS.family ? "choice" : "text",
+  ...(key === FND_KEYS.family ? { choices: FOUNDATION_FAMILIES } : {}),
+  ...(key === FND_KEYS.mark || key === FND_KEYS.family ? {
+    typeEditRefusal: ({ elements }, ids, value) => {
+      if (ids.length !== 1 || !ids[0]) return "Change one foundation type at a time.";
+      const t = elements[ids[0]];
+      if (!isFoundationType(t)) return "This row no longer names a foundation type.";
+      const family = key === FND_KEYS.family ? FOUNDATION_FAMILIES.find((f) => f === value) : foundationFamilyOf(t);
+      if (!family) return "Choose a foundation family.";
+      return markRefusal(elements, t.id, family, key === FND_KEYS.mark ? text(value) : foundationMarkOf(t));
+    },
+  } : {}),
   ...(opts.quantity ? { kind: "count" as const, unit: "ea" as const } : {}),
   group: "Foundation type",
   deps: READS,
   // A cell that is a stored text value edits that value on the type, so one undo restores it.
-  writer: key === null ? { kind: "none", reason: "Read from the model: change the instances or the type's dimensions." } : { kind: "parameter", scope: "instance", name: key },
+  writer: key === null ? { kind: "none", reason: "Read from the model: change the instances or the type's dimensions." } : { kind: "command", command: "set_element_values", argument: key, scope: "type" },
   read: (el, ctx) => (isFoundationType(el) ? (read(el, ctx.elements, ctx.unitSystem ?? "imperial") as never) : null),
 });
 
@@ -544,11 +565,8 @@ export function planRenameFoundationType(els: Elements, typeId: string, mark: st
   const t = els[typeId];
   if (!isFoundationType(t)) return refuse(`${typeId} is not a foundation type.`);
   const clean = mark.trim();
-  if (clean === "") return refuse("A mark can't be empty.");
-  const family = foundationFamilyOf(t);
-  const same = (f: FoundationFamily | null) => (f === "pad" || f === "continuous" ? "footing" : f) === (family === "pad" || family === "continuous" ? "footing" : family);
-  const clash = foundationTypes(els).find((o) => o.id !== typeId && same(foundationFamilyOf(o)) && foundationMarkOf(o)?.toUpperCase() === clean.toUpperCase());
-  if (clash) return refuse(`${clean} is already the mark of another type in this schedule.`);
+  const reason = markRefusal(els, typeId, foundationFamilyOf(t), clean);
+  if (reason) return refuse(reason);
   const instances = foundationInstances(els, typeId);
   return { commands: [{ type: "set_element_values", elementIds: [typeId], values: { [FND_KEYS.mark]: clean } }], summary: `Renames ${foundationMarkOf(t) ?? typeId} to ${clean}; ${instances.length} instance(s) follow.`, instanceIds: instances.map((e) => e.id) };
 }

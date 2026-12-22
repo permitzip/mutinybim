@@ -10,7 +10,7 @@
  * schedules and the tag field did not exist.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildRowSet } from "@permitzip/bim-kernel/schedules";
+import { buildRowSet, openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { evaluateScheduleV2, fieldProviderRegistry, measureElement, tagLines, type ModelState, type ScheduleDefinitionV2, type TagSpec } from "@permitzip/bim-kernel";
@@ -190,7 +190,22 @@ describe("reinforcement is kept as typed", () => {
   it("an edit made in the schedule changes the type, not the footings that name it", () => {
     const m = fixture();
     pad(m, "f1", 0, 0, 5 * FT, "t-f5");
-    m.ok({ type: "set_element_values", elementIds: ["t-f5"], values: { [K.topReinf]: "#6 @ 10\" OC T&B EW" } });
+    pad(m, "f2", 20 * FT, 0, 5 * FT, "t-f5");
+    pad(m, "f3", 40 * FT, 0, 5 * FT, "t-f5a");
+    const session = withModelStatePacks(m.head, () => openSchedule(m.head, PAD_FOOTING_SCHEDULE, { viewId: "v", revision: m.head.revision, registry: fieldProviderRegistry() }));
+    expect(session.rows().columns.find((c) => c.id === "top")?.writer).toEqual({ scope: "type" });
+    for (const mark of ["", "   ", "f5.0a", "CF3.0-1.5"]) {
+      expect(session.planEdit({ rowKey: "t-f5", columnId: "mark", value: mark })).toMatchObject({ ok: false });
+    }
+    expect(session.planEdit({ rowKey: "t-f5", columnId: "mark", value: "F5.0B" })).toMatchObject({ ok: true, scope: "type" });
+    const value = '#6 @ 10" OC T&B EW';
+    const plan = session.planEdit({ rowKey: "t-f5", columnId: "top", value });
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan).toMatchObject({
+      scope: "type", typeLabel: "F5.0", affectedElementIds: ["f1", "f2"], confirm: expect.stringContaining("2 instances"),
+      commands: [{ type: "set_element_values", elementIds: ["t-f5"], values: { [K.topReinf]: value } }],
+    });
+    for (const command of plan.commands) m.ok(command);
     expect(cells(rows(m, PAD_FOOTING_SCHEDULE), "top")).toContain('#6 @ 10\\" OC T&B EW');
     const own = JSON.stringify((m.head.elements["f1"] as { values?: unknown }).values ?? {});
     expect(own).not.toContain("T&B");
