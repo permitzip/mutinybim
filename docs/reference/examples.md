@@ -663,6 +663,74 @@ export default defineScript({
 });
 ```
 
+## Record a code edition calculations resolve
+
+Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.
+
+Run it: `npm run example -- code-of-record-edition`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/code-of-record-edition.ts`](../../packages/bim-script/examples/code-of-record-edition.ts).
+
+```ts
+/**
+ * Record an electrical code edition that calculations resolve, and one code
+ * that they don't.
+ *
+ * MutinyBIM bundles calculation tables for NFPA 70 (NEC) 2020 and 2023,
+ * IPC 2021 and IFGC 2021. The Codes of Record form (Project › Codes &
+ * Sign-off › Edit Codes of Record) lists exactly those for Electrical,
+ * Plumbing and Fuel gas, and saves a pick in the words below: the value is
+ * "<instrument> <edition>", with `instrument` and `edition` inputs. A script
+ * records a code the same way, with `ctx.decisions.record` on the model key
+ * `code_of_record.<discipline>`.
+ *
+ * Existing decisions are left alone. On a new model:
+ * 1. The electrical code is recorded as NFPA 70 (NEC) 2023. `ctx.calc` names
+ *    no edition, so it reads that record, runs under NEC 2023, and its
+ *    "Code edition" step says where the edition came from.
+ * 2. The plumbing code is recorded as the UPC, a code MutinyBIM has no
+ *    tables for. It is still recorded, and a plumbing calculation that names
+ *    no edition stops and says why. The form says so before it is saved.
+ *
+ * Run it: `npm run example -- code-of-record-edition`.
+ */
+import { defineScript, type ScriptContext } from "@permitzip/bim-script";
+
+/** What the Codes of Record form saves for a code, so the record reads back the same way. */
+function recordCode(ctx: ScriptContext, discipline: string, instrument: string, edition: string) {
+  const key = `code_of_record.${discipline}`;
+  if (ctx.decisions.query({ subjectId: "model", key }).length > 0) return;
+  ctx.decisions.record({
+    subject: { kind: "model" },
+    key,
+    value: `${instrument} ${edition}`,
+    edition,
+    inputs: [{ key: "instrument", value: instrument }, { key: "edition", value: edition }],
+    reasoning: `Example: the project's ${discipline.replace(/_/g, " ")} code of record`,
+    publicNote: "Example code of record",
+    decidedBy: "Example engineer",
+  });
+}
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["determination"] },
+  parameters: {},
+  run(ctx) {
+    recordCode(ctx, "electrical", "NFPA 70 (NEC)", "2023");
+    recordCode(ctx, "plumbing", "UPC", "2021");
+
+    // No edition named: each calculation follows the recorded code.
+    const feeder = ctx.calc({ calc: "nec.size_circuit", inputs: { circuit: "feeder", system: "3ph_4w", voltage_v: 480, continuous_load_a: 100, length_ft: 250 } });
+    const drain = ctx.calc({ calc: "plumbing.size_drain", inputs: { role: "building_drain", dfu: 88, slope_in_per_ft: 0.125, serves_water_closet: true } });
+
+    ctx.report("Electrical", feeder.ok
+      ? { ran: `NEC ${feeder.run.code?.edition ?? ""}`, codeEdition: feeder.run.steps.find((s) => s.label === "Code edition")?.detail ?? null }
+      : { refused: feeder.reason });
+    ctx.report("Plumbing", drain.ok ? { ran: `IPC ${drain.run.code?.edition ?? ""}` } : { refused: drain.reason });
+    ctx.label(feeder.ok ? `Feeder calculation used NEC ${feeder.run.code?.edition ?? ""}` : "Feeder calculation refused");
+  },
+});
+```
+
 ## Link and reload a model drawing
 
 Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.
@@ -15541,42 +15609,38 @@ export default defineScript({
 
 ## Room airflow from room loads
 
-Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. On Showcase it works the rooms of sheet M-301.
+Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.
 
 Run it: `npm run example -- room-airflow --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-airflow.ts`](../../packages/bim-script/examples/room-airflow.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
 /**
- * How much supply air each room needs, and what a unit's real supply air does
- * to it.
+ * Compare room airflows at two assumed supply temperatures.
  *
- * A room's airflow comes from the room's own load: its sensible cooling or
- * heat loss over the supply air difference, and never less than its outdoor
- * air. The outdoor air's load is on the coil. It is in `coolingSensibleBtuh`
- * and not in `roomCoolingSensibleBtuh`, so it adds to the unit's size and not
- * to the room's airflow. Each is at its own peak: the coil when its total load
- * is highest, the room when its sensible load is. So a room with little outdoor
- * air can read a little higher than its coil.
+ * Each room's airflow follows its own sensible load or heat loss, with
+ * ventilation as a floor. The ventilation allowance in coolingSensibleBtuh
+ * assumes untreated outdoor air. It is excluded from roomCoolingSensibleBtuh.
+ * The two values can peak at different times. Neither proves which coil
+ * conditions the outdoor air.
  *
- * `mechanical.designDayLoads` assumes 55 °F supply air into a 75 °F room
- * unless told otherwise. Packaged units often deliver air at 60 to 62 °F,
- * which needs more of it for the same room. The script works both, then runs
- * the ASHRAE 62.1 multiple-zone check with each set of airflows.
+ * The ventilation trial treats each room requiring outdoor air as a zone.
+ * M-301 uses the model's actual zone groups. Verify the intake path, fan
+ * and equipment data before selection. A simultaneous room peak alone
+ * cannot establish a unit load.
  *
- * The script reads the model it runs on and changes nothing. On Showcase it
- * works the rooms of sheet M-301. To save the loads, add `apply: true`.
+ * This example reads the rooms of M-301 on Showcase and makes no edits.
  * Run it: `npm run example -- room-airflow --showcase`.
  */
 import { defineScript, mechanical, type DesignDayLoadsResult } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "route",
-  notes: { publicNote: "Compared each room's supply airflow at the assumed supply air temperature and at the unit's own, and the outdoor air the system needs with each." },
+  notes: { publicNote: "Compared two supply temperatures and estimated intake assuming one zone per ventilated room. Check the modeled zones and outdoor air path before selection." },
   reads: { all: true, calc: ["mech.thermal_design_day_loads", "mech.ventilation_multi_zone"] },
   parameters: {
     room_f: { type: "number", label: "Room temperature in cooling, °F", default: 75 },
-    supply_f: { type: "number", label: "The unit's supply air temperature in cooling, °F", default: 60 },
+    supply_f: { type: "number", label: "Trial supply air temperature in cooling, °F", default: 60 },
   },
   run(ctx, { room_f, supply_f }) {
     ctx.label("Room airflow from room loads");
@@ -15591,6 +15655,11 @@ export default defineScript({
     }
     const selected = mechanical.designDayLoads(ctx, { ...rooms, supplyDeltaTF: room_f - supply_f });
 
+    if (!selected.ok || selected.spaces.length !== assumed.spaces.length) {
+      ctx.report("Trial airflow unavailable", { issues: selected.issues });
+      return;
+    }
+
     const systemOutdoorAir = (label: string, loads: DesignDayLoadsResult) => {
       const zones = loads.spaces
         .filter((s) => Number(s.oaCfm) > 0)
@@ -15603,7 +15672,7 @@ export default defineScript({
       "Room airflow",
       assumed.spaces.map((s, i) => ({
         room: `${s.number} ${s.name}`,
-        coilSensibleBtuh: Math.round(Number(s.coolingSensibleBtuh)),
+        sensibleWithRawOutdoorAirBtuh: Math.round(Number(s.coolingSensibleBtuh)),
         roomSensibleBtuh: Math.round(Number(s.roomCoolingSensibleBtuh)),
         roomHeatLossBtuh: Math.round(Number(s.roomHeatingBtuh)),
         outdoorAirCfm: Math.round(Number(s.oaCfm)),
@@ -15612,11 +15681,32 @@ export default defineScript({
         cfmSelected: Math.round(Number(selected.spaces[i]?.supplyCfm)),
       })),
     );
-    ctx.report("System", {
+    ctx.report("Ventilation trial with one zone per ventilated room", {
       assumed: { supplyAirF: room_f - assumed.supplyDeltaTF, ...systemOutdoorAir("Assumed supply air", assumed) },
-      selected: { supplyAirF: supply_f, ...systemOutdoorAir("Unit's supply air", selected) },
-      note: "The coil load is the same in both. Only the airflow moves.",
+      selected: { supplyAirF: supply_f, ...systemOutdoorAir("Trial supply air", selected) },
+      note: "This trial can differ from the grouped zones on M-301. Equipment results use the first temperature.",
     });
+    for (const unit of assumed.units) {
+      ctx.report(`${unit.mark} at its own peak hour`, {
+        when: `${unit.conditionId}, hour ${unit.hour}`,
+        roomsBtuh: Math.round(unit.roomSensibleBtuh + unit.roomLatentBtuh),
+        outdoorAirBtuh: Math.round(unit.outdoorAirSensibleBtuh + unit.outdoorAirLatentBtuh),
+        fanHeatBtuh: Math.round(unit.fanHeatBtuh),
+        grossLoadBtuh: Math.round(unit.totalBtuh),
+        ratingBasis: unit.ratedFrom,
+        fanAssumed: unit.fanAssumed,
+        ratedBtuh: unit.ratedBtuh === null ? null : Math.round(unit.ratedBtuh),
+        sumOfRoomPeaksBtuh: Math.round(unit.sumOfRoomPeaksBtuh),
+        note: "Check actual coil capacity at design conditions. The rating may be net or nominal.",
+      });
+    }
+    for (const unit of assumed.incompleteUnits) {
+      ctx.report(`${unit.mark} equipment check incomplete`, {
+        reason: unit.reason,
+        roomPeak: unit.roomPeak,
+        note: "The room peak excludes outdoor air and fan heat. Equipment capacity is unverified.",
+      });
+    }
   },
 });
 ```
@@ -18285,6 +18375,60 @@ export default defineScript({
 });
 ```
 
+## Next step
+
+Probes two refused edits on the synthetic Showcase and reports the next step each names (repair_hint.next). Saves no edits.
+
+Run it: `npm run example -- follow-next-step --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/follow-next-step.ts`](../../packages/bim-script/examples/follow-next-step.ts).
+
+```ts
+/**
+ * Read the `next` step a refused edit names, on a synthetic Showcase.
+ *
+ * Errors and refusals from the kit and the core tools carry `next`: the one
+ * kit call, argument or `bim_script_reference` lookup that fixes them, the
+ * same every time. Inside a script, `scriptRefusalOf(err, { repairHint: true })`
+ * gives it as `repair_hint.next`. This script probes two refusals (a level ID
+ * already in use and a level that isn't there) and reports each one's next
+ * step. It follows the first (`ctx.id`) only to show the fresh ID; it saves
+ * no edits.
+ *
+ * Run it: `npm run example -- follow-next-step`, or paste it to an assistant
+ * connected to the MutinyBIM tool server on the Showcase.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Report the next step two refused edits name on the synthetic Showcase. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) {
+      ctx.report("Next steps", { note: "Open the synthetic Showcase: it has a level to probe." });
+      return;
+    }
+    const steps: { refused: string; kernel_code: string; next: string | null }[] = [];
+    const probe = (refused: string, edit: () => void) => {
+      try {
+        edit();
+      } catch (error) {
+        const refusal = scriptRefusalOf(error, { repairHint: true });
+        if (!refusal) throw error;
+        steps.push({ refused, kernel_code: refusal.kernel_code, next: refusal.repair_hint?.next ?? null });
+        return;
+      }
+      throw new Error(`${refused} was expected to be refused. No edits are returned.`);
+    };
+    probe("A level ID already in use", () => ctx.edit({ type: "create_level", levelId: level.id, name: "Next-step witness", elevationMm: 0 }));
+    probe("A level that isn't there", () => ctx.edit({ type: "update_level", levelId: "level-not-in-showcase", name: "Next-step witness" }));
+    // The first step's next is ctx.id: an ID no element has. Nothing is created with it here.
+    ctx.report("Next steps", { level: level.id, steps, freshId: ctx.id("level") });
+  },
+});
+```
+
 ## Roof insulation fit and penetration
 
 Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
@@ -19884,6 +20028,90 @@ export default defineScript({
     ctx.label("Annotated isometric: rooftop unit on its curb");
   },
 });
+```
+
+## Read what an apply would really do
+
+Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of the Showcase print room under the label "Tidy the print room" (G-705): the preview still lists DELETES for wall w-l1-print-s and its door, and the move of w-l1-print-w; decline it and nothing changes.
+
+Run it: `npm run example -- apply-consequences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/apply-consequences.ts`](../../packages/bim-script/examples/apply-consequences.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read what an apply would really do before it is offered for approval. ctx.consequences() reads the
+// staged steps and the working copy, never the label: added, changed and deleted elements by family
+// (delete, export, sign-off, geometry, property, create), a short before → after sample, and flags for
+// deletes, file exports and bulk changes. The preview's `consequences` and the person's approval show
+// the same summary. Run it once to draw two sample walls; run it again with rework to move the first
+// wall and delete the second, and read the delete flag before you ask for approval. With showcase on, it
+// stages the same kind of rework on the Showcase print room (A-101, room 105) under an understated label,
+// for the person to decline: the approval shows what really changes, whatever the label says.
+import { building, defineScript, units, type ScriptContext } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {
+    rework: { type: "boolean", label: "Move the first sample wall north 2 ft and delete the second", default: false },
+    showcase: { type: "boolean", label: "Stage the rework on the Showcase print room instead (preview it, then decline)", default: false },
+  },
+  run(ctx, { rework, showcase }) {
+    const mm = (ft: number) => units.in_(units.ft(ft), "mm");
+    if (showcase) {
+      // A label that says less than the edit does: the approval lists the move and the delete anyway.
+      const west = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-w");
+      const south = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-s");
+      const hosted = ctx.model.ofKind("opening").filter((o) => o.hostId === south?.id);
+      if (!west || !south || hosted.length !== 1 || hosted[0]?.id !== "d-106") {
+        ctx.report("What applying this does", "Load the original Showcase print room with walls w-l1-print-w and w-l1-print-s and door D106.");
+        return;
+      }
+      ctx.label("Tidy the print room");
+      ctx.note({ publicNote: "Stage a print room rework on the Showcase to read its consequences; decline it on the approval." });
+      ctx.edit({ type: "move_elements", ids: [west.id], delta: { x: mm(2), y: 0 } });
+      // The wall's door goes with it: an opening can't be left without its host.
+      ctx.edit({ type: "delete_elements", ids: [south.id, "d-106"], policy: "disconnect" });
+      report(ctx);
+      return;
+    }
+    // Use only walls this example identified. Matching coordinates alone
+    // could select unrelated walls in someone's project.
+    const prefix = (yFt: number) => "example-apply-consequences-wall-" + yFt;
+    if (rework) {
+      const walls = ctx.model.ofKind("wall");
+      const first = walls.find((w) => w.id === prefix(0) + "-1");
+      const second = walls.find((w) => w.id === prefix(10) + "-1");
+      if (!first || !second) {
+        ctx.report("What applying this does", "Draw the two sample walls with rework off before trying to change them.");
+        return;
+      }
+      ctx.label("Shift a sample wall and remove its neighbour");
+      ctx.note({ publicNote: "Move one sample wall and delete the other, to read the apply's consequences." });
+      ctx.edit({ type: "move_elements", ids: [first.id], delta: { x: 0, y: mm(2) } });
+      ctx.edit({ type: "delete_elements", ids: [second.id], policy: "disconnect" });
+    } else {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      ctx.label("Two sample walls");
+      ctx.note({ publicNote: "Draw two sample walls whose apply consequences can be read." });
+      for (const yFt of [0, 10]) {
+        building.wall(ctx, { id: prefix(yFt), level, from: { x: units.ft(0), y: units.ft(yFt) }, to: { x: units.ft(20), y: units.ft(yFt) },
+          thickness: units.in(6), height: units.ft(9) });
+      }
+    }
+    report(ctx);
+  },
+});
+
+/** What applying the staged steps does, as the approval will show it. */
+function report(ctx: ScriptContext): void {
+  const what = ctx.consequences();
+  ctx.report("What applying this does", {
+    added: what.added, changed: what.changed, deleted: what.deleted,
+    deletes: what.deletes, exportsFiles: what.exportsFiles, bulk: what.bulk,
+    families: what.groups.map((g) => ({ family: g.family, elements: g.elements, operations: g.operations.map((o) => o.type) })),
+    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, fields: s.fields ?? [] }))),
+  });
+}
 ```
 
 ## Printed 3D views of floors, roofs and ceilings
