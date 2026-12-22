@@ -9,7 +9,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { planTagDrawn, planToneResolver, planAutoTopDescription, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
+import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
  * Why a plan draws what it draws: a read-only report for a person asking "why is roof bracing, or an MEP tag, on my
@@ -104,11 +104,16 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
 
   const showKeynote = keynoteTagFilter(model, view);
   const tags: PlanVisibilityTag[] = [];
+  let annotationShown: ReturnType<typeof planTagAnnotationFilter> | undefined;
+  let suppressed = 0;
   for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
     if (!item.tag || item.deleted) continue;
     const host = model.elements[item.tag.elementId];
     const hostDrawn = drawn.has(item.tag.elementId);
-    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: planTagDrawn(host, eligible) && showKeynote(item.tag) });
+    const hostAllowsTag = planTagDrawn(host, eligible);
+    if (!hostAllowsTag) suppressed++;
+    annotationShown ??= planTagAnnotationFilter(model, view);
+    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: hostAllowsTag && showKeynote(item.tag) && annotationShown(item) });
   }
 
   const range = planHeightRange(view, 0, model);
@@ -143,9 +148,8 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       fix: "Hide those categories in the view (hiddenCategories) or hide single elements (hiddenElementIds).",
     });
   }
-  const suppressed = tags.filter((t) => !t.drawn);
-  if (suppressed.length > 0) {
-    findings.push({ code: "tags_on_hidden_elements", severity: "info", message: `${suppressed.length} placed tag${suppressed.length === 1 ? "" : "s"} point at elements this plan doesn't draw, and stay off it.`, fix: "Delete them, or bring the elements into the plan's range." });
+  if (suppressed > 0) {
+    findings.push({ code: "tags_on_hidden_elements", severity: "info", message: `${suppressed} placed tag${suppressed === 1 ? "" : "s"} point at elements this plan doesn't draw, and stay off it.`, fix: "Delete them, or bring the elements into the plan's range." });
   }
   return {
     viewId: view.id,
