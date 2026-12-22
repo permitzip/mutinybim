@@ -2153,7 +2153,8 @@ export const mechanical = {
     if (!isEnergyCodeDetail(detail)) {
       return { ok: false, code: null, climateZone: null, climateZoneNote: "", occupancy: spec.occupancy ?? "all_other", occupancyAssumed: !spec.occupancy, units: [], openItems: [], overall: [], skipped: [], notChecked: [], tables: null, issues };
     }
-    const openItems = detail.units.flatMap((u) => u.checks.flatMap((c) =>
+    // Keep the script review list in step with the printed open-items table.
+    const openItems = [...detail.units, { label: "ALL UNITS", checks: detail.overall }].flatMap((u) => u.checks.flatMap((c) =>
       c.requirement === "not_required" || (c.requirement === "required" && c.provided === "yes") ? [] : [{ unit: u.label, provision: c.id, requirement: c.requirement, provided: c.provided, section: c.section, reason: c.reason }]));
     return { ok: true, ...detail, openItems, issues };
   },

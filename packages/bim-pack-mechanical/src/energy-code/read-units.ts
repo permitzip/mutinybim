@@ -104,6 +104,14 @@ export function selectEnergyCodeUnits(model: ModelState, found: ReturnType<typeo
   return { units, complete: found.skipped.length === 0 && selected.size === placed.size && found.units.every((u) => selected.has(u.id)) };
 }
 
+/** Read one unit by id or unique mark, or a product type by id, with the same
+ * applicability and evidence checks as a selection. */
+export function findEnergyCodeUnit(model: ModelState, ref: string, given?: Readonly<Record<string, ParamValue>>): EnergyCodeUnit | string {
+  const selection = selectEnergyCodeUnits(model, { units: [], skipped: [] }, [ref], given ? { [ref]: given } : undefined);
+  if (typeof selection === "string") return selection;
+  return selection.units[0] ?? `No unit or part type "${ref}" in the model.`;
+}
+
 const COOLING_PARAMS = ["cooling_capacity_btuh", "cooling_btuh", "cooling_mbh", "cooling_kw", "cooling_tons", "rated_cooling_tons"] as const;
 const hasCoolingTables = (def: PartTypeDefinition): boolean => Object.keys(def.curves ?? {}).some((k) => k.startsWith("cooling_total_capacity_stage_"));
 const chilledWater = (def: PartTypeDefinition): boolean => def.connectors.some((c) => /chilled_water/.test(String(c.systemKind ?? "")));

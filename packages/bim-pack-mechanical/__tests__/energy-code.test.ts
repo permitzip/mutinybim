@@ -13,7 +13,7 @@ import { SPACE_USE_LIBRARY_ID } from "@permitzip/bim-library";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { runPackConformance } from "@permitzip/bim-pack";
 import type { EnergyCodeUnitData, RatedCooling } from "@permitzip/bim-pack-thermal";
-import { ENERGY_CODE_CALCS, ENERGY_CODE_CATALOG_ROW, ENERGY_CODE_SCOPE, energyCodeOptionRule, energyCodeProjectSubject, energyCodeStatus, energyCodeSubject, HVAC_UNIT_VOCABULARY, IECC_2021, MECHANICAL_PACK, type EnergyCodeCheckDetail, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "../src";
+import { ENERGY_CODE_CALCS, ENERGY_CODE_CATALOG_ROW, ENERGY_CODE_SCOPE, energyCodeOptionRule, energyCodeProjectSubject, energyCodeStatus, energyCodeSubject, findEnergyCodeUnit, HVAC_UNIT_VOCABULARY, IECC_2021, MECHANICAL_PACK, type EnergyCodeCheckDetail, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "../src";
 
 import { ENERGY_CODE_READ } from "../src/energy-code/catalog";
 
@@ -545,6 +545,7 @@ describe("mech.energy_code_check on four units in zone 4A", () => {
   it("matches a given by either unique mark or id and refuses duplicate or ambiguous evidence", () => {
     const m = building({ climateZone: "4A" });
     const values = { cooling_capacity_btuh: 60_000 };
+    expect(findEnergyCodeUnit(m, "RTU-1", values)).toMatchObject({ id: "rtu-1", data: { cooling: { btuh: 60_000 } } });
     for (const [ref, other] of [["RTU-1", "rtu-1"], ["rtu-1", "RTU-1"]] as const) {
       expect(statusOf(check(m, { units: [ref], given: { [other]: values } }).detail!, "RTU-1").economizer).toBe("missing");
     }

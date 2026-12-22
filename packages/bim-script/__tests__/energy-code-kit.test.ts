@@ -80,6 +80,16 @@ describe("mechanical.energyCodeCheck", () => {
     expect(report?.openItems).toContainEqual(expect.objectContaining({ unit: "RTU-X", provision: "economizer", section: "C403.5" }));
   });
 
+  it("keeps the building row open in both script results and sheet data when reviewing a type", async () => {
+    const r = await inScript((ctx) => {
+      place(ctx);
+      return mechanical.energyCodeCheck(ctx, { units: ["test.energy-code"], code: "iecc_2021", climateZone: "4A" });
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.value?.openItems).toContainEqual(expect.objectContaining({ unit: "ALL UNITS", provision: "building_economizer", provided: "unknown" }));
+    expect(r.value?.tables?.openItems.rows).toContainEqual(expect.objectContaining({ unit: "ALL UNITS", status: "UNKNOWN" }));
+  });
+
   it("gives tables that go straight to a sheet", async () => {
     const r = await inScript((ctx) => {
       place(ctx);
