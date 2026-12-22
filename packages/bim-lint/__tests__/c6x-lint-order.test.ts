@@ -169,13 +169,24 @@ describe("c6x-lint-order", () => {
     // without changing the historical fixture or relaxing the other fields.
     const expected = WITH_LOST_ANCHOR.map((row): Row => {
       if (row[0] === "clearance-intrusion") return [row[0], row[1], row[2], 3, row[4], "Something inside a part's clearance or an opening's fixed keep-out zone"];
+      if (row[0] === "outside-building") return [row[0], row[1], row[2], 5, ["wall", "room", "space"], row[5]];
       if (row[0] === "zero-flow-terminal") return [row[0], row[1], row[2], 2, row[4], row[5]];
       if (row[0] === "dedicated-space-intrusion") return [row[0], row[1], row[2], row[3], row[4], "A duct, pipe or other foreign system in the dedicated space for electrical equipment (NEC 110.26(E))"];
       if (row[0] === "empty-schedule-on-sheet") return [row[0], row[1], row[2], row[3], row[4], "A schedule placed on a sheet with no rows, or one that couldn't be checked"];
       if (row[0] === "title-field-not-printing") return [row[0], row[1], row[2], row[3], row[4], "A sheet field is set but the title block doesn't print it, or it prints the model id, or the title block couldn't be checked"];
       return row;
     });
-    expect(now).toEqual([...expected.slice(0, firstLoad), ...conduit, ...expected.slice(firstLoad)]);
+    const reads = ["part", "part_type", "service_link", "mechanical.control_point"];
+    const controls: readonly Row[] = [
+      ["control-point-no-device", "error", "systems", 1, reads, "A control point whose device or equipment section is gone"],
+      ["control-point-no-controller", "error", "systems", 1, reads, "A control point with no controller"],
+      ["control-terminal-used-twice", "error", "systems", 1, reads, "Two control points on one controller terminal"],
+      ["control-object-used-twice", "warning", "systems", 1, reads, "Two control points on one network object"],
+      ["control-interlock-source-missing", "error", "systems", 1, reads, "A control point interlocked to a point that is gone"],
+      ["control-device-no-point", "warning", "systems", 1, reads, "A sensor or controlled device with no control point"],
+    ];
+    const ranked = [...expected.slice(0, firstLoad), ...conduit, ...expected.slice(firstLoad)];
+    expect(now).toEqual(ranked.flatMap((row) => row[0] === "makeup-air-tempering-unknown" ? [row, ...controls] : [row]));
     expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650]);
   });
 
