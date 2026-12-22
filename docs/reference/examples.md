@@ -3279,6 +3279,7 @@ interface BeamResult {
 
 export default defineScript({
   kind: "layout",
+  notes: { publicNote: "Show how two secondary beams transfer service loads through a girder to columns on a sample office deck." },
   reads: { levels: true, kinds: ["beam", "column", "component", "slab"], calc: ["struct.gravity_load_path"] },
   parameters: {},
   run(ctx) {
