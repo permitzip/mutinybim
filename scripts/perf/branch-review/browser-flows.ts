@@ -72,7 +72,8 @@ async function main(): Promise<void> {
         throw error;
       }
       const wallMs = performance.now() - t;
-      // Then let drawing and background work settle: at most 15 seconds, because the 3D view draws all the time.
+      const during = await metrics();
+      // Then let drawing and background work settle: at most 15 seconds, because a view that always draws never does.
       const settle = performance.now();
       let task = (await metrics()).TaskDuration;
       while (performance.now() - settle < 15_000) {
@@ -85,8 +86,10 @@ async function main(): Promise<void> {
       if (profiles) await writeFile(`${profiles}/${name.replace(/\W+/g, "-")}.cpuprofile`, JSON.stringify((await cdp.send("Profiler.stop")).profile));
       const longest = await page.evaluate(() => Math.max(0, ...(window as any).__long));
       const server = await app.take();
+      // A new page counts from zero.
+      const since = (now: typeof after) => (now.TaskDuration - (now.TaskDuration < before.TaskDuration ? 0 : before.TaskDuration)) * 1000;
       out[name] = {
-        wallMs, mainMs: (after.TaskDuration - (after.TaskDuration < before.TaskDuration ? 0 : before.TaskDuration)) * 1000, longestMs: longest,
+        wallMs, waitMainMs: since(during), mainMs: since(after), longestMs: longest,
         requests, kB: bytes / 1024, heapMB: after.JSHeapUsedSize / 2 ** 20, serverCpuMs: server.cpuMs, serverBlockMs: server.blockMs,
       };
       console.error(name, JSON.stringify(out[name], (_k, v: unknown) => typeof v === "number" ? Math.round(v) : v));
