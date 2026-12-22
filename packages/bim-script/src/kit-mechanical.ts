@@ -501,7 +501,14 @@ export interface UnitSelectionSpec {
   /** Heat the return air picks up in a ceiling plenum (`thermal_power` measure or Btu/h). */
   readonly plenumHeat?: Measure | number;
   /** Indoor fan power into the airstream at full airflow, W, and which side of the cooling coil it is on. */
-  readonly fan: { readonly watts: number; readonly position: "blow_through" | "draw_through" };
+  readonly fan: {
+    readonly watts: number;
+    readonly position: "blow_through" | "draw_through";
+    /** Project fan heat in watts at other published stages. */
+    readonly stageWatts?: readonly { readonly stage: number; readonly watts: number }[];
+  };
+  /** Published pressure range of this exact capacity table. Supply already corrected capacities where required. */
+  readonly tablePressure?: { readonly minPa: number; readonly maxPa: number; readonly source: string };
   readonly heating?: {
     /** Omit to use the site's heating design condition. */
     readonly outdoorDryBulb?: Measure;
@@ -738,6 +745,11 @@ export interface UnitPeakLoad {
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
+  /** Air entering the unit before relief. Only the remainder reaches the mixer. */
+  readonly returnAirCfm: number;
+  readonly reliefAirCfm: number;
+  /** An open return assumes room conditions and omits plenum heat pickup. */
+  readonly openReturn: boolean;
   /** Nameplate net rating or nominal tons, for reference only. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
@@ -1959,6 +1971,8 @@ export const mechanical = {
         room_latent_btuh: amount(spec.roomLoad.latent, "thermal_power", "roomLoad.latent"),
         ...(spec.plenumHeat !== undefined ? { plenum_btuh: amount(spec.plenumHeat, "thermal_power", "plenumHeat") } : {}),
         fan_w: spec.fan.watts,
+        ...(spec.fan.stageWatts ? { stage_fan_w: spec.fan.stageWatts } : {}),
+        ...(spec.tablePressure ? { table_pressure: spec.tablePressure } : {}),
         fan_position: spec.fan.position,
         ...(heating ? { heating } : {}),
       },
