@@ -841,7 +841,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "fire-alarm-power",
     title: "Fire-alarm loads, voltage drop and battery",
-    builds: "A fire alarm panel and devices that state their own currents, then ctx.read(\"fire_alarm.loads\") for the declared totals (a device that states none leaves its totals incomplete, never zero) and ctx.read(\"fire_alarm.voltage_drop\") for the DC drop to the far end of an NAC on a stated supply, length and wire resistance. Declared data and plain arithmetic only: no capacity limit, code or manufacturer check.",
+    builds: "Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.",
     topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
   },
   {
