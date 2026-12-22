@@ -100,6 +100,23 @@ describe("an apply that ended before anyone was told it was pending", () => {
     expect(work).toHaveBeenCalledTimes(2);
   });
 
+  it("replays exactly one branch creation across reconnects and runs a new preview", async () => {
+    const ledger = createApplyLedger({ answerMs: 5 });
+    const first = Promise.withResolvers<ToolResult>();
+    const work = jest.fn(async () => branchAction("create", 2)).mockImplementationOnce(() => first.promise);
+    const create = { ...callWith(work), distinctCreation: true };
+    expect(status(await ledger.answer(create))).toBe("pending");
+    const reading = ledger.answer(create);
+    first.resolve(branchAction("create", 1));
+    const saved = await reading;
+    expect(status(saved)).toBe("saved");
+    expect(status(await ledger.answer({ ...create, stillAllowed: async () => false }))).toBe("refused");
+    expect(await ledger.answer(create)).toEqual(saved);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(await ledger.answer({ ...create, key: "new-preview" })).toEqual(branchAction("create", 2));
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
   it("reads a branch action that answered pending once, then runs it again", async () => {
     const ledger = createApplyLedger({ answerMs: 5 });
     const first = Promise.withResolvers<ToolResult>();

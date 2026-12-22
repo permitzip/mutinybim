@@ -1,7 +1,7 @@
 import { discoveryGuide, grepDeclarations, programmableDiscovery, scriptExport } from "./discovery";
 import { compactReferenceHints, exampleIndex, examplePage, fitReferenceIndex, REFERENCE_INDEX_LIMIT } from "./example-index";
 import { cappedElementIds, stringifyToolJson } from "../answers";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
@@ -2872,7 +2872,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
     ...(helpers.applyAnswerMs !== undefined ? { answerMs: helpers.applyAnswerMs } : {}),
   });
   /** One call per retry scope (the conversation, or a host's reconnect scope for an apply), caller and exact arguments: answers in time (pending if need be) and never runs twice at once. */
-  async function onceThrough(kind: "apply" | "run", args: { project_id: string; model_id?: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
+  async function onceThrough(kind: "apply" | "run", args: { project_id: string; model_id?: string; branch?: string; branch_creation_id?: string }, extra: unknown, work: () => Promise<ToolResult>): Promise<ToolResult> {
     let callerId: string;
     let conversationId: string;
     try {
@@ -2895,6 +2895,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       extra,
       modelId,
       work,
+      distinctCreation: Boolean(resume && args.branch_creation_id),
       stillAllowed: async access => modelId === undefined
         ? !helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)
         : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
@@ -3730,6 +3731,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
                 project_id: args.project_id,
                 model_id: landedModelId,
                 ...(landedBranch ? { branch: landedBranch } : {}),
+                // Creating a branch leaves the source revision unchanged. A reconnect
+                // must read this creation again, but a new preview is a new request.
+                ...(helpers.applyResume && got.output.branchAction.action === "create" ? { branch_creation_id: randomUUID() } : {}),
                 base_revision: run.slice.revision,
                 ...script,
                 ...linkedArgs,
@@ -3884,6 +3888,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         selection_context: selectionContextArg,
         output_hash: hashArg,
         action_receipt_id: hashArg.optional(),
+        branch_creation_id: z.string().uuid().optional(),
         linked_revisions: z.array(z.string().max(160)).max(MAX_SLICE_LINKED_SOURCES).optional(),
         label: z.string().min(1).max(160),
         steps: z.number().int().min(0),
@@ -3900,6 +3905,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       let finishWriteback: (() => void) | undefined;
       try {
         if (args.output && args.selection_context) return json({ status: "refused", message: "An attached selection must use the script preview's apply_with.args. Nothing changed.", nothing_changed: true });
+        if (args.branch_creation_id && (!helpers.applyResume || args.output)) {
+          return json({ status: "refused", message: "Use the original branch creation preview.", nothing_changed: true });
+        }
         if (args.output && args.action_receipt_id) return json({
           status: "refused", message: "Use the action receipt with the kept script preview, not outside output.", nothing_changed: true, ...unattempted,
         });
@@ -3967,6 +3975,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           ? touchedIdsOf(got.change.changedIds, resolved.script.reads, run.slice.selection) : null;
         const exact = strictRevision || Boolean(helpers.approvals.pinBaseRevision &&
           (!touches?.length || (run.slice.revision > args.base_revision && !run.interveningChangedIds)));
+        if (args.branch_creation_id && (got.output.kind !== "branch_action" || got.output.branchAction.action !== "create")) {
+          return json({ status: "refused", message: "Only a branch creation preview carries a branch creation ID.", nothing_changed: true });
+        }
         const differs = mismatch(pinnedArgs, got, run, exact, resolved.script.reads);
         if (differs) return json({
           ...differs,
