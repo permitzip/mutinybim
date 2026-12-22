@@ -432,8 +432,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wireway",
     title: "Draw a wireway on an electrical one-line",
-    builds: "A CT cabinet feeds a tap box with two separate leads to disconnects on E-601. Use tap_box for a passive enclosure.",
-    topics: ["wireway", "tap box", "one-line", "service conductors", "disconnects"],
+    builds: "A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.",
+    topics: ["wireway", "wire trough", "tap box", "one-line", "service conductors", "disconnects"],
   },
   {
     name: "schematic-sheet-fit",

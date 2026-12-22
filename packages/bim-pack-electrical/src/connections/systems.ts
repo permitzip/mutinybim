@@ -179,6 +179,11 @@ export function distributionKindOf(type: PartTypeElement, part: PartInstance): D
   }
 }
 
+/** Plain wire troughs carry conductors but have no rated bus or circuit positions. */
+export function isWireway(type: PartTypeElement): boolean {
+  return type.definition.category === "electrical_equipment" && /wire[ _-]?(?:way|trough)/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
+}
+
 function kindOf(type: PartTypeElement, kva: number | null): DistributionKind {
   const words = `${type.definition.familyName} ${type.definition.typeName}`;
   if (/meter (center|stack|bank)|multi-?meter/i.test(words)) return "switchboard";
@@ -186,7 +191,7 @@ function kindOf(type: PartTypeElement, kva: number | null): DistributionKind {
   if (/transfer switch|\bats\b/i.test(words)) return "transfer_switch";
   if (/disconnect|safety switch/i.test(words)) return "disconnect";
   if (/\bmeter\b|ct cabinet|current transformer cabinet/i.test(words)) return "meter";
-  if (/tap box|tap can|wireway|gutter|splice box/i.test(words)) return "tap_box";
+  if (isWireway(type) || /tap box|tap can|gutter|splice box/i.test(words)) return "tap_box";
   if (kva !== null || /transformer|xfmr/i.test(words)) return "transformer";
   if (/switchboard|swbd|switchgear|distribution panel|\bmdp\b/i.test(words)) return "switchboard";
   return "panelboard";

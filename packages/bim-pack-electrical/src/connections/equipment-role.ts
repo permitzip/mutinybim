@@ -14,7 +14,7 @@ const KIND_WORDS = [
   [/variable frequency|\bvfd\b/i, "vfd"],
   [/\bups\b|uninterruptible/i, "ups"],
   [/motor control|\bmcc\b/i, "mcc"],
-  [/tap box|tap can|wireway|gutter|splice/i, "tap_box"],
+  [/tap box|tap can|gutter|splice/i, "tap_box"],
 ] as const;
 
 /** The live graph, diagram builder and class registry share priority for named equipment.
@@ -24,5 +24,5 @@ export function equipmentRole(part: PartInstance, type: PartTypeElement, info?: 
   const named = KIND_WORDS.find(([re]) => re.test(words))?.[1];
   if (named) return named;
   const kind = info?.kind ?? distributionKindOf(type, part);
-  return kind === "transformer" ? kind : undefined;
+  return kind === "transformer" || kind === "tap_box" ? kind : undefined;
 }

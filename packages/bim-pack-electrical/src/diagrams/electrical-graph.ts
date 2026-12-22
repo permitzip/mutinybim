@@ -1,4 +1,4 @@
-import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, type ServiceLink, formatFieldTemplate, resolveField, type OneLineTextLine, type BimElement, type ElementId, type PartInstance, type PartTypeElement, DEFAULT_DIAGRAM_LABELS, type DiagramHints, type DiagramLabelKind, type DiagramEdge, type DiagramGraph, type DiagramNode, type DiagramWarning } from "@permitzip/bim-kernel";
+import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, type ServiceLink, type UnitSystem, formatFieldTemplate, resolveField, type OneLineTextLine, type BimElement, type ElementId, type PartInstance, type PartTypeElement, DEFAULT_DIAGRAM_LABELS, type DiagramHints, type DiagramLabelKind, type DiagramEdge, type DiagramGraph, type DiagramNode, type DiagramWarning } from "@permitzip/bim-kernel";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
 import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
@@ -42,15 +42,6 @@ export function oneLineKindOf(elements: Elements, part: PartInstance, info: Dist
 function labelKindOf(kind: OneLineKind): DiagramLabelKind {
   if (BUS.has(kind)) return "bus";
   return kind === "transformer" ? "transformer" : "equipment";
-}
-
-function textLines(elements: Elements, elementId: string, templates: readonly string[]): OneLineTextLine[] {
-  const out: OneLineTextLine[] = [];
-  templates.forEach((t, i) => {
-    const line = formatFieldTemplate(elements, elementId, t).text.toUpperCase();
-    if (line) out.push({ text: line, ...(i === 0 ? { bold: true } : {}) });
-  });
-  return out;
 }
 
 /**
@@ -104,10 +95,9 @@ function feedEdge(
 ): DiagramEdge {
   const design = electricalLinkDesign(link);
   const rating = design?.ratingA;
-  // A disconnect or fused disconnect already IS its own disconnecting / overcurrent device;
-  // never draw a redundant second breaker arc on its outgoing feeder.
-  const parentIsDisconnect = parentKind === "disconnect" || parentKind === "fused_disconnect";
-  const device: OneLineDevice = parentIsDisconnect ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
+  // A disconnect already shows its device. Conductors leaving a tap have no integral breaker.
+  const omitBreaker = parentKind === "disconnect" || parentKind === "fused_disconnect" || parentKind === "tap_box";
+  const device: OneLineDevice = omitBreaker ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
   const { breaker, conductors } = feederEdgeLabels(elements, link, fedId);
   const mark = design?.feederType;
   const explicitLen = design?.lengthFt;
@@ -132,7 +122,7 @@ function feedEdge(
   return {
     linkId: link.id,
     device,
-    ...(!parentIsDisconnect && breaker ? { deviceLabel: breaker } : {}),
+    ...(!omitBreaker && breaker ? { deviceLabel: breaker } : {}),
     ...(!schematic && conductors ? { conductors } : {}),
     ...(!schematic && lengthFt !== undefined ? { lengthFt } : {}),
     ...(mark ? { typeMark: mark } : {}),
@@ -182,7 +172,7 @@ export function afcLine(elements: Elements, partId: string, lengthMode?: FeederL
   return node.trail.length === 0 ? "AFC: utility value needed" : "AFC: not known (see Fault current)";
 }
 
-export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}): DiagramGraph {
+export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}, units?: UnitSystem): DiagramGraph {
   const detail = hints.detail ?? "full";
   const schematic = detail === "schematic";
   const showFeederLoads = hints.showLinkLoads === true || hints.showFeederLoads === true;
@@ -249,7 +239,19 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
   };
 
   const warnings: DiagramWarning[] = [];
-  const labels = (kind: DiagramLabelKind) => hints.labels?.[kind] ?? DEFAULT_DIAGRAM_LABELS[detail][kind];
+  const labels = (kind: DiagramLabelKind) => {
+    const lines = hints.labels?.[kind] ?? DEFAULT_DIAGRAM_LABELS[detail][kind];
+    if (kind !== "equipment" || hints.labels?.equipment !== undefined) return lines;
+    return [lines[0] ?? "{name}", "{wireway_size}", ...lines.slice(1)];
+  };
+  function textLines(elements: Elements, elementId: string, templates: readonly string[]): OneLineTextLine[] {
+    const out: OneLineTextLine[] = [];
+    templates.forEach((t, i) => {
+      const line = formatFieldTemplate(elements, elementId, t, { unitSystem: units }).text.toUpperCase();
+      if (line) out.push({ text: line, ...(i === 0 ? { bold: true } : {}) });
+    });
+    return out;
+  }
   const visited = new Set<string>();
 
   const includeEquipment = new Set(hints.includeEquipmentIds ?? []);
