@@ -117,6 +117,13 @@ describe("furniture and casework footprints in plans", () => {
     expect(lines(run([LEVEL, piece("table", "furniture", 2000), plan({ viewBottomMm: 1000 })]))).toEqual([]);
   });
 
+  it("draws the part of a long counter that reaches into a plan it is centred outside of", () => {
+    const counter = (x: number) => run([LEVEL, piece("counter", "casework", x, { size: { widthMm: 6000, depthMm: 600 } }), plan()]);
+    // The plan's crop ends at x = 12000: two long edges and one end show of a counter centred at 13500.
+    expect(lines(counter(13_500))).toHaveLength(3);
+    expect(lines(counter(20_000))).toEqual([]);
+  });
+
   it("clips a piece's tag with it, but only on a plan that draws the piece", () => {
     const tag = { type: "add_drawing_item", itemId: "tag", ownerId: "plan", shape: "tag", points: [{ x: 4000, y: 3000 }], tag: { elementId: "table", template: "auto", leader: false } };
     const m = run([LEVEL, piece("table", "furniture", 2000), plan({ viewBottomMm: 1000 }), tag]);
