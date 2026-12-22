@@ -1305,7 +1305,7 @@ export function ThermalLoadsPanel({
                 engine?: string
                 engineVersion?: string
                 durationMs?: number
-                spaces?: readonly {
+                spaces?: {
                   spaceId: string
                   coolingSensibleW: number
                   // null: the solver did not report it. Never filled in here.
