@@ -1,6 +1,7 @@
-import { slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveConnectors, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, partConnectionTypeLoad, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
+import { slopeMeets, connectionTypeOf, connectorRoleOf, paramValue, resolveCoefficient, tableSource, type CoefficientQuery, type CoefficientSource, type CoefficientValue, resolveFitting, type ResolvedFitting, len3, segmentAxis, sub3, isSourceNode, isCouplingOutlet, runHeightMm, runNeighbours, type RunGraphNode, gravityOutfallNode, loadPointLoads, loadPointLabel, loadPointQuantities, primaryQuantity, QUANTITIES, frictionFactor, partLabelOf, runLabel, PIPE_DESIGN_DEFAULTS, gasProperties, mergePipeDesign, serviceOf, type PipeDesign, isVerticalLeg, nominalInOf, slopeInPerFt, pipeDims, pipeSizeIssue, specOfSize, accumulateBelow, sumMonoid, typicalEdgeFactor, elementsOfKind, pipeComponent as component, pipeNodeId as idOf, pipePositionOn as positionOn, pipeWalkTree as tree, type PipeWalk as Walk } from "@permitzip/bim-kernel";
 import type { BimElement, ElementId, ModelState, PartInstance, MepSystem, RunFitting, RunSegment, RunSize } from "@permitzip/bim-kernel";
 import { ipcTables } from "@permitzip/bim-calc";
+import { fixtureLoad } from "../../load-points/fixture-load";
 import { isHeaterInlet } from "../../load-points/water-heater";
 import { projectPlumbingSettings } from "./plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "./plumbing-settings";
@@ -378,37 +379,6 @@ export interface NotCalculatedReport extends ReportBase {
 }
 
 export type PipeSystemReport = WaterReport | DrainageReport | GasReport | NotCalculatedReport;
-
-// ------------------------------------------------------------------ loads
-
-type Service = "water" | "drainage" | "gas";
-
-/** One fixture's design load, before combining it with other fixtures on the same pipe. */
-function fixtureLoad(elements: Elements, part: PartInstance, connectorId: string, service: Service, kind: MepSystem["systemKind"], design: PipeDesign): { value: number; found: boolean } {
-  if (connectorRoleOf(elements, part, connectorId) !== "load") return { value: 0, found: true };
-  const type = elements[part.typeId];
-  if (type?.kind !== "part_type") return { value: 0, found: false };
-  const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
-  if (c?.flow !== undefined) return { value: c.flow, found: true };
-  // The connection type the fixture names (P01, K07): one record with its load points.
-  const fromType = partConnectionTypeLoad(elements, part, c?.systemKind ?? kind);
-  if (fromType !== null) return { value: fromType, found: true };
-  const name = type.definition.familyName.trim().toLowerCase();
-  const row = design.fixtureTable?.find((r) => r.fixture.trim().toLowerCase() === name);
-  const fromRow = service === "water" ? row?.wsfu : service === "drainage" ? row?.dfu : row?.mbh;
-  if (fromRow !== undefined) return { value: fromRow, found: true };
-  const keys =
-    service === "water"
-      ? [kind === "domestic_hot_water" ? "wsfu_hot" : "wsfu_cold", "wsfu", "water_fixture_units"]
-      : service === "drainage"
-        ? [kind === "storm" ? "drain_gpm" : "dfu", "fixture_units"]
-        : ["input_mbh", "gas_input_mbh", "mbh"];
-  for (const k of keys) {
-    const v = paramValue(type.definition, part.values, k);
-    if (typeof v === "number") return { value: v, found: true };
-  }
-  return { value: 0, found: false };
-}
 
 // ------------------------------------------------------------------ engine
 
