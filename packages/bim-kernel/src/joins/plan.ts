@@ -1,4 +1,4 @@
-import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf } from "../hosting/voids";
+import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf, wallOverGaps } from "../hosting/voids";
 import { resolveElementMaterial } from "../materials";
 import type { KindPlanGraphicsFace, PlanGraphic } from "../registry/kind-row-faces";
 import type { Vec2 } from "../types";
@@ -46,6 +46,8 @@ function greyToHex(grey: number): string {
  * voids and tee/cross meetings, jamb caps at openings, and end caps where free.
  * Fine detail at a large scale adds the joints between its material layers
  * (`layerJointsOf`), broken at hosted voids.
+ * A ceiling plan adds the wall it sees over each opening, as thin lines along
+ * both faces between the jambs.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const standing = ctx.standing ?? null;
@@ -202,6 +204,13 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   for (const g of gaps) {
     out.push({ form: "line", a: at(g.a, 1), b: at(g.a, -1), pen: "cut" });
     out.push({ form: "line", a: at(g.b, 1), b: at(g.b, -1), pen: "cut" });
+  }
+
+  // 3b. Looking up, the wall over each opening's head. One that reaches the wall's top has none, so its gap stays blank.
+  if (ctx.lookingUp && el.kind === "wall") {
+    for (const h of mergeSpans(wallOverGaps(ctx.elements, el, cutMm, gaps, standing))) {
+      for (const side of [1, -1] as const) out.push({ form: "line", a: at(h.a, side), b: at(h.b, side), pen: "thin" });
+    }
   }
 
   // 4. End caps: at free ends, outer-extending butt/cross caps, or where a solid wall meets only glazed walls (so solid walls close cleanly against storefront mullions).
