@@ -6,7 +6,7 @@
  * struct.column_on_beam's warning naming the beam. Deleting the beam in a
  * saved edit resolves it and raises struct.footing_unsupported's error.
  */
-import { buildSheetSceneFor, executeCommand, renderCalcBlock, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, executeCommand, renderCalcBlock, sceneToSvg, scheduleV2Paper, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, lintEdit, LintEngine } from "@permitzip/bim-lint";
 import { structuralLoadPath } from "@permitzip/bim-pack-structural";
@@ -15,7 +15,7 @@ import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { HSS_TUBE_IDS } from "../src/seed/showcase-hss-tubes";
-import { POST_ON_BEAM_CALC_BLOCK, POST_ON_BEAM_FOOTING_MARKS, POST_ON_BEAM_IDS, POST_ON_BEAM_SHEET } from "../src/seed/showcase-post-on-beam";
+import { POST_ON_BEAM_CALC_BLOCK, POST_ON_BEAM_FOOTING_MARKS, POST_ON_BEAM_IDS, POST_ON_BEAM_SCHEDULE, POST_ON_BEAM_SHEET } from "../src/seed/showcase-post-on-beam";
 
 const model: ModelState = createShowcaseDemoModel("showcase-s508");
 const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.footing_unsupported", "struct.column_on_beam"] };
@@ -75,9 +75,24 @@ it("checks TB-1 as a wood beam with TP-9's load typed in (#2074)", () => {
   });
 });
 
+it("schedules each timber beam's own size and leaves its uncalculated forces blank", () => {
+  const paper = withModelStatePacks(model, () => scheduleV2Paper(model, POST_ON_BEAM_SCHEDULE));
+  if (paper.kind !== "list") throw new Error("expected a list");
+  const { headings, rows } = paper.table.evaluated;
+  expect(headings).toEqual(["MARK", "SPAN", "WIDTH", "DEPTH", "MAX MOMENT", "END REACTION"]);
+  expect(rows.map((r) => r[0])).toEqual(["TB-1", "TB-2", "TB-3", "TB-4"]);
+  for (const r of rows) {
+    expect(r[2]).toMatch(/7 1\/2/);
+    expect(r[3]).toMatch(/11 1\/4/);
+    expect(r.slice(4)).toEqual(["", ""]);
+  }
+});
+
 it("draws and tags the frame on S-508 with no crowded label, and stays off S-101's footing schedule", () => {
   const page = sceneToSvg(buildSheetSceneFor(model, POST_ON_BEAM_SHEET, { projectName: "Showcase" }));
-  for (const text of ["TP-5", "TP-9", "TB-1", "SECTION ALONG TB-1 UNDER TP-9", "TB-1 WOOD BEAM CHECK, TP-9 AT MID-SPAN"]) expect(page).toContain(text);
+  for (const text of ["TP-5", "TP-9", "TB-1", "SECTION ALONG TB-1 UNDER TP-9", "TB-1 WOOD BEAM CHECK, TP-9 AT MID-SPAN", "TIMBER BEAM SCHEDULE"]) expect(page).toContain(text);
+  // With the beam schedule to its right the wood beam block is squeezed until its words break. Here each result prints whole.
+  expect(page.match(/>WITHIN</g)).toHaveLength(6);
   expect(sheetProof(model, POST_ON_BEAM_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   const campus = sceneToSvg(buildSheetSceneFor(model, "sheet-s101", { projectName: "Showcase" }));
   expect(campus).toContain("FOOTING AND PILE CAP SCHEDULE");
