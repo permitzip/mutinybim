@@ -240,7 +240,17 @@ jobs:
         working-directory: services/bim-authority
         run: node "$GITHUB_WORKSPACE/.github/scripts/ci-report.cjs" run --kind tsc --name "Typecheck the model server" -- npx tsc -p tsconfig.json
       - name: Docker build (not pushed)
-        run: $REPORT --kind lines --name "Docker build" -- docker build --progress=plain -f services/bim-authority/Dockerfile -t mutinybim-authority:ci .
+        run: |
+          $REPORT --kind lines --name "Docker build" -- bash -eo pipefail -c '
+            build=(docker build --progress=plain -f services/bim-authority/Dockerfile -t mutinybim-authority:ci .)
+            log="$RUNNER_TEMP/model-server-build.log"
+            "${build[@]}" 2>&1 | tee "$log" && exit 0
+            status=$?
+            grep -Eq "https://public[.]ecr[.]aws/v2/docker/library/node/manifests/[^ ]+: 429 Too Many Requests" "$log" || exit "$status"
+            echo "Public ECR rate limited the Node manifest. Retrying once in 30 seconds."
+            sleep 30
+            exec "${build[@]}"
+          '
       - name: Upload the full log
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
