@@ -185,6 +185,18 @@ describe("one-line layout", () => {
     expect(oneLineSpecSchema.safeParse({ ...spec, demolition: true }).success).toBe(true);
   });
 
+  it("keeps the future breaker and its feeder dashed on a demolition drawing", () => {
+    const spec: OneLineSpec = { demolition: true, roots: [{
+      id: "bus", kind: "panelboard", name: "A",
+      children: [{ id: "spare", kind: "equipment", name: "Space", placeholder: true, feeder: { device: "breaker" } }],
+    }] };
+    const commands = oneLineCommands("v", layoutOneLine(spec), "sld");
+    const spare = commands.filter(c => c.type === "add_drawing_item" && c.detailGroup === "one-line spare");
+    expect(spare.some(c => c.type === "add_drawing_item" && c.component?.symbolId === "elec_breaker")).toBe(true);
+    expect(spare.every(c => c.type === "add_drawing_item" && c.lineStyle?.pattern === "dashed")).toBe(true);
+    expect(commands.some(c => c.type === "add_drawing_item" && c.lineStyle?.pattern === "dotted")).toBe(true);
+  });
+
   it("refuses what it can't draw, in plain words", () => {
     expect(checkOneLineSpec({ roots: [{ id: "a", kind: "panelboard", name: "A", children: [{ id: "a", kind: "motor", name: "M" }] }] })).toMatch(/same|different/);
     expect(checkOneLineSpec({ roots: [{ id: "m", kind: "motor", name: "M", children: [{ id: "x", kind: "motor", name: "X" }] }] })).toMatch(/load/);

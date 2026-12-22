@@ -61,7 +61,7 @@ export interface OneLineTextLine {
 export type OneLineTextRole = "equipment" | "device" | "conductor" | "note";
 
 export type OneLineItem =
-  | { readonly shape: "component"; readonly symbolId: string; readonly at: Vec2; readonly widthMm: number; readonly heightMm: number; readonly nodeId: string; readonly rotationDeg?: number }
+  | { readonly shape: "component"; readonly symbolId: string; readonly at: Vec2; readonly widthMm: number; readonly heightMm: number; readonly nodeId: string; readonly rotationDeg?: number; readonly dashed?: boolean }
   | { readonly shape: "line"; readonly points: readonly [Vec2, Vec2]; readonly weight: Pen; readonly nodeId: string; readonly dashed?: boolean }
   | { readonly shape: "polyline"; readonly points: readonly Vec2[]; readonly weight: Pen; readonly nodeId: string; readonly dashed?: boolean; readonly closed?: boolean; readonly endDot?: boolean; readonly fill?: "solid" | "mask" }
   | { readonly shape: "circle"; readonly center: Vec2; readonly radiusMm: number; readonly weight: Pen; readonly nodeId: string; readonly dashed?: boolean; readonly fill?: "solid" | "mask" }
@@ -82,7 +82,7 @@ export type OneLineItem =
       readonly mask?: boolean;
     }
   /** A type mark in an oval on a line (it stays upright in every orientation). */
-  | { readonly shape: "oval"; readonly center: Vec2; readonly text: string; readonly widthMm: number; readonly heightMm: number; readonly nodeId: string; readonly mask?: boolean };
+  | { readonly shape: "oval"; readonly center: Vec2; readonly text: string; readonly widthMm: number; readonly heightMm: number; readonly nodeId: string; readonly mask?: boolean; readonly dashed?: boolean };
 
 export const ONE_LINE_ORIENTATIONS = ["vertical", "horizontal"] as const;
 /** vertical: power flows down the sheet. horizontal: power flows left to right. */

@@ -209,7 +209,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     // "demolition": show existing & demolished equipment (hide brand-new construction).
     return { keep: isExisting || isDemo, existing: isExisting, demo: isDemo };
   };
-  const partPhaseMatches = partPhaseInfo;
+  const phaseNote = ({ demo }: ReturnType<typeof partPhaseInfo>) => demo ? [{ text: "(TO BE DEMOLISHED)" }] : [];
   const phaseStyle = ({ demo, existing }: ReturnType<typeof partPhaseInfo>) =>
     demo ? { tone: "halftone" as const, pattern: demolitionPattern } : existing ? { tone: "halftone" as const } : {};
   const reads = new Set<ElementId>();
@@ -217,7 +217,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
   for (const el of elementsOfKind(elements, "part")) {
     const type = typeOf(elements, el);
     if (type?.definition.category !== "electrical_equipment") continue;
-    if (!partPhaseMatches(el).keep) continue;
+    if (!partPhaseInfo(el).keep) continue;
     const info = distributionOf(elements, el);
     const kind = oneLineKindOf(elements, el, info);
     const served = Object.entries(el.served ?? {}).sort(([a], [b]) => cmp(a, b));
@@ -280,7 +280,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           if (minLoadRatingA > 0 && (rating ?? 0) < minLoadRatingA) continue;
         }
         const memberName = electricalName(elements, member);
-        const phaseCheck = partPhaseMatches(member, memberName);
+        const phaseCheck = partPhaseInfo(member, memberName);
         if (!phaseCheck.keep) continue;
         visited.add(member.id);
         reads.add(link.id);
@@ -298,7 +298,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           lines: [
             { text: (member.mark || memberName).toUpperCase(), bold: true },
             ...(circuit ? [{ text: circuit.toUpperCase() }] : []),
-            ...(phaseCheck.demo ? [{ text: "(TO BE DEMOLISHED)" }] : []),
+            ...phaseNote(phaseCheck),
             ...where.extra,
           ],
           levelId: where.levelId,
@@ -326,9 +326,8 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     const lengthMode: FeederLengthMode = hints.lengthMode ?? "explicit";
     const afc = hints.faultCurrent === true && c.info && c.info.kind !== "transformer" ? afcLine(elements, c.part.id, lengthMode) : null;
     const phaseInfo = partPhaseInfo(c.part, c.name);
-    const isDemo = phaseInfo.demo;
     const bond = c.kind === "transformer" ? secondaryBond(c.part, typeOf(elements, c.part), c.info) : null;
-    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
+    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...phaseNote(phaseInfo), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
     if (c.supply && parent && c.info && c.info.kind !== "transformer" && c.info.busA !== null) {
       const rating = electricalLinkDesign(c.supply)?.ratingA;
@@ -370,16 +369,18 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
         visited.add(src.part.id);
         reads.add(src.part.id);
         reads.add(c.emergency.id);
+        const sourcePhase = partPhaseInfo(src.part, src.name);
+        const sourceLocation = plannedOf(src.part);
         emergency = {
           id: src.part.id,
           elementId: src.part.id,
           kind: src.kind,
           labelKind: "equipment",
           name: src.name,
-          lines: [...textLines(elements, src.part.id, labels("equipment")), ...plannedOf(src.part).extra],
-          levelId: plannedOf(src.part).levelId,
-          ...plannedOf(src.part).flag,
-          ...(src.part.phaseDemolished ? phaseStyle(partPhaseInfo(src.part, src.name)) : {}),
+          lines: [...textLines(elements, src.part.id, labels("equipment")), ...phaseNote(sourcePhase), ...sourceLocation.extra],
+          levelId: sourceLocation.levelId,
+          ...sourceLocation.flag,
+          ...phaseStyle(sourcePhase),
           service: "emergency",
           feed: feedEdge(elements, c.emergency, c.part.id, src.kind, schematic, lengthMode),
           children: [],

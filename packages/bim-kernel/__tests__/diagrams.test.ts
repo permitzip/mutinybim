@@ -180,7 +180,7 @@ describe("live one-line diagram", () => {
     // Schematic: no conductor tags.
     expect(words.some((w) => w.includes("#10"))).toBe(false);
     const dashed = evaluateDiagram(b.head.elements, view(b, "v-one-line"), "imperial")?.items.filter((i) => i.lineStyle?.pattern === "dashed") ?? [];
-    expect(dashed.length).toBeGreaterThan(0);
+    expect(dashed.filter(i => i.component?.symbolId === "elec_breaker")).toHaveLength(2);
   });
 
   it("draws no utility above a panel nothing feeds, and still says NOT FED (#28)", () => {
