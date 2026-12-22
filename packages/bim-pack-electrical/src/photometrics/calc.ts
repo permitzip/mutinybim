@@ -3,6 +3,7 @@ import {
   findLevelByName,
   normalizeLevelName,
   outlineAreaMm2,
+  polygonOverlapAreaMm2,
   type Level,
   type ModelState,
   type Opening,
@@ -777,9 +778,21 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string, exitDoo
 
       // Probe 600 mm on both sides of the door to identify exterior side
       const probeMm = 600;
-      const sideAIn = isInsideBuilding(op.position.x + nx * probeMm, op.position.y + ny * probeMm);
+      let sideAIn = isInsideBuilding(op.position.x + nx * probeMm, op.position.y + ny * probeMm);
       const sideBIn = isInsideBuilding(op.position.x - nx * probeMm, op.position.y - ny * probeMm);
-      if (sideAIn === sideBIn) continue; // Interior door (both inside) or isolated wall (both outside)
+      if (sideAIn && sideBIn) continue; // Interior door, even if marked external.
+      const beyondFootprint = !sideAIn && !sideBIn;
+      if (beyondFootprint) {
+        // A shallow projecting entrance can put both 600 mm probes outside. Only
+        // extend the search for a selected exit with explicit envelope evidence.
+        // Require the same room at both distances. A detached slab cannot orient a door.
+        if (!exitDoors || op.values?.["architecture.is_external"] !== true || host.values?.["architecture.is_external"] !== true) continue;
+        const roomBehind = (side: number) => groundSpaces.some(({ outline }) =>
+          [900, 1200].every((mm) => pointInPolygon(op.position.x + side * nx * mm, op.position.y + side * ny * mm, outline)),
+        );
+        sideAIn = roomBehind(1);
+        if (sideAIn === roomBehind(-1)) continue;
+      }
 
       const outX = sideAIn ? -nx : nx;
       const outY = sideAIn ? -ny : ny;
@@ -799,6 +812,11 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string, exitDoo
         { x: c1x + tx * halfWidthMm, y: c1y + ty * halfWidthMm },
         { x: c1x - tx * halfWidthMm, y: c1y - ty * halfWidthMm },
       ];
+      if (beyondFootprint) {
+        // Reject even partial conflicts away from the centreline of the proposed discharge.
+        const overlaps = (outline: readonly Vec2[]) => polygonOverlapAreaMm2(padOutline, outline) > 0;
+        if (groundSpaces.some((sp) => overlaps(sp.outline)) || groundSlabs.some(overlaps)) continue;
+      }
       const padArea = outlineAreaMm2(padOutline) / SQMM_PER_SQFT;
 
       out.push({
