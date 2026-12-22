@@ -18,6 +18,7 @@ import {
   TITLE_BLOCK_BORDERS_FEATURE,
   executeCommand,
   withUpgradePolicy,
+  withoutUpgrades,
   sceneToSvg,
   sheetDrawingArea,
   titleBlockDefinitionSchema,
@@ -31,6 +32,7 @@ import {
   type TitleBlockDefinition,
   type TitleBlockRow,
 } from "../src";
+import { Log } from "./a13a-fixtures";
 
 const IN = 25.4;
 const font = (weight: number) => ({
@@ -118,6 +120,18 @@ describe("wave7-title-block-graphic-1063", () => {
     expect(sheetOf(m).props?.titleBlockRow?.definition.borderStyles).toBeUndefined();
     const updated = withUpgradePolicy(() => true, apply);
     expect(sheetOf(updated).props?.titleBlockRow?.definition.borderStyles).toEqual(styled.borderStyles);
+
+    // A page too old for custom borders can join after they have been cleared.
+    // Undo must recheck the live peers before it restores the exact styled row.
+    const log = new Log(updated);
+    log.ok({ type: "set_sheet_properties", sheetId: "s1", titleBlockRow: row });
+    const undo = { type: "undo", revision: log.head.revision } as const;
+    expect(withoutUpgrades(() => log.submit(undo, feature => feature !== TITLE_BLOCK_BORDERS_FEATURE)))
+      .toMatchObject({ ok: false, message: expect.stringContaining("border styles") });
+    expect(sheetOf(log.head).props?.titleBlockRow?.definition.borderStyles).toBeUndefined();
+    withoutUpgrades(() => log.ok(undo));
+    expect(sheetOf(log.head).props?.titleBlockRow).toEqual(sheetOf(updated).props?.titleBlockRow);
+
     const printed = drawTitleBlock(m, sheetOf(m), styled, { projectName: "Civic Center", projectNumber: "2026-010" });
     expect(titleBlockDrawingArea(styled)).toEqual(area);
     expect(printed.slots).toEqual(drawn.slots);
