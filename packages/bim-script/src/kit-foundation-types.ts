@@ -8,6 +8,7 @@ import {
   foundationMarkBase,
   nextFoundationMark,
   foundationCommands,
+  planAssignFoundationType,
   planDuplicateFoundationType,
   planRenameFoundationType,
   proposeFoundationTypes,
@@ -17,7 +18,8 @@ import {
 } from "@permitzip/bim-pack-structural";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
-import { onWorking } from "./working";
+import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { onWorking, workingSlice } from "./working";
 
 /**
  * building.foundationType and friends: a construction type for footings, pedestals and piers. The same commands the
@@ -51,10 +53,21 @@ const KEYS = new Set(["family", "mark", "width", "depth", "thickness", "height",
 const length = (m: Measure | undefined, what: string): number | undefined => {
   if (m === undefined) return undefined;
   if (m.kind !== "length") throw new ScriptRunError(`building.foundationType: ${what} must be a length such as units.ft(5).`);
-  return measureIn(m, "mm");
+  const mm = measureIn(m, "mm");
+  if (!Number.isFinite(mm) || mm <= 0) throw new ScriptRunError(`building.foundationType: ${what} must be more than zero.`);
+  return mm;
 };
 
+// Mark allocation needs all types even if the particular instance is in the slice.
+function requireTypes(ctx: ScriptContext, name: string, components = false): void {
+  const slice = workingSlice(ctx, name);
+  if (!slice || !sliceHoldsAll(slice, "element_type") || (components && !sliceHoldsAll(slice, "component"))) {
+    throw new ScriptReadError(`${name} needs ${components ? "component and " : ""}element_type in reads.kinds to check the existing foundation marks.`);
+  }
+}
+
 export function foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string } {
+  requireTypes(ctx, "building.foundationType");
   for (const k of Object.keys(spec)) if (!KEYS.has(k)) throw new ScriptRunError(`building.foundationType: "${k}" isn't an option. Options: ${[...KEYS].join(", ")}.`);
   if (!FOUNDATION_FAMILIES.includes(spec.family)) throw new ScriptRunError(`building.foundationType: family must be one of ${FOUNDATION_FAMILIES.join(", ")}.`);
   const width = length(spec.width, "width");
@@ -94,15 +107,17 @@ export function foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { 
   return { id, mark };
 }
 
-/** Assigns a type to footings, pedestals or piers. Their geometry is not changed: one that differs from the type is flagged in the schedule's check column. */
+/** Assigns a type to footings, pedestals or piers. Existing dimensions are retained. The optional Check field flags differences. */
 export function assignFoundationType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string): void {
   const ids = typeof elementIds === "string" ? [elementIds] : [...elementIds];
   if (ids.length === 0) throw new ScriptRunError("building.assignFoundationType: name the elements to assign.");
-  ctx.edit({ type: "set_element_type", elementIds: ids, typeId } as Command);
+  const plan = onWorking(ctx, "building.assignFoundationType", (m) => planAssignFoundationType(m.elements, ids, typeId));
+  for (const command of foundationCommands(plan)) ctx.edit(command);
 }
 
 /** A copy of a type under the next alternate mark (`F5.0` to `F5.0A`). The original and its elements are unchanged. */
 export function duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string } {
+  requireTypes(ctx, "building.duplicateFoundationType");
   const plan = onWorking(ctx, "building.duplicateFoundationType", (m) => planDuplicateFoundationType(m.elements, typeId));
   const command = plan.commands[0] as { typeId: string; name: string };
   for (const c of foundationCommands(plan)) ctx.edit(c);
@@ -111,11 +126,13 @@ export function duplicateFoundationType(ctx: ScriptContext, typeId: string): { r
 
 /** Renames a type's mark. Every plan tag that reads the type follows. Refused when another type of the schedule has the mark. */
 export function renameFoundationType(ctx: ScriptContext, typeId: string, mark: string): void {
+  requireTypes(ctx, "building.renameFoundationType");
   const plan = onWorking(ctx, "building.renameFoundationType", (m) => planRenameFoundationType(m.elements, typeId, mark));
   for (const c of foundationCommands(plan)) ctx.edit(c);
 }
 
 /** What a model made before types would get: untyped footings and piers grouped, with a proposed mark each. Reads only. */
 export function previewFoundationTypes(ctx: ScriptContext): readonly FoundationTypeProposal[] {
+  requireTypes(ctx, "building.previewFoundationTypes", true);
   return onWorking(ctx, "building.previewFoundationTypes", (m) => proposeFoundationTypes(m.elements));
 }

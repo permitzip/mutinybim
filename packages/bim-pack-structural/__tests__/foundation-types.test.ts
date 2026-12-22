@@ -270,7 +270,9 @@ describe("concrete quantity summary", () => {
     expect(after).toBeCloseTo((before ?? 0) * 2, 6);
     m.ok({ type: "create_element", elementId: "sg", kind: "slab", levelId: "L1", placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 10 * FT, y: 0 }, { x: 10 * FT, y: 10 * FT }, { x: 0, y: 10 * FT }] }, size: { thicknessMm: 5 * IN }, values: {} } as never);
     expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("Slab on Grade");
-    m.ok({ type: "set_element_values", elementIds: ["sg"], values: { [K.slabOnGrade]: true } });
+    m.ok({ type: "set_element_values", elementIds: ["sg"], values: { [K.slabOnGrade]: true, "material.id": "wood" } });
+    expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).not.toContain("Slab on Grade");
+    m.ok({ type: "set_element_values", elementIds: ["sg"], values: { "material.id": "architecture.concrete" } });
     expect(JSON.stringify(rows(m, CONCRETE_QUANTITY_SUMMARY).result)).toContain("Slab on Grade");
   });
 });
@@ -342,6 +344,36 @@ describe("editing, duplicating, assigning, deleting and migrating", () => {
     expect((m.head.elements["f1"] as { typeId?: string }).typeId).toBeUndefined();
     expect(foundationDisplayMark(m.head.elements, m.head.elements["f1"]!)).toBe("OLD-1");
     expect(() => planDeleteFoundationType(m.head.elements, "t-f6")).not.toThrow();
+  });
+
+  it("keeps thickness, height and round shape across type changes and detach", () => {
+    const m = fixture();
+    pad(m, "p", 0, 0, 5 * FT, "t-f5a");
+    pedestal(m, "pier", 15 * FT, false, 24 * IN, "t-p1"); // Roundness is inherited.
+    const volume = (id: string) => measureElement(m.head.elements, m.head.elements[id]!)?.values["qto.volume"];
+    const pier = Math.PI * (12 * IN) ** 2 * 36 * IN / 1e9;
+    const thick = (5 * FT) ** 2 * 24 * IN / 1e9;
+    expect(volume("p")).toBeCloseTo(thick, 6);
+    expect(volume("pier")).toBeCloseTo(pier, 6);
+    expect(() => planAssignFoundationType(m.head.elements, ["p"], "t-p1")).toThrow(/shape/);
+    expect(() => planAssignFoundationType(m.head.elements, ["pier"], "t-f5")).toThrow(/shape/);
+    submit(m, planAssignFoundationType(m.head.elements, ["p"], "t-f5"));
+    expect(volume("p")).toBeCloseTo(thick, 6);
+    expect(foundationDifferences(m.head.elements, m.head.elements["p"]!).map((d) => d.what)).toContain("thickness");
+    submit(m, planDeleteFoundationType(m.head.elements, "t-p1", true));
+    expect(volume("pier")).toBeCloseTo(pier, 6);
+  });
+
+  it("copies a lettered mark and refuses to replace a stale migration or a custom footprint", () => {
+    const m = fixture();
+    submit(m, planRenameFoundationType(m.head.elements, "t-f5", "PAD"));
+    expect(planDuplicateFoundationType(m.head.elements, "t-f5").commands[0]?.name).toBe("PADA");
+    pad(m, "legacy", 0, 0, 6 * FT);
+    const proposal = proposeFoundationTypes(m.head.elements)[0]!;
+    submit(m, planAssignFoundationType(m.head.elements, ["legacy"], "t-f5"));
+    expect(() => planAcceptFoundationProposal(m.head.elements, proposal)).toThrow(/Preview/);
+    m.ok({ type: "set_element_values", elementIds: ["legacy"], values: { "struct.footing_outline": "[[0,0],[1800,0],[0,1800]]" } });
+    expect(() => planApplyFoundationTypeSize(m.head.elements, "t-f5")).toThrow(/outline/);
   });
 
   it("a model with no types gets a preview, never a rewrite, and keeps its own marks until accepted", () => {

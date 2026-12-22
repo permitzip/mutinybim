@@ -1613,7 +1613,7 @@ export default defineScript({
 
 ## building.foundationType
 
-Creates a foundation construction type (`family`: pad, continuous, pedestal or pier) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Nothing is designed: leave out what you have not decided.
+Creates a foundation construction type (`family`: pad, continuous, pedestal or pier) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values.
 
 ```ts
 foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }
@@ -1627,7 +1627,7 @@ Topics: foundation type, footing type, pad footing schedule, continuous footing 
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["element_type", "component"] },
   parameters: {},
   run(ctx) {
     const f5 = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: "(2) #5 T&B EW" });
@@ -1641,7 +1641,7 @@ export default defineScript({
 
 ## building.assignFoundationType
 
-Gives footings, pedestals or piers a foundation type, so they print its mark and share its schedule row. Their geometry is not changed; one that differs from its type shows in the schedule's check column.
+Gives footings, pedestals or piers a foundation type, so they print its mark and share its schedule row. Keeps existing dimensions. Types can supply missing dimensions. Add the Check field to see differences.
 
 ```ts
 assignFoundationType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string): void
@@ -1655,7 +1655,7 @@ Topics: assign foundation type, footing type, foundation type, footing mark, str
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["element_type", "component"] },
   parameters: {},
   run(ctx) {
     const f = building.footing(ctx, { level: "L1", at: { x: units.ft(0), y: units.ft(0) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });
@@ -1683,7 +1683,7 @@ Topics: duplicate foundation type, alternate footing type, F5.0A, foundation typ
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["element_type", "component"] },
   parameters: {},
   run(ctx) {
     const f5 = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });
@@ -1710,7 +1710,7 @@ Topics: rename foundation type, footing mark, foundation type, structure
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "layout",
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["element_type", "component"] },
   parameters: {},
   run(ctx) {
     const t = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });
@@ -1723,7 +1723,7 @@ export default defineScript({
 
 ## building.previewFoundationTypes
 
-Reads the model and returns the foundation types its untyped footings, pedestals and piers would get (mark, family, size, the marks they print today and the elements). Changes nothing; accepting a proposal is a separate, confirmed step in the editor.
+Reads the model and returns the foundation types its untyped footings, pedestals and piers would get (mark, family, size, the marks they print today and the elements). Include component and element_type in reads.kinds. Preview only.
 
 ```ts
 previewFoundationTypes(ctx: ScriptContext): readonly FoundationTypeProposal[]

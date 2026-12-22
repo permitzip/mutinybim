@@ -1,6 +1,8 @@
-import { measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
+import { canonicalJson, elementsOfKind, elementValueSource, instancesOfType, MAX_ELEMENT_IDS_PER_EDIT, measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
-import { FOOTING_OUTLINE_KEY, outlineExtent, outlineText } from "./footing-outline";
+import { concreteMaterial } from "./slab-types";
+import { footingThicknessMm } from "./bodies";
+import { FOOTING_STEPS_KEY, FOOTING_OUTLINE_KEY, outlineExtent, outlineText } from "./footing-outline";
 
 /**
  * Foundation construction types: the one set of data the Pad, Continuous,
@@ -68,7 +70,7 @@ export function isFoundationType(el: BimElement | undefined): el is Extract<BimE
 }
 
 export function foundationTypes(els: Elements): Extract<BimElement, { kind: "element_type" }>[] {
-  return Object.values(els).filter(isFoundationType);
+  return elementsOfKind(els, "element_type").filter(isFoundationType);
 }
 
 const typeText = (t: BimElement, key: string): string | null => text(own(t, key));
@@ -177,7 +179,7 @@ export function foundationTypeOf(els: Elements, el: BimElement): Extract<BimElem
 
 /** Elements that name a foundation type (what editing it reaches). */
 export function foundationInstances(els: Elements, typeId: string): BimElement[] {
-  return Object.values(els).filter((e) => e.kind === "component" && (e as { typeId?: string }).typeId === typeId);
+  return instancesOfType(els, typeId).filter((e) => e.kind === "component");
 }
 
 /**
@@ -227,6 +229,7 @@ export function suggestFoundationFamily(els: Elements, el: BimElement): Foundati
   const cls = (el as { classId?: string }).classId;
   const category = (el as { category?: string }).category;
   if (category === "pedestal" || cls === "struct.pedestal") return elementTypeValue(els, el, FND_SHAPE_KEY) === "round" ? "pier" : "pedestal";
+  if (cls === "struct.pile_cap") return null;
   if (category === "footing" || cls === "struct.footing" || cls === "struct.footing_pad") {
     const e = outlineExtent(el.values, el.size);
     return Math.abs(e.x - e.y) < 1 ? "pad" : "continuous";
@@ -254,7 +257,7 @@ const instanceCount = (els: Elements, typeId: string): number => foundationInsta
 
 type Field = NonNullable<FieldProvider["fields"]>[number];
 const CLASSES = [FOUNDATION_TYPE_CLASS] as const;
-const READS = { elementKinds: ["component", "element_type"] } as const;
+const READS = { elementKinds: ["component", "element_type", "slab"] } as const;
 
 const typeField = (path: string, label: string, key: string | null, read: (t: BimElement, els: Elements, units: UnitSystem) => string | number | null, opts: { readonly quantity?: boolean } = {}): Field => ({
   path,
@@ -308,10 +311,13 @@ const GROUP_OF: Readonly<Record<FoundationFamily, ConcreteGroup>> = { pad: "Pad 
 
 /** The concrete group of an instance: its type's family, else the owner's convention for an element with no type. */
 export function concreteGroupOf(els: Elements, el: BimElement): ConcreteGroup | null {
-  if (el.kind === "slab") return elementTypeValue(els, el, FND_KEYS.slabOnGrade) === true ? "Slab on Grade" : null;
+  if (el.kind === "slab") return elementTypeValue(els, el, FND_KEYS.slabOnGrade) === true && concreteMaterial(els, el) ? "Slab on Grade" : null;
   const t = foundationTypeOf(els, el);
-  const family = (t && foundationFamilyOf(t)) ?? suggestFoundationFamily(els, el);
-  return family === null ? null : GROUP_OF[family];
+  const actual = suggestFoundationFamily(els, el);
+  if (!actual) return null;
+  const family = t && foundationFamilyOf(t);
+  if ((actual === "pad" || actual === "continuous") && (family === "pad" || family === "continuous")) return GROUP_OF[family];
+  return GROUP_OF[actual];
 }
 
 const INSTANCE_CLASSES = ["struct.footing", "struct.pedestal", "arch.slab"] as const;
@@ -500,9 +506,9 @@ export function planDuplicateFoundationType(els: Elements, typeId: string): Foun
   if (!isFoundationType(t)) return refuse(`${typeId} is not a foundation type.`);
   const mark = foundationMarkOf(t) ?? refuse(`${typeId} has no mark to build an alternate from.`);
   const family = foundationFamilyOf(t);
-  const base = mark.replace(/[A-Z]+$/, "");
+  const base = mark.replace(/(\d)[A-Z]+$/, "$1");
   const used = usedFoundationMarks(els);
-  const next = family === "pier" || family === "pedestal" ? (foundationMarkBase(family, {}, used) ?? mark) : nextFoundationMark(used, base);
+  const next = family === "pier" || family === "pedestal" ? (foundationMarkBase(family, {}, used) ?? refuse("Give this type a new mark before making a copy.")) : nextFoundationMark(used, base);
   const id = freshTypeId(els, `${typeId}-alt`);
   return {
     commands: [{ type: "create_element_type", typeId: id, name: next, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { ...((t as { values?: Record<string, unknown> }).values ?? {}), [FND_KEYS.mark]: next } }],
@@ -521,15 +527,56 @@ export function planRenameFoundationType(els: Elements, typeId: string, mark: st
   const same = (f: FoundationFamily | null) => (f === "pad" || f === "continuous" ? "footing" : f) === (family === "pad" || family === "continuous" ? "footing" : family);
   const clash = foundationTypes(els).find((o) => o.id !== typeId && same(foundationFamilyOf(o)) && foundationMarkOf(o)?.toUpperCase() === clean.toUpperCase());
   if (clash) return refuse(`${clean} is already the mark of another type in this schedule.`);
-  const n = foundationInstances(els, typeId).length;
-  return { commands: [{ type: "set_element_values", elementIds: [typeId], values: { [FND_KEYS.mark]: clean } }], summary: `Renames ${foundationMarkOf(t) ?? typeId} to ${clean}; ${n} tag(s) follow.`, instanceIds: foundationInstances(els, typeId).map((e) => e.id) };
+  const instances = foundationInstances(els, typeId);
+  return { commands: [{ type: "set_element_values", elementIds: [typeId], values: { [FND_KEYS.mark]: clean } }], summary: `Renames ${foundationMarkOf(t) ?? typeId} to ${clean}; ${instances.length} instance(s) follow.`, instanceIds: instances.map((e) => e.id) };
 }
 
-/** Assigns a type to elements. Their geometry is untouched: a footing that differs from the type is flagged, not resized. */
+/** A type reference supplies real geometry. Keep inherited dimensions that
+ * would otherwise change or disappear, without pinning equal type defaults. */
+function changeReference(els: Elements, ids: readonly string[], typeId: string | null): Record<string, unknown>[] {
+  const target = typeId === null ? null : els[typeId];
+  const family = target && foundationFamilyOf(target);
+  const groups = new Map<string, { values: Record<string, number | string>; ids: string[] }>();
+  for (const id of ids) {
+    const el = els[id];
+    if (el?.kind !== "component") return refuse(`Choose a footing, pedestal or pier in the model. Check ${id}.`);
+    const source = suggestFoundationFamily(els, el);
+    const bothFootings = (family === "pad" || family === "continuous") && (source === "pad" || source === "continuous");
+    if (!source || (target && family !== source && !bothFootings)) {
+      return refuse(`${id} cannot use this foundation type. Check the element and its shape.`);
+    }
+    if (el.typeId && !els[el.typeId]) return refuse(`Read ${id}'s existing type before changing it. Include element_type in reads.kinds.`);
+    const values: Record<string, string | number> = {};
+    const keys = source === "pier" || source === "pedestal" ? [FND_HEIGHT_KEY, FND_SHAPE_KEY] : [FND_THICKNESS_KEY];
+    for (const key of keys) {
+      const { value, from } = elementValueSource(els, el, key);
+      if (from === "instance") continue;
+      const next = target ? own(target, key) : undefined;
+      const current = value ?? (key === FND_THICKNESS_KEY && el.classId === "struct.footing_pad" && next !== undefined ? footingThicknessMm(els, el) : undefined);
+      if ((typeof current === "number" || typeof current === "string") && current !== next) values[key] = current;
+    }
+    if (!Object.keys(values).length) continue;
+    const key = JSON.stringify(values);
+    const group = groups.get(key) ?? { ids: [], values };
+    group.ids.push(id);
+    groups.set(key, group);
+  }
+  const commands: Record<string, unknown>[] = [];
+  const edit = (all: readonly string[], command: Record<string, unknown>) => {
+    for (let i = 0; i < all.length; i += MAX_ELEMENT_IDS_PER_EDIT) commands.push({ ...command, elementIds: all.slice(i, i + MAX_ELEMENT_IDS_PER_EDIT) });
+  };
+  for (const group of groups.values()) edit(group.ids, { type: "set_element_values", values: group.values });
+  edit(ids, { type: "set_element_type", typeId });
+  return commands;
+}
+
+/** Assign compatible types without resizing existing bodies. */
 export function planAssignFoundationType(els: Elements, elementIds: readonly string[], typeId: string): FoundationCommands {
   const target = els[typeId];
-  if (!isFoundationType(target)) return refuse(`${typeId} is not a foundation type.`);
-  return { commands: [{ type: "set_element_type", elementIds: [...elementIds], typeId }], summary: `Assigns ${foundationMarkOf(target) ?? typeId} to ${elementIds.length} element(s).`, instanceIds: [...elementIds] };
+  if (!isFoundationType(target) || !foundationFamilyOf(target)) return refuse(`${typeId} is not a foundation type with a family.`);
+  const ids = [...new Set(elementIds)];
+  if (!ids.length) return refuse("Choose the elements to assign.");
+  return { commands: changeReference(els, ids, typeId), summary: `Assigns ${foundationMarkOf(target) ?? typeId} to ${ids.length} element(s).`, instanceIds: ids };
 }
 
 /**
@@ -547,6 +594,8 @@ export function planApplyFoundationTypeSize(els: Elements, typeId: string): Foun
   const ids: string[] = [];
   for (const el of foundationInstances(els, typeId)) {
     if (el.kind !== "component" || !foundationDifferences(els, el).some((x) => x.what === "width" || x.what === "depth")) continue;
+    if (el.values?.[FOOTING_OUTLINE_KEY] || el.values?.[FOOTING_STEPS_KEY]) return refuse(`Review ${el.id}'s custom outline or steps before resizing it.`);
+    if (family === "pad" && d === null) return refuse("Give the pad both plan dimensions before resizing it.");
     const e = outlineExtent(el.values, el.size);
     const [ex, ey] = family === "pad" ? [w, d ?? w] : e.x >= e.y ? [e.x, w] : [w, e.y];
     commands.push({ type: "set_element_values", elementIds: [el.id], values: { [FOOTING_OUTLINE_KEY]: outlineText([{ x: -ex / 2, y: -ey / 2 }, { x: ex / 2, y: -ey / 2 }, { x: ex / 2, y: ey / 2 }, { x: -ex / 2, y: ey / 2 }]) } });
@@ -565,7 +614,7 @@ export function planDeleteFoundationType(els: Elements, typeId: string, detach =
   const inst = foundationInstances(els, typeId).map((e) => e.id);
   if (inst.length > 0 && !detach) return refuse(`${foundationMarkOf(target) ?? typeId} is assigned to ${inst.length} element(s). Reassign them, or confirm that they should lose the type.`);
   return {
-    commands: [...(inst.length > 0 ? [{ type: "set_element_type", elementIds: inst, typeId: null }] : []), { type: "delete_elements", ids: [typeId], policy: "disconnect" }],
+    commands: [...changeReference(els, inst, null), { type: "delete_elements", ids: [typeId], policy: "disconnect" }],
     summary: inst.length > 0 ? `Removes the type and detaches ${inst.length} element(s); their geometry is unchanged.` : "Removes the unused type.",
     instanceIds: inst,
   };
@@ -587,8 +636,8 @@ export interface FoundationTypeProposal {
  */
 export function proposeFoundationTypes(els: Elements): FoundationTypeProposal[] {
   const groups = new Map<string, { family: FoundationFamily; w: number; d: number; t: number | null; ids: string[]; marks: Set<string> }>();
-  for (const el of Object.values(els)) {
-    if (el.kind !== "component" || foundationTypeOf(els, el)) continue;
+  for (const el of elementsOfKind(els, "component")) {
+    if (el.typeId !== undefined) continue;
     const family = suggestFoundationFamily(els, el);
     if (!family) continue;
     const e = outlineExtent(el.values, el.size);
@@ -621,11 +670,13 @@ export function proposeFoundationTypes(els: Elements): FoundationTypeProposal[] 
 
 /** The commands that accept one proposal: the type, then the assignment. Marks typed on the elements are left in place. */
 export function planAcceptFoundationProposal(els: Elements, proposal: FoundationTypeProposal): FoundationCommands {
+  const current = proposeFoundationTypes(els).find((row) => row.mark === proposal.mark);
+  if (!current || canonicalJson(current) !== canonicalJson(proposal)) return refuse("Foundation data changed. Preview the proposed types again before assigning them.");
   const id = freshTypeId(els, `fnd-type-${proposal.mark.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`);
   return {
     commands: [
       { type: "create_element_type", typeId: id, name: proposal.mark, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { ...proposal.values } },
-      { type: "set_element_type", elementIds: [...proposal.instanceIds], typeId: id },
+      ...changeReference(els, proposal.instanceIds, id),
     ],
     summary: `Adds the type ${proposal.mark} and assigns it to ${proposal.instanceIds.length} element(s)${proposal.currentMarks.length ? `, which now print ${proposal.mark} instead of ${proposal.currentMarks.join(", ")}` : ""}.`,
     instanceIds: [...proposal.instanceIds],
