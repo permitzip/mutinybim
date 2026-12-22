@@ -1417,7 +1417,7 @@ async function waitForApplyApproval(client: Client, args: Body): Promise<Body> {
   return pending;
 }
 
-test("a fresh transport reads a pending branch creation once and can replay a saved branch edit", async () => {
+test("a fresh transport replays saved creations and edits but checks a distinct branch preview", async () => {
   await app?.close();
   await start(60_000, 400);
   const owner = await signUp("owner@example.test", "Owner");
@@ -1430,10 +1430,12 @@ test("a fresh transport reads a pending branch creation once and can replay a sa
     for (let i = 0; i < 50 && answer.status === "pending"; i++) answer = await call(poller, "bim_apply_output", args);
     return answer;
   };
-  const apply = async (branch: string, source: string) => {
+  const previewArgs = async (branch: string, source: string) => {
     const preview = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch, script: { source } });
     expect(preview.status).toBe("previewed");
-    const args = (preview.apply_with as { args: Body }).args;
+    return (preview.apply_with as { args: Body }).args;
+  };
+  const apply = async (args: Body) => {
     const pending = await waitForApplyApproval(client, args);
     const request = await waitingApproval(owner);
     await post(`/approvals/${request}`, { decision: "approve" }, owner);
@@ -1442,21 +1444,28 @@ test("a fresh transport reads a pending branch creation once and can replay a sa
     return { saved, args };
   };
   try {
-    const created = await apply("main", `import { defineScript, branches } from "@permitzip/bim-script";
+    const create = `import { defineScript, branches } from "@permitzip/bim-script";
       export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) {
         branches.create(ctx, { name: "Review", from: "main" });
-      } });`);
+      } });`;
+    const original = await previewArgs("main", create);
+    const other = await previewArgs("main", create);
+    expect(original.branch_creation_id).toEqual(expect.any(String));
+    expect(other.branch_creation_id).toEqual(expect.any(String));
+    expect(other.branch_creation_id).not.toBe(original.branch_creation_id);
+    const created = await apply(original);
     expect(created.saved).toMatchObject({ action: "create", branch_result: "started" });
     const branch = (created.saved.branch as { id: string }).id;
-    // After the poller reads the result, another create checks the live branch list.
-    expect(await result(created.args)).toMatchObject({
+    expect(await result(created.args)).toEqual(created.saved);
+    // A second preview of identical source must check the live branch list.
+    expect(await result(other)).toMatchObject({
       status: "refused", action: "create", nothing_changed: true, message: expect.stringContaining(`(${branch}) is already open`),
     });
     const summary = await call(client, "bim_model_summary", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: "main" });
     expect(summary.branches).toEqual([expect.objectContaining({ id: branch, name: "Review" })]);
     const copy = `${modelId}~${branch}`;
     const revision = (await app!.models.headFor(modelId, copy))!.revision;
-    const edit = await apply(branch, LEVEL_SCRIPT("only-on-copy", "Copy level", 4000));
+    const edit = await apply(await previewArgs(branch, LEVEL_SCRIPT("only-on-copy", "Copy level", 4000)));
     expect(await call(poller, "bim_apply_output", edit.args)).toEqual(edit.saved);
     const savedCopy = await app!.models.headFor(modelId, copy);
     expect(savedCopy?.revision).toBe(revision + 1);
