@@ -89,7 +89,7 @@ function landed(model: ModelState, text: string) {
   const after = landImport(emptyModel(), back.records).model;
   const byGuid = new Map<string, BimElement>();
   for (const r of Object.values(after.elements)) if ("provenance" in r && r.provenance?.ifcGlobalId) byGuid.set(r.provenance.ifcGlobalId, r);
-  return { back, after, of: (id: string) => beamOf(after, byGuid.get(out.report.globalIds[id] ?? "")?.id ?? "") };
+  return { back, after, isLinked: (id: string) => !byGuid.has(out.report.globalIds[id] ?? ""), of: (id: string) => beamOf(after, byGuid.get(out.report.globalIds[id] ?? "")?.id ?? "") };
 }
 
 describe("a level beam keeps its height through an IFC round trip (#258)", () => {
@@ -159,17 +159,23 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     expect(line?.linked).toEqual([{ reason: "its drawn section does not match the stated catalogue profile", count: 1 }]);
   });
 
-  it("lands every showcase beam with its section, its top and its bottom where they were", () => {
+  it("lands each level showcase beam at its original heights and keeps the sloped edge linked", () => {
     const showcase = createShowcaseDemoModel("beam-height-showcase");
     // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     const originals = Object.values(showcase.elements).filter((e): e is Beam => e.kind === "beam" && e.classId !== "struct.beam_precast");
     // S-503's two RB24/16 tie beams are plain beams whose type names the section; they go out as boxes and come back
     // as precast beams, since the importer reads the catalogue section they name.
     const { steelCount, stretched, bay, timber } = showcaseBeamInventory(originals);
-    const { back, after, of } = landed(showcase, exported(showcase));
+    const { back, after, of, isLinked } = landed(showcase, exported(showcase));
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [] });
-    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }] });
+    expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
     for (const before of originals) {
+      if (before.id === "pc-edge") {
+        const edge = line3d(showcase, before);
+        expect(edge.end.z - edge.start.z).toBe(-305);
+        expect(isLinked(before.id)).toBe(true);
+        continue;
+      }
       const got = of(before.id);
       if (stretched.includes(before)) {
         const want = line3d(showcase, before);

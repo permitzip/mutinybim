@@ -3,7 +3,10 @@ import type { Beam } from "@permitzip/bim-kernel";
 
 /** Preserve the original inventory and identify the extra steel by model ID,
  * so a missing campus beam cannot be masked by an extra demonstration beam. */
-export function showcaseBeamInventory(level: readonly Beam[]) {
+export function showcaseBeamInventory(originals: readonly Beam[]) {
+  const edge = originals.find((beam) => beam.id === "pc-edge");
+  if (!edge) throw new Error("Missing S-601 edge beam");
+  const level = originals.filter((beam) => beam !== edge);
   const secondaryBay = level.filter((b) => b.groupId === "group-s605-secondary-girder");
   expect(secondaryBay.map((b) => b.id).sort()).toEqual(["s605-beam-b1", "s605-beam-b2", "s605-beam-g1"]);
   const annotationBay = level.filter((b) => b.groupId === "group-s509-annotation");
@@ -19,5 +22,5 @@ export function showcaseBeamInventory(level: readonly Beam[]) {
   const timber = level.filter((beam) => beam.id.startsWith("s508-"));
   expect(timber.map((beam) => beam.id).sort()).toEqual(["s508-beam-1", "s508-beam-2", "s508-beam-3", "s508-beam-4"]);
   expect(level.length - studyBeams.length - stretched.length).toBe(84);
-  return { steelCount: 74 + studyBeams.length, stretched, bay, timber };
+  return { level, edge, steelCount: 74 + studyBeams.length, stretched, bay, timber };
 }
