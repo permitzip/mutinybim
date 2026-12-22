@@ -233,6 +233,7 @@ export * from "./graph";
 export * from "./graph/sensitivity";
 export * from "./ceilings/types";
 export * from "./ceilings";
+export { ceilingBody } from "./drawing/layer-bodies";
 export * from "./commands/copy-to-levels";
 export * from "./qto/types";
 export * from "./qto";
