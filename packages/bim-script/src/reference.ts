@@ -5929,6 +5929,20 @@ export interface ConnectDiffusersResult {
   readonly idPrefix: string; readonly connectedCount: number;
   readonly terminals: readonly { readonly elementId: string; readonly port: string; readonly cfm?: number }[];
 }
+export interface SetTerminalAirflowSpec {
+  /** Design airflow in CFM, zero or more. The duct port defaults to "neck". */
+  readonly terminals: readonly { readonly id: string; readonly cfm: number; readonly port?: string }[];
+}
+
+export interface SetTerminalAirflowResult {
+  readonly terminals: readonly {
+    readonly id: string;
+    readonly cfm: number;
+    /** Final flow on the segment nearest the root of this path, or null for an unrouted terminal. */
+    readonly upstream: { readonly segmentId: string; readonly cfm: number } | null;
+  }[];
+}
+
 export interface UnitFlowRow {
   readonly unitId: string; readonly unitName: string; readonly connector: string; readonly systemKind: string; readonly flowUnit: string;
   readonly terminals: readonly { readonly partId: string; readonly name: string; readonly connector: string; readonly flow: number | null }[];

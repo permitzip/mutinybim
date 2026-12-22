@@ -691,8 +691,8 @@ export function parallelSupplyBalance(elements: Readonly<Elements>, tree: Return
   return { demand, complete, peaks };
 }
 
-/** One connected system: walk it, pick the root, sum loads below each node, write segment flows. */
-function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capture: FlowTree[] | null): ElementId[] {
+/** Pick the same root for flow derivation and reads of an existing network. */
+function flowRoot(elements: Readonly<Elements>, start: Node, visited: Set<Node>): Node | undefined {
   const nodes: Node[] = [];
   const stack: Node[] = [start];
   visited.add(start);
@@ -713,11 +713,55 @@ function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capt
   const kind = sourceNode ? null : systemKindNear(elements, nodes);
   const outfall = kind && isGravity(kind) ? gravityOutfallNode(elements, nodes) : undefined;
   const supply = kind && !outfall ? inlineSupplyRoot(elements, nodes, kind) : undefined;
-  const root = sourceNode ?? outfall ?? supply ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
+  return sourceNode ?? outfall ?? supply ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
+}
+
+/**
+ * The segment nearest the flow root on each requested node's own path.
+ * A complete path without a segment maps to null. Incomplete paths are omitted.
+ * On a warm tree visit only the union of requested paths, sharing their ancestors.
+ * On a cold snapshot build the same rooted tree as derivation once per component.
+ */
+export function upstreamRunSegments(elements: Readonly<Elements>, starts: readonly RunGraphNode[]): ReadonlyMap<RunGraphNode, ElementId | null> {
+  const cached = flowForestOf(elements)?.treeOf;
+  const built = new Map<Node, Pick<FlowTree, "parent" | "incomplete">>();
+  const memo = new Map<Node, ElementId | null>();
+  const result = new Map<Node, ElementId | null>();
+  for (const start of starts) {
+    let tree = cached?.get(start) ?? built.get(start);
+    if (!tree) {
+      const root = flowRoot(elements, start, new Set());
+      if (root === undefined) continue;
+      const walk = runLoadTree(elements, root);
+      for (const node of walk.order) built.set(node, walk);
+      tree = walk;
+    }
+    if (tree.incomplete || !tree.parent.has(start)) continue;
+
+    const path: Node[] = [];
+    let node: Node | null = start;
+    while (node !== null && !memo.has(node)) {
+      path.push(node);
+      node = tree.parent.get(node) ?? null;
+    }
+    let segment = node === null ? null : memo.get(node) ?? null;
+    for (const ancestor of path.reverse()) {
+      const el = elements[ancestor];
+      if (segment === null && el?.kind === "run_segment") segment = el.id;
+      memo.set(ancestor, segment);
+    }
+    result.set(start, segment);
+  }
+  return result;
+}
+
+/** One connected system: walk it, pick the root, sum loads below each node, write segment flows. */
+function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capture: FlowTree[] | null): ElementId[] {
+  const root = flowRoot(elements, start, visited);
   if (root === undefined) return [];
 
   const walk = runLoadTree(elements, root);
-  const { order, parent, points } = walk;
+  const { order, parent, points, incomplete } = walk;
   let shared = false;
   const sum = new Map<Node, number>();
   const ownOf = capture ? new Map<Node, number>() : null;
@@ -746,7 +790,7 @@ function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capt
   // outside its path to the root. Keep single-source edits on the local path.
   const peaks = shared ? parallelSupplyBalance(elements, walk).peaks : null;
   if (capture && ownOf) {
-    const tree = captureTree(order, parent, ownOf, sum, coupled || shared);
+    const tree = captureTree(order, parent, ownOf, sum, coupled || shared, incomplete);
     capture.push(peaks ? { ...tree, peaks } : tree);
   }
   const changed: ElementId[] = [];
