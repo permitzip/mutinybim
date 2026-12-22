@@ -815,7 +815,13 @@ export function drawTitleBlock(model: ModelState, sheet: Sheet, def: TitleBlockD
       }
     }
   });
-  return { primitives: prims, fonts: titleBlockSceneFonts(def), ...(codeSlot ? { codeSlot } : {}), slots: frames, fits, images };
+  // A zero-width stroke is invisible in SVG but prints as a device hairline in PDF.
+  // Omit it from both outputs, preserving fills and explicitly weighted graphics.
+  const { borderMm, dividerMm, ruleMm } = def.lines;
+  const primitives = borderMm === 0 || dividerMm === 0 || ruleMm === 0
+    ? prims.filter(p => (p.kind !== "line" && p.kind !== "rect") || p.widthMm !== 0)
+    : prims;
+  return { primitives, fonts: titleBlockSceneFonts(def), ...(codeSlot ? { codeSlot } : {}), slots: frames, fits, images };
 }
 
 /** A graphic slot's pictures on paper: placed from the slot's top-left, cut to the slot so one drawn too big never covers the next slot. */

@@ -65,6 +65,34 @@ function sheetOf(model: ModelState, id = "s1"): Sheet {
 }
 
 describe("wave7-title-block-graphic-1063", () => {
+  it.each(["right", "bottom"] as const)("omits zero-width strokes on a %s title strip without losing fills or explicit lines", (orientation) => {
+    const def = titleBlockDefinitionSchema.parse({
+      schema: 1, paperName: "A4", paperMm: { x: 297, y: 210 },
+      marginsMm: { top: 10, right: 10, bottom: 10, left: 10 },
+      orientation, ...(orientation === "bottom" ? { stripHeightMm: 50 } : { stripWidthMm: 60 }),
+      colors: { ink: "#111111", label: "#444444", accent: "#0055AA" },
+      fonts: { display: font(500), displayBold: font(700), body: font(400) },
+      lines: { borderMm: 0, dividerMm: 0, ruleMm: 0 },
+      slots: [
+        { kind: "graphic", widthMm: 40, heightMm: 40,
+          rects: [{ x: 1, y: 1, width: 10, height: 10, stroke: "#111111", fill: "#CCCCCC" }],
+          polygons: [{ points: [{ x: 1, y: 1 }, { x: 9, y: 1 }, { x: 1, y: 9 }] }],
+          lines: [{ x1: 1, x2: 10, y1: 12, y2: 12 }, { x1: 1, x2: 10, y1: 15, y2: 15, weightMm: 0.3, dashed: true }],
+        },
+        { kind: "graphic", texts: [{ field: "sheet_number", x: 2, y: 8, capMm: 3 }] },
+      ],
+    });
+    const expected = [
+      expect.objectContaining({ kind: "fill" }),
+      expect.objectContaining({ kind: "line", widthMm: 0.3, dash: [2, 1.5] }),
+      expect.objectContaining({ kind: "text", text: "G-101" }),
+    ];
+    expect(buildTitleBlockPreviewScene(def).primitives).toEqual(expected);
+    expect(buildTitleBlockPreviewScene({ ...def, borderStyles: { left: "dashed", strip: "dashed" } }).primitives).toEqual(expected);
+    const framed = buildTitleBlockPreviewScene({ ...def, lines: { ...def.lines, borderMm: 0.5, dividerMm: 0.2 } });
+    expect(framed.primitives.flatMap(p => p.kind === "line" || p.kind === "rect" ? [p.widthMm] : [])).toEqual([0.5, 0.5, 0.3, 0.2]);
+  });
+
   it("preserves 100% schema v1 backwards compatibility for right-edge rows and existing slot kinds", () => {
     const legacyV1: TitleBlockDefinition = titleBlockDefinitionSchema.parse({
       schema: 1,
