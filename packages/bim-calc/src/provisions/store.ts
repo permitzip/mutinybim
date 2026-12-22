@@ -22,6 +22,19 @@ export interface ProvisionSetRow {
 /** Provision sets (v1). An add-on contributes a code, or a place's amendments to one, without any code of its own. */
 export const PROVISION_SET_POINT = defineExtensionPoint<ProvisionSetRow>({ id: "calc.provision_set", version: 1, label: "Code provision sets" });
 
+/** What is wrong with a pack's rows, before any is used. Formulas are read when a set is loaded, with its trade's vocabulary. */
+export function provisionSetRowProblems(rows: readonly ProvisionSetRow[], all: readonly ProvisionSetRow[]): string[] {
+  return rows.flatMap((row) => {
+    const parsed = parseProvisionSet(row.set);
+    if (!parsed.ok) return parsed.problems.map((p) => `provision set ${row.set?.id ?? "(no id)"}: ${p}`);
+    const same = all.filter((r) => r.vocabulary === row.vocabulary && catalogKey(r.set.id) === catalogKey(row.set.id)).length;
+    return [
+      ...(row.vocabulary?.trim() ? [] : [`provision set ${row.set.id} names no vocabulary`]),
+      ...(same > 1 ? [`provision set ${row.set.id} is supplied more than once`] : []),
+    ];
+  });
+}
+
 export interface ProvisionScope {
   readonly vocabulary: ProvisionVocabulary;
   /** The catalog record type that keeps a set in a model. */

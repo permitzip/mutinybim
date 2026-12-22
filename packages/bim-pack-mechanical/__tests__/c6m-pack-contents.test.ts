@@ -18,6 +18,7 @@ import {
   OUTDOOR_AIR_READER_POINT,
   PACK_READ_POINT,
   PRESSURE_TARGET_POINT,
+  PROVISION_SET_POINT,
   TAG_STYLE_PRESET_POINT,
   runPackConformance,
   type ExtensionPoint,
@@ -72,6 +73,7 @@ describe("the Mechanical add-on", () => {
       "mechanical.control_points",
       "mechanical.control_starter_points",
       "mechanical.control_points_list",
+      "mechanical.energy_code",
     ]);
   });
 
@@ -96,6 +98,10 @@ describe("the Mechanical add-on", () => {
       "mech.load_assumptions_table",
       "mech.load_report_table",
     ]);
+  });
+
+  it("supplies one energy code as data", () => {
+    expect(MECHANICAL_PACK.contributions.filter((c) => c.pointId === PROVISION_SET_POINT.id).flatMap((c) => c.items)).toEqual([expect.objectContaining({ vocabulary: "mechanical.cooling_unit", set: expect.objectContaining({ id: "iecc_2021" }) })]);
   });
 
   it("passes the add-on conformance suite", () => {

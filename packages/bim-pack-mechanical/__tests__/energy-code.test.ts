@@ -6,12 +6,14 @@
  * data, and one worked four-unit building. All units are synthetic. Needs
  * licensed review: a licensed engineer has not reviewed this method.
  */
-import { CalcRegistry, evaluateProvisions, loadProvisionSet, type ProvisionSetInput } from "@permitzip/bim-calc";
+import { CalcRegistry, evaluateProvisions, loadProvisionSet, parseProvisionSet, PROVISION_SET_POINT, type ProvisionSetInput, type ProvisionSetRow } from "@permitzip/bim-calc";
 import { asElementId, asRevision, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamValue } from "@permitzip/bim-kernel";
+import { contribute, definePack, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { SPACE_USE_LIBRARY_ID } from "@permitzip/bim-library";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { runPackConformance } from "@permitzip/bim-pack";
 import type { EnergyCodeUnitData, RatedCooling } from "@permitzip/bim-pack-thermal";
-import { ENERGY_CODE_CALCS, ENERGY_CODE_CATALOG_ROW, ENERGY_CODE_SCOPE, energyCodeOptionRule, energyCodeProjectSubject, energyCodeStatus, energyCodeSubject, IECC_2021, type EnergyCodeCheckDetail, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "../src";
+import { ENERGY_CODE_CALCS, ENERGY_CODE_CATALOG_ROW, ENERGY_CODE_SCOPE, energyCodeOptionRule, energyCodeProjectSubject, energyCodeStatus, energyCodeSubject, HVAC_UNIT_VOCABULARY, IECC_2021, MECHANICAL_PACK, type EnergyCodeCheckDetail, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "../src";
 
 type Facts = { readonly [K in Exclude<keyof EnergyCodeUnitData, "cooling" | "exceptions" | "issues">]?: EnergyCodeUnitData[K] extends { readonly value: infer V } | undefined ? V : never };
 const rated = (btuh: number): RatedCooling => ({ kind: "rated", btuh, from: "test" });
@@ -665,6 +667,21 @@ describe("a code is data a project or an add-on supplies", () => {
     expect(claimed("economizer:historic_roof").by.economizer!.requirement).toBe("required");
     expect(claimed("economizer:historic_roof").issues.join(" ")).toContain("claims the exception economizer:historic_roof, which IECC 2021 C403 doesn't have");
     expect(claimed("economizer:historic_roof", { jurisdiction: CITY, saved: [CITY_CODE] }).by.economizer).toMatchObject({ requirement: "not_required", reason: expect.stringContaining("Confirm it applies") });
+  });
+
+  it("takes a place's amendments from another add-on, for the projects in that place", () => {
+    const { id, ...rest } = CITY_CODE;
+    const parsed = parseProvisionSet({ ...rest, id: `addon-${id}` });
+    if (!parsed.ok) throw new Error(parsed.problems.join("; "));
+    const row = { vocabulary: HVAC_UNIT_VOCABULARY.id, set: parsed.set };
+    const pack = (...rows: ProvisionSetRow[]) => definePack({ id: "test_city", name: "Test City codes", version: "1.0.0", kernel: "^1.17.0" }, [contribute(PROVISION_SET_POINT, rows)]);
+    withPackSet(PackSet.create([MECHANICAL_PACK, pack(row)]), () => {
+      expect(unit(building({ climateZone: "4A", jurisdiction: CITY })).detail?.code).toMatchObject({ id: `addon-${id}`, chosen: "code_of_record" });
+      expect(unit(building({ climateZone: "4A" })).detail?.code.id).toBe("iecc_2021");
+    });
+    expect(runPackConformance(pack(row)).problems).toEqual([]);
+    expect(runPackConformance(pack(row, row)).problems.join(" ")).toContain("supplied more than once");
+    expect(runPackConformance(pack({ ...row, set: { ...parsed.set, provisions: 5 } as never })).problems.join(" ")).toContain("provision set addon-test-city-2021");
   });
 
   it("refuses a bad code when it is saved, with the reason", () => {
