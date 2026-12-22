@@ -1,7 +1,7 @@
-import { elementsOfKind, isPlaced, paramValue, type ElementId, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, partsNear, paramValue, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { PackRefusal } from "@permitzip/bim-kernel/packs";
 import { DUCT_CEILING_CLEARANCE_LIMIT_ID } from "../design-limits";
-import { type ClearanceRule, type CrossingPlacement, type CrossingRule, type RouteConstraintHit, type RouteConstraintRow, type RouteSpan } from "@permitzip/bim-kernel/rated-routes";
+import { routeSpanFrame, type ClearanceRule, type CrossingPlacement, type CrossingRule, type RouteConstraintHit, type RouteConstraintRow, type RouteSpan } from "@permitzip/bim-kernel/rated-routes";
 
 /**
  * Mechanical's route rules (`kernel.route_constraint`): a duct crossing a
@@ -42,27 +42,17 @@ function damperAt(model: ModelState, hit: RouteConstraintHit, kinds: readonly st
   // A preview need not have a route id. Without a span we cannot establish
   // which duct the damper protects, even if it is on the same wall.
   if (!span) return false;
-  const dx = span.end.x - span.start.x;
-  const dy = span.end.y - span.start.y;
-  const length = Math.hypot(dx, dy);
-  if (!length) return false;
-  const types = damperTypes(model);
-  if (types.size === 0) return false;
-  const levelId = hit.levelId;
-  for (const part of elementsOfKind(model.elements, "part")) {
-    if (!types.has(part.typeId) || !isPlaced(part)) continue;
-    if (levelId !== undefined && part.levelId !== levelId) continue;
-    if (Math.hypot(part.position.x - hit.at.x, part.position.y - hit.at.y) > AT_CROSSING_MM) continue;
-    // Finish places the insertion point on the centreline. Keep the existing
-    // allowance along the duct, but do not borrow a nearby parallel or stacked one.
-    const across = Math.abs(dx * (part.position.y - span.start.y) - dy * (part.position.x - span.start.x)) / length;
-    if (across > span.widthMm / 2 || part.offsetMm < span.bottomMm || part.offsetMm > span.topMm) continue;
+  const frame = routeSpanFrame(span);
+  for (const part of partsNear(model.elements, span.levelId, hit.at, AT_CROSSING_MM)) {
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") continue;
+    const declared = type.definition.typeValues[DAMPER_KIND_PARAM] ?? type.definition.typeValues[LEGACY_DAMPER_KIND_PARAM];
+    if (typeof declared !== "string") continue;
     if (part.host?.kind === "wall_face" && part.host.elementId !== hit.hostId) continue;
     if (part.supportedRunId && part.supportedRunId !== hit.routeId) continue;
     const runs = Object.values(part.links ?? {}).filter(link => model.elements[link.elementId]?.kind === "run_segment");
     if (runs.length && !runs.some(link => link.elementId === hit.routeId)) continue;
-    const type = model.elements[part.typeId];
-    if (type?.kind !== "part_type") continue;
+    if (!frame.contains(part.position, part.offsetMm, runs.length > 0)) continue;
     const kind = paramValue(type.definition, part.values, DAMPER_KIND_PARAM) ?? paramValue(type.definition, part.values, LEGACY_DAMPER_KIND_PARAM);
     if (typeof kind === "string" && kinds.includes(kind)) return true;
   }

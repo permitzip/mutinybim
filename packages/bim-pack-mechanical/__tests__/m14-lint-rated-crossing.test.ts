@@ -12,6 +12,8 @@
  * Fails on round 13's code: Mechanical had no route lint rules
  * (`lint/route-crossings.ts` didn't exist).
  */
+import { asElementId, type PartInstance } from "@permitzip/bim-kernel";
+import { routeFinishPlan } from "@permitzip/bim-kernel/rated-routes";
 import { withPackSet } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { DUCT_CEILING_CLEARANCE_RULE_ID, DUCT_RATED_CROSSING_RULE_ID, routeCrossingRules } from "../src/lint/route-crossings";
@@ -76,6 +78,58 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
       ].sort());
       protect("second-", y, elevationMm);
       expect(findings()).toEqual([]);
+    });
+  });
+
+  it("respects explicit host and run associations even for coincident insertion points", () => {
+    withPackSet(M14_SET, () => {
+      const m = new Log(withDamperType(ratedWalls().head, "t-fsd", "fire_smoke"));
+      const segment = (prefix: string, elevationMm: number) => {
+        const added = m.ok({ ...routeSupply(prefix), elevationMm });
+        const [id] = segmentIds(m.head, added.elements.map(e => e.id));
+        if (!id) throw new Error("Missing duct");
+        return asElementId(id);
+      };
+      const lower = segment("lower", 2400);
+      const upper = segment("upper", 2800);
+      m.ok({ type: "place_part", partId: "test-fd", typeId: "t-fsd", levelId: "L1", position: { x: 3000, y: 0 }, offsetMm: 2400 });
+      const part = m.head.elements["test-fd"];
+      if (part?.kind !== "part") throw new Error("Missing damper");
+      const needsFire = (patch: Partial<PartInstance>) => {
+        const model = { ...m.head, elements: { ...m.head.elements, [part.id]: { ...part, ...patch } } };
+        return routeFinishPlan(model, [lower], "verify").placed.some(hit => hit.hostId === "corridor");
+      };
+      expect(needsFire({ supportedRunId: lower })).toBe(false);
+      expect(needsFire({ supportedRunId: upper })).toBe(true);
+      expect(needsFire({ links: { in: { elementId: upper, port: "end" } } })).toBe(true);
+      expect(needsFire({ host: { kind: "wall_face", elementId: "smoke", stationMm: 2000, side: 1 } })).toBe(true);
+      expect(needsFire({ planned: {} })).toBe(true);
+    });
+  });
+
+  it.each([1, -1])("checks and places at each wall's own height on a duct with slope sign %i", (sign) => {
+    withPackSet(M14_SET, () => {
+      const m = new Log(withDamperType(ratedWalls().head, "t-fsd", "fire_smoke"));
+      const routed = m.ok(routeSupply("inclined"));
+      const [id] = segmentIds(m.head, routed.elements.map(e => e.id));
+      const run = id && m.head.elements[id];
+      if (!run || run.kind !== "run_segment") throw new Error("Missing inclined duct");
+      const sloped = { ...run, start: { ...run.start, z: 2000 - sign * 1200 }, end: { ...run.end, z: 2000 + sign * 1200 } };
+      const model = new Log({ ...m.head, elements: { ...m.head.elements, [run.id]: sloped } });
+      // The midpoint is within the leg's overall bounds, but misses both wall crossings.
+      for (const x of [3000, 5000]) {
+        model.ok({ type: "place_part", partId: "wrong-" + x, typeId: "t-fsd", levelId: "L1", position: { x, y: 0 }, offsetMm: 2000 });
+      }
+      const engine = new LintEngine(routeCrossingRules);
+      engine.build(model.head);
+      const findings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.rule === DUCT_RATED_CROSSING_RULE_ID);
+      const heights = [2000 - sign * 300, 2000 + sign * 300];
+      expect(["corridor", "smoke"].map(wall => findings.find(f => f.elementIds.includes(wall))?.at?.z_ft))
+        .toEqual(heights.map(mm => expect.closeTo(mm / 304.8, 1)));
+      const plan = routeFinishPlan(model.head, [run.id], "finish");
+      expect(plan.commands.map(c => c.type === "place_part" && c.offsetMm)).toEqual(heights);
+      for (const c of plan.commands) model.ok(c);
+      expect(routeFinishPlan(model.head, [run.id], "again").commands).toEqual([]);
     });
   });
 
