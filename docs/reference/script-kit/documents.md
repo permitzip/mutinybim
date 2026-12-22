@@ -5719,13 +5719,13 @@ export default defineScript({
 
 ## documents.oneLine
 
-Creates a static (`diagram`) or live (`live`) one-line/riser diagram view. A wireway or tap box (`tap_box`) shows separate conductors leaving an enclosure. Place `builtin:wire-trough-208@1` or `builtin:wire-trough-480@1` for a live wireway. Set instance `panel_name` and type `width`, `height`, `depth` in mm. Custom equipment labels can include `{wireway_size}` for those three lengths. On a one-line, a fused disconnect ends at the fuse unless a downstream branch is drawn. Live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.
+Creates a static (`diagram`) or live (`live`) one-line/riser diagram view. A wireway or tap box (`tap_box`) shows separate conductors leaving an enclosure. Place `builtin:wire-trough-208@1` or `builtin:wire-trough-480@1` for a live wireway. Set instance `panel_name` and type `width`, `height`, `depth` in mm. Custom equipment labels can include `{wireway_size}` for those three lengths. On a one-line, a fused disconnect ends at the fuse unless a downstream branch is drawn. Live one-lines dot demolished equipment and feeds automatically. Use `hints.phaseScope: "demolition"` to show retained and demolished equipment only. For a static removal drawing set `diagram.demolition: true`. Live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.
 
 ```ts
-oneLine(ctx: ScriptContext, spec: { name: string; diagram: { title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
+oneLine(ctx: ScriptContext, spec: { name: string; diagram: { demolition?: boolean; title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string
 ```
 
-Topics: one-line, single line, wireway, wire trough, tap box, fused disconnect, riser diagram, electrical diagram, distribution diagram, controls diagram, multi-sheet
+Topics: one-line, single line, wireway, wire trough, tap box, demolition one-line, dotted feeders, fused disconnect, riser diagram, electrical diagram, distribution diagram, controls diagram, multi-sheet
 
 <details><summary>Example script</summary>
 

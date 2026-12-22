@@ -1914,7 +1914,7 @@ const DUCT_HEIGHT_MM = 2845;
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Lay out a one-bedroom apartment's air terminals, wall caps and intake hood from the built-in small air terminals." },
-  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  reads: { levels: true, kinds: ["wall", "opening", "mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point", "service_catalog"] },
   parameters: {},
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -1933,8 +1933,10 @@ export default defineScript({
 
     // 2. A bath exhaust grille drawn with the kit, with the built-in terminals' airflow and room.
     const grille = parts.part("Exhaust grille, ceiling", { type: "8x8, 6 in. neck", category: "air_terminal" });
-    grille.box({ length: inch(8), width: inch(8), height: inch(2) });
-    grille.connector("top", { id: "neck", label: "Neck", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: inch(6), flowDirection: "out" });
+    const face = grille.param("face_size", { label: "Face size", value: inch(8) });
+    const neck = grille.param("neck_diameter", { label: "Neck diameter", value: inch(6) });
+    grille.box({ length: face, width: face, height: inch(2) });
+    grille.connector("top", { id: "neck", label: "Neck", domain: "duct", systemKind: "exhaust_air", shape: "round", diameter: neck, flowDirection: "out" });
     grille.terminalParams({ airflow: 50 });
 
     // 3. The ERV, hung in the laundry: outdoor air and bath exhaust in from the west, supply and exhaust out to the east.
@@ -1982,6 +1984,23 @@ export default defineScript({
 
     // 6. Ducts: outdoor air from the hood and exhaust out to the cap, straight off their collars; bath exhaust in; supply out to the bedroom.
     const run6 = routes.round(inch(6));
+    // One room-to-room transfer path. Both faces carry the same air, independent of the ERV.
+    const transfer = (flowDirection: "in" | "out", x: number, mark: string, room: string) => {
+      const type = "example.transfer-" + flowDirection;
+      const g = parts.part("Transfer grille", { type, category: "air_terminal" });
+      const face = g.param("face_size", { label: "Face size", value: inch(8) });
+      const neck = g.param("neck_diameter", { label: "Neck diameter", value: inch(6) });
+      g.box({ length: face, width: face, height: inch(2) });
+      g.connector("top", { id: "neck", label: "Neck", domain: "duct", systemKind: "mechanical.transfer_air", shape: "round", diameter: neck, flowDirection });
+      g.terminalParams({ airflow: 50 });
+      ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: g.build() }] });
+      return equipment.place(ctx, { level, type, at: at(x, 13), height: ceiling, mark, values: { airflow: 50, room } });
+    };
+    const pickup = transfer("out", 21, "TG-1", "Bedroom");
+    const delivery = transfer("in", 14, "TG-2", "Living");
+    const ta = { id: "ta-1", kind: "mechanical.transfer_air" as const, name: "Bedroom transfer" };
+    routes.along(ctx, { level, domain: "duct", size: run6, height: units.mm(DUCT_HEIGHT_MM), system: ta,
+      from: pickup.connector("neck"), to: delivery.connector("neck"), points: [at(21, 13), at(14, 13)] });
     const oa = { id: "oa-erv", kind: "outside_air" as const, name: "ERV outdoor air" };
     const ea = { id: "ea-erv", kind: "exhaust_air" as const, name: "ERV exhaust" };
     const sa = { id: "sa-erv", kind: "supply_air" as const, name: "ERV supply" };
@@ -1996,11 +2015,16 @@ export default defineScript({
     const link = mechanical.linkSystems(ctx, { id: "erv-1-serves", sourceId: ervPart, members: [bath, bedroom, cap, hood], description: "ERV-1 balanced ventilation" });
 
     // No hard clash: the caps, hood and register pass their walls through the openings, and the ducts run over the partitions.
-    const ducts = ctx.model.ofKind("run_segment").filter((seg) => /^(oa-hood|ea-cap|ea-bath|sa-bed)-/.test(seg.id)).map((seg) => seg.id);
-    const clashes = checks.clashes(ctx, { ids: [hood.id, cap.id, dryer.id, register.id, bath.id, bedroom.id, ...ducts], involving: true, onlyRules: ["clash-hard", "penetration"] });
+    const systems = new Set([oa.id, ea.id, sa.id, ta.id]);
+    const runs = ctx.model.ofKind("run_segment").filter((seg) => systems.has(seg.systemId));
+    const ducts = runs.map((seg) => seg.id);
+    // The pickup, delivery and intervening duct carry one shared flow, not additive loads.
+    const path = mechanical.unitFlows(ctx, { units: [pickup.id] });
+    ctx.report("transfer", path.units[0]);
+    const clashes = checks.clashes(ctx, { ids: [pickup.id, delivery.id, hood.id, cap.id, dryer.id, register.id, bath.id, bedroom.id, ...ducts], involving: true, onlyRules: ["clash-hard", "penetration"] });
     ctx.report("clashes", clashes.map((f) => ({ rule: f.rule, elements: f.elementIds, message: f.message })));
     ctx.report("terminals", {
-      placed: [hood, cap, dryer, bath, bedroom, ...living, register, ret].length,
+      placed: [pickup, delivery, hood, cap, dryer, bath, bedroom, ...living, register, ret].length,
       linked: link.members,
     });
     ctx.label("Apartment air terminals, wall caps and intake hood");
@@ -2155,6 +2179,44 @@ export default defineScript({
       bullheadBranch: bullheadBranch.prefix,
       riserBranch: riserBranch.prefix,
     });
+  },
+});
+```
+
+## Same-size dampers on outdoor and supply air ducts
+
+Place equal-size volume dampers on two air systems and compare their connector types.
+
+Run it: `npm run example -- mixed-system-dampers`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/mixed-system-dampers.ts`](../../packages/bim-script/examples/mixed-system-dampers.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, mechanical, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Insert equal-size volume dampers on outdoor and supply air ducts." },
+  reads: { levels: true, kinds: ["part", "part_type", "mep_system", "run_segment", "run_fitting"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const size = routes.rect(units.in(12), units.in(8));
+    // Keep the sample clear of the Showcase building when run on the demo.
+    const x = 1800;
+    for (const [kind, name, mark, offset] of [
+      ["outside_air", "Outdoor air", "VD-OA", 0],
+      ["supply_air", "Supply air", "VD-SA", 4],
+    ] as const) {
+      const y = units.ft(1700 + offset);
+      const duct = routes.along(ctx, {
+        id: "demo-" + mark, level, domain: "duct", size, height: units.ft(10),
+        system: { id: "demo-" + kind, kind, name },
+        points: [{ x: units.ft(x), y }, { x: units.ft(x + 8), y }],
+      });
+      const damper = mechanical.placeDamper(ctx, { segment: duct.segment(1), mark });
+      ctx.report(mark, { system: kind, type: damper.typeId });
+    }
+    ctx.label("Compare equal-size dampers on outdoor and supply air ducts");
   },
 });
 ```
@@ -10909,6 +10971,44 @@ export default defineScript({
 });
 ```
 
+## Electrical demolition one-line
+
+Draw a meter, two breakers and panel buses with dotted linework on ED-601. For live one-lines, the model phases determine which equipment and feeders to dot.
+
+Run it: `npm run example -- demolition-one-line`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/demolition-one-line.ts`](../../packages/bim-script/examples/demolition-one-line.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- demolition-one-line
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["sheet", "view"] },
+  notes: { publicNote: "Draw the meter and both panel feeds scheduled for removal." },
+  parameters: {},
+  run(ctx) {
+    const view = documents.oneLine(ctx, {
+      name: "Service removal",
+      diagram: {
+        demolition: true,
+        title: "REMOVE EXISTING SERVICE",
+        roots: [{
+          id: "meter", kind: "meter", name: "M-1",
+          children: ["A", "B"].map(id => ({
+            id, kind: "panelboard", name: "Panel " + id,
+            feeder: { device: "breaker", device_label: "100A / 2P" },
+          })),
+        }],
+      },
+    });
+    const sheet = documents.sheet(ctx, { number: "ED-601", name: "Service demolition" });
+    documents.place(ctx, sheet, view, { x: units.mm(400), y: units.mm(300) }, 1);
+    ctx.report("Demolition one-line", { sheet, view });
+  },
+});
+```
+
 ## Grouped lengths
 
 Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.
@@ -17945,6 +18045,60 @@ export default defineScript({
     // 3. Runs on a host with an EnergyPlus worker. The result's hvacSystems[].returnPlenums holds the heat picked up.
     thermal.runEnergyPlus(ctx, { label: "RTU-P1 with a ceiling return plenum", hvacMode: "auto", writeback: false });
     ctx.label(`RTU-P1 returns air from ${row.roomZoneNames.length} rooms through the ceiling plenum`);
+  },
+});
+```
+
+## Rooms that keep their own hours
+
+On Showcase, rooms on RTU-1 follow the unit's hours on a cooling design day. The script keeps the print room's equipment on all night and gives the conference room an evening schedule (thermal.upsertSchedule, thermal.roomGainSchedule), then reports the hours each room has in the EnergyPlus model.
+
+Run it: `npm run example -- room-gain-hours --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-gain-hours.ts`](../../packages/bim-script/examples/room-gain-hours.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Give rooms their own hours in the cooling load.
+ *
+ * On a cooling design day, a room's people, lights and equipment follow the
+ * operating schedule of the unit its thermal zone names. A room that runs all
+ * night, such as a server room, needs to say so: `"always_on"`. A room can
+ * also follow an operating schedule of its own.
+ *
+ * On Showcase this keeps the print room's equipment on all night, gives the
+ * conference room an evening schedule, and reads the hours back from the
+ * EnergyPlus model. Run it: `npm run example -- room-gain-hours`.
+ */
+import { defineScript, thermal } from "@permitzip/bim-script";
+
+const PRINT_ROOM = "sp-105";
+const CONFERENCE = "sp-201";
+const OFFICE = "sp-104";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Keep the print room's equipment on all night and give the conference room its evening hours." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Set the hours of two rooms");
+    const rooms = new Set(thermal.compileEpJson(ctx, { includeEpJson: false }).summary.designOutdoorAir.map((z) => z.spaceId));
+    if (![PRINT_ROOM, CONFERENCE, OFFICE].every((id) => rooms.has(id))) {
+      ctx.report("Not the Showcase", { note: "Name your own rooms at the top of this script, then run it again." });
+      return;
+    }
+    const evening = thermal.upsertSchedule(ctx, {
+      id: "occ_evening_meetings", name: "Evening meetings", valueType: "fraction",
+      rules: [{ dayTypes: ["all_days"], periods: [{ untilHour: 13, value: 0 }, { untilHour: 21, value: 1 }, { untilHour: 24, value: 0 }] }],
+    });
+    thermal.roomGainSchedule(ctx, { rooms: [PRINT_ROOM], schedule: "always_on" });
+    thermal.roomGainSchedule(ctx, { rooms: [CONFERENCE], schedule: evening.key });
+
+    const { epJson, warnings } = thermal.compileEpJson(ctx, {});
+    const people = Object.entries((epJson?.People ?? {}) as Record<string, { number_of_people_schedule_name: string }>);
+    const hours = (room: string) => people.find(([name]) => name.endsWith(`_${room}`))?.[1].number_of_people_schedule_name;
+    ctx.report("Hours in the EnergyPlus model", { printRoom: hours(PRINT_ROOM), conference: hours(CONFERENCE), officeOnTheUnit: hours(OFFICE), warnings: warnings.length });
+    if (hours(PRINT_ROOM) === hours(OFFICE) || hours(CONFERENCE) === hours(OFFICE)) throw new Error("A room still follows the unit's hours.");
   },
 });
 ```
