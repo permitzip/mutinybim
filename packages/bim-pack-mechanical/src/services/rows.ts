@@ -36,6 +36,7 @@ export const COMBUSTION_SERVICES: readonly ServiceRow[] = [
 /** A transfer duct connects air terminals without creating a separate load service. */
 export const TRANSFER_AIR_SERVICE: ServiceRow = {
   ...air("mechanical.transfer_air", "Transfer air", "VENTILATION", "#268782", false), feature: SERVICES_REGISTRY_FEATURE,
+  sourceDirection: "out",
 };
 
 export const MECHANICAL_SERVICE_ROWS: readonly ServiceRow[] = [

@@ -58,16 +58,19 @@ function builtin(id: string): PartTypeDefinition {
 /** A ceiling bath exhaust grille drawn for the demo, with the built-in terminals' airflow and room (what `PartBuilder.terminalParams` declares). */
 function ceilingGrille(transfer?: "in" | "out"): PartTypeDefinition {
   const diffuser = builtin("builtin:supply-diffuser-10@1");
+  const face = { param: "face_size" };
+  const low = { ...face, scale: -0.5 };
+  const high = { ...face, scale: 0.5 };
   return {
     familyName: transfer ? "Transfer grille" : "Exhaust grille, ceiling",
     typeName: "8x8, 6\" neck (M-403 demo)",
     category: "air_terminal",
-    typeParams: [],
-    typeValues: {},
+    typeParams: diffuser.typeParams.filter((p) => p.name === "face_size" || p.name === "neck_diameter"),
+    typeValues: { face_size: 8 * IN, neck_diameter: round6.diameter },
     instanceParams: diffuser.instanceParams.map((p) => (p.name === "airflow" ? { ...p, default: 50 } : p)),
-    connectors: [{ ...collar("neck", "Neck", transfer ? "mechanical.transfer_air" : "exhaust_air", [0, 0, 2 * IN], [0, 0, 1], transfer ?? "out"), flow: { param: "airflow" } }],
-    geometry: [{ kind: "box", center: [0, 0, IN], size: [8 * IN, 8 * IN, 2 * IN] }],
-    symbol: [{ kind: "rect", center: [0, 0], size: [8 * IN, 8 * IN] }, { kind: "line", from: [-4 * IN, -4 * IN], to: [4 * IN, 4 * IN] }, { kind: "line", from: [-4 * IN, 4 * IN], to: [4 * IN, -4 * IN] }],
+    connectors: [{ ...collar("neck", "Neck", transfer ? "mechanical.transfer_air" : "exhaust_air", [0, 0, 2 * IN], [0, 0, 1], transfer ?? "out"), diameter: { param: "neck_diameter" }, flow: { param: "airflow" } }],
+    geometry: [{ kind: "box", center: [0, 0, IN], size: [face, face, 2 * IN] }],
+    symbol: [{ kind: "rect", center: [0, 0], size: [face, face] }, { kind: "line", from: [low, low], to: [high, high] }, { kind: "line", from: [low, high], to: [high, low] }],
     tagFields: ["mark", "airflow"],
     source: { kind: "builtin", libraryVersion: "showcase" },
   };
@@ -269,10 +272,10 @@ export function showcaseSmallAirTerminalsSheet(model: ModelState): readonly Comm
       width: 210,
       paragraphs: [
         { runs: [{ text: "APARTMENT VENTILATION", bold: true }] },
-        { runs: [{ text: "Match each plan mark to the air device schedule for neck size and design airflow. Check supply, return, intake and exhaust separately. Some devices share an air path." }] },
+        { runs: [{ text: "Match plan marks to scheduled neck sizes and flows. Count TG-1 and TG-2 once. Air moves from the bedroom to the living room without passing through ERV-1." }] },
         { runs: [{ text: "The intake hood supplies outdoor air to ERV-1. The hood and two wall caps sit outside the facade. Their sleeves pass through openings WO-1 to WO-3." }] },
         { runs: [{ text: "Schematic 3 follows the ducts and service link. Room exhaust and outdoor air enter ERV-1. Supply air and exhaust to WC-1 leave it." }] },
-        { runs: [{ text: "Airflow review: ", bold: true }, { text: "The outdoor terminals show twice the airflow of the room terminals in this example. Reconcile both paths before sizing." }] },
+        { runs: [{ text: "Airflow review: ", bold: true }, { text: "The ERV outdoor terminals show twice the airflow of its room terminals. Reconcile both paths before sizing." }] },
         { runs: [{ text: "Both exhaust caps have backdraft dampers. The dryer cap has no screen. Verify airflow, intake separation and dryer termination against the adopted code and equipment instructions." }] },
       ],
     },

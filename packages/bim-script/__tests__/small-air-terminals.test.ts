@@ -13,6 +13,8 @@ import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import {
   builtinPartType,
   DEFAULT_SETTINGS,
+  connectorRoleOf,
+  terminalFlowOf,
   executeCommand,
   partTypeIssues,
   resolveConnectors,
@@ -101,6 +103,13 @@ it("routes one transfer flow between two grilles without a return system", async
   });
   expect(model.elements.jumper).toMatchObject({ kind: "mep_system", systemKind: kind, domain: "duct" });
   expect(ductFlows(model)).toEqual([75, 75, 75]);
+  const source = byMark(model, "TG-0");
+  const delivery = byMark(model, "TG-1");
+  expect(connectorRoleOf(model.elements, source, "neck")).toBe("source");
+  expect(connectorRoleOf(model.elements, delivery, "neck")).toBe("load");
+  expect(terminalFlowOf(model.elements, source, "neck")).toMatchObject({
+    terminals: [{ partId: delivery.id, flow: 75 }], scheduledFlow: 75, connectedFlow: 75, state: "matches",
+  });
   expect(JSON.stringify(scheduleV2Paper(model, AIR_DEVICE_SCHEDULE))).toContain('"75 CFM"');
   for (const mark of ["TG-0", "TG-1"]) expect(byMark(model, mark).links?.neck).toBeDefined();
 });
