@@ -15,12 +15,21 @@
  * three-way merge). Reads only the records either side changed and what
  * they reference; never a model scan.
  */
+import { linksOf } from "../routing/geometry";
 import type { BimElement, ElementId } from "../types";
 import { mergeReferencedIds } from "./merge-deps";
 import type { ElementAt, MergeConflict, MergeSideNames, MergeWrite } from "./merge-types";
 
 /** Ids a conflict names in its words before "and N more". */
 const NAMED_IN_WORDS = 8;
+
+/** Every linked peer must survive a merge, even when the joint itself
+ * is unchanged and the two records can be approved independently. */
+export function requiredMergeIds(el: BimElement): ElementId[] {
+  const ids = new Set(mergeReferencedIds(el));
+  for (const [, peer] of linksOf(el)) ids.add(peer.elementId);
+  return [...ids];
+}
 
 function live(el: BimElement | null | undefined): el is BimElement {
   return el !== null && el !== undefined && !("deleted" in el && el.deleted === true);
@@ -89,11 +98,11 @@ export function danglingReferenceConflicts(input: ReferenceCheckInput): Referenc
   const kept = new Set<ElementId>();
   for (const id of oursChanged) if (!written.has(id) && live(input.ours(id))) kept.add(id);
   for (const id of kept) {
-    for (const ref of mergeReferencedIds(input.ours(id)!)) if (removing.has(ref)) use(ref, id);
+    for (const ref of requiredMergeIds(input.ours(id)!)) if (removing.has(ref)) use(ref, id);
   }
   for (const [id, record] of written) {
     if (!live(record)) continue;
-    for (const ref of mergeReferencedIds(record)) {
+    for (const ref of requiredMergeIds(record)) {
       if (removing.has(ref)) use(ref, id);
       else if (goneOnOurs.has(ref) && !live(written.get(ref) ?? null)) {
         const list = strandedWrites.get(id) ?? [];

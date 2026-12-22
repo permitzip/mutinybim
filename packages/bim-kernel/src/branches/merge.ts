@@ -125,8 +125,8 @@ function mergeHiddenIds(base: unknown = [], ours: unknown = [], theirs: unknown 
   return merged.size <= MAX_VIEW_HIDDEN_ELEMENTS ? [...merged] : null;
 }
 
-/** Each linked model has one display override. Keep the existing field conflict for competing edits to one override. */
-function mergeReferenceDisplays(base: unknown = {}, ours: unknown = {}, theirs: unknown = {}): Record<string, unknown> | null {
+/** Each id owns one complete value. Never mix fields of competing values or treat a dot in an id as a path. */
+function mergeById(base: unknown = {}, ours: unknown = {}, theirs: unknown = {}): Record<string, unknown> | null {
   if (!isPlainRecord(base) || !isPlainRecord(ours) || !isPlainRecord(theirs)) return null;
   const result = new Map(Object.entries(ours));
   for (const id of new Set([...Object.keys(base), ...Object.keys(theirs)])) {
@@ -191,10 +191,13 @@ function mergeObjectThreeWay(
         continue;
       }
     }
-    if (viewProps && key === "references") {
-      const references = mergeReferenceDisplays(bv, ov, tv);
-      if (references) {
-        out[key] = references;
+    // Only a placed part has a map of independent connector ids. As in
+    // withLink, omit the map when the last connector is disconnected.
+    const partLinks = skipIgnoredTopLevel && baseObj.kind === "part" && key === "links";
+    if (partLinks || (viewProps && key === "references")) {
+      const entries = mergeById(bv, ov, tv);
+      if (entries) {
+        if (!partLinks || Object.keys(entries).length) out[key] = entries;
         continue;
       }
     }

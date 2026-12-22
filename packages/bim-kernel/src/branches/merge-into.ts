@@ -1,9 +1,8 @@
 import type { Changeset } from "../changeset";
 import type { BimElement, ElementId, ModelSettings, ModelState } from "../types";
 import { resolveMergeConflicts, sameMergeContent, threeWayMerge, threeWayMergeSettings } from "./merge";
-import { mergeReferencedIds } from "./merge-deps";
 import { mergeTargetLocks } from "./merge-locks";
-import { mergeElementName } from "./merge-refs";
+import { mergeElementName, requiredMergeIds } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
 import { boundedConflict, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
 import type { Connection } from "../types";
@@ -196,7 +195,7 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
       grew = false;
       for (const w of writes) {
         if (stranded.has(w.elementId) || !isLive(w.record)) continue;
-        const uses = mergeReferencedIds(w.record).filter((ref) => missing.has(ref));
+        const uses = requiredMergeIds(w.record).filter((ref) => missing.has(ref));
         if (uses.length === 0) continue;
         stranded.add(w.elementId);
         if (!isLive(input.target(w.elementId))) {
