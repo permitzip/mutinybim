@@ -66,6 +66,15 @@ describe("air schematic: model units", () => {
   // The selection boxes expose only the first line. Read every line printed in the drawing.
   const texts = ev.items.flatMap((it) => it.shape === "text" && it.note ? it.note.paragraphs.map((p) => p.runs.map((r) => r.text).join("")) : []);
 
+  it("uses pascals for both the fan summary and the governing terminal on the printed sheet", () => {
+    const report = systemPressure(metric, SUPPLY.id);
+    if (!report?.totalPa) throw new Error("Expected a routed supply path");
+    const pressure = `${report.totalPa.toFixed(1)} Pa`;
+    expect(texts).toContain(`CRIT · ΔP ${pressure}`);
+    expect(texts.some(t => t.endsWith(`ESP ${pressure}`))).toBe(true);
+    expect(texts.some(t => t.includes("in.w.g."))).toBe(false);
+  });
+
   it("prints metric airflow at the unit, along the duct and at each diffuser", () => {
     // Six diffusers at 195 CFM each. The main beyond the first tap carries three.
     expect(texts).toContain("SA 552 L/s");
