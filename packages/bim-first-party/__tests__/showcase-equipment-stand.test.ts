@@ -5,6 +5,7 @@
  * host and curb height, sits at the slab top plus the curb, and the original water heater is untouched. The stand
  * states how high the unit stands; nothing here says what holds it up.
  */
+import { buildSheetSceneFor, sheetProof, spaceOf } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 
 const IN = 25.4;
@@ -22,6 +23,19 @@ describe("Showcase equipment stand", () => {
     expect(wh.host).toEqual({ kind: "slab", elementId: "slab-l1-main" });
     expect(wh.curbMm).toBeCloseTo(18 * IN, 1);
     expect(wh.mark).toBe("WH-3");
+  });
+
+  it("places the stand in MEP 101 on the equipment side of the wet wall", () => {
+    expect(spaceOf(model.elements, part("wh-3").id)?.id).toBe("sp-101");
+    expect(spaceOf(model.elements, part("lav-102").id)?.id).toBe("sp-102");
+  });
+
+  it("keeps the heater, lavatory and door marks legible on A-105", () => {
+    const sheet = "sheet-a105";
+    const options = { projectName: "Showcase" };
+    const labels = buildSheetSceneFor(model, sheet, options).primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+    expect(labels).toEqual(expect.arrayContaining(["WH-3", "L-2", "D106"]));
+    expect(sheetProof(model, sheet, options).findings.filter((f) => f.kind === "collision")).toEqual([]);
   });
 
   it("seats it at the slab top plus the curb, above where the slab-level WH-1 sits", () => {
