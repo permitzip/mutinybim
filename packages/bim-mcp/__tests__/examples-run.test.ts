@@ -889,8 +889,9 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(direct?.value.residualW).toBeLessThan(direct!.value.roomW!);
     expect(mixed?.value.residualW).toBe(mixed?.value.roomW);
     expect(direct?.value.netW).toBeCloseTo(mixed!.value.netW!, 5);
-    // Sheet M-311 prints this room and unit.
-    expect(Math.abs((coilLoadBtuh ?? 0) - 56_957)).toBeLessThanOrEqual(5);
+    // Sheet M-311 prints this room and unit. By hand: 2,400 ft² at 5 per 1,000 ft² is 12 people. A person gives off 120 W,
+    // not the earlier 73 + 59 = 132 W, so 144 W = 491 Btu/h less than the earlier 56,957.
+    expect(Math.abs((coilLoadBtuh ?? 0) - 56_466)).toBeLessThanOrEqual(5);
     expect(Math.min(roomsBtuh ?? 0, outdoorAirBtuh ?? 0, fanHeatBtuh ?? 0)).toBeGreaterThan(0);
     expect(Math.abs((coilLoadBtuh ?? 0) - (roomsBtuh ?? 0) - (outdoorAirBtuh ?? 0) - (fanHeatBtuh ?? 0))).toBeLessThanOrEqual(2);
   }, 120_000);
@@ -899,8 +900,8 @@ describe("examples: every showcase script runs through the core tools", () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["unit-components-once"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [load, set, open] = result.report as readonly { label: string; value: unknown }[];
     expect(load?.value).toMatchObject({ supplyCfm: 2000, outdoorAirCfm: 400, returnAirCfm: 1700, reliefAirCfm: 100, recirculatedCfm: 1600 });
-    // The room, airflow and mixed air of sheet M-311, so the same coil load. Relief leaves before the air mixes.
-    expect(Math.abs((load?.value as { coilLoadBtuh: number }).coilLoadBtuh - 56_957)).toBeLessThanOrEqual(5);
+    // The room, airflow and mixed air of sheet M-311, so the same coil load as plenum-return-coil-load, worked there. Relief leaves before the air mixes.
+    expect(Math.abs((load?.value as { coilLoadBtuh: number }).coilLoadBtuh - 56_466)).toBeLessThanOrEqual(5);
     expect((set?.value as { number: string }[]).map((s) => s.number)).toEqual(["BA-301", "BA-302", "BA-303", "BA-304", "BA-305"]);
     expect(open?.value).toEqual(expect.arrayContaining(["Connect exactly one DDC to the unit controls port."]));
   }, 120_000);
