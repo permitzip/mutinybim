@@ -203,7 +203,7 @@ const ONE_LINE: DiagramGraphDef = {
   },
 };
 
-const RISER: DiagramGraphDef = { kind: "electrical_riser", ui: ELECTRICAL_DIAGRAM_UI, build: (elements, hints) => electricalDiagramGraph(elements, hints) };
+const RISER: DiagramGraphDef = { kind: "electrical_riser", ui: ELECTRICAL_DIAGRAM_UI, build: (elements, hints) => electricalDiagramGraph(elements, hints, "dashed") };
 
 type Elements = Readonly<Record<string, BimElement>>;
 

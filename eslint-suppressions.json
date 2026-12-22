@@ -1559,11 +1559,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/materials/contract.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/materials/library-copy.ts": {
     "no-restricted-syntax": {
       "count": 2

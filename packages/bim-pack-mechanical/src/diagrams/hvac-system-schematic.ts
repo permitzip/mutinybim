@@ -98,6 +98,7 @@ const STREAM_CODE: Readonly<Record<string, string>> = {
   outside_air: "OA",
   relief_air: "RLA",
   transfer_air: "TA",
+  "mechanical.transfer_air": "TA",
   chilled_water_supply: "CWS",
   chilled_water_return: "CWR",
   heating_water_supply: "HWS",

@@ -150,6 +150,7 @@ export const oneLineNodeSchema: z.ZodType<ElectricalOneLineNode> = z.lazy(() =>
 export const oneLineSpecSchema = z
   .object({
     title: text.optional(),
+    demolition: z.boolean().optional(),
     roots: z.array(oneLineNodeSchema).min(1).max(8),
     notes: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
   })
@@ -401,24 +402,29 @@ class Builder {
     this.maxY = Math.max(this.maxY, p.y);
   }
 
+  /** Future work keeps its own pattern even on a removal drawing. */
+  private stroke(nodeId: string) {
+    return this.dashed.has(nodeId) ? { dashed: true } : {};
+  }
+
   line(a: Vec2, b: Vec2, nodeId: string, weight: Pen = "medium"): void {
     const ra = round(a);
     const rb = round(b);
     if (Math.hypot(rb.x - ra.x, rb.y - ra.y) < MIN_LINE_MM) return;
-    this.items.push({ shape: "line", points: [ra, rb], weight, nodeId, ...(this.dashed.has(nodeId) ? { dashed: true } : {}) });
+    this.items.push({ shape: "line", points: [ra, rb], weight, nodeId, ...this.stroke(nodeId) });
     this.grow(a);
     this.grow(b);
   }
 
   polyline(points: Vec2[], nodeId: string, weight: Pen = "medium"): void {
-    this.items.push({ shape: "polyline", points: points.map(round), weight, nodeId, ...(this.dashed.has(nodeId) ? { dashed: true } : {}) });
+    this.items.push({ shape: "polyline", points: points.map(round), weight, nodeId, ...this.stroke(nodeId) });
     for (const p of points) this.grow(p);
   }
 
   oval(center: Vec2, mark: string, nodeId: string): void {
     const w = ovalWidth(mark);
     const c = round(center);
-    this.items.push({ shape: "oval", center: c, text: mark.toUpperCase(), widthMm: w, heightMm: OVAL_H, nodeId });
+    this.items.push({ shape: "oval", center: c, text: mark.toUpperCase(), widthMm: w, heightMm: OVAL_H, nodeId, ...this.stroke(nodeId) });
     this.grow({ x: c.x - w / 2, y: c.y - OVAL_H / 2 });
     this.grow({ x: c.x + w / 2, y: c.y + OVAL_H / 2 });
   }
@@ -428,7 +434,7 @@ class Builder {
     const s = sym(symbolId);
     const t = terminal === "top" ? ([0.5, 1] as const) : (s.terminals[terminal] ?? ([0.5, 1] as const));
     const origin = round({ x: at.x - t[0] * s.w, y: at.y - t[1] * s.h });
-    this.items.push({ shape: "component", symbolId, at: origin, widthMm: s.w, heightMm: s.h, nodeId });
+    this.items.push({ shape: "component", symbolId, at: origin, widthMm: s.w, heightMm: s.h, nodeId, ...this.stroke(nodeId) });
     this.grow(origin);
     this.grow({ x: origin.x + s.w, y: origin.y + s.h });
     const out: Record<string, Vec2> = {
@@ -866,6 +872,7 @@ export function splitOneLineSpec(spec: ElectricalOneLineSpec, opts: SplitOneLine
             ];
       const sheetSpec: ElectricalOneLineSpec = {
         ...(title ? { title } : {}),
+        ...(spec.demolition ? { demolition: true } : {}),
         roots: [...sheetRoots],
         ...(diagramSheetNotes(spec.notes, sheetIndex, count) ? { notes: spec.notes } : {}),
       };
@@ -898,6 +905,7 @@ export function splitOneLineSpec(spec: ElectricalOneLineSpec, opts: SplitOneLine
         sheetLabel,
         spec: {
           ...(title ? { title } : {}),
+          ...(spec.demolition ? { demolition: true } : {}),
           roots: slice,
           ...(diagramSheetNotes(spec.notes, sheetIndex, count) ? { notes: spec.notes } : {}),
         },
@@ -939,7 +947,7 @@ function runRadialLayout(spec: ElectricalOneLineSpec, metrics: LayoutMetrics): R
   const entries = turned ? Object.fromEntries(Object.entries(b.entries).map(([k, v]) => [k, turn(v)])) : b.entries;
   // The title and the numbered notes print where every diagram's do (the kernel's shared blocks).
   appendDiagramTitleAndNotes(items, { ...(spec.title ? { title: spec.title } : {}), ...(spec.notes ? { notes: spec.notes } : {}) });
-  return { items, extent: oneLineItemsExtent(items), nodes, ranges: b.ranges, entries };
+  return { items, ...(spec.demolition === true ? { pattern: "dotted" } : {}), extent: oneLineItemsExtent(items), nodes, ranges: b.ranges, entries };
 }
 
 /** Lay out the whole diagram; throws the plain reason when the description can't be drawn. */
