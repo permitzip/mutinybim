@@ -2481,7 +2481,7 @@ export default defineScript({
   },
   {
     name: "building.setPhases",
-    summary: "Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit. Put existing walls in \"Existing\", demolish in \"Phase 1\", build in \"Phase 2\". A demolition before creation is refused in words. Include organization in reads.kinds along with the target elements to use the saved phase order.",
+    summary: "Sets the phase elements are created in and, optionally, demolished in (phase ids or names; `demolished: null` clears it) as one set_element_phases edit. Put existing walls in \"Existing\", demolish in \"Phase 1\", build in \"Phase 2\". A demolition before creation is refused in words. In a view's phase, walls join and openings cut them only where both stand: work built later or demolished earlier leaves no gap, corner or hole, and walls being demolished stop on the ones that stay. Include organization in reads.kinds along with the target elements to use the saved phase order.",
     signature: "setPhases(ctx: ScriptContext, ids: readonly string[], spec: { created?: string; demolished?: string | null }): void",
     example: kitExampleSource("phasing"),
     topics: ["phase", "phasing", "existing", "demolish", "demolition", "phase created", "phase demolished", "set_element_phases", "renovation", "move to existing"],
