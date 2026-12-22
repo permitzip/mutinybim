@@ -11409,6 +11409,65 @@ export default defineScript({
 });
 ```
 
+## Fire-alarm loads, voltage drop and battery
+
+A fire alarm panel and devices that state their own currents, then ctx.read("fire_alarm.loads") for the declared totals (a device that states none leaves its totals incomplete, never zero) and ctx.read("fire_alarm.voltage_drop") for the DC drop to the far end of an NAC on a stated supply, length and wire resistance. Declared data and plain arithmetic only: no capacity limit, code or manufacturer check.
+
+Run it: `npm run example -- fire-alarm-power`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-power.ts`](../../packages/bim-script/examples/fire-alarm-power.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Total the currents a fire-alarm panel's devices declare, check the far-end
+ * voltage of one circuit, and size a battery, on figures the script states.
+ *
+ * The script places a control panel and the devices on an SLC and an NAC,
+ * each stating its own current, then asks the Electrical add-on for the
+ * declared loads, the DC voltage drop to the far end of the NAC, and the
+ * battery amp-hours the panel's load needs for the standby and alarm hours
+ * given. A device that states no current makes its totals incomplete (null),
+ * never zero; the reads say which device it is.
+ *
+ * Every number in this script (the currents, the 24 V supply, the 500 ft run,
+ * the 3.2 ohm per 1000 ft, the 24 hours, 15 minutes and 1.2 margin) is a
+ * figure for the example only. They are not product data and not code
+ * values. Use the ones your products, wire and authority give. The voltage
+ * drop takes all the circuit's current at the far end of two conductors, and
+ * the battery figure is a plain sum times a margin. Neither checks a code, a
+ * listing, a circuit class's wiring rules or a manufacturer's limit.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- fire-alarm-power`.
+ */
+import { building, defineScript, equipment, fireAlarm, units } from "@permitzip/bim-script";
+
+const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1", values: { fire_alarm_standby_a: 0.1, fire_alarm_alarm_a: 0.2, fire_alarm_battery_ah: 7 } });
+    const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
+    const sd2 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(20, 4), height: units.ft(9), mark: "SD-2", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
+    const hs1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(14, 12), height: units.ft(7), mark: "HS-1", values: { fire_alarm_standby_a: 0, fire_alarm_alarm_a: 0.075, fire_alarm_min_voltage_v: 16 } });
+    // Declares no current: its circuit's totals stay incomplete until it does.
+    const sd3 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
+
+    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd3.id], name: "SLC-2" });
+    const nac = fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
+
+    // Declared loads per circuit and panel; SLC-2 and the panel total are null (incomplete), with SD-3 named.
+    ctx.report("Fire-alarm loads", ctx.read("fire_alarm.loads", {}));
+    // 0.075 A over 500 ft of 3.2 ohm per 1000 ft on a 24 V supply: 0.24 V, 23.76 V at the far end.
+    ctx.report("NAC-1 far-end voltage", ctx.read("fire_alarm.voltage_drop", { circuit: nac, state: "alarm", supplyV: 24, lengthFt: 500, ohmPerKft: 3.2 }));
+  },
+});
+```
+
 ## Standby sources
 
 A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read("electrical.standby") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.

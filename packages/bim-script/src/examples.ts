@@ -836,6 +836,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit"],
   },
   {
+    name: "fire-alarm-power",
+    title: "Fire-alarm loads, voltage drop and battery",
+    builds: "A fire alarm panel and devices that state their own currents, then ctx.read(\"fire_alarm.loads\") for the declared totals (a device that states none leaves its totals incomplete, never zero) and ctx.read(\"fire_alarm.voltage_drop\") for the DC drop to the far end of an NAC on a stated supply, length and wire resistance. Declared data and plain arithmetic only: no capacity limit, code or manufacturer check.",
+    topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
+  },
+  {
     name: "standby-sources",
     title: "Standby sources",
     builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
