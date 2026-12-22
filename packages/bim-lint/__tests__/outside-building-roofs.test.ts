@@ -9,9 +9,10 @@
  * `surfacesAt` reads, and decides what holds a part up with the same rule
  * (`faceHoldsUp`: a roof from its underside up).
  */
-import { asElementId, surfacesAt, withUpgradePolicy, type BimElement } from "@permitzip/bim-kernel";
+import { asElementId, HOST_VOID_POINT, surfacesAt, withUpgradePolicy, type BimElement } from "@permitzip/bim-kernel";
+import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { lintEdit } from "../src";
-import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, rulesFired } from "./fixtures";
+import { config, engineFor, FT, IN, Model, ROOF_ELEVATION, rulesFired, SUPPLY } from "./fixtures";
 
 const meta = { version: 0, authoredRev: {} };
 const rect = (x0: number, y0: number, x1: number, y1: number) => [
@@ -35,6 +36,66 @@ function roofWing(values: Record<string, string | number | boolean> = {}): Model
 }
 
 const fired = (m: Model, rule: string) => rulesFired(m.head, []).get(rule) ?? [];
+
+describe("routed services at a native roof", () => {
+  it("reports a duct through the roof but leaves equipment seated on it alone", () => {
+    const m = roofWing();
+    m.placeRtu("cu", { x: 50 * FT, y: 30 * FT });
+    const engine = engineFor(m.head);
+    const before = m.head;
+    const changedIds = m.duct("sa", SUPPLY, [[5, 20], [40, 20]], 0.4, undefined, "lvl-roof");
+    const options = { config: config({ ruleset: "issue" }), onlyRules: ["clash-hard", "clash-soft"] };
+    const result = lintEdit(engine, { before, after: m.head, changedIds, options, budgetMs: Infinity });
+    expect(result.new).toHaveLength(1);
+    expect(result.new[0]?.rule).toBe("clash-hard");
+    expect(result.new[0]?.ids).toEqual(expect.arrayContaining(["sa-s1", "roof-wing"]));
+    expect(engine.check(options)).toHaveLength(1);
+    expect(engine.check(options)).toEqual(engineFor(m.head).check(options));
+  });
+
+  it("checks the sloping material, not the whole box under the ridge", () => {
+    const shed = () => roofWing({ "architecture.roof_form": "shed", "architecture.slope_rise": 1 / 12, "architecture.slope_direction_deg": 0 });
+    // The underside rises from 0 to 5 ft. Both runs are inside the roof's bounding box.
+    const crossing = shed();
+    crossing.duct("sa", SUPPLY, [[5, 20], [50, 20]], 2, undefined, "lvl-roof");
+    expect(fired(crossing, "clash-hard")).toHaveLength(1);
+    const below = shed();
+    below.duct("sa", SUPPLY, [[42, 20], [50, 20]], 2, undefined, "lvl-roof");
+    expect(fired(below, "clash-hard")).toEqual([]);
+    expect(fired(below, "clash-soft")).toEqual([]);
+  });
+
+  it("leaves the opening clear and catches a duct clipping its rim", () => {
+    const hatch = definePack({ id: "zz", name: "Roof hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+      contribute(HOST_VOID_POINT, [{
+        kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
+        voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile: rect(4, 18, 10, 22) }),
+      }]),
+    ]);
+    withPackSet(PackSet.create([hatch]), () => {
+      const through = (end: number) => {
+        const m = roofWing();
+        m.put({ ...meta, id: "hatch", kind: "zz.hatch", hostId: "roof-wing" } as unknown as BimElement);
+        m.duct("sa", SUPPLY, [[5, 20], [end, 20]], 0.4, undefined, "lvl-roof");
+        return fired(m, "clash-hard");
+      };
+      expect(through(9)).toEqual([]);
+      expect(through(11)).toHaveLength(1);
+    });
+  });
+
+  it("checks the structural clearance under the roof and ignores a clear run above", () => {
+    const near = roofWing();
+    // A 12 inch deep duct with 1.5 inches clear to the underside.
+    near.duct("sa", SUPPLY, [[5, 20], [40, 20]], -7.5 / 12, undefined, "lvl-roof");
+    expect(fired(near, "clash-hard")).toEqual([]);
+    expect(fired(near, "clash-soft")).toHaveLength(1);
+    const above = roofWing();
+    above.duct("sa", SUPPLY, [[5, 20], [40, 20]], 3, undefined, "lvl-roof");
+    expect(fired(above, "clash-hard")).toEqual([]);
+    expect(fired(above, "clash-soft")).toEqual([]);
+  });
+});
 
 describe("outside-building reads our roofs (rooftop equipment over an add-on's roof)", () => {
   it("a condenser on the Roof level over the wing's roof is inside, and stands on it", () => {
