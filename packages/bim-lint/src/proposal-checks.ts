@@ -372,7 +372,10 @@ const PROOF_BATCH = 8;
 
 function* proposalBatches(model: ModelState, changedIds: readonly string[] | null, options: MergeProposalCheckOptions): Generator<void, MergeProposalChecks> {
   const { comparison, reuse, ...rest } = options;
-  const key = reuse && changedIds ? JSON.stringify([rest, [...new Set(changedIds)].sort()]) : null;
+  // JSON turns NaN and both infinities into null, although they give different
+  // check limits. Answer those uncommon requests directly.
+  const key = reuse && changedIds && Object.values(rest).every(value => typeof value !== "number" || Number.isFinite(value))
+    ? JSON.stringify([rest, [...new Set(changedIds)].sort()]) : null;
   let checks = key === null ? undefined : reuse?.answer(model, key);
   if (!checks) {
     checks = yield* sourceBatches(model, changedIds, options);

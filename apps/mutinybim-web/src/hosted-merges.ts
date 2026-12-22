@@ -344,7 +344,7 @@ export class HostedMerges {
       const current = this.read().reviews.find(r => r.preview.branchId === branchId);
       const previous = current?.pull ? current : await this.replaceable(branchId, person.id);
       if (previous?.pull) await this.checkRefresh(previous, person.id, owner, scope);
-      const { preview, checks } = await this.checkedPreview(branchId, owner);
+      const { preview, checks } = await this.checkedProposal(login, branchId, owner, scope.targetId);
       if (!preview.parts.length) throw new MergeRefusal(409, `“${preview.branchName}” has no changes to merge into ${scope.targetName}. Make a change on the branch first.`);
       return {
         pin: { ...previewPin(preview, scope.targetId), ...(previous?.pull ? { pull: { id: previous.pull.id, version: previous.pull.version } } : {}) },
@@ -369,19 +369,16 @@ export class HostedMerges {
       const { person, owner } = await this.access(login);
       const { pull, ...expected } = body.data;
       const agent = { id: login.actorId, name: login.actorName.slice(0, 120) };
-      if (!pull) return this.propose(person.id, owner, expected, { agent, ...(summary ? { summary: summary.slice(0, 400) } : {}) });
+      if (!pull) return this.propose(login, owner, expected, { agent, ...(summary ? { summary: summary.slice(0, 400) } : {}) });
 
       const scope = await this.scope(expected.branchId, person.id);
       if (!scope?.editable) throw unavailable();
       const r = this.read().reviews.find(row => row.preview.branchId === expected.branchId);
       if (!r?.pull || r.pull.id !== pull.id || r.pull.version !== pull.version) throw stale();
       await this.checkRefresh(r, person.id, owner, scope);
-      const { preview, checks } = await this.checkedPreview(expected.branchId, owner);
+      const { preview, checks } = await this.checkedProposal(login, expected.branchId, owner, scope.targetId);
       if (!preview.parts.length || !same(expected, previewPin(preview, scope.targetId))) throw stale();
       const next = refreshedReview(r, r.pull, { author: { id: person.id, name: person.display_name }, agent }, preview, checks, scope.targetId, targetMoved(r, scope), summary?.slice(0, 400));
-      const latest = await this.scope(expected.branchId, person.id);
-      if (!latest?.editable || latest.targetId !== scope.targetId || (await this.access(login)).owner !== owner) throw unavailable();
-      if (!await this.currentHeads(preview, scope.targetId)) throw stale();
       await this.save(this.updated(next));
       return { id: next.id, refreshed: true };
     });
@@ -424,12 +421,13 @@ export class HostedMerges {
   }
 
   /** The editor's propose and an approved assistant proposal both save here. */
-  private async propose(viewerId: string, owner: string, b: Pin | Preview, via?: Pick<Review, "agent" | "summary">) {
+  private async propose(login: MergeLogin | AgentMergeLogin, owner: string, b: Pin | Preview, via?: Pick<Review, "agent" | "summary">) {
+    const viewerId = login.userId;
     const scope = await this.scope(b.branchId, viewerId);
     if (!scope?.editable) throw unavailable();
     const previous = await this.replaceable(b.branchId, viewerId);
     const receipts = this.read().reviews.find(r => r.preview.branchId === b.branchId)?.receipts ?? [];
-    const { preview, checks } = await this.checkedPreview(b.branchId, owner);
+    const { preview, checks } = await this.checkedProposal(login, b.branchId, owner, scope.targetId);
     if (!preview.parts.length || !same("digests" in b ? previewPin(preview, scope.targetId) : preview, b)) throw stale();
     const moved = previous && targetMoved(previous, scope);
     const id = previous && !moved && same(previous.preview, preview) ? previous.id : randomUUID();
@@ -437,6 +435,16 @@ export class HostedMerges {
       preview.parts.some(p => p.deltaDigest === d.delta_digest)).map(d => ({ ...d, proposal_id: id }));
     await this.save(this.updated({ id, proposedBy: viewerId, created: previous?.created ?? new Date().toISOString(), preview, targetId: scope.targetId, decisions, receipts, checks, ...via }));
     return { id, refreshed: !!previous };
+  }
+
+  /** A cached result carries no permission to read a plan or submit it. Check the
+   * session, branch and destination again after the comparison has yielded. */
+  private async checkedProposal(login: MergeLogin | AgentMergeLogin, branchId: string, owner: string, targetId: string | null) {
+    const result = await this.checkedPreview(branchId, owner);
+    const latest = await this.scope(branchId, login.userId);
+    if (!latest?.editable || latest.targetId !== targetId || (await this.access(login)).owner !== owner) throw unavailable();
+    if (!await this.currentHeads(result.preview, targetId)) throw stale();
+    return result;
   }
 
   /** The comparison and checks of the heads that stand when this returns. */
@@ -707,7 +715,8 @@ export class HostedMerges {
           const cached = this.livePreview;
           const latest = cached?.targetId === row.targetId && cached.preview.branchId === row.branchId && await this.currentHeads(cached.preview, row.targetId)
             ? cached : await this.checkedPreview(row.branchId, owner);
-          this.livePreview = { ...latest, targetId: row.targetId };
+          // Do not let the last-preview shortcut turn a failed check into a permanent answer.
+          this.livePreview = latest.checks.complete ? { ...latest, targetId: row.targetId } : undefined;
           const { preview, checks } = latest;
           // The conflicts are the latest revisions' own, as the checks are.
           const { conflicts: _submitted, conflictsCount: _count, ...shown } = row;
@@ -860,7 +869,7 @@ export class HostedMerges {
         }
         return { ...common, proposals };
       }
-      if (request.action === "propose") return this.propose(viewerId, owner, request.body);
+      if (request.action === "propose") return this.propose(login, owner, request.body);
       const r = reviews.find(item => item.id === request.proposalId);
       const scope = r && await this.scope(r.preview.branchId, viewerId, request.action === "record", undefined, r.targetId);
       if (!r || !scope) throw unavailable();

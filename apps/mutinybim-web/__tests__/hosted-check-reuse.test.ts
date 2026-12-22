@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Command } from "@permitzip/bim-kernel";
+import { LintEngine } from "@permitzip/bim-lint";
 import type { PullRequestAction, PullRequestResult } from "@permitzip/bim-sync";
 import { openDb } from "../src/db";
 import { CHECK_INDEXES_KEPT, mergeRequest } from "../src/hosted-merges";
@@ -106,6 +107,29 @@ test("open pull requests are checked once per branch head, while conflicts, revi
       await Promise.all(edits);
       expect(row.conflicts?.length).toBeGreaterThan(0);
     } finally { clock.mockRestore(); }
+
+    // A failed read is retried even when the same comparison is still on screen.
+    await edit(pulls[1]!.modelId, { type: "update_level", levelId: "storey-1", elevationMm: 24_550 });
+    const clash = jest.spyOn(LintEngine.prototype, "check").mockImplementationOnce(() => { throw new Error("Interrupted"); });
+    try {
+      expect((await read(pulls[1]!.id)).checks?.checks?.clash.ran).toBe(false);
+      expect((await read(pulls[1]!.id)).checks?.checks?.clash.ran).toBe(true);
+    } finally { clash.mockRestore(); }
+
+    // The assistant's grant can expire during the checks, even before the first
+    // proposal exists. Neither the plan nor a save using the kept answer survives it.
+    const study = await host.registry.create({ baseModelId: projectId, baseRevision: (await host.main.sequencer.head()).revision,
+      createdBy: owner.userId, name: "Assistant study" });
+    await edit(study.modelId, { type: "update_level", levelId: "storey-1", elevationMm: 24_600 });
+    const agent = { userId: owner.userId, actorId: `agent:${owner.userId}:run`, actorName: "Assistant", mayComment: false, current: async () => true };
+    const priorChecks = book.checkWork.checked;
+    await expect(book.planForAgent({ ...agent, current: async () => book.checkWork.checked === priorChecks }, study.branchId))
+      .rejects.toMatchObject({ status: 404 });
+    const plan = await book.planForAgent(agent, study.branchId);
+    const priorReuse = book.checkWork.reused;
+    await expect(book.proposeForAgent({ ...agent, current: async () => book.checkWork.reused === priorReuse }, plan.pin))
+      .rejects.toMatchObject({ status: 404 });
+    expect((await book.waitingForAgent(agent)).some(p => p.branchId === study.branchId)).toBe(false);
 
     // Work kept for one reader never answers someone without access.
     await expect(read(pulls[1]!.id, stranger)).rejects.toThrow();

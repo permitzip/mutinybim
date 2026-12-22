@@ -70,6 +70,18 @@ describe("ProposalCheckReuse", () => {
     expect(reuse.work).toMatchObject({ checked: 4, reused: 0, indexed: 1 });
   });
 
+  it("does not confuse an unlimited check with a truncated check when encoding limits", () => {
+    const { forks: [fork] } = project(3, 1);
+    const reuse = new ProposalCheckReuse();
+    const model = fork!.model.head;
+    const ids = Object.keys(model.elements);
+    for (const maxClashIds of [Infinity, -Infinity, NaN]) {
+      const cold = mergeProposalChecks(model, ids, { maxClashIds });
+      expect(cold.complete).toBe(maxClashIds === Infinity);
+      expect(mergeProposalChecks(model, ids, { maxClashIds, reuse })).toEqual(cold);
+    }
+  });
+
   it("gives the same answers as a new index after level, type, body and removal changes, in any order", () => {
     const m = new Model();
     m.placeRtu("rtu-1", { x: 20 * FT, y: 20 * FT });
