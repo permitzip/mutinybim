@@ -106,6 +106,8 @@ export interface PlanGraphicsContext {
   readonly drawing: "view" | "sheet";
   /** A ceiling plan: looking up at the ceiling, so what runs below it is seen beyond. */
   readonly lookingUp: boolean;
+  /** Height of the view cut above the element's own level, mm. Absent on prints without a view. */
+  readonly cutHeightMmOf?: (el: BimElement) => number;
   /** The view's discipline id when set. */
   readonly discipline?: string;
   /**

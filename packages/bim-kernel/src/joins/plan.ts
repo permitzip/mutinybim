@@ -1,4 +1,4 @@
-import { planGapsOf } from "../hosting/voids";
+import { outsideWallCut, PLAN_CUT_HEIGHT_MM, planGapsOf } from "../hosting/voids";
 import { resolveElementMaterial } from "../materials";
 import type { KindPlanGraphicsFace, PlanGraphic } from "../registry/kind-row-faces";
 import type { Vec2 } from "../types";
@@ -50,7 +50,8 @@ function greyToHex(grey: number): string {
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const j = lineJoinsOf(ctx.elements, el.id);
   if (!j) return null;
-  const gaps = planGapsOf(ctx.elements, el.id);
+  const cutMm = ctx.cutHeightMmOf?.(el) ?? PLAN_CUT_HEIGHT_MM;
+  const gaps = planGapsOf(ctx.elements, el.id, cutMm);
   const at = (d: number, side: 1 | -1): Vec2 => pointOn(j, d, side);
   const out: PlanGraphic[] = [];
 
@@ -177,21 +178,24 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   }
 
   const along = (point: (d: number) => Vec2, from: number, to: number, breaks: readonly Span[], pen: "cut" | "thin"): void => {
-    const merged = mergeSpans(breaks);
     let s = from;
-    for (const g of merged) {
+    for (const g of breaks) {
       if (g.b <= s || g.a >= to) continue;
       if (g.a > s) out.push({ form: "line", a: point(s), b: point(g.a), pen });
       s = Math.max(s, g.b);
     }
     if (to > s) out.push({ form: "line", a: point(s), b: point(to), pen });
   };
-  const face = (side: 1 | -1, from: number, to: number, breaks: readonly Span[]): void => along((d) => at(d, side), from, to, breaks, "cut");
+  const face = (side: 1 | -1, from: number, to: number, breaks: readonly Span[]): void => along((d) => at(d, side), from, to, mergeSpans(breaks), "cut");
   face(1, j.faces.startLeft, j.faces.endLeft, leftBreaks);
   face(-1, j.faces.startRight, j.faces.endRight, rightBreaks);
 
   // 2b. Joints between material layers. A teeing wall stops on the face, so its layers never break this wall's.
-  for (const joint of layerJointsOf(ctx.elements, el, ctx)) along((d) => layerJointPoint(j, d, joint.offsetMm), joint.from, joint.to, gaps, "thin");
+  const joints = layerJointsOf(ctx.elements, el, ctx);
+  if (joints.length > 0) {
+    const breaks = mergeSpans(el.kind === "wall" ? [...gaps, ...outsideWallCut(el, cutMm)] : gaps);
+    for (const joint of joints) along((d) => layerJointPoint(j, d, joint.offsetMm), joint.from, joint.to, breaks, "thin");
+  }
 
   // 3. Opening jamb cap lines.
   for (const g of gaps) {

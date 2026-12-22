@@ -4,7 +4,7 @@
  *
  * A wall that names a layer set draws a thin line at each joint between its
  * layers wherever it is cut, in a view that asks for it: fine detail at 1:50
- * (1/4" = 1'-0") or larger. The view's own `detailLevel` asks, or the walls
+ * or larger, including 1/4" = 1'-0" (1:48). The view's own `detailLevel` asks, or the walls
  * category's alone (`categoryOverrides: { walls: { detailLevel: "fine" } }`),
  * which leaves pipes and ducts as they were; `"medium"` there turns the
  * layers off in a fine view.

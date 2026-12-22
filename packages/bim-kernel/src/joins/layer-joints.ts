@@ -8,7 +8,7 @@ import { lineJoinsOf, type LineJoins } from "./solve";
  * sections (`drawing/views.ts`) both draw these, so a wall's layers read the same in each.
  */
 
-/** The smallest scale that draws them: 1:50, or 1/4" = 1'-0". A plan of a whole floor at 1:100 stays clean. */
+/** Draw at 1:50 and larger, including 1/4" = 1'-0" (1:48). A plan of a whole floor at 1:100 stays clean. */
 export const LAYER_JOINT_MAX_SCALE = 50;
 /** Lines closer than this on paper would print as one: a membrane, or a board against the wall's own face line. */
 export const LAYER_JOINT_MIN_GAP_PAPER_MM = 0.5;

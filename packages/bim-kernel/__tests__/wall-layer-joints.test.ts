@@ -84,6 +84,34 @@ describe("material layer joints in plan", () => {
     expect(joints.filter((l) => l[0] < 1950 && l[2] > 1050 && l[1] === 50)).toEqual([]);
   });
 
+  it("cuts the wall and its layer lines at the plan's actual height through a high window", () => {
+    const at = (cutHeightMm: number) => {
+      const m = walls(STRAIGHT, LEFT);
+      m.ok({ type: "create_hosted", elementId: "win", kind: "opening", openingType: "opening", hostId: "w-1", s: 3000, side: 1,
+        size: { widthMm: 1200, heightMm: 600 }, values: { "opening.sill_mm": 1800 } });
+      return plan(m, { cutHeightMm }).filter(l => l[1] === 50 && l[3] === 50);
+    };
+    expect(at(1700)).toEqual([[0, 50, 6000, 50]]);
+    expect(at(2000)).toEqual([[0, 50, 2400, 50], [3600, 50, 6000, 50]]);
+    expect(at(2500)).toEqual([[0, 50, 6000, 50]]);
+  });
+
+  it("does not show a cut joint where only the top of the wall is visible", () => {
+    expect(plan(walls(STRAIGHT, LEFT), { cutHeightMm: 3200 })).toEqual([]);
+    const m = walls(STRAIGHT, LEFT);
+    plan(m);
+    const wall = m.head.elements["w-1"];
+    if (wall?.kind !== "wall") throw Error("missing wall");
+    const bodyProfile = [{ atMm: 0, baseMm: 0, topMm: 500 }, { atMm: 6000, baseMm: 0, topMm: 2500 }];
+    const withSlope = { ...m.head, elements: { ...m.head.elements, [wall.id]: { ...wall, bodyProfile } } };
+    // Default 1219.2 mm cut meets the rising wall at (1219.2 - 500) * 3.
+    expect(thinLines(withSlope, "plan")).toEqual([[2157.6, 0, 6000, 0], [2157.6, 50, 6000, 50]]);
+  });
+
+  it("keeps the physical layer side when both the wall and the exterior direction are reversed", () => {
+    expect(plan(walls([...STRAIGHT].reverse(), RIGHT), { scale: 48 })).toEqual(plan(walls(STRAIGHT, LEFT), { scale: 48 }));
+  });
+
   it("turns a mitred corner: both walls' joints meet on the miter", () => {
     // East, then south: left (exterior) is the outside of the corner.
     const lines = plan(walls([{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: -4000 }], LEFT));

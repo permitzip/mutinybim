@@ -533,11 +533,18 @@ export function planElements(model: ModelState, view: ViewElement): BimElement[]
   return others.length === 0 ? own : [...own, ...others];
 }
 
+function planCutHeightMm(view: ViewElement): number {
+  return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM);
+}
+
 function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
-  return planGraphicsContext(model, {
+  const floor = viewFloor(model, view);
+  const cutZ = floor + planCutHeightMm(view);
+  const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
     ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
   });
+  return { ...ctx, cutHeightMmOf: (el: BimElement) => cutZ - ownFloor(model, el, floor) };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {
@@ -1207,7 +1214,7 @@ function drawPlan(
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
   const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
-  const rcpCutZ = floor + (view.props?.cutHeightMm ?? 2743.2);
+  const cutZ = floor + planCutHeightMm(view);
   const rcpBottomZ =
     ceiling && view.props?.viewBottomMm !== undefined
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
@@ -1224,14 +1231,14 @@ function drawPlan(
       if (rcpBottomZ !== null && topZ < rcpBottomZ - 1) {
         excluded = true;
         if (floorUnderlay && topZ >= floor - 10) isUnderlayBelow = true;
-      } else if (floorUnderlay && excluded && topZ <= rcpCutZ + 1 && topZ >= floor - 10) {
+      } else if (floorUnderlay && excluded && topZ <= cutZ + 1 && topZ >= floor - 10) {
         isUnderlayBelow = true;
       }
     } else if (floorUnderlay && excluded && el.kind === "part") {
       const ownDiscipline = Boolean(view.props?.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline));
       if (!ownDiscipline) {
         const z = elementHeightRange(model, el, floor);
-        if (z !== null && z[1] <= rcpCutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
+        if (z !== null && z[1] <= cutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
       }
     }
     if (excluded && !isUnderlayBelow) continue;
@@ -1590,7 +1597,7 @@ function drawPlan(
   // wholly beyond the cut it hides nothing, and cut by it, it hides with what is left and its section there.
   // Services and equipment are never cut by a plan: it shows them whole through its range, so they hide whole.
   const projector = planProjector(ceiling);
-  const cutProjector = planProjector(ceiling, ceiling ? rcpCutZ : floor + (view.props?.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM));
+  const cutProjector = planProjector(ceiling, cutZ);
   const index = new FaceIndex();
   const top = new Map<string, number>();
   const roles = new Map<string, SolidRole>();
@@ -2574,10 +2581,12 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
 
 /** Distances along a section's cut where it crosses the joints between a wall's material layers. None when the cut runs along the wall. */
 function layerJointsAcross(model: ModelState, wall: BimElement, at: { readonly detail: DetailLevel; readonly scale: number }, cutStart: Vec2, cutEnd: Vec2): readonly number[] {
+  const joints = layerJointsOf(model.elements, wall, at);
+  if (joints.length === 0) return [];
   const j = lineJoinsOf(model.elements, wall.id);
   if (!j) return [];
   const cutLen = length(sub(cutEnd, cutStart));
-  return layerJointsOf(model.elements, wall, at).flatMap((joint) => {
+  return joints.flatMap((joint) => {
     const t = crossing(cutStart, cutEnd, layerJointPoint(j, joint.from, joint.offsetMm), layerJointPoint(j, joint.to, joint.offsetMm));
     return t === null ? [] : [t * cutLen];
   });
