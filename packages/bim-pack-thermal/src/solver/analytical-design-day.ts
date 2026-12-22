@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { designHumidity } from "../design-air";
 import {
   extractModelAnalyticalBoundaries,
   planAzimuthToTrueAzimuthDeg,
@@ -149,28 +150,22 @@ export function resolveDesignHumidityRatio(cond: SiteDesignCondition, barometric
     return w;
   };
   const db = cond.dryBulbC;
-  if (cond.basis === "peak_enthalpy" && cond.enthalpyKJPerKg !== undefined) {
-    const w = (cond.enthalpyKJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
+  const humidity = designHumidity(cond);
+  if (humidity?.kind === "enthalpy") {
+    const w = (humidity.kJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
     return ratio(w);
   }
-  if (cond.basis === "peak_dew_point" && cond.dewPointC !== undefined) {
-    return humidityRatioFromPw(saturationVaporPressurePa(cond.dewPointC), barometricPa);
+  if (humidity?.kind === "dew_point") {
+    return humidityRatioFromPw(saturationVaporPressurePa(humidity.tempC), barometricPa);
   }
-  if (cond.wetBulbC !== undefined) {
-    const wb = Math.min(cond.wetBulbC, db);
+  if (humidity?.kind === "wet_bulb") {
+    const wb = Math.min(humidity.tempC, db);
     const wsWb = humidityRatioFromPw(saturationVaporPressurePa(wb), barometricPa);
     const w = ((2501.0 - 2.326 * wb) * wsWb - 1.006 * (db - wb)) / (2501.0 + 1.86 * db - 4.186 * wb);
     return ratio(w);
   }
-  if (cond.dewPointC !== undefined) {
-    return humidityRatioFromPw(saturationVaporPressurePa(cond.dewPointC), barometricPa);
-  }
-  if (cond.enthalpyKJPerKg !== undefined) {
-    const w = (cond.enthalpyKJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
-    return ratio(w);
-  }
-  if (cond.relativeHumidity !== undefined) {
-    const rh = requireExplicit ? cond.relativeHumidity : Math.max(0.05, Math.min(1, cond.relativeHumidity));
+  if (humidity?.kind === "relative_humidity") {
+    const rh = requireExplicit ? humidity.fraction : Math.max(0.05, Math.min(1, humidity.fraction));
     return humidityRatioFromPw(rh * saturationVaporPressurePa(db), barometricPa);
   }
   if (requireExplicit) throw new RangeError("Provide the design day humidity.");
