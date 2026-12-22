@@ -1041,7 +1041,8 @@ export const routes = {
 
   /**
    * Connects open ends (fixture connectors, run ends) into a run: `into` a
-   * segment's id, or "nearest". The kernel picks the fittings from the
+   * segment's id (including a riser spanning the end on another level),
+   * or "nearest" on the same level. The kernel picks the fittings from the
    * system's preferences and slopes drains by its rule.
    */
   connectInto(
