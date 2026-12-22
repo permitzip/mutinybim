@@ -19,7 +19,7 @@ it("applies the design in place: the footing keeps its id and supports, a plate 
   expect(ftg.supports).toEqual([PAD_DESIGN_COLUMN]);
   expect(ftg.size.x).toBeGreaterThan(5 * 304.8);
   expect(ftg.values["mark"]).toBe("F526");
-  expect(ftg.values["struct.pad_design_status"]).toBe("PASS");
+  expect(ftg.values["struct.pad_design_status"]).toBe("UNVERIFIED");
   const anchor = String(ftg.values["struct.pad_design_anchor_assembly"]);
   const a = readAnchorAssembly(model.elements[anchor]!);
   expect(a?.columnId).toBe(PAD_DESIGN_COLUMN);
@@ -29,7 +29,7 @@ it("applies the design in place: the footing keeps its id and supports, a plate 
 
 it("stores the full calc record, current against the model", () => {
   const record = padCalcRecordFor(model, PAD_DESIGN_FOOTING);
-  expect(record?.status).toBe("PASS");
+  expect(record?.status).toBe("UNVERIFIED");
   expect(record?.input).toMatchObject({ design_id: "F526-PAD", soil: { allowable_bearing: 3000 } });
   expect(record?.checks.length).toBeGreaterThan(20);
   expect(padStaleOf((id) => model.elements[id], PAD_DESIGN_FOOTING).stale).toBe(false);
@@ -38,7 +38,7 @@ it("stores the full calc record, current against the model", () => {
 it("prints the calc sheet from the record with its numbers, and the sheet is clear", () => {
   const spec = padAssemblySheetSpec(model, { subjectId: PAD_DESIGN_FOOTING, options: {} });
   if ("refused" in spec) throw new Error(spec.refused);
-  expect(spec.title).toContain("PASS");
+  expect(spec.title).toContain("UNVERIFIED");
   expect(spec.title).not.toContain("STALE");
   const page = sceneToSvg(buildSheetSceneFor(model, PAD_DESIGN_SHEET, { projectName: "Showcase" }));
   expect(page).toContain("PAD FOOTING F526");

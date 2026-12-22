@@ -1,4 +1,5 @@
 import type { CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { padStaleOf } from "./pad-model";
 import { padCalcRecordFor } from "./pad-calc-record";
 import { unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { readAnchorAssembly } from "./anchorage";
@@ -139,6 +140,8 @@ export function padAssemblySheetSpec(model: ModelState, request: { readonly subj
   } else if (stored === null) {
     gaps.push(`${ftg.id} holds no stored design sizes (struct.pad_design_sizes): a hand edit since the design can't be told apart.`);
   }
+  const state = padStaleOf((id) => model.elements[id], ftg.id);
+  if (state.stale) changed.push(...state.reasons);
   const stale = changed.length > 0;
   const storedStatus = textOf(ftg, "struct.pad_design_status");
   const typed = (key: string, label: string, unit: string, value: number, basis: string): CalcSheetInput => ({ key, label, unit, bind: { from: "typed", value }, basis });
@@ -157,7 +160,7 @@ export function padAssemblySheetSpec(model: ModelState, request: { readonly subj
     : [];
   const statusRows: string[][] = [
     [r.status, r.statusReasons.length ? r.statusReasons.slice(0, 6).join(" ") : "Every required check ran and passed on confirmed methods."],
-    ...(stale ? [["STALE", `The model changed since design ${r.designId} rev ${r.revision} was applied (stored status ${storedStatus ?? "none"}). This sheet is the recheck of the model as it is: ${changed.join("; ")}.`]] : []),
+    ...(stale ? [["STALE", `The model changed since design ${r.designId} rev ${r.revision} was applied (stored status ${storedStatus ?? "none"}). Recheck the model and connections before use: ${changed.join("; ")}.`]] : []),
     ...gaps.map((g) => ["INCOMPLETE INPUTS", g]),
     ...r.missing.map((x) => ["INCOMPLETE INPUTS", x]),
     ...r.unsupported.map((x) => ["UNSUPPORTED", x]),

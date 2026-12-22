@@ -23,7 +23,7 @@ function startModel(): Log {
   const log = new Log({ modelId: 'pad-dialog', revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS })
   log.ok({ type: 'create_level', levelId: 'L1', name: 'Level 1', elevationMm: 0 } as never)
   log.ok({ type: 'create_element', elementId: 'c1', levelId: 'L1', kind: 'column', placement: { kind: 'point', position: { x: 3048, y: 6096 } }, size: { widthMm: 250, depthMm: 250, heightMm: 3658 }, values: { 'struct.section': 'W10X33', mark: 'C1' } } as never)
-  log.ok({ type: 'create_element', elementId: 'f1', levelId: 'L1', kind: 'component', category: 'footing', classId: 'struct.footing_pad', placement: { kind: 'point', position: { x: 3048, y: 6096 } }, size: { widthMm: 1500, depthMm: 1500 }, values: { 'struct.footing_thickness_mm': 457.2, mark: 'F1' } } as never)
+  log.ok({ type: 'create_element', elementId: 'f1', levelId: 'L1', kind: 'component', category: 'footing', classId: 'struct.footing_pad', baseOffsetMm: -(1.5 + 1.125) * 25.4, placement: { kind: 'point', position: { x: 3048, y: 6096 } }, size: { widthMm: 1500, depthMm: 1500 }, values: { 'struct.footing_thickness_mm': 457.2, mark: 'F1' } } as never)
   log.ok({ type: 'set_element_supports', elementId: 'f1', supports: ['c1'] } as never)
   return log
 }
@@ -96,7 +96,7 @@ describe('Design pad footing dialog', () => {
     const first = open(log.head, target, submit)
     fillInputs()
     fireEvent.click(screen.getByTestId('pad-auto'))
-    expect(screen.getByTestId('pad-status')).toHaveTextContent('PASS')
+    expect(screen.getByTestId('pad-status')).toHaveTextContent('UNVERIFIED')
     expect(screen.getByTestId('pad-governing')).toHaveTextContent('Governing:')
     expect(screen.getByTestId('pad-checks').querySelectorAll('tbody tr').length).toBeGreaterThan(20)
     expect(screen.getByTestId('pad-methodology')).toHaveTextContent('Tekla Structural Designer 2026 (US)')
@@ -116,11 +116,11 @@ describe('Design pad footing dialog', () => {
     expect(f1.size.x).toBeGreaterThan(1500)
     expect(f1.supports).toEqual(['c1'])
     expect(f1.values['mark']).toBe('F1')
-    expect(f1.values['struct.pad_design_status']).toBe('PASS')
+    expect(f1.values['struct.pad_design_status']).toBe('UNVERIFIED')
     const anchorId = String(f1.values['struct.pad_design_anchor_assembly'])
     expect(readAnchorAssembly(log.head.elements[anchorId]!)?.supportId).toBe('f1')
     const record = padCalcRecordFor(log.head, 'f1')
-    expect(record?.status).toBe('PASS')
+    expect(record?.status).toBe('UNVERIFIED')
     expect(record?.savedAt).toBe(NOW)
 
     // Save, close and reopen: the inputs come back from the stored record, and the stored design is current.
@@ -130,14 +130,14 @@ describe('Design pad footing dialog', () => {
     expect(target2).toEqual({ column: 'c1', footing: 'f1', anchorAssembly: anchorId })
     const second = open(reopened.head, target2, submitTo(reopened))
     expect(screen.getByTestId('pad-stored-state')).toHaveAttribute('data-stale', 'false')
-    expect(screen.getByTestId('pad-stored-state')).toHaveTextContent('PASS')
+    expect(screen.getByTestId('pad-stored-state')).toHaveTextContent('UNVERIFIED')
     expect(screen.getByTestId('pad-soil-allowable_bearing')).toHaveValue('3000')
     expect(screen.getByTestId('pad-code-critical_section')).toHaveValue('column_face')
     showTab(/Reaction sets/)
     expect(screen.getByTestId('pad-reaction-0-compression')).toHaveValue('200')
     // Check Existing on the applied design reads it back exactly and passes (a 3/16 in. weld once came back as 0.187 in. and failed its own minimum).
     fireEvent.click(screen.getByTestId('pad-check'))
-    expect(screen.getByTestId('pad-status')).toHaveTextContent('PASS')
+    expect(screen.getByTestId('pad-status')).toHaveTextContent('UNVERIFIED')
     second.unmount()
 
     // A hand edit: the footing cut to 12 in. The stored design is stale; Recheck reflects the change.

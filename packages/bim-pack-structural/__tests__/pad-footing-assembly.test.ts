@@ -119,16 +119,19 @@ describe("pad footing assembly: a straightforward check", () => {
     expect(has(r, "rod_tension:U")).toBe(false);
   });
 
-  it("is PASS with today's method registry, and UNVERIFIED if any method it uses were unconfirmed", () => {
-    // Every method now carries primary or secondary evidence (ACI 318-19, AISC 360-22 and DG1 3rd ed. text).
-    expect(Object.values(PAD_METHODS).filter((m) => m.evidence === "unconfirmed")).toEqual([]);
+  it("withholds PASS until the erection check covers the foundation and weld", () => {
     expect(r.failures).toEqual([]);
-    expect(r.status).toBe("PASS");
+    expect(r.status).toBe("UNVERIFIED");
+    expect(r.unverified).toContainEqual(expect.objectContaining({ method: "osha_erection", toConfirm: expect.stringMatching(/weld and foundation/) }));
     const open = { ...PAD_METHODS, aci17_steel_tension: { ...PAD_METHODS.aci17_steel_tension, evidence: "unconfirmed" } } as unknown as PadMethodRegistry;
     const u = run({}, BASE, open);
     expect(u.status).toBe("UNVERIFIED");
     expect(u.unverified.map((x) => x.method)).toEqual(expect.arrayContaining(["aci17_steel_tension"]));
     expect(run({}, BASE, CONFIRMED).status).toBe("PASS");
+  });
+
+  it("cannot make a tubular column a W section by entering four dimensions", () => {
+    expect(run({ column: { section: "HSS8X8X1/4", d: 8, bf: 8, tf: 0.25, tw: 0.25 } }).unsupported.join(" ")).toMatch(/only wide-flange/);
   });
 
   it("never says PASS when a required check is missing", () => {

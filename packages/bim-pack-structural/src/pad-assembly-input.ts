@@ -405,7 +405,7 @@ export function normalisePadInput(p: PadParsed): PadNorm {
   let tw = l(col.tw) ?? null;
   let dimsFrom: "input" | "catalogue" | null = d !== null && bf !== null && tf !== null && tw !== null ? "input" : null;
   let designation: string | null = col.section ?? null;
-  if (col.shape.toUpperCase() !== "W" && !/^W/i.test(col.section ?? "W")) unsupported.push(`Column shape "${col.shape}": only wide-flange (W) columns are designed; HSS, pipe and other shapes are outside this calc.`);
+  if (col.shape.toUpperCase() !== "W" || (col.section && !/^W/i.test(col.section))) unsupported.push(`Column shape "${col.shape}", section "${col.section ?? "unspecified"}": only wide-flange (W) columns are designed; HSS, pipe and other shapes are outside this calc.`);
   if (dimsFrom === null && col.section !== undefined) {
     const row = sectionById(col.section);
     if (!row) {

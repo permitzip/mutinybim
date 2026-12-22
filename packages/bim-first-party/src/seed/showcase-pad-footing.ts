@@ -52,7 +52,7 @@ export function showcasePadFootingMembers(): readonly Command[] {
   const at = { x: X0, y: Y0 };
   return [
     { type: "create_element", elementId: PAD_DESIGN_COLUMN, levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w10x33", material: "steel", placement: { kind: "point", position: at, rotationDeg: 90 }, size: { widthMm: 254, depthMm: 254 }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: "C526", "struct.section": "W10X33" } },
-    { type: "create_element", elementId: PAD_DESIGN_FOOTING, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -Math.round(8 * IN), size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: "F526", "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
+    { type: "create_element", elementId: PAD_DESIGN_FOOTING, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -(1.5 + 0.875) * IN, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: "F526", "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
     { type: "set_element_supports", elementId: PAD_DESIGN_FOOTING, supports: [PAD_DESIGN_COLUMN] },
   ];
 }
