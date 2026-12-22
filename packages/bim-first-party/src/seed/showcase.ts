@@ -1565,6 +1565,12 @@ function buildShowcase(modelId: string): ModelState {
     { type: "set_element_values", elementIds: ["sp-203"], values: { "mechanical.lighting_w_per_m2": 8.5, "mechanical.plug_load_w_per_m2": 10.8, "mechanical.infiltration_ach": 0.35 } },
   ]);
 
+  // Sheet M-303: the conference room states what its people do and how its lights hang, and the electrical room's lights go off at night.
+  m = runCmds(m, [
+    { type: "set_element_values", elementIds: ["sp-201"], values: { "mechanical.people_activity": "seated_quiet", "mechanical.light_mounting": "pendant" } },
+    { type: "set_element_values", elementIds: ["sp-101"], values: { "mechanical.lighting_schedule": "occ_showcase_office" } },
+  ]);
+
   // Attach Level 2 main-volume walls tightly up to the sloped standing-seam roof underside
   const l2Attach: Record<string, [Vec2, Vec2]> = {
     "w-l2-s-west": [pt(0, 0), pt(W_WEST, 0)],

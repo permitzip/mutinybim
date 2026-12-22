@@ -17411,8 +17411,7 @@ Run it: `npm run example -- load-calculation-report --showcase`, or paste it to 
  * They follow the model until the sheet is issued. A list longer than 40 rows
  * goes on in the next page, so the script places as many as the report needs.
  *
- * The loads are a design-day reference calculation, not an EnergyPlus run.
- * Confirm them with EnergyPlus before the final equipment selection.
+ * The loads are a quick estimate, not a heat balance. Confirm them with EnergyPlus before the final equipment selection.
  * Showcase has this report on sheet M-310.
  * Run it: `npm run example -- load-calculation-report --showcase`.
  */
@@ -18313,9 +18312,70 @@ export default defineScript({
 });
 ```
 
+## Heat of a room's people, lights and equipment
+
+On Showcase, states the heat per person and the light mounting of the conference room, vents a share of the print room's equipment heat and keeps that equipment on all day (mechanical.setSpaceThermalLoads, thermal.roomGainSchedule with only), then reads the EnergyPlus objects back.
+
+Run it: `npm run example -- room-heat-gains --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/room-heat-gains.ts`](../../packages/bim-script/examples/room-heat-gains.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Set what a room's people, lights and equipment give off, and when.
+ *
+ * EnergyPlus works out the room's cooling load from these inputs hour by hour:
+ * the radiant share warms the floor and furniture first and reaches the air
+ * later. The built-in quick estimate reads the same inputs, and counts them in
+ * the hour they occur.
+ *
+ * Defaults come from the room's use and are for adults. For children or a mixed
+ * group, state the heat per person: no child factor is built in, and the value
+ * below is a sample. On Showcase this sets the conference room and vents the
+ * print room's copier, then reads the EnergyPlus objects back.
+ * Run it: `npm run example -- room-heat-gains`.
+ */
+import { defineScript, mechanical, thermal, units } from "@permitzip/bim-script";
+
+const CONFERENCE = "sp-201";
+const PRINT_ROOM = "sp-105";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Set the heat of people, lights and equipment in the conference and print rooms." },
+  reads: { all: true },
+  parameters: {
+    watts_per_person: { type: "number", label: "Heat of one person (W)", default: 95 },
+  },
+  run(ctx) {
+    ctx.label("Set the heat gains of two rooms");
+    const rooms = new Set(thermal.compileEpJson(ctx, { includeEpJson: false }).summary.designOutdoorAir.map((z) => z.spaceId));
+    if (![CONFERENCE, PRINT_ROOM].every((id) => rooms.has(id))) {
+      ctx.report("Not the Showcase", { note: "Name your own rooms at the top of this script, then run it again." });
+      return;
+    }
+    mechanical.setSpaceThermalLoads(ctx, {
+      spaceId: CONFERENCE,
+      people: { activity: "seated_quiet", heatPerPerson: units.of("thermal_power", ctx.params.watts_per_person, "W") },
+      lights: { mounting: "pendant" },
+    });
+    mechanical.setSpaceThermalLoads(ctx, { spaceId: PRINT_ROOM, equipment: { ventedPct: 20 } });
+    // The copier stays on. The room's people and lights keep the unit's hours.
+    thermal.roomGainSchedule(ctx, { rooms: [PRINT_ROOM], schedule: "always_on", only: "equipment" });
+
+    const { epJson } = thermal.compileEpJson(ctx, {});
+    const read = (type: string, room: string) =>
+      Object.entries((epJson?.[type] ?? {}) as Record<string, Record<string, unknown>>).find(([name]) => name.endsWith(`_${room}`))?.[1];
+    const people = read("People", CONFERENCE);
+    const equipment = read("ElectricEquipment", PRINT_ROOM);
+    ctx.report("In the EnergyPlus model", { people, lights: read("Lights", CONFERENCE), equipment });
+    if (people?.activity_level_schedule_name !== `Activity_${ctx.params.watts_per_person}W` || equipment?.fraction_lost !== 0.2) throw new Error("The EnergyPlus model doesn't hold the stated heat.");
+  },
+});
+```
+
 ## Load assumptions, room by room
 
-Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.
+Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Also gives the watts per person, the splits of the heat and the defaults to confirm (spaceAssumptions.gains). Showcase sheet M-303 prints the same rows.
 
 Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/load-assumptions.ts`](../../packages/bim-script/examples/load-assumptions.ts).
 
@@ -18328,6 +18388,9 @@ Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assi
  * so do the hours they run on a cooling design day: `room` when the room or
  * its suite sets the hours, `unit` when it follows the schedule of the unit that serves it,
  * and `none` when nothing says, which leaves them at full all day.
+ *
+ * `gains` holds the heat each gives off and how it splits. An input marked
+ * `unverified` is a default to confirm for the room.
  *
  * It changes nothing. Showcase sheet M-303 prints the same rows.
  * Run it: `npm run example -- load-assumptions --showcase`.
@@ -18343,7 +18406,7 @@ export default defineScript({
     const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
     if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
     ctx.report("Load assumptions", {
-      rooms: spaceAssumptions.map(({ spaceNumber, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource, occupants, gainHours }) => ({
+      rooms: spaceAssumptions.map(({ spaceNumber, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource, occupants, gainHours, gains }) => ({
         room: spaceNumber,
         lightsWPerFt2: lpdWPerFt2,
         lightsFrom: lightingSource,
@@ -18355,6 +18418,16 @@ export default defineScript({
         inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
         fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
+        wattsPerPerson: gains.people.heatW.value,
+        ofThatSensibleW: gains.people.sensibleW,
+        lightsToReturn: gains.lighting.returnFraction.value,
+        equipmentLatent: gains.equipment.latentFraction.value,
+        equipmentVented: gains.equipment.ventedFraction.value,
+        toConfirm: [
+          ...(gains.people.heatW.unverified ? ["heat per person"] : []),
+          ...(gains.lighting.radiantFraction.unverified ? ["split of the lights' heat"] : []),
+          ...(gains.equipment.radiantFraction.unverified ? ["split of the equipment's heat"] : []),
+        ],
       })),
       // Give these a unit schedule or their own hours, unless they really run all day.
       fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none" && !r.gainHours.fallback).map((r) => r.spaceNumber),

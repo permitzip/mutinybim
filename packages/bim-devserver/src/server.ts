@@ -526,7 +526,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
           if (info.energyPlusAvailable) remoteUrl = "http://127.0.0.1:8090";
         }
       } catch {
-        // No local thermal worker running on :8090 — fall back to built-in ASHRAE design-day reference.
+        // No local thermal worker running on :8090 — fall back to built-in quick estimate.
       }
     }
     if (remoteUrl) {
