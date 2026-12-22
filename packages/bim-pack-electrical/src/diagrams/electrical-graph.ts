@@ -176,13 +176,12 @@ export interface ElectricalDiagramHints extends DiagramHints {
   readonly showFeederLoads?: boolean;
 }
 
-/** The fault-current line a bus prints: "AFC 22 kA", "AFC 14.3 kA"; never blank (says what is missing). */
+/** Show the same whole amperes as the fault-current report, expressed in kA. */
 export function afcLine(elements: Elements, partId: string, lengthMode?: FeederLengthMode): string | null {
   const node = faultCurrentAt(elements, partId, lengthMode ? { lengthMode } : undefined);
   if (!node) return null;
   if (node.availableA !== null) {
-    const ka = node.availableA / 1000;
-    return `AFC ${ka >= 10 ? Math.round(ka) : Math.round(ka * 10) / 10} kA`;
+    return `AFC ${Math.round(node.availableA) / 1000} kA`;
   }
   // No value anywhere upstream: the service needs the utility's figure; otherwise a step on the way is missing.
   return node.trail.length === 0 ? "AFC: utility value needed" : "AFC: not known (see Fault current)";
