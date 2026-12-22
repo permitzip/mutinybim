@@ -63,6 +63,7 @@ const engineerInput: PadFootingAssemblyInputSpec = {
 export default defineScript({
   kind: "layout",
   reads: { levels: true, calc: ["struct.pad_footing_assembly"] },
+  notes: { publicNote: "Design column C7's pad footing, base plate and anchor rods from engineer-supplied reactions, apply the design, then recheck it after a hand edit." },
   run(ctx) {
     const named = (name: string) => ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id;
     const l1 = named("Level 1") ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
