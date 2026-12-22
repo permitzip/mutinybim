@@ -42,7 +42,9 @@ describe("Showcase M-204: a supply riser through a datum level", () => {
     const tap = Object.values(m.elements).find((el): el is RunFitting => el.kind === "run_fitting" && el.host?.segmentId === low.id);
     expect(tap).toBeDefined();
     expect(low.start.z + tap!.host!.s).toBeCloseTo(levelElevationOf(m.elements, RISER_DATUM_LEVEL) + RISER_DATUM_TAP_ABOVE_MM, 0);
-    expect(m.elements[`${RISER_DATUM_BRANCH}-s1`]?.kind).toBe("run_segment");
+    expect(m.elements[`${RISER_DATUM_BRANCH}-s1`]).toMatchObject({
+      kind: "run_segment", levelId: RISER_DATUM_LEVEL, links: { start: { elementId: "m204-tap-1-s1" } },
+    });
   });
 
   it("keeps the isolated riser off the two building air schematics", () => {
