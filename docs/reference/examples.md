@@ -4768,6 +4768,34 @@ export default defineScript({
 });
 ```
 
+## Check diffusers against modeled ceilings
+
+Compares four M-101 supply diffusers with the A-104 ceiling plan. The studio cloud covers two. Check the other two for missing ceiling coverage.
+
+Run it: `npm run example -- native-ceiling-hosts --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-ceiling-hosts.ts`](../../packages/bim-script/examples/native-ceiling-hosts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Compare the four supply diffusers on Showcase M-101 with the ceilings on A-104. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const ids = ["sd-1", "sd-2", "sd-3", "sd-4"];
+    if (!ctx.model.find("clg-l1-studio") || !ids.every(id => ctx.model.find(id))) {
+      ctx.report("Open Showcase", "Use the Level 1 diffusers on M-101 and the ceiling plan on A-104.");
+      return;
+    }
+    // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
+    const report = checks.clashReport(ctx, {
+      onlyRules: ["no-host"], scope: "all", ids, involving: true, includeLinked: false, detail: "full",
+    });
+    ctx.report("M-101 diffusers without a modeled ceiling", report);
+  },
+});
+```
+
 ## Check a duct crossing a native roof
 
 Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.
@@ -6641,6 +6669,70 @@ export default defineScript({
     ctx.report("Picked stacks", numbers(picked));
     ctx.report("Other stacks", numbers(others));
     ctx.label("Schedules of the picked stacks and of the others");
+  },
+});
+```
+
+## Schedule of stored values
+
+Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.
+
+Run it: `npm run example -- schedule-stored-values`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-stored-values.ts`](../../packages/bim-script/examples/schedule-stored-values.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A schedule of values a script stored on its own elements.
+ *
+ * Give an element `values` under a name of your own (`<your word>.<name>`) and
+ * name it in a schedule's `columns`, `filters`, `sort`, `groups` or a formula.
+ * The schedule reads the elements, so it follows them when a value changes;
+ * a typed table (`documents.staticTable`) doesn't.
+ *
+ * - Text, numbers and true/false keep their type: numbers sort and compare as
+ *   numbers. A number has no unit on record, so put the unit in the heading.
+ * - A name no listed element stores is refused, so a misspelling is caught.
+ * - A name of your own is one no class or add-on uses: `struct.` and `mep.`
+ *   are taken. A cell under your own name can be typed over in the grid.
+ * - `documents.scheduleFields(ctx, "struct.beam")` lists the names in use.
+ * - Walls, openings, slabs, beams and columns take such values. A placed part
+ *   takes its own through its type: declare one with `b.instanceParam`.
+ *
+ * Adds three beams, 12 ft up, and a schedule of them.
+ * Run it: `npm run example -- schedule-stored-values`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const BEAMS = [
+  { mark: "SB-1", values: { "demo.source": "Shop", "demo.lead_weeks": 10, "demo.released": true } },
+  { mark: "SB-2", values: { "demo.source": "Field", "demo.lead_weeks": 2.5, "demo.released": false } },
+  { mark: "SB-3", values: { "demo.source": "Shop", "demo.lead_weeks": 8, "demo.released": false } },
+];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Add three beams with a source, a lead time and a release flag, and a schedule that reads them." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const ids = BEAMS.map((b, i) =>
+      building.beam(ctx, { level, from: { x: units.ft(-40), y: units.ft(-20 - 5 * i) }, to: { x: units.ft(-20), y: units.ft(-20 - 5 * i) }, width: units.in(6), depth: units.in(12), baseOffset: units.ft(12), values: { mark: b.mark, ...b.values } }),
+    );
+    const schedule = documents.schedule(ctx, {
+      id: "sched-stored-values",
+      name: "Beam Release Schedule",
+      classes: ["struct.beam"],
+      columns: ["mark", "demo.source", { id: "lead", kind: "field", path: "demo.lead_weeks", heading: "LEAD (WEEKS)" }, "demo.released"],
+      filters: [{ path: "demo.source", op: "present" }],
+      sort: [{ path: "demo.lead_weeks", direction: "desc" }],
+    });
+    const read = () => documents.scheduleRows(ctx, schedule).rows.map((r) => Object.values(r.cells));
+    ctx.report("As stored", read());
+    // Change the element, not the schedule: the row follows.
+    ctx.edit({ type: "set_element_values", elementIds: [ids[1]!], values: { "demo.lead_weeks": 12, "demo.released": true } });
+    ctx.report("After SB-2 changed", read());
+    ctx.label("Beams with stored values and a schedule of them");
   },
 });
 ```
@@ -10968,6 +11060,9 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * ] });
  * This keeps the parent's first element and this branch's second element.
  *
+ * A merge considers the whole branch. There is no `onlyIds` filter. The kit
+ * refuses unknown merge options. Review all changes before approving.
+ *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
  * `branches.rebase(ctx, { onto: "main" })`. The merge base is where the branch
@@ -13256,7 +13351,8 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * between the beams. Then it reads the Structural add-on's gravity load path
  * with ctx.read("struct.load_path") and reports each beam's end reactions
  * and deflection and each footing's load, the same numbers the beam, column
- * and footing fields show. One service-level case (dead + live + equipment,
+ * and footing fields show. A member with no counted load reports null, not a
+ * zero nobody calculated. One service-level case (dead + live + equipment,
  * unfactored): a licensed engineer checks it before anyone relies on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
@@ -13272,8 +13368,9 @@ const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
 
 interface Loads { readonly total: number }
 interface LoadPath {
-  readonly beams: readonly { readonly id: string; readonly label: string; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
-  readonly footings: readonly { readonly id: string; readonly label: string; readonly load: Loads | null }[];
+  readonly beams: readonly { readonly id: string; readonly label: string; readonly loadCounted: boolean; readonly startReaction: Loads; readonly endReaction: Loads; readonly maxDeflection?: number }[];
+  /** `load` is null when no column bears on the footing, or none that does carries a counted load. */
+  readonly footings: readonly { readonly id: string; readonly label: string; readonly columnIds: readonly string[]; readonly load: Loads | null }[];
   readonly unsupportedBeamEnds: readonly unknown[];
   readonly problems: readonly string[];
   readonly basis: string;
@@ -13293,11 +13390,21 @@ export default defineScript({
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
-    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({ beam: b.label, id: b.id, start: kips(b.startReaction.total), end: kips(b.endReaction.total), maxDeflectionIn: b.maxDeflection === undefined ? null : Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 })));
-    ctx.report("Footing loads (kips)", lp.footings.map((f) => f.load === null
-      ? { footing: f.label, id: f.id, total: null, reason: "No bearing column" }
-      : { footing: f.label, id: f.id, total: kips(f.load.total) }));
-    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problems: lp.problems, basis: lp.basis });
+    ctx.report("Beam reactions (kips)", lp.beams.map((b) => ({
+      beam: b.label,
+      id: b.id,
+      start: b.loadCounted ? kips(b.startReaction.total) : null,
+      end: b.loadCounted ? kips(b.endReaction.total) : null,
+      ...(b.maxDeflection === undefined ? {} : { maxDeflectionIn: Math.round((b.maxDeflection / 0.0254) * 1000) / 1000 }),
+    })));
+    ctx.report("Footing loads (kips)", lp.footings.flatMap((f) => f.load === null ? [] : [{ footing: f.label, id: f.id, total: kips(f.load.total) }]));
+    // One run's reports share 16 KB and those past it are left out, so list these once by id and show only the first problems.
+    const unloaded = lp.footings.filter((f) => f.load === null);
+    ctx.report("Footings with no load to report", {
+      "No bearing column": unloaded.filter((f) => f.columnIds.length === 0).map((f) => f.id),
+      "Its column carries no counted load": unloaded.filter((f) => f.columnIds.length > 0).map((f) => f.id),
+    });
+    ctx.report("Load path notes", { unsupportedBeamEnds: lp.unsupportedBeamEnds.length, problemCount: lp.problems.length, firstProblems: lp.problems.slice(0, 10), basis: lp.basis });
     if (showcase) return;
 
     const reactions = lp.beams.map((b) => kips(b.startReaction.total + b.endReaction.total));
