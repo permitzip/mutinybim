@@ -17,24 +17,24 @@ export const SAME_ERROR_LIMIT = 3;
 const MAX_PROBLEMS = 5;
 const MAX_WHAT = 240;
 
-// Bearer values, sk-/pk-/ghp_/xox… style keys, key=value pairs named like secrets, and long opaque runs.
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{8,}/g,
-  /\b((?:api[-_]?key|access[-_]?key|secret|token|password|passwd|authorization|x-api-key)["']?\s*[:=]\s*["']?)[^\s"',;()[\]]+/gi,
-  /\b[A-Za-z0-9+/_-]{32,}={0,2}/g,
-];
+// Scrub before clipping. A clipped credential can be too short to recognize.
+// Match the scheme delimiters too, so ordinary words like "skylights" survive.
+const AUTH = /\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+const SERVICE_KEY = /\b(?:[spr]k-|gh[opsur]_|github_pat_|xox[abprs]-|AKIA|AIza)[-_A-Za-z0-9]{8,}/g;
+const SECRET_FIELD = /\b((?:(?:x[-_])?api[-_]?key|access[-_]?key|(?:access[-_]?|refresh[-_]?|id[-_]?)?token|(?:client[-_]?)?secret|password|passwd|authorization|key)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;()[\]]+)/gi;
+const USER_INFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@]+@/gi;
+const OPAQUE = /\b[A-Za-z0-9+/_-]{32,}={0,2}/g;
 
-/** `text` with anything that looks like a key or a token replaced by "[redacted]". */
+/** Suppress common credentials before a diagnostic goes into a progress line, problem or tool result. */
 export function redactSecrets(text: string): string {
-  let out = text;
-  for (const re of SECRET_PATTERNS) {
-    out = out.replace(re, (_match, ...groups) => {
-      const prefix = groups[0];
-      return typeof prefix === "string" && /[:=]\s*["']?$/.test(prefix) ? `${prefix}[redacted]` : "[redacted]";
-    });
-  }
-  return out;
+  return text.replace(USER_INFO, "$1[redacted]@")
+    .replace(AUTH, "[redacted]")
+    .replace(SERVICE_KEY, "[redacted]")
+    .replace(SECRET_FIELD, (_match, prefix: string, value: string) => {
+      const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : "";
+      return `${prefix}${quote}[redacted]${quote}`;
+    })
+    .replace(OPAQUE, "[redacted]");
 }
 
 /** A bounded, deduplicated problem list. */

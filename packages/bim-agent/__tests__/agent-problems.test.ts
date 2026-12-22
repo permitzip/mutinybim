@@ -87,6 +87,62 @@ describe("problems the agent cannot fix", () => {
     expect(result).toMatchObject({ status: "done", reason: "finished", message: "Checked it.", problems: [] });
   });
 
+  it("resets the streak on a successful call to another tool", async () => {
+    const lookup = { tool: "bim_script_reference", args: { search: "level" } };
+    const { result } = await run([{ text: "Plan." }, check, lookup, check, check, { text: "Done." }],
+      failing("bim_check_output", ["same", "same", "same"]));
+    expect(result.toolCalls[1]).toMatchObject({ name: "bim_script_reference", ok: true });
+    expect(result).toMatchObject({ status: "done", problems: [] });
+  });
+
+  it("does not collapse different errors that start with the same long excerpt", async () => {
+    const errors = [1, 2, 3].map((n) => `${"line ".repeat(68)}finding ${n}`);
+    const { result } = await run([{ text: "Plan." }, check, check, check, { text: "Done." }], failing("bim_check_output", errors));
+    expect(result).toMatchObject({ status: "done", problems: [] });
+  });
+
+  it("stops before dispatching a later edit in the same reply", async () => {
+    const replies = recordedReplies([check, check, check]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const complete = ai.complete.bind(ai);
+    jest.spyOn(ai, "complete").mockImplementationOnce(complete).mockImplementationOnce(complete).mockImplementationOnce(async (req) => {
+      const reply = await complete(req);
+      return { ...reply, toolCalls: [...reply.toolCalls, { id: "extra", name: "bim_apply_output", input: { model_id: MODEL } }] };
+    });
+    const tools = failing("bim_check_output", ["same", "same", "same"]);
+    const result = await runAgent({ task: "Check the script.", modelId: MODEL, ai, tools, state: agent.state, plan: false });
+    expect(result.reason).toBe("problem");
+    expect(result.toolCalls).toHaveLength(3);
+    expect(result.applies).toHaveLength(0);
+    expect(agent.state.decisions).toHaveLength(0);
+  });
+
+  it("redacts thrown diagnostics in progress and in subsequent requests, including short URL keys", async () => {
+    const call = { tool: "bim_run_script", args: { model_id: MODEL } };
+    const marker = "marker" + 17;
+    const replies = recordedReplies([call, call, call]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const lines: string[] = [];
+    const tools: AgentTools = { ...agent.tools, call: async () => {
+      throw new Error(`Unavailable https://host.test/v1?key=${marker} api_key=${FAKE_KEY}`);
+    } };
+    const result = await runAgent({ task: "Preview.", modelId: MODEL, ai, tools, state: agent.state, plan: false, onEvent: (e) => lines.push(e.line) });
+    expect(result.reason).toBe("problem");
+    const outputs = JSON.stringify([result, lines, replies.sent.map((r) => r.body)]);
+    expect(outputs.includes(FAKE_KEY) || outputs.includes(marker)).toBe(false);
+    expect(outputs).toContain("key=[redacted]");
+  });
+
+  it("records a provider refusal without retrying or using the provider text as the reason", async () => {
+    const replies = recordedReplies([{ text: "Declined." }]);
+    const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
+    const complete = ai.complete.bind(ai);
+    jest.spyOn(ai, "complete").mockImplementationOnce(async (req) => ({ ...await complete(req), finish: "refused" }));
+    const result = await runAgent({ task: "Inspect.", modelId: MODEL, ai, tools: agent.tools, state: agent.state, plan: false });
+    expect(result).toMatchObject({ status: "stopped", reason: "refused", problems: [{ kind: "model" }], toolCalls: [] });
+    expect(result.message).not.toContain("Declined.");
+  });
+
   it("tells the person when the AI cannot be reached, with the vendor's words and no key", async () => {
     const replies = recordedReplies([]);
     const ai = agentAiClient({ endpoints: [RECORDED_ENDPOINT], router: { routes: ROUTES }, fetch: replies.fetch, resolveSecret }, agent.state);
@@ -100,6 +156,13 @@ describe("problems the agent cannot fix", () => {
 });
 
 describe("the problem list", () => {
+  it("scrubs short, quoted and URL credentials without removing building terms", () => {
+    const marker = "fixture" + 42;
+    const text = `https://user:${marker}@host.test?access_token=${marker} password="two words ${marker}"`;
+    expect(redactSecrets(text).includes(marker)).toBe(false);
+    expect(redactSecrets("skylights on the roof")).toBe("skylights on the roof");
+  });
+
   it("deduplicates, bounds the list and each entry, and cuts out keys and tokens", () => {
     const list = new ProblemList();
     list.add("tool", "same thing");
