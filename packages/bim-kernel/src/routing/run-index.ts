@@ -1,6 +1,7 @@
+import { isPlaced } from "../placement/types";
 import { registerRevisionCarry } from "../revision-carry";
 import { recordsOfKinds } from "../store";
-import { asElementId, type BimElement, type ElementId, type Vec2 } from "../types";
+import { asElementId, type BimElement, type ElementId, type PartInstance, type Vec2 } from "../types";
 import { dir3, hostHalfWidth, sub3 } from "./geometry";
 import type { RunPoint, RunSegment } from "./types";
 
@@ -33,7 +34,14 @@ interface Layer {
   readonly depth: number;
 }
 
-function boxOf(el: BimElement | undefined): Box | null {
+type IndexedKind = "part" | "run_segment";
+
+function boxOf(kind: IndexedKind, el: BimElement | undefined): Box | null {
+  if (kind === "part") {
+    if (el?.kind !== "part" || !isPlaced(el)) return null;
+    const { x, y } = el.position;
+    return { levelId: el.levelId, x0: x, y0: y, x1: x, y1: y };
+  }
   if (el?.kind !== "run_segment") return null;
   const pad = hostHalfWidth(el.size);
   return {
@@ -73,11 +81,11 @@ function lookupCell(layer: Layer, key: string): readonly ElementId[] {
   return NONE;
 }
 
-function build(elements: Elements): Layer {
+function build(kind: IndexedKind, elements: Elements): Layer {
   const boxes = new Map<string, Box | null>();
   const cells = new Map<string, ElementId[]>();
-  for (const el of recordsOfKinds(elements, ["run_segment"])) {
-    const b = boxOf(el);
+  for (const el of recordsOfKinds(elements, [kind])) {
+    const b = boxOf(kind, el);
     if (!b) continue;
     boxes.set(el.id, b);
     for (const key of keysOf(b)) {
@@ -101,7 +109,7 @@ function fold(layer: Layer): Layer {
   return { parent: null, boxes, cells, depth: 0 };
 }
 
-function derive(base: Layer, to: Elements, changedIds: readonly string[]): Layer {
+function derive(kind: IndexedKind, base: Layer, to: Elements, changedIds: readonly string[]): Layer {
   const boxes = new Map<string, Box | null>();
   const cells = new Map<string, ElementId[]>();
   const cellFor = (key: string): ElementId[] => {
@@ -115,7 +123,7 @@ function derive(base: Layer, to: Elements, changedIds: readonly string[]): Layer
   for (const id of changedIds) {
     const was = lookupBox(base, id);
     const el = to[id];
-    const now = boxOf(el);
+    const now = boxOf(kind, el);
     if (sameBox(was, now)) continue;
     if (was) {
       for (const key of keysOf(was)) {
@@ -132,21 +140,41 @@ function derive(base: Layer, to: Elements, changedIds: readonly string[]): Layer
   return next.depth > MAX_DEPTH ? fold(next) : next;
 }
 
-const cache = new WeakMap<Elements, Layer>();
-
-function indexFor(elements: Elements): Layer {
-  const hit = cache.get(elements);
-  if (hit) return hit;
-  const layer = build(elements);
-  cache.set(elements, layer);
-  return layer;
+/** Separate lazy layers keep a run-only query from reading any parts, and vice versa. */
+function cellQuery(kind: IndexedKind, name: string) {
+  const cache = new WeakMap<Elements, Layer>();
+  registerRevisionCarry(name, (from, to, changedIds) => {
+    const held = cache.get(from);
+    if (!held || cache.has(to)) return;
+    cache.set(to, derive(kind, held, to, changedIds));
+  });
+  return (elements: Elements, levelId: string, p: Vec2, radiusMm: number): ReadonlySet<ElementId> => {
+    const ids = new Set<ElementId>();
+    if (radiusMm < 0 || ![p.x, p.y, radiusMm].every(Number.isFinite)) return ids;
+    let layer = cache.get(elements);
+    if (!layer) {
+      layer = build(kind, elements);
+      cache.set(elements, layer);
+    }
+    for (const key of keysOf({ levelId, x0: p.x - radiusMm, y0: p.y - radiusMm, x1: p.x + radiusMm, y1: p.y + radiusMm })) {
+      for (const id of lookupCell(layer, key)) ids.add(id);
+    }
+    return ids;
+  };
 }
 
-registerRevisionCarry("kernel.run_cells", (from, to, changedIds) => {
-  const held = cache.get(from);
-  if (!held || cache.has(to)) return;
-  cache.set(to, derive(held, to, changedIds));
-});
+const runCandidates = cellQuery("run_segment", "kernel.run_cells");
+const partCandidates = cellQuery("part", "kernel.part_cells");
+
+/** Placed parts whose insertion points lie within the given plan radius on this level. */
+export function partsNear(elements: Elements, levelId: string, p: Vec2, radiusMm: number): PartInstance[] {
+  const found: PartInstance[] = [];
+  for (const id of partCandidates(elements, levelId, p, radiusMm)) {
+    const part = elements[id];
+    if (part?.kind === "part" && Math.hypot(part.position.x - p.x, part.position.y - p.y) <= radiusMm) found.push(part);
+  }
+  return found;
+}
 
 /** Plan distance from a point to a straight run's centreline, mm. */
 export function planDistanceToRun(p: Vec2, seg: Pick<RunSegment, "start" | "end">): number {
@@ -163,20 +191,12 @@ export function planDistanceToRun(p: Vec2, seg: Pick<RunSegment, "start" | "end"
  * cells the circle covers.
  */
 export function runsNear(elements: Elements, levelId: string, p: Vec2, radiusMm: number, keep: (seg: RunSegment) => boolean = () => true): RunSegment[] {
-  const layer = indexFor(elements);
-  const seen = new Set<string>();
   const found: Array<{ seg: RunSegment; d: number }> = [];
-  for (let x = Math.floor((p.x - radiusMm) / CELL_MM); x <= Math.floor((p.x + radiusMm) / CELL_MM); x++) {
-    for (let y = Math.floor((p.y - radiusMm) / CELL_MM); y <= Math.floor((p.y + radiusMm) / CELL_MM); y++) {
-      for (const id of lookupCell(layer, cellKey(levelId, x, y))) {
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const el = elements[id];
-        if (el?.kind !== "run_segment" || !keep(el)) continue;
-        const d = planDistanceToRun(p, el);
-        if (d <= radiusMm) found.push({ seg: el, d });
-      }
-    }
+  for (const id of runCandidates(elements, levelId, p, radiusMm)) {
+    const el = elements[id];
+    if (el?.kind !== "run_segment" || !keep(el)) continue;
+    const d = planDistanceToRun(p, el);
+    if (d <= radiusMm) found.push({ seg: el, d });
   }
   found.sort((a, b) => a.d - b.d || (a.seg.id < b.seg.id ? -1 : a.seg.id > b.seg.id ? 1 : 0));
   return found.map((f) => f.seg);

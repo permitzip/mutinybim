@@ -49,6 +49,46 @@ export interface RouteSpan {
   readonly topMm: number;
   /** Plan width, mm. */
   readonly widthMm: number;
+  /** Signed change in centre elevation. Bottom and top bound the entire leg. */
+  readonly riseMm?: number;
+  /** A preview without a section uses its rectangular bounds. */
+  readonly section?: "rect" | "round" | "oval";
+}
+
+/** Local frame of a straight route. Query the station in plan for an
+ * attachment, or project a 3D point onto the axis to test its section. */
+export function routeSpanFrame(span: RouteSpan) {
+  const dx = span.end.x - span.start.x;
+  const dy = span.end.y - span.start.y;
+  const plan = Math.hypot(dx, dy);
+  const rise = span.riseMm ?? 0;
+  const length = Math.hypot(plan, rise);
+  const startZ = (span.topMm + span.bottomMm - rise) / 2;
+  const halfHeight = (span.topMm - span.bottomMm - Math.abs(rise)) / 2;
+  const halfWidth = span.widthMm / 2;
+  const alongPlan = (p: Vec2) => plan ? ((p.x - span.start.x) * dx + (p.y - span.start.y) * dy) / plan : 0;
+  return {
+    station(p: Vec2) {
+      const fraction = plan ? alongPlan(p) / plan : 0;
+      return { atMm: fraction * length, centreMm: startZ + fraction * rise };
+    },
+    /** Inline parts can span a gap cut into the run, beyond the trimmed ends. */
+    contains(p: Vec2, elevationMm: number, extendEnds = false): boolean {
+      if (!plan || !Number.isFinite(elevationMm)) return false;
+      const horizontal = alongPlan(p);
+      const dz = elevationMm - startZ;
+      const along = (horizontal * plan + dz * rise) / length;
+      // Crossing coordinates and placed elevations round to 0.001 mm.
+      if (!extendEnds && (along < -0.001 || along > length + 0.001)) return false;
+      const across = Math.abs(dx * (p.y - span.start.y) - dy * (p.x - span.start.x)) / plan;
+      const normal = Math.abs(dz * plan - horizontal * rise) / length;
+      if (span.section === "round" || span.section === "oval") {
+        const flat = span.section === "oval" ? Math.max(0, halfWidth - halfHeight) : 0;
+        return Math.hypot(Math.max(0, across - flat), normal) <= halfHeight;
+      }
+      return across <= halfWidth && normal <= halfHeight;
+    },
+  };
 }
 
 interface RouteRuleBase {
@@ -302,9 +342,10 @@ function clearanceHits(model: ModelState, span: RouteSpan, rules: readonly Clear
  * (through the ceiling index). Empty when no rule applies.
  */
 export function checkRouteSpan(model: ModelState, span: RouteSpan, options: RouteCheckOptions = {}): readonly RouteConstraintHit[] | PackRefusal {
-  const nums = [span.start.x, span.start.y, span.end.x, span.end.y, span.bottomMm, span.topMm, span.widthMm];
+  const nums = [span.start.x, span.start.y, span.end.x, span.end.y, span.bottomMm, span.topMm, span.widthMm, span.riseMm ?? 0];
   if (nums.some((v) => !Number.isFinite(v))) return { refused: "That route span has a point or height that isn't a number" };
   if (span.topMm < span.bottomMm) return { refused: "That route span's top is below its bottom" };
+  if (Math.abs(span.riseMm ?? 0) > span.topMm - span.bottomMm) return { refused: "That route span's rise exceeds its height range" };
   const rules = routeConstraintsFor(span.kind).filter((r) => r.appliesTo?.(span) ?? true);
   if (rules.length === 0) return [];
   const crossing = rules.filter((r): r is CrossingRule => r.form === "crossing");
@@ -350,6 +391,8 @@ export function routeLegOf(model: ModelState, segmentId: string): RouteLeg | nul
       bottomMm: Math.min(el.start.z, el.end.z) - half,
       topMm: Math.max(el.start.z, el.end.z) + half,
       widthMm: sizeWidth(el.size),
+      ...(el.end.z !== el.start.z ? { riseMm: el.end.z - el.start.z } : {}),
+      ...(el.size.shape !== "rect" ? { section: el.size.shape === "oval" ? "oval" : "round" } : {}),
     },
   };
 }
@@ -402,6 +445,7 @@ export interface RouteFinishOptions extends RouteCheckOptions {
 }
 
 interface PlannedCrossing {
+  readonly centreMm: number;
   readonly hit: RouteConstraintHit;
   readonly leg: RouteLeg;
   readonly placement: CrossingPlacement;
@@ -440,7 +484,8 @@ export function routeFinishPlan(model: ModelState, segmentIds: readonly string[]
         left.push({ hit, why: placement.refused });
         continue;
       }
-      planned.push({ hit, leg, placement, atMm: alongLeg(model, leg, hit.at) });
+      const { atMm, centreMm } = routeSpanFrame(leg.span).station(hit.at);
+      planned.push({ hit, leg, placement, atMm: Math.round(atMm * 1000) / 1000, centreMm });
     }
     if (planned.length > 0) byLeg.push(planned);
   }
@@ -486,16 +531,6 @@ export function routeFinishPlan(model: ModelState, segmentIds: readonly string[]
   return { commands, placed, cut, onCentreLine, left };
 }
 
-/** Distance along the leg's run from its start to the crossing's plan point, mm (the run's own length, so a gentle slope counts). */
-function alongLeg(model: ModelState, leg: RouteLeg, at: Vec2): number {
-  const el = model.elements[leg.segmentId];
-  const { start, end } = leg.span;
-  const plan = Math.hypot(end.x - start.x, end.y - start.y);
-  const k = plan === 0 ? 0 : ((at.x - start.x) * (end.x - start.x) + (at.y - start.y) * (end.y - start.y)) / (plan * plan);
-  const length = el?.kind === "run_segment" ? Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z) : plan;
-  return Math.round(k * length * 1000) / 1000;
-}
-
 function centreLinePart(p: PlannedCrossing, partId: string): CrossingPlaceCommand {
   const { span } = p.leg;
   const angle = (Math.atan2(span.end.y - span.start.y, span.end.x - span.start.x) * 180) / Math.PI;
@@ -505,7 +540,7 @@ function centreLinePart(p: PlannedCrossing, partId: string): CrossingPlaceComman
     typeId: p.placement.typeId,
     levelId: span.levelId,
     position: p.hit.at,
-    offsetMm: Math.round(((span.bottomMm + span.topMm) / 2) * 1000) / 1000,
+    offsetMm: Math.round(p.centreMm * 1000) / 1000,
     rotationDeg: Math.round(angle * 1000) / 1000,
     ...(p.placement.values && Object.keys(p.placement.values).length > 0 ? { values: p.placement.values } : {}),
   };
