@@ -614,7 +614,7 @@ Run it: `npm run example -- structural-equipment-weight --showcase`, or paste it
 import { defineScript, structural, units } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "layout",
+  kind: "check",
   reads: { kinds: ["part", "part_type"] },
   parameters: {},
   run(ctx) {
@@ -624,9 +624,11 @@ export default defineScript({
       ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
       return;
     }
-    const raw = type.definition.typeValues.operating_weight;
+    // Use the same effective value as the structural frame. Verify which
+    // extras it includes before adding any masses on a real project.
+    const base = structural.equipmentMass(ctx, "rtu-1");
     const lb = (v: number) => units.of("mass", v, "lb");
-    const masses = { base: typeof raw === "number" ? lb(raw) : null, curb: lb(100), accessories: lb(68) };
+    const masses = { base, curb: lb(100), accessories: lb(68) };
     const pending = structural.equipmentWeight({ ...masses, fill: null });
     ctx.report("Unconfirmed fill", pending);
     const result = structural.equipmentWeight({
@@ -635,7 +637,7 @@ export default defineScript({
     });
     ctx.report("Synthetic fill scenario only. No reactions or capacity check.", {
       status: result.status, missing: result.missing,
-      baseLb: raw, curbLb: units.in_(masses.curb, "lb"), accessoriesLb: units.in_(masses.accessories, "lb"),
+      baseLb: base && units.in_(base, "lb"), curbLb: units.in_(masses.curb, "lb"), accessoriesLb: units.in_(masses.accessories, "lb"),
       fillLb: result.fillMass && units.in_(result.fillMass, "lb"),
       totalLbf: result.gravityForce && units.in_(result.gravityForce, "lbf"),
     });

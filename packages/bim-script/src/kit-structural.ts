@@ -1,4 +1,4 @@
-import { equipmentWeight } from "@permitzip/bim-pack-structural";
+import { equipmentOperatingMass, equipmentWeight } from "@permitzip/bim-pack-structural";
 export type { EquipmentWeightInput, EquipmentWeightResult } from "@permitzip/bim-pack-structural";
 import type { ScriptContext } from "./context";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
@@ -198,5 +198,15 @@ function simpleBeamFromCriteria(ctx: ScriptContext, input: StructuralSimpleBeamF
   };
 }
 
+/** A partial read cannot establish whether a type formula overrides the instance. */
+function equipmentMass(ctx: ScriptContext, partId: string): Measure | null {
+  const part = ctx.model.find(partId);
+  if (part?.kind !== "part") return null;
+  const type = ctx.model.find(part.typeId);
+  if (type?.kind !== "part_type") return null;
+  const value = equipmentOperatingMass(part, type);
+  return value === null ? null : { kind: "mass", value };
+}
+
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentWeight });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, equipmentMass, equipmentWeight });

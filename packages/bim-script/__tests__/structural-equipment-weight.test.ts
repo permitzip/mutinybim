@@ -1,5 +1,8 @@
 /** @jest-environment node */
-import { structural, units, type EquipmentWeightInput } from "../src";
+import { asElementId, asRevision, DEFAULT_SETTINGS, type ModelState, type PartInstance, type PartTypeElement } from "@permitzip/bim-kernel";
+import { frameOf } from "@permitzip/bim-pack-structural";
+import { defineScript, runScript, sliceModel, structural, units, type EquipmentWeightInput } from "../src";
+import example from "../examples/structural-equipment-weight";
 
 const lb = (value: number) => units.of("mass", value, "lb");
 const fill = { netArea: units.of("area", 12, "ft2"), depth: units.in(3), density: units.of("density", 144, "lb/ft3") };
@@ -54,5 +57,51 @@ describe("structural.equipmentWeight", () => {
       { accessories: { ...lb(1), value: Infinity } }, { fill: { ...fill, depth: units.mm(0) } },
       { fill: { ...fill, netArea: units.m(1) } }, { fill: { ...fill, density: lb(145) } },
     ]) expect(() => structural.equipmentWeight({ ...study, ...invalid })).toThrow();
+  });
+});
+
+describe("modeled equipment mass", () => {
+  const type: PartTypeElement = {
+    kind: "part_type", id: asElementId("showcase:rtu-carrier-50fc06@1"), version: 1, authoredRev: {},
+    definition: { familyName: "Synthetic RTU", typeName: "Base", category: "mechanical_equipment",
+      typeParams: [], typeValues: { operating_weight: 556 }, instanceParams: [], connectors: [],
+      geometry: [], symbol: [], tagFields: [], source: { kind: "builtin", libraryVersion: "test" } },
+  };
+  const model = (values: PartInstance["values"]): ModelState => {
+    const part: PartInstance = {
+      kind: "part", id: asElementId("rtu-1"), typeId: type.id, version: 1, authoredRev: {}, mark: "RTU-1",
+      levelId: asElementId("roof"), position: { x: 0, y: 0 }, offsetMm: 0, rotationDeg: 0, values,
+    };
+    return { modelId: "roof", revision: asRevision(1), elements: { [type.id]: type, [part.id]: part }, settings: DEFAULT_SETTINGS, connections: [] };
+  };
+
+  it.each([
+    [{}, 556], [{ operating_weight: 800 }, 800], [{ weight: 900 }, 900], [{ operating_weight: 0 }, null],
+  ] as const)("uses the frame's effective operating mass for %j", async (values, expected) => {
+    const m = model(values);
+    const frame = frameOf(m);
+    const output = await runScript(example, { slice: sliceModel(m, example.manifest.reads), values: {}, scriptHash: "sha256:equipment" });
+    expect(output).toMatchObject({ kind: "edits", batches: [] });
+    expect(output.report?.[0]?.value).toMatchObject({ status: "hold", gravityForce: null });
+    if (expected === null) {
+      expect(frame.equipment).toHaveLength(0);
+      expect(output.report?.[1]?.value).toMatchObject({ status: "hold", missing: ["base"], totalLbf: null });
+    } else {
+      expect(frame.equipment[0]?.weight).toBeCloseTo(expected * 4.4482216152605);
+      expect(output.report?.[1]?.value).toMatchObject({
+        status: "weight_only", baseLb: expect.closeTo(expected), totalLbf: expect.closeTo(expected + 100 + 68 + 432),
+      });
+    }
+  });
+
+  it("withholds an instance value when the script cannot read its type", async () => {
+    const read = defineScript({ kind: "check", reads: { kinds: ["part"] }, parameters: {}, run(ctx) {
+      ctx.report("mass", structural.equipmentMass(ctx, "rtu-1"));
+    } });
+    // The slice normally hydrates part types automatically. Simulate a broken type reference.
+    const m = model({ weight: 800 });
+    const orphan = { ...m, elements: { "rtu-1": m.elements["rtu-1"]! } };
+    const output = await runScript(read, { slice: sliceModel(orphan, read.manifest.reads), values: {}, scriptHash: "sha256:mass" });
+    expect(output.report?.[0]?.value).toBeNull();
   });
 });
