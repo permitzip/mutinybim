@@ -85,7 +85,9 @@ To limit what a run can spend, put the endpoint in a list and add a budget
 and prices (USD per million tokens). The run stops before a call it
 estimates would pass the limit, counting the usage the AI service reports at
 the prices you give. A name it doesn't know is refused, so a misspelled limit
-is never ignored.
+is never ignored. If a successful reply leaves out usage needed to check a
+limit, you still get that reply. The router stops before the next request.
+Check the provider’s usage before continuing.
 
 ```json
 {
