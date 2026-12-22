@@ -1,3 +1,5 @@
+import { elementLook } from "../categories/element";
+import { resolveViewElement } from "../documents";
 import { documentIndex } from "../commands/views";
 import { viewLevelNames } from "../levels";
 import { isLiveElement, recordsOfKinds } from "../store";
@@ -80,14 +82,14 @@ export function compareKeynoteKeys(a: string, b: string): number {
 
 /**
  * The keys that appear on a sheet: carried by elements its placed plans and
- * sections show (on their levels, inside their crop). One per key, in natural
+ * sections show (level, crop and per-view visibility). One per key, in natural
  * order.
  */
 export function sheetKeynoteKeys(model: Pick<ModelState, "elements">, sheet: Sheet): string[] {
   const keys = new Set<string>();
   const views = (documentIndex({ elements: model.elements, connections: [] }).viewportsBySheet.get(sheet.id) ?? []).flatMap((vp) => {
     const view = model.elements[vp.viewId];
-    return view?.kind === "view" && !view.deleted && (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") ? [view] : [];
+    return view?.kind === "view" && !view.deleted && (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") ? [resolveViewElement(model.elements, view)] : [];
   });
   if (views.length === 0) return [];
   const carriers = keynoteCarriers(model.elements);
@@ -98,6 +100,7 @@ export function sheetKeynoteKeys(model: Pick<ModelState, "elements">, sheet: She
       if (levels && !levels.has((("partition" in el ? el.partition : undefined) ?? DEFAULT_PARTITION).level)) continue;
       const at = anchorOf(el);
       if (!isVert && at && (at.x < view.cropMin.x || at.x > view.cropMax.x || at.y < view.cropMin.y || at.y > view.cropMax.y)) continue;
+      if (!elementLook(model, view, el).visible) continue;
       const key = keynoteOf(el);
       if (key) keys.add(key);
     }

@@ -7,7 +7,7 @@
  * placed on that sheet, worded by the keynote table it was given. Fails on
  * round 14: no keynote list kind, and a tag field read no element value.
  */
-import { buildSheetSceneFor, commandSchema, executeCommand, renderKeynotesTable, sheetKeynoteKeys, tagLines, type ModelState, type Sheet } from "../src";
+import { buildSheetSceneFor, commandSchema, executeCommand, renderKeynotesTable, sheetKeynoteKeys, tagLines, keynoteOf, withUpgradePolicy, type ModelState, type Sheet } from "../src";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
 function run(model: ModelState, command: Record<string, unknown> & { type: string }): ModelState {
@@ -67,6 +67,18 @@ describe("sh15-keynote-legend", () => {
     const rendered = renderKeynotesTable(m, { kind: "keynotes", sheetId: sheetOf(m).id, table });
     expect(rendered.text).toContain("3  Provide fire damper at rated wall.");
     expect(rendered.text).toContain("10  Route condensate to nearest drain.");
+  });
+
+  it("collects a hidden element's key only if another placed view shows it", () => {
+    let m = model();
+    const carrier = Object.values(m.elements).find((e) => e.kind === "duct_segment" && keynoteOf(e) === "10");
+    if (!carrier) throw new Error("missing keynote carrier");
+    m = withUpgradePolicy(() => true, () => run(m, { type: "set_view_properties", viewId: "v1", props: { hiddenElementIds: [carrier.id] } }));
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3"]);
+    expect(renderKeynotesTable(m, { kind: "keynotes", sheetId: sheetOf(m).id, table }).text).not.toContain("Route condensate");
+    m = run(m, { type: "create_view", viewId: "v2", name: "Detail", viewType: "floor_plan", props: { level: "L1" } });
+    m = run(m, { type: "place_viewport", viewportId: "vp2", sheetId: "s1", viewId: "v2", center: { x: 600, y: 300 } });
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3", "10"]);
   });
 
   it("a key the table lacks is named, not dropped; a sheet with no plan lists nothing", () => {
