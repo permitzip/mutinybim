@@ -78,7 +78,9 @@ async function main(): Promise<void> {
   const next = (type: string): Promise<number> =>
     new Promise((resolve) => {
       onMessage = (data) => {
-        if (data.startsWith(`{"type":"${type}"`)) {
+        // A large welcome arrives in parts: it is here with the last one.
+        const part = type === "welcome" ? /^\{"type":"welcome_part","index":(\d+),"count":(\d+),/.exec(data) : null;
+        if (part ? Number(part[1]) + 1 === Number(part[2]) : data.startsWith(`{"type":"${type}"`)) {
           onMessage = null;
           resolve(performance.now());
         }
