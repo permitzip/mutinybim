@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { round } from "../geometry";
+import { elementsOfKind } from "../store";
 import type { DrawingItem } from "../documents";
 import type { ModelState, Vec2 } from "../types";
 import { battSpecSchema, categoryOf, componentPlacementSchema, DRAFTING_CATEGORIES, detailItemBounds, lineStyleSchema, regionFillSchema } from "./detailing";
@@ -202,7 +203,9 @@ function itemSpecOf(item: DrawingItem, origin: Vec2, id: string): DetailAssembly
 
 /** The live drawing items of a detail view, in stored order. */
 export function detailViewItems(model: Pick<ModelState, "elements">, viewId: string): DrawingItem[] {
-  return Object.values(model.elements).filter((e): e is DrawingItem => e.kind === "drawing_item" && e.ownerId === viewId && !e.deleted);
+  // Include unsupported shapes such as markup so capture can refuse them
+  // explicitly. The render index separates markup from ordinary drawing items.
+  return elementsOfKind(model.elements, "drawing_item").filter(e => e.ownerId === viewId && !e.deleted);
 }
 
 /**
