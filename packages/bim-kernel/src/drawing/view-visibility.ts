@@ -139,7 +139,7 @@ export function levelElements(model: ModelState, view: ViewElement, selected?: B
 }
 
 /** Floor elevation a view draws from (the live canvas cuts from the same one); zero when nothing says. */
-export function viewFloor(model: ModelState, view: ViewElement): number {
+export function viewFloor(model: ModelState, view: Pick<ViewElement, "props">): number {
   return viewFloorMm(model, view.props?.level, view.props?.levelElevationMm) ?? 0;
 }
 

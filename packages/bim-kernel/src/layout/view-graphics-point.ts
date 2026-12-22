@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { resolveViewProps } from "../documents";
+import { resolveViewProps, type ViewProps } from "../documents";
 import { categoryLook } from "../categories/resolve";
 import type { Primitive } from "../drawing/sheet";
 import { defineExtensionPoint } from "../packs/contract";
@@ -60,6 +60,11 @@ export interface ViewGraphicsRow {
   readonly hintsSchema?: z.ZodType<object>;
   /** Why a parsed record can't be saved on this view, in words (a view type it doesn't draw on, a peer that can't store a switch yet); null when it can. (Round 13, additive.) */
   hintsRefusal?(hints: object, viewType: ViewElement["viewType"]): string | null;
+  /**
+   * The record a new view starts with, or null for none. Read once, when `create_view` gives none of its own, so a
+   * default can change what new views draw and never what a stored view draws. `discipline` is the view's, through its template.
+   */
+  newViewHints?(view: { readonly viewType: ViewElement["viewType"]; readonly discipline?: string }): object | null;
 }
 
 /**
@@ -130,6 +135,18 @@ export function viewGraphicsHintsRefusal(hintsKey: string, value: unknown, viewT
     return `${row.label}${where}: ${issue?.message ?? "not a valid setting"}`;
   }
   return row.hintsRefusal?.(parsed.data, viewType) ?? null;
+}
+
+/** What the rows in force store on a new view, by `hintsKey`, for keys neither it nor its template sets. */
+export function newViewGraphicsHints(viewType: ViewElement["viewType"], resolved: ViewProps): Readonly<Record<string, object>> {
+  const props = resolved as Readonly<Record<string, unknown>>;
+  const out: Record<string, object> = {};
+  for (const row of viewGraphicsRows()) {
+    if (props[row.hintsKey] !== undefined) continue;
+    const hints = row.newViewHints?.({ viewType, ...(resolved.discipline ? { discipline: resolved.discipline } : {}) });
+    if (hints) out[row.hintsKey] = hints;
+  }
+  return out;
 }
 
 /** The set in force's view graphics rows, in draw order. */
