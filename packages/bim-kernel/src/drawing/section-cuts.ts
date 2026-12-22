@@ -37,7 +37,7 @@ export function slabSectionCuts(el: Extract<BimElement, { kind: "slab" }>, cut: 
     const tops = segmentSpansInOutline(r.topPlan, cut.start, cut.end);
     const bottoms = segmentSpansInOutline(r.bottomPlan, cut.start, cut.end);
     tops.forEach(([s0, s1], k) => {
-      const [c0, c1] = bottoms.length === tops.length ? bottoms[k]! : [s0, s1];
+      const [c0, c1] = (bottoms.length === tops.length ? bottoms[k] : undefined) ?? [s0, s1];
       const under = (s: number) => topAt(s) - el.thickness;
       polygons.push([{ x: s0, y: under(s0) }, { x: s1, y: under(s1) }, { x: c1, y: under(c1) - r.thickening.depthMm }, { x: c0, y: under(c0) - r.thickening.depthMm }]);
     });
