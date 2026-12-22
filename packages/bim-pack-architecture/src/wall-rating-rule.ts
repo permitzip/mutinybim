@@ -21,7 +21,7 @@ export const wallRatingRule: RuleDef = {
     if (wall.kind !== "wall") return;
     const { elements } = ctx.model;
     const type = wall.typeId ? elements[wall.typeId] : undefined;
-    if (!claimsRating(wall.wallType) && !(type?.kind === "element_type" && !type.deleted && claimsRating(type.name))) return;
+    if (!claimsRating(wall.wallType) && !(type?.kind === "element_type" && claimsRating(type.name))) return;
     if (FIRE_RESISTANCE_RATING.read(wall, elements) !== null) return;
     ctx.emit({
       rule: RULE, severity: "warning", elementIds: [wall.id],
