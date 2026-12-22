@@ -19571,6 +19571,33 @@ export default defineScript({
 });
 ```
 
+## Check wall fire rating metadata
+
+Compares a temporary wall named for a rating to the structured rating on M-204.
+
+Run it: `npm run example -- wall-rating-metadata --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/wall-rating-metadata.ts`](../../packages/bim-script/examples/wall-rating-metadata.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const typeId = ctx.id("review-type");
+    const elementId = ctx.id("review-wall");
+    ctx.edit({ type: "create_element_type", typeId, name: "2-hour shaft wall", forKinds: ["wall"] });
+    ctx.edit({ type: "create_element", kind: "wall", typeId, elementId, levelId: "L1",
+      placement: { kind: "line", start: { x: 310000, y: 0 }, end: { x: 313000, y: 0 } },
+      size: { heightMm: 3000, thicknessMm: 100 } });
+    ctx.report("Review rating", checks.clashes(ctx, { onlyRules: ["architecture.wall_rating_metadata"],
+      ids: [elementId, "m204-barrier"], scope: "all", includeLinked: false }));
+  },
+});
+```
+
 ## Check rated wall crossings across levels
 
 Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.

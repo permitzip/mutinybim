@@ -27,7 +27,7 @@ export const wallRatingRule: RuleDef = {
       rule: RULE, severity: "warning", elementIds: [wall.id],
       ...(wall.typeId ? { dependencyIds: [wall.typeId] } : {}),
       message: `Wall name suggests a fire rating. Verify the assembly and set ${FIRE_RESISTANCE_KEY} in hours on the wall or its type for crossing checks.`,
-      at: { level: ctx.levelNameOf(wall), x_ft: feet((wall.start.x + wall.end.x) / 2), y_ft: feet((wall.start.y + wall.end.y) / 2) },
+      at: { level: ctx.levelNameOf(wall), x_ft: feet((wall.start.x + wall.end.x) / 2), y_ft: feet((wall.start.y + wall.end.y) / 2), z_ft: 0 },
     });
   },
 };
