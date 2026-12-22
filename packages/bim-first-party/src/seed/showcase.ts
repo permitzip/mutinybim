@@ -187,6 +187,7 @@ import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
+import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
@@ -256,6 +257,7 @@ import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundati
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
+import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
 import { showcaseSlabTypes } from "./showcase-slab-types";
 import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
 import { showcaseGridHeads } from "./showcase-grid-heads";
@@ -3897,6 +3899,7 @@ function buildShowcase(modelId: string): ModelState {
             EXCLUDE_ANCHORAGE,
             EXCLUDE_SECONDARY_GIRDER,
             { path: "group_id", op: "not_equals", value: FOUNDATION_TYPES_GROUP },
+            { path: "group_id", op: "not_equals", value: MEMBER_MOVE_GROUP },
           ],
         },
       },
@@ -8227,6 +8230,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
+  // S-532: a bay of columns and girder moved whole, then copied with its anchored footings.
+  m = runCmds(m, showcaseMemberMoveCopy());
+  m = runCmds(m, showcaseMemberMoveCopySheet());
   // S-526: a typical detail drawn once, saved as a reusable drawing (captureDetailAssembly) and placed again.
   m = runCmds(m, showcaseTypicalDetailSource());
   m = runCmds(m, showcaseTypicalDetailSheet(m));
@@ -8388,6 +8394,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-306: a classroom (ages 5 to 8), an art room that must be exhausted and a gym, each on its IMC Table 403.3.1.1 space use.
   // The rooms are drawn in a copy that is not saved; the sheet prints what the ventilation engine says of them.
   m = runCmds(m, showcaseSchoolVentilationSheet(m, runCmds));
+  // M-311: a rooftop unit from the library with its return open to the ceiling plenum, also drawn in a copy that is not saved.
+  m = runCmds(m, showcasePlenumRooftopSheet(m, runCmds));
   const foldingDoor = exampleFoldingLeaves();
   const foldingDoorAt = pt(W_ALL + 4 * FT, D_ALL / 2);
   m = runCmds(m, [
@@ -9006,7 +9014,7 @@ function buildShowcase(modelId: string): ModelState {
     paragraphs: [
       { runs: [{ text: "DESIGNATED EXIT LIGHTING  /  SAMPLE AT MODEL CREATION", bold: true }] },
       { runs: [{ text: `The schedule samples ${allDoors.coverage.exitDoors.sampled.length} exterior door pads. Selecting D101 alone samples ${selected.coverage.exitDoors.sampled.length}. ${reading}` }] },
-      { runs: [{ text: "Recheck after edits. Try egress-designated-exits in a new model." }] },
+      { runs: [{ text: "Try a projecting exit with egress-designated-exits in a new model." }] },
     ],
   }]);
   // M-301: the loads and airflows of the rooms RTU-1 serves, calculated from the finished model.
