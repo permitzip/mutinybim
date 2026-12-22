@@ -383,7 +383,7 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
     }
     // The engine names the end its critical path runs to (a terminal, never a cap): the drawing rings that one.
     if (report.criticalEndId && report.totalPa > 0) criticalEndIds.add(report.criticalEndId);
-    if (report.rootId) {
+    if (report.hasFan && report.rootId) {
       const prev = unitEspInWcByUnitId.get(report.rootId) ?? 0;
       unitEspInWcByUnitId.set(report.rootId, Math.round((prev + report.requiredEspInWc) * 100) / 100);
     }

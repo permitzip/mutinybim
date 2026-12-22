@@ -5834,6 +5834,7 @@ export interface AirBalanceResult {
   readonly ok: boolean; readonly scope: "model" | "level" | "zone";
   readonly building: { readonly netCfm: number | null; readonly exhaustCfm: number | null; readonly makeupCfm: number | null; readonly outdoorCfm: number | null; readonly state: string | null } | null;
   readonly zones: readonly unknown[]; readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  /** Without a connected fan, requiredEspInWc is null. See totalPa and issues for estimated path loss. */
   readonly pressure?: { readonly systemId: string; readonly requiredEspInWc: number | null; readonly totalPa: number | null; readonly criticalEnd: string | null; readonly criticalPath: readonly AirPressureStep[]; readonly partsWithoutDrop: readonly { readonly elementId: string; readonly label: string }[]; readonly issues: readonly { readonly severity: string; readonly message: string }[] };
   readonly raw: unknown;
 }

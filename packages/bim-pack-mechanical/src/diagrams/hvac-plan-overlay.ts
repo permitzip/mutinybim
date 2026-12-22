@@ -886,10 +886,10 @@ function drawHvacPlanOver(ctx: ViewGraphicsContext, rawHints: unknown): void {
         title: "Duct Critical Path",
         unit: "in. w.g.",
         note: gov
-          ? `Governing: ${gov.rootLabel || gov.systemName} ${gov.systemName} · REQ ESP ${gov.requiredEspInWc.toFixed(2)} in. w.g.`
+          ? `Governing: ${gov.rootLabel || gov.systemName} ${gov.systemName} · ${gov.hasFan ? "REQ ESP" : "EST. LOSS"} ${gov.requiredEspInWc.toFixed(2)} in. w.g.`
           : "Static-pressure critical path",
         swatches: [
-          { color: "#fca5a5", label: "Critical Path (Governing ESP)" },
+          { color: "#fca5a5", label: gov?.hasFan ? "Critical Path (Governing ESP)" : "Critical Path (Estimated Loss)" },
           { color: "#bbf7d0", label: "Non-Critical Branch / Trunk" },
         ],
       });

@@ -99,6 +99,49 @@ const endPa = (r: SystemPressureReport, label: string): number => r.ends.find((e
 // Before any fixture is built: the describe bodies below build theirs as they are collected.
 installFirstPartyAddOns();
 
+describe("a supply trunk awaiting its unit", () => {
+  // The lateral's ids sort before the trunk. A run hint only finds the component.
+  function openTrunk(reverse: boolean, through = true): ModelState {
+    if (!SD) throw new Error("starter library");
+    let m: ModelState = { modelId: "loose-end", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    m = commit(m, { type: "create_level", levelId: "lvl-1", name: "Level 1", elevationMm: 0 });
+    const route = { type: "route_run", levelId: "lvl-1", domain: "duct", elevationMm: 10 * FT, system: { id: "sys-sa", kind: "supply_air", name: "Supply" } } as const;
+    const origin = { x: 0, y: 0 };
+    const end = { kind: "part", partId: "sd-a", connectorId: "neck" } as const;
+    m = commit(m, { type: "place_part", partId: "sd-b", typeId: SD.id, partType: SD.definition, levelId: "lvl-1", position: { x: 12 * FT, y: 9 * FT }, offsetMm: 8 * FT, mark: "SD-B" });
+    if (through) m = commit(m, { type: "place_part", partId: "sd-a", typeId: SD.id, levelId: "lvl-1", position: { x: 25 * FT, y: 0 }, offsetMm: 8 * FT, mark: "SD-A" });
+    m = commit(m, { ...route, idPrefix: "trunk", size: { shape: "rect", width: 14 * IN, height: 10 * IN },
+      points: through ? [origin] : [origin, { x: 25 * FT, y: 0 }], ...(through ? reverse ? { from: end } : { to: end } : {}) });
+    return commit(m, { ...route, idPrefix: "branch", size: { shape: "round", diameter: 8 * IN },
+      points: [{ x: 12 * FT, y: 0 }, { x: 12 * FT, y: 9 * FT }], from: { kind: "run_branch", segmentId: reverse ? "trunk-s2" : "trunk-s1" }, to: { kind: "part", partId: "sd-b", connectorId: "neck" } });
+  }
+
+  it.each([false, true])("starts at the only open port, including when drawn backwards (%s)", (reverse) => {
+    const m = openTrunk(reverse);
+    const id = reverse ? "trunk-s2" : "trunk-s1";
+    const r = systemPressure(m, "sys-sa", { hint: "branch-s1" });
+    expect(r?.rootId).toBe(id);
+    expect(r?.hasFan).toBe(false);
+    expect(r?.criticalPath[0]?.elementId).toBe(id);
+    const main = r?.elements[id];
+    if (main?.kind !== "segment") throw new Error("missing trunk");
+    expect(main.stretches.map(s => s.flowCfm)).toEqual([300, 150]);
+    const first = main.stretches[0]!;
+    expect(first.toMm - first.fromMm).toBeCloseTo(12 * FT, 1);
+    expect(first.lossPa).toBeGreaterThan(0);
+    const ran = builtinCalcRegistry().run({ calc: "mech.duct_system_pressure", inputs: { system_id: "sys-sa" }, model: m });
+    if (!ran.ok) throw new Error(ran.reason);
+    expect(ran.run.values.find(v => v.key === "required_esp_in_wc")).toBeUndefined();
+    expect(ran.run.values.find(v => v.key === "total_pa")?.value).toBe(r?.totalPa);
+  });
+
+  it("does not infer a single inlet if both ends of the main are open", () => {
+    const r = report(openTrunk(false, false));
+    expect(r.hasFan).toBe(false);
+    expect(r.warnings.join(" ")).toContain("no unique open");
+  });
+});
+
 describe("parts with nothing entered", () => {
   const m = system();
   const r = report(m);

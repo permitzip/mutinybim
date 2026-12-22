@@ -14,6 +14,7 @@ import {
   resolveFitting,
   runLabel,
   runNeighbours,
+  runOpenEnds,
   straightPiece,
   sub3,
   tableSource,
@@ -292,11 +293,28 @@ function num(params: Readonly<Record<string, number | string>>, key: string, fal
 interface Walk {
   readonly nodes: readonly RunGraphNode[];
   readonly root: RunGraphNode;
+  readonly openPort?: string;
   readonly parent: ReadonlyMap<RunGraphNode, RunGraphNode | null>;
   readonly children: ReadonlyMap<RunGraphNode, readonly RunGraphNode[]>;
   readonly order: readonly RunGraphNode[];
   readonly load: ReadonlyMap<RunGraphNode, number>;
   readonly unknownLoadWarnings: readonly string[];
+}
+
+/** A single loose duct end is a provisional pressure datum. A cap, a
+ * terminal and an end with a point load are all occupied. Stay within the
+ * component being reported, including when other runs share its system id. */
+function onlyOpenEnd(elements: Elements, nodes: readonly RunGraphNode[]) {
+  let found: { node: RunGraphNode; port: string } | undefined;
+  for (const node of nodes) {
+    const run = elements[node];
+    if (run?.kind !== "run_segment" && run?.kind !== "run_fitting") continue;
+    for (const end of runOpenEnds(elements, run)) {
+      if (found) return undefined;
+      found = { node, port: end.port };
+    }
+  }
+  return found;
 }
 
 function walkSystem(elements: Elements, start: RunGraphNode): Walk {
@@ -315,7 +333,8 @@ function walkSystem(elements: Elements, start: RunGraphNode): Walk {
   }
   nodes.sort();
   const sourceNode = nodes.find((n) => isSourceNode(elements, n));
-  const root = sourceNode ?? nodes.find((n) => !n.includes("#")) ?? start;
+  const datum = sourceNode === undefined ? onlyOpenEnd(elements, nodes) : undefined;
+  const root = sourceNode ?? datum?.node ?? nodes.find((n) => !n.includes("#")) ?? start;
   const parent = new Map<RunGraphNode, RunGraphNode | null>([[root, null]]);
   const children = new Map<RunGraphNode, RunGraphNode[]>();
   const order: RunGraphNode[] = [];
@@ -358,7 +377,7 @@ function walkSystem(elements: Elements, start: RunGraphNode): Walk {
     for (const c of children.get(n) ?? []) sum += load.get(c) ?? 0;
     load.set(n, sum);
   }
-  return { nodes, root, parent, children, order, load, unknownLoadWarnings };
+  return { nodes, root, ...(datum ? { openPort: datum.port } : {}), parent, children, order, load, unknownLoadWarnings };
 }
 
 const elementOfNode = (elements: Elements, n: RunGraphNode): BimElement | undefined => elements[n.includes("#") ? n.slice(0, n.indexOf("#")) : n];
@@ -485,7 +504,12 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   const rootEl = elementOfNode(elements, walk.root);
   const hasFan = walk.root.includes("#");
   const rootLabel = rootEl?.kind === "part" ? partLabelOf(elements, rootEl) : rootEl?.kind === "run_segment" || rootEl?.kind === "run_fitting" ? runLabel(elements, rootEl) : walk.root;
-  if (!hasFan) warnings.push(`No unit is connected to ${system.name}; losses are counted from ${rootLabel}, so the total isn't a fan pressure yet`);
+  if (!hasFan) {
+    const origin = walk.openPort
+      ? `Losses start at the open ${walk.openPort} of ${rootLabel} (${walk.root})`
+      : `There is no unique open end, so losses use an arbitrary starting point (${walk.root})`;
+    warnings.push(`No unit is connected to ${system.name}. ${origin}. Connect a unit before using this estimate as fan pressure.`);
+  }
 
   const out: Record<string, ElementPressure> = {};
   /** Pressure at the outlet of each node, i.e. what each child starts from. */
@@ -601,7 +625,7 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
       if (piece.lengthMm < -0.5) warnings.push(`The fittings at the ends of ${runLabel(elements, seg)} overlap by ${lengthText(-piece.lengthMm, units)}; it is too short for them`);
       const parent = walk.parent.get(n) ?? null;
       const positionOf = (other: RunGraphNode | null): number => {
-        if (other === null) return 0;
+        if (other === null) return walk.openPort === "end" ? total : 0;
         const id = other.includes("#") ? other.slice(0, other.indexOf("#")) : other;
         if (seg.links.start?.elementId === id) return 0;
         if (seg.links.end?.elementId === id) return total;
@@ -727,7 +751,7 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
             // Air enters on the side towards the fan for supply, away from it for return.
             const parent = walk.parent.get(n) ?? "";
             const parentId = parent.includes("#") ? parent.slice(0, parent.indexOf("#")) : parent;
-            const aIsParentSide = pa.link?.elementId === parentId;
+            const aIsParentSide = n === walk.root && walk.openPort ? pa.id === walk.openPort : pa.link?.elementId === parentId;
             const [inlet, outlet] = towardFan !== aIsParentSide ? [pa, pb] : [pb, pa];
             const ai = areaOf(ductAirway(inlet.size, f.insulation));
             const ao = areaOf(ductAirway(outlet.size, f.insulation));

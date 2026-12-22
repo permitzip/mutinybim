@@ -1631,6 +1631,45 @@ export default defineScript({
 });
 ```
 
+## Duct pressure before the fan is connected
+
+A supply trunk with two diffusers, one tap and a single open end. Read the path loss from that end in Pa. Fan ESP stays null.
+
+Run it: `npm run example -- open-duct-pressure`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/open-duct-pressure.ts`](../../packages/bim-script/examples/open-duct-pressure.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { building, defineScript, equipment, mechanical, routes, units } from "@permitzip/bim-script";
+
+// The open end at (0, 0) carries 300 CFM up to the tap and 150 CFM beyond.
+// This estimates path loss only. Connect a unit before reading fan ESP.
+const ft = units.ft;
+const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Estimate duct losses to two diffusers while the fan connection is open." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point"], calc: ["mech.pressurization", "mech.duct_system_pressure"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "open-supply", kind: "supply_air", name: "Trial supply" } as const;
+    const terminal = (x: number, y: number, mark: string) =>
+      equipment.place(ctx, { level, type: "builtin:supply-diffuser-24@1", at: at(x, y), height: ft(8), mark, values: { airflow: 150 } });
+    const main = routes.along(ctx, {
+      id: "trunk", level, domain: "duct", system, size: routes.rect(units.in(14), units.in(10)), height: ft(10),
+      points: [at(0, 0)], to: terminal(25, 0, "SD-A").connector("neck"),
+    });
+    routes.branch(ctx, {
+      id: "branch", trunk: main.segment(1), level, domain: "duct", system, size: routes.round(units.in(8)),
+      points: [at(12, 0), at(12, 9)], to: terminal(12, 9, "SD-B").connector("neck"),
+    });
+    ctx.report("Provisional duct loss", mechanical.airBalance(ctx, { system: system.id }).pressure);
+    ctx.label("Estimate supply loss from the open end of the trunk");
+  },
+});
+```
+
 ## Duct static pressure with dampers, attenuators and diffusers counted
 
 A rooftop unit, an 18x12 supply trunk, a sound attenuator whose type carries its pressure drop (PartBuilder.airPressureDrop), a balancing damper and a ceiling diffuser. Reads the fan's external static pressure and the critical path with mechanical.airBalance, enters the damper's and the diffuser's drop with mechanical.setPressureDrop, and reads them again: every part is then a step of the critical path, and the warning naming the parts the total left out is gone.
