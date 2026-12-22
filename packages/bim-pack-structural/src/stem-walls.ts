@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, Vec2 } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, isLiveElement, pointInPolygon, signedPolygonArea, organizationOf, phaseCoversOverlap, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "./bodies";
 
 /**
@@ -34,7 +34,7 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** A footing is a component with the footing category or a footing class; a pile cap is not one a wall stands on. */
 export function isWallFooting(el: BimElement | undefined): el is BimElement & { readonly kind: "component" } {
-  if (!el || el.kind !== "component") return false;
+  if (!isLiveElement(el) || el.kind !== "component") return false;
   if (el.classId === "struct.pile_cap") return false;
   return el.category === "footing" || el.classId?.startsWith("struct.footing") === true;
 }
@@ -109,18 +109,25 @@ export function footingRun(elements: Elements, footing: BimElement): FootingRun 
 
 /** Whether a plan point is over the footing's outline (its edge counts). */
 export function overFooting(outline: readonly Vec2[], p: Vec2, toleranceMm = ON_FOOTING_TOLERANCE_MM): boolean {
-  let inside = false;
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    const a = nth(outline, i);
-    const b = nth(outline, j);
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const l2 = dx * dx + dy * dy;
-    const t = l2 < EPS ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
-    if (Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) <= toleranceMm) return true;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
+  return pointInPolygon(p, outline, toleranceMm);
+}
+
+/** Test the whole bearing strip, including concave cuts between the ends. Use
+ * local coordinates so the area comparison stays precise on a large site. */
+function supported(outline: readonly Vec2[], start: Vec2, end: Vec2, thickness: number): boolean {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (!(length > EPS && thickness > 0)) return false;
+  const local = outline.map(({x, y}) => ({
+    x: ((x - start.x) * dx + (y - start.y) * dy) / length,
+    y: ((y - start.y) * dx - (x - start.x) * dy) / length,
+  }));
+  const trim = Math.min(ON_FOOTING_TOLERANCE_MM, length / 4, thickness / 4);
+  const h = thickness / 2 - trim;
+  const patch = clipPolygonToConvex(local, [
+    { x: trim, y: -h }, { x: length - trim, y: -h }, { x: length - trim, y: h }, { x: trim, y: h },
+  ]);
+  return Math.abs(signedPolygonArea(patch)) + EPS >= (length - trim * 2) * 2 * h;
 }
 
 export interface StemWallInput {
@@ -217,6 +224,10 @@ function wallCommand(elements: Elements, footing: BimElement, input: StemWallInp
   if (topMm === null) return { ok: false, reason: `Footing ${footing.id} is not on a level in this model` };
   const level = elements[place.levelId];
   if (level?.kind !== "level") return { ok: false, reason: `Footing ${footing.id}'s level isn't in this model` };
+  const outline = footingPlanOutline(footing);
+  if (!outline || !supported(outline, start, end, input.thicknessMm)) {
+    return { ok: false, reason: `The full wall width must be over footing ${footing.id} along its length. Check its ends, alignment and the footing outline.` };
+  }
   const h = heightOver(input, topMm);
   if (!h.ok) return h;
   const mode = input.mode ?? "associative";
@@ -371,6 +382,15 @@ function valueOf(el: BimElement, key: string): unknown {
   return "values" in el && el.values ? (el.values as Readonly<Record<string, unknown>>)[key] : undefined;
 }
 
+/** A later footing or one removed while the wall still stands cannot support its full life. */
+function phaseIssue(elements: Elements, wall: BimElement, footing: BimElement): string | null {
+  const ids = [wall.phaseCreated, wall.phaseDemolished, footing.phaseCreated, footing.phaseDemolished];
+  if (!ids.some(Boolean)) return null;
+  const org = organizationOf({ elements, connections: [] });
+  if (ids.some((id) => id && !org.phaseIndex.has(id))) return "Read the wall and footing phases before checking support.";
+  return phaseCoversOverlap(org, footing, wall) ? null : `Footing ${footing.id} does not exist for the whole life of wall ${wall.id}. Check creation and demolition phases.`;
+}
+
 /** Read a structural wall against its footing. A wall that is not structural reads `unlinked`. */
 export function wallSupportStatus(elements: Elements, wall: BimElement): SupportStatus {
   const none = (state: SupportState, message = "", footingId: string | null = null, mode: WallSupportMode | null = null): SupportStatus => ({ state, footingId, mode, message, wallBaseMm: null, footingTopMm: null });
@@ -381,25 +401,30 @@ export function wallSupportStatus(elements: Elements, wall: BimElement): Support
   const mode: WallSupportMode = rawMode === "fixed" ? "fixed" : "associative";
   const footing = elements[id];
   const label = typeof valueOf(wall, WALL_MARK_KEY) === "string" ? `Wall ${valueOf(wall, WALL_MARK_KEY)}` : `Wall ${wall.id}`;
-  if (!footing) return none("broken", `${label} was placed on footing ${id}, which is no longer in the model. The wall stays where it was; choose another footing or mark it fixed.`, id, mode);
+  if (!isLiveElement(footing)) return none("broken", `${label} was placed on footing ${id}, which is no longer in the model. The wall stays where it was; choose another footing or mark it fixed.`, id, mode);
   if (!isWallFooting(footing)) return none("incompatible", `${label} records ${id} as its footing, but that is a ${footing.kind.replace(/_/g, " ")}, not a footing.`, id, mode);
+  const issue = phaseIssue(elements, wall, footing);
+  if (issue) return none("incompatible", issue, id, mode);
   const top = footingTopMm(elements, footing);
   const base = wallBaseMm(elements, wall);
   const outline = footingPlanOutline(footing);
   const bound = wall.placement?.kind === "line" ? wall.placement.baseSurface : undefined;
   const result = (state: SupportState, message: string): SupportStatus => ({ state, footingId: id, mode, message, wallBaseMm: base, footingTopMm: top });
   if (top === null || base === null) return result("incompatible", `${label}'s footing ${id} or level can't be read, so the base can't be checked.`);
-  if (mode === "associative" && (bound?.elementId !== id || bound.to !== "floor")) return result("stale", `${label} is marked associative on footing ${id}, but its base isn't bound to that footing's top any more. Re-associate it, or mark it fixed.`);
-  if (Math.abs(base - top) > BASE_TOLERANCE_MM && !(mode === "associative" && bound?.offsetMm)) {
-    const by = r1(base - top);
+  if (!outline || wall.placement?.kind !== "line") return result("incompatible", `${label} or footing ${id} has no usable outline. Verify its geometry.`);
+  if (mode === "fixed" && bound) return result("stale", `${label} is marked fixed but follows a surface. Set its support again.`);
+  if (mode === "associative" && (bound?.elementId !== id || bound.to !== "floor" || bound.face !== "top")) return result("stale", `${label} is marked associative on footing ${id}, but its base isn't bound to that footing's top any more. Re-associate it, or mark it fixed.`);
+  const endBase = base + (wall.placement.endOffsetMm - wall.placement.startOffsetMm);
+  const worst = Math.abs(base - top) >= Math.abs(endBase - top) ? base : endBase;
+  if (Math.abs(worst - top) > BASE_TOLERANCE_MM) {
+    const by = r1(worst - top);
     const gap = Math.abs(by);
     return result(mode === "fixed" ? "moved" : "stale", mode === "fixed"
       ? `${label} is fixed with its base ${gap} mm ${by > 0 ? "above" : "below"} the top of footing ${id}. Re-seat it on the footing, or leave it if that is intended.`
       : `${label}'s base is ${gap} mm ${by > 0 ? "above" : "below"} the top of footing ${id}; it should follow the footing. Re-associate it.`);
   }
-  if (outline && wall.placement?.kind === "line") {
-    const off = [wall.placement.start, wall.placement.end].find((p) => !overFooting(outline, p, 2));
-    if (off) return result("off_footing", `${label} runs past footing ${id}: its end at (${r1(off.x)}, ${r1(off.y)}) is not over it.`);
+  if (!supported(outline, wall.placement.start, wall.placement.end, wall.thickness)) {
+    return result("off_footing", `${label} runs past footing ${id}. Check both ends and the full width of the wall.`);
   }
   return result("ok", "");
 }
@@ -414,20 +439,22 @@ export function planWallSupport(elements: Elements, wallId: string, footingId: s
   if (footingId === null) {
     // Disassociate: keep the wall exactly where it stands, drop the footing record.
     const { baseSurface: _bound, ...rest } = wall.placement;
-    const base = wallBaseMm(elements, wall) ?? level.elevationMm;
     return { ok: true, commands: [
-      { type: "set_element_placement", elementId: wallId, placement: { ...rest, startOffsetMm: r1(base - level.elevationMm), endOffsetMm: r1(base - level.elevationMm) } },
+      { type: "set_element_placement", elementId: wallId, placement: rest },
       { type: "set_element_values", elementIds: [wallId], values: { [WALL_SUPPORT_KEY]: null, [WALL_SUPPORT_MODE_KEY]: null, [WALL_ALIGNMENT_KEY]: null } },
     ] };
   }
   const footing = elements[footingId];
   if (!footing) return { ok: false, reason: `Footing ${footingId} isn't in this model` };
   if (!isWallFooting(footing)) return { ok: false, reason: `${footingId} is not a footing` };
+  const issue = phaseIssue(elements, wall, footing);
+  if (issue) return { ok: false, reason: issue };
   const outline = footingPlanOutline(footing);
   const top = footingTopMm(elements, footing);
   if (!outline || top === null) return { ok: false, reason: `Footing ${footingId} has no outline or level to stand on` };
-  const off = [wall.placement.start, wall.placement.end].find((p) => !overFooting(outline, p, 2));
-  if (off) return { ok: false, reason: `The wall's end at (${r1(off.x)}, ${r1(off.y)}) isn't over footing ${footingId}, so it can't be placed on it` };
+  if (!supported(outline, wall.placement.start, wall.placement.end, wall.thickness)) {
+    return { ok: false, reason: `The full wall width isn't over footing ${footingId}. Check both ends and alignment.` };
+  }
   const { baseSurface: _old, ...rest } = wall.placement;
   const placement = mode === "associative"
     ? { ...rest, baseSurface: { to: "floor", elementId: footingId, face: "top" } }

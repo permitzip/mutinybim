@@ -390,3 +390,37 @@ describe("quantities and architectural walls", () => {
     });
   });
 });
+
+describe("the whole bearing strip", () => {
+  it("rejects an overhanging edge or a notch between two supported ends", () => inPack(() => {
+    const ends = { from: { x: FT, y: 0 }, to: { x: 19 * FT, y: 0 } };
+    expect(planStemWall(model.elements, input({ ...ends, thicknessMm: 30 * IN }))).toMatchObject({ ok: false });
+    const outline = [[-3048, -304.8], [3048, -304.8], [3048, 304.8], [100, 304.8], [100, 50], [-100, 50], [-100, 304.8], [-3048, 304.8]];
+    const m = run([{ type: "set_element_values", elementIds: ["cf1"], values: { "struct.footing_outline": JSON.stringify(outline) } }], withWall());
+    expect(wallSupportStatus(m.elements, el("w1", m)).state).toBe("off_footing");
+    expect(planStemWall(m.elements, input({ wallId: "new", ...ends }))).toMatchObject({ ok: false });
+    expect(planWallSupport(m.elements, "w1", "cf1", "associative").ok).toBe(false);
+  }));
+
+  it("does not extend disconnected footings to an imaginary corner", () => inPack(() => {
+    const m = run([strip("far", 40 * FT, 10 * FT, 20 * FT, 24 * IN, 90)], model);
+    expect(planStemWallPerimeter(m.elements, { footingIds: ["cf1", "far"], idPrefix: "run", thicknessMm: 10 * IN, heightMm: 3 * FT }).ok).toBe(false);
+  }));
+
+  it("a nonzero base offset still leaves a gap above the support", () => inPack(() => {
+    const m = withWall();
+    const w = el("w1", m);
+    if (w.kind !== "wall" || w.placement?.kind !== "line" || !w.placement.baseSurface) throw new Error("Expected the bound wall");
+    const p = w.placement;
+    const raised = { ...w, placement: { ...p, startOffsetMm: FOOTING_TOP + IN, endOffsetMm: FOOTING_TOP + IN, baseSurface: { ...w.placement.baseSurface, offsetMm: IN } } };
+    expect(wallSupportStatus(m.elements, raised).state).toBe("stale");
+  }));
+});
+
+it("reports a new support below an older wall and refuses to relink it", () => inPack(() => {
+  const m = withWall();
+  const earlier = { ...el("w1", m), phaseCreated: "phase-existing" };
+  const elements = { ...m.elements, w1: earlier };
+  expect(wallSupportStatus(elements, earlier)).toMatchObject({ state: "incompatible", message: expect.stringMatching(/phases/) });
+  expect(planWallSupport(elements, "w1", "cf1", "associative").ok).toBe(false);
+}));

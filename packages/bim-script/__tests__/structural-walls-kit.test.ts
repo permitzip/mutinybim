@@ -240,3 +240,13 @@ describe("history", () => {
     expect(canonicalJson(m.head.elements.sw1)).toBe(canonicalJson(JSON.parse(saved).elements.sw1));
   });
 });
+
+it("deducts a hosted opening from structural concrete and keeps the footing separate", async () => {
+  const m = await withFooting();
+  await script(m, (ctx) => void stem(ctx));
+  const volume = (id: string) => measureElement(m.head.elements, element(m.head, id))?.values["qto.volume"] ?? 0;
+  const gross = volume("sw1"), support = volume("cf1");
+  await script(m, (ctx) => void building.window(ctx, { wall: "sw1", width: mm(600), height: mm(350), sill: mm(250), along: mm(2500) }));
+  expect(gross - volume("sw1")).toBeCloseTo(0.6 * 0.35 * 0.254, 7);
+  expect(volume("cf1")).toEqual(support);
+});

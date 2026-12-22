@@ -28,9 +28,9 @@ export const STEM_WALLS_TOP_OFFSET_MM = -8 * IN;
 const FOOTING_WIDTH = 24 * IN;
 const FOOTING_THICKNESS = 12 * IN;
 const WALL_THICKNESS = 10 * IN;
-const WALL_HEIGHT = Math.round(36 * IN);
+const WALL_HEIGHT = 36 * IN;
 
-/** Perimeter footings: every one runs past both corners of its wall (the 2 ft corner squares overlap, as continuous footings drawn to their ends do). */
+/** Perimeter footings: every one runs past both corners of its wall (east and west strips butt to the two through strips so each corner is counted once). */
 export const STEM_WALLS_FOOTINGS = [
   { id: "s531-fs", mark: "CF1", center: [12, 0], length: 26, rotationDeg: 0 },
   { id: "s531-fe", mark: "CF2", center: [24, 8], length: 18, rotationDeg: 90 },
@@ -59,7 +59,7 @@ const footing = (f: (typeof STEM_WALLS_FOOTINGS)[number]): Command =>
     placement: { kind: "point", position: at(f.center[0], f.center[1]), rotationDeg: f.rotationDeg },
     baseOffsetMm: STEM_WALLS_TOP_OFFSET_MM,
     size: { widthMm: f.length * FT, depthMm: FOOTING_WIDTH },
-    values: { mark: f.mark, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": FOOTING_THICKNESS },
+    values: { ...(f.rotationDeg === 90 ? { "struct.footing_butts_to": JSON.stringify({ pads: ["s531-fs", "s531-fn"], tolMm: 0 }) } : {}), mark: f.mark, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": FOOTING_THICKNESS },
   }) as Command;
 
 const wall = (id: string, footingId: string, start: { x: number; y: number }, end: { x: number; y: number }, mark: string, mode: "associative" | "fixed", alignment: "center" | "left"): Command =>
@@ -122,23 +122,24 @@ export function showcaseStemWalls(): readonly Command[] {
       name: "Stem walls, 3D",
       viewType: "three_d",
       crop: { min: at(-4, -4), max: at(28, 20) },
-      props: { groupDisplay: { [STEM_WALLS_GROUP]: "show" } },
+      props: { scale: 36, groupDisplay: { [STEM_WALLS_GROUP]: "show" } },
     } as Command,
-    { type: "create_sheet", sheetId: STEM_WALLS_SHEET, number: "S-531", name: "CONCRETE STEM WALLS", discipline: "structure", group: "Structural", sortOrder: 371 },
+    { type: "set_3d_crop_box", viewId: STEM_WALLS_VIEWS.threeD, box: { center: { ...at(12, 8), z: 0 }, halfSize: { x: 16 * FT, y: 12 * FT, z: 4 * FT }, rotationDeg: 0 } },
+    { type: "create_sheet", sheetId: STEM_WALLS_SHEET, number: "S-531", name: "CONCRETE STEM WALLS", discipline: "structure", group: "Structural", sortOrder: 375 },
     { type: "place_viewport", viewportId: "vp-s531-plan", sheetId: STEM_WALLS_SHEET, viewId: STEM_WALLS_VIEWS.plan, center: { x: 190, y: 165 } },
-    { type: "place_viewport", viewportId: "vp-s531-section", sheetId: STEM_WALLS_SHEET, viewId: STEM_WALLS_VIEWS.section, center: { x: 560, y: 160 } },
-    { type: "place_viewport", viewportId: "vp-s531-3d", sheetId: STEM_WALLS_SHEET, viewId: STEM_WALLS_VIEWS.threeD, center: { x: 200, y: 350 } },
+    { type: "place_viewport", viewportId: "vp-s531-section", sheetId: STEM_WALLS_SHEET, viewId: STEM_WALLS_VIEWS.section, center: { x: 190, y: 335 } },
+    { type: "place_viewport", viewportId: "vp-s531-3d", sheetId: STEM_WALLS_SHEET, viewId: STEM_WALLS_VIEWS.threeD, center: { x: 570, y: 305 } },
     {
       type: "create_text_note",
       itemId: "note-s531-basis",
       ownerId: STEM_WALLS_SHEET,
-      at: { x: 330, y: 330 },
+      at: { x: 44, y: 420 },
       width: 330,
-      textSize: 2.7,
+      textSize: 3.4,
       paragraphs: [
         { runs: [{ text: "CONCRETE STEM WALLS", bold: true }] },
-        { runs: [{ text: "1. EACH STEM WALL IS AN ORDINARY WALL WITH A STRUCTURAL CLASS. ITS BASE FOLLOWS THE TOP OF ITS FOOTING: RAISE THE FOOTING AND THE WALL FOLLOWS. THE FOOTING IS NEVER MOVED OR RESIZED BY THE WALL." }] },
-        { runs: [{ text: "2. THE WALL IS NARROWER THAN ITS FOOTING. SW1 TO SW4 ARE CENTERED AND MEET AT SHARED CORNERS, SO CORNER CONCRETE IS COUNTED ONCE. SW5 IS FLUSH WITH ITS FOOTING'S NORTH EDGE. SW6 IS FIXED: IT KEEPS ITS ELEVATION AND SAYS SO IF ITS FOOTING MOVES." }] },
+        { runs: [{ text: "1. SW1 TO SW5 FOLLOW THEIR FOOTING ELEVATIONS. SW6 STAYS AT A FIXED ELEVATION. CHECK ITS BEARING IF THE FOOTING MOVES." }] },
+        { runs: [{ text: "2. SW1 TO SW4 ARE CENTERED. THE EAST AND WEST FOOTINGS STOP AT THE NORTH AND SOUTH STRIPS. SW5 IS FLUSH WITH THE NORTH EDGE OF ITS FOOTING." }] },
         { runs: [{ text: "3. F'C AND REINFORCEMENT ARE BLANK. THEY ARE ENTERED BY THE ENGINEER OF RECORD. SYNTHETIC DEMONSTRATION SIZES ONLY." }] },
       ],
     },

@@ -3,7 +3,7 @@
  *
  * S-531: concrete stem walls on a perimeter of continuous footings.
  */
-import { buildSheetSceneFor, buildViewScene, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { measureElement, sheetProof, buildSheetSceneFor, buildViewScene, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementShape } from "@permitzip/bim-lint";
 import { wallSupportStatus } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -53,4 +53,15 @@ describe("S-531 stem walls", () => {
     expect(svg).toContain("S-531");
     expect(svg).toContain("CONCRETE STEM WALLS");
   });
+});
+
+it("the perimeter has exactly 160 cubic feet of footing concrete and one unique sheet", () => {
+  const quantity = STEM_WALLS_FOOTINGS.slice(0, 4).reduce((sum, { id }) => {
+    const f = model.elements[id];
+    if (!f) throw new Error("Missing footing");
+    return sum + (measureElement(model.elements, f)?.values["qto.volume"] ?? 0);
+  }, 0);
+  expect(quantity).toBeCloseTo((26 * 2 + 14 * 2) * 2 * 0.3048 ** 3, 6);
+  expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && e.number === "S-531")).toHaveLength(1);
+  expect(sheetProof(model, STEM_WALLS_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
 });

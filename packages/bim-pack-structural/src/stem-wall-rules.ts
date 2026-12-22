@@ -34,7 +34,7 @@ export function stemWallSupportRule(pack: string): RuleDef {
     scope: "element",
     kinds: ["wall"],
     // A footing deleted, moved, lifted or reshaped changes the answer for a wall nowhere near the edit.
-    reads: ["component", "level"],
+    reads: ["component", "level", "element_type", "organization"],
     run(ctx, el) {
       if (!isStructuralWall(el) || el.placement?.kind !== "line") return;
       const status = wallSupportStatus(ctx.model.elements, el);

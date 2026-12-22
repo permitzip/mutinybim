@@ -20,9 +20,10 @@ test("reviews an actual saved Showcase wall in the existing core script tools wi
   const budget: CostReport = { ...estimate, id: "approved", kind: "approved_budget",
     lines: [{ sourceLine: "Budget!15", line: "North wall", category: "Building", amount: { minor: 42000, currency: "USD" } }] };
   const args = JSON.stringify(JSON.stringify({ estimate: { report: estimate, digest }, map: { map, digest: fundingMapDigest(map) }, budget: { report: budget, digest: costReportDigest(budget) } }));
-  const script = (kinds: string[]) => `
+  // "all" reads every kind the documented way (reads: { all: true }); listing the Showcase's kinds one by one would pass the 50-kind cap of reads.kinds.
+  const script = (kinds: string[] | "all") => `
     import { defineScript, cost } from "@permitzip/bim-script";
-    export default defineScript({ kind: "layout", reads: { kinds: ${JSON.stringify(kinds)}, levels: true }, parameters: {}, run(ctx) {
+    export default defineScript({ kind: "layout", reads: ${kinds === "all" ? "{ all: true }" : `{ kinds: ${JSON.stringify(kinds)}, levels: true }`}, parameters: {}, run(ctx) {
       const inputs = JSON.parse(${args});
       ctx.report("Funding", cost.reviewFunding(ctx, inputs.estimate, inputs.map, inputs.budget));
     } });
@@ -30,7 +31,7 @@ test("reviews an actual saved Showcase wall in the existing core script tools wi
   const options = { repoRoot: resolve(__dirname, "../../.."), apply: false };
   const limited = await runScriptThroughCoreTools(model, script(["wall"]), options);
   expect(JSON.stringify(limited.preview)).toContain("Include all model kinds");
-  const result = await runScriptThroughCoreTools(model, script([...new Set(Object.values(model.elements).map((element) => element.kind))]), options);
+  const result = await runScriptThroughCoreTools(model, script("all"), options);
   if (result.preview?.status !== "reported") throw new Error(JSON.stringify(result.preview));
   expect(result.preview).toMatchObject({ status: "reported", report: [{ label: "Funding", value: {
     model: map.model, counts: { splitReview: 1 },

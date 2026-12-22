@@ -163,6 +163,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     }]);
   }, 120_000);
 
+  it("exit-width credits the verified stair and leaves the other stair unknown", async () => {
+    const result = await run("exit-width");
+    expect(ofKind(result.model, "architecture.stair")).toHaveLength(2);
+    expect(result.report?.[0]?.value).toMatchObject({
+      scenarios: [
+        { name: "Day", status: "unknown", rows: [{ factor: "qualifying stair", status: "met" }, { factor: "unknown", credited: null }] },
+        { name: "Event", status: "shortfall", rows: [{ status: "shortfall" }, { credited: null }] },
+      ],
+    });
+  }, 120_000);
+
   it("refusal-repair-hints reads one scoped hint on the native Showcase without applying edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["refusal-repair-hints"] ?? "", { repoRoot: REPO_ROOT, start: "showcase" });
     expect(result.steps).toBe(0);
@@ -542,6 +553,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.preview).toMatchObject({
       status: "reported",
       report: [{ value: {
+        status: expect.stringMatching(/^PRELIMINARY: not a verified design/),
         mark: "F2B",
         largestDemandOverCapacity: 0.842,
         footingsWithoutReactions: expect.arrayContaining(["FB-P1", "FB-S1", "FB-T1"]),

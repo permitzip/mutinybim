@@ -1,5 +1,5 @@
 import {
-  planStemWall, planStemWallPerimeter, planWallSupport, wallSupportStatus, isStructuralWall,
+  WALL_SUPPORT_KEY, planStemWall, planStemWallPerimeter, planWallSupport, wallSupportStatus, isStructuralWall,
   type StemWallInput, type StructuralWallKind, type SupportStatus, type WallAlignment, type WallSupportMode,
 } from "@permitzip/bim-pack-structural";
 import type { BimElement, Command } from "@permitzip/bim-kernel";
@@ -57,14 +57,24 @@ export interface SetWallSupportSpec {
   readonly associative?: boolean;
 }
 
-const ELEMENT_FOR_PLAN_KINDS = ["level", "element_type"] as const;
-
+/** Only the named elements and their own level and type, even on a large campus. */
 function elementsFor(ctx: ScriptContext, ids: readonly string[]): Record<string, BimElement> {
-  const out: Record<string, BimElement> = {};
-  for (const kind of ELEMENT_FOR_PLAN_KINDS) for (const el of ctx.model.ofKind(kind)) out[el.id] = el;
+  const out: Record<string, BimElement> = Object.create(null);
+  const read = (id: string) => {
+    const el = out[id] ?? ctx.model.find(id);
+    if (el) out[id] = el;
+    return el;
+  };
   for (const id of ids) {
-    const el = ctx.model.find(id);
-    if (el) out[el.id] = el;
+    const el = read(id);
+    if (!el) continue;
+    if ("typeId" in el && el.typeId && !read(el.typeId)) throw new ScriptRunError(`Read element type ${el.typeId} before checking ${id}.`);
+    if ("placement" in el && el.placement && "levelId" in el.placement) read(el.placement.levelId);
+  }
+  if (Object.values(out).some((el) => el.phaseCreated || el.phaseDemolished)) {
+    for (const phase of ctx.model.ofKind("organization")) {
+      if (phase.kind === "organization" && phase.entry.type === "phase") out[phase.id] = phase;
+    }
   }
   return out;
 }
@@ -157,7 +167,7 @@ export function wallSupport(ctx: ScriptContext, wallId: string): SupportStatus {
   const wall = ctx.model.find(wallId);
   if (!wall) throw new ScriptRunError(`building.wallSupport: ${wallId} isn't in the model.`);
   if (!isStructuralWall(wall)) throw new ScriptRunError(`building.wallSupport: ${wallId} is not a structural concrete wall or stem wall.`);
-  const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)["struct.wall_support_id"] : undefined;
+  const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)[WALL_SUPPORT_KEY] : undefined;
   const elements = elementsFor(ctx, [wallId, ...(typeof support === "string" ? [support] : [])]);
   return wallSupportStatus(elements, wall);
 }

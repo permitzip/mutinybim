@@ -4,6 +4,7 @@ import { elementsOfKind, type BimElement, type Command, type ModelState, type Pa
 import {
   STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_MODE_KEY,
   isStructuralWall, isWallFooting, planWallSupport, wallSupportStatus, type WallSupportMode,
+  foundationDisplayMark,
 } from '@permitzip/bim-pack-structural'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { NativeSelect } from '@permitzip/bim-ui'
@@ -55,10 +56,10 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
   }, [model, selectedIds])
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => setProblem(null), [selectedIds])
-  const footings = useMemo(() => elementsOfKind(model.elements, 'component').filter((c) => isWallFooting(c)), [model])
+  const structural = isStructuralWall(wall ?? undefined)
+  const footings = useMemo(() => structural ? elementsOfKind(model.elements, 'component').filter((c) => isWallFooting(c)) : [], [model, structural])
   if (!wall) return null
 
-  const structural = isStructuralWall(wall)
   const write = (values: Record<string, ParamValue | null>, label: string) => setProblem(onSubmit({ type: 'set_element_values', elementIds: [wall.id], values }, label))
   const classify = (classId: string | null, label: string) => setProblem(onSubmit({ type: 'set_element_class', elementIds: [wall.id], classId }, label))
   const text = (key: string): string => (typeof valuesOf(wall)[key] === 'string' ? (valuesOf(wall)[key] as string) : '')
@@ -83,7 +84,7 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
   const footingId = status.footingId ?? ''
   const mode: WallSupportMode = status.mode ?? 'associative'
   const footingLabel = (f: BimElement): string => {
-    const mark = typeof valuesOf(f).mark === 'string' ? (valuesOf(f).mark as string) : ''
+    const mark = foundationDisplayMark(model.elements, f)
     return mark ? `${mark} (${f.id})` : f.id
   }
   const stand = (nextFooting: string | null, nextMode: WallSupportMode) => {
@@ -148,5 +149,3 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
     </section>
   )
 }
-
-

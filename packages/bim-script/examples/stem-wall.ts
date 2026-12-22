@@ -17,9 +17,11 @@ export default defineScript({
     const footing = (id: string, at: { x: number; y: number }, length: number, rotationDeg: number, mark: string) =>
       building.footing(ctx, { id, level, at: { x: units.ft(at.x), y: units.ft(at.y) }, width: units.ft(length), depth: units.in(24), thickness: units.in(12), rotationDeg, baseOffset: units.in(-8), classId: "struct.footing", mark });
     const south = footing("cf-s", { x: 12, y: 0 }, 26, 0, "CF1");
-    const east = footing("cf-e", { x: 24, y: 8 }, 14, 90, "CF2");
+    const east = footing("cf-e", { x: 24, y: 8 }, 18, 90, "CF2");
     const north = footing("cf-n", { x: 12, y: 16 }, 26, 0, "CF3");
-    const west = footing("cf-w", { x: 0, y: 8 }, 14, 90, "CF4");
+    const west = footing("cf-w", { x: 0, y: 8 }, 18, 90, "CF4");
+    // The east and west reference runs reach both corners. Their concrete stops at the two through strips.
+    for (const strip of [east, west]) building.buttFooting(ctx, { strip, to: [south, north] });
     const walls = building.stemWallRun(ctx, { id: "sw", footings: [south, east, north, west], closed: true, thickness: units.in(10), height: units.ft(3), mark: "SW" });
     // One wall may be fixed instead: it keeps its own elevation and reports it if its footing moves.
     building.setWallSupport(ctx, { wall: walls[0] ?? "", footing: south, associative: false });
