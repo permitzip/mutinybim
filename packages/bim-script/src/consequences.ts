@@ -310,7 +310,8 @@ function changedFields(before: BimElement, after: BimElement): FieldChange[] {
 
 function nameOf(el: BimElement): string | undefined {
   const n = (el as { name?: unknown }).name;
-  return typeof n === "string" && n.length > 0 ? clip(n) : undefined;
+  if (typeof n === "string" && n.length > 0) return clip(n);
+  return "sectionName" in el && el.sectionName ? clip(el.sectionName) : undefined;
 }
 
 function idsToCompare(input: ConsequenceInput): string[] {
@@ -437,6 +438,9 @@ export function consequenceHeading(g: ConsequenceGroup): string {
   const ops = g.operations.map((o) => `${o.type}${o.count > 1 ? ` ×${o.count}` : ""}`).join(", ");
   const head = g.family === "delete" ? `DELETES ${plural(g.elements, "element")}`
     : g.family === "export" ? `EXPORTS ${plural(g.files?.length ?? 0, "file")} after saving`
+    // A resize during creation is a step, while the element itself counts once under create.
+    : g.family === "geometry" && g.elements === 0 && g.operations.length > 0
+      ? `${g.label}: ${plural(g.operations.reduce((count, op) => count + op.count, 0), "step")}`
     : g.family === "revert" && g.elements === 0 ? g.label
     : `${g.label}: ${plural(g.elements, "element")}`;
   return `${head}${ops ? ` (${ops})` : ""}`;

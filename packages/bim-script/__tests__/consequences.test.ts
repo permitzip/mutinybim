@@ -94,6 +94,14 @@ describe("applyConsequences", () => {
       type, beam_id: "b", designation: "W12X26", mode: "manual_override", expected_current_section: "W16X26",
       run_key: "preview", catalogue_publication: "Synthetic fixture", catalogue_release: "test", reason: "Review the resize.",
     });
+    const created = applyConsequences({ before: level, after, operations: ["create_element", type] });
+    expect(created).toMatchObject({ added: 1, changed: 0, deleted: 0 });
+    expect(consequenceLines(created)).toEqual([
+      "Moves, reshapes or resizes: 1 step (struct.set_w_beam_section)",
+      "Creates: 1 element (create_element)",
+      '  - beam b "W12X26"',
+    ]);
+
     const summary = applyConsequences({ before, after, operations: [type] });
     expect(summary.unmappedOperations).toBeUndefined();
     expect(summary.groups).toMatchObject([{
