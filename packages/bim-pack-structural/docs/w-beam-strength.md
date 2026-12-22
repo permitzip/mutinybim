@@ -61,7 +61,11 @@ while the table reports a noncompact web, the check stops for review.
 Per F4-5, `J` is taken as zero where `Iyc/Iy ≤ 0.23`.
 
 Where both flange dimensions have verified evidence, the tabulated
-`bf/(2tf)` must agree with them. In F4 the total weak-axis inertia must
+`bf/(2tf)` must agree with them. A verified `kdes` also requires `h/tw`
+to agree with `(d − 2kdes)/tw`, even within a single web class. Verified
+`Ix` must agree with `Sx × d/2` so strength and service checks refer to the
+same doubly symmetric profile. These cross-checks do not add required
+columns to sparse strength tables. In F4 the total weak-axis inertia must
 also cover the contributions of both equal flanges. These checks allow
 for rounding to three significant digits. A conflict withholds the result.
 
@@ -143,6 +147,8 @@ The modeled length is the distance between the beam axis endpoints. Supply
 that distance in feet as `member_length_ft`. A mismatch beyond floating-point
 roundoff withholds the result. The check never infers a clear span between
 bearing faces, an analytical support span or an effective buckling length.
+Review `struct.steel_connectivity` separately for modeled end connections.
+A passing member calculation does not establish a load path or verify bracing.
 For a separately idealized member use `struct.w_beam_strength` and state its
 analysis assumptions. In both checks the caller supplies the governing
 laterally unbraced length `Lb` independently. Verify the actual restraint

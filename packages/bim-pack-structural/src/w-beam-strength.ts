@@ -49,9 +49,9 @@ export const wBeamStrengthModelInputSchema = z.discriminatedUnion("design_basis"
 export type WBeamStrengthModelInput = z.output<typeof wBeamStrengthModelInputSchema>;
 
 export const W_BEAM_STRENGTH_CALC_ID = "struct.w_beam_strength";
-export const W_BEAM_STRENGTH_CALC_VERSION = "1.2.0";
+export const W_BEAM_STRENGTH_CALC_VERSION = "1.2.1";
 export const W_BEAM_STRENGTH_MODEL_CALC_ID = "struct.w_beam_strength_model";
-export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.1.0";
+export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.1.1";
 
 export type WBeamStrengthStatus = "complete" | "incomplete" | "unsupported";
 export type WBeamStrengthOutcome = "pass" | "fail" | "incomplete" | "unsupported";
@@ -159,7 +159,15 @@ function sectionModulus(catalogue: SteelCatalogue, shape: SteelShape, key: "Zx" 
   if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
   return value;
 }
-function inertia(catalogue: SteelCatalogue, shape: SteelShape, key: "Iy" | "J"): number {
+/** Compare the printed property with the interval implied by independently
+ * rounded dimensions. This checks corroborating evidence, never verifies it. */
+function agreesWithDimensions(value: number, low: number, high: number): boolean {
+  const half = halfSourceStep(value);
+  return Number.isFinite(value) && Number.isFinite(low) && Number.isFinite(high)
+    && value > 0 && low <= value + half && high >= value - half;
+}
+
+function inertia(catalogue: SteelCatalogue, shape: SteelShape, key: "Ix" | "Iy" | "J"): number {
   const value = catalogue.valueIn(shape, key, "in4");
   if (value === null) throw new Error(`${shape.id} is missing ${key}.`);
   return value;
@@ -290,8 +298,21 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
       const minRatio = (bf - halfSourceStep(bf)) / (2 * (tf + halfSourceStep(tf)));
       const maxRatio = (bf + halfSourceStep(bf)) / (2 * (tf - halfSourceStep(tf)));
       const lambda = classification.lambdaF;
-      if (!(bf > 0 && tf > 0 && minRatio <= lambda + halfSourceStep(lambda) && maxRatio >= lambda - halfSourceStep(lambda))) {
+      if (!(bf > 0 && tf > 0 && agreesWithDimensions(lambda, minRatio, maxRatio))) {
         return incomplete(input, `${shape.id} has conflicting flange evidence. Check bf/(2tf) against the flange width and thickness before using this section.`);
+      }
+    }
+    // Web class alone is insufficient. G2.1 uses the actual slenderness
+    // even when two different values both place the web in F4.
+    if (catalogue.value(shape, "kdes")?.verified) {
+      required.add("kdes");
+      const kdes = lengthValue(catalogue, shape, "kdes");
+      const h = d - 2 * kdes;
+      const deltaH = halfSourceStep(d) + 2 * halfSourceStep(kdes);
+      const minRatio = (h - deltaH) / (tw + halfSourceStep(tw));
+      const maxRatio = (h + deltaH) / (tw - halfSourceStep(tw));
+      if (!(kdes > 0 && h > 0 && tw > 0 && agreesWithDimensions(classification.lambdaW, minRatio, maxRatio))) {
+        return incomplete(input, `${shape.id} has conflicting web class or h/tw evidence. Check h/tw against (d − 2kdes)/tw.`);
       }
     }
     // Keep each method's verified geometry together. F4 uses the effective
@@ -339,6 +360,16 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
     const Zx = sectionModulus(catalogue, shape, "Zx");
     const Sx = sectionModulus(catalogue, shape, "Sx");
     if (!(Number.isFinite(Zx) && Number.isFinite(Sx) && Number.isFinite(d) && Zx >= Sx && Sx > 0 && d > 0)) return incomplete(input, `${shape.id} has invalid verified flexural or depth properties (Zx must be at least Sx, and Sx and d must be finite and positive).`);
+    // The same doubly symmetric shape must govern strength and deflection.
+    if (catalogue.value(shape, "Ix")?.verified) {
+      required.add("Ix");
+      const Ix = inertia(catalogue, shape, "Ix");
+      const minIx = (Sx - halfSourceStep(Sx)) * (d - halfSourceStep(d)) / 2;
+      const maxIx = (Sx + halfSourceStep(Sx)) * (d + halfSourceStep(d)) / 2;
+      if (!agreesWithDimensions(Ix, minIx, maxIx)) {
+        return incomplete(input, `${shape.id} has conflicting Ix evidence. Check the strong-axis inertia against Sx × d/2.`);
+      }
+    }
     const Mp = method === "F4" ? Math.min(Fy * Zx, 1.6 * Fy * Sx) : Fy * Zx;
     const checks: WBeamLimitCheck[] = [];
     if (method === "F2") {

@@ -39,7 +39,7 @@ const BASE_PROPERTIES = {
   bf_2tf: 7,
   h_tw: 44,
   Zx: 40,
-  Sx: 38,
+  Sx: 37.6,
   ry: 2,
   d: 16,
   tw: 0.25,
@@ -133,7 +133,7 @@ function beamSection(model: ModelState, beamId: string): string | null {
 
 describe("struct.w_beam_design and explicit section application", () => {
   it("registers a model-linked design calculation", () => {
-    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.3.0" });
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.3.1" });
     expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
   });
 
@@ -171,11 +171,22 @@ describe("struct.w_beam_design and explicit section application", () => {
     expect(detail.status).toBe("no_solution");
   });
 
+  it("does not select a falsely stiff candidate when Ix contradicts Sx and depth", () => {
+    // At the same 16-inch depth and Sx, doubling Ix would halve the calculated
+    // deflection and turn a failing L/360 check into an apparent pass.
+    const catalogue = makeCatalogue([{ designation: "W-SYNTH-301", properties: { ...BASE_PROPERTIES, Ix: 602 } }]);
+    expect(runWBeamDesign(input({ catalogue }), twoBayFrame()).detail).toMatchObject({
+      status: "incomplete", selected_designation: null, candidates: [{
+        evaluation: "unevaluable", diagnostics: [expect.stringMatching(/Ix/)], live_pass: null, total_pass: null,
+      }],
+    });
+  });
+
   it("selects the lightest candidate passing strength and explicit service limits", () => {
     const table = makeCatalogue([
-      { designation: "W-SYNTH-LIGHT", properties: { ...BASE_PROPERTIES, W: 26, Ix: 250 } },
-      { designation: "W-SYNTH-STIFF", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
-      { designation: "W-SYNTH-HEAVY", properties: { ...BASE_PROPERTIES, W: 40, Ix: 500 } },
+      { designation: "W-SYNTH-LIGHT", properties: { ...BASE_PROPERTIES, W: 26, Ix: 250, Sx: 31.25 } },
+      { designation: "W-SYNTH-STIFF", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350, Sx: 43.75, Zx: 47 } },
+      { designation: "W-SYNTH-HEAVY", properties: { ...BASE_PROPERTIES, W: 40, Ix: 500, Sx: 62.5, Zx: 67 } },
     ]);
     const request = input({ catalogue: table, candidate_designations: ["W-SYNTH-LIGHT", "W-SYNTH-STIFF", "W-SYNTH-HEAVY"], live_limit_denominator: 300 });
     const result = runPackCalc(SET, { calc: "struct.w_beam_design", inputs: request, model: twoBayFrame() });
@@ -237,7 +248,7 @@ describe("struct.w_beam_design and explicit section application", () => {
 
   it("marks a passing recommendation provisional when an unknown-weight candidate could be lighter", () => {
     const table = makeCatalogue([
-      { designation: "W-SYNTH-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
+      { designation: "W-SYNTH-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350, Sx: 43.75, Zx: 47 } },
       { designation: "W-SYNTH-UNKNOWN", properties: { W: 20 }, unverified: ["W"] },
     ]);
     const result = runWBeamDesign(input({ catalogue: table, candidate_designations: ["W-SYNTH-PASS", "W-SYNTH-UNKNOWN"], live_limit_denominator: 300 }), twoBayFrame());
@@ -277,7 +288,7 @@ describe("struct.w_beam_design and explicit section application", () => {
 
   it("proves the lightest passing candidate when unevaluable candidates have greater verified weight", () => {
     const table = makeCatalogue([
-      { designation: "W-SYNTH-LIGHT-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350 } },
+      { designation: "W-SYNTH-LIGHT-PASS", properties: { ...BASE_PROPERTIES, W: 30, Ix: 350, Sx: 43.75, Zx: 47 } },
       { designation: "W-SYNTH-HEAVY-UNKNOWN", properties: { W: 45 } },
     ]);
     const result = runWBeamDesign(input({ catalogue: table, candidate_designations: ["W-SYNTH-LIGHT-PASS", "W-SYNTH-HEAVY-UNKNOWN"], live_limit_denominator: 300 }), twoBayFrame());
@@ -352,7 +363,7 @@ describe("struct.w_beam_design and explicit section application", () => {
     const model = unassignedModel();
     const table = makeCatalogue([
       { designation: "W16X26", properties: BASE_PROPERTIES },
-      { designation: "W21X44", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75 } },
+      { designation: "W21X44", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75, d: 21.3 } },
     ]);
     const design = input({ catalogue: table, candidate_designations: ["W16X26", "W21X44"], live_limit_denominator: 300 });
     const proposal = runWBeamDesign(design, model).detail as { status: string; selected_designation: string | null };

@@ -63,12 +63,12 @@ export const wBeamDesignInputSchema = z.discriminatedUnion("design_basis", [
 export type WBeamDesignInput = z.output<typeof wBeamDesignInputSchema>;
 
 export const W_BEAM_DESIGN_CALC_ID = "struct.w_beam_design";
-export const W_BEAM_DESIGN_CALC_VERSION = "1.3.0";
+export const W_BEAM_DESIGN_CALC_VERSION = "1.3.1";
 
 function syntheticDesignCatalogue() {
   const designation = "W-SYNTH-DESIGN";
   const source = { publication: "Synthetic W design example", release: "example-only", consistentWith: "fabricated data for software demonstration" };
-  const values: Record<string, string> = { W: "25", Ix: "100", bf_2tf: "7", h_tw: "44", Zx: "70", Sx: "65", d: "24", tw: "0.5", ry: "2.5" };
+  const values: Record<string, string> = { W: "25", Ix: "780", bf_2tf: "7", h_tw: "44", Zx: "70", Sx: "65", d: "24", tw: "0.5", ry: "2.5" };
   const metricValues = Object.fromEntries(Object.entries(values).map(([key, raw]) => {
     const property = STEEL_PROPERTY_BY_KEY.get(key);
     if (!property) throw new Error(`Unknown synthetic steel property ${key}.`);

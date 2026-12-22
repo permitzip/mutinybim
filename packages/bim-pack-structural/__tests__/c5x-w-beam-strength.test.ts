@@ -129,7 +129,7 @@ const detailOf = (output: ReturnType<typeof run>) => output.detail as {
 
 describe("struct.w_beam_strength on the calc point", () => {
   it("registers an add-on calculation and independently checks compact W flexure and rolled-web shear", () => {
-    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.2.0" });
+    expect(W_BEAM_STRENGTH_CALC.info).toMatchObject({ id: "struct.w_beam_strength", domain: "struct", needsModel: false, version: "1.2.1" });
     expect(W_BEAM_STRENGTH_CALC.info.inputSchema).toHaveProperty("oneOf");
 
     // Independent checks: F2-1 gives Mp = 50·100 = 5,000 kip-in = 416.6667 kip-ft,
@@ -234,6 +234,20 @@ describe("struct.w_beam_strength on the calc point", () => {
     expect(run(lrfd({ ...SHORT_W, bf: 12, tf: 0.5 })).detail).toMatchObject({ outcome: "incomplete" });
     // Independent rounding of the printed ratio, dimensions and inertia is acceptable.
     expect(run(lrfd({ ...row, bf: 12.01, Iy: 144 }, loads)).detail).toMatchObject({ outcome: "fail" });
+  });
+
+  it("withholds a false shear pass when verified dimensions contradict h/tw, even within a class", () => {
+    const web = { ...SHORT_W, bf_2tf: 12, h_tw: 100, tw: 0.23, bf: 12, tf: 0.5, kdes: 0.5, Iy: 145, J: 2, ho: 23.5 };
+    const loads = { unbraced_length_ft: 4, mu_kip_ft: 100, vu_kip: 94 };
+    // (24 - 2 × 0.5) / 0.23 = 100. G2.1(b) allows 91.239 kip.
+    // At 95 the same class would allow 96.041 kip. At 44 G2.1(a) would allow 165.6 kip.
+    expect(run(lrfd(web, loads)).detail).toMatchObject({ outcome: "fail" });
+    for (const h_tw of [44, 95]) {
+      expect(run(lrfd({ ...web, h_tw }, loads)).detail).toMatchObject({
+        outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/h\/tw/)],
+      });
+    }
+    expect(run(lrfd({ ...web, h_tw: 99.9 }, loads)).detail).toMatchObject({ outcome: "fail" });
   });
 
   it("withholds F4 when the verified dimensions put the web outside the reported class", () => {
@@ -400,7 +414,7 @@ function runModelStrength(section: string | null, overrides: Record<string, unkn
 
 describe("struct.w_beam_strength_model", () => {
   it("registers a model-linked calc that resolves the assigned section and delegates to the strength engine", () => {
-    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "level", "element_type"], version: "1.1.0" });
+    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "level", "element_type"], version: "1.1.1" });
     expect(W_BEAM_STRENGTH_MODEL_CALC.info.inputSchema).toHaveProperty("oneOf");
     const { designation: _designation, ...inputs } = lrfd(SHORT_W);
     expect(wBeamStrengthModelInputSchema.safeParse({ ...inputs, beam_id: "B2" }).success).toBe(true);
