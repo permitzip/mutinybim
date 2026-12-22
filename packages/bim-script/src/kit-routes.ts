@@ -82,6 +82,7 @@ export interface RouteSpec {
   readonly to?: Endpoint;
   readonly riseStyle?: RouteRun["riseStyle"];
   /**
+   * At a vertical pipe or round duct end, omit height or match its height for a turn right on the end.
    * Starting on a straight piece's open end (`from: routes.atRunEnd(…)`), a first leg that turns gets its
    * elbow right on that end, with no straight piece first. The kernel refuses a turn it can't make there
    * and says why (for example a piece too short for the elbow, a size change, or a rectangular duct turning
