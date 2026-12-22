@@ -9,6 +9,7 @@ import {
   loadAnchorOf,
   normalizeAzimuthDeg,
   opposingFaceOverlap,
+  partitionOpposingFaces,
   parseThermalTextValue,
   payloadDigest,
   siteBarometricPressurePa,
@@ -758,6 +759,43 @@ interface PendingSurface {
   readonly glazedWindow?: { readonly constructionName: string };
 }
 
+/** Recover only a single unambiguous shared wall. The two air volumes and
+ * winding stay on their original planes. The balance is not assumed outdoors. */
+function partialWall(model: ModelState, a: AnalyticalSurface, b: AnalyticalSurface) {
+  if (a.category !== "interior_wall" || b.category !== "interior_wall" ||
+      a.adjacency.kind !== "surface" || b.adjacency.kind !== "surface" ||
+      a.glazedWall || b.glazedWall || a.sourceElementId !== b.sourceElementId ||
+      a.subSurfaces.length !== b.subSurfaces.length) return null;
+  const split = partitionOpposingFaces(a.verticesMm, b.verticesMm);
+  if (!split || split.areaM2 < 1e-4 || split.separationMm < -1e-3) return null;
+  if (split.separationMm > 1e-3) {
+    const host = a.sourceElementId && model.elements[a.sourceElementId];
+    if (!host || host.kind !== "wall" || Math.abs(host.thickness - split.separationMm) > 1) return null;
+  }
+  // An opening crossing the seam cannot be modelled on an adiabatic
+  // remainder. Keep the refusal instead of deleting or shrinking any door.
+  const other = new Map(b.subSurfaces.map(s => [s.elementId, s]));
+  if (other.size !== b.subSurfaces.length) return null;
+  for (const sub of a.subSurfaces) {
+    const mate = other.get(sub.elementId);
+    if (!mate || !sub.withinHostBounds || !mate.withinHostBounds || sub.overlapsSiblingIds.length || mate.overlapsSiblingIds.length ||
+        sub.openingType !== mate.openingType || sub.role !== mate.role ||
+        fitSubSurfaceToBase(split.first.common, sub.verticesMm).kind !== "inside" ||
+        fitSubSurfaceToBase(split.second.common, mate.verticesMm).kind !== "inside") return null;
+    const overlap = opposingFaceOverlap(sub.verticesMm, mate.verticesMm);
+    if (!overlap?.coversSmaller || Math.abs(sub.grossAreaM2 - overlap.areaM2) > 1e-7 ||
+        Math.abs(mate.grossAreaM2 - overlap.areaM2) > 1e-7) return null;
+    other.delete(sub.elementId);
+  }
+  const valid = (s: AnalyticalSurface, parts: typeof split.first) => {
+    const area = parts.remainder.reduce((sum, p) => sum + p.areaM2, split.areaM2);
+    return parts.remainder.every(p => p.areaM2 >= 1e-4) && Math.abs(area - s.grossAreaM2) < 1e-7 &&
+      split.areaM2 > s.grossAreaM2 - s.netAreaM2;
+  };
+  if (!valid(a, split.first) || !valid(b, split.second) || !(split.first.remainder.length || split.second.remainder.length)) return null;
+  return split;
+}
+
 /** EnergyPlus 26.1 SurfaceGeometry.cc compares reciprocal net areas in both
  * directions. With unit zone multipliers, the smaller face sets the 2% limit. */
 function interzoneAreaMismatch(a: AnalyticalSurface, b: AnalyticalSurface): boolean {
@@ -1206,6 +1244,48 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       pairedPartner.set(ps.name, best.name);
       pairedPartner.set(best.name, ps.name);
     }
+  }
+
+  // The initial matching pass preserves existing reciprocal pairs. Do not
+  // infer one-to-many boundaries or choose an arbitrary overlapping neighbour.
+  if (conflicts.size) {
+    const wallNames = new Map(pendingSurfaces.map(ps => [ps.name, ps]));
+    const splitByName = new Map<string, PendingSurface>();
+    const remainders: PendingSurface[] = [];
+    for (const [name, conflict] of conflicts) {
+      const ps = wallNames.get(name);
+      const mate = wallNames.get(conflict.partner);
+      if (!ps || !mate || pairedPartner.has(name) || pairedPartner.has(mate.name) || conflicts.get(mate.name)?.partner !== name) continue;
+      const unique = (from: PendingSurface, to: PendingSurface) => !pendingBySpace.get(to.spaceId)?.some(other =>
+        other !== to && other.surface.adjacency.kind === "surface" && other.surface.adjacency.adjacentSpaceId === from.spaceId);
+      if (!unique(ps, mate) || !unique(mate, ps)) continue;
+      const parts = partialWall(model, ps.surface, mate.surface);
+      if (!parts) continue;
+      const assign = (item: PendingSurface, side: typeof parts.first, areaM2: number) => {
+        const original = item.surface;
+        const common = { ...original, verticesMm: side.common, grossAreaM2: areaM2, netAreaM2: areaM2 - (original.grossAreaM2 - original.netAreaM2) };
+        splitByName.set(item.name, { ...item, surface: common, centroid: centroidMm(side.common) });
+        for (const [i, patch] of side.remainder.entries()) {
+          const id = `${original.id}:unmatched:${i + 1}`;
+          const piece: AnalyticalSurface = {
+            ...original, id, verticesMm: patch.vertices, adjacency: { kind: "adiabatic" },
+            grossAreaM2: patch.areaM2, netAreaM2: patch.areaM2, subSurfaces: [],
+          };
+          surfaceConstructionNames.set(id, item.constructionName);
+          const assembly = surfaceThermalAssemblies.get(original.id);
+          if (assembly) surfaceThermalAssemblies.set(id, assembly);
+          remainders.push({ ...item, surface: piece, name: makeUniqueName(`${item.name}_unmatched_${i + 1}`, usedSurfaceNames), centroid: centroidMm(patch.vertices) });
+        }
+      };
+      assign(ps, parts.first, parts.areaM2);
+      assign(mate, parts.second, parts.areaM2);
+      pairedPartner.set(name, mate.name);
+      pairedPartner.set(mate.name, name);
+      const rest = ps.surface.grossAreaM2 + mate.surface.grossAreaM2 - 2 * parts.areaM2;
+      warnings.unshift(`Partial wall between ${ps.name} and ${mate.name}. Heat transfer uses the shared ${roundN(parts.areaM2, 4)} m² gross area. Loads are incomplete. The remaining ${roundN(rest, 4)} m² is adiabatic. Verify those boundaries before sizing equipment.`);
+    }
+    for (const [i, ps] of pendingSurfaces.entries()) pendingSurfaces[i] = splitByName.get(ps.name) ?? ps;
+    pendingSurfaces.push(...remainders);
   }
 
   // One floor, ceiling or partition is one assembly seen from two rooms. EnergyPlus stops unless
