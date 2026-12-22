@@ -28,6 +28,9 @@ export const STEM_WALLS_TOP_OFFSET_MM = -8 * IN;
 const FOOTING_WIDTH = 24 * IN;
 const FOOTING_THICKNESS = 12 * IN;
 const WALL_THICKNESS = 10 * IN;
+/** SW6 sits this far north of its footing's centerline (any distance that keeps the wall over the footing). */
+export const STEM_WALLS_OFFSET_MM = 3 * IN;
+const OFFSET_MM = STEM_WALLS_OFFSET_MM;
 const WALL_HEIGHT = 36 * IN;
 
 /** Perimeter footings: every one runs past both corners of its wall (east and west strips butt to the two through strips so each corner is counted once). */
@@ -62,7 +65,7 @@ const footing = (f: (typeof STEM_WALLS_FOOTINGS)[number]): Command =>
     values: { ...(f.rotationDeg === 90 ? { "struct.footing_butts_to": JSON.stringify({ pads: ["s531-fs", "s531-fn"], tolMm: 0 }) } : {}), mark: f.mark, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": FOOTING_THICKNESS },
   }) as Command;
 
-const wall = (id: string, footingId: string, start: { x: number; y: number }, end: { x: number; y: number }, mark: string, mode: "associative" | "fixed", alignment: "center" | "left"): Command =>
+const wall = (id: string, footingId: string, start: { x: number; y: number }, end: { x: number; y: number }, mark: string, mode: "associative" | "fixed", alignment: "center" | "left" | "offset", offsetMm?: number): Command =>
   ({
     type: "create_element",
     elementId: id,
@@ -77,6 +80,7 @@ const wall = (id: string, footingId: string, start: { x: number; y: number }, en
       "struct.wall_support_id": footingId,
       "struct.wall_support_mode": mode,
       "struct.wall_alignment": alignment,
+      ...(offsetMm !== undefined ? { "struct.wall_offset_mm": offsetMm } : {}),
     },
     ...(mode === "associative" ? { baseSurface: { to: "floor", elementId: footingId, face: "top" } } : { baseOffsetMm: STEM_WALLS_TOP_OFFSET_MM }),
   }) as Command;
@@ -102,8 +106,8 @@ export function showcaseStemWalls(): readonly Command[] {
     ...RING.map(([a, b], i) => wall(STEM_WALLS_RING_IDS[i] ?? "", ringFootings[i] ?? "", at(a[0], a[1]), at(b[0], b[1]), `SW${i + 1}`, "associative", "center")),
     // Face alignment: the wall's north face is flush with the footing's north edge.
     wall("s531-sw-5", "s531-fa", at(31, 4 + shift / FT), at(41, 4 + shift / FT), "SW5", "associative", "left"),
-    // Fixed: the wall keeps its own elevation and only records its footing.
-    wall("s531-sw-6", "s531-fx", at(31, 12), at(41, 12), "SW6", "fixed", "center"),
+    // Fixed, and off-center by a distance of the engineer's choosing: 3 in north of the footing's centerline.
+    wall("s531-sw-6", "s531-fx", at(31, 12 + OFFSET_MM / FT), at(41, 12 + OFFSET_MM / FT), "SW6", "fixed", "offset", OFFSET_MM),
     { type: "create_group", groupId: STEM_WALLS_GROUP, name: "S-531 Stem walls", description: "Synthetic footings and stem walls shown only on S-531.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: [...STEM_WALLS_FOOTINGS.map((f) => f.id), ...all], groupId: STEM_WALLS_GROUP },
     planView,
@@ -138,7 +142,7 @@ export function showcaseStemWalls(): readonly Command[] {
       textSize: 3.4,
       paragraphs: [
         { runs: [{ text: "CONCRETE STEM WALLS", bold: true }] },
-        { runs: [{ text: "1. SW1 TO SW5 FOLLOW THEIR FOOTING ELEVATIONS. SW6 STAYS AT A FIXED ELEVATION. CHECK ITS BEARING IF THE FOOTING MOVES." }] },
+        { runs: [{ text: "1. SW1 TO SW5 FOLLOW THEIR FOOTING ELEVATIONS. SW6 IS OFFSET TO THE NORTH AT A FIXED ELEVATION. CHECK ITS BEARING IF THE FOOTING MOVES." }] },
         { runs: [{ text: "2. SW1 TO SW4 ARE CENTERED. THE EAST AND WEST FOOTINGS STOP AT THE NORTH AND SOUTH STRIPS. SW5 IS FLUSH WITH THE NORTH EDGE OF ITS FOOTING." }] },
         { runs: [{ text: "3. F'C AND REINFORCEMENT ARE BLANK. THEY ARE ENTERED BY THE ENGINEER OF RECORD. SYNTHETIC DEMONSTRATION SIZES ONLY." }] },
       ],

@@ -36,6 +36,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.stemWall`](#buildingstemwall): A concrete stem wall along one continuous footing; returns its id.
 - [`building.stemWallRun`](#buildingstemwallrun): Stem walls around several continuous footings in order, one wall per footing; returns their ids.
 - [`building.structuralWall`](#buildingstructuralwall): A structural concrete wall (class `struct.wall`; `kind: "stem"` makes it a stem wall) not tied to a footing.
+- [`building.alignWall`](#buildingalignwall): Moves an existing structural wall across its footing: `align` center, left or right (that face flush with the footing's edge), or `offset`, any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right) that keeps the whole wall over the footing.
 - [`building.setWallSupport`](#buildingsetwallsupport): Stands an existing wall on a footing, or frees it. `footing` is the footing's id, or `null` to free the wall: it stays exactly where it is and records no footing. `associative` (default true) sets the base to the footing's top and keeps following it; `false` keeps the wall's elevation and only records the footing.
 - [`building.wallSupport`](#buildingwallsupport): Reads where a structural wall stands: `state` is one of unlinked, ok, moved (a fixed wall whose footing top is no longer at its base), stale, off_footing, broken (the footing is no longer in the model) or incompatible, with `footingId`, `mode` and a plain-words `message`.
 - [`building.setBeamBlockouts`](#buildingsetbeamblockouts): Replace a precast beam's blockouts, or clear them with `[]` or null.
@@ -1344,7 +1345,7 @@ export default defineScript({
 
 ## building.stemWall
 
-A concrete stem wall along one continuous footing; returns its id. The base sits at the footing's top and follows it (`associative: false` fixes it where it is, with the footing recorded). `thickness` is yours and may be narrower than the footing, never wider. `height`, or `topElevation`, is required: nothing is assumed. `align` is `center` (default), `left` or `right` (that face flush with the footing's edge, looking along the wall). `from`/`to` cover part of the footing. `mark`, `fc` (a stress such as units.of("stress", 4000, "psi")) and `reinforcementNotes` are the engineer's, stored as given; none is invented. The footing is read, never moved or resized. A footing that is not a clear straight rectangle is refused in words.
+A concrete stem wall along one continuous footing; returns its id. The base sits at the footing's top and follows it (`associative: false` fixes it where it is, with the footing recorded). `thickness` is yours and may be narrower than the footing, never wider. `height`, or `topElevation`, is required: nothing is assumed. `align` is `center` (default), `left` or `right` (that face flush with the footing's edge, looking along the wall); `offset` instead places the centerline any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right, e.g. units.in(2)) as long as the whole wall stays over the footing. `from`/`to` cover part of the footing. `mark`, `fc` (a stress such as units.of("stress", 4000, "psi")) and `reinforcementNotes` are the engineer's, stored as given; none is invented. The footing is read, never moved or resized. A footing that is not a clear straight rectangle is refused in words.
 
 ```ts
 stemWall(ctx: ScriptContext, spec: StemWallSpec): string
@@ -1418,6 +1419,34 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     building.structuralWall(ctx, { id: "w1", level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(12), height: units.ft(10), mark: "W1" });
+  },
+});
+```
+
+</details>
+
+## building.alignWall
+
+Moves an existing structural wall across its footing: `align` center, left or right (that face flush with the footing's edge), or `offset`, any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right) that keeps the whole wall over the footing. Refused in words if it would overhang. The wall's length along the footing and its base are kept; the footing is never moved. Neighbouring walls are not moved, so a corner moved this way stops being one shared point. Returns the wall's support status.
+
+```ts
+alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatus
+```
+
+Topics: align wall, offset wall, off-center, off center, eccentric, stem wall, footing, structure
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const south = building.footing(ctx, { id: "cf-s", level: "L1", at: { x: units.ft(12), y: units.ft(0) }, width: units.ft(26), depth: units.in(24), thickness: units.in(12), baseOffset: units.in(-8), classId: "struct.footing", mark: "CF1" });
+    const wall = building.stemWall(ctx, { id: "sw1", footing: south, thickness: units.in(10), height: units.ft(3) });
+    building.alignWall(ctx, { wall, offset: units.in(-3) });
   },
 });
 ```

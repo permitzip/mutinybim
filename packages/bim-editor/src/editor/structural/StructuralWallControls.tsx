@@ -1,9 +1,10 @@
 'use client'
 
-import { elementsOfKind, type BimElement, type Command, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
+import { convert } from '@permitzip/bim-units'
+import { unitSystemOf, elementsOfKind, type BimElement, type Command, type ModelState, type ParamValue } from '@permitzip/bim-kernel'
 import {
-  STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_MARK_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_MODE_KEY,
-  isStructuralWall, isWallFooting, planWallSupport, wallSupportStatus, type WallSupportMode,
+  STRUCT_STEM_WALL_CLASS, STRUCT_WALL_CLASS, WALL_FC_KEY, WALL_ALIGNMENT_KEY, WALL_MARK_KEY, WALL_OFFSET_KEY, WALL_REINF_NOTES_KEY, WALL_SUPPORT_MODE_KEY,
+  isStructuralWall, isWallFooting, planWallAlignment, planWallSupport, wallSupportStatus, type WallSupportMode,
   foundationDisplayMark,
 } from '@permitzip/bim-pack-structural'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -97,7 +98,23 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
     }
     setProblem(failure)
   }
-  const fc = typeof valuesOf(wall)[WALL_FC_KEY] === 'number' ? String(valuesOf(wall)[WALL_FC_KEY]) : ''
+  const alignTo = (to: { readonly alignment?: 'center' | 'left' | 'right'; readonly offsetMm?: number }, label: string) => {
+    const plan = planWallAlignment(model.elements, wall.id, to)
+    if (!plan.ok) return setProblem(plan.reason)
+    let failure: string | null = null
+    for (const command of plan.commands) {
+      failure = onSubmit(command as Command, label)
+      if (failure) break
+    }
+    setProblem(failure)
+  }
+  const alignment = text(WALL_ALIGNMENT_KEY) || 'as-drawn'
+  const offsetMm = typeof valuesOf(wall)[WALL_OFFSET_KEY] === 'number' ? (valuesOf(wall)[WALL_OFFSET_KEY] as number) : null
+  const metric = unitSystemOf(model) === 'metric'
+  const lengthUnit = metric ? 'mm' : 'in'
+  const stressUnit = metric ? 'MPa' : 'psi'
+  const strength = valuesOf(wall)[WALL_FC_KEY]
+  const fc = typeof strength === 'number' ? String(Number(convert(strength, 'psi', stressUnit).toFixed(4))) : ''
 
   return (
     <section className="flex min-w-0 flex-col gap-3" aria-label="Structural wall" data-testid="structural-wall-controls">
@@ -106,13 +123,13 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
       <p className="text-xs text-muted-foreground">Thickness, height and base are this wall's fields above. Every value here is yours: nothing is calculated or filled in for you.</p>
       <FieldGroup className="gap-3">
         <ValueInput id="struct-wall-mark" label="Mark" placeholder="None" value={text(WALL_MARK_KEY)} disabled={!canEdit} onApply={typed(WALL_MARK_KEY, 'the wall mark')} />
-        <ValueInput id="struct-wall-fc" label="Concrete strength f'c (psi)" placeholder="Unspecified" value={fc} disabled={!canEdit} inputMode="decimal"
+        <ValueInput id="struct-wall-fc" label={`Concrete strength f'c (${stressUnit})`} placeholder="Unspecified" value={fc} disabled={!canEdit} inputMode="decimal"
           onApply={(v) => {
             const t = v.trim()
             if (t === '') return write({ [WALL_FC_KEY]: null }, "Clear f'c")
             const n = Number(t)
-            if (!Number.isFinite(n) || n <= 0) return setProblem("f'c is a number of psi above zero. Leave it empty if it isn't specified.")
-            write({ [WALL_FC_KEY]: n }, "Set f'c")
+            if (!Number.isFinite(n) || n <= 0) return setProblem(`Enter a positive strength in ${stressUnit} or leave it blank.`)
+            write({ [WALL_FC_KEY]: convert(n, stressUnit, 'psi') }, "Set f'c")
           }} />
         <ValueInput id="struct-wall-reinf" label="Reinforcement notes" placeholder="None" value={text(WALL_REINF_NOTES_KEY)} disabled={!canEdit} description="Typed by you, as the engineer states it. No bars or spacing are suggested." onApply={typed(WALL_REINF_NOTES_KEY, 'the reinforcement notes')} />
         <Field>
@@ -133,6 +150,29 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
             </NativeSelect>
             <FieldDescription>{`Stored as ${text(WALL_SUPPORT_MODE_KEY) || 'associative'}. A fixed wall keeps its own elevation and says so if the footing top moves.`}</FieldDescription>
           </Field>
+        ) : null}
+        {footingId ? (
+          <>
+            <Field>
+              <FieldLabel htmlFor="struct-wall-align">Across the footing</FieldLabel>
+              <NativeSelect id="struct-wall-align" value={alignment} disabled={!canEdit} onChange={(e) => { const v = e.target.value; if (v === 'center' || v === 'left' || v === 'right') alignTo({ alignment: v }, 'Align the wall on its footing') }}>
+                {alignment === 'as-drawn' ? <option value="as-drawn" disabled>As drawn</option> : null}
+                <option value="center">Centered</option>
+                <option value="left">Left face flush with the footing edge</option>
+                <option value="right">Right face flush with the footing edge</option>
+                {alignment === 'offset' ? <option value="offset" disabled>Off-center by a distance</option> : null}
+              </NativeSelect>
+            </Field>
+            <ValueInput id="struct-wall-offset" label={`Offset from footing centerline (${lengthUnit})`} placeholder="0" value={offsetMm === null ? '' : String(Number(convert(offsetMm, 'mm', lengthUnit).toFixed(4)))} disabled={!canEdit} inputMode="decimal"
+              description="Positive moves left along the footing direction, negative moves right. Clear to center. Moving one wall can separate a joined corner. Check both ends."
+              onApply={(v) => {
+                const t = v.trim()
+                if (t === '') return alignTo({ alignment: 'center' }, 'Center the wall on its footing')
+                const n = Number(t)
+                if (!Number.isFinite(n)) return setProblem(`Enter a signed offset in ${lengthUnit} or clear it to center the wall.`)
+                alignTo({ offsetMm: Math.round(convert(n, lengthUnit, 'mm') * 10) / 10 }, 'Offset the wall on its footing')
+              }} />
+          </>
         ) : null}
         {status.state !== 'ok' && status.state !== 'unlinked' ? <Alert role="status" data-testid="structural-wall-status"><AlertDescription>{status.message}</AlertDescription></Alert> : null}
         {status.footingId && status.state !== 'ok' && status.state !== 'unlinked' && canEdit ? (

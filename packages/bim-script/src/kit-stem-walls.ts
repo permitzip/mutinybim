@@ -1,5 +1,5 @@
 import {
-  WALL_SUPPORT_KEY, planStemWall, planStemWallPerimeter, planWallSupport, wallSupportStatus, isStructuralWall,
+  WALL_SUPPORT_KEY, planStemWall, planStemWallPerimeter, planWallAlignment, planWallSupport, wallSupportStatus, isStructuralWall,
   type StemWallInput, type StructuralWallKind, type SupportStatus, type WallAlignment, type WallSupportMode,
 } from "@permitzip/bim-pack-structural";
 import type { BimElement, Command } from "@permitzip/bim-kernel";
@@ -25,6 +25,11 @@ export interface StemWallSpec {
   readonly topElevation?: Measure;
   /** Where the wall sits across the footing: `center` (default), or `left` / `right` with that face flush with the footing's edge, looking along the wall (toward +x, or +y for a vertical footing). */
   readonly align?: WallAlignment;
+  /**
+   * Any distance of the wall's centerline from the footing's centerline, instead of `align`: positive toward the left of the footing's own
+   * direction (north of an east-running footing, west of a north-running one), negative to the right, e.g. units.in(2). The whole wall must stay over the footing.
+   */
+  readonly offset?: Measure;
   /** The wall's two ends when it covers only part of the footing; both must lie over it. Absent: the whole footing. */
   readonly from?: PlanPoint;
   readonly to?: PlanPoint;
@@ -102,6 +107,7 @@ function inputOf(spec: StemWallSpec | StemWallRunSpec, wallId: string, footingId
   const fc = fcPsi(spec.fc, fail);
   const height = lengthMm(spec.height, "height", fail);
   const top = lengthMm(spec.topElevation, "topElevation", fail);
+  const offset = lengthMm(spec.offset, "offset", fail);
   const from = "from" in spec ? pointMm(spec.from, "from", fail) : undefined;
   const to = "to" in spec ? pointMm(spec.to, "to", fail) : undefined;
   return {
@@ -111,6 +117,7 @@ function inputOf(spec: StemWallSpec | StemWallRunSpec, wallId: string, footingId
     ...(height !== undefined ? { heightMm: height } : {}),
     ...(top !== undefined ? { topElevationMm: top } : {}),
     ...(spec.align !== undefined ? { alignment: spec.align } : {}),
+    ...(offset !== undefined ? { offsetMm: offset } : {}),
     ...(from ? { from } : {}),
     ...(to ? { to } : {}),
     mode: spec.associative === false ? "fixed" : "associative",
@@ -170,4 +177,31 @@ export function wallSupport(ctx: ScriptContext, wallId: string): SupportStatus {
   const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)[WALL_SUPPORT_KEY] : undefined;
   const elements = elementsFor(ctx, [wallId, ...(typeof support === "string" ? [support] : [])]);
   return wallSupportStatus(elements, wall);
+}
+
+export interface AlignWallSpec {
+  readonly wall: string;
+  /** `center`, or `left` / `right` with that face flush with the footing's edge. Give this or `offset`. */
+  readonly align?: WallAlignment;
+  /** Any distance of the wall's centerline from the footing's, positive to the left of the footing's direction (see StemWallSpec.offset). */
+  readonly offset?: Measure;
+}
+
+/**
+ * Move an existing structural wall across its footing to center, to an edge or to any offset that keeps it over the footing. Its
+ * length along the footing and its base are kept. Neighbouring walls are not moved, so a corner moved this way is no longer one shared point.
+ */
+export function alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatus {
+  const fail = (m: string): never => {
+    throw new ScriptRunError(`building.alignWall: ${m}`);
+  };
+  const wall = ctx.model.find(spec.wall);
+  if (!wall) return fail(`${spec.wall} isn't in the model.`);
+  const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)[WALL_SUPPORT_KEY] : undefined;
+  const elements = elementsFor(ctx, [spec.wall, ...(typeof support === "string" ? [support] : [])]);
+  const offset = lengthMm(spec.offset, "offset", fail);
+  const plan = planWallAlignment(elements, spec.wall, { ...(spec.align !== undefined ? { alignment: spec.align } : {}), ...(offset !== undefined ? { offsetMm: offset } : {}) });
+  if (!plan.ok) return fail(plan.reason);
+  for (const command of plan.commands) ctx.edit(command as Command);
+  return wallSupport(ctx, spec.wall);
 }

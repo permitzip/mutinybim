@@ -103,4 +103,37 @@ describe('structural wall controls', () => {
     fireEvent.click(screen.getAllByText('Free from footing').at(-1) as HTMLElement); t.rerender()
     expect(values(t.model, 'sw')['struct.wall_support_id']).toBeUndefined()
   })
+
+  it('moves the wall off-center by a typed distance, refuses one that overhangs, and centers it again when cleared', () => {
+    const planned = inPacks(() => planStemWall(start().elements, { wallId: 'sw', footingId: 'cf1', thicknessMm: 10 * IN, heightMm: 3 * FT }))
+    if (!planned.ok) throw new Error(planned.reason)
+    const s = mount('sw', run(start(), planned.command as Command))
+    const field = () => screen.getByLabelText('Offset from footing centerline (in)')
+    fireEvent.change(field(), { target: { value: '2.5' } }); fireEvent.keyDown(field(), { key: 'Enter' }); s.rerender()
+    const wall = () => s.model.elements.sw as { start: { y: number }; end: { y: number } }
+    expect(wall().start.y).toBeCloseTo(2.5 * IN, 0)
+    expect(values(s.model, 'sw')['struct.wall_offset_mm']).toBeCloseTo(2.5 * IN, 0)
+    fireEvent.change(field(), { target: { value: '30' } }); fireEvent.keyDown(field(), { key: 'Enter' })
+    expect(screen.getByRole('alert').textContent).toMatch(/past the edge/)
+    expect(wall().start.y).toBeCloseTo(2.5 * IN, 0)
+    fireEvent.change(field(), { target: { value: '' } }); fireEvent.keyDown(field(), { key: 'Enter' }); s.rerender()
+    expect(wall().start.y).toBeCloseTo(0, 0)
+    expect(values(s.model, 'sw')['struct.wall_offset_mm']).toBeUndefined()
+  })
+})
+
+it('uses millimetres and MPa on a metric model', () => {
+  const plan = inPacks(() => planStemWall(start().elements, { wallId: 'sw', footingId: 'cf1', thicknessMm: 254, heightMm: 914.4 }))
+  if (!plan.ok) throw new Error(plan.reason)
+  const s = mount('sw', run(start(), plan.command as Command, { type: 'set_model_unit_system', unitSystem: 'metric', expected: 'imperial' }))
+  const enter = (label: string, value: string) => {
+    const field = screen.getByLabelText(label)
+    fireEvent.change(field, { target: { value } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    s.rerender()
+  }
+  enter('Offset from footing centerline (mm)', '75')
+  expect(values(s.model, 'sw')['struct.wall_offset_mm']).toBe(75)
+  enter("Concrete strength f'c (MPa)", '30')
+  expect(values(s.model, 'sw')['struct.wall_fc']).toBeCloseTo(4351.13, 1)
 })

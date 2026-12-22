@@ -77,6 +77,22 @@ describe("building.stemWall", () => {
     });
   });
 
+  it("places a wall off-center by a chosen distance, and moves it later with alignWall, refusing an overhang in words", async () => {
+    const m = await withFooting();
+    await script(m, (ctx) => void building.stemWall(ctx, { id: "sw1", footing: "cf1", thickness: inch(10), height: ft(3), offset: inch(3) }));
+    expect(wallOf(m, "sw1").start.y).toBeCloseTo(3 * IN, 0);
+    expect(wallOf(m, "sw1").values?.["struct.wall_alignment"]).toBe("offset");
+    expect(wallOf(m, "sw1").values?.["struct.wall_offset_mm"]).toBeCloseTo(3 * IN, 1);
+    await script(m, (ctx) => void building.alignWall(ctx, { wall: "sw1", offset: inch(-5) }));
+    expect(wallOf(m, "sw1").start.y).toBeCloseTo(-5 * IN, 0);
+    expect(wallOf(m, "sw1").end.x - wallOf(m, "sw1").start.x).toBeCloseTo(20 * FT, 0);
+    expect(wallOf(m, "sw1").placement.baseSurface).toMatchObject({ elementId: "cf1" });
+    await script(m, (ctx) => void building.alignWall(ctx, { wall: "sw1", align: "center" }));
+    expect(wallOf(m, "sw1").start.y).toBeCloseTo(0, 0);
+    await expect(script(m, (ctx) => void building.alignWall(ctx, { wall: "sw1", offset: inch(9) }))).rejects.toThrow(/past the edge of a .* footing/);
+    await expect(script(m, (ctx) => void building.stemWall(ctx, { id: "sw2", footing: "cf1", thickness: inch(10), height: ft(3), offset: inch(1), align: "left" }))).rejects.toThrow(/not both/);
+  });
+
   it("never moves or resizes the footing, and follows it when its top moves", async () => {
     const m = await withFooting();
     const before = canonicalJson(element(m.head, "cf1"));
