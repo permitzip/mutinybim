@@ -3657,7 +3657,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-doors", sheetId: "sheet-a103", viewId: "view-sched-doors", center: { x: 225, y: 420 } },
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
-      at: { x: 125, y: 569 }, width: 215, textSize: 2.5,
+      at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
       paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
@@ -8965,13 +8965,15 @@ function buildShowcase(modelId: string): ModelState {
       "architecture.keep_out_operator_side": "right",
     } },
     { type: "create_element", elementId: "showcase-ohdoor-wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: pt(100000, 50000), end: pt(112000, 50000) } },
-    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP", "opening.cut_start_mm": 40, "opening.cut_end_mm": 75, "opening.cut_above_mm": 90 } },
     { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "arch.sectional_door" },
+    { type: "create_hosted", elementId: "showcase-ohdoor-control", kind: "opening", openingType: "door", mark: "OH-2", hostId: "showcase-ohdoor-wall", s: 10000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "set_element_class", elementIds: ["showcase-ohdoor-control"], classId: "arch.sectional_door" },
     { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: OVERHEAD_DOOR_SUPPLY_SYSTEM, kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
     // A coordination plan must show the overhead run. The architectural
     // floor-plan template deliberately hides it. Cut through the right track.
     { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Overhead duct at door OH-1", viewType: "floor_plan",
-      crop: { min: pt(102200, 48100), max: pt(109800, 54300) },
+      crop: { min: pt(103700, 48100), max: pt(112300, 54300) },
       props: { level: "Level 1", scale: 24, discipline: "mechanical", viewTopMm: 5000, cutHeightMm: 1200, visualStyle: "hidden_line" } },
     { type: "create_view", viewId: "view-ohdoor-track-section", name: "OH-1 • Section through the track", viewType: "section",
       crop: { min: pt(0, -300), max: pt(4000, 4400) },
@@ -8989,6 +8991,7 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "HEIGHTS ABOVE GARAGE FLOOR", bold: true }] },
       { runs: [{ text: "Headroom limit   3300 mm     /     Bottom of duct   3100 mm" }] },
       { runs: [{ text: "Top of track   3030 mm     /     Door head   2400 mm" }] },
+      { runs: [{ text: "Both doors are 3000 × 2400 mm. OH-1 has 40 mm left, 75 mm right and 90 mm head lining. OH-2 fits its opening without lining." }] },
     ] },
   ]);
 
