@@ -508,6 +508,11 @@ export function ScheduleBuilder({ open, onOpenChange, catalog, formulaEngine, li
           <label className="mutiny-sched-row">
             <Checkbox checked={draft.groups[0]?.totals ?? false} disabled={!draft.groups[0]} onChange={(e) => update({ groups: draft.groups.map((g, k) => (k === 0 ? { ...g, totals: e.target.checked } : g)) })} /> Totals for each group
           </label>
+          {!draft.itemize && !draft.columns.some((c) => (c.kind === "field" || c.kind === "parameter") && c.path === "count") && (
+            <label className="mutiny-sched-row">
+              <Checkbox checked={draft.showAutoCount !== false} onChange={(e) => update({ showAutoCount: e.target.checked })} /> Show automatic Count column
+            </label>
+          )}
           <label className="mutiny-sched-row">
             <Checkbox checked={draft.grandTotals} onChange={(e) => update({ grandTotals: e.target.checked })} /> Grand totals at the bottom
           </label>

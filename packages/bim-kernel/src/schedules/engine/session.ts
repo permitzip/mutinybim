@@ -766,7 +766,7 @@ class Session implements ScheduleSession {
       if (p) plans.push(p);
     }
     let countColumn = plans.findIndex((p) => p.path === "count");
-    if (!definition.itemize && countColumn < 0) {
+    if (!definition.itemize && definition.showAutoCount !== false && countColumn < 0) {
       const usedIds = new Set(plans.map((p) => p.def.id));
       let countId = "count";
       if (usedIds.has(countId)) {
