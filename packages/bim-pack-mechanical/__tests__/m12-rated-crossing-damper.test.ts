@@ -78,6 +78,12 @@ describe("m12 dampers at rated crossings", () => {
     };
     withPackSet(SET, () => {
       expect(hits(checkRouteSpan(placed, DUCT)).map((h) => h.ruleId)).toEqual(["mechanical.smoke_damper_at_smoke_barrier"]);
+      // A preview has no route id. A damper on a different crossing still cannot satisfy it.
+      const parallel = { ...DUCT, start: { x: 0, y: 450 }, end: { x: 8000, y: 450 } };
+      const stacked = { ...DUCT, bottomMm: 2100, topMm: 2400 };
+      for (const span of [parallel, stacked]) {
+        expect(hits(checkRouteSpan(placed, span)).map(h => h.hostId)).toEqual(["corridor", "smoke"]);
+      }
       expect(hits(checkRouteSpan(model, { ...DUCT, serviceId: "domestic_cold_water" }))).toEqual([]);
     });
   });

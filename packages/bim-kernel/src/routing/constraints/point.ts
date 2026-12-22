@@ -71,7 +71,7 @@ export interface CrossingRule extends RouteRuleBase {
   /** What the crossing needs: an id the add-on's check looks for at the crossing, and its words ("fire damper"). */
   readonly requires: { readonly id: string; readonly label: string };
   /** True when something at the crossing already meets it (the damper is there). Absent: never met. */
-  satisfied?(model: ModelState, hit: RouteConstraintHit): boolean;
+  satisfied?(model: ModelState, hit: RouteConstraintHit, span?: RouteSpan): boolean;
   /**
    * Contract 1.12.0 (additive): what Finish places at the crossing — a part
    * type already in the model and the values it takes — or, when there is
@@ -243,7 +243,7 @@ function crossingHits(model: ModelState, span: RouteSpan, rules: readonly Crossi
         message: `${rated} ${boundingElementWords(elements, elementId)}: a ${rule.requires.label} goes here`,
         requires: rule.requires.id,
       };
-      if (rule.satisfied?.(model, hit)) continue;
+      if (rule.satisfied?.(model, hit, span)) continue;
       out.push(hit);
     }
   }

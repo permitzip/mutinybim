@@ -49,6 +49,36 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
     });
   });
 
+  it.each([
+    { arrangement: "parallel", y: 450, elevationMm: 3048 },
+    { arrangement: "stacked", y: 0, elevationMm: 2500 },
+  ])("keeps both crossings on the unprotected $arrangement duct", ({ y, elevationMm }) => {
+    withPackSet(M14_SET, () => {
+      const m = new Log(withDamperType(ratedWalls().head, "t-fsd", "fire_smoke"));
+      m.ok(routeSupply("protected"));
+      const route = routeSupply("second");
+      const added = m.ok({ ...route, elevationMm, points: route.points.map(p => ({ ...p, y })) });
+      const [second] = segmentIds(m.head, added.elements.map(e => e.id));
+      if (!second) throw new Error("Missing second duct");
+      const findings = () => {
+        const engine = new LintEngine(routeCrossingRules);
+        engine.build(m.head);
+        return engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.rule === DUCT_RATED_CROSSING_RULE_ID);
+      };
+      const protect = (prefix: string, y: number, offsetMm: number) => {
+        for (const x of [3000, 5000]) {
+          m.ok({ type: "place_part", partId: prefix + x, typeId: "t-fsd", levelId: "L1", position: { x, y }, offsetMm });
+        }
+      };
+      protect("first-", 0, 3048);
+      expect(findings().map(f => [...f.elementIds].sort()).sort()).toEqual([
+        [second, "corridor"].sort(), [second, "smoke"].sort(),
+      ].sort());
+      protect("second-", y, elevationMm);
+      expect(findings()).toEqual([]);
+    });
+  });
+
   it("a ceiling step reaching down over the duct is a clearance finding with the height to drop to", () => {
     withPackSet(M14_SET, () => {
       const m = ratedWalls("m14-clear");

@@ -34,7 +34,7 @@ export const DUCT_CEILING_CLEARANCE_RULE_ID = "duct-ceiling-clearance";
 export const routeCrossingRules: readonly RuleDef[] = [
   {
     id: DUCT_RATED_CROSSING_RULE_ID,
-    version: 1,
+    version: 2,
     pack: "systems",
     severity: "warning",
     title: "A duct crosses a rated wall or smoke barrier with no damper there",
