@@ -217,7 +217,11 @@ function checkedOutline(raw: readonly SectionPoint[]): CheckedOutline | null {
 
 /** Cross-section area of a beam or column with its own outline, mm², or null when it has none. */
 export function memberSectionAreaMm2(el: BimElement): number | null {
-  if (!memberSectionOutline(el)) return null;
+  const outline = memberSectionOutline(el);
+  if (!outline) return null;
+  // A valid void is no material: the area is the outline's less the void's.
+  const hole = memberSectionHoleOutline(el);
+  if (hole) return netSectionProperties(outline, hole).areaMm2;
   return checkedOutline((el as Beam | Column).sectionOutline!)?.areaMm2 ?? null;
 }
 
@@ -262,7 +266,7 @@ export interface SectionMesh {
  * `end` (top at `zEnd`), as a closed mesh. Each face has its own corners, so
  * 3D shading stays flat; the two end caps are the profile triangulated.
  */
-export function extrudeSection(profile: readonly SectionPoint[], start: Vec2, end: Vec2, zStart: number, zEnd: number): SectionMesh | null {
+export function extrudeSection(profile: readonly SectionPoint[], start: Vec2, end: Vec2, zStart: number, zEnd: number, hole?: readonly SectionPoint[]): SectionMesh | null {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const len = Math.hypot(dx, dy);
@@ -285,6 +289,24 @@ export function extrudeSection(profile: readonly SectionPoint[], start: Vec2, en
     const e1 = vertex(at(b, end, zEnd));
     const e0 = vertex(at(a, end, zEnd));
     indices.push(s0, s1, e1, s0, e1, e0);
+  }
+  if (hole) {
+    // The void's walls run the other way round, so they face into the void. Both caps are the section less the void.
+    const caps = holeCapTriangles(profile, hole);
+    if (!caps) return null;
+    for (const [a, b] of ringEdges(hole)) {
+      const s0 = vertex(at(b, start, zStart));
+      const s1 = vertex(at(a, start, zStart));
+      const e1 = vertex(at(a, end, zEnd));
+      const e0 = vertex(at(b, end, zEnd));
+      indices.push(s0, s1, e1, s0, e1, e0);
+    }
+    for (const [a, b, c] of caps) {
+      const e = [a, b, c].map((q) => vertex(at(q, end, zEnd)));
+      const f = [a, b, c].map((q) => vertex(at(q, start, zStart)));
+      indices.push(e[0] ?? 0, e[1] ?? 0, e[2] ?? 0, f[0] ?? 0, f[2] ?? 0, f[1] ?? 0);
+    }
+    return { positionsMm, indices };
   }
   // Triangulation returns original coordinates. Keep close profile corners
   // distinct even when a cut flange barely projects beyond its stem.
@@ -321,8 +343,11 @@ export function beamSectionFromTop(outline: readonly SectionPoint[]): readonly S
 export function beamSectionMesh(el: Beam, floorMm: number): SectionMesh | null {
   const outline = memberSectionOutline(el);
   if (!outline) return null;
-  const z = beamTopZ(el, floorMm, sectionOutlineBox(outline).depth);
-  return extrudeSection(beamSectionFromTop(outline), el.start, el.end, z.start, z.end);
+  const box = sectionOutlineBox(outline);
+  const z = beamTopZ(el, floorMm, box.depth);
+  // The void moves with the outline, so the top of the section stays the beam's line.
+  const hole = memberSectionHoleOutline(el)?.map((q) => ({ x: q.x, y: q.y - box.maxY }));
+  return extrudeSection(beamSectionFromTop(outline), el.start, el.end, z.start, z.end, hole);
 }
 
 /** A column's plan outline in world mm, turned and placed, counterclockwise, or null when it has no outline of its own. */
@@ -335,8 +360,18 @@ export function columnSectionPlan(el: Column): readonly Vec2[] | null {
   return outline.map((q) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos }));
 }
 
-/** An upright prism over a plan outline (counterclockwise, convex or not) from `z0` to `z1`, as a closed mesh. */
-export function uprightSectionMesh(plan: readonly Vec2[], z0: number, z1: number): SectionMesh | null {
+/** A column's void in world mm, turned and placed like `columnSectionPlan`, counterclockwise, or null when it has none. */
+export function columnSectionHolePlan(el: Column): readonly Vec2[] | null {
+  const hole = memberSectionHoleOutline(el);
+  if (!hole) return null;
+  const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return hole.map((q) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos }));
+}
+
+/** An upright prism over a plan outline (counterclockwise, convex or not) from `z0` to `z1`, as a closed mesh. With `hole` (its plan, inside the outline) the prism is hollow. */
+export function uprightSectionMesh(plan: readonly Vec2[], z0: number, z1: number, hole?: readonly Vec2[] | null): SectionMesh | null {
   if (plan.length < 3 || !(z1 > z0)) return null;
   const positionsMm: number[] = [];
   const indices: number[] = [];
@@ -353,6 +388,23 @@ export function uprightSectionMesh(plan: readonly Vec2[], z0: number, z1: number
     const b1 = vertex(b, z1);
     const a1 = vertex(a, z1);
     indices.push(a0, b0, b1, a0, b1, a1);
+  }
+  if (hole) {
+    const caps = holeCapTriangles(plan, hole);
+    if (!caps) return null;
+    for (const [a, b] of ringEdges(hole)) {
+      const a0 = vertex(b, z0);
+      const b0 = vertex(a, z0);
+      const b1 = vertex(a, z1);
+      const a1 = vertex(b, z1);
+      indices.push(a0, b0, b1, a0, b1, a1);
+    }
+    for (const [a, b, c] of caps) {
+      const top = [a, b, c].map((q) => vertex(q, z1));
+      const bottom = [a, b, c].map((q) => vertex(q, z0));
+      indices.push(top[0] ?? 0, top[1] ?? 0, top[2] ?? 0, bottom[0] ?? 0, bottom[2] ?? 0, bottom[1] ?? 0);
+    }
+    return { positionsMm, indices };
   }
   const tris = capTriangles(plan);
   if (!tris) return null;
@@ -374,7 +426,8 @@ const CONVEX_SECTIONS = new WeakMap<readonly SectionPoint[], readonly (readonly 
  * those don't add up to the section's area, its cap triangles; null when neither does, so a body is never tested
  * with a piece missing. Worked out once per outline array.
  */
-export function convexSections(profile: readonly SectionPoint[]): readonly (readonly SectionPoint[])[] | null {
+export function convexSections(profile: readonly SectionPoint[], hole?: readonly SectionPoint[] | null): readonly (readonly SectionPoint[])[] | null {
+  if (hole) return holeConvexSections(profile, hole);
   const hit = CONVEX_SECTIONS.get(profile);
   if (hit !== undefined) return hit;
   let out: readonly (readonly SectionPoint[])[] | null = null;
@@ -403,11 +456,11 @@ export function convexSections(profile: readonly SectionPoint[]): readonly (read
  * `extrudeSection`'s body as convex pieces: each of `convexSections(profile)` swept the same way, from `start` (top at
  * `zStart`) to `end` (top at `zEnd`). Together they are the member exactly. Empty when the section has none.
  */
-export function sweptSectionPieces(profile: readonly SectionPoint[], start: Vec2, end: Vec2, zStart: number, zEnd: number): readonly SectionPiece[] {
+export function sweptSectionPieces(profile: readonly SectionPoint[], start: Vec2, end: Vec2, zStart: number, zEnd: number, hole?: readonly SectionPoint[] | null): readonly SectionPiece[] {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const len = Math.hypot(dx, dy);
-  const sections = len < 1e-3 ? null : convexSections(profile);
+  const sections = len < 1e-3 ? null : convexSections(profile, hole);
   if (!sections) return [];
   const nx = -dy / len;
   const ny = dx / len;
@@ -422,14 +475,14 @@ export function beamSectionPieces(el: Beam, floorMm: number): readonly SectionPi
   const box = sectionOutlineBox(outline);
   const z = beamTopZ(el, floorMm, box.depth);
   // The top of the section is the beam's top: the stored outline (split once) is lowered by its own top.
-  const pieces = sweptSectionPieces(outline, el.start, el.end, z.start - box.maxY, z.end - box.maxY);
+  const pieces = sweptSectionPieces(outline, el.start, el.end, z.start - box.maxY, z.end - box.maxY, memberSectionHoleOutline(el));
   return pieces.length > 0 ? pieces : null;
 }
 
 /** A column with its own outline as convex pieces (its plan's, turned and placed) from `z0` to `z1`, world mm. Null when it has none. */
 export function columnSectionPieces(el: Column, z0: number, z1: number): readonly SectionPiece[] | null {
   const outline = memberSectionOutline(el);
-  const sections = outline && z1 > z0 ? convexSections(outline) : null;
+  const sections = outline && z1 > z0 ? convexSections(outline, memberSectionHoleOutline(el)) : null;
   if (!sections) return null;
   const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
   const cos = Math.cos(rad);
@@ -514,4 +567,51 @@ export function memberSectionHoleOutline(el: BimElement): readonly SectionPoint[
   if (!outline || !Array.isArray(raw)) return null;
   const hole = counterClockwise(raw as readonly SectionPoint[]);
   return sectionHoleProblem(outline, hole) ? null : hole;
+}
+
+/**
+ * The cap of a section with a void as triangles (corner coordinates, counterclockwise): the convex pieces
+ * (`areaConvexPieces`, outline less void) fanned. Null unless they add up to the net area, so a hollow body is never
+ * capped with a piece missing or across the void.
+ */
+function holeCapTriangles(outline: readonly SectionPoint[], hole: readonly SectionPoint[]): (readonly [SectionPoint, SectionPoint, SectionPoint])[] | null {
+  const want = netSectionProperties(outline, hole).areaMm2;
+  const out: (readonly [SectionPoint, SectionPoint, SectionPoint])[] = [];
+  let got = 0;
+  for (const piece of areaConvexPieces(outline, [hole])) {
+    const ring = piece.filter((q, i) => {
+      const prev = piece[(i + piece.length - 1) % piece.length] ?? q;
+      return Math.hypot(q.x - prev.x, q.y - prev.y) > 1e-6;
+    });
+    const a = ring[0];
+    for (let i = 1; a && i + 1 < ring.length; i++) {
+      const b = ring[i];
+      const c = ring[i + 1];
+      if (!b || !c) continue;
+      got += Math.abs(cross(a, b, c)) / 2;
+      out.push([a, b, c]);
+    }
+  }
+  return want > 0 && Math.abs(got - want) <= 1e-3 + want * 1e-6 ? out : null;
+}
+
+const HOLE_CONVEX_SECTIONS = new WeakMap<readonly SectionPoint[], { readonly profile: readonly SectionPoint[]; readonly out: readonly (readonly SectionPoint[])[] | null }>();
+
+/** `convexSections` for a section with a void: the convex pieces of the outline less the void, worked out once per void. */
+function holeConvexSections(profile: readonly SectionPoint[], hole: readonly SectionPoint[]): readonly (readonly SectionPoint[])[] | null {
+  const hit = HOLE_CONVEX_SECTIONS.get(hole);
+  if (hit && hit.profile === profile) return hit.out;
+  const want = netSectionProperties(profile, hole).areaMm2;
+  const bands = areaConvexPieces(profile, [hole])
+    .map((piece) => piece.filter((q, i) => {
+      const prev = piece[(i + piece.length - 1) % piece.length] ?? q;
+      return Math.hypot(q.x - prev.x, q.y - prev.y) > 1e-6;
+    }))
+    .filter((piece) => piece.length >= 3);
+  const got = bands.reduce((sum, piece) => sum + Math.abs(area2(piece)) / 2, 0);
+  let out: readonly (readonly SectionPoint[])[] | null = null;
+  if (want > 0 && Math.abs(got - want) <= 1e-3 + want * 1e-6) out = bands;
+  else out = holeCapTriangles(profile, hole)?.map((t) => [...t]) ?? null;
+  HOLE_CONVEX_SECTIONS.set(hole, { profile, out });
+  return out;
 }

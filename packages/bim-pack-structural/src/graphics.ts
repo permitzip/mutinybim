@@ -1,4 +1,4 @@
-import { componentPlanOutline, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
+import { componentPlanOutline, columnSectionHolePlan, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, STRUCT_KEYS } from "./frame";
 import { liveLoadRate } from "./live-loads";
@@ -102,6 +102,8 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
       ? [
         { form: "polyline", points: rectPoly(c, ownBox.minX - 12, ownBox.maxX + 12, ownBox.minY - 12, ownBox.maxY + 12, cos, sin), closed: true, pen: "none", fill: "#ffffff" },
         { form: "polyline", points: own, closed: true, pen: "cut", fill: "#222222" },
+        // A hollow column's void is the sheet showing through, outlined as the cut is.
+        ...(columnSectionHolePlan(el) ? [{ form: "polyline" as const, points: columnSectionHolePlan(el) ?? [], closed: true, pen: "cut" as const, fill: "#ffffff" }] : []),
       ]
       : [
         // White background mask under the column section so grid lines break cleanly behind the steel profile.
