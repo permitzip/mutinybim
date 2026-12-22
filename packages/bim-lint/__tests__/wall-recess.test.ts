@@ -61,6 +61,19 @@ describe("one-sided device recess", () => {
     },
   );
 
+  it.each(["switch-single-pole", "switch-three-way", "switch-four-way", "switch-dimmer",
+    "receptacle-nema-6-20r", "receptacle-twist-lock", "hardwired-connection"])(
+    "keeps the same mounting pocket for %s with the identical body", name => {
+      const type = builtinPartType(`builtin:${name}@1`)!.definition;
+      const m = partition();
+      place(m, type);
+      expect(hard(m)).toBe(false);
+      const shallow = partition();
+      place(shallow, { ...type, typeValues: { ...type.typeValues, wall_recess_depth: 19 } });
+      expect(hard(shallow)).toBe(true);
+    },
+  );
+
   it("checks a mechanical box below the insertion and rejects a misdeclared centre", () => {
     const d = device();
     const fits = (offset: number) => {

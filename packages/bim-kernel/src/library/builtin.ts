@@ -42,12 +42,17 @@ function power(id: string, z: Dim, voltage: Dim, poles: number, load: Dim): Part
   return { id, label: "Power", domain: "electrical", systemKind: "power", flowDirection: "in", position: [0, 0, z], direction: [0, 0, 1], shape: "none", voltage, poles, flow: load };
 }
 
-/** Installation of the generic 55 × 95 × 20 mm box, centred at local Z = 60 mm. */
+/** The mounting pocket follows the inset body. The plate stays proud of the face. */
+const inset = { kind: "box", center: [0, -10, 60], size: [55, 20, 95] } as const;
+export const STARTER_WALL_BOX_GEOMETRY = [
+  inset,
+  { kind: "box", center: [0, 3, 60], size: [70, 6, 115] },
+] as const satisfies PartTypeDefinition["geometry"];
 export const STARTER_WALL_BOX_PARAMS = [
-  { ...WALL_RECESS_PARAMS[0], default: 55 },
-  { ...WALL_RECESS_PARAMS[1], default: 95 },
-  { ...WALL_RECESS_PARAMS[2], default: 20 },
-  { ...WALL_RECESS_OFFSET, default: 60 },
+  { ...WALL_RECESS_PARAMS[0], default: inset.size[0] },
+  { ...WALL_RECESS_PARAMS[1], default: inset.size[2] },
+  { ...WALL_RECESS_PARAMS[2], default: inset.size[1] },
+  { ...WALL_RECESS_OFFSET, default: inset.center[2] },
 ] as const satisfies readonly ParamDef[];
 
 const DUPLEX: LibraryEntry = {
@@ -62,10 +67,7 @@ const DUPLEX: LibraryEntry = {
     instanceParams: [text("circuit", "Circuit"), num("load", "Load", "va", { min: 0, default: 180 }), { name: "gfci", label: "GFCI", kind: "boolean", default: false }],
     connectors: [{ ...power("power", 60, p("voltage"), 1, p("load")), position: [0, -20, 60], direction: [0, -1, 0] }],
     // Recessed device box inside the wall (-20..0) + 6 mm proud faceplate (0..+6) so wall-face hosting has zero Z-fighting and unhosted wallMountOf keeps its 20 mm back depth.
-    geometry: [
-      { kind: "box", center: [0, -10, 60], size: [55, 20, 95] },
-      { kind: "box", center: [0, 3, 60], size: [70, 6, 115] },
-    ],
+    geometry: STARTER_WALL_BOX_GEOMETRY,
     symbol: [
       { kind: "circle", center: [0, 2.0], radius: 1.5, fill: "mask", pen: "medium", units: "paper" },
       { kind: "line", from: [-0.6, 0], to: [-0.6, 3.35], pen: "medium", units: "paper" },
