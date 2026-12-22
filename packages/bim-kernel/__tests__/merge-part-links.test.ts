@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
+// SPDX-License-Identifier: Apache-2.0
 import {
   DEFAULT_SETTINGS, asElementId, asRevision, commandSchema, landMergePart,
   planBranchMergeInto, planCommit, resolveThreeWayMerge, threeWayMerge, validateModel, withUpgradePolicy,
@@ -114,4 +114,31 @@ test("disjoint port changes do not loosen the guard on service ownership", () =>
   const plan = threeWayMerge(at(base), ours, theirs, [b], [b]);
   expect(plan.writes).toEqual([]);
   expect(plan.conflicts[0]?.fields?.map(field => field.path)).toEqual(["feeds", "served"]);
+});
+
+test("keeping an existing peer cannot silently omit the other end of a join or disconnect", () => {
+  const joined = commit(target, { type: "join_parts", a: { elementId: b, port: "b" }, b: right });
+  for (const [before, after] of [[base, source], [joined, target]] as const) {
+    for (const [held, other] of [[b, c], [c, b]] as const) {
+      const plan = planBranchMergeInto({
+        base: at(before), target: at(before), source: at(after), changedOnTarget: [], changedOnSource: [b, c],
+        resolutions: [{ elementId: held, choose: "ours" }],
+      });
+      expect(plan.conflicts).toMatchObject([{ elementId: other, kind: "connection", dependentIds: [held] }]);
+      expect(plan.writes).toEqual([]);
+    }
+  }
+  const neither = planBranchMergeInto({ ...sides, resolutions: [b, c].map(elementId => ({ elementId, choose: "ours" as const })) });
+  expect(neither.conflicts).toEqual([]);
+  expect(neither.writes).toEqual([]);
+});
+
+test("a rebase resolution must leave complete, reciprocal endpoints", () => {
+  const competing = (id: typeof b) => id === b ? { ...middle, links: { a: right } } : at(base)(id);
+  for (const value of [{ a: null }, { a: right }]) {
+    const plan = resolveThreeWayMerge(at(base), at(target), competing, [b], [a, b], [{ elementId: b, field: "links", choose: "custom", value }]);
+    expect(plan.conflicts).toMatchObject([{ elementId: b }]);
+    expect(plan.writes).toEqual([]);
+    expect(plan.autoMerged ?? []).toEqual([]);
+  }
 });

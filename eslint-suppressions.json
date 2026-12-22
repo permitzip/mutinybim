@@ -1065,11 +1065,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/branches/merge-refs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/branches/merge.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 12

@@ -2,7 +2,7 @@ import type { Changeset } from "../changeset";
 import type { BimElement, ElementId, ModelSettings, ModelState } from "../types";
 import { resolveMergeConflicts, sameMergeContent, threeWayMerge, threeWayMergeSettings } from "./merge";
 import { mergeTargetLocks } from "./merge-locks";
-import { mergeElementName, requiredMergeIds } from "./merge-refs";
+import { mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
 import { boundedConflict, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
 import type { Connection } from "../types";
@@ -215,6 +215,15 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
     if (stranded.size > 0) {
       writes = writes.filter((w) => !stranded.has(w.elementId));
       autoMerged = autoMerged.filter((id) => !stranded.has(id));
+    }
+  }
+
+  if (resolutions.length && !conflicts.length) {
+    const joints = resolvedJointConflicts(input.target, writes);
+    if (joints.blocked.size) {
+      conflicts.push(...joints.conflicts);
+      writes = writes.filter(w => !joints.blocked.has(w.elementId));
+      autoMerged = autoMerged.filter(id => !joints.blocked.has(id));
     }
   }
 
