@@ -12,9 +12,9 @@
  * Fails before the fix: the cold inlet carries 4.4 gpm, labelled "all its
  * fixtures at once", while the hot outlet carries 5.7 gpm.
  */
-import { DEFAULT_SETTINGS, planCommit, type Command, type ElementId, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, diagramNodes, planCommit, type Command, type ElementId, type ModelState, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
-import { plumbingStarterTypes, type PipeSystemSizing } from "../src";
+import { plumbingDiagramGraph, plumbingStarterTypes, type PipeSystemSizing } from "../src";
 
 const registry = builtinCalcRegistry();
 const FT = 304.8;
@@ -152,6 +152,11 @@ describe("#288: a heater's cold inlet sizes on the flow of the hot side it feeds
     ["a plate heat exchanger", () => ({ typeId: "t:hx", def: HEAT_EXCHANGER })],
   ])("%s with a 4.5 WSFU hot side: the cold inlet carries the hot outlet's 5.7 gpm, not a one-fixture cap", (_name, heater) => {
     const m = heaterModel(heater());
+    // A cold-only view must still follow changes to the hot fixtures that feed its inlet label.
+    const graph = plumbingDiagramGraph(m.elements, { systemKinds: ["domestic_cold_water"] });
+    const inlet = diagramNodes(graph).find((n) => n.elementId === "wh");
+    expect(inlet?.lines.map((l) => l.text)).toContain("4.5 WFU");
+    expect(graph.reads).toContain("f1");
     const cw = size(m, "sys-cw");
     const hw = size(m, "sys-hw");
     const outlet = hw.proposals.find((p) => p.segmentId === "hw1-s1");
