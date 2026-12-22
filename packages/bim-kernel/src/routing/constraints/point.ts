@@ -277,9 +277,13 @@ function crossingMatch(model: ModelState, span: RouteSpan, hosts: readonly Route
     const body = partFootprint(type, part);
     let found: ElementId | null = null;
     for (const id of nearby) {
-      const outline = lineJoinsOf(model.elements, id)?.outline;
-      if (!outline) return null;
-      if (convexIntersectionArea(body, outline) <= 0) continue;
+      const join = lineJoinsOf(model.elements, id);
+      if (!join) return null;
+      // A short member's miters can fold its outline. The two parallel
+      // faces form a convex trapezoid only while both still run forward.
+      const { startLeft, startRight, endLeft, endRight } = join.faces;
+      if (!(endLeft > startLeft && endRight > startRight)) return null;
+      if (convexIntersectionArea(body, join.outline) <= 0) continue;
       if (found !== null) return null;
       found = id;
     }

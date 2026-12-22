@@ -12,7 +12,8 @@
  * Fails on round 13's code: Mechanical had no route lint rules
  * (`lint/route-crossings.ts` didn't exist).
  */
-import { asElementId, type PartInstance } from "@permitzip/bim-kernel";
+import { FIRE_RESISTANCE_KEY } from "@permitzip/bim-pack-architecture";
+import { asElementId, lineJoinsOf, type PartInstance } from "@permitzip/bim-kernel";
 import { checkRouteSpan, routeFinishPlan } from "@permitzip/bim-kernel/rated-routes";
 import { withPackSet } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -130,6 +131,25 @@ describe("m14 lint: rated crossings and ceiling clearance on touched ducts", () 
       engine.build(m.head);
       const findings = engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.rule === DUCT_RATED_CROSSING_RULE_ID);
       expect(findings.map(f => f.elementIds.find(id => id === "corridor" || id === "smoke")).sort()).toEqual(needed);
+    });
+  });
+
+  it("leaves the attribution open when a competing short wall folds across its own miter", () => {
+    withPackSet(M14_SET, () => {
+      const m = new Log(withDamperType(ratedWalls("folded").head, "t-fsd", "fire_smoke"));
+      const wall = (elementId: string, x: number, y: number, endX: number, endY: number) => m.ok({
+        type: "create_element", kind: "wall", elementId, levelId: "L1", size: { heightMm: 3500, thicknessMm: 200 },
+        placement: { kind: "line", start: { x, y }, end: { x: endX, y: endY } },
+        ...(elementId === "short" ? { values: { [FIRE_RESISTANCE_KEY]: 1 } } : {}),
+      });
+      wall("short", 3500, -60, 3500, 60);
+      wall("first", 3500, -60, 4200, -60);
+      wall("last", 3500, 60, 4200, 60);
+      expect(lineJoinsOf(m.head.elements, "short")?.faces).toMatchObject({ startRight: 100, endRight: 20 });
+      m.ok({ type: "place_part", partId: "fsd", typeId: "t-fsd", levelId: "L1", position: { x: 3000, y: 0 }, offsetMm: 3048 });
+      const added = m.ok(routeSupply("air"));
+      const ids = segmentIds(m.head, added.elements.map(e => e.id));
+      expect(routeFinishPlan(m.head, ids, "check").placed.map(hit => hit.hostId)).toEqual(["corridor", "short", "smoke"]);
     });
   });
 
