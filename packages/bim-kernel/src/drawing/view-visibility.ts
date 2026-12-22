@@ -12,6 +12,7 @@ import { kindRowOf, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
 import { elementLook } from "../categories/element";
+import { componentBaseMm, componentHeightMm, keepsOwnHeight } from "../elements/component-box";
 import { elementSolid, kindHasBody } from "./solids";
 import { columnVerticalSpan } from "../placement/top-tie";
 
@@ -282,14 +283,21 @@ function cachedHeightRange(model: ModelState, el: BimElement, floorMm: number): 
 }
 
 /**
- * A framing or foundation member's heights from its class body, measured from its own level's floor; null for any other
- * element or one with no body. Only the plan's own range test reads it: work on other levels still reaches into a plan
+ * A framing or foundation member's heights from its class body, or a standing component's from its box, measured from
+ * its own level's floor; null for any other element or one with no body. Only the plan's own range test reads it: work on other levels still reaches into a plan
  * by `otherLevelReach`, as it always has.
  */
 function memberHeightRange(model: ModelState, el: BimElement): [number, number] | null {
   if (!RANGE_CLIPPED_MEMBER_KINDS.has(el.kind)) return null;
-  const solid = elementSolid(model, el, ownFloor(model, el, 0));
-  if (!solid) return null;
+  const floor = ownFloor(model, el, 0);
+  const solid = elementSolid(model, el, floor);
+  if (!solid) {
+    // A standing piece has no class body: its box says how high it reaches, as in 3D.
+    const height = el.kind === "component" && keepsOwnHeight(el.category) ? componentHeightMm(el) : null;
+    if (el.kind !== "component" || height === null) return null;
+    const base = floor + componentBaseMm(el);
+    return [base, base + height];
+  }
   let lo = Infinity;
   let hi = -Infinity;
   const take = (z: number) => {
