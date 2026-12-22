@@ -5982,6 +5982,7 @@ const authoredRecipes = defineRecipes([
       "Check and preview the verify-saved-edit example on Showcase. Expect two new records, a draft note on G-025 and its Storybook entry.",
       "After approval, use apply_with.args unchanged. Compare verification.evidence.read_revision and saved_revision. A verification_note means the save could not be verified.",
       "Review different_values, missing or additional IDs and introduced findings. If anything differs, inspect the saved model before reporting success.",
+      "On a fresh disposable Showcase, ask mutiny agent to run the same example with largeEdit set to true. Preview 60 numbered notes. After approval, compare the agent's partial read with notes 01 through 60 on the reopened G-025.",
     ],
     uses: ["ctx.edit", "ctx.report", "documents.sheet"],
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],

@@ -507,6 +507,25 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(boxes.at(-1)!.bottom).toBeLessThanOrEqual(Math.max(...ys) - 4);
   }, 120_000);
 
+  it("verify-saved-edit prints all 60 numbers on G-025 when the saved answer lists only 50 ids", async () => {
+    const run = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["verify-saved-edit"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { largeEdit: true },
+    });
+    expect(run.ok).toBe(true);
+    expect(run.applied?.changedIdCount).toBeGreaterThanOrEqual(60);
+    expect(run.applied?.changedIds).toHaveLength(50);
+    const blocks = buildSheetSceneFor(run.model, "sheet-g025-title", { projectName: "Showcase" }).textBlocks ?? [];
+    const notes = blocks.filter(b => b.itemId.startsWith("note-saved-edit-exercise-")).sort((a, b) => a.origin.x - b.origin.x);
+    expect(notes).toHaveLength(60);
+    for (const [i, note] of notes.entries()) {
+      expect(note.layout.lines).toHaveLength(1);
+      const line = note.layout.lines[0]!;
+      expect(line.pieces.map(p => p.text).join("")).toBe(String(i + 1).padStart(2, "0"));
+      expect(note.origin.x + line.right).toBeLessThan(notes[i + 1]?.origin.x ?? 336);
+      expect(note.origin.y + note.layout.height).toBeLessThan(201);
+    }
+  }, 120_000);
+
   it("plan-picks creates its own crossing without replacing the Showcase review plan", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["plan-picks"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
