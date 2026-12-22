@@ -702,7 +702,7 @@ Checks each fan cooling unit against IECC 2021 C403 from its published data: air
 energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport
 ```
 
-Topics: energy code, IECC, IECC 2021, C403, economizer, economizer required, 54,000 Btu/h, relief air, high limit, demand control ventilation, DCV, energy recovery, ERV, minimum efficiency, SEER2, IEER, EER, fan power, fan horsepower, damper leakage, optimum start, automatic start, setback, electric resistance heat, COMcheck, compliance, rooftop unit, RTU, climate zone
+Topics: energy code, IECC, IECC 2021, C403, economizer, economizer required, 54,000 Btu/h, relief air, high limit, demand control ventilation, DCV, energy recovery, ERV, minimum efficiency, SEER2, IEER, EER, fan power, fan horsepower, damper leakage, optimum start, automatic start, setback, electric resistance heat, COMcheck, compliance, climate zone
 
 Search phrases: does this rooftop unit need an economizer, hvac energy code check, comcheck mechanical, is demand control ventilation required, equipment efficiency meets code
 
