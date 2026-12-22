@@ -9,6 +9,7 @@ import { OPT_IN_EXAMPLE_SOURCES } from "./examples.generated";
 import { namespacePage, type KitNamespaceQueryResult, type NamespacePageOptions } from "./namespace-page";
 import { stepRefusal } from "./output";
 import { CONTROL_DECLARATIONS, CONTROL_ENTRIES } from "./reference-controls";
+import { SEQUENCE_DECLARATIONS, SEQUENCE_ENTRIES } from "./reference-sequence";
 import { KIT_ENTRIES as BASE_KIT_ENTRIES, KIT_NAMESPACE_SEARCH_PREFIXES, KIT_RECIPES, type KitEntry, type KitRecipe } from "./reference-entries";
 
 /**
@@ -207,6 +208,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
   },
   {
+    name: "thermal.unitAirStates",
+    summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
+    topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
+    searchPhrases: ["state point table", "leaving air temperature by mode", "which energyplus object is the coil", "is the simulation out of date", "dehumidification with reheat results"],
+    signature: "unitAirStates(ctx: ScriptContext, unit: string | { id: string }): UnitAirStatesSummary",
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const units = ctx.model.ofKind("part").filter((p) => p.mark === "RTU-1");\n    const [unit] = units;\n    if (!unit || units.length !== 1) {\n      ctx.report("RTU-1 air states", { issue: unit ? "More than one part is marked RTU-1. Select a unit by ID." : "Place RTU-1 first." });\n      return;\n    }\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
+  },
+  {
     name: "thermal.verifyEquipmentCutSheet",
     summary: "Synchronously verify every `PerformanceCurve` authored on a `part_type` and its composable `sections` (structural validity, physical bounds, monotonicity, and optional manufacturer cut-sheet operating points).",
     topics: ["thermal", "energyplus", "cut sheet", "verify", "curve", "performance curve", "chiller", "fan", "coil", "monotonic", "part_type", "sections"],
@@ -281,8 +290,8 @@ const EXTRA_MECHANICAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "mechanical.createSchematicView",
-    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.",
-    topics: ["mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "control point tags", "view"],
+    summary: "Create a live composable mechanical schematic view (`\"hydronic_schematic\"` or `\"hvac_system_schematic\"`) via `create_view` with `showInternalSections`, `showControls`, and `systemScope` diagram hints. A unit whose part has an air path (`parts.unitAirPath`) draws as a cutaway; one that keeps its design load (`mechanical.selectUnit` with `saveToUnit`) also gets numbered air states, airflows at its openings and a table of them, solved from its capacity tables each time. The HVAC system schematic also tags the model's control points (`controls.addPoints`) at their devices, with a signal line to each controller.",
+    topics: ["airside schematic", "unit schematic", "state points", "air states", "mechanical", "hvac", "schematic", "diagram", "hydronic_schematic", "hvac_system_schematic", "cutaway", "sections", "controls", "control point tags", "view"],
     signature: "createSchematicView(ctx: ScriptContext, spec: CreateMechanicalSchematicViewSpec): CreateMechanicalSchematicViewResult",
     example: `import { defineScript, mechanical } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true },\n  parameters: {},\n  run(ctx) {\n    mechanical.createSchematicView(ctx, { kind: "hvac_system_schematic", name: "HVAC System Schematic", showInternalSections: true, showControls: true });\n  },\n});\n`,
   },
@@ -295,6 +304,7 @@ export const KIT_ENTRIES: readonly KitEntry[] = [
   ...EXTRA_BUILDING_ENTRIES,
   ...EXTRA_MECHANICAL_ENTRIES,
   ...CONTROL_ENTRIES,
+  ...SEQUENCE_ENTRIES,
   ...EXTRA_THERMAL_ENTRIES,
 ];
 
@@ -1649,7 +1659,47 @@ export function searchReference(query: string, requestedLimit?: number): readonl
 }
 
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
-const KIT_PRELUDE = `/** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
+const KIT_PRELUDE = `/** \`parts.unitAirPath\`: what the submitted unit has, in the order the air meets it. */
+export interface UnitAirPathSpec {
+  /** Fan before (\`blow_through\`) or after (\`draw_through\`) the cooling coil. */
+  readonly fan: "blow_through" | "draw_through";
+  /** True: the outdoor and return dampers modulate for free cooling. False: a fixed minimum outdoor position. */
+  readonly economizer: boolean;
+  /**
+   * Outdoor dry bulb (°F) and enthalpy (Btu/lb) above which the economizer returns to minimum outdoor air. The sequence of
+   * operation and the energy model both read these. Leave out what the unit's controls don't state.
+   */
+  readonly economizerHighLimitF?: number;
+  readonly economizerHighLimitBtuLb?: number;
+  /** One motor linked to both economizer dampers, or a motor on each. Leave out when the product data doesn't say. */
+  readonly damperActuators?: "linked" | "separate";
+  /** How extra air leaves the unit. Leave out when the unit has no relief. */
+  readonly relief?: "barometric" | "powered";
+  readonly filterMerv?: number;
+  /** A coil after the cooling coil that puts heat back to hold humidity. */
+  readonly reheat?: "hot_gas" | "electric";
+  readonly heat?: "electric" | "gas";
+  /** Compressor stages. Leave out when the product data doesn't say. */
+  readonly coolingStages?: number;
+  /** Where duct smoke detectors are. */
+  readonly smokeDetectors?: readonly ("supply" | "return")[];
+  /**
+   * The unit's duct connectors. Supply and return default to \`sa\` and \`ra\`. Name the outdoor air and relief
+   * connectors when the type has them: the coil load calculation starts the outdoor air at its connector.
+   */
+  readonly connectors?: { readonly supply?: string; readonly return?: string; readonly outdoor?: string; readonly relief?: string };
+}
+
+type SavedAnalysis = Extract<EditCommand, { type: "save_analysis_result" }>;
+export interface UnitAirStatesSummary {
+  readonly status: "current" | "out_of_date" | "not_simulated";
+  readonly run: string | null;
+  readonly values: Readonly<SavedAnalysis["values"]>;
+  readonly parts: Readonly<NonNullable<SavedAnalysis["parts"]>>;
+  readonly notes: readonly string[];
+}
+
+/** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
   readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
@@ -2935,6 +2985,9 @@ export interface AnchorAssemblyRead {
   readonly findings: readonly AnchorFinding[];
 }
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
+type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
+type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
+type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
 export type PartReloadPoint = { readonly x: Measure; readonly y: Measure; readonly z: Measure };
@@ -5655,6 +5708,117 @@ export interface MechanicalSystemDesignSpec {
   readonly existing?: "apply" | "keep";
   readonly sizing?: { readonly frictionInPer100Ft?: number; readonly maxVelocityFpm?: number; readonly maxAspectRatio?: number } | null;
 }
+export type RtuPointTag = "SF-CMD" | "SF-STS" | "SAT" | "ZT" | "ZCO2" | "OA-CMD";
+export type RtuFanProof = "differential-pressure" | "airflow-switch" | "unassigned";
+
+export interface RtuDrawingSpec {
+  readonly equipmentId: string;
+  /** First number for the five consecutive BA sheets. Defaults to 101. */
+  readonly start?: number;
+}
+
+export interface RtuDrawingSet {
+  /** False when the same five live drawings already exist. */
+  readonly created: boolean;
+  readonly sheets: readonly { number: string; name: string; sheetId: string; viewId: string }[];
+}
+
+export interface RtuReviewSpec {
+  readonly equipmentId: string;
+  /** Simulated input for one fan proof check. No device is read or commanded. */
+  readonly proof?: {
+    readonly request: boolean;
+    readonly feedback: "on" | "off" | "unknown";
+    readonly delayElapsed: boolean;
+  };
+}
+
+export interface RtuConfigureSpec {
+  readonly equipmentId: string;
+  readonly controllerId: string;
+  readonly expectedVersion?: number | null;
+  readonly changes: {
+    readonly fanProof?: RtuFanProof;
+    readonly exhaustId?: string;
+    readonly bacnet?: { readonly deviceId?: number; readonly instances?: Readonly<Record<string, number>> };
+    readonly network?: string;
+    readonly sensorId?: string;
+    readonly spaceId?: string;
+    /** Supply only the tags being changed. An empty string clears a channel. */
+    readonly channels?: Readonly<Partial<Record<RtuPointTag, string>>>;
+  };
+}
+
+export interface RtuControlPoint {
+  readonly id: string;
+  readonly tag: RtuPointTag;
+  readonly name: string;
+  readonly io: "AI" | "AO" | "BI" | "BO";
+  readonly channel: string;
+  readonly sourceId: string | null;
+  readonly mapped: boolean;
+  readonly unit: string;
+  readonly trend: string;
+  readonly check: string;
+}
+
+export interface RtuSimulation {
+  readonly steps: readonly { atSec: number; mode: string; outputs: Readonly<Record<string, number | boolean | string | null>> }[];
+  readonly events: readonly { atSec: number; id: string; state: string }[];
+  readonly samples: readonly { atSec: number; tag: string; value: number | boolean | string | null; quality: string }[];
+}
+
+export interface RtuReview {
+  readonly version: number | null;
+  readonly integration: {
+    readonly fanProof: RtuFanProof;
+    readonly exhaustMark: string;
+    readonly exhaustCfm: number | null;
+    readonly exhaustId: string;
+    readonly authority: "DDC requests / OEM outputs";
+  };
+  readonly bacnet: {
+    readonly deviceId: number | null;
+    readonly points: readonly {
+      tag: string; name: string; objectType: string; instance: number; property: string; access: string; unit: string;
+      channel: string; priority: number | null; mapped: boolean; description: string; owner: string;
+    }[];
+    readonly csv: string;
+  };
+  readonly operation: {
+    readonly sequence: readonly { id: string; title: string; text: string }[];
+    readonly alarms: readonly { id: string; tag: string; priority: string; delaySec: number; condition: string; response: string; latched: boolean }[];
+    readonly trends: readonly { tag: string; method: string; intervalSec: number; retentionDays: number }[];
+    readonly tests: readonly { id: string; title: string; procedure: string; expected: string; actual: string; passed: boolean }[];
+  };
+  readonly equipmentId: string;
+  readonly mark: string;
+  readonly controllerId: string | null;
+  readonly controllerMark: string;
+  readonly network: string;
+  readonly sensorId: string | null;
+  readonly spaceId: string | null;
+  readonly confirmed: boolean;
+  readonly sensors: readonly { readonly id: string; readonly mark: string; readonly spaceId: string | null; readonly space: string; readonly eligible: boolean }[];
+  readonly spaces: readonly { readonly id: string; readonly name: string }[];
+  readonly schedule: string;
+  readonly sequence: string;
+  readonly points: readonly RtuControlPoint[];
+  readonly airflow: {
+    readonly ratedCfm: number | null;
+    readonly outdoorCfm: number | null;
+    readonly connectedCfm: number | null;
+    readonly differenceCfm: number | null;
+    /** Design assumptions for individual spaces, separate from connected outlet flow. */
+    readonly assumed: readonly { readonly spaceId: string; readonly cfm: number }[];
+    readonly returnCfm: number | null;
+    readonly grilles: readonly { readonly id: string; readonly levelId: string; readonly mark: string; readonly cfm: number | null; readonly spaceId: string | null }[];
+    readonly outlets: readonly { readonly id: string; readonly levelId: string; readonly mark: string; readonly cfm: number | null; readonly spaceId: string | null }[];
+  };
+  readonly issues: readonly string[];
+  readonly csv: string;
+  readonly proof: "pass" | "pending" | "mismatch" | "inconclusive";
+}
 export interface SizeDuctsSpec {
   readonly system?: string; readonly segments?: readonly string[]; readonly cfm?: number; readonly shape?: "rect" | "round";
   readonly systemKind?: string; readonly holdHeight?: Measure | number;
@@ -6023,6 +6187,8 @@ export interface UnitSelectionSpec {
     readonly outdoorAir?: Measure | number;
     readonly airflow?: Measure | number;
   };
+  /** Also keep the cooling conditions, loads and humidity setpoint on the placed unit (\`design_*\` values), for the air states an \`hvac_system_schematic\` draws. */
+  readonly saveToUnit?: boolean;
 }
 
 export type UnitSelectionStatus = "pass" | "fail" | "not_verified";
@@ -7667,7 +7833,7 @@ export interface LinkMechanicalSystemsResult {
   readonly role?: string;
   readonly members: readonly { readonly elementId: string; readonly connector?: string }[];
 }
-${CONTROL_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
+${CONTROL_DECLARATIONS}${SEQUENCE_DECLARATIONS}export type MechanicalSchematicViewKind = "hydronic_schematic" | "hvac_system_schematic";
 export interface CreateMechanicalSchematicViewSpec {
   readonly kind: MechanicalSchematicViewKind;
   readonly name?: string;
