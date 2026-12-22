@@ -6,6 +6,7 @@
  * the datum as one piece, and an 8" branch is tapped 6" above the datum line.
  */
 import { levelElevationOf, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { checkRouteLegs } from "@permitzip/bim-kernel/rated-routes";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
   RISER_DATUM_BRANCH,
@@ -43,6 +44,11 @@ describe("Showcase M-204: a supply riser through a datum level", () => {
     expect(tap).toBeDefined();
     expect(low.start.z + tap!.host!.s).toBeCloseTo(levelElevationOf(m.elements, RISER_DATUM_LEVEL) + RISER_DATUM_TAP_ABOVE_MM, 0);
     expect(m.elements[`${RISER_DATUM_BRANCH}-s1`]?.kind).toBe("run_segment");
+  });
+
+  it("only the barrier at the ceiling datum intersects the supply branch", () => {
+    const [leg] = checkRouteLegs(m, [`${RISER_DATUM_BRANCH}-s1`]);
+    expect(leg?.hits.map(hit => hit.hostId)).toEqual(["m204-barrier"]);
   });
 
   it("keeps the isolated riser off the two building air schematics", () => {

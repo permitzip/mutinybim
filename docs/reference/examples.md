@@ -18990,6 +18990,31 @@ export default defineScript({
 });
 ```
 
+## Check rated wall crossings across levels
+
+Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.
+
+Run it: `npm run example -- rated-wall-elevations --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/rated-wall-elevations.ts`](../../packages/bim-script/examples/rated-wall-elevations.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** On Showcase M-204 the branch rises above one wall and crosses another.
+ * This read-only check returns one warning, at the ceiling-level barrier. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const found = checks.clashes(ctx, {
+      ids: ["m204-branch-s1"], onlyRules: ["duct-rated-crossing"], scope: "all", includeLinked: false,
+    });
+    ctx.report("M-204 rated crossings", found.map(f => ({ elements: f.elementIds, message: f.message })));
+  },
+});
+```
+
 ## Ducts through wall openings
 
 A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.

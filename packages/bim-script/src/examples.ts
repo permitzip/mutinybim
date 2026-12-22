@@ -1386,6 +1386,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "rated-wall-elevations",
+    title: "Check rated wall crossings across levels",
+    fixture: "showcase",
+    builds: "Checks the M-204 branch at both wall crossings. The duct crosses the ceiling barrier and passes above the short wall on its own level.",
+    topics: ["duct-rated-crossing", "rated wall", "fire damper", "elevation", "level", "checks.clashes", "M-204"],
+  },
+  {
     name: "duct-through-wall-opening",
     title: "Ducts through wall openings",
     builds: "A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.",
