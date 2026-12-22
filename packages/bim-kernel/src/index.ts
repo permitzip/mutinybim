@@ -171,6 +171,7 @@ export * from "./drawing/detail-check";
 export * from "./drawing/detail-staleness";
 export { NOTE_FONT_FACES, NOTE_FONT_FILES } from "./annotation/font-metrics.generated";
 export * from "./organization/model";
+export { phaseStandingOf, type PhaseStanding, type Standing } from "./organization/standing";
 export { explicitGroupMemberIds } from "./organization/members";
 export * from "./organization/rules";
 export * from "./organization/existing-conditions";
