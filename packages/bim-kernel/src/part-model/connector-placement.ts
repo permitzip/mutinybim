@@ -1,7 +1,7 @@
 import type { RevolveOp } from "@permitzip/bim-geometry";
 import { localBounds, resolveConnectors, resolveDim, resolveGeometry, type PartTypeDefinition } from "../parts";
 import { partGeometryReady, partMesh } from "./engine";
-import { allPlanes, inFrame, resolvePartModel, type ResolvedPartModel } from "./resolve";
+import { allPlanes, boundsOf, inFrame, resolvePartModel, type ResolvedPartModel } from "./resolve";
 import { isSolidProgramModel } from "./schema-3";
 import { definitionTypes } from "./types-table";
 
@@ -149,52 +149,62 @@ function onExteriorFace(mesh: ReturnType<typeof partMesh>, c: PlacedConnectorFra
   return false;
 }
 
-// Without a mesh, a complete turn still proves that a radial edge at the
-// end of a profile sweeps a flat cap. Check its centre in the sketch frame,
-// independent of the tilt of the axis or the direction the edge was drawn.
-function onTurnedCap(op: RevolveOp, c: PlacedConnectorFrame): boolean {
+// A complete turn sweeps each radial end edge into a flat cap. At its
+// centre the sketch gives a more stable normal than the triangles meeting
+// there. Elsewhere return undefined and defer to the mesh.
+function turnedCapFacing(op: RevolveOp, c: PlacedConnectorFrame): boolean | undefined {
   const loop = op.loops[0];
-  if (!loop || op.loops.length !== 1 || op.endDeg - op.startDeg !== 360) return false;
+  if (!loop || op.loops.length !== 1 || op.endDeg - op.startDeg !== 360) return;
   const [u, v] = op.axisPoint, [du, dv] = op.axisDirection;
   const { uAxis, vAxis } = op.frame;
   const facing = c.direction.reduce((sum, x, i) => sum + x * (du * (uAxis[i] ?? 0) + dv * (vAxis[i] ?? 0)), 0);
-  if (Math.abs(facing) < 1e-4) return false;
   const tol = 1e-6;
+  // BIMScript stores sketch coordinates to a micron. Allow that rounding
+  // only on the edge's axial projection, never on the hole or centre.
+  const grid = 0.001;
+  const rounded = loop.every(point => point.every(x => Math.abs(x - Math.round(x / grid) * grid) <= tol));
+  const edgeTolMm = tol + (rounded ? grid * (Math.abs(du) + Math.abs(dv)) : 0);
   const profile = loop.map(([a, b]) => ({
-    along: ((a - u) * du + (b - v) * dv) * Math.sign(facing),
+    along: (a - u) * du + (b - v) * dv,
     radius: (b - v) * du - (a - u) * dv,
   }));
-  // The solid engine rejects profiles which cross the rotation axis.
-  if (profile.some(p => p.radius < -tol) && profile.some(p => p.radius > tol)) return false;
-  const end = profile.reduce((max, p) => Math.max(max, p.along), -Infinity);
-  return profile.some(({ along, radius }, i) => {
-    if (Math.abs(radius) > tol || end - along > tol) return false;
-    const neighbours = [profile[(i + 1) % loop.length], profile[(i + loop.length - 1) % loop.length]];
-    if (!neighbours.some(p => p && end - p.along <= tol && Math.abs(p.radius) > tol)) return false;
+  if (profile.some(p => p.radius < -tol) && profile.some(p => p.radius > tol)) return;
+  const lo = profile.reduce((min, p) => Math.min(min, p.along), Infinity);
+  const hi = profile.reduce((max, p) => Math.max(max, p.along), -Infinity);
+  if (hi - lo <= 2 * edgeTolMm) return;
+  for (const [i, { along, radius }] of profile.entries()) {
     const point = loop[i];
-    if (!point) return false;
+    if (!point || Math.abs(radius) > tol) continue;
+    const normal = hi - along <= edgeTolMm ? 1 : along - lo <= edgeTolMm ? -1 : 0;
+    if (!normal) continue;
+    const neighbours = [profile[(i + 1) % loop.length], profile[(i + loop.length - 1) % loop.length]];
+    const edge = neighbours.find(p => p && Math.abs(p.along - along) <= edgeTolMm && Math.abs(p.radius) > tol);
+    if (!edge) continue;
     const centre = inFrame(op.frame, ...point, 0);
-    return Math.hypot(...centre.map((x, k) => x - (c.position[k] ?? NaN))) < tol;
-  });
+    if (Math.hypot(...centre.map((x, k) => x - (c.position[k] ?? NaN))) < tol) {
+      // Even allowing for a rounded edge, tangency cannot prove outward travel.
+      return normal * facing >= 1e-4 + Math.abs((edge.along - along) / edge.radius);
+    }
+  }
+  return undefined;
 }
 
-function exposedCap(solid: ResolvedPartModel, c: PlacedConnectorFrame): boolean {
-  if (solid.issues.length || solid.bodies || solid.program.steps.some(s => s.operation !== "join")) return false;
-  // Another join at the same point could cover the cap. Leave overlaps and
-  // Boolean operations to the mesh check whenever it is available.
+function exposedCapFacing(solid: ResolvedPartModel, c: PlacedConnectorFrame): boolean | undefined {
+  if (solid.issues.length || solid.bodies || solid.program.steps.some(s => s.operation !== "join")) return;
+  // Another join at the same point could cover the cap.
   const touching = solid.featureBounds.filter(b =>
     c.position.every((x, i) => x >= (b.min[i] ?? NaN) - SLACK_MM && x <= (b.max[i] ?? NaN) + SLACK_MM));
-  if (touching.length !== 1) return false;
+  if (touching.length !== 1) return;
   const step = solid.program.steps.find(s => s.id === touching[0]?.id);
-  return step?.op.kind === "revolve" && !step.transform && onTurnedCap(step.op, c);
+  return step?.op.kind === "revolve" && !step.transform ? turnedCapFacing(step.op, c) : undefined;
 }
 
 /** Connector placement warnings for every size of a part definition, checked against each size's solid pieces. */
 export function partConnectorWarnings(def: PartTypeDefinition): string[] {
   return definitionTypes(def).flatMap(({ definition }) => {
-    const prims = resolveGeometry(definition);
+    if (!definition.connectors.length) return [];
     const model = definition.model;
-    // resolveGeometry returns a conservative box per modeled join. Recover
+    // Reuse one solve for the conservative boxes and the cap profiles. Recover
     // the axis only when the sketch unambiguously describes a single disk.
     let axis: PlacementBox["cylinderAxis"];
     if (model && !isSolidProgramModel(model) && model.features.length === 1) {
@@ -206,18 +216,22 @@ export function partConnectorWarnings(def: PartTypeDefinition): string[] {
         }
       }
     }
-    const pieces = prims.map(p => ({ ...localBounds([p]), cylinderAxis: p.kind === "cylinder" ? p.axis : axis }));
-    const box = localBounds(prims);
-    let resolved: ResolvedPartModel | undefined;
+    const resolved = model && resolvePartModel(model, d => resolveDim(definition, {}, d));
+    const prims = resolved ? [] : resolveGeometry(definition);
+    const pieces = resolved
+      ? resolved.featureBounds.map(b => ({ ...b, cylinderAxis: axis }))
+      : prims.map(p => ({ ...localBounds([p]), cylinderAxis: p.kind === "cylinder" ? p.axis : axis }));
+    const box = resolved?.featureBounds.length
+      ? boundsOf(resolved.featureBounds.flatMap(b => [b.min, b.max]))
+      : localBounds(prims);
+    const turned = resolved?.program.steps.some(s => s.op.kind === "revolve");
     let mesh: ReturnType<typeof partMesh> | null | undefined;
     return resolveConnectors(definition).flatMap(c => {
       const warnings = connectorPlacementWarnings(definition.typeName, box, [c], pieces);
-      if (!warnings.length || !model) return warnings;
-      if (!partGeometryReady()) {
-        if (!model.features.some(f => f.kind === "revolve")) return warnings;
-        resolved ??= resolvePartModel(model, d => resolveDim(definition, {}, d));
-        return exposedCap(resolved, c) ? [] : warnings;
-      }
+      if (!warnings.length || !resolved || resolved.unloaded?.length) return warnings;
+      const outward = turned ? exposedCapFacing(resolved, c) : undefined;
+      if (outward !== undefined) return outward ? [] : warnings;
+      if (!partGeometryReady()) return warnings;
       if (mesh === undefined) {
         try {
           mesh = partMesh(definition);
