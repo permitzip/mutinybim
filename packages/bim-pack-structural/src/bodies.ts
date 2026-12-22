@@ -150,6 +150,7 @@ export const STEEL_COLUMN_BODY: ClassSolidsRow = {
     const hy = dMm / 2;
     return [
       {
+        ...(sec ? { resolvedSection: true as const } : {}),
         shape: {
           form: "prisms",
           category: "structure",
