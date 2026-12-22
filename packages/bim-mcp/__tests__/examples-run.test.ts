@@ -1071,7 +1071,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     await expect(runExample(source, { repoRoot: REPO_ROOT })).rejects.toThrow(/outline does not match W12X26/);
   }, 120_000);
 
-  it("steel-section-outline runs on the Showcase beside S-506 and lists only its own members", async () => {
+  it("steel-section-outline runs on the Showcase beside S-533 and lists only its own members", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["steel-section-outline"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [report] = result.report as unknown as [{ value: { rows: { mark: string }[] } }];
     expect(report.value.rows.map((r) => r.mark)).toEqual(["OS-B1", "OS-C1", "OS-L1"]);
