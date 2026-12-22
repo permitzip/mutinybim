@@ -219,6 +219,21 @@ function wallMountStation(el: BimElement, wall: BimElement): number | undefined 
     ? el.host.stationMm : undefined;
 }
 
+/** Copies for loads round the axis and thickness separately to whole mm.
+ * Reproduce that rounding only for advice on a rectangular linked wall.
+ * A skew wall's bounding box alone cannot identify its faces. */
+function matchesRoundedWall(wall: Extract<BimElement, { kind: "wall" }>, box: Aabb, points: readonly P3[]): boolean {
+  const axis = wall.start.x === wall.end.x ? "x" : wall.start.y === wall.end.y ? "y" : null;
+  if (!axis) return false;
+  const { min, max } = box;
+  if (Math.round((min[axis] + max[axis]) / 2) !== wall.start[axis] ||
+      Math.round(max[axis] - min[axis]) !== wall.thickness) return false;
+  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) {
+    if (!points.some(p => p.x === x && p.y === y)) return false;
+  }
+  return true;
+}
+
 /** Only the declared pocket of this part on this face. In particular,
  * check depth before clipping so a second solid beyond the back cannot
  * disappear. A plate entirely proud of the face may overhang the pocket. */
@@ -254,9 +269,10 @@ function fitsWallRecess(ctx: RuleContext, pieces: readonly Convex[], wall: Extra
     const points = bounds[0].points;
     const normal = points.map(across);
     const stations = points.map(along);
-    if (Math.abs(Math.min(...normal) + half) > SERVICE_OVERLAP_EPS_MM ||
-        Math.abs(Math.max(...normal) - half) > SERVICE_OVERLAP_EPS_MM ||
-        Math.min(...stations) > x0 || Math.max(...stations) < x1) return false;
+    if (Math.min(...stations) > x0 || Math.max(...stations) < x1) return false;
+    const aligned = Math.abs(Math.min(...normal) + half) <= SERVICE_OVERLAP_EPS_MM &&
+      Math.abs(Math.max(...normal) - half) <= SERVICE_OVERLAP_EPS_MM;
+    if (!aligned && !matchesRoundedWall(wall, linkedWall.box, points)) return false;
   }
   let touchesFace = false;
   for (const piece of pieces) {
@@ -569,7 +585,7 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
       const wall = ctx.body(el.host.elementId), part = ctx.body(el.id);
       if (host?.kind === "wall" && wall && part && ctx.coexists(el.id, host.id) &&
           fitsWallRecess(ctx, part.pieces(), host, wall.box, el, p.other)) {
-        emitPair(ctx, rule, "error", el, p, `${a} fits its native recess. The bounds of ${b} align and overlap the part by ${depth}`,
+        emitPair(ctx, rule, "error", el, p, `${a} fits its native recess. The bounds of ${b} may match the host wall and overlap the part by ${depth}`,
           "Check whether both walls represent the same partition and verify the recess in section before moving the part", "bim_run_script");
         continue;
       }
