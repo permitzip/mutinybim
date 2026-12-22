@@ -616,6 +616,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.preview).toMatchObject({
       status: "reported",
       report: [{ value: {
+        status: expect.stringMatching(/^PRELIMINARY: not a verified design/),
         mark: "F2B",
         largestDemandOverCapacity: 0.842,
         footingsWithoutReactions: expect.arrayContaining(["FB-P1", "FB-S1", "FB-T1"]),

@@ -146,7 +146,7 @@ import {
   DOOR_OPERATION_KEY, DOOR_POCKET_KEY, POCKET_OPERATIONS, newCasedOpeningValues, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY,
   encodeGlazingDividers, readGlazingDividers, resolveDoorOperation, type GlazingDividers,
 } from "@permitzip/bim-pack-architecture";
-import { N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
+import { N_PER_KIP, straightBarMat, type RebarMatSpec, FOOTING_OUTLINE_KEY, outlineProblem, outlineText, BLOCKOUTS_KEY, blockoutsProblem, doubleTeeOfWidth, encodeBlockouts, isPrecastSection, memberSectionById, parseBlockouts, parseHssDesignation, precastSectionOf, SECTION_DEFINITION_KEY, sectionDefinitionText, sectionProblem, statedSectionNamed, STRUCTURAL_MATERIAL, type Blockout, type MemberSection, type PrecastSection, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 import { pinSpaceUse, pinnedUseForCommand } from "@permitzip/bim-calc";
 import { resolveSurfaceThermalAssembly } from "@permitzip/bim-pack-thermal";
 import { emergencyModeOnEnable } from "@permitzip/bim-pack-electrical";
@@ -2523,12 +2523,19 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const given = spec.section !== undefined ? memberSection(ctx, spec.section, "column", spec) : null;
+    const tube = typeof spec.section === "string" ? parseHssDesignation(spec.section) : null;
+    if (tube) {
+      if (tube.shape !== "HSS_RECT") throw new ScriptRunError("building.column: a tube must be square or rectangular.");
+      if (spec.classId !== undefined && spec.classId !== "struct.column_steel") throw new ScriptRunError("building.column: a tube needs class struct.column_steel.");
+      if (spec.width !== undefined || spec.depth !== undefined || spec.outline !== undefined || spec.values?.[SECTION_DEFINITION_KEY] !== undefined) throw new ScriptRunError("building.column: the tube sets its own dimensions. Leave width, depth, outline and section definition out.");
+    }
+    const given = !tube && spec.section !== undefined ? memberSection(ctx, spec.section, "column", spec) : null;
     const sec = given?.section ?? null;
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.column: an outline sets the column's width and depth; leave width and depth out.");
     checkPrecastSize(ctx, sec, spec);
     const precast = isPrecastSection(sec) ? sec : null;
-    const box = sectionBox(given);
+    const box = tube ? { width: measure("length", tube.bf, "in"), depth: measure("length", tube.d, "in") } : sectionBox(given);
+    const designation = tube?.designation ?? sec?.id;
     const size = sizeMm({
       width: spec.width ?? box?.width,
       depth: spec.depth ?? box?.depth,
@@ -2536,11 +2543,11 @@ export const building = {
     });
     const material = spec.material ?? (precast ? STRUCTURAL_MATERIAL.precastConcrete : undefined);
     const mergedValues =
-      material || spec.values || sec || spec.grade || spec.mark
+      material || spec.values || designation || spec.grade || spec.mark
         ? {
             ...(spec.values ?? {}),
             ...(material ? { [MATERIAL_ID_KEY]: material } : {}),
-            ...(sec ? { "struct.section": sec.id } : {}),
+            ...(designation ? { "struct.section": designation } : {}),
             ...(given?.definition !== undefined ? { [SECTION_DEFINITION_KEY]: given.definition } : {}),
             ...(spec.grade ? { "struct.grade": spec.grade } : {}),
             ...(spec.mark ? { mark: spec.mark } : {}),
@@ -2556,9 +2563,9 @@ export const building = {
         position: planMm(spec.at, "Column point"),
         ...(spec.rotationDeg !== undefined ? { rotationDeg: spec.rotationDeg } : {}),
       },
-      ...(spec.classId ? { classId: spec.classId } : sec ? { classId: precast ? "struct.column_precast" : "struct.column_steel" } : {}),
+      ...(spec.classId ? { classId: spec.classId } : designation ? { classId: precast ? "struct.column_precast" : "struct.column_steel" } : {}),
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
-      ...(spec.columnMaterial ? { material: spec.columnMaterial } : sec ? { material: precast ? "concrete" : "steel" } : {}),
+      ...(spec.columnMaterial ? { material: spec.columnMaterial } : designation ? { material: precast ? "concrete" : "steel" } : {}),
       ...(size ? { size } : {}),
       ...(spec.topLevel ? { topLevelId: levelOf(ctx, spec.topLevel, "The top level") } : {}),
       ...(spec.topOffset ? { topOffsetMm: mm(spec.topOffset, "Top offset") } : {}),
@@ -2787,20 +2794,23 @@ export const building = {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
     const own = typeof section === "object" && section !== null ? ownWideFlange(ctx, "setSection", section) : null;
+    const tube = typeof section === "string" ? parseHssDesignation(section) : null;
     const sec = own ? own.section : typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);
       if (el && el.kind !== "column" && el.kind !== "beam") throw new ScriptRunError(`building.setSection: ${id} is a ${el.kind.replace(/_/g, " ")}, not a column or beam.`);
       const member = el?.kind === "beam" || el?.kind === "column" ? el.kind : isPrecastSection(sec) ? sec.member : "column";
       if (own && el?.classId === `struct.${member}_precast`) throw new ScriptRunError(`building.setSection: ${id} is a precast concrete ${member}, and ${own.section.id} is a steel section.`);
-      const problem = own ? null : typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
+      if (tube && (tube.shape !== "HSS_RECT" || member !== "column" || (el?.classId && el.classId !== "struct.column_steel"))) throw new ScriptRunError(`building.setSection: ${id}: a square or rectangular tube needs a steel column.`);
+      const problem = own || tube ? null : typeof section === "string" ? sectionProblem(section, member) : `the section must be a designation such as "PC24X36" or "W16X26"`;
       if (problem) throw new ScriptRunError(`building.setSection: ${id}: ${problem}`);
     }
-    if (!sec) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
+    const designation = tube?.designation ?? sec?.id;
+    if (!designation) throw new ScriptRunError(`building.setSection: "${section}" isn't a section in the Structural catalogue.`);
     const tee = isPrecastSection(sec) && sec.family === "double_tee";
-    if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${sec.id} isn't a double tee, so it takes no flange width; leave width out.`);
+    if (opts.width !== undefined && !tee) throw new ScriptRunError(`building.setSection: ${designation} isn't a double tee, so it takes no flange width; leave width out.`);
     editElementValues(ctx, ids, {
-      "struct.section": sec.id,
+      "struct.section": designation,
       // Dimensions of its own go in with the name; a catalogue section drops any it had.
       [SECTION_DEFINITION_KEY]: own ? own.definition : null,
       ...(opts.width !== undefined ? { "struct.flange_width": mm(opts.width, "Flange width") } : tee ? {} : { "struct.flange_width": null }),

@@ -268,6 +268,7 @@ import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumn
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { EXCLUDE_ANCHORAGE, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { EXCLUDE_STRUCTURAL_ANNOTATION, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
+import { EXCLUDE_PAD_STUDIES, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -3922,6 +3923,7 @@ function buildShowcase(modelId: string): ModelState {
                 EXCLUDE_SECONDARY_GIRDER.value,
                 FOUNDATION_TYPES_GROUP,
                 MEMBER_MOVE_GROUP,
+                ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
               ],
             },
           ],
@@ -3929,7 +3931,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     // Catalogue columns only (steel and S-501's precast): S-601's bearing-bay columns (#1226) are drawn as plain concrete envelopes with no section.
-    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, { path: "group_id", op: "not_equals", value: OWN_SECTION_GROUP }, { path: "section", op: "present" }] } } },
+    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, ...EXCLUDE_PAD_STUDIES, { path: "group_id", op: "not_equals", value: OWN_SECTION_GROUP }, { path: "section", op: "present" }] } } },
     // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
     // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
     // where the pieces differ.
@@ -3948,7 +3950,7 @@ function buildShowcase(modelId: string): ModelState {
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
           // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
-          filters: [{ path: "section", op: "present" }, EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, { path: "group_id", op: "not_equals", value: OWN_SECTION_GROUP }, { path: "grade", op: "present" }],
+          filters: [{ path: "section", op: "present" }, EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, ...EXCLUDE_PAD_STUDIES, { path: "group_id", op: "not_equals", value: OWN_SECTION_GROUP }, { path: "grade", op: "present" }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
@@ -8286,6 +8288,10 @@ function buildShowcase(modelId: string): ModelState {
   // S-530: grid head jogging, automatic and hand-placed, on the same synthetic grids.
   m = runCmds(m, showcaseGridHeads());
   m = runCmds(m, showcasePlanSymbols(m));
+  // S-528 and S-529: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
+  m = runCmds(m, showcasePadFootingMembers());
+  m = runCmds(m, showcasePadFootingDesign(m));
+  m = runCmds(m, showcasePadFootingSheet(m));
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
