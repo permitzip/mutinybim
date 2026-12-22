@@ -1406,9 +1406,17 @@ export interface WallOpeningSpec extends OpeningSpec {
   readonly diameter?: Measure;
 }
 const WALL_OPENING_OPTIONS = knownOptionKeys<WallOpeningSpec>({ diameter: true, ...OPENING_KEYS });
+interface SetPartHostSpec { readonly parts: string | PlacedPart | readonly (string | PlacedPart)[]; readonly onSlab: string | null; readonly curb?: Measure | null }
+/** The kit accepts a single placement result, an id, or a list mixing the two. */
+function placedPartIds(parts: SetPartHostSpec["parts"]): string[] {
+  if (typeof parts === "string") return [parts];
+  if ("id" in parts) return [parts.id];
+  return parts.map(part => typeof part === "string" ? part : part.id);
+}
+const SET_HOST_OPTIONS = knownOptionKeys<SetPartHostSpec>({ parts: true, onSlab: true, curb: true });
 const PLACE_OPTIONS = knownOptionKeys<PlaceSpec>({
   level: true, type: true, definition: true, at: true, height: true, rotationDeg: true, mark: true,
-  values: true, onSlab: true, onWall: true, mount: true, zone: true, id: true,
+  values: true, onSlab: true, curb: true, onWall: true, mount: true, zone: true, id: true,
 });
 
 /** `equipment.setClass`: the parts (or the part type whose placed parts) take the class; null clears it. */
@@ -4688,6 +4696,13 @@ export interface PlaceSpec {
    */
   readonly onSlab?: string;
   /**
+   * Height of a curb, stand or rail between the slab (`onSlab`) and the part's base. The base is seated at the
+   * slab's top plus this height and the curb is drawn under the part's footprint (`curbMm`). Needs `onSlab`, and
+   * replaces `height`. It states how high the part stands. It does not say what holds it up: a stand's strength,
+   * anchorage and clearances are the engineer's.
+   */
+  readonly curb?: Measure;
+  /**
    * Mounts flush on a wall finish face (`{ wall, along?, side?, toward?, offset? }`
    * or `"nearest"` to snap `at` to the closest wall on this level). Computes the exact
    * finish-face position and rotation and keeps the part following wall edits.
@@ -4795,6 +4810,8 @@ export const equipment = {
     assertKnownOptions(spec, PLACE_OPTIONS, "equipment.place");
     const levelId = levelOf(ctx, spec.level);
     if (spec.onSlab && spec.onWall) throw new ScriptRunError("equipment.place takes either `onSlab` or `onWall`, not both.");
+    if (spec.curb !== undefined && !spec.onSlab) throw new ScriptRunError("equipment.place: `curb` is the height above the slab it stands on; pass `onSlab` too.");
+    if (spec.curb !== undefined && spec.height) throw new ScriptRunError("equipment.place: `curb` seats the part on its slab, so it takes no `height`. Use one or the other.");
     const rawAt = spec.at ? planMm(spec.at, "Position") : undefined;
     const wallMount = spec.onWall ? resolveWallMount(ctx, levelId, spec.onWall, rawAt) : null;
     const position = wallMount ? wallMount.position : rawAt;
@@ -4828,7 +4845,30 @@ export const equipment = {
     };
     ctx.edit(command);
     const partId = command.partId;
+    if (spec.curb !== undefined && host?.kind === "slab") {
+      // Seated by the same command the editor uses, so a part over an opening with no slab under it is refused.
+      ctx.edit({ type: "set_part_host", ids: [partId], host, curbMm: mm(spec.curb, "Curb height") });
+    }
     return { id: partId, connector: (connectorId) => ({ kind: "part", partId, connectorId }), command };
+  },
+
+  /**
+   * Stands placed parts on a slab or roof (`onSlab`), or takes them off it (`null`), with an optional curb or
+   * stand height (`curb`; `null` removes it, absent keeps it). Each part is seated at the slab's top plus its
+   * curb (`set_part_host`), keeps its id, mark, connections and connected runs, and is refused over an opening
+   * with no slab under it. It states how high a part stands, not what holds it up.
+   */
+  setHost(ctx: ScriptContext, spec: SetPartHostSpec): void {
+    assertKnownOptions(spec, SET_HOST_OPTIONS, "equipment.setHost");
+    const ids = placedPartIds(spec.parts);
+    if (ids.length === 0) throw new ScriptRunError("equipment.setHost needs at least one part.");
+    if (spec.onSlab === null && spec.curb !== undefined && spec.curb !== null) throw new ScriptRunError("equipment.setHost: a curb needs a slab to stand on; pass `onSlab` or drop `curb`.");
+    ctx.edit({
+      type: "set_part_host",
+      ids,
+      host: spec.onSlab === null ? null : { kind: "slab", elementId: spec.onSlab },
+      ...(spec.curb === undefined ? {} : { curbMm: spec.curb === null ? null : mm(spec.curb, "Curb height") }),
+    });
   },
 
   /**
@@ -4859,9 +4899,9 @@ export const equipment = {
   setClass(ctx: ScriptContext, spec: SetPartClassSpec): readonly string[] {
     assertKnownOptions(spec, SET_PART_CLASS_OPTIONS, "equipment.setClass");
     if (spec.classId !== null && typeof spec.classId !== "string") throw new ScriptRunError('equipment.setClass needs `classId`: a class id such as "struct.framing_part", or null to clear the class.');
-    const named = spec.parts === undefined ? [] : typeof spec.parts === "string" || !Array.isArray(spec.parts) ? [spec.parts as string | PlacedPart] : (spec.parts as readonly (string | PlacedPart)[]);
+    const named = spec.parts === undefined ? [] : placedPartIds(spec.parts);
     if (named.length === 0 && spec.type === undefined) throw new ScriptRunError("equipment.setClass needs `parts` (placed part ids) or `type` (a part type whose placed parts take the class).");
-    const ids = new Set(named.map((p) => (typeof p === "string" ? p : p.id)));
+    const ids = new Set(named);
     onWorking(ctx, "equipment.setClass", (model) => {
       for (const id of ids) {
         const el = model.elements[id];
@@ -4906,8 +4946,7 @@ export const equipment = {
    */
   changeLevel(ctx: ScriptContext, spec: ChangeLevelSpec): ChangedLevel {
     assertKnownOptions(spec, CHANGE_LEVEL_OPTIONS, "equipment.changeLevel");
-    const list = typeof spec.parts === "string" || !Array.isArray(spec.parts) ? [spec.parts as string | PlacedPart] : (spec.parts as readonly (string | PlacedPart)[]);
-    const ids = list.map((p) => (typeof p === "string" ? p : p.id));
+    const ids = placedPartIds(spec.parts);
     if (ids.length === 0) throw new ScriptRunError("equipment.changeLevel needs at least one part.");
     if (spec.keep !== undefined && spec.keep !== "offset" && spec.keep !== "elevation") {
       throw new ScriptRunError(`equipment.changeLevel keep is "offset" (its height above the level, the default) or "elevation" (where it is in the building), not "${String(spec.keep)}".`);
