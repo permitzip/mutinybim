@@ -25,25 +25,30 @@ import type { Beam, BimElement, Column, SectionPoint, Vec2 } from "../types";
  * rectangle of its new size, and undo brings the outline back.
  */
 
-/** Twelve corners of a symmetric, sharp-edged I profile, centred on the origin.
+/** Twelve corners of a symmetric, sharp-edged I profile, centred on x, with the centre or top at y = 0.
  * No catalogue or material is assumed. Rounded or sloping faces need their own outline. */
 export function symmetricISectionOutline(dimensions: {
   readonly widthMm: number;
   readonly depthMm: number;
   readonly webMm: number;
   readonly flangeMm: number;
+  readonly verticalDatum?: "center" | "top";
 }): SectionPoint[] | null {
   const { widthMm, depthMm, webMm, flangeMm } = dimensions;
   if (![widthMm, depthMm, webMm, flangeMm].every((v) => Number.isFinite(v) && v > 0)
     || webMm >= widthMm || 2 * flangeMm >= depthMm) return null;
   const b = widthMm / 2;
   const w = webMm / 2;
-  const h = depthMm / 2;
-  const y = h - flangeMm;
+  // Build from the requested datum directly. Translating a centred outline
+  // afterwards can lose precision in the thickness at the top face.
+  const top = dimensions.verticalDatum === "top" ? 0 : depthMm / 2;
+  const bottom = top - depthMm;
+  const upper = top - flangeMm;
+  const lower = bottom + flangeMm;
   return [
-    { x: -b, y: h }, { x: -b, y }, { x: -w, y }, { x: -w, y: -y },
-    { x: -b, y: -y }, { x: -b, y: -h }, { x: b, y: -h }, { x: b, y: -y },
-    { x: w, y: -y }, { x: w, y }, { x: b, y }, { x: b, y: h },
+    { x: -b, y: top }, { x: -b, y: upper }, { x: -w, y: upper }, { x: -w, y: lower },
+    { x: -b, y: lower }, { x: -b, y: bottom }, { x: b, y: bottom }, { x: b, y: lower },
+    { x: w, y: lower }, { x: w, y: upper }, { x: b, y: upper }, { x: b, y: top },
   ];
 }
 

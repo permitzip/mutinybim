@@ -836,6 +836,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "outage", "open breaker", "fed from", "what loses power", "rooms", "mechanical equipment", "electrical.outage", "add-on read"],
   },
   {
+    name: "fire-alarm-circuits",
+    title: "Fire-alarm panel, devices and circuits",
+    builds: "Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.",
+    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
+  },
+  {
     name: "standby-sources",
     title: "Standby sources",
     builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
@@ -986,6 +992,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Re-section a column and a beam in place",
     builds: "Draws two PC24X24 precast columns and an IT32/20 inverted tee, then re-sections column C2 to PC24X36 and the tee to IT42/24 with building.setSection: each is redrawn from the catalogue in one edit and keeps its id, mark and placement. Reports the sizes read back and the words that refuse a made-up PC99X99.",
     topics: ["re-section", "resection", "change section", "column section", "beam section", "struct.section", "resize column", "PC24X36", "IT42/24", "precast column", "building.setSection"],
+  },
+  {
+    name: "own-wide-flange-section",
+    title: "Use a wide flange the catalogue lacks",
+    builds: "Draws two columns and a beam with made-up wide-flange sections given by name with their own dimensions, weight and source, then re-sections a W8X31 column to one with building.setSection. Reports each member's section, size and takeoff weight, the deflection left out because the beam's section has no ix, and the words that refuse a weight in the wrong unit.",
+    topics: ["custom section", "own section", "wide flange", "section not in catalogue", "historic steel", "steel column", "steel beam", "struct.section", "WideFlangeSpec", "building.column", "building.setSection"],
   },
   {
     name: "column-head-contact",
