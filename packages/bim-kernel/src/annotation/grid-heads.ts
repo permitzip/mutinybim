@@ -32,7 +32,7 @@ export interface GridHeadOverride {
 
 /** A plan's grid head settings (`ViewProps.gridHeads`). */
 export interface GridHeadSettings {
-  /** Jog overlapping heads on their own. Absent: on. */
+  /** New plans opt in when created. An unmarked stored view retains its original layout. */
   readonly auto?: boolean;
   /** Heads placed by hand, by grid id. They are never moved by the automatic layout. */
   readonly manual?: Readonly<Record<string, GridHeadOverride>>;
@@ -120,7 +120,7 @@ function isotonic(values: readonly number[], weights: readonly number[]): number
  * heads placed by hand stay where they were put while the others move around them.
  */
 export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridHeadSettings | undefined): GridHeadLayout {
-  const auto = settings?.auto !== false;
+  const auto = settings?.auto === true;
   const items: Item[] = [];
   const ordered = [...grids].sort((p, q) => (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
   for (const g of ordered) {
@@ -221,6 +221,11 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
   return { heads };
 }
 
+/** Keep the mode explicit across edits. A manual edit on an older plan must not move its other heads. */
+export function gridHeadSettings(auto: boolean, manual?: GridHeadSettings["manual"]): GridHeadSettings {
+  return { auto, ...(manual && Object.keys(manual).length ? { manual } : {}) };
+}
+
 /** Whether any head in the layout is jogged. */
 export function gridHeadsJogged(layout: GridHeadLayout): boolean {
   for (const h of layout.heads.values()) if (h.lateral !== 0) return true;
@@ -229,10 +234,9 @@ export function gridHeadsJogged(layout: GridHeadLayout): boolean {
 
 /**
  * The settings after one head is placed by hand (`offsetMm`, paper mm from its grid line, clamped to the limit) or handed
- * back to the automatic layout (`null`). Other heads' hand placements and the automatic switch are kept. Null when nothing
- * is left to say, which the view command stores as "no settings".
+ * back to the view layout (`null`). Other placements and the current automatic switch are kept.
  */
-export function withGridHeadOffset(current: GridHeadSettings | undefined, gridId: string, end: "a" | "b", offsetMm: number | null): GridHeadSettings | null {
+export function withGridHeadOffset(current: GridHeadSettings | undefined, gridId: string, end: "a" | "b", offsetMm: number | null): GridHeadSettings {
   const manual: Record<string, { a?: number; b?: number }> = {};
   for (const [id, o] of Object.entries(current?.manual ?? {})) manual[id] = { ...o };
   const entry: { a?: number; b?: number } = { ...manual[gridId] };
@@ -240,6 +244,5 @@ export function withGridHeadOffset(current: GridHeadSettings | undefined, gridId
   else entry[end] = Math.max(-GRID_HEAD_MAX_LATERAL_MM, Math.min(GRID_HEAD_MAX_LATERAL_MM, Math.round(offsetMm * 10) / 10));
   if (entry.a === undefined && entry.b === undefined) delete manual[gridId];
   else manual[gridId] = entry;
-  const next: GridHeadSettings = { ...(current?.auto === false ? { auto: false } : {}), ...(Object.keys(manual).length > 0 ? { manual } : {}) };
-  return Object.keys(next).length > 0 ? next : null;
+  return gridHeadSettings(current?.auto === true, manual);
 }

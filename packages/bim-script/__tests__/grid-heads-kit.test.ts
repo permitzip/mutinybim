@@ -56,17 +56,17 @@ describe("grid heads in the script kit", () => {
     const m = await close();
     expect(circles(m).length).toBe(6);
     expect(touching(m)).toEqual([]);
-    expect(planOf(m).props?.gridHeads).toBeUndefined();
+    expect(planOf(m).props?.gridHeads).toEqual({ auto: true });
   });
 
   it("places a head by grid name, keeps the others automatic, and clears it again", async () => {
     const m0 = await close();
     const m1 = await run((ctx) => documents.gridHeads(ctx, planOf(m0).id, { place: [{ grid: "J", end: "start", offset: units.mm(15) }] }), m0);
     const jId = Object.values(m1.elements).find((e) => e.kind === "grid" && e.label === "J")!.id;
-    expect(planOf(m1).props?.gridHeads).toEqual({ manual: { [jId]: { a: 15 } } });
+    expect(planOf(m1).props?.gridHeads).toEqual({ auto: true, manual: { [jId]: { a: 15 } } });
     expect(touching(m1)).toEqual([]);
     const m2 = await run((ctx) => documents.gridHeads(ctx, planOf(m1).id, { clear: ["J"] }), m1);
-    expect(planOf(m2).props?.gridHeads).toBeUndefined();
+    expect(planOf(m2).props?.gridHeads).toEqual({ auto: true });
   });
 
   it("switches automatic jogging off and back on, and clears everything with 'all'", async () => {
@@ -75,7 +75,7 @@ describe("grid heads in the script kit", () => {
     expect(planOf(off).props?.gridHeads).toEqual({ auto: false });
     expect(touching(off).length).toBeGreaterThan(0);
     const back = await run((ctx) => documents.gridHeads(ctx, planOf(off).id, { auto: true, clear: "all" }), off);
-    expect(planOf(back).props?.gridHeads).toBeUndefined();
+    expect(planOf(back).props?.gridHeads).toEqual({ auto: true });
     expect(touching(back)).toEqual([]);
   });
 

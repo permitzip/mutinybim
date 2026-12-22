@@ -283,7 +283,7 @@ export default defineScript({
 
 ## documents.gridHeads
 
-Controls how a plan prints its grid heads (the bubbles). Overlapping bubbles are jogged apart automatically, in the drawing only: the grid lines, names, ids and dimensions never move, and the same model and view always print the same jogs. `place` puts a head where you want it (the grid's id or name, the `end` of the grid line, and `offset`, the signed paper length from the line in paper millimetres, within 60); a placed head is never moved by the automatic layout. `clear` restores paired `setView` offsets if present, otherwise automatic layout (grid names, or "all"). `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the plan's scale changes. Only this view changes.
+Controls how a plan prints its grid heads (the bubbles). New plans jog overlapping bubbles automatically. Older plans keep their original layout until you set `auto: true`. Only the drawing changes: the grid lines, names, ids and dimensions never move, and the same model and view always print the same jogs. `place` puts a head where you want it (the grid's id or name, the `end` of the grid line, and `offset`, the signed paper length from the line in paper millimetres, within 60); a placed head is never moved by the automatic layout. `clear` restores paired `setView` offsets if present, otherwise the view layout (grid names, or "all"). `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the plan's scale changes. Only this view changes.
 
 ```ts
 gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void

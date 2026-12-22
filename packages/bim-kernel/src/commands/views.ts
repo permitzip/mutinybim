@@ -6,7 +6,7 @@ import { z } from "zod";
 import { canonicalJson } from "../canonical";
 import { SHEET_PDF_FEATURE, pdfAspect, type SheetFigureSpec, figureNeedsInlineImages, sheetFigureSchema } from "../annotation/figures";
 import { SHEET_INLINE_IMAGES_FEATURE } from "../drawing/inline-picture";
-import { GRID_HEAD_MAX_LATERAL_MM } from "../annotation/grid-heads";
+import { GRID_HEAD_MAX_LATERAL_MM, gridHeadSettings } from "../annotation/grid-heads";
 import { sheetMarkupSpecSchema } from "../annotation/markups";
 import { applyKeyedTextPatch, applyTextReplaces, textReplaceOpsSchema } from "../annotation/text-patch";
 import { recomputeDerivedAfter } from "../derived";
@@ -1161,9 +1161,9 @@ function mergeProps(current: ViewProps | undefined, patch: z.infer<typeof viewPr
     merged = lastReviewedRevision === null ? withoutRev : { ...withoutRev, lastReviewedRevision };
   }
   if (gridHeads !== undefined) {
-    const { gridHeads: _oldHeads, ...withoutHeads } = merged;
-    const kept = gridHeads === null ? null : { ...(gridHeads.auto === false ? { auto: false } : {}), ...(gridHeads.manual && Object.keys(gridHeads.manual).length > 0 ? { manual: gridHeads.manual } : {}) };
-    merged = kept === null || Object.keys(kept).length === 0 ? withoutHeads : { ...withoutHeads, gridHeads: kept };
+    // A null reset explicitly requests the new automatic layout. A placement alone preserves the view's mode.
+    const auto = gridHeads === null ? true : gridHeads.auto ?? current?.gridHeads?.auto ?? false;
+    merged = { ...merged, gridHeads: gridHeadSettings(auto, gridHeads?.manual) };
   }
   if (detailSource !== undefined) {
     const { detailSource: _oldSource, ...withoutSource } = merged;
@@ -1284,7 +1284,12 @@ function defaultViewProps(viewType: ViewElement["viewType"], patch: z.infer<type
           : viewType === "detail"
             ? { scale: DEFAULT_DETAIL_SCALE }
             : viewType === "floor_plan" || viewType === "ceiling_plan"
-              ? { scale: DEFAULT_PLAN_SCALE, cutHeightMm: viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM, viewDepthMm: 0, detailLevel: "medium" }
+              ? {
+                  scale: DEFAULT_PLAN_SCALE, cutHeightMm: viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM,
+                  viewDepthMm: 0, detailLevel: "medium",
+                  // Persist the choice only at creation. Reading an older plan must never reposition its labels.
+                  ...(peerReads(VIEW_GRID_HEADS_FEATURE) ? { gridHeads: gridHeadSettings(true) } : {}),
+                }
               : { scale: DEFAULT_PLAN_SCALE, detailLevel: "medium" };
   return patch ? mergeProps(defaults, patch) : defaults;
 }

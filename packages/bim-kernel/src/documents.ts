@@ -619,7 +619,7 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly hideDeviceMarks?: boolean;
   /**
    * Plans: how grid heads (the bubbles) print in this view. The grid lines never move: heads that would overlap are jogged
-   * sideways on their own (`auto`, absent: on), and `manual` keeps a head where a person put it, in paper mm from its line.
+   * sideways on their own (`auto` is enabled on new plans only), and `manual` keeps a head where a person put it, in paper mm from its line.
    */
   readonly gridHeads?: GridHeadSettings;
   /** Drafting categories this view hides (detail lines, hatching, components, insulation…); the model's categories are `hiddenCategories`. */

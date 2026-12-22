@@ -5,7 +5,7 @@
  * drawing: the grid lines, their names and their ids never change. A head a
  * person places stays put through save, reopen, undo and redo.
  */
-import { buildViewScene, canonicalJson, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, layoutGridHeads, withGridHeadOffset, type GridHeadInput, type ModelState, type Primitive } from "../src";
+import { buildViewScene, canonicalJson, GRID_BUBBLE_RADIUS_MM, gridBubbleEndpoints, layoutGridHeads, VIEW_GRID_HEADS_FEATURE, withGridHeadOffset, type GridHeadInput, type ModelState, type Primitive } from "../src";
 import { twoLevels, type Log } from "./a13a-fixtures";
 
 const R = GRID_BUBBLE_RADIUS_MM;
@@ -23,12 +23,12 @@ const clear = (cs: readonly { x: number; y: number }[]) => cs.every((a, i) => cs
 
 describe("layoutGridHeads", () => {
   it("leaves grids that clear each other straight", () => {
-    const l = layoutGridHeads([head("a", "A", 0), head("b", "B", 6000), head("c", "C", 12000)], undefined);
+    const l = layoutGridHeads([head("a", "A", 0), head("b", "B", 6000), head("c", "C", 12000)], { auto: true });
     expect([...l.heads.values()].every((h) => h.elbow === null && h.lateral === 0)).toBe(true);
   });
 
   it("jogs two touching bubbles apart, each by half the missing room", () => {
-    const l = layoutGridHeads([head("a", "1", 0), head("b", "2", 400)], undefined);
+    const l = layoutGridHeads([head("a", "1", 0), head("b", "2", 400)], { auto: true });
     expect(clear(centers(l))).toBe(true);
     const a = l.heads.get("a:a")!;
     const b = l.heads.get("b:a")!;
@@ -41,33 +41,33 @@ describe("layoutGridHeads", () => {
 
   it("spreads three or more neighbours and keeps their order", () => {
     const heads = [head("a", "I.3", 0), head("b", "I.4", 300), head("c", "J", 600), head("d", "K", 900)];
-    const l = layoutGridHeads(heads, undefined);
+    const l = layoutGridHeads(heads, { auto: true });
     expect(clear(centers(l))).toBe(true);
     const xs = heads.map((h) => l.heads.get(`${h.id}:a`)!.center.x);
     expect([...xs].sort((p, q) => p - q)).toEqual(xs);
   });
 
   it("makes room for a long label", () => {
-    const short = layoutGridHeads([head("a", "1", 0), head("b", "2", 800)], undefined);
-    const long = layoutGridHeads([head("a", "I.4.12", 0), head("b", "J.12.4", 800)], undefined);
+    const short = layoutGridHeads([head("a", "1", 0), head("b", "2", 800)], { auto: true });
+    const long = layoutGridHeads([head("a", "I.4.12", 0), head("b", "J.12.4", 800)], { auto: true });
     expect(dist(long.heads.get("a:a")!.center, long.heads.get("b:a")!.center)).toBeGreaterThan(dist(short.heads.get("a:a")!.center, short.heads.get("b:a")!.center));
   });
 
   it("keeps the same line end and the true grid axis", () => {
     const heads = [head("a", "1", 0), head("b", "2", 300)];
-    const l = layoutGridHeads(heads, undefined);
+    const l = layoutGridHeads(heads, { auto: true });
     heads.forEach((h) => expect(l.heads.get(`${h.id}:a`)!.anchor).toEqual(h.geo.pA));
   });
 
   it("jogs horizontal grids as well", () => {
     const horiz = (id: string, label: string, y: number) => head(id, label, 0, { x: 0, y }, { x: 20000, y });
-    const l = layoutGridHeads([horiz("a", "A", 0), horiz("b", "B", 300), horiz("c", "C", 600)], undefined);
+    const l = layoutGridHeads([horiz("a", "A", 0), horiz("b", "B", 300), horiz("c", "C", 600)], { auto: true });
     expect(clear(centers(l))).toBe(true);
   });
 
   it("jogs angled grids along their own way out", () => {
     const angled = (id: string, label: string, dx: number) => head(id, label, 0, { x: dx, y: 0 }, { x: dx + 8000, y: 12000 });
-    const l = layoutGridHeads([angled("a", "1", 0), angled("b", "2", 300)], undefined);
+    const l = layoutGridHeads([angled("a", "1", 0), angled("b", "2", 300)], { auto: true });
     expect(clear(centers(l))).toBe(true);
     const h = l.heads.get("a:a")!;
     expect(Math.hypot(h.out.x, h.out.y)).toBeCloseTo(1, 6);
@@ -76,7 +76,7 @@ describe("layoutGridHeads", () => {
 
   it("is the same every time, whatever order the grids arrive in", () => {
     const heads = [head("a", "1", 0), head("b", "2", 300), head("c", "3", 600)];
-    expect(layoutGridHeads(heads, undefined)).toEqual(layoutGridHeads([...heads].reverse(), undefined));
+    expect(layoutGridHeads(heads, { auto: true })).toEqual(layoutGridHeads([...heads].reverse(), { auto: true }));
   });
 
   it("prints straight when automatic jogging is off", () => {
@@ -86,19 +86,19 @@ describe("layoutGridHeads", () => {
 
   it("reserves the row neighbours jog into even when a pinned head sits farther out", () => {
     const heads = [head("a", "1", 0), head("b", "2", 300), head("c", "3", 600)];
-    const layout = layoutGridHeads(heads, { manual: { c: { a: 8 } } });
+    const layout = layoutGridHeads(heads, { auto: true, manual: { c: { a: 8 } } });
     expect(layout.heads.get("c:a")?.lateral).toBe(8);
     expect(clear(centers(layout))).toBe(true);
   });
 
   it("keeps a hand-placed head where it was put and moves the others around it", () => {
     const heads = [head("a", "1", 0), head("b", "2", 300), head("c", "3", 600)];
-    const l = layoutGridHeads(heads, { manual: { b: { a: 0 } } });
+    const l = layoutGridHeads(heads, { auto: true, manual: { b: { a: 0 } } });
     const b = l.heads.get("b:a")!;
     expect(b.manual).toBe(true);
     expect(b.lateral).toBe(0);
     expect(clear(centers(l))).toBe(true);
-    const placed = layoutGridHeads(heads, { manual: { b: { a: 14 } } }).heads.get("b:a")!;
+    const placed = layoutGridHeads(heads, { auto: true, manual: { b: { a: 14 } } }).heads.get("b:a")!;
     expect(placed.lateral).toBe(14);
   });
 });
@@ -115,6 +115,30 @@ const bubbles = (m: ModelState) => buildViewScene(m, "plan").scene.primitives.fi
 const gridsOf = (m: ModelState) => ["g0", "g1", "g2", "g3"].map((id) => m.elements[id]);
 
 describe("grid heads on a plan", () => {
+  it("keeps unmarked stored plans straight until explicitly opted in, then restores them on undo", () => {
+    const m = plan(500, 96);
+    const peerWithoutGridHeads = (feature: string) => feature !== VIEW_GRID_HEADS_FEATURE;
+    const create = { type: "create_view", viewId: "old", name: "Old plan", viewType: "floor_plan", props: { level: "Level 1", scale: 96 } };
+    m.ok(create, peerWithoutGridHeads);
+    const old = m.head.elements.old;
+    if (old?.kind !== "view") throw new Error("Missing plan");
+    expect(old.props?.gridHeads).toBeUndefined();
+    const heads = () => buildViewScene(m.head, "old").scene.primitives.flatMap((p) => p.kind === "circle" ? [p.at] : []);
+    const original = heads();
+    expect(original.length).toBe(8);
+    expect(clear(original)).toBe(false);
+    const optIn = { type: "set_view_properties", viewId: "old", props: { gridHeads: { auto: true } } };
+    expect(m.refused(optIn, peerWithoutGridHeads)).toMatch(/older version/);
+    const saved = m.ok(optIn);
+    expect(clear(heads())).toBe(true);
+    m.ok({ type: "undo", revision: saved.revision });
+    expect(heads()).toEqual(original);
+    const ceiling = { ...create, viewId: "rcp", name: "New ceiling", viewType: "ceiling_plan" };
+    m.ok(ceiling);
+    const rcp = m.head.elements.rcp;
+    expect(rcp?.kind === "view" && rcp.props?.gridHeads).toEqual({ auto: true });
+  });
+
   it("separates crowded bubbles and leaves the grids where they are", () => {
     const m = plan(500, 96);
     const before = canonicalJson(gridsOf(m.head));
@@ -175,7 +199,7 @@ describe("grid heads on a plan", () => {
     m.ok({ type: "set_view_properties", viewId: "plan", props: { gridHeads: null } });
     expect(canonicalJson(bubbles(m.head).map((c) => c.at))).toBe(auto);
     const view = m.head.elements.plan;
-    expect(view?.kind === "view" && view.props?.gridHeads).toBeFalsy();
+    expect(view?.kind === "view" && view.props?.gridHeads).toEqual({ auto: true });
   });
 
   it("follows a grid rename: the placement belongs to the id, not the name", () => {
@@ -199,18 +223,18 @@ describe("grid heads on a plan", () => {
 describe("withGridHeadOffset (the Shift-drag grip)", () => {
   it("places one head, keeps the others, and clamps to the limit", () => {
     const a = withGridHeadOffset(undefined, "g1", "a", 6.04);
-    expect(a).toEqual({ manual: { g1: { a: 6 } } });
+    expect(a).toEqual({ auto: false, manual: { g1: { a: 6 } } });
     const b = withGridHeadOffset(a ?? undefined, "g1", "b", 500);
-    expect(b).toEqual({ manual: { g1: { a: 6, b: 60 } } });
+    expect(b).toEqual({ auto: false, manual: { g1: { a: 6, b: 60 } } });
     const c = withGridHeadOffset(b ?? undefined, "g2", "a", -3);
     expect(c?.manual).toEqual({ g1: { a: 6, b: 60 }, g2: { a: -3 } });
   });
 
-  it("hands a head back and says there is nothing left to store when it was the last", () => {
+  it("keeps an older plan straight when clearing a hand placement", () => {
     const placed = withGridHeadOffset(undefined, "g1", "a", 6);
-    expect(withGridHeadOffset(placed ?? undefined, "g1", "a", null)).toBeNull();
+    expect(withGridHeadOffset(placed ?? undefined, "g1", "a", null)).toEqual({ auto: false });
     const two = withGridHeadOffset(withGridHeadOffset(undefined, "g1", "a", 6) ?? undefined, "g1", "b", 4);
-    expect(withGridHeadOffset(two ?? undefined, "g1", "a", null)).toEqual({ manual: { g1: { b: 4 } } });
+    expect(withGridHeadOffset(two ?? undefined, "g1", "a", null)).toEqual({ auto: false, manual: { g1: { b: 4 } } });
   });
 
   it("keeps automatic jogging switched off when a head is placed", () => {

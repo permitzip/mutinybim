@@ -64,6 +64,7 @@ import {
   elementsLinkedToDetail,
   elementsOfKind,
   GRID_HEAD_MAX_LATERAL_MM,
+  gridHeadSettings,
   compareSheetNumbers,
   compareSheetReportOrder,
   enlargedPlanCommands,
@@ -2866,7 +2867,7 @@ export type { ComponentCatalog, ComponentRatingQuery, ComponentRatingReview, Pin
 
 /** How a plan prints its grid heads, as `documents.gridHeads` takes it. */
 export interface GridHeadsSpec {
-  /** Jog overlapping heads on their own (the default). `false` disables automatic jogging without clearing manual placements. */
+  /** Jog overlapping heads on their own (the default on new plans). `false` disables automatic jogging without clearing manual placements. */
   readonly auto?: boolean;
   /** Put heads where you want them: the grid (its id or its name), the end ("start" or "end" of the grid line) and the sideways offset from the line in paper millimetres (positive turns left of the way out). Other heads stay as they were. */
   readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];
@@ -3190,7 +3191,7 @@ export const documents = {
     ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
   },
   /**
-   * How a plan prints its grid heads (`view.props.gridHeads`). Overlapping bubbles are jogged apart on their own, in the
+   * How a plan prints its grid heads (`view.props.gridHeads`). New plans jog overlapping bubbles apart in the
    * drawing only: the grid lines, names and dimensions never move. `place` puts a head where you want it (a sideways
    * offset from its line in paper mm) and the automatic layout then leaves it alone; `clear` hands heads back to the
    * paired offset or automatic layout. `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the scale changes.
@@ -3222,9 +3223,8 @@ export const documents = {
       const id = find(p.grid);
       manual[id] = { ...manual[id], [p.end === "start" ? "a" : "b"]: offset };
     }
-    const auto = spec.auto ?? current?.auto;
-    const record = { ...(auto === false ? { auto: false } : {}), ...(Object.keys(manual).length > 0 ? { manual } : {}) };
-    ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: Object.keys(record).length > 0 ? record : null } });
+    const auto = spec.auto ?? current?.auto ?? false;
+    ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: gridHeadSettings(auto, manual) } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
