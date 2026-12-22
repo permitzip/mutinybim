@@ -328,6 +328,30 @@ export function voidAboveWallTop(wall: Wall, hole: HostVoid): boolean {
   return false;
 }
 
+/**
+ * Distances along a wall where the plan cut passes below the base or above the top.
+ * Retain the projected outline there, but omit details of the cut body. Like the
+ * wall solid, extend the end slopes through any joined corner.
+ */
+export function outsideWallCut(wall: Wall, cutMm: number): Array<{ a: number; b: number }> {
+  const profile = wallBodyProfile(wall);
+  if (!profile) return cutMm < 0 || cutMm > wall.height ? [{ a: -Infinity, b: Infinity }] : [];
+  const out: Array<{ a: number; b: number }> = [];
+  for (const st of stretchesOf(profile)) {
+    // The positive part of each linear excess is outside the cut.
+    const outside = (excess: number, rise: number): void => {
+      let { a, b } = st;
+      if (rise > 0) a = Math.max(a, st.ref - excess / rise);
+      else if (rise < 0) b = Math.min(b, st.ref - excess / rise);
+      else if (excess <= 0) return;
+      if (b > a) out.push({ a, b });
+    };
+    outside(st.base - cutMm, st.baseRise);
+    outside(cutMm - st.top, -st.topRise);
+  }
+  return out;
+}
+
 /** Along-the-host ranges a plan shows as gaps: voids that span the cut height, in the view's phase when `standing` is given. */
 export function planGapsOf(elements: Elements, hostId: string, cutMm: number = PLAN_CUT_HEIGHT_MM, standing: PhaseStanding | null = null): Array<{ readonly a: number; readonly b: number }> {
   const host = elements[hostId];

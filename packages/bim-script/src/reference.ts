@@ -2255,6 +2255,72 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export type WoodTrussLumber = string | { readonly size: string; readonly grade?: string; readonly depth?: Measure; readonly thickness?: Measure; readonly flat?: boolean };
+export interface WoodTrussPoint { readonly x: Measure; readonly z: Measure }
+export interface WoodTrussChordSpec {
+  readonly id: string; readonly kind: "top" | "bottom"; readonly from: string; readonly to: string; readonly lumber?: WoodTrussLumber;
+  readonly startCut?: "plumb" | "square"; readonly endCut?: "plumb" | "square";
+}
+export interface WoodTrussWebSpec {
+  readonly id: string; readonly from: string; readonly to: string; readonly lumber?: WoodTrussLumber; readonly line?: "center" | "left" | "right";
+}
+export interface WoodTrussPlateSpec {
+  readonly at: string | WoodTrussPoint; readonly length: Measure; readonly width: Measure; readonly angleDeg?: number;
+  readonly offset?: { readonly x?: Measure; readonly z?: Measure }; readonly face?: "both" | "front" | "back"; readonly type?: string; readonly thickness?: Measure;
+}
+export interface WoodTrussBearingSpec {
+  readonly id?: string; readonly from: Measure; readonly width: Measure; readonly elevation?: Measure; readonly support?: string;
+  readonly down?: Measure; readonly uplift?: Measure; readonly horizontal?: Measure;
+}
+export interface WoodTrussDesignLoads {
+  readonly topLive?: Measure; readonly topSnow?: Measure; readonly topDead?: Measure; readonly bottomLive?: Measure; readonly bottomDead?: Measure;
+  readonly wind?: Measure; readonly notes?: string;
+}
+export interface WoodTrussSpec {
+  readonly mark: string;
+  readonly span: Measure;
+  readonly configuration?: "king_post" | "fink" | "howe" | "mono" | "scissor" | "attic" | "parallel_chord";
+  readonly pitch?: number | Measure;
+  readonly heel?: Measure;
+  readonly overhang?: Measure | { readonly left?: Measure; readonly right?: Measure };
+  readonly panels?: number;
+  readonly bottomPitch?: number | Measure;
+  readonly depth?: Measure;
+  readonly room?: { readonly width: Measure; readonly height: Measure };
+  readonly points?: Readonly<Record<string, WoodTrussPoint>>;
+  readonly chords?: readonly WoodTrussChordSpec[];
+  readonly webs?: readonly WoodTrussWebSpec[];
+  readonly lumber: { readonly topChord: WoodTrussLumber; readonly bottomChord: WoodTrussLumber; readonly webs?: WoodTrussLumber };
+  readonly members?: Readonly<Record<string, WoodTrussLumber>>;
+  readonly plies?: number;
+  readonly plates?: readonly WoodTrussPlateSpec[];
+  readonly bearings: readonly WoodTrussBearingSpec[];
+  readonly designLoads?: WoodTrussDesignLoads;
+  readonly supplier?: { readonly name?: string; readonly job?: string; readonly drawing?: string };
+  readonly source?: string;
+  readonly quantity?: number;
+  readonly spacing?: Measure;
+  readonly id?: string;
+}
+export interface WoodTrussMemberInfo { readonly id: string; readonly role: "top_chord" | "bottom_chord" | "web"; readonly size: string; readonly grade?: string; readonly length: Measure }
+export interface WoodTrussInfo { readonly type: string; readonly mark: string; readonly members: readonly WoodTrussMemberInfo[]; readonly warnings: readonly string[] }
+/** A wood truss as stored: millimetres, newtons and pascals. */
+export interface WoodTrussData {
+  schema: 1; mark: string; configuration: string; plies: number; plyThicknessMm: number; spanMm: number; pitch?: string; slope?: number; heelMm?: number;
+  points: Record<string, [number, number]>;
+  chords: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; kind: "top" | "bottom"; startCut?: "plumb" | "square"; endCut?: "plumb" | "square" }[];
+  webs: { id: string; from: string; to: string; size: string; depthMm: number; grade?: string; line?: "center" | "left" | "right" }[];
+  plates: { xMm: number; zMm: number; lengthMm: number; widthMm: number; angleDeg: number; face: "both" | "front" | "back"; thicknessMm: number; at?: string; type?: string }[];
+  bearings: { id: string; fromMm: number; widthMm: number; elevationMm: number; support?: string; downN?: number; upliftN?: number; horizontalN?: number }[];
+  designLoads?: { topLivePa?: number; topSnowPa?: number; topDeadPa?: number; bottomLivePa?: number; bottomDeadPa?: number; windMps?: number; notes?: string };
+  supplier?: { name?: string; job?: string; drawing?: string };
+  source?: string; quantity?: number; spacingMm?: number;
+}
+export interface WoodTrussRecord extends WoodTrussInfo { readonly data: WoodTrussData }
+export interface PlaceWoodTrussesSpec {
+  readonly truss: string; readonly level: string; readonly at: PlanPoint; readonly rotationDeg?: number; readonly height: Measure;
+  readonly count?: number; readonly spacing?: Measure; readonly side?: "left" | "right"; readonly id?: string;
+}
 export interface StemWallSpec {
   readonly footing: string;
   readonly thickness: Measure;
