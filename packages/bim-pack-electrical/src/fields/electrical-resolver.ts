@@ -58,7 +58,7 @@ export const ELECTRICAL_FIELD_PATHS: readonly FieldPathInfo[] = [
   { path: "name", label: "Name (panel name, else mark, else type)", on: "any", example: "H1" },
   { path: "mark", label: "Mark", on: "any", example: "RTU-1" },
   { path: "type_name", label: "Type name", on: "any", example: "225A panelboard" },
-  { path: "wireway_size", label: "Wire trough width × height × depth", on: "any", example: '48" x 8" x 8"' },
+  { path: "wireway_size", label: "Wire trough width × height × depth", on: "panel", example: '48" x 8" x 8"' },
   { path: "enclosure", label: "Enclosure", on: "any", example: "NEMA 1" },
   { path: "service", label: "Service it belongs to (normal, fire pump, house)", on: "any", example: "normal" },
   { path: "circuit", label: "Circuit (panel and number)", on: "device", example: "HP1-43,45" },
