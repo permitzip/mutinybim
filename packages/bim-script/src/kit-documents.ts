@@ -302,7 +302,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { resolveSheetElement } from "./sheet-reference";
+import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
@@ -664,26 +664,6 @@ function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPagi
     ...(spec.sheetNumbers !== undefined ? { sheetNumbers: [...spec.sheetNumbers] } : {}),
   };
   return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
-function detailOwnerIdIn(model: Pick<ModelState, "elements">, ownerRef: string): string {
-  const direct = model.elements[ownerRef];
-  if (direct && !("deleted" in direct && direct.deleted) && (direct.kind === "view" || direct.kind === "sheet")) {
-    return direct.id;
-  }
-  const key = ownerRef.trim().toLowerCase();
-  const namedView = Object.values(model.elements).find(
-    (e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key,
-  );
-  if (namedView) return namedView.id;
-  const namedSheet = Object.values(model.elements).find(
-    (e): e is Sheet =>
-      e.kind === "sheet" &&
-      !e.deleted &&
-      (e.number.trim().toLowerCase() === key || e.title.trim().toLowerCase() === key),
-  );
-  if (namedSheet) return namedSheet.id;
-  throw new ScriptRunError(`No detail view or sheet "${ownerRef}" in what the script reads (give its id, or add views/sheets to reads.kinds).`);
 }
 
 /** A form schedule (a panel's, a switchboard's, a feeder list): the add-on's built-in form, filled from the model. */
@@ -4881,7 +4861,7 @@ export const documents = {
    */
   captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly {
     return onWorking(ctx, "documents.captureDetailAssembly", (model) => {
-      const viewId = detailOwnerIdIn(model, viewRef);
+      const viewId = resolveDrawingOwner(ctx, model, viewRef, "folded").id;
       const slice = sliceOf(ctx);
       // Views created here are complete even when the script starts with no reads.
       if (slice?.elements[viewId] && !opts.itemIds && !sliceHoldsAll(slice, "drawing_item")) {
@@ -4923,7 +4903,7 @@ export const documents = {
         }
       : { x: 0, y: 0 };
     const steps = onWorking(ctx, "documents.placeDetailAssembly", (model) => {
-      const ownerId = detailOwnerIdIn(model, ownerRef);
+      const ownerId = resolveDrawingOwner(ctx, model, ownerRef, "folded").id;
       let assembly: DetailAssemblyDef | undefined;
       if (typeof assemblyId === "string") assembly = detailAssemblyById(assemblyId);
       else {
@@ -4964,7 +4944,7 @@ export const documents = {
    */
   placedDetailState(ctx: ScriptContext, viewRef: string): PlacedDetailState {
     return onWorking(ctx, "documents.placedDetailState", (model) => {
-      const state = detailLocalState(model, detailOwnerIdIn(model, viewRef));
+      const state = detailLocalState(model, resolveDrawingOwner(ctx, model, viewRef, "folded").id);
       return state.state === "none" ? { state: "none" } : { state: state.state, source: state.source };
     });
   },
@@ -4975,7 +4955,7 @@ export const documents = {
    */
   updatePlacedDetail(ctx: ScriptContext, viewRef: string, definition: DetailAssemblyDef, source: DetailSourceInput, opts?: { readonly replaceLocalChanges?: boolean }): { readonly itemCount: number } {
     const planned = onWorking(ctx, "documents.updatePlacedDetail", (model) => {
-      const viewId = detailOwnerIdIn(model, viewRef);
+      const viewId = resolveDrawingOwner(ctx, model, viewRef, "folded").id;
       const state = detailLocalState(model, viewId);
       if (state.state === "none") throw new ScriptRunError("This detail view has no recorded library source, so there is nothing to update. Place a library detail with a source first.");
       if (state.state === "modified" && opts?.replaceLocalChanges !== true) {
@@ -6401,19 +6381,8 @@ export const documents = {
         if (!Array.isArray(rawScope.sheets) || !rawScope.sheets.length || rawScope.sheets.length > MAX_SCRIPT_PDF_SHEETS) {
           throw new ScriptRunError(`Choose 1 to ${MAX_SCRIPT_PDF_SHEETS} sheets for a PDF set.`);
         }
-        const numbers = new Map<string, string>();
-        for (const el of Object.values(model.elements)) {
-          if (el.kind === "sheet" && !el.deleted) {
-            numbers.set(el.number.trim().toLowerCase(), el.id);
-          }
-        }
-        const sheetIds = rawScope.sheets.map(ref => {
-          const key = typeof ref === "string" ? ref.trim() : "";
-          const direct = model.elements[key];
-          const id = direct?.kind === "sheet" && !direct.deleted ? direct.id : numbers.get(key.toLowerCase());
-          if (!id) throw new ScriptRunError(`No sheet "${key}" in what the script reads. Use a sheet id or number.`);
-          return id;
-        });
+        const sheetIds = rawScope.sheets.map(ref =>
+          resolveSheetElement(ctx, model, typeof ref === "string" ? ref : "", " Use a sheet ID or number.", false).id);
         scope = { kind: "sheets", sheetIds };
         defaultLabel = `${sheetIds.length} sheets (PDF)`;
       } else if ("sheet" in rawScope) {
