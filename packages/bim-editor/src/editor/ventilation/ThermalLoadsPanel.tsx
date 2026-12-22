@@ -142,7 +142,6 @@ export const DEFAULT_THERMAL_DESIGN_CONDITIONS: readonly SiteDesignCondition[] =
 const FALLBACK_SUMMER_CONDITION: SiteDesignCondition = DEFAULT_THERMAL_DESIGN_CONDITIONS[0]!
 const FALLBACK_WINTER_CONDITION: SiteDesignCondition = DEFAULT_THERMAL_DESIGN_CONDITIONS[2]!
 
-
 /** Baseline ASHRAE 90.1 / Fundamentals fallback assumptions for deterministic design-day preview. */
 const DEFAULT_EXTERIOR_WALL_U_SI = 0.45 // W/(m²·K) (~R-13)
 const DEFAULT_ROOF_U_SI = 0.25 // W/(m²·K) (~R-23)

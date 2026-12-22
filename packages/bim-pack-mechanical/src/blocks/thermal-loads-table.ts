@@ -267,7 +267,7 @@ function formatSiteLine(model: BlockTableModel): string {
 }
 
 /** The mark a sheet puts beside an airflow that must be calculated again. */
-const OUT_OF_DATE_MARK = " †";
+const OUT_OF_DATE_MARK = " *";
 
 /** "20 °F" or "15 to 20 °F": the supply air differences the listed airflows assume, in the sheet's units. */
 function deltaRange(model: BlockTableModel, kelvins: readonly number[]): string {
@@ -352,7 +352,7 @@ export function renderHvacLoadsTable(
   let anyLat = false;
   let anyCool = false;
   let anyHeat = false;
-  let anySupply = false;
+  let suppliedRooms = 0;
   let supplyOutOfDate = 0;
   const airflowBases: SavedAirflowBasis[] = [];
   let watertightCount = 0;
@@ -405,7 +405,7 @@ export function renderHvacLoadsTable(
     }
     if (loads.supplyCfm !== null) {
       totalSupplyCfm += loads.supplyCfm;
-      anySupply = true;
+      suppliedRooms += 1;
       if (loads.supplyOutOfDate) supplyOutOfDate += 1;
       airflowBases.push(...loads.airflowBases);
     }
@@ -446,7 +446,7 @@ export function renderHvacLoadsTable(
       load.text(anyCool ? totalCoolBtuh : null),
       ...(metric ? [] : [fmtFixedOrDash(totalTons, 2)]),
       load.text(anyHeat ? totalHeatBtuh : null),
-      `${air.text(anySupply ? totalSupplyCfm : null)}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`,
+      `${air.text(suppliedRooms > 0 ? totalSupplyCfm : null)}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`,
       metric ? coolingDensityText(anyCool ? totalCoolBtuh : null, totalFloorFt2) : fmtIntOrDash(totalFt2PerTon),
     ].join(" | "),
   );
@@ -455,11 +455,11 @@ export function renderHvacLoadsTable(
     lines.push(`… and ${spaces.length - shown.length} more spaces omitted from sheet summary.`);
   }
 
-  if (anyCool || anyHeat || anySupply) {
+  if (anyCool || anyHeat || suppliedRooms > 0) {
     const parts: string[] = [];
     if (anyCool && totalTons !== null) parts.push(metric ? `Cooling ${load.text(totalCoolBtuh)} ${load.symbol}` : `Cooling ${fmtInt(totalCoolBtuh)} Btu/h (${fmtFixed(totalTons, 2)} tons)`);
     if (anyHeat) parts.push(`Heating ${load.text(totalHeatBtuh)} ${load.symbol}`);
-    if (anySupply) parts.push(`Supply ${air.text(totalSupplyCfm)} ${air.symbol}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`);
+    if (suppliedRooms > 0) parts.push(`Supply ${air.text(totalSupplyCfm)} ${air.symbol}${supplyOutOfDate > 0 ? OUT_OF_DATE_MARK : ""}`);
     parts.push(`Volume ${vol.text(totalVolumeFt3)} ${vol.symbol}`);
     lines.push(`Result: ${parts.join(" · ")}`);
   } else {
@@ -467,7 +467,7 @@ export function renderHvacLoadsTable(
   }
 
   if (supplyOutOfDate > 0) {
-    lines.push(`CAN'T CHECK: † ${outOfDateAirflowMessage(supplyOutOfDate, spaces.length)}`);
+    lines.push(`CAN'T CHECK: * ${outOfDateAirflowMessage(supplyOutOfDate, suppliedRooms)}`);
   }
   if (airflowBases.length > 0) {
     const cooling = deltaRange(model, airflowBases.map((b) => b.coolingSupplyDeltaTC));
@@ -488,7 +488,7 @@ export function renderHvacLoadsTable(
 
   return {
     text: lines.join("\n"),
-    unresolved: anyCool || anyHeat || anySupply ? (supplyOutOfDate > 0 ? ["hvac_loads.supply_airflow"] : []) : ["hvac_loads"],
+    unresolved: anyCool || anyHeat || suppliedRooms > 0 ? (supplyOutOfDate > 0 ? ["hvac_loads.supply_airflow"] : []) : ["hvac_loads"],
     dependsOn: [...deps].sort(),
   };
 }
@@ -738,7 +738,7 @@ export function renderPsychrometricCoilTable(
   let spaceCoolingBtuh = 0;
   let hasSpaceCooling = false;
   let spaceSupplyCfm = 0;
-  let hasSpaceSupply = false;
+  let suppliedRooms = 0;
   let supplyOutOfDate = 0;
 
   for (const b of spaces) {
@@ -751,7 +751,7 @@ export function renderPsychrometricCoilTable(
     }
     if (l.supplyCfm !== null) {
       spaceSupplyCfm += l.supplyCfm;
-      hasSpaceSupply = true;
+      suppliedRooms += 1;
       if (l.supplyOutOfDate) supplyOutOfDate += 1;
     }
   }
@@ -785,8 +785,9 @@ export function renderPsychrometricCoilTable(
     }
   }
 
-  // An out-of-date room airflow never sizes the coil: the unit's own airflow is the better figure until the loads run again.
-  const designSupplyCfm = hasSpaceSupply && supplyOutOfDate === 0 ? spaceSupplyCfm : (ratedSupplyCfm ?? 2000);
+  // An out-of-date room airflow never sizes the coil, so the coil prints no load until the design-day loads run again.
+  const coilAirflowKnown = supplyOutOfDate === 0;
+  const designSupplyCfm = suppliedRooms > 0 && coilAirflowKnown ? spaceSupplyCfm : (ratedSupplyCfm ?? 2000);
   const designOaCfm = Math.min(
     designSupplyCfm,
     Math.max(0, ratedOaCfm ?? multiZone?.votCfm ?? Math.round(designSupplyCfm * 0.2)),
@@ -845,38 +846,42 @@ export function renderPsychrometricCoilTable(
     stateRow("OA — Winter Heating", oaWinter.assumedRh ? `${winterCond.label} (50% RH ref)` : winterCond.label, oaWinter.state);
   }
   stateRow("RA — Indoor Return", `${temperature(raState, INDOOR_COOLING_DB_F)} / ${INDOOR_COOLING_RH * 100}% RH Design`, raState);
-  stateRow("MA — Mixed Air", `${fmtFixed(oaPct, 0)}% OA (${flow(designOaCfm)}) / ${fmtFixed(raPct, 0)}% RA`, mixed.state);
+  if (coilAirflowKnown) stateRow("MA — Mixed Air", `${fmtFixed(oaPct, 0)}% OA (${flow(designOaCfm)}) / ${fmtFixed(raPct, 0)}% RA`, mixed.state);
   stateRow("LA — Leaving Coil", `${temperature(laState, LEAVING_COIL_DB_F)} / ${Math.round(LEAVING_COIL_RH * 100)}% RH Leaving`, laState);
 
   // Subtable: Coil Load, Equipment Capacity Verification, and Multi-Zone ASHRAE 62.1 Ev / Vot
   lines.push("Section: COOLING COIL, EQUIPMENT & ASHRAE 62.1 MULTI-ZONE VERIFICATION");
   lines.push("Check / Parameter | Calculated / Design | Unit | Basis / Rated Verification");
-  lines.push(
-    `Coil Sensible Load | ${power.text(coilSensBtuh)} | ${power.symbol} | MA→LA @ ${flow(designSupplyCfm)} (SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`,
-  );
-  lines.push(
-    `Coil Latent Load | ${power.text(coilLatBtuh)} | ${power.symbol} | Condensate ${condensate.text(condensateLbHr)} ${condensate.symbol}`,
-  );
-  // On SI sheets show the dry-air mass flow and enthalpy drop used by the
-  // coil calculation instead of the density-corrected IP shortcut factors.
-  const coilBasis = metric
-    ? `${fmtFixed(coil.dryAirMassFlowKgPerS, 3)} kg/s × ${fmtFixed(Math.abs(coil.entering.enthalpyKJPerKg - coil.leaving.enthalpyKJPerKg), 2)} kJ/kg`
-    : `${fmtFixed(coilTons, 2)} tons (1.08→${fmtFixed(coil.sensibleFactorIp, 2)}, 4.5→${fmtFixed(coil.totalFactorIp, 2)})`;
-  lines.push(`Coil Total Load | ${power.text(coilTotBtuh)} | ${power.symbol} | ${coilBasis}`);
-
-  if (doasCoil) {
-    const doasTotBtuh = Math.abs(convert(doasCoil.totalWatts, "W", "Btu/h"));
-    const doasCapacity = metric ? "" : `${fmtFixed(convert(doasTotBtuh, "Btu/h", "ton_r"), 2)} tons @ `;
+  if (coilAirflowKnown) {
     lines.push(
-      `DOAS Peak-Enthalpy OA Load | ${power.text(doasTotBtuh)} | ${power.symbol} | ${doasCapacity}${flow(designOaCfm)} OA (SHR ${fmtFixed(doasCoil.sensibleHeatRatio, 2)})`,
+      `Coil Sensible Load | ${power.text(coilSensBtuh)} | ${power.symbol} | MA→LA @ ${flow(designSupplyCfm)} (SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`,
     );
+    lines.push(
+      `Coil Latent Load | ${power.text(coilLatBtuh)} | ${power.symbol} | Condensate ${condensate.text(condensateLbHr)} ${condensate.symbol}`,
+    );
+    // On SI sheets show the dry-air mass flow and enthalpy drop used by the
+    // coil calculation instead of the density-corrected IP shortcut factors.
+    const coilBasis = metric
+      ? `${fmtFixed(coil.dryAirMassFlowKgPerS, 3)} kg/s × ${fmtFixed(Math.abs(coil.entering.enthalpyKJPerKg - coil.leaving.enthalpyKJPerKg), 2)} kJ/kg`
+      : `${fmtFixed(coilTons, 2)} tons (1.08→${fmtFixed(coil.sensibleFactorIp, 2)}, 4.5→${fmtFixed(coil.totalFactorIp, 2)})`;
+    lines.push(`Coil Total Load | ${power.text(coilTotBtuh)} | ${power.symbol} | ${coilBasis}`);
+
+    if (doasCoil) {
+      const doasTotBtuh = Math.abs(convert(doasCoil.totalWatts, "W", "Btu/h"));
+      const doasCapacity = metric ? "" : `${fmtFixed(convert(doasTotBtuh, "Btu/h", "ton_r"), 2)} tons @ `;
+      lines.push(
+        `DOAS Peak-Enthalpy OA Load | ${power.text(doasTotBtuh)} | ${power.symbol} | ${doasCapacity}${flow(designOaCfm)} OA (SHR ${fmtFixed(doasCoil.sensibleHeatRatio, 2)})`,
+      );
+    }
+  } else {
+    lines.push(`Coil Total Load | — | ${power.symbol} | Needs current room airflows`);
   }
 
   const calcSpaceTons = hasSpaceCooling ? convert(spaceCoolingBtuh, "Btu/h", "ton_r") : null;
-  const governingTons = calcSpaceTons ?? coilTons;
+  const governingTons = calcSpaceTons ?? (coilAirflowKnown ? coilTons : null);
   const governingLabel = calcSpaceTons !== null ? "space peak" : "coil load";
 
-  if (ratedTons !== null) {
+  if (ratedTons !== null && governingTons !== null) {
     const utilPct = ratedTons > 0 ? (governingTons / ratedTons) * 100 : 0;
     const statusWord = governingTons <= ratedTons + 1e-6 ? "MEETS" : "EXCEEDS";
     lines.push(
@@ -908,20 +913,21 @@ export function renderPsychrometricCoilTable(
 
   // Result + PASS/FAIL status banners + footnotes
   const summaryBits: string[] = [];
-  if (ratedTons !== null) {
+  if (ratedTons !== null && governingTons !== null) {
+    const coilText = coilAirflowKnown ? ` (${capacityText(coilTons)} ${capacity.symbol} coil, SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})` : "";
     summaryBits.push(
-      `${unitMark} (${unitTitle}) ${capacityText(ratedTons, 1)}${metric ? ` ${capacity.symbol}` : "-ton"} rated vs. ${capacityText(governingTons)} ${capacity.symbol} ${governingLabel} (${capacityText(coilTons)} ${capacity.symbol} coil, SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`,
+      `${unitMark} (${unitTitle}) ${capacityText(ratedTons, 1)}${metric ? ` ${capacity.symbol}` : "-ton"} rated vs. ${capacityText(governingTons)} ${capacity.symbol} ${governingLabel}${coilText}`,
     );
-  } else {
+  } else if (coilAirflowKnown) {
     const tons = metric ? "" : `${fmtFixed(coilTons, 2)} tons, `;
     summaryBits.push(`Coil load ${power.text(coilTotBtuh)} ${power.symbol} (${tons}SHR ${fmtFixed(coil.sensibleHeatRatio, 2)})`);
   }
   if (multiZone && multiZone.ev !== null && multiZone.votCfm !== null) {
     summaryBits.push(`ASHRAE 62.1 Ev = ${fmtFixed(multiZone.ev, 3)}, Vot = ${flow(multiZone.votCfm)}`);
   }
-  lines.push(`Result: ${summaryBits.join("; ")}.`);
+  if (summaryBits.length > 0) lines.push(`Result: ${summaryBits.join("; ")}.`);
 
-  if (ratedTons !== null) {
+  if (ratedTons !== null && governingTons !== null) {
     const marginTons = ratedTons - governingTons;
     if (marginTons >= -1e-6) {
       lines.push(
@@ -948,7 +954,7 @@ export function renderPsychrometricCoilTable(
 
   if (supplyOutOfDate > 0) {
     unresolved.push("hvac_loads.supply_airflow");
-    lines.push(`CAN'T CHECK: the rooms' own airflows. The coil and ASHRAE 62.1 figures use the unit's airflow or the drawn air terminals instead. ${outOfDateAirflowMessage(supplyOutOfDate, spaces.length)}`);
+    lines.push(`CAN'T CHECK: the coil load. ASHRAE 62.1 figures leave out the rooms' saved airflows. ${outOfDateAirflowMessage(supplyOutOfDate, suppliedRooms)}`);
   }
   lines.push(formatSiteLine(model));
   if (metric) lines.push("Reference: Moist-air enthalpy in kJ/kg of dry air, ASHRAE SI datum at 0 °C.");

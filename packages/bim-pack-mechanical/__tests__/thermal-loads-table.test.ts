@@ -140,18 +140,19 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
 
     it("prints with a mark and the reason, not as a current airflow", () => {
       const block = renderHvacLoadsTable(saved(false), { kind: "model" });
-      expect(block.text).toContain("| 640 † |");
-      expect(block.text).toContain("CAN'T CHECK: † 1 of 1 room airflow is out of date");
+      expect(block.text).toContain("| 640 * |");
+      expect(block.text).toContain("CAN'T CHECK: * 1 of 1 room airflow is out of date");
       expect(block.unresolved).toEqual(["hvac_loads.supply_airflow"]);
       expect(block.text).not.toContain("Assumes supply air");
     });
 
     it("never reaches the coil or the ASHRAE 62.1 check", () => {
       const stale = renderPsychrometricCoilTable(saved(false), { kind: "model" });
-      expect(stale.text).toContain("@ 900 CFM");
+      expect(stale.text).toContain("Coil Total Load | — | Btu/h | Needs current room airflows");
+      expect(stale.text).not.toContain("Mixed Air");
       expect(stale.text).not.toContain("640");
       expect(stale.text).toContain("Vps = 900 CFM");
-      expect(stale.text).toContain("The coil and ASHRAE 62.1 figures use the unit's airflow or the drawn air terminals instead. 1 of 1 room airflow is out of date");
+      expect(stale.text).toContain("CAN'T CHECK: the coil load. ASHRAE 62.1 figures leave out the rooms' saved airflows. 1 of 1 room airflow is out of date");
       expect(stale.unresolved).toContain("hvac_loads.supply_airflow");
 
       const current = renderPsychrometricCoilTable(saved(true), { kind: "model" });
@@ -164,7 +165,7 @@ describe("Sheet M-301 HVAC Loads & Psychrometric Coil block tables (#307)", () =
       const model = saved(true);
       const printed = renderHvacLoadsTable(model, { kind: "model" });
       expect(printed.text).toContain("Assumes supply air 15 °F below the room in cooling and 34 °F above it in heating");
-      expect(printed.text).not.toContain("†");
+      expect(printed.text).not.toContain("out of date");
       expect(printed.unresolved).toEqual([]);
       const metric = renderHvacLoadsTable({ ...model, settings: { ...model.settings, unitSystem: "metric" } }, { kind: "model" });
       expect(metric.text).toMatch(/Assumes supply air 8\.3 \S+ below the room in cooling and 18\.9 \S+ above it/);

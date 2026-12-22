@@ -35,7 +35,7 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
   it("prints what the airflow assumes and no out-of-date mark", () => {
     const loads = block("blk-m301-loads");
     expect(loads).toContain("Assumes supply air 20 °F below the room in cooling and 34 °F above it in heating");
-    expect(loads).not.toContain("†");
+    expect(loads).not.toContain("out of date");
     expect(block("blk-m301-psych")).not.toContain("out of date");
     const note = model.elements["note-m301-basis"];
     if (note?.kind !== "drawing_item") throw new Error("Missing the M-301 basis note");
