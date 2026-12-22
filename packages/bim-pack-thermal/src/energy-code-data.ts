@@ -71,10 +71,7 @@ const choice = (name: string, label: string, choices: readonly string[]): Energy
 const yesNo = (name: string, label: string): EnergyCodeParamDef => ({ name, label, kind: "boolean" });
 
 /** A parameter the energy model reads too, as it defines it. */
-const rating = (name: string): EnergyCodeParamDef => {
-  const d = HVAC_RATING_PARAM_DEFS.find((r) => r.name === name)!;
-  return { name, label: d.label, kind: d.kind, ...(d.max !== undefined ? { max: d.max } : {}), ...(d.choices ? { choices: d.choices } : {}) };
-};
+const rating = (d: (typeof HVAC_RATING_PARAM_DEFS)[number]): EnergyCodeParamDef => ({ name: d.name, label: d.label, kind: d.kind, ...(d.max !== undefined ? { max: d.max } : {}), ...(d.choices ? { choices: d.choices } : {}) });
 
 /** Every parameter with its label and unit, in the order a schedule lists them. */
 export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
@@ -84,8 +81,7 @@ export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
   choice(P.zoning, "Zones served", SYSTEM_ZONINGS),
   choice(P.economizer, "Economizer", ECONOMIZER_TYPES),
   choice(P.economizerHighLimit, "Economizer high-limit control", HIGH_LIMIT_TYPES),
-  rating(P.economizerHighLimitF),
-  rating(P.economizerHighLimitBtuLb),
+  ...HVAC_RATING_PARAM_DEFS.filter((d) => d.name === P.economizerHighLimitF || d.name === P.economizerHighLimitBtuLb).map(rating),
   choice(P.economizerRelief, "Economizer relief", ECONOMIZER_RELIEFS),
   yesNo(P.economizerFaultDetection, "Economizer fault detection"),
   yesNo(P.modulatingOutdoorDamper, "Automatic modulating outdoor damper"),
@@ -111,7 +107,7 @@ export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
 
 /** Every parameter the check reads, by stored name. */
 export const ENERGY_CODE_INPUT_DEFS: readonly EnergyCodeParamDef[] = [
-  ...HVAC_RATING_PARAM_DEFS.filter((d) => !ENERGY_CODE_PARAM_DEFS.some((e) => e.name === d.name)).map((d) => rating(d.name)),
+  ...HVAC_RATING_PARAM_DEFS.filter((d) => !ENERGY_CODE_PARAM_DEFS.some((e) => e.name === d.name)).map(rating),
   ...ENERGY_CODE_PARAM_DEFS,
 ];
 
