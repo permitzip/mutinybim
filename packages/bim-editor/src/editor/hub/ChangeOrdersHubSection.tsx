@@ -1,6 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
+import { z } from 'zod'
+import { readAnswer } from '../../contracts/read-answer'
 import { openChangeOrderBodyFrom, setChangeOrderStatusFrom, type ChangeOrderAction } from '../../contracts/bim/change-orders/client'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
@@ -23,6 +25,7 @@ import {
 import type { ModelState, QuantityDelta } from '@permitzip/bim-kernel'
 import type { EditorChangeOrdersPort } from '@permitzip/bim-editor-host'
 import type { ProjectHubSection } from '../views-sheets/types'
+import { HubLoadError, useHubRead, type HubLoadState } from './HubRead'
 import { PriceDeltaWith } from '../change-orders/PriceDeltaWith'
 
 /**
@@ -37,9 +40,9 @@ export interface HubQuantityDeltaRow {
   /** bim-units code ("ft", "ea", "h"). */
   readonly unit: string
   /** The classification system `csiCode` belongs to ("firm:csi_2018"); without it the line can't meet a rate. */
-  readonly system?: string
+  readonly system?: string | null
   /** The `qto.*` measure the quantity is ("qto.length"); without it the line can't meet a rate. */
-  readonly measure?: string
+  readonly measure?: string | null
 }
 
 function signed(n: number): string {
@@ -59,33 +62,68 @@ export function hubRowsAsQuantityDeltas(rows: readonly HubQuantityDeltaRow[]): Q
 
 export interface HubChangeOrderRow {
   readonly id: string
-  readonly number?: string
-  readonly contractTrack?: 'construction_co' | 'design_asr'
+  readonly number?: string | null
+  /** `construction_co` or `design_asr`; none reads as a construction change order. */
+  readonly contractTrack?: string | null
   readonly title: string
   readonly description?: string | null
   readonly status: string
   readonly statusWords: string
   readonly targetWords: string
-  readonly addressee?: { readonly label?: string } | null
+  readonly addressee?: { readonly label?: string | null } | null
   readonly openedByLabel?: string | null
-  readonly openedByRole?: 'owner' | 'gc' | 'eor'
-  readonly openedAt?: string | null
-  readonly sentAt?: string | null
-  readonly decidedAt?: string | null
-  readonly reason?: string | null
   readonly citation?: string | null
-  readonly waitingWords?: string | null
-  readonly linkedRecordIds?: readonly string[]
-  readonly elementIds?: readonly string[]
-  readonly quantityDeltas?: readonly HubQuantityDeltaRow[]
+  readonly linkedRecordIds?: readonly string[] | null
+  readonly elementIds?: readonly string[] | null
+  readonly quantityDeltas?: readonly HubQuantityDeltaRow[] | null
 }
 
 interface ChangeOrderEventRow {
-  readonly from: string | null
+  readonly from?: string | null
   readonly to: string
-  readonly reason: string
-  readonly citation: string | null
+  readonly reason?: string | null
+  readonly citation?: string | null
   readonly at: string
+}
+
+const words = z.string().nullish()
+const ids = z.array(z.string()).nullish()
+
+const hubOrdersSchema: z.ZodType<{ readonly orders: readonly HubChangeOrderRow[] }> = z.looseObject({
+  orders: z.array(z.looseObject({
+    id: z.string(),
+    number: words,
+    contractTrack: words,
+    title: z.string(),
+    description: words,
+    status: z.string(),
+    statusWords: z.string(),
+    targetWords: z.string(),
+    addressee: z.looseObject({ label: words }).nullish(),
+    openedByLabel: words,
+    citation: words,
+    linkedRecordIds: ids,
+    elementIds: ids,
+    quantityDeltas: z.array(z.looseObject({
+      csiCode: z.string(),
+      description: z.string(),
+      deltaQty: z.number(),
+      unit: z.string(),
+      system: words,
+      measure: words,
+    })).nullish(),
+  })),
+})
+
+const historySchema = (id: string): z.ZodType<{ readonly events: readonly ChangeOrderEventRow[] }> =>
+  z.looseObject({
+    order: z.looseObject({ id: z.literal(id) }),
+    events: z.array(z.looseObject({ from: words, to: z.string(), reason: words, citation: words, at: z.string() })),
+  })
+
+/** The hub reads the list on its own: a host may add tracks, quantities and links to an order, or leave them out. */
+export async function fetchHubChangeOrders(port: EditorChangeOrdersPort, projectId: string, signal: AbortSignal): Promise<readonly HubChangeOrderRow[]> {
+  return (await readAnswer(port.list({ projectId }, { signal }), hubOrdersSchema, 'load change orders')).orders
 }
 
 type ActingRole = 'owner' | 'gc' | 'eor'
@@ -102,10 +140,14 @@ interface HubProps {
   model: ModelState | null
   port: EditorChangeOrdersPort | undefined
   orders: readonly HubChangeOrderRow[]
+  /** How the list stands; `orders` is empty unless it is ready. */
+  loadState?: HubLoadState
   onOrdersChanged: () => void
   onShowInModel: (elementIds: readonly string[], label: string) => void
   onFocusRecord: (section: ProjectHubSection, recordId: string) => void
 }
+
+const READY: HubLoadState = { status: 'ready', refreshing: false }
 
 // A delayed reply or typed draft from one project must never be shown in another project.
 export function ChangeOrdersHubSection(props: HubProps) {
@@ -117,6 +159,7 @@ function ProjectOrders({
   model,
   port,
   orders,
+  loadState = READY,
   onOrdersChanged,
   onShowInModel,
   onFocusRecord,
@@ -124,7 +167,6 @@ function ProjectOrders({
   const [trackFilter, setTrackFilter] = useState<'all' | 'construction_co' | 'design_asr'>('all')
   const [actingRole, setActingRole] = useState<ActingRole>('owner')
   const [selectedId, setSelectedId] = useState<string | null>(orders[0]?.id ?? null)
-  const [events, setEvents] = useState<readonly ChangeOrderEventRow[]>([])
   const [decisions, setDecisions] = useState(() => new Map<string, { note: string; error?: string }>())
   const [busy, setBusy] = useState(false)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -161,29 +203,23 @@ function ProjectOrders({
     })
   }
 
-  const selectedIdForEffect = selected?.id ?? null
-  const selectedStatusForEffect = selected?.status ?? null
+  const shownId = selected?.id ?? null
+  const shownStatus = selected?.status ?? null
+  const history = useHubRead(
+    useMemo(() => {
+      // A new status means a new entry in the history.
+      void shownStatus
+      if (!port || shownId === null) return null
+      return async (signal: AbortSignal) => (await readAnswer(port.read({ projectId, id: shownId }, { signal }), historySchema(shownId), "load this change order's history")).events
+    }, [port, projectId, shownId, shownStatus]),
+  )
+  const events = history.data ?? []
 
-  useEffect(() => {
-    setEvents([])
-    if (!selectedIdForEffect || !port) return
-    let live = true
-    port
-      .read({ projectId, id: selectedIdForEffect }, {})
-      .then((r) => r.json())
-      .then((body) => {
-        if (!live || typeof body !== 'object' || body === null) return
-        const evs = (body as { readonly events?: readonly ChangeOrderEventRow[] }).events ?? []
-        setEvents(evs)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [port, projectId, selectedIdForEffect, selectedStatusForEffect])
+  // Until the list is back, the order on screen may already have been decided.
+  const locked = busy || (loadState.status === 'ready' && loadState.refreshing)
 
   async function transition(nextStatus: ChangeOrderAction, defaultReason: string) {
-    if (!selected || busy) return
+    if (!selected || locked) return
     const { id, citation } = selected
     setBusy(true)
     saveDecision(actionNote)
@@ -353,7 +389,7 @@ function ProjectOrders({
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            { id: 'all', label: `All Records (${orders.length})` },
+            { id: 'all', label: loadState.status === 'ready' ? `All Records (${orders.length})` : 'All Records' },
             { id: 'construction_co', label: 'Construction COs (Owner ↔ GC)' },
             { id: 'design_asr', label: 'Additional Services (Owner ↔ Design Firm)' },
           ] as const
@@ -370,7 +406,11 @@ function ProjectOrders({
       </div>
 
       {/* Inline Master / Detail Split (NO nested modal popups!) */}
-      {filtered.length === 0 ? (
+      {loadState.status === 'error' ? (
+        <HubLoadError title="Change orders didn’t load" message={loadState.message} onRetry={onOrdersChanged} />
+      ) : loadState.status === 'loading' ? (
+        <p role="status" className="rounded-lg border p-6 text-sm text-muted-foreground">Loading change orders…</p>
+      ) : filtered.length === 0 ? (
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">
           No commercial records in this track yet. Click <strong>New PCO / ASR</strong> above to open one.
         </div>
@@ -579,7 +619,7 @@ function ProjectOrders({
                   {(actingRole === 'gc' || (isDesignAsr && actingRole === 'eor')) && selected.status === 'draft' && (
                     <Button
                       size="sm"
-                      disabled={busy}
+                      disabled={locked}
                       onClick={() => void transition('sent', 'Submitted private pricing proposal for review')}
                     >
                       <ArrowRight className="size-3.5" data-icon="inline-start" />
@@ -589,7 +629,7 @@ function ProjectOrders({
                   {actingRole === 'eor' && !isDesignAsr && selected.status === 'sent' && (
                     <Button
                       size="sm"
-                      disabled={busy}
+                      disabled={locked}
                       onClick={() => void transition('eor_reviewed', 'EOR verified quantity delta against referenced scope')}
                     >
                       <ShieldCheck className="size-3.5" data-icon="inline-start" />
@@ -600,7 +640,7 @@ function ProjectOrders({
                     <>
                       <Button
                         size="sm"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => void transition('accepted', 'Owner executed Change Order')}
                       >
                         <CheckCircle2 className="size-3.5" data-icon="inline-start" />
@@ -609,7 +649,7 @@ function ProjectOrders({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => void transition('no_cost', 'Closed at no cost impact — within base contract scope')}
                       >
                         Mark No Cost
@@ -617,7 +657,7 @@ function ProjectOrders({
                       <Button
                         size="sm"
                         variant="destructive"
-                        disabled={busy}
+                        disabled={locked}
                         onClick={() => void transition('refused', 'Owner declined proposed change order')}
                       >
                         <XCircle className="size-3.5" data-icon="inline-start" />
@@ -634,6 +674,7 @@ function ProjectOrders({
               </div>
 
               {/* Audit Trail */}
+              {history.state.status === 'error' && <HubLoadError title="This change order’s history didn’t load" message={history.state.message} onRetry={history.reload} />}
               {events.length > 0 && (
                 <div className="border-t pt-3">
                   <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -643,7 +684,7 @@ function ProjectOrders({
                     {events.map((ev, idx) => (
                       <div key={idx}>
                         <span className="font-mono text-[11px]">{new Date(ev.at).toLocaleString()}</span> ·{' '}
-                        <strong className="text-foreground">{ev.to.replace(/_/g, ' ')}</strong>: {ev.reason}
+                        <strong className="text-foreground">{ev.to.replace(/_/g, ' ')}</strong>{ev.reason ? `: ${ev.reason}` : ''}
                         {ev.citation ? ` (${ev.citation})` : ''}
                       </div>
                     ))}

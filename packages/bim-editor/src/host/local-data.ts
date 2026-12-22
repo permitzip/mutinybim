@@ -418,13 +418,13 @@ function memoryResponsibilities(seedShowcase = false): EditorResponsibilitiesPor
       }),
     name: async () => jsonAnswer({ id: `resp-${Date.now()}` }),
     take: async () => jsonAnswer({ id: `resp-${Date.now()}`, outcome: 'taken', signoffSeq: 3, already: false, sentTo: [] }),
-    decideRequest: async () => jsonAnswer({ ok: true }),
-    remove: async () => jsonAnswer({ ok: true }),
-    accept: async () => jsonAnswer({ ok: true, signoffSeq: 4 }),
+    decideRequest: async ({ id, input }) => jsonAnswer({ id, granted: (input as { grant?: unknown } | null)?.grant === true }),
+    remove: async ({ id }) => jsonAnswer({ id }),
+    accept: async ({ id }) => jsonAnswer({ id, acceptedAt: new Date().toISOString(), signoffSeq: 4 }),
     merges: async ({ projectId }) => jsonAnswer({ modelId: projectId, viewerId, powers, proposals: [] }),
-    proposeMerge: async () => jsonAnswer({ id: `proposal-${Date.now()}` }),
-    decideMergePart: async () => jsonAnswer({ ok: true }),
-    recordLanded: async () => jsonAnswer({ ok: true }),
+    proposeMerge: async () => jsonAnswer({ id: `proposal-${Date.now()}`, refreshed: false }),
+    decideMergePart: async () => jsonAnswer({ error: 'There are no merge proposals to review on this computer.' }, 404),
+    recordLanded: async () => jsonAnswer({ error: 'There are no merge proposals to review on this computer.' }, 404),
   }
 }
 
@@ -526,6 +526,14 @@ function memoryChangeOrders(seedShowcase = false): EditorChangeOrdersPort {
         ]
       : [],
   )
+  const companies = seedShowcase
+    ? [
+        { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC Bid A)', detail: 'General Contractor' },
+        { kind: 'organization', id: '00000000-0000-4000-8000-000000000003', label: 'Summit Mission Critical (GC Bid B)', detail: 'General Contractor' },
+      ]
+    : []
+  // The sample orders and a new order's request don't name the model: it is always the open project's.
+  const forProject = (order: Record<string, unknown>, projectId: string) => ({ ...order, target: { modelId: projectId, ...(order.target as object) } })
   return {
     significance: async ({ projectId }) => jsonAnswer({ modelId: projectId, viewerId, current: [], mine: [] }),
     classify: async () => jsonAnswer({ id: `sig-${Date.now()}`, targetKey: 'local', kind: 'design_change' }),
@@ -533,14 +541,15 @@ function memoryChangeOrders(seedShowcase = false): EditorChangeOrdersPort {
       jsonAnswer({
         modelId: projectId,
         powers: { canOpen: true, canInvite: false, onProject: true },
-        orders,
+        orders: orders.map((o) => forProject(o, projectId)),
       }),
-    read: async ({ id }) => {
+    read: async ({ projectId, id }) => {
       const order = orders.find((o) => o.id === id)
-      return order ? jsonAnswer({ order, events: eventsByOrder.get(id) ?? [] }) : jsonAnswer({ error: 'Change order not found.' }, 404)
+      return order ? jsonAnswer({ order: forProject(order, projectId), events: eventsByOrder.get(id) ?? [] }) : jsonAnswer({ error: 'Change order not found.' }, 404)
     },
     open: async ({ body }) => {
       const b = body as Record<string, unknown>
+      const addressee = b.addressee as { readonly id?: string } | undefined
       const track = b.contractTrack === 'design_asr' ? 'design_asr' : 'construction_co'
       const prefix = track === 'design_asr' ? 'ASR' : 'PCO'
       const num = String(orders.length + 1).padStart(3, '0')
@@ -560,7 +569,10 @@ function memoryChangeOrders(seedShowcase = false): EditorChangeOrdersPort {
         targetWords: typeof b.targetWords === 'string' && b.targetWords.trim() ? b.targetWords.trim() : 'Working revision range',
         title: String(b.title ?? `${prefix}-${num} — New Change Order`),
         description: typeof b.description === 'string' ? b.description : null,
-        addressee: (b.addressee as Record<string, unknown>) ?? { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Owner / Developer' },
+        // A picked contact or company arrives by id only.
+        addressee: addressee
+          ? { label: companies.find((c) => c.id === addressee.id)?.label ?? 'The addressed party', ...addressee }
+          : { kind: 'organization', id: '00000000-0000-4000-8000-000000000001', label: 'Owner / Developer' },
         status: 'draft',
         statusKnown: 'draft',
         statusWords: 'Draft',
@@ -612,16 +624,7 @@ function memoryChangeOrders(seedShowcase = false): EditorChangeOrdersPort {
       eventsByOrder.set(id, list)
       return jsonAnswer({ id, status: body.status, order, events: list })
     },
-    searchAddressees: async () =>
-      jsonAnswer({
-        options: seedShowcase
-          ? [
-              { kind: 'organization', id: '00000000-0000-4000-8000-000000000002', label: 'Apex Critical Infrastructure (GC Bid A)', detail: 'General Contractor' },
-              { kind: 'organization', id: '00000000-0000-4000-8000-000000000003', label: 'Summit Mission Critical (GC Bid B)', detail: 'General Contractor' },
-            ]
-          : [],
-        note: null,
-      }),
+    searchAddressees: async () => jsonAnswer({ options: companies, note: null }),
     invite: async () => refusal(NO_FIRM_LIBRARY),
     linkInvite: async () => refusal(NO_FIRM_LIBRARY),
     forMe: async () => jsonAnswer({ orders: [] }),
