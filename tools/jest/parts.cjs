@@ -22,9 +22,6 @@ function partOf(file) {
   return match && { number: Number(match[1]), count: Number(match[2]) };
 }
 
-/** A part's file and all its parts. */
-const familyOf = (part) => [wholeOf(part), ...Array.from({ length: partOf(part).count }, (_, i) => part.replace(PART, `.part-${i + 1}-of-${partOf(part).count}`))];
-
 /** Whether these files are parts 1 to n of n, each once. */
 function complete(files) {
   const parts = files.map(partOf).sort((a, b) => a.number - b.number);
@@ -42,4 +39,4 @@ function dropRepeats(files) {
 
 const filter = (files) => ({ filtered: dropRepeats(files) });
 // Files that Jest compiles see a CommonJS module only as its default. `default` works for them and for Node.
-module.exports = Object.assign(filter, { default: filter, dropRepeats, familyOf, partOf, wholeOf });
+module.exports = Object.assign(filter, { default: filter, complete, dropRepeats, partOf, wholeOf });

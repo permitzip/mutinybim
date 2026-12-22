@@ -77,13 +77,18 @@ describe("a small split file", () => {
   beforeAll(() => { folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "mutinybim-parts-"))); });
   afterAll(() => fs.rmSync(folder, { recursive: true, force: true }));
 
-  function run(source, ...args) {
+  function execute(source, ...args) {
     const whole = path.join(folder, "slow.test.js");
     fs.writeFileSync(whole, `/** @jest-environment node */\n${source}`);
     const files = parts(whole, 2);
     for (const file of files) fs.writeFileSync(file, `/** @jest-environment ${path.join(rootDir, "tools/jest/part-environment.cjs")} */\nrequire("./slow.test.js");\n`);
     const settings = { rootDir: folder, testEnvironment: "node", cacheDirectory: path.join(folder, "cache"), filter: path.join(rootDir, "tools/jest/parts.cjs"), testSequencer: path.join(rootDir, "tools/jest/sequencer.cjs"), transform: {} };
     const result = jest("--config", JSON.stringify(settings), "--testLocationInResults", "--runInBand", ...args);
+    return { result, files };
+  }
+
+  function run(source, ...args) {
+    const { result, files } = execute(source, ...args);
     const byPart = files.map((file) => result.testResults.find(({ name }) => name === file));
     expect(result.testResults).toHaveLength(2);
     return { result, passed: byPart.map(({ assertionResults }) => assertionResults.filter(({ status }) => status === "passed").map(({ title }) => title)) };
@@ -116,6 +121,20 @@ describe("a small split file", () => {
     const { result, passed } = run(`it("new", () => {});` + fails, "--onlyFailures");
     expect([result.numFailedTests, passed]).toEqual([1, [["new"], []]]);
   });
+
+  it("shares failures across whole and split runs, clearing them only after a complete retry", () => {
+    const source = (value) => `it("first", () => { expect(1).toBe(${value}); }); it("second", () => {});`;
+    const whole = path.join(folder, "slow.test.js");
+    const select = (file) => ["--runTestsByPath", file];
+    const retry = ["--onlyFailures", "--passWithNoTests"];
+    const { files } = execute(source(2));
+    expect(execute(source(1), ...select(files[1])).result.numPassedTests).toBe(1);
+    expect(execute(source(1), ...retry, ...select(whole)).result.numPassedTests).toBe(2);
+    expect(execute(source(1), ...retry).result.numTotalTests).toBe(0);
+    expect(execute(source(2), ...select(whole)).result.numFailedTests).toBe(1);
+    expect(execute(source(1), ...retry).result.numPassedTests).toBe(2);
+    expect(execute(source(1), ...retry).result.numTotalTests).toBe(0);
+  }, 60_000);
 
   it("reports a failure at its line in the whole file", () => {
     const { result } = run(`it("one", () => {});\nit("two", () => { expect(1).toBe(2); });`);
