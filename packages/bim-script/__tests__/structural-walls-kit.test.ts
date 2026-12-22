@@ -113,6 +113,12 @@ describe("building.stemWall", () => {
     m.ok({ type: "set_element_placement", elementId: "cf1", placement: { ...footing.placement, offsetMm: footing.placement.offsetMm + 6 * IN } });
     expect(wallOf(m, "sw1").placement.startOffsetMm).toBeCloseTo(-8 * IN, 0);
     expect(await read(m, (ctx) => building.wallSupport(ctx, "sw1"))).toMatchObject({ state: "moved", mode: "fixed" });
+    const us = await read(m, (ctx) => building.wallSupport(ctx, "sw1"));
+    expect(us.message).toContain('6" below');
+    m.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const metric = await read(m, (ctx) => building.wallSupport(ctx, "sw1"));
+    expect(metric.message).toContain("152.4 mm below");
+    expect(metric).toEqual({ ...us, message: metric.message });
   });
 
   it("reports a deleted footing and leaves the wall where it was", async () => {

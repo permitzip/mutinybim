@@ -2,7 +2,8 @@ import {
   WALL_SUPPORT_KEY, planStemWall, planStemWallPerimeter, planWallAlignment, planWallSupport, wallSupportStatus, isStructuralWall,
   type StemWallInput, type StructuralWallKind, type SupportStatus, type WallAlignment, type WallSupportMode,
 } from "@permitzip/bim-pack-structural";
-import type { BimElement, Command } from "@permitzip/bim-kernel";
+import { unitSystemOf, type BimElement, type Command } from "@permitzip/bim-kernel";
+import { onWorkingIfAny } from "./working";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { PlanPoint } from "./kit-building";
@@ -135,7 +136,7 @@ export function stemWall(ctx: ScriptContext, spec: StemWallSpec): string {
   };
   const wallId = spec.id ?? ctx.id("stem-wall");
   const elements = elementsFor(ctx, [spec.footing, wallId]);
-  const plan = planStemWall(elements, inputOf(spec, wallId, spec.footing, fail));
+  const plan = planStemWall(elements, inputOf(spec, wallId, spec.footing, fail), onWorkingIfAny(ctx, unitSystemOf));
   if (!plan.ok) return fail(plan.reason);
   ctx.edit(plan.command as Command);
   return plan.wallId;
@@ -149,7 +150,7 @@ export function stemWallRun(ctx: ScriptContext, spec: StemWallRunSpec): readonly
   const elements = elementsFor(ctx, spec.footings);
   const base = inputOf(spec, prefix, spec.footings[0] ?? "", fail);
   const { wallId: _w, footingId: _f, ...rest } = base;
-  const plan = planStemWallPerimeter(elements, { ...rest, footingIds: spec.footings, idPrefix: prefix, ...(spec.closed ? { closed: true } : {}) });
+  const plan = planStemWallPerimeter(elements, { ...rest, footingIds: spec.footings, idPrefix: prefix, ...(spec.closed ? { closed: true } : {}) }, onWorkingIfAny(ctx, unitSystemOf));
   if (!plan.ok) return fail(plan.reason);
   const clash = plan.walls.find((w) => ctx.model.find(w.wallId));
   if (clash) return fail(`${clash.wallId} already exists; give the run another id.`);
@@ -176,7 +177,7 @@ export function wallSupport(ctx: ScriptContext, wallId: string): SupportStatus {
   if (!isStructuralWall(wall)) throw new ScriptRunError(`building.wallSupport: ${wallId} is not a structural concrete wall or stem wall.`);
   const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)[WALL_SUPPORT_KEY] : undefined;
   const elements = elementsFor(ctx, [wallId, ...(typeof support === "string" ? [support] : [])]);
-  return wallSupportStatus(elements, wall);
+  return wallSupportStatus(elements, wall, onWorkingIfAny(ctx, unitSystemOf));
 }
 
 export interface AlignWallSpec {
@@ -200,7 +201,7 @@ export function alignWall(ctx: ScriptContext, spec: AlignWallSpec): SupportStatu
   const support = "values" in wall && wall.values ? (wall.values as Record<string, unknown>)[WALL_SUPPORT_KEY] : undefined;
   const elements = elementsFor(ctx, [spec.wall, ...(typeof support === "string" ? [support] : [])]);
   const offset = lengthMm(spec.offset, "offset", fail);
-  const plan = planWallAlignment(elements, spec.wall, { ...(spec.align !== undefined ? { alignment: spec.align } : {}), ...(offset !== undefined ? { offsetMm: offset } : {}) });
+  const plan = planWallAlignment(elements, spec.wall, { ...(spec.align !== undefined ? { alignment: spec.align } : {}), ...(offset !== undefined ? { offsetMm: offset } : {}) }, onWorkingIfAny(ctx, unitSystemOf));
   if (!plan.ok) return fail(plan.reason);
   for (const command of plan.commands) ctx.edit(command as Command);
   return wallSupport(ctx, spec.wall);

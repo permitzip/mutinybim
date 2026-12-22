@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { unitSystemOf } from "@permitzip/bim-kernel";
 import type { RuleDef, SurfaceFaceRow } from "@permitzip/bim-pack/runtime";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "./bodies";
 import { isStructuralWall, isWallFooting, wallSupportStatus } from "./stem-walls";
@@ -37,7 +38,7 @@ export function stemWallSupportRule(pack: string): RuleDef {
     reads: ["component", "level", "element_type", "organization"],
     run(ctx, el) {
       if (!isStructuralWall(el) || el.placement?.kind !== "line") return;
-      const status = wallSupportStatus(ctx.model.elements, el);
+      const status = wallSupportStatus(ctx.model.elements, el, unitSystemOf(ctx.model));
       if (status.state === "ok" || status.state === "unlinked") return;
       const start = el.placement.start;
       ctx.emit({

@@ -81,7 +81,8 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
     )
   }
 
-  const status = wallSupportStatus(model.elements, wall)
+  const units = unitSystemOf(model)
+  const status = wallSupportStatus(model.elements, wall, units)
   const footingId = status.footingId ?? ''
   const mode: WallSupportMode = status.mode ?? 'associative'
   const footingLabel = (f: BimElement): string => {
@@ -99,7 +100,7 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
     setProblem(failure)
   }
   const alignTo = (to: { readonly alignment?: 'center' | 'left' | 'right'; readonly offsetMm?: number }, label: string) => {
-    const plan = planWallAlignment(model.elements, wall.id, to)
+    const plan = planWallAlignment(model.elements, wall.id, to, units)
     if (!plan.ok) return setProblem(plan.reason)
     let failure: string | null = null
     for (const command of plan.commands) {
@@ -110,7 +111,7 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
   }
   const alignment = text(WALL_ALIGNMENT_KEY) || 'as-drawn'
   const offsetMm = typeof valuesOf(wall)[WALL_OFFSET_KEY] === 'number' ? (valuesOf(wall)[WALL_OFFSET_KEY] as number) : null
-  const metric = unitSystemOf(model) === 'metric'
+  const metric = units === 'metric'
   const lengthUnit = metric ? 'mm' : 'in'
   const stressUnit = metric ? 'MPa' : 'psi'
   const strength = valuesOf(wall)[WALL_FC_KEY]

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { clipPolygonToConvex, isLiveElement, pointInPolygon, signedPolygonArea, organizationOf, phaseCoversOverlap, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, fineLengthText, lengthText, isLiveElement, pointInPolygon, signedPolygonArea, organizationOf, phaseCoversOverlap, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { drawnFootingThicknessMm, footingPlanOutline, footingTopMm } from "./bodies";
 
 /**
@@ -78,7 +78,7 @@ export interface FootingRun {
  * The straight run a continuous footing makes, or why it isn't one. A footing whose outline isn't a rectangle, or that is
  * nearly square, has no single obvious axis: the answer is a reason, never a guess.
  */
-export function footingRun(elements: Elements, footing: BimElement): FootingRun | { readonly reason: string } {
+export function footingRun(elements: Elements, footing: BimElement, units: UnitSystem = "metric"): FootingRun | { readonly reason: string } {
   if (!isWallFooting(footing)) return { reason: `${footing.id} is not a footing, so a wall can't be placed on it` };
   const place = footing.placement;
   if (place?.kind !== "point") return { reason: `Footing ${footing.id} has no position on a level` };
@@ -98,7 +98,7 @@ export function footingRun(elements: Elements, footing: BimElement): FootingRun 
   const longIsEven = (nth(len, 0) + nth(len, 2)) >= (nth(len, 1) + nth(len, 3));
   const lengthMm = (longIsEven ? nth(len, 0) + nth(len, 2) : nth(len, 1) + nth(len, 3)) / 2;
   const widthMm = (longIsEven ? nth(len, 1) + nth(len, 3) : nth(len, 0) + nth(len, 2)) / 2;
-  if (lengthMm < widthMm * CONTINUOUS_ASPECT) return { reason: `Footing ${footing.id} is ${r1(lengthMm)} mm by ${r1(widthMm)} mm, which is closer to a pad than a continuous footing; give the wall's start and end points to say which way it runs` };
+  if (lengthMm < widthMm * CONTINUOUS_ASPECT) return { reason: `Footing ${footing.id} is ${fineLengthText(lengthMm, units)} by ${fineLengthText(widthMm, units)}, which is closer to a pad than a continuous footing; give the wall's start and end points to say which way it runs` };
   // Midpoints of the two short sides make the centreline.
   const shortAt = longIsEven ? [1, 3] : [0, 2];
   const mid = (i: number): Vec2 => ({ x: (nth(outline, i).x + nth(outline, (i + 1) % 4).x) / 2, y: (nth(outline, i).y + nth(outline, (i + 1) % 4).y) / 2 });
@@ -182,37 +182,37 @@ function wallValues(input: Pick<StemWallInput, "mark" | "fcPsi" | "reinforcement
   return values;
 }
 
-function checkSizes(input: StemWallInput): string | null {
+function checkSizes(input: StemWallInput, units: UnitSystem): string | null {
   if (!(input.thicknessMm > 0) || !Number.isFinite(input.thicknessMm)) return "Give the wall a positive thickness";
   if (input.heightMm !== undefined && input.topElevationMm !== undefined) return "Give the wall either a height or a top elevation, not both";
   if (input.heightMm === undefined && input.topElevationMm === undefined) return "Give the wall a height or a top elevation; none is assumed";
-  if (input.heightMm !== undefined && !(input.heightMm >= MIN_HEIGHT_MM)) return `The wall's height must be at least ${MIN_HEIGHT_MM} mm`;
+  if (input.heightMm !== undefined && !(input.heightMm >= MIN_HEIGHT_MM)) return `The wall's height must be at least ${lengthText(MIN_HEIGHT_MM, units, { round: "up" })}`;
   if ((input.from === undefined) !== (input.to === undefined)) return "Give both ends of the wall (from and to), or neither to run it along the footing";
   if (input.from !== undefined && input.alignment !== undefined) return "The ends you gave already say where the wall sits across the footing; leave alignment out";
-  if (input.offsetMm !== undefined && !Number.isFinite(input.offsetMm)) return "The offset must be a number of millimetres";
+  if (input.offsetMm !== undefined && !Number.isFinite(input.offsetMm)) return "Give a finite offset";
   if (input.offsetMm !== undefined && input.alignment !== undefined) return "Give the wall an alignment or an offset from the footing's centerline, not both";
   if (input.offsetMm !== undefined && input.from !== undefined) return "The ends you gave already say where the wall sits across the footing; leave the offset out";
   return null;
 }
 
 /** The centreline a wall takes on a footing with these inputs, or why none. Shared by the single wall and the perimeter plans. */
-function centreline(elements: Elements, footing: BimElement, input: StemWallInput): Plan<{ readonly start: Vec2; readonly end: Vec2; readonly run: FootingRun | null; readonly alignment: WallAlignment | "offset" | null }> {
+function centreline(elements: Elements, footing: BimElement, input: StemWallInput, units: UnitSystem): Plan<{ readonly start: Vec2; readonly end: Vec2; readonly run: FootingRun | null; readonly alignment: WallAlignment | "offset" | null }> {
   if (input.from !== undefined && input.to !== undefined) {
     const outline = footingPlanOutline(footing);
     const top = footingTopMm(elements, footing);
     if (!outline || top === null) return { ok: false, reason: `Footing ${footing.id} has no outline or level to place a wall on` };
     for (const p of [input.from, input.to]) {
-      if (!overFooting(outline, p)) return { ok: false, reason: `The wall's end at (${r1(p.x)}, ${r1(p.y)}) isn't over footing ${footing.id}` };
+      if (!overFooting(outline, p)) return { ok: false, reason: `The wall's end at (${fineLengthText(p.x, units)}, ${fineLengthText(p.y, units)}) isn't over footing ${footing.id}` };
     }
     if (Math.hypot(input.to.x - input.from.x, input.to.y - input.from.y) < 1) return { ok: false, reason: "The wall has no length" };
     return { ok: true, start: input.from, end: input.to, run: null, alignment: null };
   }
-  const run = footingRun(elements, footing);
+  const run = footingRun(elements, footing, units);
   if ("reason" in run) return { ok: false, reason: run.reason };
   const t = input.thicknessMm;
-  if (t > run.widthMm + 0.5) return { ok: false, reason: `A ${r1(t)} mm wall is wider than the ${r1(run.widthMm)} mm footing ${footing.id}; the footing is never resized for a wall` };
+  if (t > run.widthMm + 0.5) return { ok: false, reason: `A ${fineLengthText(t, units)} wall is wider than the ${fineLengthText(run.widthMm, units)} footing ${footing.id}; the footing is never resized for a wall` };
   const alignment: WallAlignment | "offset" = input.offsetMm !== undefined ? "offset" : (input.alignment ?? "center");
-  const shift = acrossShift(run, t, input.alignment ?? "center", input.offsetMm);
+  const shift = acrossShift(run, t, input.alignment ?? "center", input.offsetMm, units);
   if (typeof shift === "string") return { ok: false, reason: `${shift} (footing ${footing.id})` };
   const ux = (run.end.x - run.start.x) / run.lengthMm;
   const uy = (run.end.y - run.start.y) / run.lengthMm;
@@ -222,24 +222,24 @@ function centreline(elements: Elements, footing: BimElement, input: StemWallInpu
 }
 
 /** How far a wall's centerline sits from its footing's centerline (positive to the left), or why that can't be. */
-function acrossShift(run: FootingRun, thicknessMm: number, alignment: WallAlignment, offsetMm: number | undefined): number | string {
+function acrossShift(run: FootingRun, thicknessMm: number, alignment: WallAlignment, offsetMm: number | undefined, units: UnitSystem): number | string {
   const room = run.widthMm / 2 - thicknessMm / 2;
   if (offsetMm === undefined) return alignment === "center" ? 0 : (alignment === "left" ? 1 : -1) * room;
   if (Math.abs(offsetMm) > room + 0.5) {
-    return `An offset of ${r1(offsetMm)} mm puts a ${r1(thicknessMm)} mm wall past the edge of a ${r1(run.widthMm)} mm footing; the most it can be offset is ${r1(room)} mm either way`;
+    return `An offset of ${fineLengthText(offsetMm, units)} puts a ${fineLengthText(thicknessMm, units)} wall past the edge of a ${fineLengthText(run.widthMm, units)} footing; the most it can be offset is ${fineLengthText(room, units)} either way`;
   }
   return offsetMm;
 }
 
-function heightOver(input: StemWallInput, topMm: number): Plan<{ readonly heightMm: number }> {
+function heightOver(input: StemWallInput, topMm: number, units: UnitSystem): Plan<{ readonly heightMm: number }> {
   if (input.heightMm !== undefined) return { ok: true, heightMm: input.heightMm };
   const h = (input.topElevationMm as number) - topMm;
-  if (!(h >= MIN_HEIGHT_MM)) return { ok: false, reason: `A top elevation of ${r1(input.topElevationMm as number)} mm leaves ${r1(h)} mm over the footing top at ${r1(topMm)} mm; the top has to be above the footing` };
+  if (!(h >= MIN_HEIGHT_MM)) return { ok: false, reason: `A top elevation of ${fineLengthText(input.topElevationMm as number, units)} leaves ${fineLengthText(h, units)} over the footing top at ${fineLengthText(topMm, units)}; the top has to be above the footing` };
   return { ok: true, heightMm: r1(h) };
 }
 
 /** The create command for one wall over one footing, with its centreline already chosen. */
-function wallCommand(elements: Elements, footing: BimElement, input: StemWallInput, start: Vec2, end: Vec2, alignment: WallAlignment | "offset" | null): Plan<{ readonly command: Record<string, unknown> }> {
+function wallCommand(elements: Elements, footing: BimElement, input: StemWallInput, start: Vec2, end: Vec2, alignment: WallAlignment | "offset" | null, units: UnitSystem): Plan<{ readonly command: Record<string, unknown> }> {
   const place = footing.kind === "component" ? footing.placement : undefined;
   if (place?.kind !== "point") return { ok: false, reason: `Footing ${footing.id} has no position on a level` };
   const topMm = footingTopMm(elements, footing);
@@ -250,7 +250,7 @@ function wallCommand(elements: Elements, footing: BimElement, input: StemWallInp
   if (!outline || !supported(outline, start, end, input.thicknessMm)) {
     return { ok: false, reason: `The full wall width must be over footing ${footing.id} along its length. Check its ends, alignment and the footing outline.` };
   }
-  const h = heightOver(input, topMm);
+  const h = heightOver(input, topMm, units);
   if (!h.ok) return h;
   const mode = input.mode ?? "associative";
   const kind = input.kind ?? "stem";
@@ -273,16 +273,16 @@ function wallCommand(elements: Elements, footing: BimElement, input: StemWallInp
  * Plan one structural wall or stem wall over a footing. The wall runs along the footing's long axis (or between the two
  * points given), its base at the footing's top, its thickness and height as given. Nothing is written to the footing.
  */
-export function planStemWall(elements: Elements, input: StemWallInput): Plan<{ readonly wallId: string; readonly command: Record<string, unknown>; readonly heightMm: number }> {
-  const bad = checkSizes(input);
+export function planStemWall(elements: Elements, input: StemWallInput, units: UnitSystem = "metric"): Plan<{ readonly wallId: string; readonly command: Record<string, unknown>; readonly heightMm: number }> {
+  const bad = checkSizes(input, units);
   if (bad) return { ok: false, reason: bad };
   const footing = elements[input.footingId];
   if (!footing) return { ok: false, reason: `Footing ${input.footingId} isn't in this model` };
   if (!isWallFooting(footing)) return { ok: false, reason: `${input.footingId} is not a footing` };
   if (elements[input.wallId]) return { ok: false, reason: `${input.wallId} already exists; choose another wall id` };
-  const line = centreline(elements, footing, input);
+  const line = centreline(elements, footing, input, units);
   if (!line.ok) return line;
-  const made = wallCommand(elements, footing, input, line.start, line.end, line.alignment);
+  const made = wallCommand(elements, footing, input, line.start, line.end, line.alignment, units);
   if (!made.ok) return made;
   const size = made.command.size as { heightMm: number };
   return { ok: true, wallId: input.wallId, command: made.command, heightMm: size.heightMm };
@@ -312,18 +312,18 @@ function intersect(a: { start: Vec2; end: Vec2 }, b: { start: Vec2; end: Vec2 })
  * the alignment; neighbours end at the point their centrelines cross, so a corner is one shared point and the kernel joins
  * the walls there (one mitred corner, no volume counted twice). Each wall keeps its own footing as its support.
  */
-export function planStemWallPerimeter(elements: Elements, input: PerimeterInput): Plan<{ readonly walls: readonly PlannedWall[] }> {
+export function planStemWallPerimeter(elements: Elements, input: PerimeterInput, units: UnitSystem = "metric"): Plan<{ readonly walls: readonly PlannedWall[] }> {
   const n = input.footingIds.length;
   if (n < 1) return { ok: false, reason: "Name at least one footing" };
   if (input.closed && n < 3) return { ok: false, reason: "A closed run needs at least three footings" };
-  const sizing = checkSizes({ ...input, wallId: "x", footingId: "x" });
+  const sizing = checkSizes({ ...input, wallId: "x", footingId: "x" }, units);
   if (sizing) return { ok: false, reason: sizing };
   const lines: { start: Vec2; end: Vec2; alignment: WallAlignment | "offset" | null; footing: BimElement }[] = [];
   for (const [i, id] of input.footingIds.entries()) {
     const footing = elements[id];
     if (!footing) return { ok: false, reason: `Footing ${id} isn't in this model` };
     if (!isWallFooting(footing)) return { ok: false, reason: `${id} is not a footing` };
-    const line = centreline(elements, footing, { ...input, wallId: `${input.idPrefix}-${i + 1}`, footingId: id });
+    const line = centreline(elements, footing, { ...input, wallId: `${input.idPrefix}-${i + 1}`, footingId: id }, units);
     if (!line.ok) return line;
     lines.push({ start: line.start, end: line.end, alignment: line.alignment, footing });
   }
@@ -363,7 +363,7 @@ export function planStemWallPerimeter(elements: Elements, input: PerimeterInput)
   const walls: PlannedWall[] = [];
   for (let i = 0; i < n; i++) {
     const footing = nth(oriented, i).footing;
-    const made = wallCommand(elements, footing, { ...input, wallId: `${input.idPrefix}-${i + 1}`, footingId: footing.id }, nth(pts, i).start, nth(pts, i).end, nth(oriented, i).alignment);
+    const made = wallCommand(elements, footing, { ...input, wallId: `${input.idPrefix}-${i + 1}`, footingId: footing.id }, nth(pts, i).start, nth(pts, i).end, nth(oriented, i).alignment, units);
     if (!made.ok) return made;
     walls.push({ wallId: `${input.idPrefix}-${i + 1}`, command: made.command });
   }
@@ -414,7 +414,7 @@ function phaseIssue(elements: Elements, wall: BimElement, footing: BimElement): 
 }
 
 /** Read a structural wall against its footing. A wall that is not structural reads `unlinked`. */
-export function wallSupportStatus(elements: Elements, wall: BimElement): SupportStatus {
+export function wallSupportStatus(elements: Elements, wall: BimElement, units: UnitSystem = "metric"): SupportStatus {
   const none = (state: SupportState, message = "", footingId: string | null = null, mode: WallSupportMode | null = null): SupportStatus => ({ state, footingId, mode, message, wallBaseMm: null, footingTopMm: null });
   if (!isStructuralWall(wall)) return none("unlinked");
   const id = valueOf(wall, WALL_SUPPORT_KEY);
@@ -439,11 +439,11 @@ export function wallSupportStatus(elements: Elements, wall: BimElement): Support
   const endBase = base + (wall.placement.endOffsetMm - wall.placement.startOffsetMm);
   const worst = Math.abs(base - top) >= Math.abs(endBase - top) ? base : endBase;
   if (Math.abs(worst - top) > BASE_TOLERANCE_MM) {
-    const by = r1(worst - top);
-    const gap = Math.abs(by);
+    const by = worst - top;
+    const gap = fineLengthText(Math.abs(by), units);
     return result(mode === "fixed" ? "moved" : "stale", mode === "fixed"
-      ? `${label} is fixed with its base ${gap} mm ${by > 0 ? "above" : "below"} the top of footing ${id}. Re-seat it on the footing, or leave it if that is intended.`
-      : `${label}'s base is ${gap} mm ${by > 0 ? "above" : "below"} the top of footing ${id}; it should follow the footing. Re-associate it.`);
+      ? `${label} is fixed with its base ${gap} ${by > 0 ? "above" : "below"} the top of footing ${id}. Re-seat it on the footing, or leave it if that is intended.`
+      : `${label}'s base is ${gap} ${by > 0 ? "above" : "below"} the top of footing ${id}; it should follow the footing. Re-associate it.`);
   }
   if (!supported(outline, wall.placement.start, wall.placement.end, wall.thickness)) {
     return result("off_footing", `${label} runs past footing ${id}. Check both ends and the full width of the wall.`);
@@ -498,7 +498,7 @@ export function footingFacts(elements: Elements, footing: BimElement): { readonl
  * that keeps the whole wall over the footing. Its extents along the footing and its base are kept. Neighbouring walls at a
  * corner are not touched, so a corner moved this way is no longer a shared point until the run is planned again.
  */
-export function planWallAlignment(elements: Elements, wallId: string, to: { readonly alignment?: WallAlignment; readonly offsetMm?: number }): Plan<{ readonly commands: readonly Record<string, unknown>[] }> {
+export function planWallAlignment(elements: Elements, wallId: string, to: { readonly alignment?: WallAlignment; readonly offsetMm?: number }, units: UnitSystem = "metric"): Plan<{ readonly commands: readonly Record<string, unknown>[] }> {
   const wall = elements[wallId];
   if (!isStructuralWall(wall)) return { ok: false, reason: `${wallId} is not a structural wall or stem wall` };
   if (wall.placement?.kind !== "line") return { ok: false, reason: `${wallId} has no line to move` };
@@ -507,12 +507,12 @@ export function planWallAlignment(elements: Elements, wallId: string, to: { read
   const footingId = valueOf(wall, WALL_SUPPORT_KEY);
   const footing = typeof footingId === "string" ? elements[footingId] : undefined;
   if (!footing) return { ok: false, reason: `${wallId} has no footing in the model to be aligned on; stand it on one first` };
-  const run = footingRun(elements, footing);
+  const run = footingRun(elements, footing, units);
   if ("reason" in run) return { ok: false, reason: run.reason };
   const issue = phaseIssue(elements, wall, footing);
   if (issue) return { ok: false, reason: issue };
-  if (to.offsetMm !== undefined && !Number.isFinite(to.offsetMm)) return { ok: false, reason: "Give a finite offset in millimetres." };
-  const shift = acrossShift(run, wall.thickness, to.alignment ?? "center", to.offsetMm);
+  if (to.offsetMm !== undefined && !Number.isFinite(to.offsetMm)) return { ok: false, reason: "Give a finite offset." };
+  const shift = acrossShift(run, wall.thickness, to.alignment ?? "center", to.offsetMm, units);
   if (typeof shift === "string") return { ok: false, reason: `${shift} (footing ${footing.id})` };
   const ux = (run.end.x - run.start.x) / run.lengthMm;
   const uy = (run.end.y - run.start.y) / run.lengthMm;
