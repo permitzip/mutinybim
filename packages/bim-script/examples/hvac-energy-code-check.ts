@@ -81,11 +81,11 @@ export default defineScript({
     ctx.report("Cooling without economizers", report.building);
     ctx.report("Not checked", report.notChecked);
 
-    // The three tables, one under the other.
+    // The three tables, one under the other. View names are unique in a model, so a second check needs names of its own.
     const sheet = documents.sheet(ctx, { number: "M-EC1", name: "HVAC ENERGY CODE CHECK" });
     let top = 30;
     for (const table of [report.tables.requirements, report.tables.openItems, report.tables.comcheck]) {
-      const view = documents.staticTable(ctx, table);
+      const view = documents.staticTable(ctx, { ...table, name: `${table.name}, RTU-E units` });
       const size = documents.printedSize(ctx, view);
       documents.place(ctx, sheet, view, { x: mm(40 + size.widthMm / 2), y: mm(top + size.heightMm / 2) });
       top += size.heightMm + 18;

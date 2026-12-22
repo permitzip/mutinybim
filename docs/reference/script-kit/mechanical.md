@@ -696,7 +696,7 @@ export default defineScript({
 
 ## mechanical.energyCodeCheck
 
-Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input` and `reason`. A missing input is `unknown` with the reason, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `building` the cooling without economizers against its limit, `notChecked` what the check leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable`; the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. For review by a licensed professional against the locally adopted, amended code.
+Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input` and `reason`. A missing input is `unknown` with the reason, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `building` the cooling without economizers against its limit, `notChecked` what the check leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. A placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. For review by a licensed professional against the locally adopted, amended code.
 
 ```ts
 energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport
@@ -792,11 +792,11 @@ export default defineScript({
     ctx.report("Cooling without economizers", report.building);
     ctx.report("Not checked", report.notChecked);
 
-    // The three tables, one under the other.
+    // The three tables, one under the other. View names are unique in a model, so a second check needs names of its own.
     const sheet = documents.sheet(ctx, { number: "M-EC1", name: "HVAC ENERGY CODE CHECK" });
     let top = 30;
     for (const table of [report.tables.requirements, report.tables.openItems, report.tables.comcheck]) {
-      const view = documents.staticTable(ctx, table);
+      const view = documents.staticTable(ctx, { ...table, name: `${table.name}, RTU-E units` });
       const size = documents.printedSize(ctx, view);
       documents.place(ctx, sheet, view, { x: mm(40 + size.widthMm / 2), y: mm(top + size.heightMm / 2) });
       top += size.heightMm + 18;
