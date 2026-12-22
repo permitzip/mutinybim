@@ -339,6 +339,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## add_link_members
 
 - linkId: string
+- inferRoleWhenEmpty?: boolean (For an empty link, infer its role from the replacement members. Otherwise retain the original role.)
 - members: { elementId: string; connector?: string }[]
 
 ## add_local_rule
