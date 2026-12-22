@@ -3293,16 +3293,6 @@
       "count": 7
     }
   },
-  "services/bim-authority/src/import/pg-runs.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/lineages/checkpoints.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "services/bim-authority/src/server.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1

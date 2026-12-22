@@ -595,51 +595,5 @@
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
     }
-  },
-  "services/bim-authority/src/auth/native-browser.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/host/load.ts": {
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/lineages/checkpoints.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/lineages/store.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/native-members-http.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/pg-branches.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/pg-store.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/server.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 8
-    }
   }
 }
