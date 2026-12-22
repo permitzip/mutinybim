@@ -2016,6 +2016,43 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface StemWallSpec {
+  readonly footing: string;
+  readonly thickness: Measure;
+  readonly height?: Measure;
+  readonly topElevation?: Measure;
+  readonly align?: "center" | "left" | "right";
+  readonly from?: PlanPoint;
+  readonly to?: PlanPoint;
+  readonly associative?: boolean;
+  readonly kind?: "wall" | "stem";
+  readonly mark?: string;
+  readonly fc?: Measure;
+  readonly reinforcementNotes?: string;
+  readonly label?: string;
+  readonly id?: string;
+}
+export interface StemWallRunSpec extends Omit<StemWallSpec, "footing" | "from" | "to"> {
+  readonly footings: readonly string[];
+  readonly closed?: boolean;
+}
+export interface StructuralWallSpec extends WallSpec {
+  readonly kind?: "wall" | "stem";
+  readonly mark?: string;
+  readonly fc?: Measure;
+  readonly reinforcementNotes?: string;
+}
+export interface SetWallSupportSpec {
+  readonly wall: string;
+  readonly footing: string | null;
+  readonly associative?: boolean;
+}
+export interface SupportStatus {
+  readonly state: "unlinked" | "ok" | "moved" | "stale" | "off_footing" | "broken" | "incompatible";
+  readonly footingId: string | null;
+  readonly mode: "associative" | "fixed" | null;
+  readonly message: string;
+}
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {

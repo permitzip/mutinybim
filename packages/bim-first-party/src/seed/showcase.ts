@@ -251,6 +251,7 @@ import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundation
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseSlabTypes } from "./showcase-slab-types";
+import { showcaseStemWalls, STEM_WALLS_GROUP } from "./showcase-stem-walls";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
@@ -3596,8 +3597,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sched-windows", name: "Window Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: WINDOW_SCHEDULE } },
     { type: "create_view", viewId: "view-sched-walls", name: "Wall Type Schedule", viewType: "schedule", props: { discipline: "architecture", scheduleV2: {
       ...WALL_TYPES_SCHEDULE,
-      // The G-058 demonstration wall is a device host, outside the building inventory.
-      filters: [...WALL_TYPES_SCHEDULE.filters, EXCLUDE_WALL_DEVICE_TRIAL],
+      // The G-058 demonstration wall is a device host, outside the building inventory; S-531's structural stem walls are the structural engineer's.
+      filters: [...WALL_TYPES_SCHEDULE.filters, EXCLUDE_WALL_DEVICE_TRIAL, { path: "group_id", op: "not_equals", value: STEM_WALLS_GROUP }],
     } } },
 
     { type: "create_sheet", sheetId: "sheet-a101", number: "A-101", name: "LEVEL 1 ARCHITECTURAL FLOOR PLAN", discipline: "architecture", group: "Architectural", sortOrder: 101 },
@@ -8152,6 +8153,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
   m = runCmds(m, showcasePlanSymbolSlab());
   m = runCmds(m, showcasePlanSymbols(m));
+  // S-531: concrete stem walls on continuous footings: perimeter, face alignment and a fixed wall; plan, section and 3D.
+  m = runCmds(m, showcaseStemWalls());
   // G-909: a sloping bar clears the sleeper and the pipe clears the L. Check the two inner faces separately.
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());

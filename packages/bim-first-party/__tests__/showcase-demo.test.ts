@@ -1214,6 +1214,7 @@ describe("createShowcaseDemoModel", () => {
       "S-523",
       "S-524",
       "S-525",
+      "S-531",
       "S-601",
       "S-603",
       "S-604",
@@ -1906,8 +1907,8 @@ describe("createShowcaseDemoModel", () => {
     if (paper.kind !== "list") throw new Error("Expected a list of footings");
     const { headings, rows, elementIds } = paper.table.evaluated;
     expect(headings.slice(0, 2)).toEqual(["MARK", "KIND"]);
-    // The schedule covers all 39 campus foundations and the four S-501 pads.
-    expect(rows).toHaveLength(43);
+    // The schedule covers all 39 campus foundations, the four S-501 pads and the six S-531 strip footings.
+    expect(rows).toHaveLength(49);
     for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, ...ANCHORAGE_SUPPORT_IDS]) expect(elementIds.flat()).not.toContain(id);
     expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(42);
     const entry = (id: string) => rows[elementIds.findIndex((ids) => ids.includes(id))]?.slice(0, 2);
@@ -1946,7 +1947,7 @@ describe("createShowcaseDemoModel", () => {
     const paper = scheduleV2Paper(swapped, view.props.scheduleV2);
     if (paper.kind !== "list") throw new Error("Expected a list of footings");
     const { elementIds, rows } = paper.table.evaluated;
-    expect(rows).toHaveLength(43);
+    expect(rows).toHaveLength(49);
     expect(elementIds.flat()).not.toContain(pad.id);
     expect(rows[elementIds.findIndex(ids => ids.includes(cap.id))]?.slice(0, 2)).toEqual([padMark, "Pile cap"]);
   });
@@ -2005,8 +2006,9 @@ describe("createShowcaseDemoModel", () => {
     expect([...lp.problems].sort()).toEqual(SHOWCASE_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
     expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(55); // 48 campus columns + S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint
-    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
-    for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(50); // 38 campus pads + one pile cap + S-501's four + S-603's F-5 + S-531's six strip footings
+    // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
+    for (const f of lp.footings.filter((x) => !bay.has(x.id) && !x.id.startsWith("s531-"))) {
       expect(f.load.total).toBeGreaterThan(0);
     }
     // RTU-1 (620 lb operating weight on East Roof) transfers into East Studio footings
