@@ -2016,6 +2016,15 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface FoundationTypeSpec {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
+  readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
+  readonly topReinf?: string; readonly bottomReinf?: string; readonly vertReinf?: string; readonly ties?: string; readonly notes?: string; readonly id?: string;
+}
+export interface FoundationTypeProposal {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
+  readonly instanceIds: readonly string[]; readonly currentMarks: readonly string[];
+}
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {
