@@ -28,7 +28,7 @@ describe("Showcase S-527: members moved and copied", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, MEMBER_MOVE_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("MEMBERS MOVED AND COPIED");
     expect(svg).toContain("GIRDERS AFTER MOVE AND COPY");
-    for (const mark of ["MV-G1", "MV-G2"]) expect(svg.split(`>${mark}<`).length - 1).toBe(2);
+    for (const mark of ["MM-G1", "MM-G2"]) expect(svg.split(`>${mark}<`).length - 1).toBe(2);
     expect(sheetProof(model, MEMBER_MOVE_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0 });
   });
 });

@@ -23,6 +23,7 @@ export const MEMBER_MOVE_GROUP = "group-s527-member-move";
 export const MEMBER_MOVE_SHEET = "sheet-s527";
 export const MEMBER_MOVE_PLAN_VIEW = "view-s527-plan";
 export const MEMBER_MOVE_SCHEDULE_VIEW = "view-s527-schedule";
+export const MEMBER_MOVE_FOOTING_VIEW = "view-s527-footings";
 export const MEMBER_MOVE_IDS = { west: "s527-col-w", east: "s527-col-e", girder: "s527-girder", footingWest: "s527-ftg-w", footingEast: "s527-ftg-e" } as const;
 export const MEMBER_COPY_IDS = { west: "s527-col-w2", east: "s527-col-e2", girder: "s527-girder2", footingWest: "s527-ftg-w2", footingEast: "s527-ftg-e2" } as const;
 
@@ -46,8 +47,11 @@ const SCHEDULE: ScheduleDefinitionV2 = {
 export function showcaseMemberMoveCopy(): readonly Command[] {
   const ids = MEMBER_MOVE_IDS;
   const column = (elementId: string, mark: string, x: number): Command => ({
-    type: "create_element", elementId, levelId: "L1", kind: "column", classId: "struct.column",
-    placement: { kind: "point", position: at(x, 0) }, size: { widthMm: 406, depthMm: 406 }, values: { mark },
+    // Same steel column type and top as the campus columns, so the bay is a real frame for the
+    // structural checks that read the whole model (S-503, S-601 bearing, the gravity path).
+    type: "create_element", elementId, levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: "type-col-w10x33", material: "steel",
+    placement: { kind: "point", position: at(x, 0) }, size: { widthMm: 254, depthMm: 254 },
+    topLevelId: "L2", topOffsetMm: -102, values: { mark },
   });
   const footing = (elementId: string, x: number): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "component", classId: "struct.footing_pad", category: "footing", typeId: "type-ftg-5x5",
@@ -55,9 +59,9 @@ export function showcaseMemberMoveCopy(): readonly Command[] {
   });
   const anchor = (elementId: string, columnId: string): Command => ({ type: "set_element_anchor", elementId: asElementId(elementId), anchor: { kind: "element", id: asElementId(columnId) } });
   return [
-    column(ids.west, "MV-C1", 0),
-    column(ids.east, "MV-C2", 20),
-    { type: "create_element", elementId: ids.girder, levelId: "L1", kind: "beam", classId: "struct.beam", placement: { kind: "line", start: at(0, 0), end: at(20, 0) }, size: { widthMm: 305, depthMm: 610 }, values: { mark: "MV-G1" } },
+    column(ids.west, "MM-C1", 0),
+    column(ids.east, "MM-C2", 20),
+    { type: "create_element", elementId: ids.girder, levelId: "L2", kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w16x26", placement: { kind: "line", start: at(0, 0), end: at(20, 0) }, baseOffsetMm: -102, values: { mark: "MM-G1" } },
     footing(ids.footingWest, 0),
     footing(ids.footingEast, 20),
     anchor(ids.footingWest, ids.west),
@@ -78,15 +82,23 @@ export function showcaseMemberMoveCopySheet(): readonly Command[] {
   });
   const remark = (id: string, value: string): Command => ({ type: "set_element_values", elementIds: [asElementId(id)], values: { mark: value } });
   return [
-    remark(MEMBER_COPY_IDS.west, "MV-C3"),
-    remark(MEMBER_COPY_IDS.east, "MV-C4"),
-    remark(MEMBER_COPY_IDS.girder, "MV-G2"),
+    remark(MEMBER_COPY_IDS.west, "MM-C3"),
+    remark(MEMBER_COPY_IDS.east, "MM-C4"),
+    remark(MEMBER_COPY_IDS.girder, "MM-G2"),
     { type: "create_group", groupId: MEMBER_MOVE_GROUP, name: "S-527 Move and copy members", description: "A bay moved and copied whole, shown only on S-527.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: MEMBER_MOVE_GROUP },
     {
       type: "create_view",
       viewId: MEMBER_MOVE_PLAN_VIEW,
       name: "Move and copy plan",
+      viewType: "floor_plan",
+      crop: { min: at(-6, -5), max: at(28, 38) },
+      props: { level: "Level 2", scale: 32, discipline: "structure", detailLevel: "fine", groupDisplay: show },
+    },
+    {
+      type: "create_view",
+      viewId: MEMBER_MOVE_FOOTING_VIEW,
+      name: "Footings after move and copy",
       viewType: "floor_plan",
       crop: { min: at(-6, -5), max: at(28, 38) },
       props: { level: "Level 1", scale: 32, discipline: "structure", detailLevel: "fine", groupDisplay: show },
@@ -100,6 +112,7 @@ export function showcaseMemberMoveCopySheet(): readonly Command[] {
     { type: "create_view", viewId: MEMBER_MOVE_SCHEDULE_VIEW, name: "Girders After Move And Copy", viewType: "schedule", props: { discipline: "structure", scheduleV2: SCHEDULE } },
     { type: "create_sheet", sheetId: MEMBER_MOVE_SHEET, number: "S-527", name: "MEMBERS MOVED AND COPIED", discipline: "structure", group: "Structural", sortOrder: 366.7 },
     { type: "place_viewport", viewportId: "vp-s527-plan", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_PLAN_VIEW, center: { x: 245, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-s527-footings", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_FOOTING_VIEW, center: { x: 615, y: 470 } },
     { type: "place_viewport", viewportId: "vp-s527-schedule", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_SCHEDULE_VIEW, center: { x: 615, y: 200 } },
     {
       type: "create_text_note",

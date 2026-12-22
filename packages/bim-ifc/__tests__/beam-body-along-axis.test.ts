@@ -139,7 +139,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(example.map((beam) => beam.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
     const edited = level.filter((beam) => beam.id.startsWith("s522-"));
     expect(edited.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(level.length - example.length - edited.length).toBe(84);
+    expect(level.length - example.length - edited.length).toBe(86);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");

@@ -1222,6 +1222,7 @@ describe("createShowcaseDemoModel", () => {
       "S-524",
       "S-525",
       "S-526",
+      "S-527",
       "S-601",
       "S-603",
       "S-604",
@@ -1922,10 +1923,10 @@ describe("createShowcaseDemoModel", () => {
     if (paper.kind !== "list") throw new Error("Expected a list of footings");
     const { headings, rows, elementIds } = paper.table.evaluated;
     expect(headings.slice(0, 2)).toEqual(["MARK", "KIND"]);
-    // The schedule covers all 39 campus foundations and the four S-501 pads.
-    expect(rows).toHaveLength(43);
+    // The schedule covers all 39 campus foundations, the four S-501 pads and the four S-527 pads.
+    expect(rows).toHaveLength(47);
     for (const id of [...SHOWCASE_PRECAST_BAY_IDS.footings, ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...POST_ON_BEAM_IDS.footings, ...STRUCTURAL_ANNOTATION_FOOTINGS, DOUBLE_TEE_TROUGH_IDS.footing, ...FOUNDATION_ANCHORS_IDS.footings, ...ANCHORAGE_SUPPORT_IDS]) expect(elementIds.flat()).not.toContain(id);
-    expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(42);
+    expect(rows.filter((row) => row[1] === "Pad")).toHaveLength(46);
     const entry = (id: string) => rows[elementIds.findIndex((ids) => ids.includes(id))]?.slice(0, 2);
     for (const n of [1, 2, 3, 4]) expect(entry(`s501-ftg-c${n}`)).toEqual([`F${n}`, "Pad"]);
     expect(entry("ftg-dh-D3-DC")).toEqual(["FD-D3DC", "Pile cap"]);
@@ -1962,7 +1963,7 @@ describe("createShowcaseDemoModel", () => {
     const paper = scheduleV2Paper(swapped, view.props.scheduleV2);
     if (paper.kind !== "list") throw new Error("Expected a list of footings");
     const { elementIds, rows } = paper.table.evaluated;
-    expect(rows).toHaveLength(43);
+    expect(rows).toHaveLength(47);
     expect(elementIds.flat()).not.toContain(pad.id);
     expect(rows[elementIds.findIndex(ids => ids.includes(cap.id))]?.slice(0, 2)).toEqual([padMark, "Pile cap"]);
   });
@@ -2020,8 +2021,8 @@ describe("createShowcaseDemoModel", () => {
     );
     expect([...lp.problems].sort()).toEqual(SHOWCASE_WEIGHT_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(55); // 48 campus columns + S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint
-    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(59); // 48 campus columns, the four S-527 columns, S-501's four PC24X24s + two on S-507 + S-603's PC-6 through the tees' joint
+    expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(48); // the four S-527 footings, 38 campus pads + one pile cap + S-501's four + S-603's F-5
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
       expect(f.load.total).toBeGreaterThan(0);
     }

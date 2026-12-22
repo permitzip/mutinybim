@@ -18554,6 +18554,7 @@ const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["beam", "column", "component"] },
+  notes: { publicNote: "Moved a synthetic bay and copied it to the next grid line." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     const columns = [0, 6000].map((x) =>

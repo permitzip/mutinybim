@@ -177,7 +177,7 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     // alone cannot detect an old endpoint or a section changed on import.
     const stretched = originals.filter((beam) => beam.id.startsWith("s522-"));
     expect(stretched.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(originals.length - example.length - stretched.length).toBe(85);
+    expect(originals.length - example.length - stretched.length).toBe(87);
     const { back, after, of, isLinked } = landed(showcase, exported(showcase));
     expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
