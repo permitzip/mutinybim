@@ -213,6 +213,10 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
         const want = line3d(showcase, before);
         const actual = line3d(after, got);
         const girder = before.id === "s522-girder";
+        if (before.id === "s522-joist-short") {
+          // At 30° the 305 mm section occupies 340.1 mm vertically.
+          expect(got.placement).toMatchObject({ kind: "line", rollDeg: 30 });
+        }
         expect([got.widthMm, got.depthMm]).toEqual(girder ? [305, 610] : [152, 305]);
         expect(Math.hypot(got.end.x - got.start.x, got.end.y - got.start.y)).toBeCloseTo((girder ? 24 : 20) * 304.8, 1);
         expect(actual.vertical).toBe(want.vertical);
