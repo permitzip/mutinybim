@@ -15,6 +15,7 @@ import {
   layoutSheet,
   sheetDrawingArea,
   sheetViewportOverhangs,
+  sheetViewportOverlaps,
   viewTitleBubbleCenter,
   toDocumentRecord,
   viewportHasTitle,
@@ -304,5 +305,33 @@ describe("viewport title types", () => {
     const noTitleLayout = layoutSheet(noTitleRes.model, "sh-b", { mode: "pack", fitScales: true });
     expect(noTitleLayout.moves[0]?.scale).toBeUndefined();
     expect(noTitleLayout.unplaced).toEqual([]);
+  });
+});
+
+describe("on-paper viewport annotations", () => {
+  const plan = (id: string, y: number): Command[] => [
+    { type: "create_view", viewId: id, name: id, viewType: "floor_plan", crop: { min: { x: 0, y: 0 }, max: { x: 9600, y: 4800 } }, props: { level: "Level 1", scale: 48, cropView: true } },
+    { type: "place_viewport", viewportId: "vp-" + id, viewId: id, sheetId: "sh-1", center: { x: 300, y }, scale: 48 },
+  ];
+  const pair = [placed[0]!, placed[2]!, ...plan("upper", 150), ...plan("lower", 255)];
+  const hideArrow: Command = { type: "set_viewport_north_arrow", viewportId: "vp-upper", show: false };
+  const hideTitle: Command = { type: "set_viewport_title", viewportId: "vp-upper", title: "none" };
+
+  it("reports one overlap for a 5 mm gap, including the title or arrow alone", () => {
+    for (const extra of [[], [hideTitle], [hideArrow]]) {
+      const model = run([...pair, ...extra], () => true);
+      expect(sheetViewportOverlaps(model, "sh-1")).toMatchObject([{ viewportIds: ["vp-upper", "vp-lower"] }]);
+    }
+    expect(sheetViewportOverlaps(run([...pair, hideTitle, hideArrow], () => true), "sh-1")).toEqual([]);
+  });
+
+  it("checks moved titles and arrows against the border without filling the gap to the frame", () => {
+    const moved: Command = { type: "set_viewport_title", viewportId: "vp-upper", titleOffsetMm: { x: 0, y: 440 } };
+    const model = run([...pair, hideArrow, moved], () => true);
+    expect(sheetViewportOverhangs(model, "sh-1")).toMatchObject([{ viewportId: "vp-upper" }]);
+    expect(sheetViewportOverlaps(model, "sh-1")).toEqual([]);
+    const arrow = run([...pair, hideTitle, { type: "set_viewport_north_arrow", viewportId: "vp-upper", offsetMm: { x: -400, y: 0 } }], () => true);
+    expect(sheetViewportOverhangs(arrow, "sh-1")).toMatchObject([{ viewportId: "vp-upper" }]);
+    expect(sheetViewportOverlaps(arrow, "sh-1")).toEqual([]);
   });
 });

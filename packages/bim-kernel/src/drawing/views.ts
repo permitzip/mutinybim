@@ -13,6 +13,7 @@ import { memberCategoryOf } from "../annotation/members";
 import { linkedAnchorModelsOf, withLinkedReferenceModels } from "../reference-geometry/linked-anchors";
 import { siteImageryCorners, siteOf } from "../site";
 import { OVERHANG_TOLERANCE_MM, frameOverhang, sheetDrawingArea, type ViewportOverhang } from "../layout/sheet-layout";
+import { estimatedTextBox } from "./printed-text";
 import { drawNorthArrow, viewRotationDeg, viewportNorthArrow } from "./north";
 import { drawTitleBlock } from "./title-block";
 import { columnSectionHolePlan, columnSectionPlan } from "../elements/member-section";
@@ -3720,17 +3721,84 @@ export function sheetViewports(model: ModelState, sheet: Sheet): Array<{ viewpor
   return out.map((entry, i) => ({ ...entry, number: i + 1 }));
 }
 
+/** Measure the very same ink we send to the sheet. Keep moved annotations
+ * separate so blank space between a title, arrow and frame stays usable.
+ * The first box is always the frame. Schedules carry their own header. */
+export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: ViewElement, number: number, frame: ViewFrame, prims: Primitive[] = []): readonly ModelBox[] {
+  const boxes = [grown({ min: frame.center, max: frame.center }, frame.size.x / 2, frame.size.y / 2)];
+  if (view.viewType === "schedule") return boxes;
+  const start = prims.length;
+  const shown = viewportTitleShows(viewport.title);
+  const scaleText =
+    view.viewType === "three_d"
+      ? view.props?.camera3d
+        ? "3D VIEW, NOT TO SCALE"
+        : "NOT TO SCALE (ISOMETRIC)"
+      : view.viewType === "profile" && view.props?.profile
+        ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, unitSystemOf(model))}`
+        : view.viewType === "detail" && (viewport.scale === 1 || view.props?.diagram)
+          ? "SCALE: NONE"
+          : `SCALE: ${scaleLabel(viewport.scale, unitSystemOf(model))}`;
+  const backRef = referencingSheet(model, view);
+  const bubble = !!backRef && shown.number;
+  const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);
+  if (viewportHasTitle(viewport.title)) {
+    if (bubble && backRef) {
+      // NCS / Revit back-referenced view title: split circle (detail# / referencing sheet) + rule + title/scale.
+      drawViewTitleBubble(tl.bubbleCenter, String(number), backRef.sheetNumber, prims);
+    }
+    if (shown.rule) prims.push({ kind: "line", a: { x: tl.ruleStartX, y: tl.ruleY }, b: { x: tl.ruleEndX, y: tl.ruleY }, pen: "wide" });
+    if (bubble) {
+      if (shown.name) prims.push({ kind: "text", at: { x: tl.textX, y: tl.ruleY - 1.5 }, text: view.name.toUpperCase(), size: 3.5, anchor: "start", bold: true });
+      if (shown.scale) prims.push({ kind: "text", at: { x: tl.textX, y: tl.ruleY + 4.0 }, text: scaleText, size: 2.2, anchor: "start" });
+    } else {
+      const heading = [shown.number ? String(number) : "", shown.name ? view.name.toUpperCase() : ""].filter((part) => part.length > 0).join("  ");
+      if (heading) prims.push({ kind: "text", at: { x: tl.textX, y: tl.titleY }, text: heading, size: 3.5, anchor: "start", bold: true });
+      if (shown.scale) prims.push({ kind: "text", at: { x: tl.textX, y: tl.titleY + 5.5 }, text: scaleText, size: 2.2, anchor: "start" });
+    }
+  }
+  const titleEnd = prims.length;
+  const arrow = viewportNorthArrow(model, viewport, view);
+  if (arrow) drawNorthArrow(prims, tl.northArrowCenter, arrow.deg);
+  for (const [from, to] of [[start, titleEnd], [titleEnd, prims.length]] as const) {
+    const points: Vec2[] = [];
+    for (let i = from; i < to; i++) {
+      const p = prims[i]!;
+      if (p.kind === "line") points.push(p.a, p.b);
+      else if (p.kind === "text") points.push(...estimatedTextBox(p));
+      else if (p.kind === "fill" || p.kind === "stroke") points.push(...p.points);
+      else if (p.kind === "circle") points.push({ x: p.at.x - p.r, y: p.at.y - p.r }, { x: p.at.x + p.r, y: p.at.y + p.r });
+    }
+    if (points.length) boxes.push(boundsOfPoints(points));
+  }
+  return boxes;
+}
+
 /** Viewports on a sheet whose printed frame runs past its drawing area (a live diagram or schedule that grew, a frame too big for the sheet), in sheet order. */
 export function sheetViewportOverhangs(model: ModelState, sheetId: string): ViewportOverhang[] {
   const sheet = model.elements[sheetId];
   if (sheet?.kind !== "sheet" || sheet.deleted) return [];
   const out: ViewportOverhang[] = [];
-  for (const { viewport, view } of sheetViewports(model, sheet)) {
+  for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
-    const found = frameOverhang(sheet, view, viewport.id, { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 }, frame.size, unitSystemOf(model));
+    const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
+    const { min, max } = boundsOfPoints(boxes.flatMap(b => [b.min, b.max]));
+    const found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, unitSystemOf(model));
     if (found) out.push(found);
   }
   return out;
+}
+
+/** First collision per pair, with frame-to-frame collisions taking priority. */
+export function printedIntersection(left: readonly ModelBox[], right: readonly ModelBox[]): ModelBox | null {
+  for (const a of left) {
+    for (const b of right) {
+      const min = { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y) };
+      const max = { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y) };
+      if (max.x - min.x > OVERHANG_TOLERANCE_MM && max.y - min.y > OVERHANG_TOLERANCE_MM) return { min, max };
+    }
+  }
+  return null;
 }
 
 /** Two viewports on one sheet whose printed frames overlap: what one prints lands on the other. */
@@ -3752,18 +3820,17 @@ export function sheetViewportOverlaps(model: ModelState, sheetId: string): Viewp
   const sheet = model.elements[sheetId];
   if (sheet?.kind !== "sheet" || sheet.deleted) return [];
   const units = unitSystemOf(model);
-  const boxes = sheetViewports(model, sheet).map(({ viewport, view }) => {
-    const f = frameForViewport(model, viewport, view);
-    return { viewport, view, min: { x: f.center.x - f.size.x / 2, y: f.center.y - f.size.y / 2 }, max: { x: f.center.x + f.size.x / 2, y: f.center.y + f.size.y / 2 } };
-  });
+  const boxes = sheetViewports(model, sheet).map(({ viewport, view, number }) => ({
+    viewport, view, printed: viewportPrintBoxes(model, viewport, view, number, frameForViewport(model, viewport, view)),
+  }));
   const out: ViewportOverlap[] = [];
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i]!;
       const b = boxes[j]!;
-      const min = { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y) };
-      const max = { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y) };
-      if (max.x - min.x <= OVERHANG_TOLERANCE_MM || max.y - min.y <= OVERHANG_TOLERANCE_MM) continue;
+      const shared = printedIntersection(a.printed, b.printed);
+      if (!shared) continue;
+      const { min, max } = shared;
       out.push({
         sheetId,
         viewportIds: [a.viewport.id, b.viewport.id],
@@ -4102,46 +4169,10 @@ function buildPrintableSheetSceneUncached(model: ModelState, sheetId: string, op
   const clipRegions: Record<string, SheetClipRegion> = {};
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
-    viewportObstacles.push({
-      minX: frame.center.x - frame.size.x / 2,
-      minY: frame.center.y - frame.size.y / 2,
-      maxX: frame.center.x + frame.size.x / 2,
-      maxY: frame.center.y + frame.size.y / 2,
-    });
     drawView(prims, tags, model, view, frame, opts.backgrounds?.[view.id] ?? [], blocks, clipRegions, opts.linked3d ?? [], images);
-    // A schedule carries its own title row.
-    if (view.viewType === "schedule") continue;
-    const shown = viewportTitleShows(viewport.title);
-    const scaleText =
-      view.viewType === "three_d"
-        ? view.props?.camera3d
-          ? "3D VIEW, NOT TO SCALE"
-          : "NOT TO SCALE (ISOMETRIC)"
-        : view.viewType === "profile" && view.props?.profile
-          ? `SCALE: ${dualScaleLabel(view.props.profile.horizontalScale, view.props.profile.verticalScale, unitSystemOf(model))}`
-          : view.viewType === "detail" && (viewport.scale === 1 || view.props?.diagram)
-            ? "SCALE: NONE"
-            : `SCALE: ${scaleLabel(viewport.scale, unitSystemOf(model))}`;
-    const backRef = referencingSheet(model, view);
-    const bubble = !!backRef && shown.number;
-    const tl = viewportTitleLayout(frame, viewport, view.name, !!backRef);
-    if (viewportHasTitle(viewport.title)) {
-      if (bubble && backRef) {
-        // NCS / Revit back-referenced view title: split circle (detail# / referencing sheet) + rule + title/scale.
-        drawViewTitleBubble(tl.bubbleCenter, String(number), backRef.sheetNumber, prims);
-      }
-      if (shown.rule) prims.push({ kind: "line", a: { x: tl.ruleStartX, y: tl.ruleY }, b: { x: tl.ruleEndX, y: tl.ruleY }, pen: "wide" });
-      if (bubble) {
-        if (shown.name) prims.push({ kind: "text", at: { x: tl.textX, y: tl.ruleY - 1.5 }, text: view.name.toUpperCase(), size: 3.5, anchor: "start", bold: true });
-        if (shown.scale) prims.push({ kind: "text", at: { x: tl.textX, y: tl.ruleY + 4.0 }, text: scaleText, size: 2.2, anchor: "start" });
-      } else {
-        const heading = [shown.number ? String(number) : "", shown.name ? view.name.toUpperCase() : ""].filter((part) => part.length > 0).join("  ");
-        if (heading) prims.push({ kind: "text", at: { x: tl.textX, y: tl.titleY }, text: heading, size: 3.5, anchor: "start", bold: true });
-        if (shown.scale) prims.push({ kind: "text", at: { x: tl.textX, y: tl.titleY + 5.5 }, text: scaleText, size: 2.2, anchor: "start" });
-      }
+    for (const { min, max } of viewportPrintBoxes(model, viewport, view, number, frame, prims)) {
+      viewportObstacles.push({ minX: min.x, minY: min.y, maxX: max.x, maxY: max.y });
     }
-    const arrow = viewportNorthArrow(model, viewport, view);
-    if (arrow) drawNorthArrow(prims, tl.northArrowCenter, arrow.deg);
   }
 
   const itemBounds: Record<string, SheetItemBox> = {};

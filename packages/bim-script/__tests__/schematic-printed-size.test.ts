@@ -39,6 +39,7 @@ describe("documents.printedSize", () => {
     expect(placed?.placed).toEqual({
       viewportId: "vp-diag-hvac-system",
       sheetId: "sheet-m202",
+      printBoxes: expect.arrayContaining([placed?.placed?.box]),
       box: { xMm: Math.round((frame.center.x - frame.size.x / 2) * 100) / 100, yMm: Math.round((frame.center.y - frame.size.y / 2) * 100) / 100, widthMm: 514.9, heightMm: 494.97 },
     });
     expect(at8).toMatchObject({ scale: null, widthMm: 514.9, heightMm: 494.97 });
