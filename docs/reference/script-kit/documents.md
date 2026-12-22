@@ -5791,7 +5791,9 @@ export default defineScript({
     const first = documents.detailAssemblies(ctx)[0];
     if (first) {
       const picture = documents.detailAssemblyPreview(ctx, first.id);
-      ctx.label(`${first.name}: ${Math.round(picture.widthMm)} x ${Math.round(picture.heightMm)} mm`);
+      ctx.report("Detail preview", { name: first.name, widthMm: picture.widthMm, heightMm: picture.heightMm });
+    } else {
+      ctx.report("Detail preview", "No detail assemblies are registered.");
     }
   },
 });

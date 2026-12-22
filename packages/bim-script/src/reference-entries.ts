@@ -4389,7 +4389,13 @@ export default defineScript({
     name: "documents.detailAssemblyPreview",
     summary: "Draws a detail (a registered assembly id or a whole drawing) as an SVG picture without placing it.",
     signature: "detailAssemblyPreview(ctx: ScriptContext, assembly: string | DetailAssemblyDef): DetailAssemblyPreviewResult",
-    example: layout(`    const first = documents.detailAssemblies(ctx)[0];\n    if (first) {\n      const picture = documents.detailAssemblyPreview(ctx, first.id);\n      ctx.label(\`\${first.name}: \${Math.round(picture.widthMm)} x \${Math.round(picture.heightMm)} mm\`);\n    }`),
+    example: layout(`    const first = documents.detailAssemblies(ctx)[0];
+    if (first) {
+      const picture = documents.detailAssemblyPreview(ctx, first.id);
+      ctx.report("Detail preview", { name: first.name, widthMm: picture.widthMm, heightMm: picture.heightMm });
+    } else {
+      ctx.report("Detail preview", "No detail assemblies are registered.");
+    }`),
     topics: ["preview detail", "detail picture", "detail svg", "detail library"],
   },
   {
