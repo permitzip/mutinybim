@@ -770,8 +770,9 @@ export function viewTitleBubbleCenter(
 export const GRID_BUBBLE_RADIUS_MM = 4.2;
 
 export interface GridBubbleGeometry {
-  /** Optional paper elbows. pA and pB stay on the datum for dimensions and grips. */
-  readonly jog?: { readonly a: Vec2; readonly b: Vec2 };
+  /** Visible dashed shaft and its hit target. pA and pB retain the full datum for dimensions. */
+  readonly shaft: { readonly a: Vec2; readonly b: Vec2 };
+  readonly hasJog: boolean;
   readonly pA: Vec2;
   readonly pB: Vec2;
   readonly bubbleA: Vec2;
@@ -821,10 +822,11 @@ export function gridBubbleEndpoints(
   return {
     pA,
     pB,
-    ...(shift ? { jog: {
+    hasJog: shift !== 0,
+    shaft: shift ? {
       a: { x: pA.x + pax * inset, y: pA.y + pay * inset },
       b: hasBubbleB ? { x: pB.x - pax * inset, y: pB.y - pay * inset } : pB,
-    } } : {}),
+    } : { a: pA, b: pB },
     bubbleA: { x: pA.x - pax * r + dx, y: pA.y - pay * r + dy },
     bubbleB: { x: pB.x + pax * r + (hasBubbleB ? dx : 0), y: pB.y + pay * r + (hasBubbleB ? dy : 0) },
     hasBubbleB,

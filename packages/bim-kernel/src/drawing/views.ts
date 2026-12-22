@@ -1650,11 +1650,11 @@ function drawPlan(
           p.unclipped?.add(prim);
         };
         const gridTone = tone === "ink" ? "halftone" : tone;
-        pushGrid({ kind: "line", a: geo.jog?.a ?? geo.pA, b: geo.jog?.b ?? geo.pB, pen: "thin", tone: gridTone, dash: [6, 1.5, 1, 1.5] });
-        if (geo.jog) {
+        pushGrid({ kind: "line", a: geo.shaft.a, b: geo.shaft.b, pen: "thin", tone: gridTone, dash: [6, 1.5, 1, 1.5] });
+        if (geo.hasJog) {
           // The opaque ring masks the inner end of each leader.
-          pushGrid({ kind: "line", a: geo.jog.a, b: geo.bubbleA, pen: "thin", tone: gridTone });
-          if (geo.hasBubbleB) pushGrid({ kind: "line", a: geo.jog.b, b: geo.bubbleB, pen: "thin", tone: gridTone });
+          pushGrid({ kind: "line", a: geo.shaft.a, b: geo.bubbleA, pen: "thin", tone: gridTone });
+          if (geo.hasBubbleB) pushGrid({ kind: "line", a: geo.shaft.b, b: geo.bubbleB, pen: "thin", tone: gridTone });
         }
         const drawBubble = (c: Vec2) => {
           const ring: Vec2[] = [];

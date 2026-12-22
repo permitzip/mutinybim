@@ -5238,6 +5238,7 @@ function SectionMarkerLinks({
       readonly levelId: string
       readonly frame: ViewFrame
       readonly view: ViewElement
+      readonly hasJog: boolean
       readonly pA: Vec2
       readonly pB: Vec2
       readonly bubbleA: Vec2
@@ -5269,8 +5270,9 @@ function SectionMarkerLinks({
           levelId,
           frame,
           view,
-          pA: geo.pA,
-          pB: geo.pB,
+          hasJog: geo.hasJog,
+          pA: geo.shaft.a,
+          pB: geo.shaft.b,
           bubbleA: geo.bubbleA,
           bubbleB: geo.bubbleB,
           hasBubbleB: geo.hasBubbleB,
@@ -5928,6 +5930,8 @@ function SectionMarkerLinks({
               {(draggingStart || draggingEnd || draggingLine) && (
                 <g className="pointer-events-none">
                   <line x1={lineAx} y1={lineAy} x2={lineBx} y2={lineBy} stroke={PRIMARY} strokeWidth={0.65} strokeDasharray="3 1.5" />
+                  {g.hasJog && <line x1={lineAx} y1={lineAy} x2={bAx} y2={bAy} stroke={PRIMARY} strokeWidth={0.65} />}
+                  {g.hasJog && g.hasBubbleB && <line x1={lineBx} y1={lineBy} x2={bBx} y2={bBy} stroke={PRIMARY} strokeWidth={0.65} />}
                   <circle cx={bAx} cy={bAy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />
                   {g.hasBubbleB && <circle cx={bBx} cy={bBy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />}
                 </g>
