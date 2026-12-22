@@ -311,7 +311,8 @@ interface TransitionChoice {
 /** Place a transition at `seg`'s `end`, between it (taking `size`) and what it was linked to (keeping `outside`). */
 function insertTransition(ctx: Ctx, seg: RunSegment, end: "start" | "end", outside: RunSize, size: RunSize, choice: TransitionChoice | undefined): RunFitting {
   const link = seg.links[end];
-  const why = transitionReason(outside, size);
+  const chosen = choice ? fittingFamily(choice.family) : null;
+  const why = transitionReason(outside, size, chosen);
   if (why) refuse("profile_incompatible", why, [seg.id]);
   const system = systemOf(ctx, seg);
   const { at, out } = endFrame(seg, end);

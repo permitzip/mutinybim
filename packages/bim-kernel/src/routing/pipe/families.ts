@@ -52,6 +52,11 @@ export interface PipeFamilyInfo {
   readonly direction?: DirectionRule;
   /** No sweep, so it can't take gravity flow (the add-on's fit rule reads it). */
   readonly ventOnly?: boolean;
+  /**
+   * Transitions that change the pipe's material rather than its size: the pairs of materials one of
+   * these joins, in either order, at one nominal size. Absent: it joins pipe of one material only.
+   */
+  readonly joinsMaterials?: readonly (readonly [PipeMaterial, PipeMaterial])[];
   /** Made in these nominal sizes only (inches). */
   readonly sizesIn?: { readonly min?: number; readonly max?: number };
   readonly accessory?: AccessoryKind;
@@ -158,6 +163,9 @@ export function pipeFamilyMismatch(
 /** Why a joint can't be used on this pipe, or null: the pipe's product row says which end types it is made with. */
 export function jointIssue(family: FittingFamily, params: Readonly<Record<string, number | string>>, size: RunSize | undefined): string | null {
   if (!family.pipe || size?.shape !== "pipe") return null;
+  // A fitting that changes the material has a different joint at each end (a band on plain-end pipe), so one stored
+  // joint can't be held against either pipe's product. Its pair of materials and size are what fit checks.
+  if (family.pipe.joinsMaterials) return null;
   const stored = params.joint;
   const table = pipeProductTable();
   const endType = pipeJointEndType(params);

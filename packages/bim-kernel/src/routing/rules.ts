@@ -4,6 +4,7 @@ import type { Discipline } from "../types";
 import { defaultPipeSpec } from "./pipe/specs";
 import { pipeMaterialOf } from "./pipe/material-rows";
 import { nominalText } from "./pipe/nominal-size";
+import type { PipeFamilyInfo } from "./pipe/families";
 import type { FittingType, RunDomain, RunSize } from "./types";
 
 /**
@@ -261,12 +262,27 @@ export function sizeLabel(size: RunSize, unitSystem?: "imperial" | "metric"): st
 }
 
 /**
- * Can one fitting change `from` into `to`? One size change per fitting:
- * any duct shape to any duct shape; a pipe reducer keeps the material.
+ * Can one fitting change `from` into `to`? One change per fitting: any duct
+ * shape to any duct shape; a pipe reducer keeps the material. A pipe changes
+ * material only through a transition fitting made for that pair of materials
+ * (`via`, named by the person), at one nominal size: the router never picks
+ * one, so a material is never changed by default.
  */
-export function transitionReason(from: RunSize, to: RunSize): string | null {
+export function transitionReason(from: RunSize, to: RunSize, via?: { readonly name: string; readonly pipe?: PipeFamilyInfo } | null): string | null {
   if (from.shape === "pipe" && to.shape === "pipe" && from.material !== to.material) {
-    return `A ${sizeLabel(from)} pipe can't join ${sizeLabel(to)} pipe with a reducer; changing material needs an adapter, which routing doesn't place yet`;
+    const a = MATERIAL_LABEL[from.material] ?? from.material;
+    const b = MATERIAL_LABEL[to.material] ?? to.material;
+    if (!via) {
+      return `A ${sizeLabel(from)} pipe can't join ${sizeLabel(to)} pipe with a reducer; changing material needs a transition fitting made for ${a} to ${b}. Name one when you resize or change the material`;
+    }
+    const pairs = via.pipe?.joinsMaterials ?? [];
+    if (!pairs.some(([x, y]) => (x === from.material && y === to.material) || (x === to.material && y === from.material))) {
+      return `${via.name} doesn't join ${a} to ${b} pipe; pick a transition fitting made for that pair`;
+    }
+    if (Math.abs(from.nominalMm - to.nominalMm) >= 0.5) {
+      return `${via.name} changes the material at one size, but this joins ${sizeLabel(from)} to ${sizeLabel(to)}; change the size with a reducer first`;
+    }
+    return null;
   }
   if (from.shape === "conduit" || to.shape === "conduit") return "Conduit can't change size inside a run yet";
   return null;

@@ -338,6 +338,23 @@ export const PIPE_FITTING_FAMILIES: readonly FittingFamily[] = [
     info: water("tee", { branch: { angleDeg: 90, sweep: false }, lOverD: { branch: 60, main: 20 }, doubleOf: "pipe.water.tee" }),
     description: "Two branches leaving opposite sides of a water line at one point.",
   }),
+  // ------------------------------------------------------------ material transitions: one pair of materials at one size, picked by name (never a default)
+  family({
+    id: "dwv.transition_coupling",
+    name: "Transition coupling, no-hub",
+    trade: "Shielded no-hub transition coupling (cast iron to plastic DWV)",
+    types: ["transition"],
+    loss: "not_calculated",
+    info: dwv("reducer", {
+      materials: ["cast_iron", "pvc", "abs"],
+      joints: ["no_hub"],
+      joinsMaterials: [["cast_iron", "pvc"], ["cast_iron", "abs"]],
+      sizesIn: { min: 1.5, max: 4 },
+      layingOverOd: 0.7,
+    }),
+    description:
+      "Joins cast iron pipe to PVC or ABS of the same nominal size with a gasketed, shielded band. Pick it by name where the material changes; check the coupling's listing and the pipe standards for the two materials before you rely on it. Plastic-to-plastic changes (PVC to ABS) need a solvent-cement transition, which is not in this library.",
+  }),
 ];
 
 // ------------------------------------------------------------------ slot defaults
@@ -444,6 +461,17 @@ export function pipeFamilyFit(family: FittingFamily, f: FittingFitContext): stri
     const service = serviceOf(f.systemKind);
     if (service && !info.services.includes(service)) return `${family.name} is a ${info.services.map((s) => SERVICE_WORD[s]).join(" / ")} fitting; this system carries ${SERVICE_WORD[service]}`;
     if (info.ventOnly && service === "drainage") return `A ${family.name.toLowerCase()} has no sweep, so it can't take drainage; use a sanitary tee or a combination wye & 1/8 bend`;
+  }
+  if (info.joinsMaterials) {
+    // A material-change fitting joins two different materials, listed as a pair, at one size.
+    const [a, b] = f.sizes;
+    if (f.fittingType === "transition" && a?.shape === "pipe" && b?.shape === "pipe") {
+      if (a.material === b.material) return `${family.name} changes the material; this joins ${a.material.replace(/_/g, " ")} to ${b.material.replace(/_/g, " ")} of the same kind`;
+      if (!info.joinsMaterials.some(([x, y]) => (x === a.material && y === b.material) || (x === b.material && y === a.material))) {
+        return `${family.name} doesn't join ${a.material.replace(/_/g, " ")} to ${b.material.replace(/_/g, " ")} pipe`;
+      }
+      if (Math.abs(a.nominalMm - b.nominalMm) >= 0.5) return `${family.name} changes the material at one size; change the size with a reducer first`;
+    }
   }
   for (const s of f.sizes) {
     if (s.shape !== "pipe") continue;
