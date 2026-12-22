@@ -487,6 +487,28 @@ function isRunEnd(elements: Readonly<Elements>, node: Node): boolean {
   return false;
 }
 
+/** A complete, reciprocal tree. A spanning walk alone hides links around a loop. */
+export function isRunTree(elements: Readonly<Elements>, nodes: readonly Node[]): boolean {
+  const root = nodes[0];
+  if (!root) return false;
+  const remaining = new Set(nodes);
+  remaining.delete(root);
+  const todo: { node: Node; parent?: Node }[] = [{ node: root }];
+  for (const { node, parent } of todo) {
+    let back = false;
+    for (const next of runNeighbours(elements, node)) {
+      if (next === parent && !back) {
+        back = true;
+        continue;
+      }
+      if (!remaining.delete(next)) return false;
+      todo.push({ node: next, parent: node });
+    }
+    if (parent !== undefined && !back) return false;
+  }
+  return todo.length === nodes.length;
+}
+
 /** A source connector on a part (a unit, board or coupler outlet): where a system is fed from. */
 export function isSourceNode(elements: Readonly<Elements>, node: Node): boolean {
   const hash = node.indexOf("#");
@@ -502,7 +524,7 @@ function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], 
   if (service?.regime !== "pressure" || !service.sourceRoles?.length) return;
   const adapter = adapterForService(kind);
   if (!adapter) return;
-  let inlet: { part: PartInstance; node: Node } | undefined;
+  const inlets = new Map<Node, PartInstance>();
   for (const node of nodes) {
     const hash = node.indexOf("#");
     if (hash < 0) continue;
@@ -510,25 +532,49 @@ function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], 
     if (part?.kind !== "part") continue;
     const type = elements[part.typeId];
     if (type?.kind !== "part_type") continue;
-    const portId = node.slice(hash + 1);
-    const port = type.definition.connectors.find((c) => c.id === portId);
+    const port = type.definition.connectors.find((c) => c.id === node.slice(hash + 1));
     if (port?.systemKind !== kind || port.flowDirection !== "in") continue;
     const through = inlineThrough(elements, part, port.id);
-    if (through.length !== 1) continue;
-    const out = type.definition.connectors.find((c) => c.id === through[0]);
-    if (out?.flowDirection !== "out") continue;
-    // The adapter identifies the source. Its link port may be either side of this pair.
+    if (!through.length) continue;
     const source = adapter.source(elements, part);
-    if (!source || (source.port !== port.id && source.port !== out.id)) continue;
-    if (connectorRoleOf(elements, part, port.id) !== "passthrough" || connectorRoleOf(elements, part, out.id) !== "passthrough") continue;
-    if (inlet) return; // More than one supply path is ambiguous.
-    inlet = { part, node };
+    // A logical link can fall back to an available port even when the part
+    // supplies a different service. Only a declared role establishes a feed.
+    if (!source?.sourceRole || !service.sourceRoles.includes(source.sourceRole)) continue;
+    if (source.port !== port.id && !through.includes(source.port)) continue;
+    if (connectorRoleOf(elements, part, port.id) !== "passthrough") continue;
+    // Several directed outlets are unambiguous if each has this one inlet.
+    for (const id of through) {
+      const out = type.definition.connectors.find((c) => c.id === id);
+      const back = inlineThrough(elements, part, id);
+      if (out?.flowDirection !== "out" || out.domain !== port.domain || back.length !== 1 || back[0] !== port.id) return;
+      if (connectorRoleOf(elements, part, id) !== "passthrough") return;
+    }
+    inlets.set(node, part);
   }
-  if (!inlet) return;
-  const upstream = componentBeyond(elements, inlet.part.id, inlet.node, (n) => runNeighbours(elements, n));
-  const ends = upstream.filter((n) => isRunEnd(elements, n));
-  if (ends.length === 1) return ends[0];
-  return upstream.length === 1 ? inlet.node : undefined; // No service connected yet, or no unique end.
+  const first = inlets.entries().next().value;
+  if (!first || !isRunTree(elements, nodes)) return;
+  const [node, part] = first;
+  const upstream = componentBeyond(elements, part.id, node, (n) => runNeighbours(elements, n));
+  const ends = upstream.filter((n) => {
+    const feed = inlets.get(n);
+    return feed ? !feed.links?.[n.slice(feed.id.length + 1)] : isRunEnd(elements, n);
+  });
+  const root = ends[0];
+  if (!root || ends.length !== 1) return;
+  if (inlets.size > 1) {
+    // A regulator and a meter may be in series. Both must face away from
+    // the same feed. Opposed supplies keep the existing unrooted fallback.
+    const seen = new Set([root]);
+    for (const n of seen) {
+      for (const next of runNeighbours(elements, n)) {
+        if (seen.has(next)) continue;
+        const feed = inlets.get(next);
+        if (feed && n.startsWith(`${feed.id}#`)) return;
+        seen.add(next);
+      }
+    }
+  }
+  return root;
 }
 
 /** Prefer the lowest open end in project coordinates, then the lowest segment end. Sorted nodes break ties within 0.5 mm. */
