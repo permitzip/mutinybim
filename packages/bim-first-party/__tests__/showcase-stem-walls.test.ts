@@ -5,8 +5,9 @@
  */
 import { measureElement, sheetProof, buildSheetSceneFor, buildViewScene, sceneToSvg, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { elementShape } from "@permitzip/bim-lint";
-import { wallSupportStatus } from "@permitzip/bim-pack-structural";
+import { FOOTING_SURFACE_FACE_ROW, foundationDisplayMark, planStemWall, wallSupportStatus } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { FOUNDATION_TYPES_ELEMENTS, FOUNDATION_TYPE_IDS } from "../src/seed/showcase-foundation-types";
 import { STEM_WALLS_EXTRA_IDS, STEM_WALLS_FOOTINGS, STEM_WALLS_RING_IDS, STEM_WALLS_SHEET, STEM_WALLS_TOP_OFFSET_MM, STEM_WALLS_VIEWS } from "../src/seed/showcase-stem-walls";
 
 let model: ModelState;
@@ -64,4 +65,19 @@ it("the perimeter has exactly 160 cubic feet of footing concrete and one unique 
   expect(quantity).toBeCloseTo((26 * 2 + 14 * 2) * 2 * 0.3048 ** 3, 6);
   expect(Object.values(model.elements).filter((e) => e.kind === "sheet" && e.number === "S-531")).toHaveLength(1);
   expect(sheetProof(model, STEM_WALLS_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
+});
+
+it("uses S-527's shared strip dimensions and mark without overwriting the type", () => {
+  const strip = model.elements[FOUNDATION_TYPES_ELEMENTS.strip];
+  const type = model.elements[FOUNDATION_TYPE_IDS.cf];
+  if (strip?.kind !== "component" || type?.kind !== "element_type") throw new Error("Missing schedule strip");
+  const at = strip.position;
+  const face = FOOTING_SURFACE_FACE_ROW.faceAt(strip, model.elements, at);
+  expect(foundationDisplayMark(model.elements, strip)).toBe("CF3.0-1.5");
+  expect(face?.underside).toBeCloseTo((face?.top ?? 0) - 457.2, 5);
+  const changed = { ...type, values: { ...type.values, "struct.footing_thickness_mm": 508 } };
+  const elements = { ...model.elements, [type.id]: changed };
+  expect(FOOTING_SURFACE_FACE_ROW.faceAt(strip, elements, at)?.underside).toBeCloseTo((face?.top ?? 0) - 508, 5);
+  expect(planStemWall(elements, { wallId: "trial", footingId: strip.id, heightMm: 900, thicknessMm: 250 }).ok).toBe(true);
+  expect(model.elements[type.id]).toBe(type);
 });

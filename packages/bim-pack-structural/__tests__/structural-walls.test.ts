@@ -99,14 +99,14 @@ describe("a stem wall over a continuous footing", () => {
       expect(w.classId).toBe("struct.stem_wall");
       expect(w.thickness).toBeCloseTo(10 * IN, 6);
       expect(w.thickness).toBeLessThan(24 * IN);
-      expect(w.height).toBeCloseTo(3 * FT, 0);
+      expect(w.height).toBeCloseTo(3 * FT, 6);
       // Down the footing's 20 ft axis, centered on it.
       expect(w.start.x).toBeCloseTo(0, 6);
       expect(w.end.x).toBeCloseTo(20 * FT, 6);
       expect(w.start.y).toBeCloseTo(0, 6);
       expect(w.end.y).toBeCloseTo(0, 6);
       // Base at the footing's top, not at the level.
-      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       expect(w.placement.baseSurface).toMatchObject({ to: "floor", elementId: "cf1", face: "top" });
       expect(w.values?.["struct.wall_support_id"]).toBe("cf1");
       expect(w.values?.["struct.wall_support_mode"]).toBe("associative");
@@ -204,8 +204,8 @@ describe("associative and fixed bases", () => {
       const raised = lift(m, 6);
       const w = el("w1", raised);
       if (w.kind !== "wall" || w.placement?.kind !== "line") throw new Error("not a wall");
-      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP + 6 * IN, 0);
-      expect(w.height).toBeCloseTo(3 * FT, 0);
+      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP + 6 * IN, 6);
+      expect(w.height).toBeCloseTo(3 * FT, 6);
       expect(wallSupportStatus(raised.elements, w).state).toBe("ok");
     });
   });
@@ -216,12 +216,12 @@ describe("associative and fixed bases", () => {
       const w0 = el("w1", m);
       if (w0.kind !== "wall" || w0.placement?.kind !== "line") throw new Error("not a wall");
       expect(w0.placement.baseSurface).toBeUndefined();
-      expect(w0.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(w0.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       expect(wallSupportStatus(m.elements, w0)).toMatchObject({ state: "ok", mode: "fixed" });
       const raised = lift(m, 6);
       const w = el("w1", raised);
       if (w.kind !== "wall" || w.placement?.kind !== "line") throw new Error("not a wall");
-      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       const status = wallSupportStatus(raised.elements, w);
       expect(status.state).toBe("moved");
       expect(status.message).toMatch(/fixed/);
@@ -238,7 +238,7 @@ describe("a broken or incompatible footing", () => {
       const w = el("w1", gone);
       if (w.kind !== "wall" || w.placement?.kind !== "line") throw new Error("not a wall");
       // Where it was.
-      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       const status = wallSupportStatus(gone.elements, w);
       expect(status.state).toBe("broken");
       expect(status.message).toMatch(/no longer in the model/);
@@ -284,7 +284,7 @@ describe("associating and disassociating", () => {
       const w = el("free", stood);
       if (w.kind !== "wall" || w.placement?.kind !== "line") throw new Error("not a wall");
       expect(w.placement.baseSurface).toMatchObject({ elementId: "cf1" });
-      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(w.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       expect(wallSupportStatus(stood.elements, w).state).toBe("ok");
       const off = planWallSupport(stood.elements, "free", null, "associative");
       if (!off.ok) throw new Error(off.reason);
@@ -292,7 +292,7 @@ describe("associating and disassociating", () => {
       const l = el("free", loose);
       if (l.kind !== "wall" || l.placement?.kind !== "line") throw new Error("not a wall");
       expect(l.placement.baseSurface).toBeUndefined();
-      expect(l.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 0);
+      expect(l.placement.startOffsetMm).toBeCloseTo(FOOTING_TOP, 6);
       expect((l.values ?? {})["struct.wall_support_id"]).toBeUndefined();
       expect(wallSupportStatus(loose.elements, l).state).toBe("unlinked");
     });
