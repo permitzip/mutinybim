@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { asElementId, isPartModel3, partTravelContact, type BimElement, type ModelState, type PartTypeElement, type TypicalCopy } from "@permitzip/bim-kernel";
+import { asElementId, isPartModel3, partTravelContact, type BimElement, type ModelState, type PartInstance, type PartTypeElement, type TypicalCopy } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 
 const model = createShowcaseDemoModel();
@@ -28,7 +28,7 @@ if (bay?.kind !== "organization" || bay.entry.type !== "group") throw new Error(
 const bayEntry = bay.entry;
 const farStop = { ...stop, groupId: bay.id, position: { ...stop.position, x: stop.position.x + 10000 } };
 const near: TypicalCopy = { id: "bay-2", mark: "002", offset: { x: -10000, y: 0 }, rotationDeg: 0 };
-const repeated = (copies: readonly TypicalCopy[], mover = door, obstacle = farStop): ModelState => {
+const repeated = (copies: readonly TypicalCopy[], mover: PartInstance = door, obstacle: PartInstance = farStop): ModelState => {
   const typical = { label: "Bay", mark: "001", basePoint: door.position, copies };
   return { ...model, elements: {
     [bay.id]: { ...bay, entry: { ...bayEntry, typical } }, [door.id]: mover, [door.typeId]: type,
