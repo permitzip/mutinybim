@@ -96,7 +96,11 @@ function componentBox(model: ModelState, el: Component): PlanBox {
   const solid = elementSolid(model, el, 0);
   for (const piece of solid?.pieces ?? []) for (const ring of [piece.r0, piece.r1]) for (const q of ring) growBox(box, q);
   const at = solid?.mesh?.positions;
-  if (at) for (let i = 0; i + 2 < at.length; i += 3) growBox(box, { x: at[i]!, y: at[i + 1]! });
+  if (at) for (let i = 0; i + 2 < at.length; i += 3) {
+    const x = at[i];
+    const y = at[i + 1];
+    if (x !== undefined && y !== undefined) growBox(box, { x, y });
+  }
   COMPONENT_BOXES.set(el, { type, packs, box });
   return box;
 }
