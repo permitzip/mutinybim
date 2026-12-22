@@ -79,7 +79,7 @@ From an add-on.
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
 | `civil.landscape_compliance` | warning | 1 | `default`, `issue` | none | Site parking lot landscaping area or peripheral buffer tree count below ordinance minimum |
 | `civil.swept_path_conflict` | error | 1 | `default`, `issue` | none | Vehicle swept-path envelope clips curb, island, parking bay, or building footprint |
-| `civil.swept_path_terrain` | error | 1 | `default`, `issue` | none | Vehicle exceeds a terrain limit or lacks ground coverage |
+| `civil.swept_path_terrain` | error | 2 | `default`, `issue` | none | Vehicle exceeds a terrain limit or lacks ground coverage |
 
 ## clearance
 
@@ -149,7 +149,7 @@ From an add-on.
 | `phantom-utility` | error | 1 | `default`, `issue` | none | A one-line draws a utility above equipment that isn't fed |
 | `ocpd-ignitable-material` | error | 1 | `default`, `issue` | none | A panel or other overcurrent device in or next to a clothes closet or laundry (NEC 240.24(D)) |
 | `aic-below-available` | error | 1 | `default`, `issue` | none | A panel whose interrupting rating is below the fault current available at it (NEC 110.9) |
-| `equipment-missing-disconnect` | warning | 1 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
+| `equipment-missing-disconnect` | warning | 2 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
 | `electrical.demand_area_review` | warning | 1 | `default`, `issue` | none | Review the floor area used for demand before issue |
 | `electrical.load_evidence` | warning | 1 | `default`, `issue` | none | Verify missing device and feeder loads before issue |
 | `conduit-bend-radius` | error | 1 | `default`, `issue` | none | Conduit or SE cable bend radius below minimum or unverifiable |
@@ -213,6 +213,7 @@ Built in.
 | `open-run-end` | info | 1 | `default`, `issue` | none | An open duct or pipe end that has no modeled terminal |
 | `orphaned-fitting` | warning | 1 | `default`, `issue` | none | A fitting left with no live run or a dead branch takeoff on a trunk |
 | `system-without-terminals` | warning | 1 | `default`, `issue` | none | A duct system with equipment but no terminals (its CFM and pressure aren't meaningful) |
+| `parallel-supply-flow` | warning | 1 | `default`, `issue` | none | Stored pipe flow counts from one source on a shared supply header |
 | `zero-flow-terminal` | warning | 2 | `default`, `issue` | none | An air terminal with no airflow |
 | `open-validation-issue` | warning | 1 | `default`, `issue` | none | An open validation issue near the edit (it can block later saves that touch it) |
 | `unit-sanity` | warning | 1 | `default`, `issue` | none | A value outside any plausible range for its kind (often a unit mix-up) |
@@ -272,6 +273,12 @@ Built in.
 | `control-object-used-twice` | warning | 1 | `default`, `issue` | none | Two control points on one network object |
 | `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
 | `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
+| `sequence-step-reference-gone` | error | 1 | `default`, `issue` | none | A sequence step whose unit, section, point or device is gone |
+| `sequence-step-no-value` | warning | 1 | `default`, `issue` | none | A sequence step with a live value that is missing |
+| `sequence-alarm-no-value` | warning | 1 | `default`, `issue` | none | An alarm with no limit or delay |
+| `sequence-energy-humidity` | warning | 1 | `default`, `issue` | none | Dehumidification setpoint that differs from the unit's EnergyPlus run |
+| `sequence-energy-economizer` | warning | 1 | `default`, `issue` | none | Economizer limit that differs from the unit's EnergyPlus run |
+| `sequence-exhaust-over-outdoor` | warning | 1 | `default`, `issue` | none | Exhaust above outdoor air in a unit's design balance |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |
