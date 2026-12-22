@@ -46,3 +46,11 @@ test("an order that could not be given back is not said as a change", () => {
   const first: ModelState = { ...base, elements: { "level-new": base.elements["level-0"]!, ...base.elements } };
   expect(modelChange(base, first)).toBeNull();
 });
+
+test("preserves dictionary keys and element order through a JSON branch transfer", () => {
+  const after = { ...base, elements: { ...base.elements, ["__proto__"]: { ...base.elements["level-3"]!, id: asElementId("__proto__") } } };
+  const change = modelChange(base, after)!;
+  const again = applyModelChange(sent(base), sent(change));
+  expect(Object.hasOwn(again.elements, "__proto__")).toBe(true);
+  expect(JSON.stringify(again.elements)).toBe(JSON.stringify(after.elements));
+});

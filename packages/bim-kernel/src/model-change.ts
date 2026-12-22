@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { elementEntries, elementKeys, elementReader } from "./store";
 import type { BimElement, ModelState } from "./types";
 
 /** One model said as what differs from another, for a reader that already has the other one. */
@@ -17,25 +18,27 @@ export interface ModelChange {
  * in an order `applyModelChange` would not give back: then say `after` whole.
  */
 export function modelChange(before: ModelState, after: ModelState): ModelChange | null {
-  const elements: Record<string, BimElement> = {};
+  const elements: Record<string, BimElement> = Object.create(null) as Record<string, BimElement>;
   const removed: string[] = [];
+  const { elements: _whole, ...state } = after;
+  if (before.elements === after.elements) return { state, elements, removed };
   const order: string[] = [];
-  for (const id of Object.keys(before.elements)) (Object.hasOwn(after.elements, id) ? order : removed).push(id);
+  const prior = elementReader(before.elements);
+  for (const id of elementKeys(before.elements)) (Object.hasOwn(after.elements, id) ? order : removed).push(id);
   let at = 0;
-  for (const [id, element] of Object.entries(after.elements)) {
+  for (const [id, element] of elementEntries(after.elements)) {
     const known = Object.hasOwn(before.elements, id);
     if (known ? order[at++] !== id : at < order.length) return null;
-    if (!known || before.elements[id] !== element) elements[id] = element;
+    if (!known || prior(id) !== element) elements[id] = element;
   }
-  const { elements: _whole, ...state } = after;
   return { state, elements, removed };
 }
 
 /** `after` again, sharing every unchanged element with `before`. */
 export function applyModelChange(before: ModelState, change: ModelChange): ModelState {
   const gone = new Set(change.removed);
-  const elements: Record<string, BimElement> = {};
-  for (const [id, element] of Object.entries(before.elements)) if (!gone.has(id)) elements[id] = element;
+  const elements: Record<string, BimElement> = Object.create(null) as Record<string, BimElement>;
+  for (const [id, element] of elementEntries(before.elements)) if (!gone.has(id)) elements[id] = element;
   Object.assign(elements, change.elements);
   return { ...change.state, elements };
 }
