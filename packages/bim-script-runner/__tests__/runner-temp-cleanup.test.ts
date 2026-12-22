@@ -34,7 +34,10 @@ function freshRoot(): string {
   roots.push(root);
   return root;
 }
+/** Every host started, so one a failed check left waiting is stopped too. */
+const hosts: ChildProcessWithoutNullStreams[] = [];
 afterAll(() => {
+  for (const host of hosts) host.kill("SIGKILL");
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
@@ -58,6 +61,7 @@ interface Host {
 
 function startHost(root: string, mode: "exit" | "throw" | "wait"): Host {
   const child = spawn(process.execPath, ["--import", "tsx", HOST, mode], { cwd: REPO_ROOT, env: { ...process.env, TMPDIR: root }, stdio: ["pipe", "pipe", "pipe"] });
+  hosts.push(child);
   const lines: Record<string, unknown>[] = [];
   const waiting: ((line: Record<string, unknown>) => void)[] = [];
   let stderr = "";
@@ -86,8 +90,12 @@ function startHost(root: string, mode: "exit" | "throw" | "wait"): Host {
 }
 
 describe("runner temporary folders", () => {
-  it("a host process leaves no runner folder however it ends, after scripts that succeed, throw and time out", async () => {
-    const endings = ["exit", "throw", "SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] as const;
+  // Two endings a test, so two hosts at a time: each loads the whole kit and starts script processes of its own. All six at once peaked at about 8 GB, two at 3 GB.
+  it.each([
+    ["exit", "throw"],
+    ["SIGTERM", "SIGINT"],
+    ["SIGHUP", "SIGKILL"],
+  ] as const)("a host process leaves no runner folder when it ends by %s or %s, after scripts that succeed, throw and time out", async (...endings) => {
     const outcomes = await Promise.all(endings.map(async (ending) => {
       const root = freshRoot();
       const host = startHost(root, ending === "exit" || ending === "throw" ? ending : "wait");
@@ -103,7 +111,7 @@ describe("runner temporary folders", () => {
     }));
     // Each host ended the way it was told to (the runner swallows no signal), and left nothing.
     expect(Object.fromEntries(outcomes)).toEqual(Object.fromEntries(endings.map((e) => [e, { ended: e === "exit" ? 0 : e === "throw" ? 1 : e, left: [] }])));
-  }, 120_000);
+  }, 60_000);
 
   it("runs that succeed, throw, time out or have their script process killed add no folder; dispose() removes the one", async () => {
     const root = freshRoot();
