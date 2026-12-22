@@ -2739,11 +2739,12 @@ async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: Mod
 
 // Pending polls and landed-preview retries share the same read boundary.
 async function canReplayLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access?: ApplyAccess): Promise<boolean> {
-  return helpers.withModel(extra, args, async session => {
+  const allowed = await helpers.withModel(extra, args, async session => {
     if (!access) return true; // Still checking, before reading a model or creating an approval.
     if (session.model().modelId !== access.modelId || (session.branch?.()?.branchId ?? null) !== access.branch) return false;
     return canReadLanding(helpers, extra, args, access);
   });
+  return allowed && (!helpers.canReadApplyResult || await helpers.canReadApplyResult(extra));
 }
 
 // A hit prevents a second write. Only return the saved details after checking current read access.
@@ -2895,8 +2896,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
       extra,
       modelId,
       work,
-      stillAllowed: async access => (modelId === undefined || await canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access)) &&
-        (!helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)),
+      stillAllowed: async access => modelId === undefined
+        ? !helpers.canReadApplyResult || await helpers.canReadApplyResult(extra)
+        : canReplayLanding(helpers, extra, validateBranchModelArgs({ ...args, model_id: modelId }), access),
     });
   }
   const applyOnce = (args: { project_id: string; model_id: string; branch?: string }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, work);

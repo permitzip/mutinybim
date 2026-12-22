@@ -147,15 +147,27 @@ export interface ApplyLedger {
 
 const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: stringifyToolJson(value) }] });
 
-function statusOf(result: ToolResult): string | undefined {
+function receipt(result: ToolResult): { status?: unknown; kind?: unknown; action?: unknown } | undefined {
   const first = result.content[0];
   if (result.isError || !first || first.type !== "text") return undefined;
   try {
-    const parsed = JSON.parse(first.text) as { status?: unknown };
-    return typeof parsed.status === "string" ? parsed.status : undefined;
+    const parsed: unknown = JSON.parse(first.text);
+    if (!parsed || typeof parsed !== "object" || !("status" in parsed)) return undefined;
+    return {
+      status: parsed.status,
+      kind: "kind" in parsed ? parsed.kind : undefined,
+      action: "action" in parsed ? parsed.action : undefined,
+    };
   } catch {
     return undefined;
   }
+}
+
+// A checkout changes the live connection, not the model revision. After
+// switching away, the very same arguments must switch it back again.
+function keepForRetry(result: ToolResult): boolean {
+  const body = receipt(result);
+  return body?.status === "saved" && !(body.kind === "branch_action" && body.action === "checkout");
 }
 
 const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. While the server retains the apply, this joins it or reads its ending. Do not preview it again or split the script. After a restart, sign-in change or long delay, check the model before retrying.";
@@ -249,7 +261,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   const now = options.now ?? Date.now;
   const running = new Map<string, Running>();
   /**
-   * Results the caller may not have read: every apply that answered pending, and every saved one. A client that
+   * Results the caller may not have read: every apply that answered pending, and saved writes. A client that
    * gave up while the server was busy never saw a pending answer; its retry reads the save instead of running again.
    */
   const ended = new Map<string, { readonly answeredPending: boolean; readonly access: ApplyAccess | undefined; readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
@@ -286,7 +298,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (!allowed) return refused(statusOf(result) === "pending");
+    if (!allowed) return refused(receipt(result)?.status === "pending");
     return applyId ? withCallId(result, words.idField, applyId) : result;
   }
 
@@ -307,7 +319,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (first !== "late") {
         // This call read the ending itself: only a saved result stays to be read again.
         const kept = ended.get(call.key);
-        if (kept?.applyId === entry.id && statusOf(first) !== "saved") ended.delete(call.key);
+        if (kept?.applyId === entry.id && !keepForRetry(first)) ended.delete(call.key);
         return first;
       }
       entry.answeredPending = true;
@@ -328,14 +340,12 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     async answer(call) {
       forget();
       const before = ended.get(call.key);
-      if (before && before.callerId === call.callerId) {
-        // A saved result stays readable; any other ending is read once, so the same call can then try again.
-        if (statusOf(before.result) !== "saved") ended.delete(call.key);
-        // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
-        const again = await shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
-        // Nobody was told to call again for this one. When it can't be shown (the active branch changed since,
-        // say), the call is a new apply and makes its own checks.
-        if (before.answeredPending || statusOf(again) === "saved") return again;
+      if (before) {
+        if (before.callerId !== call.callerId) return refused();
+        if (!keepForRetry(before.result)) ended.delete(call.key);
+        // Failed authorization is a refusal, never permission to start a fresh
+        // apply or read the same result through another cache.
+        return shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
       }
       const joined = running.get(call.key);
       if (joined) {
@@ -377,7 +387,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       void entry.done.then(async (result) => {
         running.delete(call.key);
         const { answeredPending } = entry;
-        if (!answeredPending && (tool !== "bim_apply_output" || statusOf(result) !== "saved")) return;
+        if (!answeredPending && (tool !== "bim_apply_output" || !keepForRetry(result))) return;
         ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id });
         forget();
         if (!answeredPending) return;
