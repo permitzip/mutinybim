@@ -30,6 +30,21 @@ describe("reading a unit's data", () => {
     expect(d.issues).toHaveLength(3);
   });
 
+  it("takes a high limit on the outdoor air damper over the unit's own, as the energy model does", () => {
+    const at = (params: Record<string, string | number>, typeValues: Record<string, number> = {}, given?: Record<string, number>) => {
+      const sections = [{ id: "in", name: "1", role: "intake" }, { id: "oa", name: "2", role: "damper", params }, { id: "mix", name: "3", role: "mixing_box" }];
+      const section = (sectionId: string) => ({ kind: "section" as const, sectionId });
+      const sectionLinks = [{ id: "a", from: section("in"), to: section("oa") }, { id: "b", from: section("oa"), to: section("mix") }];
+      const d = readEnergyCodeUnitData({ def: { ...(plain as object), sections, sectionLinks, typeValues } as never, sections, ...(given ? { given } : {}) });
+      return [d.highLimitF?.value, d.issues.length];
+    };
+    expect(at({}, { economizer_high_limit_f: 65 })).toEqual([65, 0]);
+    expect(at({ economizer_high_limit_f: 75 }, { economizer_high_limit_f: 65 })).toEqual([75, 0]);
+    expect(at({ economizer_high_limit_f: 75 }, {}, { economizer_high_limit_f: 65 })).toEqual([65, 0]);
+    // A setting that can't be read is not replaced by the unit's own.
+    expect(at({ economizer_high_limit_f: "high" }, { economizer_high_limit_f: 65 })).toEqual([undefined, 1]);
+  });
+
   it("reads an economizer from a yes or no, or from the outdoor air section the energy model reads", () => {
     const withSections = (params: Record<string, string | boolean>, typeValues: Record<string, string | boolean> = {}, given?: Record<string, string>) => {
       const section = (sectionId: string) => ({ kind: "section" as const, sectionId });

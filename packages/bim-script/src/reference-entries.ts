@@ -842,8 +842,8 @@ export default defineScript({
   },
   {
     name: "ctx.consequences",
-    summary: "What applying this run's edits so far would really do, read from the staged steps and the working copy, never from the label: added, changed and deleted counts, groups by family (delete, export, signoff, geometry, property, create, revert) with the staged operations and a bounded before → after sample, and the deletes, exportsFiles, bulk and signoffs flags. bim_run_script's preview returns the same summary as `consequences`, and the person's approval (CLI, MCP approval box, web approval page) lists it, so read it before you ask for approval. It covers the script's reads and excludes private notes. The host preview also counts work notes and changes outside the slice. For branches.discardChanges, omit this call and read the host preview. Only the host has the branch base.",
-    signature: "consequences(): { added: number; changed: number; deleted: number; groups: { family: string; label: string; elements: number; operations: { type: string; count: number }[]; files?: string[]; sample: { id: string; kind: string; name?: string; fields?: { field: string; before: string; after: string }[]; moreFields?: number }[]; more: number }[]; deletes: boolean; exportsFiles: boolean; bulk: boolean; signoffs: boolean; settingsChanged?: string[]; unmappedOperations?: string[] }",
+    summary: "What applying this run's edits so far would really do, read from the staged steps and the working copy, never from the label: added, changed and deleted counts, groups by family (delete, export, signoff, geometry, property, create, revert) with the staged operations and a bounded sample (a move, turn or resize in the model’s units, as `summary`, e.g. `moved 609.6 mm in x` or `rotated 90°`; other values before → after; records and lists by name only, never raw JSON), and the deletes, exportsFiles, bulk and signoffs flags. bim_run_script's preview returns the same summary as `consequences`, and the person's approval (CLI, MCP approval box, web approval page) lists it, so read it before you ask for approval. It covers the script's reads and excludes private notes. The host preview also counts work notes and changes outside the slice. For branches.discardChanges, omit this call and read the host preview. Only the host has the branch base.",
+    signature: "consequences(): { added: number; changed: number; deleted: number; groups: { family: string; label: string; elements: number; operations: { type: string; count: number }[]; files?: string[]; sample: { id: string; kind: string; name?: string; summary?: string; fields?: { field: string; before: string; after: string; shape?: 'point' | 'object' }[]; moreFields?: number }[]; more: number }[]; deletes: boolean; exportsFiles: boolean; bulk: boolean; signoffs: boolean; settingsChanged?: string[]; unmappedOperations?: string[] }",
     example: kitExampleSource("apply-consequences"),
     topics: ["consequences", "what will this apply do", "approval", "approve card", "delete flag", "export flag", "bulk change", "before after", "dry run", "impact summary", "blast radius", "review before apply"],
   },
@@ -1546,7 +1546,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.hvacRatings",
-    summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
+    summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
     signature: "hvacRatings(ratings: HvacRatings): PartBuilder",
     example: kitExampleSource("hvac-zone-map"),
     topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
@@ -1560,7 +1560,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.energyCodeData",
-    summary: "Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.",
+    summary: "Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. The economizer and its high limits can be in both, with the same answer. A high limit on the outdoor air damper section wins over the unit's own. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.",
     signature: "energyCodeData(data: EnergyCodeData): PartBuilder",
     example: kitExampleSource("hvac-energy-code-check"),
     topics: ["energy code", "product data", "submittal", "economizer", "high limit", "relief", "demand control ventilation", "DCV", "energy recovery", "ERV", "IEER", "damper leakage", "fan horsepower", "brake horsepower", "optimum start", "setback", "equipment class", "IECC", "C403", "exception"],
@@ -2561,7 +2561,7 @@ export default defineScript({
   },
   {
     name: "building.setSiteLocation",
-    summary: "Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`). Accepts typed `@permitzip/bim-units` measures for elevation, temperatures, and wind speed.",
+    summary: "Sets or updates geographic location (WGS84 lat/lon/elevation/timeZone), pinned climate/weather ref, and summer/winter design-day conditions on the model's site (`set_site_location`). Accepts typed `@permitzip/bim-units` measures for elevation, temperatures, and wind speed. Supply `enthalpy` on the SI 0 °C datum (kJ/kg) or `enthalpyBtuLb` on the ASHRAE IP 0 °F datum, never both.",
     signature: "setSiteLocation(ctx: ScriptContext, spec: SetSiteLocationSpec): void",
     example: layout(`    building.setSiteLocation(ctx, {\n      location: { latitudeDeg: 37.5407, longitudeDeg: -77.436, elevation: units.ft(164), timeZoneOffsetHours: -5, label: "Richmond, VA" },\n      climate: { climateZone: "4A", stationId: "KRIC", stationName: "Richmond Intl AP" },\n      designConditions: [\n        { id: "summer-0.4", label: "Summer 0.4% Cooling", season: "summer", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF"), dailyRange: units.of("temperature_delta", 20, "delta_degF"), month: 7, day: 21 },\n        { id: "winter-99.6", label: "Winter 99.6% Heating", season: "winter", dryBulb: units.of("temperature", 14, "degF"), month: 1, day: 21 },\n      ],\n    });`),
     topics: ["site", "location", "latitude", "longitude", "elevation", "climate zone", "weather", "epw", "design day", "cooling", "heating", "thermal"],
@@ -3323,6 +3323,18 @@ export default defineScript({
     topics: ["demand profile", "firm library", "library item", "reuse", "firm standard", "load calculation"],
   },
   {
+    name: "electrical.setStandbyRole",
+    summary: "Declare one placed electrical unit as a standby inverter or UPS. Use none to exclude it or auto to restore type recognition. Read part and part_type. Check electrical.standby for the modeled connections. This does not set fixture emergency mode or establish output, runtime or capacity.",
+    signature: 'setStandbyRole(ctx: ScriptContext, equipment: string | PlacedPart, role: "auto" | "none" | "ups" | "inverter"): void',
+    example: layout(`    const unit = parts.part("Inverter", { type: "Example", category: "electrical_equipment" });
+    unit.box({ length: units.in(24), width: units.in(12), height: units.in(36) });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.inverter", definition: unit.build() }] });
+    const source = equipment.place(ctx, { type: "example.inverter", level: "L1", at: { x: units.ft(4), y: units.ft(4) }, mark: "INV-1" });
+    electrical.setStandbyRole(ctx, source, "inverter");
+    ctx.report("Source", ctx.read("electrical.standby", { source: source.id }));`, '{ levels: true, kinds: ["level", "part", "part_type", "service_link", "room", "space"] }'),
+    topics: ["standby source", "backup inverter", "UPS", "electrical.standby", "electrical.standby_role", "emergency lighting"],
+  },
+  {
     name: "electrical.setDemandProfile",
     summary: "Makes a panel, switchboard or transformer name its own demand profile (a rules id or a saved name), with the required reason and optionally the facts the profile reads; profile: null clears it. It sets `electrical.demand_profile`, `electrical.demand_profile_reason` and `electrical.demand_facts` (text, each fact in the profile's unit: `\"floor_area=120; small_appliance_circuits=2; laundry_circuits=1\"`). Its schedule, tags and the electrical reads that ask for no occupancy, method or profile then work that node under it and print `Set on <mark>: <reason>`; the answer carries `override: { profile, reason, used }`. A missing reason or unknown profile leaves the default rules in effect and the schedule says why. If the profile exists but its base or facts fail, the schedule keeps connected loads and shows the refusal, and the load and feeder reads refuse the calculation. Each board upstream uses its own rules for spare capacity, and `electrical.check` with no occupancy, method or profile checks each node under its own. Facts: nearest wins, the read's `facts`, then the node's, then those saved with the profile; the notes say which were set on the node and which it could not read. For 220.82 give a positive area in m² for one dwelling: a manual `electrical.demand_floor_area_m2` (e.g. 120) or a zone id in `electrical.demand_area_zone` (`ctx.edit({ type: \"create_zone\", zoneId: \"unit-a\", name: \"Unit A\", purpose: \"electrical_load_region\", spaceIds: [kitchenId, livingId] })`). A zone takes priority over a manual value and a broken link refuses the calculation. A single-panel read's `facts.floor_area` is a what-if for that read alone and leaves the schedule unchanged; `electrical.check` takes each served area from its node. A library default cannot establish area. Review `demand.areaBasis` (source, selected spaces, use categories) and check gross versus net area and exclusions before issue.",
     signature: "setDemandProfile(ctx: ScriptContext, node: string | PlacedPart, spec: NodeDemandProfileSpec): void",
@@ -3513,7 +3525,7 @@ export default defineScript({
   },
   {
     name: "documents.renderSheet",
-    summary: "Queues a PNG image of one sheet (by id or sheet number) to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked context from saved 3D views on the sheet. Shares the run's picture limits (see `documents.renderView`).",
+    summary: "Queues a PNG image of one sheet (by live ID, then number, then unique title, in that order). Read the sheet kind for title lookup. Ambiguous matches fail. The image is to be rasterized by the host and returned directly in bim_run_script's answer. `regionMm` is in PAPER millimetres from the sheet's top-left corner (y down), not model millimetres. Set `linkedModels: false` to omit linked context from saved 3D views on the sheet. Shares the run's picture limits (see `documents.renderView`).",
     signature: "renderSheet(ctx: ScriptContext, sheetRef: string, opts?: { label?: string; regionMm?: RenderBox; includeMarkups?: boolean; includeResolvedMarkups?: boolean; monochromeSheet?: boolean; highlightIds?: readonly string[]; linkedModels?: boolean; dpi?: number; maxPx?: number }): ScriptRenderRequest",
     example: layout(`    const sh = documents.sheet(ctx, { number: "A-101", name: "Floor Plan" });\n    documents.renderSheet(ctx, sh, { includeMarkups: true, monochromeSheet: true });`, "{ ids: [] }"),
     topics: ["render sheet", "sheet image", "png", "visual check", "markup"],
@@ -4611,10 +4623,10 @@ export default defineScript({
   },
   {
     name: "documents.oneLine",
-    summary: "Creates a static (`diagram`) or live (`live`) one-line/riser diagram view; live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.",
+    summary: "Creates a static (`diagram`) or live (`live`) one-line/riser diagram view. On a one-line, a fused disconnect ends at the fuse unless a downstream branch is drawn. Live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.",
     signature: "oneLine(ctx: ScriptContext, spec: { name: string; diagram: { title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string",
-    example: layout(`    const diagram = documents.oneLine(ctx, { name: "E-601 One-line", diagram: { roots: [{ id: "utility", kind: "utility", name: "Utility", children: [{ id: "msb", kind: "switchboard", name: "MSB", ratings: ["800A", "208Y/120V"], children: [{ id: "lp1", kind: "panelboard", name: "LP-1" }] }] }] } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "One-line diagram" });\n    documents.place(ctx, sheet, diagram, { x: units.mm(300), y: units.mm(300) }, 1);`),
-    topics: ["one-line", "single line", "riser diagram", "electrical diagram", "distribution diagram", "controls diagram", "multi-sheet"],
+    example: layout(`    const diagram = documents.oneLine(ctx, { name: "E-601 One-line", diagram: { roots: [{ id: "utility", kind: "utility", name: "Utility", children: [{ id: "msb", kind: "switchboard", name: "MSB", ratings: ["800A", "208Y/120V"], children: [{ id: "ds1", kind: "fused_disconnect", name: "DS-1", children: [{ id: "lp1", kind: "panelboard", name: "LP-1" }] }, { id: "ds2", kind: "fused_disconnect", name: "DS-2" }] }] }] } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "One-line diagram" });\n    documents.place(ctx, sheet, diagram, { x: units.mm(300), y: units.mm(300) }, 1);`),
+    topics: ["one-line", "single line", "fused disconnect", "riser diagram", "electrical diagram", "distribution diagram", "controls diagram", "multi-sheet"],
   },
   {
     name: "documents.detailLibrary",
@@ -5116,7 +5128,7 @@ export default defineScript({
   },
   {
     name: "mechanical.psychrometrics",
-    summary: "Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups.",
+    summary: "Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups. Supply `enthalpy` on the SI 0 °C datum (kJ/kg) or `enthalpyBtuLb` on the ASHRAE IP 0 °F datum, never both.",
     signature: "psychrometrics(ctx: ScriptContext, spec: PsychrometricsSpec): PsychrometricsResult",
     example: route(`    const peakOa = mechanical.psychrometrics(ctx, { op: "state", dryBulb: units.of("temperature", 95, "degF"), wetBulb: units.of("temperature", 76, "degF") });\n    ctx.report("Peak OA", peakOa.values);`, '{ levels: true, calc: ["mech.psychrometric_state"] }'),
     topics: ["mechanical", "hvac", "psychrometrics", "enthalpy", "wet bulb", "dew point", "humidity", "coil", "erv", "doas", "mixing"],
@@ -5173,6 +5185,13 @@ export default defineScript({
     example: kitExampleSource("lined-return-elbow-sound"),
     topics: ["mechanical", "acoustics", "crosstalk", "cross talk", "speech privacy", "transfer duct", "return air plenum", "ceiling plenum", "room to room", "sound transmission", "STC", "CAC", "lined elbow", "transfer grille"],
     searchPhrases: ["speech between rooms through the ceiling plenum", "transfer duct sound"],
+  },
+  {
+    name: "mechanical.outdoorAirDelivery",
+    summary: "One modeled room on one site summer day, 08–17 solar time. Give the room and delivered temperatures in °C, relativeHumidity as a fraction, primary fan heat in W and dry-air flows in kg/s. Supply one leaving state after treatment, 'untreated', or one stream per hour. Direct air changes residual room load. Air sent to the return changes the coil inlet. Exhaust equals outdoor flow. Positive W and kg/s water mean removal. netPeak counts upstream treatment once at the same hour as the primary coil. Signed balances only. Check warnings. Null offCoil means the required state is unsupported. Negative coilWaterKgPerS requires humidification. Verify routing, plenum pickup and equipment separately. Requires reads.all.",
+    signature: "outdoorAirDelivery(ctx: ScriptContext, spec: OutdoorAirDeliverySpec): OutdoorAirDeliveryReport",
+    example: kitExampleSource("plenum-return-coil-load"),
+    topics: ["mechanical", "DOAS", "ERV", "treated outdoor air", "room load", "return air", "humidity", "hourly air balance"],
   },
   {
     name: "mechanical.designDayLoads",
@@ -6005,6 +6024,7 @@ const authoredRecipes = defineRecipes([
       "Check and preview the verify-saved-edit example on Showcase. Expect two new records, a draft note on G-025 and its Storybook entry.",
       "After approval, use apply_with.args unchanged. Compare verification.evidence.read_revision and saved_revision. A verification_note means the save could not be verified.",
       "Review different_values, missing or additional IDs and introduced findings. If anything differs, inspect the saved model before reporting success.",
+      "On a fresh disposable Showcase, ask mutiny agent to run the same example with largeEdit set to true. Preview 60 numbered notes. After approval, compare the agent's partial read with notes 01 through 60 on the reopened G-025.",
     ],
     uses: ["ctx.edit", "ctx.report", "documents.sheet"],
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],

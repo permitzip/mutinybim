@@ -618,8 +618,14 @@ export interface HvacRatings {
   readonly cop47?: number;
   /** AFUE or thermal efficiency, percent. */
   readonly afue?: number;
+  /** Explicitly state whether the air-side economizer is installed. A limit alone does not establish this. */
+  readonly economizer?: boolean;
+  /** The economizer returns to minimum outdoor air above this outdoor dry bulb, °F. A limit on the outdoor air damper section wins. */
+  readonly economizerHighLimitF?: number;
+  /** The economizer returns to minimum outdoor air above this outdoor enthalpy, Btu/lb. */
+  readonly economizerHighLimitBtuLb?: number;
 }
-const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, string>> = {
+const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "economizer">, string>> = {
   coolingBtuh: HVAC_RATING_PARAMS.coolingCapacityBtuh,
   heatingBtuh: HVAC_RATING_PARAMS.heatingCapacityBtuh,
   supplementalHeatKw: HVAC_RATING_PARAMS.supplementalHeatKw,
@@ -631,8 +637,10 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating">, s
   eer: HVAC_RATING_PARAMS.eer,
   cop47: HVAC_RATING_PARAMS.cop47,
   afue: HVAC_RATING_PARAMS.afue,
+  economizerHighLimitF: HVAC_RATING_PARAMS.economizerHighLimitF,
+  economizerHighLimitBtuLb: HVAC_RATING_PARAMS.economizerHighLimitBtuLb,
 };
-const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
+const HVAC_RATING_OPTIONS = knownOptionKeys<HvacRatings>({ heating: true, economizer: true, ...Object.fromEntries(Object.keys(HVAC_RATING_KEYS).map((k) => [k, true])) } as Record<keyof HvacRatings, true>);
 
 /**
  * What an energy-code check reads from a unit beyond its ratings
@@ -684,7 +692,7 @@ export interface EnergyCodeData {
 const ENERGY_CODE_DATA_OPTIONS = knownOptionKeys<EnergyCodeData>(Object.fromEntries(Object.keys(ENERGY_CODE_PARAMS).map((k) => [k, true])) as Record<keyof EnergyCodeData, true>);
 
 /** `EnergyCodeData` and `HvacRatings` keys as the stored parameter values, each checked. */
-export function energyCodeValues(data: EnergyCodeData & Partial<HvacRatings>, where: string): Record<string, ParamValue> {
+export function energyCodeValues(data: EnergyCodeData & Omit<Partial<HvacRatings>, keyof EnergyCodeData>, where: string): Record<string, ParamValue> {
   const names: Readonly<Record<string, string>> = { ...HVAC_RATING_KEYS, heating: HVAC_RATING_PARAMS.heatingType, ...ENERGY_CODE_PARAMS };
   const out: Record<string, ParamValue> = {};
   const given: readonly (readonly [string, unknown])[] = Object.entries(data);
@@ -1136,7 +1144,8 @@ export class PartBuilder {
    * The unit's manufacturer ratings as typed type parameters the energy export
    * reads (`thermal.compileEpJson`): `heating_type` (heat_pump,
    * electric_resistance, gas, hot_water, none) and, where given, rated
-   * capacities, airflow and SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE. A rated
+   * capacities, airflow and SEER2 / EER2 / HSPF2 / EER / COP47 / AFUE,
+   * and the economizer high limit (dry bulb, enthalpy or both). A rated
    * value becomes a hard-sized EnergyPlus input; one left out is autosized.
    */
   hvacRatings(ratings: HvacRatings): this {
@@ -1147,16 +1156,33 @@ export class PartBuilder {
     const def = (name: string) => HVAC_RATING_PARAM_DEFS.find((d) => d.name === name)!;
     const heating = def(HVAC_RATING_PARAMS.heatingType);
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
-    for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating">, string][]) {
+    if (ratings.economizer !== undefined) {
+      if (typeof ratings.economizer !== "boolean") throw new PartBuildError("hvacRatings: economizer must be true or false.");
+      this.sharedParam(HVAC_RATING_PARAMS.economizer, { kind: "boolean", label: "Air-side economizer installed", value: ratings.economizer });
+    }
+    for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating" | "economizer">, string][]) {
       const v = ratings[key];
       if (v === undefined) continue;
       const d = def(name);
       if (typeof v !== "number" || !Number.isFinite(v) || (key === "supplementalHeatKw" ? v < 0 : v <= 0) || (d.max !== undefined && v > d.max)) {
         throw new PartBuildError(`hvacRatings: ${key} is a positive number${key === "supplementalHeatKw" ? ", or 0 for none" : ""}${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
       }
-      this.param(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
+      this.sharedParam(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
     }
     return this;
+  }
+
+  /** A value `hvacRatings` and `energyCodeData` can both state. The same answer twice is one parameter; two answers are refused. */
+  private sharedParam(name: string, spec: TypeParameter): void {
+    const at = this.typeParams.findIndex((p) => p.name === name);
+    if (at < 0) return void this.param(name, spec);
+    const [before, now] = [this.typeValues[name], spec.value];
+    // `hvacRatings` states an air economizer as yes or no, `energyCodeData` which kind.
+    const agree = typeof before !== typeof now && name === HVAC_RATING_PARAMS.economizer ? (before === true || before === "air") === (now === true || now === "air") : before === now;
+    if (!agree) throw new PartBuildError(`${name} is ${describeInvalidValue(now)} here and ${describeInvalidValue(before)} in the unit's other product data. Give it once, or the same in both.`);
+    if (typeof now !== "string") return;
+    this.typeParams.splice(at, 1);
+    this.param(name, spec);
   }
 
   /**
@@ -1172,7 +1198,7 @@ export class PartBuilder {
     for (const d of ENERGY_CODE_PARAM_DEFS) {
       const value = values[d.name];
       if (value === undefined) continue;
-      this.param(d.name, { kind: d.kind, label: d.label, ...(d.unit ? { unit: d.unit } : {}), ...(d.choices ? { choices: d.choices } : {}), ...(d.max !== undefined ? { max: d.max } : {}), value });
+      this.sharedParam(d.name, { kind: d.kind, label: d.label, ...(d.unit ? { unit: d.unit } : {}), ...(d.choices ? { choices: d.choices } : {}), ...(d.max !== undefined ? { max: d.max } : {}), value });
     }
     return this;
   }

@@ -4,7 +4,7 @@ import { evaluatePerformanceCurve, paramValue, type ParamValue, type PartSection
 import { convert } from "@permitzip/bim-units";
 import { DX_RATING_POINT, coolingCapacityAt, readCoolingCapacityTables, topCoolingStage } from "./epjson/cooling-capacity-table";
 import { HVAC_HEATING_TYPES, HVAC_RATING_PARAM_DEFS, HVAC_RATING_PARAMS, readHeatingType, type HvacHeatingType, type Sourced } from "./epjson/hvac-product-data";
-import { sectionEconomizer, unitSections } from "./epjson/unit-sections";
+import { economizerHighLimit, sectionEconomizer, unitSections, type EconomizerHighLimit } from "./epjson/unit-sections";
 
 /**
  * What a mechanical energy-code check reads from a unit: the ratings the
@@ -19,10 +19,10 @@ export const ENERGY_CODE_PARAMS = {
   ieer: "ieer",
   cop17: "cop17",
   zoning: "system_zoning",
-  economizer: "economizer",
+  economizer: HVAC_RATING_PARAMS.economizer,
   economizerHighLimit: "economizer_high_limit",
-  economizerHighLimitF: "economizer_high_limit_f",
-  economizerHighLimitBtuLb: "economizer_high_limit_btu_lb",
+  economizerHighLimitF: HVAC_RATING_PARAMS.economizerHighLimitF,
+  economizerHighLimitBtuLb: HVAC_RATING_PARAMS.economizerHighLimitBtuLb,
   economizerRelief: "economizer_relief",
   economizerFaultDetection: "economizer_fault_detection",
   modulatingOutdoorDamper: "modulating_outdoor_damper",
@@ -70,6 +70,12 @@ const number = (name: string, label: string, max: number, unit: EnergyCodeParamD
 const choice = (name: string, label: string, choices: readonly string[]): EnergyCodeParamDef => ({ name, label, kind: "choice", choices });
 const yesNo = (name: string, label: string): EnergyCodeParamDef => ({ name, label, kind: "boolean" });
 
+/** A parameter the energy model reads too, as it defines it. */
+const rating = (name: string): EnergyCodeParamDef => {
+  const d = HVAC_RATING_PARAM_DEFS.find((r) => r.name === name)!;
+  return { name, label: d.label, kind: d.kind, ...(d.max !== undefined ? { max: d.max } : {}), ...(d.choices ? { choices: d.choices } : {}) };
+};
+
 /** Every parameter with its label and unit, in the order a schedule lists them. */
 export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
   choice(P.equipmentClass, "Equipment class", HVAC_EQUIPMENT_CLASSES),
@@ -78,8 +84,8 @@ export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
   choice(P.zoning, "Zones served", SYSTEM_ZONINGS),
   choice(P.economizer, "Economizer", ECONOMIZER_TYPES),
   choice(P.economizerHighLimit, "Economizer high-limit control", HIGH_LIMIT_TYPES),
-  number(P.economizerHighLimitF, "Economizer high-limit dry bulb, °F", 120),
-  number(P.economizerHighLimitBtuLb, "Economizer high-limit enthalpy, Btu/lb", 60),
+  rating(P.economizerHighLimitF),
+  rating(P.economizerHighLimitBtuLb),
   choice(P.economizerRelief, "Economizer relief", ECONOMIZER_RELIEFS),
   yesNo(P.economizerFaultDetection, "Economizer fault detection"),
   yesNo(P.modulatingOutdoorDamper, "Automatic modulating outdoor damper"),
@@ -105,7 +111,7 @@ export const ENERGY_CODE_PARAM_DEFS: readonly EnergyCodeParamDef[] = [
 
 /** Every parameter the check reads, by stored name. */
 export const ENERGY_CODE_INPUT_DEFS: readonly EnergyCodeParamDef[] = [
-  ...HVAC_RATING_PARAM_DEFS.map((d): EnergyCodeParamDef => ({ name: d.name, label: d.label, kind: d.kind, ...(d.max !== undefined ? { max: d.max } : {}), ...(d.choices ? { choices: d.choices } : {}) })),
+  ...HVAC_RATING_PARAM_DEFS.filter((d) => !ENERGY_CODE_PARAM_DEFS.some((e) => e.name === d.name)).map((d) => rating(d.name)),
   ...ENERGY_CODE_PARAM_DEFS,
 ];
 
@@ -250,6 +256,15 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
     if (shown ? stated.value === "air" : stated.value !== "air") return stated;
     return void issues.push(`economizer is "${stated.value}" (${stated.from}), but the unit's sections show ${shown ? "an air economizer" : "no air economizer"}`);
   };
+  /** A setting on the outdoor air damper wins over the unit's own, as it does in the energy model. */
+  const onSections = economizerHighLimit(unitSections(input.def), () => undefined);
+  if ("invalid" in onSections) issues.push(`${onSections.invalid} on the unit's outdoor air section isn't a setting it can have`);
+  const highLimit = (name: string, key: keyof EconomizerHighLimit): Sourced<number> | undefined => {
+    if (input.given?.[name] !== undefined) return typed<number>(name);
+    if ("invalid" in onSections) return onSections.invalid === name ? undefined : typed<number>(name);
+    const set = onSections[key];
+    return set !== undefined ? { value: set, from: "outdoor air section" } : typed<number>(name);
+  };
   const numberOf = (name: string): Sourced<number> | undefined => {
     const v = raw(name);
     return typeof v?.value === "number" && Number.isFinite(v.value) ? { value: v.value, from: v.from } : undefined;
@@ -290,8 +305,8 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
     zoning: typed<(typeof SYSTEM_ZONINGS)[number]>(P.zoning),
     economizer: economizer(),
     highLimit: typed<HighLimitType>(P.economizerHighLimit),
-    highLimitF: typed<number>(P.economizerHighLimitF),
-    highLimitBtuLb: typed<number>(P.economizerHighLimitBtuLb),
+    highLimitF: highLimit(P.economizerHighLimitF, "dryBulbF"),
+    highLimitBtuLb: highLimit(P.economizerHighLimitBtuLb, "enthalpyBtuLb"),
     relief: typed<(typeof ECONOMIZER_RELIEFS)[number]>(P.economizerRelief),
     faultDetection: typed<boolean>(P.economizerFaultDetection),
     modulatingOutdoorDamper: typed<boolean>(P.modulatingOutdoorDamper),

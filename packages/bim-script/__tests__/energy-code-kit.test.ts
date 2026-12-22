@@ -9,7 +9,7 @@ import { MECHANICAL_PACK } from "@permitzip/bim-pack-mechanical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { PackSet, bindModelPacks } from "@permitzip/bim-pack";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, documents, equipment, mechanical, parts, runScript, searchReference, sliceModel, units, type EnergyCodeData, type HvacRatings, type ProvisionSetInput, type ScriptContext } from "../src";
+import { building, defineScript, documents, equipment, mechanical, parts, runScript, searchReference, sliceModel, units, type EnergyCodeData, type EnergyCodeGiven, type HvacRatings, type ProvisionSetInput, type ScriptContext } from "../src";
 
 const packs = PackSet.create([MECHANICAL_PACK]);
 
@@ -69,7 +69,7 @@ describe("mechanical.energyCodeCheck", () => {
   it("reports a placed unit, and what an added option or a smaller size changes", async () => {
     const r = await inScript((ctx) => {
       place(ctx);
-      const at = (given?: EnergyCodeData & Partial<HvacRatings>) => mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], code: "iecc_2021", climateZone: "4A", ...(given ? { given: { "RTU-X": given } } : {}) });
+      const at = (given?: EnergyCodeGiven) => mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], code: "iecc_2021", climateZone: "4A", ...(given ? { given: { "RTU-X": given } } : {}) });
       return [at(), at({ economizer: "air" }), at({ coolingBtuh: 53_900 })];
     });
     expect(r.error).toBeUndefined();
@@ -99,6 +99,20 @@ describe("mechanical.energyCodeCheck", () => {
     const typo = await inScript((ctx) => mechanical.energyCodeCheck(ctx, { units: [], given: { "RTU-X": { tonnage: 5 } as never } }));
     expect(typo.error).toMatch(/tonnage/);
   });
+});
+
+it("takes an economizer stated for the energy model and for the code check, and refuses two answers", () => {
+  const unit = () => parts.part("RTU", { type: "Shared data", category: "mechanical_equipment" }).box({ length: units.in(60), width: units.in(40), height: units.in(40) });
+  const ratings = { heating: "gas", economizer: true, economizerHighLimitF: 65 } as const;
+  const same = { economizer: "air", economizerHighLimitF: 65, economizerHighLimit: "fixed_dry_bulb" } as const;
+  for (const made of [unit().hvacRatings(ratings).energyCodeData(same), unit().energyCodeData(same).hvacRatings(ratings)]) {
+    const def = made.build();
+    expect(def.typeValues).toMatchObject({ economizer: "air", economizer_high_limit_f: 65 });
+    expect(def.typeParams.filter((p) => p.name === "economizer")).toHaveLength(1);
+  }
+  expect(unit().hvacRatings({ heating: "gas", economizer: false }).energyCodeData({ economizer: "water" }).build().typeValues.economizer).toBe("water");
+  expect(() => unit().hvacRatings(ratings).energyCodeData({ economizer: "none" })).toThrow(/economizer is .*none.* here and true/);
+  expect(() => unit().hvacRatings(ratings).energyCodeData({ economizerHighLimitF: 75 })).toThrow(/Give it once/);
 });
 
 describe("codes as data", () => {
