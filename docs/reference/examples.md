@@ -10836,7 +10836,13 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * person approves it, and it lands as one revision on the target with the
  * same element ids. Settle a conflict with `choose` (ours = target, theirs =
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
- * into the current branch (`branches.rebase`).
+ * into the current branch (`branches.rebase`). For several conflicts, send
+ * all reviewed choices together (up to 2000 entries). For example:
+ * branches.rebase(ctx, { resolutions: [
+ *   { elementId: "sample-a", choose: "ours" },
+ *   { elementId: "sample-b", choose: "theirs" },
+ * ] });
+ * This keeps the parent's first element and this branch's second element.
  *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with

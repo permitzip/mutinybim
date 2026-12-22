@@ -67,8 +67,7 @@ import {
   elementEntries, elementTypeValue, elementsOfKind,
   levelOf as kernelLevelOf,
   asCeiling,
-  ceilingThicknessMm,
-  isOpenToStructure,
+  ceilingBody,
   hostSolidBlocks,
   lineJoinsOf,
   wallBaseAtMm,
@@ -1113,19 +1112,19 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
     case "ceiling": {
       const c = asCeiling(el);
       const level = c ? model?.elements[c.levelId] : undefined;
-      if (!c || isOpenToStructure(c)) return [];
       const baseZ = level?.kind === "level" ? level.elevationMm : floor;
-      const z = baseZ + c.heightMm;
-      // From its underside up, as thick as it is (an imported ceiling keeps the file's; else 20 mm as before).
-      const thick = ceilingThicknessMm(c);
-      const blocks: PrismBlock[] = [{ outline: c.outline, holes: c.holes ?? [], z0: z, z1: z + thick }];
+      // The kernel's one body, as sections and the mesh export have it: up from its underside, along its slope, less its holes.
+      const body = c ? ceilingBody(c, baseZ) : null;
+      if (!c || !body) return [];
+      const tilt = body.tilt;
+      const blocks: PrismBlock[] = [{ outline: body.outline, holes: body.holes, z0: body.z0, z1: body.z1, ...(tilt ? { tilt0: tilt, tilt1: tilt } : {}) }];
       // Architectural soffit ceiling (`form: "soffit"`): close the drop edge vertically up to the underside of structure above.
-      if (c.form === "soffit" && c.outline.length >= 3) {
+      if (c.form === "soffit") {
         const nextLevelZ = nextLevelAboveMm(model, baseZ) ?? baseZ + rules.floorToFloorMm;
         const cx = c.outline.reduce((s, p) => s + p.x, 0) / c.outline.length;
         const cy = c.outline.reduce((s, p) => s + p.y, 0) / c.outline.length;
         const undersideZ = overheadSlabUndersideMm(model, rules, cx, cy, nextLevelZ);
-        const skirtTop = Math.max(z + thick, undersideZ);
+        const skirtTop = Math.max(body.z1, undersideZ);
         const skirtThick = 75;
         for (let i = 0; i < c.outline.length; i++) {
           const a = c.outline[i]!;
@@ -1143,8 +1142,9 @@ function rawElementSolids(el: BimElement, rules: ElevationRules = DEFAULT_ELEVAT
               { x: b.x - nx, y: b.y - ny },
               { x: a.x - nx, y: a.y - ny },
             ],
-            z0: z,
+            z0: body.z0,
             z1: skirtTop,
+            ...(tilt ? { tilt0: tilt } : {}),
           });
         }
       }
