@@ -2,6 +2,7 @@
 import { takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { STEM_WALLS_GROUP } from "./showcase-stem-walls";
+import { EXCLUDE_RISER_DATUM } from "./showcase-riser-datum";
 import { EXCLUDE_FOOTING_BODIES } from "./showcase-footing-bodies";
 import { EXCLUDE_FOUNDATION_ANCHORS } from "./showcase-foundation-anchors";
 import { EXCLUDE_STRUCTURAL_ANNOTATION } from "./showcase-structural-annotation";
@@ -20,6 +21,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     WALL_DEVICE_TRIAL_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
+    EXCLUDE_RISER_DATUM.value,
     EXCLUDE_FOOTING_BODIES.value,
     EXCLUDE_STRUCTURAL_ANNOTATION.value,
     EXCLUDE_FOUNDATION_ANCHORS.value,
