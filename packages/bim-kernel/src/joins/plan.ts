@@ -46,9 +46,10 @@ function greyToHex(grey: number): string {
  * voids and tee/cross meetings, jamb caps at openings, and end caps where free.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
-  const j = lineJoinsOf(ctx.elements, el.id);
+  const standing = ctx.standing ?? null;
+  const j = lineJoinsOf(ctx.elements, el.id, undefined, standing);
   if (!j) return null;
-  const gaps = planGapsOf(ctx.elements, el.id);
+  const gaps = planGapsOf(ctx.elements, el.id, undefined, standing);
   const at = (d: number, side: 1 | -1): Vec2 => pointOn(j, d, side);
   const out: PlanGraphic[] = [];
 
@@ -59,7 +60,7 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
     // Storefront / glazed assembly in plan (AIA / ISO 128): backing mask, thin frame rails, double glazing pane and
     // hollow mullions from the layout the 3D view draws, broken at hosted openings.
     // Returns early so opaque solid-wall cut lines never draw over the glazing or create blobs at wall joins.
-    const layout = framedLayoutOf(ctx.elements, el, "height" in el && typeof el.height === "number" ? el.height : 0);
+    const layout = framedLayoutOf(ctx.elements, el, "height" in el && typeof el.height === "number" ? el.height : 0, standing);
     if (layout) {
       const frameHalf = Math.min(j.widthMm * 0.42, 48);
       const glassHalf = Math.min(j.widthMm * 0.14, 14);
@@ -136,10 +137,10 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   };
   const leftBreaks: Span[] = [...gaps];
   const rightBreaks: Span[] = [...gaps];
-  const meetings = lineMeetingsOf(ctx.elements, el.id);
+  const meetings = lineMeetingsOf(ctx.elements, el.id, undefined, standing);
   const addBreakFrom = (otherId: string, otherEnd: "start" | "end" | null): void => {
     if (isGlazedId(otherId)) return;
-    const other = lineJoinsOf(ctx.elements, otherId);
+    const other = lineJoinsOf(ctx.elements, otherId, undefined, standing);
     if (!other) return;
     // Skip collinear continuations (they meet end-to-end, not on left/right faces)
     if (Math.abs(j.u.x * other.u.y - j.u.y * other.u.x) < 0.05) return;

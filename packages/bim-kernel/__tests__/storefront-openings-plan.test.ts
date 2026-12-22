@@ -4,7 +4,7 @@
  * A glazed wall in plan stops its frame at a hosted opening: mullions land at both jambs, the rest is divided
  * into even bays, and nothing is drawn across the doorway. Fails when the rhythm runs over the whole wall.
  */
-import { planGraphicsContext, type PlanGraphic, type Vec2 } from "../src";
+import { phaseStandingOf, planGraphicsContext, type PlanGraphic, type Vec2 } from "../src";
 import { contribute, definePack, PackSet, withPackSet } from "../src/packs";
 import { lineJoinPlanGraphics } from "../src/joins/plan";
 import { MATERIAL_POINT } from "../src/materials";
@@ -23,9 +23,10 @@ function storefront(opening?: { readonly s: number; readonly widthMm: number; re
 
 const xs = (points: readonly Vec2[]) => [Math.min(...points.map((p) => p.x)), Math.max(...points.map((p) => p.x))].map((v) => Math.round(v * 10) / 10) as [number, number];
 
-function drawn(m: Log): { readonly mullions: [number, number][]; readonly all: [number, number][] } {
+function drawn(m: Log, phaseId?: string): { readonly mullions: [number, number][]; readonly all: [number, number][] } {
   const el = m.head.elements["w"]!;
-  const ctx = planGraphicsContext(m.head, { scale: 48, levelId: "L1", detail: "fine", drawing: "view" });
+  const plain = planGraphicsContext(m.head, { scale: 48, levelId: "L1", detail: "fine", drawing: "view" });
+  const ctx = phaseId ? { ...plain, standing: phaseStandingOf(m.head, { phaseId }) } : plain;
   const g = lineJoinPlanGraphics(el, ctx) as readonly PlanGraphic[];
   const all: [number, number][] = [];
   const mullions: [number, number][] = [];
@@ -60,6 +61,16 @@ describe("a glazed wall's plan round a hosted opening", () => {
       expect(high.all.some(([x0, x1]) => x0 < 3000 && x1 > 3600)).toBe(true);
       const { mullions } = drawn(storefront());
       expect(mullions.map(([x0, x1]) => Math.round((x0 + x1) / 2))).toEqual([14, 1200, 2400, 3600, 4800, 6000, 7186]);
+    });
+  });
+
+  it("frames a door only in a phase where it stands", () => {
+    withPackSet(PackSet.create([PACK]), () => {
+      const m = storefront({ s: 3300, widthMm: 1800, heightMm: 2134 });
+      m.ok({ type: "set_element_phases", ids: ["w"], phaseCreated: "phase-existing" });
+      m.ok({ type: "set_element_phases", ids: ["d"], phaseCreated: "phase-new" });
+      expect(drawn(m, "phase-existing")).toEqual(drawn(storefront()));
+      expect(drawn(m, "phase-new")).toEqual(drawn(storefront({ s: 3300, widthMm: 1800, heightMm: 2134 })));
     });
   });
 });

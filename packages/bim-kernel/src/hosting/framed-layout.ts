@@ -1,4 +1,5 @@
 import { lineJoinsOf } from "../joins/solve";
+import type { PhaseStanding } from "../organization/standing";
 import { wallBaseAtMm } from "../placement/wall-span";
 import type { BimElement } from "../types";
 import { hostVoidsOf } from "./voids";
@@ -66,9 +67,9 @@ function without(ranges: readonly Range[], cuts: readonly Range[]): Range[] {
 }
 
 /** The rectangular openings hosted on it. A round bore (a pipe sleeve) gets no frame of its own. */
-function openingsOf(elements: Elements, host: BimElement, length: number): FramedPiece[] {
+function openingsOf(elements: Elements, host: BimElement, length: number, standing: PhaseStanding | null): FramedPiece[] {
   const base = wallBaseAtMm(host, length / 2);
-  return hostVoidsOf(elements, host.id).flatMap((v) => {
+  return hostVoidsOf(elements, host.id, standing).flatMap((v) => {
     if (v.profile.length !== 4) return [];
     const x = v.profile.map((p) => p.x);
     const y = v.profile.map((p) => p.y);
@@ -99,14 +100,17 @@ function uprightsOf(start: number, end: number, openings: readonly FramedPiece[]
   return merged(inside).map(([a, b]) => ({ a, b }));
 }
 
-/** The layout of one line-placed host of this height, or null when it has no length to frame. */
-export function framedLayoutOf(elements: Elements, host: BimElement, heightMm: number): FramedLayout | null {
-  const joins = lineJoinsOf(elements, host.id);
+/**
+ * The layout of one line-placed host of this height, or null when it has no length to frame. With `standing`, framed
+ * round only the openings cut in that view's phase.
+ */
+export function framedLayoutOf(elements: Elements, host: BimElement, heightMm: number, standing: PhaseStanding | null = null): FramedLayout | null {
+  const joins = lineJoinsOf(elements, host.id, undefined, standing);
   if (!joins) return null;
   const start = Math.max(joins.faces.startLeft, joins.faces.startRight);
   const end = Math.min(joins.faces.endLeft, joins.faces.endRight);
   if (end <= start + 10) return null;
-  const openings = openingsOf(elements, host, joins.length).filter((o) => o.b > start && o.a < end);
+  const openings = openingsOf(elements, host, joins.length, standing).filter((o) => o.b > start && o.a < end);
   const uprights = uprightsOf(start, end, openings);
   const cuts = [...new Set([start, end, ...uprights.flatMap((u) => [u.a, u.b]), ...openings.flatMap((o) => [o.a, o.b])])]
     .filter((s) => s >= start && s <= end)

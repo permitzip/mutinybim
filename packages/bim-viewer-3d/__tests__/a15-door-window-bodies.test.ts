@@ -18,7 +18,7 @@
  */
 import * as THREE from "three";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { planGapsOf, type ModelState, type Wall } from "@permitzip/bim-kernel";
+import { phaseStandingOf, planGapsOf, type ModelState, type Wall } from "@permitzip/bim-kernel";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { elementSolid } from "../../bim-kernel/src/drawing/solids";
 import { MM } from "../src/coords";
@@ -353,5 +353,23 @@ describe("a15-door-window-bodies", () => {
     // Beside the door the sill and glass carry on.
     expect(at("filler", 700, 20)).toBe(true);
     expect(at("glazing", 700, 1500)).toBe(true);
+  });
+
+  it("a curtain wall frames a door only in a phase where it stands", () => {
+    const storefront = (door: boolean) => {
+      const m = twoLevels("a15-storefront-phase");
+      m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 127, heightMm: 3353 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 7200, y: 0 } }, values: { "architecture.wall_function": "CURTAIN" } });
+      m.ok({ type: "set_element_phases", ids: ["w"], phaseCreated: "phase-existing" });
+      if (!door) return m;
+      m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3300, side: 1, size: { widthMm: 1800, heightMm: 2134 } });
+      m.ok({ type: "set_element_phases", ids: ["d"], phaseCreated: "phase-new" });
+      return m;
+    };
+    const frame = (m: Log, phaseId: string) => {
+      const solids = elementSolids(m.head.elements["w"] as Wall, undefined, m.head, phaseStandingOf(m.head, { phaseId }));
+      return solids.map((q) => [q.group, q.center, q.mesh?.positions.length]);
+    };
+    expect(frame(storefront(true), "phase-existing")).toEqual(frame(storefront(false), "phase-existing"));
+    expect(frame(storefront(true), "phase-new")).not.toEqual(frame(storefront(false), "phase-new"));
   });
 });
