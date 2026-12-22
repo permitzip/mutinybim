@@ -89,9 +89,10 @@ describe("problems the agent cannot fix", () => {
 
   it("resets the streak on a successful call to another tool", async () => {
     const lookup = { tool: "bim_script_reference", args: { search: "level" } };
-    const { result } = await run([{ text: "Plan." }, check, lookup, check, check, { text: "Done." }],
+    const { result } = await run([{ text: "Plan." }, check, lookup, check, check, { text: "Pause for review." }, { text: "Done." }],
       failing("bim_check_output", ["same", "same", "same"]));
     expect(result.toolCalls[1]).toMatchObject({ name: "bim_script_reference", ok: true });
+    expect(result.replans).toHaveLength(1);
     expect(result).toMatchObject({ status: "done", problems: [] });
   });
 
