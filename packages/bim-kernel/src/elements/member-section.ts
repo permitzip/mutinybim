@@ -437,3 +437,81 @@ export function columnSectionPieces(el: Column, z0: number, z1: number): readonl
   const at = (q: SectionPoint, z: number) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos, z });
   return sections.map((section) => ({ r0: section.map((q) => at(q, z0)), r1: section.map((q) => at(q, z1)) }));
 }
+
+/** The closed ring's edges: each corner with the next. */
+function ringEdges(ring: readonly SectionPoint[]): (readonly [SectionPoint, SectionPoint])[] {
+  return ring.map((a, i) => [a, ring[(i + 1) % ring.length] ?? a] as const);
+}
+
+/** Whether `p` lies strictly inside the closed ring `ring` (even–odd rule), and not on its boundary. */
+function strictlyInside(p: SectionPoint, ring: readonly SectionPoint[]): boolean {
+  let inside = false;
+  for (const [a, b] of ringEdges(ring)) {
+    if (onSegment(p, a, b)) return false;
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Why `hole` can't be the void of `outline`, or null when it can: a valid closed ring, every corner strictly inside the
+ * outline, and no edge of the void meeting an edge of the outline (no touching, crossing or sharing a corner).
+ */
+export function sectionHoleProblem(outline: readonly SectionPoint[], hole: readonly SectionPoint[]): string | null {
+  const problem = sectionOutlineProblem(hole);
+  if (problem) return `the void is invalid: ${problem}`;
+  if (hole.some((p) => !strictlyInside(p, outline))) return "the void must lie completely inside the section, not outside it";
+  const outer = ringEdges(outline);
+  for (const [a, b] of ringEdges(hole)) {
+    if (outer.some(([c, d]) => segmentsMeet(a, b, c, d))) return "the void must not touch or cross the section's outer boundary";
+  }
+  return null;
+}
+
+/**
+ * Net section properties of an outline less an optional void, mm: area, centroid, and second moments about the
+ * centroidal axes. Each ring contributes its own origin moments (A, ∫x dA, ∫y dA, ∫x² dA, ∫y² dA), which subtract
+ * on the common origin, then move to the net centroid (parallel axis). Rings may wind either way.
+ */
+export function netSectionProperties(outline: readonly SectionPoint[], hole?: readonly SectionPoint[]): { readonly areaMm2: number; readonly cxMm: number; readonly cyMm: number; readonly ixMm4: number; readonly iyMm4: number } {
+  const origin = (ring: readonly SectionPoint[]) => {
+    let a2 = 0;
+    let sx6 = 0;
+    let sy6 = 0;
+    let ix12 = 0;
+    let iy12 = 0;
+    for (const [p, q] of ringEdges(counterClockwise(ring))) {
+      const c = p.x * q.y - q.x * p.y;
+      a2 += c;
+      sx6 += (p.x + q.x) * c;
+      sy6 += (p.y + q.y) * c;
+      ix12 += (p.y * p.y + p.y * q.y + q.y * q.y) * c;
+      iy12 += (p.x * p.x + p.x * q.x + q.x * q.x) * c;
+    }
+    return { a: a2 / 2, sx: sx6 / 6, sy: sy6 / 6, ix: ix12 / 12, iy: iy12 / 12 };
+  };
+  const o = origin(outline);
+  const h = hole ? origin(hole) : { a: 0, sx: 0, sy: 0, ix: 0, iy: 0 };
+  const a = o.a - h.a;
+  const cx = (o.sx - h.sx) / a;
+  const cy = (o.sy - h.sy) / a;
+  return {
+    areaMm2: a,
+    cxMm: cx,
+    cyMm: cy,
+    ixMm4: o.ix - h.ix - a * cy * cy,
+    iyMm4: o.iy - h.iy - a * cx * cx,
+  };
+}
+
+/**
+ * A beam's or column's void as a counterclockwise ring, or null when it has none or the stored one isn't a valid void
+ * of its own outline (`sectionHoleProblem`). A void without a valid outline of its own is never kept.
+ */
+export function memberSectionHoleOutline(el: BimElement): readonly SectionPoint[] | null {
+  const outline = memberSectionOutline(el);
+  const raw: unknown = el.kind === "beam" || el.kind === "column" ? (el as Beam | Column).sectionHole : undefined;
+  if (!outline || !Array.isArray(raw)) return null;
+  const hole = counterClockwise(raw as readonly SectionPoint[]);
+  return sectionHoleProblem(outline, hole) ? null : hole;
+}
