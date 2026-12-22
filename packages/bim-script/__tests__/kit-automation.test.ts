@@ -5,7 +5,7 @@ import { asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-ke
 import { serverProtocol } from "@permitzip/bim-sync";
 import {
   automation, checkScriptOutput, ctxFirstKitCalls, defineScript, evaluateSelfClashesOnModel, kitDeclarations, resolveValues,
-  runScript, searchReference, sliceModel, type RtuReview, type ScriptDefinition, type ScriptOutput,
+  runScript, searchReference, sliceModel, thermal, type RtuReview, type ScriptDefinition, type ScriptOutput,
 } from "../src";
 import example from "../examples/rtu-controls";
 import drawings from "../examples/rtu-drawings";
@@ -42,6 +42,21 @@ describe("Building automation in the script kit", () => {
     expect(declarations).toContain("configure(ctx: ScriptContext, spec: RtuConfigureSpec): void");
     expect(declarations).toContain("drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet");
     expect(declarations).toContain("recordTest(ctx: ScriptContext, spec: SequenceTestSpec): string");
+  });
+
+  it("reads the saved air states only when the script can check the whole run", async () => {
+    const read = (reads: { all: true } | { ids: string[] }) => defineScript({
+      kind: "route", reads, parameters: {},
+      run(ctx) {
+        const unit = ctx.model.find("rtu-1");
+        if (!unit) throw new Error("Missing RTU-1");
+        const { status, values, parts } = thermal.unitAirStates(ctx, unit);
+        ctx.report("RTU-1", { status, cooling: values.some(v => v.mode === "cooling"), mapped: parts.length > 0 });
+      },
+    });
+    const result = await run(model, read({ all: true }));
+    expect(report(result, "RTU-1")).toMatchObject({ status: "current", cooling: true, mapped: true });
+    await expect(run(model, read({ ids: ["rtu-1"] }))).rejects.toThrow(/thermal.unitAirStates.*complete working model/);
   });
 
   it("previews five live views with their own cross-references and leaves a repeated set alone", async () => {

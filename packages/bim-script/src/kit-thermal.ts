@@ -68,7 +68,7 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { units } from "./define";
 import { building, type PlanPoint } from "./kit-building";
 import type { ScriptAnalysisRequest, ScriptExportRequest } from "./output";
-import { onWorking, onWorkingIfAny } from "./working";
+import { onCompleteWorking, onWorking, onWorkingIfAny } from "./working";
 
 export type {
   DesignOutdoorAirSource,
@@ -773,7 +773,7 @@ export const thermal = {
    * `runEnergyPlus({ hvacMode: "auto", writeback: true })` saves it.
    */
   unitAirStates(ctx: ScriptContext, unit: string | { readonly id: string }): UnitAirStatesSummary {
-    return onWorking(ctx, "thermal.unitAirStates", (model): UnitAirStatesSummary => {
+    return onCompleteWorking(ctx, "thermal.unitAirStates", (model): UnitAirStatesSummary => {
       const id = asElementId((typeof unit === "string" ? unit : unit.id).trim());
       if (model.elements[id]?.kind !== "part") throw new ScriptRunError(`thermal.unitAirStates: there is no placed unit ${id} in the model.`);
       const saved = analysisResultOf(model.elements, id, UNIT_AIR_ANALYSIS);
