@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { asElementId, type Command } from '@permitzip/bim-kernel'
+import { actionReply } from '../src/editor/proposals/schemas'
 import { useAgentProposalQueue, type QueuedAgentProposal } from '../src/editor/proposals/use-agent-proposal-queue'
 
 // B24: opening another model must not leave the last model's proposals on
@@ -53,6 +54,11 @@ const diff = { ...valid.diff, added: [added], changedIds: ['l1'], counts: { ...v
 const preview = { ...valid, diff, beforeElements: { l1: null }, afterElements: { l1: { id: 'l1', kind: 'level' } } }
 
 test.each([
+  ['duplicate proposal', { proposals: [preview, preview] }],
+  ['null addition', { proposals: [{ ...preview, afterElements: { l1: null } }] }],
+  ['deleted addition', { proposals: [{ ...preview, afterElements: { l1: { id: 'l1', kind: 'level', deleted: true } } }] }],
+  ['different kind', { proposals: [{ ...preview, afterElements: { l1: { id: 'l1', kind: 'wall' } } }] }],
+  ['duplicate row', { proposals: [{ ...preview, diff: { ...diff, added: [added, added], counts: { ...diff.counts, added: 2 } } }] }],
   ['missing list', {}],
   ['non-array list', { proposals: {} }],
   ['incomplete pending proposal', { proposals: [{ modelId: 'model-a', status: 'pending' }] }],
@@ -213,4 +219,31 @@ describe('queues the dev server really sends', () => {
     expect(shown('clears-loop')?.status).toBe('approved')
     expect(shown('prop-mep-schedule-notes-detail')?.status).toBe('declined')
   }, 60_000)
+})
+
+test('a late poll cannot undo a denial or restore an already decided proposal', async () => {
+  const { result } = renderHook(() => useAgentProposalQueue('model-a', true))
+  const good = { proposals: [preview] }
+  await act(async () => answer('model-a', good))
+  const first = result.current.refresh()
+  await act(async () => {
+    jest.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+    await result.current.refresh()
+  })
+  expect(result.current.proposals).toEqual([])
+  await act(async () => { answer('model-a', good); await first })
+  expect(result.current.pendingCount).toBe(0)
+  expect(result.current.error).toContain('403')
+  await act(async () => { const retry = result.current.refresh(); answer('model-a', good); await retry })
+  expect(result.current.pendingCount).toBe(1)
+})
+
+test('action receipts confirm the reviewed item, decision and landed revision', () => {
+  const schema = actionReply(valid, 'approve').schema
+  const approved = { ...valid, status: 'approved', landedRevision: 7 }
+  expect(schema.safeParse({ ok: true, revision: 7, proposal: approved }).success).toBe(true)
+  for (const proposal of [valid, { ...approved, id: 'other' }, { ...approved, modelId: 'other' }, { ...approved, landedRevision: 6 }]) {
+    expect(schema.safeParse({ ok: true, revision: 7, proposal }).success).toBe(false)
+  }
+  expect(schema.safeParse({}).success).toBe(false)
 })

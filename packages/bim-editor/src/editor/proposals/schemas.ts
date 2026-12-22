@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { BimElement, ElementRecordDiff } from '@permitzip/bim-kernel'
+import { isLiveElement, type BimElement, type ElementRecordDiff } from '@permitzip/bim-kernel'
 import type { QueuedAgentProposal } from './use-agent-proposal-queue'
 
 /** What the review queue's answer must hold before a proposal is counted, listed or drawn. */
@@ -10,7 +10,8 @@ const revision = z.number().int().nonnegative()
 const count = z.number().int().nonnegative()
 
 /** The element as it was or will be, or null where it doesn't exist. Its trade's own fields aren't looked into. */
-const snapshots = z.record(z.string(), z.custom<BimElement | null>((v) => v === null || z.looseObject({ id, kind: id }).safeParse(v).success, 'not an element'))
+const snapshot = z.looseObject({ id, kind: id, deleted: z.boolean().optional() })
+const snapshots = z.record(z.string(), z.custom<BimElement | null>((v) => v === null || snapshot.safeParse(v).success, 'not an element'))
 
 function rows(status: ElementRecordDiff['status']) {
   return z.array(z.looseObject({
@@ -68,9 +69,32 @@ const proposalSchema: z.ZodType<QueuedAgentProposal> = z.looseObject({
 function drawsEveryChange({ diff, beforeElements, afterElements }: Pick<QueuedAgentProposal, 'diff' | 'beforeElements' | 'afterElements'>): boolean {
   const { added, modified, removed, counts, changedIds } = diff
   if (counts.added !== added.length || counts.modified !== modified.length || counts.removed !== removed.length || counts.total !== changedIds.length) return false
-  const listed = new Set([...added, ...modified, ...removed].map((row) => row.id))
-  const shows = (records: Readonly<Record<string, BimElement | null>>, changed: string) => Object.hasOwn(records, changed) && (records[changed]?.id ?? changed) === changed
-  return listed.size === changedIds.length && changedIds.every((changed) => listed.has(changed) && shows(beforeElements, changed) && shows(afterElements, changed))
+  const remaining = new Set(changedIds)
+  if (remaining.size !== changedIds.length) return false
+  for (const row of [...added, ...modified, ...removed]) {
+    if (!remaining.delete(row.id) || !Object.hasOwn(beforeElements, row.id) || !Object.hasOwn(afterElements, row.id)) return false
+    const before = beforeElements[row.id], after = afterElements[row.id]
+    if ((before && before.id !== row.id) || (after && after.id !== row.id)) return false
+    if (isLiveElement(before ?? undefined) !== (row.status !== 'added') ||
+        isLiveElement(after ?? undefined) !== (row.status !== 'removed')) return false
+    if ((row.status === 'removed' ? before : after)?.kind !== row.kind) return false
+  }
+  return remaining.size === 0
 }
 
-export const proposalQueueSchema = z.looseObject({ proposals: z.array(proposalSchema) })
+export const proposalQueueSchema = z.looseObject({ proposals: z.array(proposalSchema) }).refine(
+  ({ proposals }) => new Set(proposals.map(p => p.id)).size === proposals.length,
+  { path: ['proposals'], message: 'duplicate proposal id' },
+)
+
+const refusal = z.looseObject({ ok: z.literal(false), message: z.string() })
+export function actionReply(proposal: QueuedAgentProposal, action: 'approve' | 'return' | 'decline' | 'rebase') {
+  const status = { approve: 'approved', return: 'returned', decline: 'declined', rebase: 'pending' }[action]
+  const success = z.looseObject({ ok: z.literal(true), proposal: proposalSchema, revision: revision.optional() }).refine(
+    reply => reply.proposal.id === proposal.id && reply.proposal.modelId === proposal.modelId &&
+      reply.proposal.status === status && (action !== 'approve' ||
+        (reply.revision !== undefined && reply.proposal.landedRevision === reply.revision)),
+    { message: 'the proposal decision was not confirmed' },
+  )
+  return { schema: z.union([success, refusal]), refusal }
+}

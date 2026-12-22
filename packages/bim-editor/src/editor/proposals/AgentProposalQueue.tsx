@@ -9,6 +9,8 @@ import {
 } from '@permitzip/bim-kernel'
 import { Check, Eye, FileText, Focus, GitBranch, Inbox, MessageSquareWarning, RefreshCw, X, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
+import { readAnswer } from '../../contracts/read-answer'
+import { actionReply } from './schemas'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -25,6 +27,10 @@ import {
 } from './use-agent-proposal-queue'
 
 export { useAgentProposalQueue, type QueuedAgentProposal, type UseAgentProposalQueueResult }
+
+function displayConflict(value: unknown): string {
+  return typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)
+}
 
 const SIDES = [
   { side: 'both', label: 'Both' },
@@ -152,8 +158,9 @@ export function AgentProposalQueueDrawer({
 
   const act = useCallback(
     async (id: string, action: 'approve' | 'rebase' | 'return' | 'decline', payload?: Record<string, unknown>) => {
-      if (readOnly) return
-      if (!queue.isCurrent()) return
+      if (readOnly || busyId || queue.error || !queue.isCurrent()) return
+      const proposal = queue.proposals.find(item => item.id === id && item.status === 'pending')
+      if (!proposal) return
       setBusyId(id)
       try {
         const res = await fetch(`/api/dev/proposals/${encodeURIComponent(id)}/${action}`, {
@@ -162,11 +169,11 @@ export function AgentProposalQueueDrawer({
           body: JSON.stringify(payload ?? {}),
         })
         if (!queue.isCurrent()) return
-        const data = (await res.json()) as { ok?: boolean; message?: string; revision?: number }
+        const { schema, refusal } = actionReply(proposal, action)
+        const data = await readAnswer(res, schema, 'confirm the proposal decision', { refusal })
         if (!queue.isCurrent()) return
-        const actionLabel = action === 'rebase' ? 'update' : action
-        if (!res.ok || data.ok === false) {
-          toast.error(data.message ?? `Could not ${actionLabel} proposal.`)
+        if (!data.ok) {
+          toast.error(data.message)
           return
         }
         setActiveSheetId(null)
@@ -180,15 +187,17 @@ export function AgentProposalQueueDrawer({
         } else {
           toast.info('Proposal declined. Nothing changed.')
         }
-        await queue.refresh()
       } catch (err) {
         const actionLabel = action === 'rebase' ? 'update' : action
         if (queue.isCurrent()) toast.error(err instanceof Error ? err.message : `Could not ${actionLabel} proposal.`)
       } finally {
+        // A damaged acknowledgement does not prove that the edit failed.
+        // Read back once, without ever repeating the action.
+        if (queue.isCurrent()) await queue.refresh()
         if (queue.isCurrent()) setBusyId(null)
       }
     },
-    [queue, readOnly],
+    [queue, readOnly, busyId],
   )
 
   if (!open) return null
@@ -346,7 +355,7 @@ export function AgentProposalQueueDrawer({
                                 <ul className="space-y-0.5 pl-2 text-[10px] text-muted-foreground">
                                   {c.fieldConflicts.slice(0, 4).map((fc) => (
                                     <li key={fc.path}>
-                                      <code>{fc.path}</code>: head=<code>{String(fc.ours)}</code> vs proposal=<code>{String(fc.theirs)}</code>
+                                      <code>{fc.path}</code>: head=<code>{displayConflict(fc.ours)}</code> vs proposal=<code>{displayConflict(fc.theirs)}</code>
                                     </li>
                                   ))}
                                 </ul>
@@ -539,6 +548,7 @@ export function AgentProposalQueueDrawer({
                             </div>
                             <Textarea
                               value={note}
+                              disabled={busyId !== null}
                               onChange={(e) => setNote(e.target.value)}
                               placeholder="Tell the agent what to revise before applying…"
                               rows={2}
@@ -555,7 +565,7 @@ export function AgentProposalQueueDrawer({
                               >
                                 Send feedback
                               </Button>
-                              <Button type="button" size="sm" variant="ghost" onClick={() => setReturningId(null)}>
+                              <Button type="button" size="sm" variant="ghost" disabled={busyId !== null} onClick={() => setReturningId(null)}>
                                 Cancel
                               </Button>
                             </div>
