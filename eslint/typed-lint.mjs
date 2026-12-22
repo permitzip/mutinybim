@@ -10,6 +10,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { ESLint } from "eslint";
 import ts from "typescript";
+import { parseSuppressionCounts } from "./suppression-counts.mjs";
 
 const BASELINE = "typed-lint-suppressions.json";
 const CANARY = "eslint/typed-lint-canary/canary.ts";
@@ -21,7 +22,7 @@ const args = process.argv.slice(2);
 const prune = args[0] === "--prune";
 const config = JSON.parse(readFileSync(".oxlintrc.json", "utf8"));
 const rules = Object.keys(config.rules);
-const allowances = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
+const allowances = existsSync(BASELINE) ? parseSuppressionCounts(BASELINE, readFileSync(BASELINE, "utf8")) : {};
 
 function stop(message) {
   console.error(message);

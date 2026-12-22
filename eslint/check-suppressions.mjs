@@ -2,6 +2,7 @@
 // with the PR base so regenerating a file can't hide a new violation.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { parseSuppressionCounts } from "./suppression-counts.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" });
 
@@ -30,10 +31,11 @@ if (inBase(oxlint)) {
 }
 
 for (const file of ["eslint-suppressions.json", "typed-lint-suppressions.json"]) {
+  if (!existsSync(file)) continue;
+  const current = parseSuppressionCounts(file, readFileSync(file, "utf8"));
   // The PR introducing a file has no earlier counts to compare.
-  if (!inBase(file) || !existsSync(file)) continue;
-  const previous = JSON.parse(git("show", `${base}:${file}`));
-  const current = JSON.parse(readFileSync(file, "utf8"));
+  if (!inBase(file)) continue;
+  const previous = parseSuppressionCounts(file, git("show", `${base}:${file}`));
   const config = "eslint.config.mjs";
   const baseConfig = git("ls-tree", "--name-only", base, "--", config).trim() ? git("show", `${base}:${config}`) : null;
   // An inherited rule may have no literal name in the config. Never exempt

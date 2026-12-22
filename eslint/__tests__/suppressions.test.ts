@@ -92,6 +92,10 @@ it("holds type-aware allowances and rules to the base too", () => {
     git("init", "-q");
     const empty = git("write-tree");
     writeFileSync(join(cwd, "eslint.config.mjs"), "export default [];");
+    for (const count of ["pending", null, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      writeFileSync(join(cwd, "typed-lint-suppressions.json"), JSON.stringify({ "a.ts": { unsafe: { count } } }));
+      expect(check(empty)).toMatchObject({ status: 1, stderr: expect.stringContaining("a.ts needs a nonnegative integer count") });
+    }
     save(["unsafe", "fixed"], { "a.ts": { unsafe: { count: 2 } } });
     expect(check(empty).status).toBe(0);
     git("add", ".");

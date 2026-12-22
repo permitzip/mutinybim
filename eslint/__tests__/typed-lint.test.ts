@@ -139,3 +139,17 @@ it("needs a baseline to allow anything", () => {
   expect(lint().status).toBe(1);
   expect(existsSync(join(cwd, BASELINE))).toBe(false);
 });
+
+it("rejects a malformed count before comparing new findings or pruning", () => {
+  const broken = { [DEBT]: { [RULE]: { count: "pending" } } };
+  write(BASELINE, JSON.stringify(broken));
+  write(CLEAN, UNSAFE);
+  write(DEBT, UNSAFE + SECOND);
+  for (const args of [[], ["--prune"]]) {
+    const result = lint(args);
+    expect(result.status).toBe(1);
+    expect(result.text).toContain(BASELINE);
+    expect(result.text).toContain(DEBT);
+    expect(allowances()).toEqual(broken);
+  }
+});
