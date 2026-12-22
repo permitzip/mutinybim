@@ -422,6 +422,17 @@ function compileDesignDay(cond: SiteDesignCondition, barometricPressurePa: numbe
   return base;
 }
 
+/** A clipped wall can start at any vertex. Rotate its counterclockwise
+ * loop to the start of its bottom edge for the EnergyPlus geometry rule.
+ * The order of the points around the face and their coordinates never change. */
+function lowerLeftFirst(ring: readonly Vec3[]): readonly Vec3[] {
+  let low = Infinity;
+  for (const point of ring) low = Math.min(low, point[2]);
+  const start = ring.findIndex((point, i) => Math.abs(point[2] - low) < 1e-3 &&
+    Math.abs((ring[(i + 1) % ring.length]?.[2] ?? Infinity) - low) < 1e-3);
+  return start > 0 ? [...ring.slice(start), ...ring.slice(0, start)] : ring;
+}
+
 function verticesToEpJson(verticesMm: readonly Vec3[]): Array<{
   readonly vertex_x_coordinate: number;
   readonly vertex_y_coordinate: number;
@@ -1465,6 +1476,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     const bc = surfaceBc.get(ps.name)!;
     const { outsideBoundaryCondition, sunExposure, windExposure, outsideBoundaryConditionObject, useAirBoundaryConstruction } = bc;
 
+    const ordered = surfaceTypeOf(surface.category) === "Wall" ? lowerLeftFirst(surface.verticesMm) : surface.verticesMm;
     const surfEntry: Record<string, unknown> = {
       surface_type: surfaceTypeOf(surface.category),
       construction_name: useAirBoundaryConstruction ? AIR_BOUNDARY_CONSTRUCTION_NAME : (pairedConstruction.get(ps.name) ?? ps.constructionName),
@@ -1472,7 +1484,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       outside_boundary_condition: outsideBoundaryCondition,
       sun_exposure: sunExposure,
       wind_exposure: windExposure,
-      vertices: verticesToEpJson(surface.verticesMm),
+      vertices: verticesToEpJson(ordered),
     };
     if (outsideBoundaryConditionObject !== undefined) {
       surfEntry.outside_boundary_condition_object = outsideBoundaryConditionObject;
@@ -1518,7 +1530,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         fenEntry.outside_boundary_condition_object = partnerFenName;
       }
       const fit = subFits.get(sub.id);
-      const fitted = fit && fit.kind !== "outside" ? fit.verticesMm : sub.verticesMm;
+      const fitted = lowerLeftFirst(fit && fit.kind !== "outside" ? fit.verticesMm : sub.verticesMm);
       if (fit) recordOpeningFit(ps, sub, fit, fenName);
       const maxVerts = Math.min(fitted.length, 4);
       for (let i = 0; i < maxVerts; i++) {
@@ -1538,7 +1550,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         construction_name: ps.glazedWindow.constructionName,
         building_surface_name: ps.name,
       };
-      surface.verticesMm.slice(0, 4).forEach((v, i) => {
+      ordered.slice(0, 4).forEach((v, i) => {
         fenEntry[`vertex_${i + 1}_x_coordinate`] = roundN((c[0] + (v[0] - c[0]) * GLAZED_WALL_WINDOW_LINEAR_SCALE) / 1000, 4);
         fenEntry[`vertex_${i + 1}_y_coordinate`] = roundN((c[1] + (v[1] - c[1]) * GLAZED_WALL_WINDOW_LINEAR_SCALE) / 1000, 4);
         fenEntry[`vertex_${i + 1}_z_coordinate`] = roundN((c[2] + (v[2] - c[2]) * GLAZED_WALL_WINDOW_LINEAR_SCALE) / 1000, 4);
@@ -1636,7 +1648,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     },
     GlobalGeometryRules: {
       "GlobalGeometryRules 1": {
-        starting_vertex_position: "UpperLeftCorner",
+        starting_vertex_position: "LowerLeftCorner",
         vertex_entry_direction: "Counterclockwise",
         coordinate_system: "Relative",
       },

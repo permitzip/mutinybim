@@ -22,6 +22,16 @@ describe("@permitzip/bim-pack-thermal epJSON 26.1 compiler (#306)", () => {
     expect(a.counts.surfaces).toBeGreaterThanOrEqual(40);
     expect(a.counts.fenestrations).toBeGreaterThanOrEqual(10);
     expect(a.counts.designDays).toBe(3);
+    expect(Object.values(a.epJson.GlobalGeometryRules as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ starting_vertex_position: "LowerLeftCorner", vertex_entry_direction: "Counterclockwise" }),
+    ]);
+    // The native solver uses this convention when checking that the parent
+    // surrounds its opening. All Showcase sills start along the lower edge.
+    type Sill = { vertex_1_z_coordinate: number; vertex_2_z_coordinate: number; vertex_3_z_coordinate: number };
+    for (const opening of Object.values(a.epJson["FenestrationSurface:Detailed"] as Record<string, Sill>)) {
+      expect(opening.vertex_1_z_coordinate).toBe(opening.vertex_2_z_coordinate);
+      expect(opening.vertex_1_z_coordinate).toBeLessThan(opening.vertex_3_z_coordinate);
+    }
 
     const validation = validateEpJsonDocument(a.epJson);
     expect(validation.errors).toEqual([]);
@@ -112,6 +122,7 @@ describe("interzone area matching", () => {
           const vertices = f.vertices as { vertex_y_coordinate: number; vertex_z_coordinate: number }[];
           const width = vertices.map(p => p.vertex_y_coordinate);
           const height = vertices.map(p => p.vertex_z_coordinate);
+          expect(height.slice(0, 2)).toEqual([Math.min(...height), Math.min(...height)]);
           return (Math.max(...width) - Math.min(...width)) * (Math.max(...height) - Math.min(...height));
         };
         const original = String(face.zone_name).includes("west") ? west : east;
