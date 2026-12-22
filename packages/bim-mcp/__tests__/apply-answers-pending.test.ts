@@ -58,6 +58,8 @@ it("shares the first answer window before switching to short status polls", asyn
 
 describe("an apply that ended before anyone was told it was pending", () => {
   const result = (status: string): ToolResult => ({ content: [{ type: "text", text: JSON.stringify({ status, revision: 1 }) }] });
+  const branchAction = (action: string, version: number): ToolResult => ({ content: [{ type: "text", text: JSON.stringify({ status: "saved", kind: "branch_action", action, version }) }] });
+  const status = (answer: ToolResult) => (JSON.parse((answer.content[0] as { text: string }).text) as { status: string }).status;
   const callWith = (work: () => Promise<ToolResult>, stillAllowed = async () => true) => ({ key: "same", callerId: "owner", modelId: "demo", extra: {}, work, stillAllowed });
 
   it("gives a saved result to the same call again, without running it twice", async () => {
@@ -83,10 +85,56 @@ describe("an apply that ended before anyone was told it was pending", () => {
     await other.answer(callWith(saved));
     for (const denied of [async () => false, async () => { throw new Error("Unavailable"); }]) {
       const hidden = await other.answer(callWith(saved, denied));
-      expect(JSON.parse((hidden.content[0] as { text: string }).text)).toMatchObject({ status: "refused" });
+      expect(JSON.parse((hidden.content[0] as { text: string }).text)).toMatchObject({ status: "refused", nothing_changed: true });
     }
     expect(await other.answer(callWith(saved))).toEqual(result("saved"));
     expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["rebase_from_main", "propose_merge", "pull_comment", "create", "merge_into", "close", "checkout"])("runs the branch action %s again each time it is sent", async (action) => {
+    const ledger = createApplyLedger();
+    let version = 0;
+    const work = jest.fn(async () => branchAction(action, ++version));
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction(action, 1));
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction(action, 2));
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a branch action that answered pending once, then runs it again", async () => {
+    const ledger = createApplyLedger({ answerMs: 5 });
+    const first = Promise.withResolvers<ToolResult>();
+    const work = jest.fn(async () => branchAction("rebase_from_main", 2)).mockImplementationOnce(() => first.promise);
+    expect(status(await ledger.answer(callWith(work)))).toBe("pending");
+    first.resolve(branchAction("rebase_from_main", 1));
+    await new Promise((done) => setTimeout(done, 20));
+    // A read that is refused leaves the result for the caller to read later.
+    expect(status(await ledger.answer(callWith(work, async () => false)))).toBe("refused");
+    expect(JSON.parse((await ledger.answer(callWith(work))).content.map((c) => c.type === "text" ? c.text : "").join(""))).toMatchObject({ status: "saved", version: 1 });
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction("rebase_from_main", 2));
+  });
+
+  it.each(["saved", "refused"])("retains a pending action ending as %s until a waiting caller can read it", async (ending) => {
+    const ledger = createApplyLedger({ answerMs: 5 });
+    const first = Promise.withResolvers<ToolResult>();
+    const work = jest.fn(async () => branchAction("pull_comment", 2)).mockImplementationOnce(() => first.promise);
+    expect(status(await ledger.answer(callWith(work)))).toBe("pending");
+    const waiting = ledger.answer(callWith(work, async () => { throw new Error("Offline"); }));
+    first.resolve(ending === "saved" ? branchAction("pull_comment", 1) : result("refused"));
+    expect(status(await waiting)).toBe("refused");
+    expect(status(await ledger.answer(callWith(work, async () => false)))).toBe("refused");
+    expect(status(await ledger.answer(callWith(work)))).toBe(ending);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction("pull_comment", 2));
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not repeat the files of a saved edit", async () => {
+    const ledger = createApplyLedger();
+    const work = jest.fn(async (): Promise<ToolResult> => ({ content: [{ type: "text", text: JSON.stringify({ status: "saved", revision: 1, exported_files: [] }) }] }));
+    await ledger.answer(callWith(work));
+    await ledger.answer(callWith(work));
+    expect(work).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -264,6 +312,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     const first = await call("bim_apply_output", args);
     answer.resolve({ approved: false, declined: true, message: "Declined." });
     expect(first).toMatchObject({ status: "refused", apply_pending: true });
+    expect(first).not.toHaveProperty("nothing_changed");
     await waitFor(() => ended.length === 1);
     expect(JSON.stringify(first)).not.toContain("/approvals/private");
     expect(edits.value).toBe(0);
@@ -308,10 +357,10 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     expect(saved.status).toBe("saved");
     allowed = false;
     const hidden = await call("bim_apply_output", args);
-    expect(hidden.status).toBe("refused");
+    expect(hidden).toMatchObject({ status: "refused", nothing_changed: true });
     expect(hidden).not.toHaveProperty("revision");
     // Different outer arguments miss the apply ledger but identify the same preview.
-    expect(await call("bim_apply_output", { ...args, label: "Retry" })).toMatchObject({ status: "refused" });
+    expect(await call("bim_apply_output", { ...args, label: "Retry" })).toEqual(hidden);
     allowed = true;
     expect(await call("bim_apply_output", args)).toEqual(saved);
     expect(edits.value).toBe(1);

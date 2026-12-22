@@ -120,7 +120,7 @@ import { SCRIPT_EXPIRED_WORDS, applyReplacements, keepScript, keptScriptId, note
 import { compactGovernance } from "./governance-summary";
 import { buildLineExcerpt, buildReplaceFailedExcerpt, extractErrorLineNumber, grepScriptSource, sliceScriptSource, type ScriptSourceRange } from "./source-inspect";
 import { SCRIPT_APPLY_TOOL, SCRIPT_SAVE_PART_TYPE_TOOL, scriptRunAllowed } from "./tier";
-import { applyApprovalHooks, createApplyLedger, pinApplyAccess, setApplyPhase, type ApplyAccess } from "./apply-ledger";
+import { applyApprovalHooks, createApplyLedger, pinApplyAccess, refusedReplay, setApplyPhase, type ApplyAccess } from "./apply-ledger";
 
 /** The script tools' host (kept under its first name for the hosts that already build one). */
 export type ScriptToolHelpers = ScriptToolHost;
@@ -2751,14 +2751,13 @@ async function canReplayLanding(helpers: ScriptToolHost, extra: unknown, args: M
 async function replayLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, callerId: string,
   saved: { result: ToolResult; access: LandingAccess }): Promise<ToolResult> {
   const { access } = saved;
-  const refused = () => json({ status: "refused", message: "Cannot verify access to the original result. Check the model and your permissions.", nothing_changed: true });
-  if (callerId !== access.callerId) return refused();
+  if (callerId !== access.callerId) return refusedReplay("ended");
   try {
     pinApplyAccess(access);
     const allowed = await canReplayLanding(helpers, extra, args, access);
-    return allowed === true ? saved.result : refused();
+    return allowed === true ? saved.result : refusedReplay("ended");
   } catch {
-    return refused();
+    return refusedReplay("ended");
   }
 }
 
@@ -3444,7 +3443,12 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
-            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, pinnedSheet);
+            exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, {
+              ...(pinnedSheet ? { pinnedSheet } : {}),
+              // A presentation render lives beyond one call. Its presence
+              // must not make an unapproved PDF in the batch uncancellable.
+              ...(!exportRequests.some((r) => r.render) || exportRequests.some((r) => r.target === "pdf") ? { signal: extra.signal } : {}),
+            });
           } catch (err) {
             exportNote = `File export failed: ${err instanceof Error ? err.message : String(err)}`;
           }
