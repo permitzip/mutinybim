@@ -2162,7 +2162,7 @@
   },
   "packages/bim-mcp/src/scripts/previews.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/bim-mcp/src/scripts/source-inspect.ts": {

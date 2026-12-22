@@ -4,7 +4,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
-import { DEFAULT_SETTINGS, elementValues, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
 import type { ScriptReport } from "@permitzip/bim-script";
 import { hostDecidedApproval } from "./approvals";
@@ -70,15 +70,17 @@ export class ExampleRunError extends Error {
 
 type Body = Record<string, unknown>;
 
+const textBlock = z.looseObject({ type: z.literal("text"), text: z.string() });
 const body = z.record(z.string(), z.unknown());
 
 const CORE_TIMEOUT_MS = 180_000;
 
 export async function callCore(client: Client, name: string, args: Body, timeout = CORE_TIMEOUT_MS): Promise<Body> {
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout });
-  const first = Array.isArray(result.content) ? result.content[0] : null;
-  if (result.isError || first?.type !== "text") return { status: "refused", message: `${name} refused. Check your model, options and access.` };
-  return first.text.trimStart().startsWith("{") ? body.parse(JSON.parse(first.text)) : { status: "refused", message: first.text };
+  const first = textBlock.safeParse(isReadonlyArray(result.content) ? result.content[0] : undefined);
+  if (result.isError || !first.success) return { status: "refused", message: `${name} refused. Check your model, options and access.` };
+  const { text } = first.data;
+  return text.trimStart().startsWith("{") ? body.parse(JSON.parse(text)) : { status: "refused", message: text };
 }
 
 /** A pending apply is still running on this connection. Follow only its exact receipt, within one RPC budget. */
