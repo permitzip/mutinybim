@@ -2178,21 +2178,6 @@ function viewIn(model: Pick<ModelState, "elements">, ref: string, what: string):
   return named;
 }
 
-function sheetIn(model: Pick<ModelState, "elements">, ref: string): Sheet {
-  const direct = model.elements[ref];
-  if (direct?.kind === "sheet" && !direct.deleted) return direct;
-  const key = ref.trim().toLowerCase();
-  const hit = Object.values(model.elements).find(
-    (e): e is Sheet => e.kind === "sheet" && !e.deleted && (e.number.trim().toLowerCase() === key || e.title.trim().toLowerCase() === key),
-  );
-  if (!hit) throw new ScriptRunError(`No sheet "${ref}" in what the script reads.`);
-  return hit;
-}
-
-function sheetIdIn(model: Pick<ModelState, "elements">, ref: string): string {
-  return sheetIn(model, ref).id;
-}
-
 /** A name the kernel would refuse for its length, refused here in words that give the limit. */
 function nameFits(what: string, value: string, max: number): void {
   const n = value.trim().length;
@@ -3002,7 +2987,7 @@ export const documents = {
    */
   proofSheet(ctx: ScriptContext, sheet: string, spec: ProofSheetSpec = {}): ProofSheetReport {
     return onCompleteWorking(ctx, "documents.proofSheet", (model) => {
-      const r = kernelSheetProof(model, sheetIdIn(model, sheet), {
+      const r = kernelSheetProof(model, resolveSheetElement(ctx, model, sheet).id, {
         ...(spec.projectName !== undefined ? { projectName: spec.projectName } : {}),
         ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
       });
@@ -3118,7 +3103,7 @@ export const documents = {
   },
   /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
-    return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(sheetIn(model, sheet)));
+    return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
   },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
@@ -3168,7 +3153,7 @@ export const documents = {
   },
   /** Normalized metadata for one sheet (by id, number, or title), reading `sheet.props` cleanly. */
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
-    return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, sheetIn(model, sheetRef)));
+    return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, resolveSheetElement(ctx, model, sheetRef)));
   },
   /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
   sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
@@ -3900,7 +3885,7 @@ export const documents = {
     return viewportId;
   },
   placePdf(ctx: ScriptContext, sheet: string, spec: SheetPdfSpec): string {
-    const ownerId = onWorking(ctx, "documents.placePdf", model => sheetIdIn(model, sheet));
+    const ownerId = onWorking(ctx, "documents.placePdf", model => resolveSheetElement(ctx, model, sheet).id);
     const pdf = sheetPdfSchema.parse({
       name: spec.name ?? "PDF", uri: spec.uri, page: spec.page, aspect: spec.aspect, crop: spec.crop ?? FULL_PDF_PAGE,
     });
@@ -3927,7 +3912,7 @@ export const documents = {
    * resolution at that size (300 dpi or more prints crisp).
    */
   placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage {
-    const sheetId = onWorking(ctx, "documents.placeImage", (model) => sheetIdIn(model, sheet));
+    const sheetId = onWorking(ctx, "documents.placeImage", (model) => resolveSheetElement(ctx, model, sheet).id);
     const read = readInlinePicture(spec.uri, SHEET_IMAGE_MAX_URI_CHARS);
     if ("problem" in read) throw new ScriptRunError(`documents.placeImage: ${read.problem}`);
     const size = pictureFrameMm(
@@ -4727,7 +4712,7 @@ export const documents = {
   },
   /** Packs a sheet's viewports into its drawing area (the editor's Arrange), as one edit. Returns how many moved. */
   packSheet(ctx: ScriptContext, sheet: string, spec: PackSheetSpec = {}): { readonly moved: number } {
-    const planned = onWorking(ctx, "documents.packSheet", (model) => sheetLayoutCommand(model, sheetIdIn(model, sheet), { mode: spec.mode ?? "pack", ...(spec.columns ? { columns: spec.columns } : {}), ...(spec.fitScales ? { fitScales: true } : {}), ...(spec.minScale ? { minScale: spec.minScale } : {}), ...(spec.order ? { order: spec.order } : {}), ...(spec.gap ? { gapMm: mm(spec.gap, "Gap") } : {}) }));
+    const planned = onWorking(ctx, "documents.packSheet", (model) => sheetLayoutCommand(model, resolveSheetElement(ctx, model, sheet).id, { mode: spec.mode ?? "pack", ...(spec.columns ? { columns: spec.columns } : {}), ...(spec.fitScales ? { fitScales: true } : {}), ...(spec.minScale ? { minScale: spec.minScale } : {}), ...(spec.order ? { order: spec.order } : {}), ...(spec.gap ? { gapMm: mm(spec.gap, "Gap") } : {}) }));
     if (planned.command) ctx.editSteps(planned.command);
     return { moved: planned.layout.moves.length };
   },
@@ -6426,7 +6411,7 @@ export const documents = {
         scope = { kind: "sheets", sheetIds };
         defaultLabel = `${sheetIds.length} sheets (PDF)`;
       } else if ("sheet" in rawScope) {
-        const sheetId = sheetIdIn(model, rawScope.sheet);
+        const sheetId = resolveSheetElement(ctx, model, rawScope.sheet).id;
         const s = model.elements[sheetId];
         scope = { kind: "sheet", sheetId };
         defaultLabel = `Sheet ${s && s.kind === "sheet" ? s.number : rawScope.sheet} (${target.toUpperCase()})`;

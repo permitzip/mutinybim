@@ -134,7 +134,10 @@ describe("sheet reference precedence", () => {
     let target = "";
     const script = defineScript({
       kind: "layout", reads, parameters: {},
-      run(ctx) { target = documents.renderSheet(ctx, ref).targetId; },
+      run(ctx) {
+        target = documents.renderSheet(ctx, ref).targetId;
+        if (documents.inspectSheet(ctx, ref).id !== target) throw new Error("Inspection disagrees with render");
+      },
     });
     await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "precedence" });
     return target;
