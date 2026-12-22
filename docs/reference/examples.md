@@ -820,6 +820,10 @@ export default defineScript({
       failures: rechecked.detail.failures,
     });
     ctx.label(`C7 pad: designed ${d.status}, rechecked after the edit ${rechecked.status}`);
+  },
+});
+```
+
 ## Record a code edition calculations resolve
 
 Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.

@@ -1,4 +1,5 @@
-import type { BimElement } from "@permitzip/bim-kernel";
+import { unitSystemOf, type BimElement } from "@permitzip/bim-kernel";
+import { onWorkingIfAny } from "./working";
 import { PAD_DESIGN_KEYS as KEYS, PadModelError, padApplyPlan, padInputFromModel, padStaleOf, type FindElement, type PadAssemblyDetail, type PadFootingAssemblyInput } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
 
@@ -117,8 +118,10 @@ function padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromMod
  * full calc record beside it, so a later edit shows the design is stale. Writing a design does not make it pass.
  */
 function applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult {
+  const unitSystem = onWorkingIfAny(ctx, unitSystemOf);
   const plan = kit(() =>
     padApplyPlan(finder(ctx), spec.result.detail, {
+      ...(unitSystem ? { unitSystem } : {}),
       column: spec.column,
       ...(spec.footing ? { footing: spec.footing } : {}),
       ...(spec.anchorAssembly ? { anchorAssembly: spec.anchorAssembly } : {}),
