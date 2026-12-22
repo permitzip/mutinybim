@@ -232,6 +232,11 @@ it would land. Because the squash folds a pull request into one commit, a
 change that touches both the kernel and a proof pack's code lands the kernel
 change in its own pull request first.
 
+The unit tests run on ARM machines for pull requests, because they finish
+sooner there, and on x64 machines after each merge to `main`. A test that
+passes on one and fails on the other usually compares exact decimals or
+depends on timing.
+
 When CI fails on `main`, an issue titled "main is failing" lists the failing
 jobs, file locations and possible merges. Open a job to read its errors.
 The issue closes when CI on `main` passes. Check it first if a test you

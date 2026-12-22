@@ -3,14 +3,15 @@
  * Refreshes tools/jest/durations.json, the seconds each unit-test suite takes
  * on a CI runner, which the sequencer uses to split CI's shards evenly.
  *
- * From recent green CI runs on main (needs the GitHub CLI, `gh`, signed in):
+ * From recent green CI runs on pull requests, whose runners the shards are balanced for
+ * (main tests on x64 instead). It needs the GitHub CLI, `gh`, signed in:
  *
  *   node tools/jest/durations.cjs --from-ci [--runs 6]
  *
- * It reads the "Unit tests" job logs of the last N successful CI runs on main
- * and keeps each suite's median time. Jest prints a suite's time in the log
- * only when it takes 5 s or more, so suites under 5 s are left out and counted
- * as UNMEASURED in sequencer.cjs.
+ * It reads the "Unit tests" job logs of the last N successful CI runs on pull
+ * requests and keeps each suite's median time. Jest prints a suite's time in
+ * the log only when it takes 5 s or more, so suites under 5 s are left out and
+ * counted as UNMEASURED in sequencer.cjs.
  *
  * Or from files: `jest --json` results or saved job logs (suites they don't
  * mention keep their old value):
@@ -58,30 +59,30 @@ function parseResults(json) {
   return seconds;
 }
 
-const gh = (route) => execFileSync("gh", ["api", route], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+const gh = (route, ...flags) => execFileSync("gh", ["api", route, ...flags], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
-/** One Map per "Unit tests" job of the last `runs` green CI runs on main. */
+/** One Map per "Unit tests" job of the last `runs` green CI runs on pull requests. */
 function fromCi(runs) {
   const logs = [];
   let found = 0;
   for (let page = 1; found < runs && page <= 10; page++) {
     const { workflow_runs: list } = JSON.parse(
-      gh(`repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=100&page=${page}`),
+      gh(`repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&status=success&per_page=100&page=${page}`),
     );
     if (list.length === 0) break;
     for (const run of list) {
       if (found >= runs) break;
       const { jobs } = JSON.parse(gh(`repos/${REPO}/actions/runs/${run.id}/jobs?per_page=100`));
-      const unit = jobs.filter((job) => job.name.startsWith("Unit tests") && job.conclusion === "success");
+      const unit = jobs.filter((job) => job.name.startsWith("Unit tests (") && job.conclusion === "success");
       if (unit.length === 0) continue;
       found++;
       for (const job of unit) {
         process.stderr.write(`run ${run.id} ${run.head_sha.slice(0, 9)}: ${job.name}\n`);
-        logs.push(parseLog(gh(`repos/${REPO}/actions/jobs/${job.id}/logs`)));
+        logs.push(parseLog(gh(`repos/${REPO}/actions/jobs/${job.id}/logs`, "--allow-escape-sequences")));
       }
     }
   }
-  if (found === 0) throw new Error("no successful CI run on main with unit-test jobs");
+  if (found === 0) throw new Error("no successful CI run on a pull request with unit-test jobs");
   return logs;
 }
 
