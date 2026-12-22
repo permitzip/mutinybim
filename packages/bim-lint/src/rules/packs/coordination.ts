@@ -1,4 +1,4 @@
-import { wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
@@ -226,12 +226,12 @@ function matchesRoundedWall(wall: Extract<BimElement, { kind: "wall" }>, box: Aa
   const axis = wall.start.x === wall.end.x ? "x" : wall.start.y === wall.end.y ? "y" : null;
   if (!axis) return false;
   const { min, max } = box;
-  if (Math.round((min[axis] + max[axis]) / 2) !== wall.start[axis] ||
-      Math.round(max[axis] - min[axis]) !== wall.thickness) return false;
-  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) {
-    if (!points.some(p => p.x === x && p.y === y)) return false;
-  }
-  return true;
+  const corners = [min, { x: max.x, y: min.y }, max, { x: min.x, y: max.y }];
+  if (!corners.every(c => points.some(p => p.x === c.x && p.y === c.y))) return false;
+  const shape = lineLikeOf(corners);
+  if (!shape) return false;
+  const copy = linkedCopyLine(shape);
+  return copy.axis.start[axis] === wall.start[axis] && copy.axis.end[axis] === wall.end[axis] && copy.widthMm === wall.thickness;
 }
 
 /** Only the declared pocket of this part on this face. In particular,
