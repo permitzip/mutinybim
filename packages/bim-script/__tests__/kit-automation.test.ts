@@ -4,6 +4,7 @@ import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import {
+  applyConsequences, consequenceLines,
   automation, checkScriptOutput, ctxFirstKitCalls, defineScript, evaluateSelfClashesOnModel, kitDeclarations, resolveValues,
   runScript, searchReference, sliceModel, thermal, type RtuReview, type ScriptDefinition, type ScriptOutput,
 } from "../src";
@@ -163,6 +164,15 @@ describe("Building automation in the script kit", () => {
       onAfterEdits(after) { checked = after; },
     });
     expect(check.ok).toBe(true);
+    if (result.kind !== "edits") throw new Error("Expected control assignment edits");
+    const preview = applyConsequences({
+      before: model, after: checked, operations: result.batches.flatMap((batch) => batch.commands.map((cmd) => cmd.type)),
+    });
+    expect(preview.unmappedOperations).toBeUndefined();
+    expect(preview).toMatchObject({ changed: 1, deleted: 0, signoffs: false, exportsFiles: false });
+    const lines = consequenceLines(preview);
+    expect(lines).toContain("Changes properties: 1 element (mechanical.configure_rtu)");
+    expect(lines).toContain('  - mechanical.control_point seq-rtu-1-space.co2: values.mechanical.point_terminal "AI3" → "AI8"');
     expect(report(await run(checked), "RTU-1 assignments")).toMatchObject({ points });
     expect(report(await run(model), "RTU-1 assignments")).toMatchObject({ points: expect.arrayContaining([expect.objectContaining({ tag: "ZCO2", channel: "AI3" })]) });
   });

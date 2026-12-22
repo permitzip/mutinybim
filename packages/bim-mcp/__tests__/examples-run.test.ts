@@ -143,7 +143,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(preview.lines[0]).toMatch(/^DELETES \d+ elements? \(delete_elements\)$/);
     expect(preview.lines).toContain("  - wall w-l1-n-main");
     expect(preview.lines.some((l) => l.startsWith("  - opening d-105"))).toBe(true);
-    expect(preview.lines).toContain("  - wall w-l1-print-w moved 2'-0\" in x");
+    expect(preview.lines).toContain("  - wall w-l1-print-w moved -2'-0\" in x");
     expect(preview.lines.join("\n")).not.toContain("{");
     // Previewed only: the Showcase keeps both walls where they were.
     expect(run.model.elements["w-l1-n-main"]).toEqual(start.elements["w-l1-n-main"]);
