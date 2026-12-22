@@ -202,3 +202,18 @@ describe("EnergyPlus coincident vertex threshold", () => {
     expect(validate(0.010).errors).toEqual([]);
   });
 });
+
+describe("EnergyPlus vertex removal order", () => {
+  function shade(points: number[][]) {
+    const vertices = points.map(([x, y, z = 0]) => ({ vertex_x_coordinate: x, vertex_y_coordinate: y, vertex_z_coordinate: z }));
+    const result = validateEpJsonDocument({ "Shading:Building:Detailed": { shade: { vertices } } });
+    return [result.errors, result.warnings].map(group => group.filter(e => e.code === "polygon_short_edge").length);
+  }
+  it("detects a narrow pentagon that degenerates only after two removals", () => {
+    expect(shade([[0, 0], [0.006, 0], [0.006, 3], [0.003, 3.001], [0, 3]])).toEqual([1, 0]);
+    expect(shade([[0, 0], [0.006, 0], [2, 3], [0, 3]])).toEqual([0, 1]);
+  });
+  it("matches the solver's distance arithmetic on an oblique 10 mm edge", () => {
+    expect(shade([[0, 0], [0.0001, 0.0034, 0.009403722667114338], [2, 3]])).toEqual([0, 0]);
+  });
+});
