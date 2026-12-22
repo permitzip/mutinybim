@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asRevision, DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, DEFAULT_SETTINGS, planRings, type ModelState } from "@permitzip/bim-kernel";
 import { serverProtocol } from "@permitzip/bim-sync";
 import {
   applyConsequences, consequenceLines,
@@ -236,12 +236,17 @@ describe("Building automation in the script kit", () => {
     await expect(run(model, example, { field: "pass", remap: true })).rejects.toThrow(/separately/);
   });
 
-  it("RTU-81 and EF-81 clear their deck openings but cross the separate, uncut roofing", () => {
+  it("RTU-81 and EF-81 need aligned openings through both the deck and the roofing", () => {
     const ids = Object.keys(model.elements).filter((id) => id.startsWith("ba201-"));
     const check = (m: ModelState) => evaluateSelfClashesOnModel(m, ids, { toleranceIn: 0 });
-    // The structural deck has openings for both ducts. The separate roof above
-    // it has no hosted cuts, so only that layer should report intersections.
-    const roof = check(model);
+    expect(check(model)).toMatchObject({ evaluated: true, total: 0 });
+    const roofing = model.elements["roof-dh-flat"];
+    if (!roofing) throw new Error("Missing the data hall roofing.");
+    const rings = planRings(roofing);
+    expect(rings?.holes).toHaveLength(3);
+    // Without the separate roof cuts both ducts still intersect that layer.
+    const uncut = { ...roofing, holes: [] };
+    const roof = check({ ...model, elements: { ...model.elements, [roofing.id]: uncut } });
     expect(roof).toMatchObject({ evaluated: true, total: 2 });
     expect(roof.warnings.map(w => [...w.elements].sort())).toEqual(expect.arrayContaining([
       ["ba201-exhaust-s1", "roof-dh-flat"],
@@ -256,8 +261,12 @@ describe("Building automation in the script kit", () => {
     // Move just the deck openings 100 mm and both ducts clip the deck.
     const deck = model.elements["deck-dh-roof"];
     if (deck?.kind !== "slab" || deck.placement?.kind !== "area") throw new Error("Missing the data hall roof deck.");
+    expect(rings?.holes).toEqual(deck.placement.holes);
     const holes = (deck.placement.holes ?? []).map((hole) => hole.map((v) => ({ ...v, y: v.y + 100 })));
-    const moved = { ...model, elements: { ...elements, [deck.id]: { ...deck, placement: { ...deck.placement, holes } } } };
+    const movedRoof = { ...roofing, holes };
+    const shifted = { ...model, elements: { ...model.elements, [roofing.id]: movedRoof } };
+    expect(check(shifted).warnings.map(w => [...w.elements].sort())).toEqual(roof.warnings.map(w => [...w.elements].sort()));
+    const moved = { ...model, elements: { ...model.elements, [deck.id]: { ...deck, placement: { ...deck.placement, holes } } } };
     expect(check(moved).warnings.map((w) => w.elements.find((id) => id !== "deck-dh-roof")).sort()).toEqual(["ba201-exhaust-s1", "ba201-main-s1"]);
   });
 

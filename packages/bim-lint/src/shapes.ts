@@ -17,6 +17,7 @@ import {
   flexPoints,
   flexRings,
   hostVoidsOf,
+  planHostHoles,
   ringPoint,
   ringBoxRadius,
   runOuterSize,
@@ -658,7 +659,7 @@ function roofShape(elements: Elements, el: BimElement): ElementShape | null {
   const outer = row.footprint(el, elements);
   const facets = row.planarFacets?.(el, elements);
   if (!outer || !facets?.length) return null;
-  const holes = hostVoidsOf(elements, el.id).map(v => v.profile);
+  const holes = planHostHoles(elements, el);
   const footprint = areaConvexPieces(outer, holes);
   // Split only at changes of roof plane. A gable ridge can be higher than
   // every perimeter corner. Clipping also preserves cutouts and concavities.
