@@ -438,7 +438,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "verify-saved-edit",
     title: "Verify a saved script edit",
-    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. After approval, compare the saved revision with verification.evidence and inspect any mismatch or new findings.",
+    builds: "Add a draft note on Showcase G-025 or a new exercise sheet. Compare the saved revision with verification.evidence. Set largeEdit to true for 60 notes and a partial agent read.",
     topics: ["verify saved edit", "post-apply verification", "readback", "preservation", "bim_apply_output"],
   },
   {
@@ -1420,6 +1420,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.",
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
+  },
+  {
+    name: "wall-rating-metadata",
+    title: "Check wall fire rating metadata",
+    fixture: "showcase",
+    builds: "Compares a temporary wall named for a rating to the structured rating on M-204.",
+    topics: ["architecture.wall_rating_metadata", "checks.clashes", "arch.fire_resistance", "shaft"],
   },
   {
     name: "rated-wall-elevations",

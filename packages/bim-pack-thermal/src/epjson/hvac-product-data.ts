@@ -45,6 +45,7 @@ export const HVAC_RATING_PARAMS = {
   eer: "eer",
   cop47: "cop47",
   afue: "afue",
+  economizer: "economizer",
   economizerHighLimitF: "economizer_high_limit_f",
   economizerHighLimitBtuLb: "economizer_high_limit_btu_lb",
 } as const;
