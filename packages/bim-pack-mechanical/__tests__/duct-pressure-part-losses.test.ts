@@ -131,7 +131,9 @@ describe("a supply trunk awaiting its unit", () => {
     expect(main.stretches.map(s => s.flowCfm)).toEqual([300, 150]);
     const first = main.stretches[0]!;
     expect(first.toMm - first.fromMm).toBeCloseTo(12 * FT, 1);
-    expect(first.lossPa).toBeGreaterThan(0);
+    // Independent Darcy–Weisbach check. At 300 cfm through 14 x 10 in,
+    // Dh = 0.2963 m, V = 1.568 m/s and Colebrook f = 0.02415 for this duct.
+    expect(first.lossPa).toBeCloseTo(0.441, 2);
     const ran = builtinCalcRegistry().run({ calc: "mech.duct_system_pressure", inputs: { system_id: "sys-sa" }, model: m });
     if (!ran.ok) throw new Error(ran.reason);
     expect(ran.run.values.find(v => v.key === "required_esp_in_wc")).toBeUndefined();

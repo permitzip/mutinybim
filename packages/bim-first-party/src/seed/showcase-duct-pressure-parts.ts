@@ -226,7 +226,7 @@ export function showcaseDuctPressureSheet(model: ModelState): readonly Command[]
     {
       type: "create_view",
       viewId: DUCT_PRESSURE_PLAN,
-      name: "Supply fan, attenuator, damper and diffusers",
+      name: "SF-1 supply air distribution",
       viewType: "floor_plan",
       crop: { min: pt(X0 - 1200, Y0 - 1500), max: pt(x(44) + 1200, Y0 + Math.round(8 * FT) + 1200) },
       props: { level: "Level 1", discipline: "mechanical", scale: 48, showLineCodes: false, groupDisplay: { [groupId]: "show" } },

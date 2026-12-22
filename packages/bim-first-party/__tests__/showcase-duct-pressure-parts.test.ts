@@ -27,6 +27,7 @@ describe("Showcase M-404 duct pressure with parts and terminals counted", () => 
   const model = createShowcaseDemoModel("showcase-duct-pressure-parts");
   const report = systemPressure(model, DUCT_PRESSURE_SYSTEM);
   if (!report || report.requiredEspInWc === null) throw new Error("no M-404 pressure report");
+  const requiredEspInWc = report.requiredEspInWc;
   const loss = (id: string) => report.elements[id]?.lossPa ?? NaN;
 
   it("counts each part from its entry: the type's on SA-1, the placed part's on VD-1 and S-101", () => {
@@ -60,7 +61,7 @@ describe("Showcase M-404 duct pressure with parts and terminals counted", () => 
     if (view?.kind !== "view" || view.props?.diagram?.kind !== "air_schematic") throw new Error("no M-404 air schematic");
     const graph = airSchematicGraph(model.elements, view.props.diagram.hints);
     expect(graph.roots.map((r) => r.name)).toEqual(["SF-1"]);
-    expect(graph.roots[0]?.lines.map((l) => l.text).join(" ")).toContain(`ESP ${report.requiredEspInWc.toFixed(2)} / 0.50 in.w.g. OK`);
+    expect(graph.roots[0]?.lines.map((l) => l.text).join(" ")).toContain(`ESP ${requiredEspInWc.toFixed(2)} / 0.50 in.w.g. OK`);
   });
 
   it("keeps the demo out of both building schematics", () => {
@@ -73,7 +74,7 @@ describe("Showcase M-404 duct pressure with parts and terminals counted", () => 
   it("prints the note's numbers from the live report, inside the sheet", () => {
     const note = model.elements[DUCT_PRESSURE_NOTE];
     const text = JSON.stringify(note);
-    expect(text).toContain(`SF-1 needs ${report.requiredEspInWc.toFixed(2)} in. w.g.`);
+    expect(text).toContain(`SF-1 needs ${requiredEspInWc.toFixed(2)} in. w.g.`);
     for (const label of ["SA-1 sound attenuator: 0.077 in. w.g.", "VD-1 volume damper: 0.032 in. w.g.", "S-101 ceiling diffuser: 0.080 in. w.g."]) expect(text).toContain(label);
     expect(text).toContain("carries no pressure drop: S-102");
     const svg = sceneToSvg(buildSheetSceneFor(model, DUCT_PRESSURE_SHEET, { projectName: "Showcase" }));
