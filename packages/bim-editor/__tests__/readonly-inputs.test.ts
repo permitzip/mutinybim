@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { isReadonlyArray } from '../src/contracts/is-readonly-array'
+import { isReadonlyArray } from '@permitzip/bim-kernel'
 import { proposalReview, type ProposalEvidence } from '../src/contracts/bim/merge/model'
 
 test('checking a proposal array keeps the host contract on each row', () => {

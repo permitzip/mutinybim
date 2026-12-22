@@ -1,10 +1,10 @@
 'use client'
 
-import { isReadonlyArray } from '../../contracts/is-readonly-array'
 import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeftRight, Box, ChevronsDownUp, ChevronsUpDown, Eye, FileText, Pencil, Scan, Undo2 } from 'lucide-react'
 import {
+  isReadonlyArray,
   elementsOfKind,
   DEFAULT_PLAN_SCALE,
   DEFAULT_UNIT_SYSTEM,

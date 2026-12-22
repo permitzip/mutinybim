@@ -1,11 +1,11 @@
 'use client'
 
-import { isReadonlyArray } from '../../contracts/is-readonly-array'
 import { DrawingScaleSelect } from './DrawingScaleSelect'
 import { TooltipHint } from '../../ui/tooltip'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Lock, Plus, RefreshCw, Settings2, Trash2, Unlink } from 'lucide-react'
 import {
+  isReadonlyArray,
   KNOWN_VIEW_TEMPLATE_KERNEL_KEYS,
   type UnitSystem,
   VIEW_TEMPLATE_LOCK_GROUP_KEYS,

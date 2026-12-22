@@ -1,6 +1,6 @@
-import { isReadonlyArray } from "../../is-readonly-array"
 import { z } from "zod"
 import {
+  isReadonlyArray,
   approvalEvaluator,
   MERGE_CONFLICT_WORDS_MAX,
   SCOPE_WORDS_MAX,

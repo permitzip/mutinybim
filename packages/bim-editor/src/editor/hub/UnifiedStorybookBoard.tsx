@@ -1,6 +1,5 @@
 'use client'
 
-import { isReadonlyArray } from '../../contracts/is-readonly-array'
 import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -22,6 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import {
+  isReadonlyArray,
   documentLocatorWords,
   unifiedStorybook,
   type DeterminationElement,
