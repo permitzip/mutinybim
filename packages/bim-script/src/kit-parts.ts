@@ -1158,7 +1158,7 @@ export class PartBuilder {
     this.param(heating.name, { kind: "choice", label: heating.label, choices: heating.choices, value: ratings.heating });
     if (ratings.economizer !== undefined) {
       if (typeof ratings.economizer !== "boolean") throw new PartBuildError("hvacRatings: economizer must be true or false.");
-      this.sharedParam(HVAC_RATING_PARAMS.economizer, { kind: "boolean", label: "Air-side economizer installed", value: ratings.economizer });
+      this.#sharedParam(HVAC_RATING_PARAMS.economizer, { kind: "boolean", label: "Air-side economizer installed", value: ratings.economizer });
     }
     for (const [key, name] of Object.entries(HVAC_RATING_KEYS) as [Exclude<keyof HvacRatings, "heating" | "economizer">, string][]) {
       const v = ratings[key];
@@ -1167,13 +1167,13 @@ export class PartBuilder {
       if (typeof v !== "number" || !Number.isFinite(v) || (key === "supplementalHeatKw" ? v < 0 : v <= 0) || (d.max !== undefined && v > d.max)) {
         throw new PartBuildError(`hvacRatings: ${key} is a positive number${key === "supplementalHeatKw" ? ", or 0 for none" : ""}${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
       }
-      this.sharedParam(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
+      this.#sharedParam(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
     }
     return this;
   }
 
   /** A value `hvacRatings` and `energyCodeData` can both state. The same answer twice is one parameter; two answers are refused. */
-  private sharedParam(name: string, spec: TypeParameter): void {
+  #sharedParam(name: string, spec: TypeParameter): void {
     const at = this.typeParams.findIndex((p) => p.name === name);
     if (at < 0) return void this.param(name, spec);
     const [before, now] = [this.typeValues[name], spec.value];
@@ -1198,7 +1198,7 @@ export class PartBuilder {
     for (const d of ENERGY_CODE_PARAM_DEFS) {
       const value = values[d.name];
       if (value === undefined) continue;
-      this.sharedParam(d.name, { kind: d.kind, label: d.label, ...(d.unit ? { unit: d.unit } : {}), ...(d.choices ? { choices: d.choices } : {}), ...(d.max !== undefined ? { max: d.max } : {}), value });
+      this.#sharedParam(d.name, { kind: d.kind, label: d.label, ...(d.unit ? { unit: d.unit } : {}), ...(d.choices ? { choices: d.choices } : {}), ...(d.max !== undefined ? { max: d.max } : {}), value });
     }
     return this;
   }
