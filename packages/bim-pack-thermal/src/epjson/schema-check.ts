@@ -78,10 +78,46 @@ function polygonArea3D(pts: readonly Point3[]): number {
   return 0.5 * Math.hypot(nx, ny, nz);
 }
 
+/**
+ * EnergyPlus 26.1 SurfaceGeometry.cc, checkPopCoincidentVertex: vertices
+ * less than 1 cm apart on the same edge are candidates for removal. A
+ * triangle loses a side, as does each end of a narrow quadrilateral. Flag
+ * other short edges without guessing the solver's final polygon.
+ */
+function checkCoincidentVertices(
+  pts: readonly Point3[],
+  path: string,
+  errors: EpJsonValidationIssue[],
+  warnings: EpJsonValidationIssue[],
+): void {
+  const lengthM = (i: number): number => {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    if (!a || !b) throw new RangeError("Missing endpoint in validated polygon.");
+    return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+  };
+  const minEdgeM = 0.01;
+  for (let i = 0; i < pts.length; i++) {
+    const length = lengthM(i);
+    if (length >= minEdgeM) continue;
+    const collapses = pts.length === 3 || (pts.length === 4 && lengthM((i + 2) % 4) < minEdgeM);
+    const effect = collapses ? "The face collapses below three vertices." : "EnergyPlus may remove a vertex.";
+    const target = collapses ? errors : warnings;
+    const gapMm = Number((length * 1000).toPrecision(6));
+    target.push({
+      code: "polygon_short_edge",
+      path,
+      message: `Vertices ${i + 1} and ${(i + 1) % pts.length + 1} are ${gapMm} mm apart, below the EnergyPlus 10 mm threshold. ${effect} Check the boundary before simulation.`,
+    });
+    return;
+  }
+}
+
 function validateVerticesArray(
   rawVertices: unknown,
   path: string,
   errors: EpJsonValidationIssue[],
+  warnings: EpJsonValidationIssue[],
 ): void {
   if (!Array.isArray(rawVertices) || rawVertices.length < 3) {
     errors.push({
@@ -119,6 +155,7 @@ function validateVerticesArray(
     }
     pts.push({ x, y, z });
   }
+  checkCoincidentVertices(pts, path, errors, warnings);
   const area = polygonArea3D(pts);
   if (!Number.isFinite(area) || area < MIN_POLYGON_AREA_M2) {
     errors.push({
@@ -133,10 +170,11 @@ function validateFenestrationVertices(
   obj: Record<string, unknown>,
   path: string,
   errors: EpJsonValidationIssue[],
+  warnings: EpJsonValidationIssue[],
 ): void {
   // Support either numbered vertex_1..4 fields (standard epJSON FenestrationSurface:Detailed) or vertices array
   if (Array.isArray(obj.vertices)) {
-    validateVerticesArray(obj.vertices, `${path}.vertices`, errors);
+    validateVerticesArray(obj.vertices, `${path}.vertices`, errors, warnings);
     return;
   }
   const pts: Point3[] = [];
@@ -177,6 +215,7 @@ function validateFenestrationVertices(
     });
     return;
   }
+  checkCoincidentVertices(pts, path, errors, warnings);
   const area = polygonArea3D(pts);
   if (!Number.isFinite(area) || area < MIN_POLYGON_AREA_M2) {
     errors.push({
@@ -390,7 +429,7 @@ export function validateEpJsonDocument(doc: Record<string, unknown>): EpJsonVali
         });
       }
     }
-    validateVerticesArray(s.vertices, `${p}.vertices`, errors);
+    validateVerticesArray(s.vertices, `${p}.vertices`, errors, warnings);
   }
 
   // 8. FenestrationSurface:Detailed -> BuildingSurface:Detailed, Construction & Polygon geometry
@@ -414,7 +453,7 @@ export function validateEpJsonDocument(doc: Record<string, unknown>): EpJsonVali
           message: `Fenestration "${name}" references unknown Construction "${String(cName)}".`,
         });
       }
-      validateFenestrationVertices(f, p, errors);
+      validateFenestrationVertices(f, p, errors, warnings);
     }
   }
 
@@ -422,7 +461,7 @@ export function validateEpJsonDocument(doc: Record<string, unknown>): EpJsonVali
   const shadings = classMap(doc, "Shading:Building:Detailed");
   if (shadings) {
     for (const [name, sh] of Object.entries(shadings)) {
-      validateVerticesArray(sh.vertices, `Shading:Building:Detailed.${name}.vertices`, errors);
+      validateVerticesArray(sh.vertices, `Shading:Building:Detailed.${name}.vertices`, errors, warnings);
     }
   }
 
