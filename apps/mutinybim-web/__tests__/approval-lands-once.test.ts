@@ -276,3 +276,21 @@ test("a script sent again on an old reading of its approval is not applied twice
   jest.spyOn(db, "assistantApprovalsOf").mockResolvedValueOnce(rows);
   expect(await book.takeApprovedRetry(person, script.key, true)).toBeNull();
 });
+
+test("two app processes can claim a checked retry only once while it is applying", async () => {
+  const first = open();
+  const second = open();
+  const item = await first.create(script);
+  await first.answer(person, item.id, true);
+  const claims = await Promise.all([first, second].map((book) => book.takeApprovedRetry(person, script.key, true)));
+  expect(claims.filter(Boolean)).toMatchObject([{ id: item.id }]);
+});
+
+test("an unconfirmed change cannot reuse its approval after a restart", async () => {
+  const book = open();
+  const item = await book.create(script);
+  await book.answer(person, item.id, true);
+  expect(await book.takeApprovedRetry(person, script.key, true)).toMatchObject({ id: item.id });
+  await book.settle(person, item.id, false, "Check whether the host saved it.", true);
+  expect(await open().takeApprovedRetry(person, script.key, true)).toBeNull();
+});

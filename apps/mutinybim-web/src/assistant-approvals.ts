@@ -357,16 +357,18 @@ export class ApprovalBook {
   /** A retry of a request the person already approved on the page: used once. */
   async takeApprovedRetry(userId: string, key: string, followLanding = false): Promise<PendingApproval | null> {
     for (const item of await this.of(userId)) {
-      // One being applied right now, or that was when the app stopped, is not a retry to take: it would land twice.
-      if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id) && item.outcome !== INTERRUPTED_WORDS) {
+      // An approved row may be ready for retry, in flight or unconfirmed.
+      // Only the explicit retry outcome (also written by older versions) is spendable.
+      if (item.kind === "retry" && item.key === key && item.state === "approved" && !this.applying.has(item.id) && item.outcome === SEND_AGAIN_WORDS) {
         // A pinned preview can still race another edit after it was approved.
         // Consume the approval now, but say it landed only when the model confirms it.
         const used: PendingApproval = followLanding ? { ...item, outcome: APPLYING_WORDS } : { ...item, state: "landed", outcome: "Approved and sent again by your assistant." };
         this.applying.add(item.id);
         let taken = false;
         try {
-          // What was read can be old: the approval may have been used since.
-          taken = await this.db.updateAssistantApproval(toRow(used), "approved");
+          // The claim keeps the approved state while waiting for confirmation.
+          // Compare the prior outcome atomically across app processes.
+          taken = await this.db.updateAssistantApproval(toRow(used), "approved", SEND_AGAIN_WORDS);
         } finally {
           if (!taken || !followLanding) this.applying.delete(item.id);
         }
