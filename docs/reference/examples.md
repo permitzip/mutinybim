@@ -10837,7 +10837,13 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * person approves it, and it lands as one revision on the target with the
  * same element ids. Settle a conflict with `choose` (ours = target, theirs =
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
- * into the current branch (`branches.rebase`).
+ * into the current branch (`branches.rebase`). For several conflicts, send
+ * all reviewed choices together (up to 2000 entries). For example:
+ * branches.rebase(ctx, { resolutions: [
+ *   { elementId: "sample-a", choose: "ours" },
+ *   { elementId: "sample-b", choose: "theirs" },
+ * ] });
+ * This keeps the parent's first element and this branch's second element.
  *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
@@ -13924,8 +13930,8 @@ export default defineScript({
     });
     drafting.rect(ctx, { view: rtuDetail, at: pt(0, 15.5), width: inch(64), height: inch(34), lineStyle: "wide" });
     // Internal equipment panel division lines
-    drafting.line(ctx, { view: rtuDetail, from: pt(24, 15.5), to: pt(24, 49.5), lineStyle: "thin" });
-    drafting.line(ctx, { view: rtuDetail, from: pt(48, 15.5), to: pt(48, 49.5), lineStyle: "thin" });
+    drafting.line(ctx, { view: rtuDetail, from: pt(24, 15.5), to: pt(24, 49.5), lineStyle: "thin", tone: "halftone" });
+    drafting.line(ctx, { view: rtuDetail, from: pt(48, 15.5), to: pt(48, 49.5), lineStyle: "thin", tone: "halftone" });
     // Top condenser fan discharge collar
     drafting.rect(ctx, { view: rtuDetail, at: pt(8, 49.5), width: inch(22), height: inch(4), lineStyle: "medium" });
     // Right outdoor-air rain hood with bird screen
