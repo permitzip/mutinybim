@@ -11,6 +11,7 @@ import { ratedSegmentsNear } from "../../spaces/boundaries/point";
 import type { BoundarySegment } from "../../spaces/boundaries/rows";
 import { boundingElementWords } from "../../spaces/boundaries/preview";
 import { editBatchCommandSchemas, isEditBatchCommand, MAX_EDIT_BATCH_STEPS, type Command, type EditBatchCommand } from "../../commands";
+import { flatOvalSection } from "../geometry";
 import { insertPartOnRun } from "../insert-part";
 import { asElementId, type ElementId, type ModelState, type ParamValue, type Vec2 } from "../../types";
 import { sizeHeight, sizeWidth } from "../rules";
@@ -66,6 +67,7 @@ export function routeSpanFrame(span: RouteSpan) {
   const startZ = (span.topMm + span.bottomMm - rise) / 2;
   const halfHeight = (span.topMm - span.bottomMm - Math.abs(rise)) / 2;
   const halfWidth = span.widthMm / 2;
+  const oval = span.section === "oval" ? flatOvalSection(halfWidth, halfHeight) : undefined;
   const alongPlan = (p: Vec2) => plan ? ((p.x - span.start.x) * dx + (p.y - span.start.y) * dy) / plan : 0;
   return {
     station(p: Vec2) {
@@ -82,9 +84,11 @@ export function routeSpanFrame(span: RouteSpan) {
       if (!extendEnds && (along < -0.001 || along > length + 0.001)) return false;
       const across = Math.abs(dx * (p.y - span.start.y) - dy * (p.x - span.start.x)) / plan;
       const normal = Math.abs(dz * plan - horizontal * rise) / length;
-      if (span.section === "round" || span.section === "oval") {
-        const flat = span.section === "oval" ? Math.max(0, halfWidth - halfHeight) : 0;
-        return Math.hypot(Math.max(0, across - flat), normal) <= halfHeight;
+      if (span.section === "round") return Math.hypot(across, normal) <= Math.min(halfWidth, halfHeight);
+      if (oval) {
+        const major = oval.wide ? across : normal;
+        const minor = oval.wide ? normal : across;
+        return Math.hypot(Math.max(0, major - oval.halfStraight), minor) <= oval.radius;
       }
       return across <= halfWidth && normal <= halfHeight;
     },
