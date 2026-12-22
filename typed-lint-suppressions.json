@@ -45,30 +45,6 @@
       "count": 1
     }
   },
-  "packages/bim-devserver/src/drawing-sets.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/bim-devserver/src/firm-parts.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    }
-  },
-  "packages/bim-devserver/src/server.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/bim-first-party/src/seed/showcase-budget-review.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 2
