@@ -203,9 +203,9 @@ export function showcaseAirSchematicFitSheet(model: ModelState): readonly Comman
       width: 640,
       paragraphs: [
         { runs: [{ text: "SHOWCASE: AN AIR SCHEMATIC THAT FITS ITS SHEET (SCHEMATICS LEFT AND TOP RIGHT, THE SYSTEM AS MODELED BOTTOM RIGHT)", bold: true }] },
-        { runs: [{ text: `Left: the whole system with maxWidthMm: ${AIR_SCHEMATIC_FIT_WIDTH_MM}. The drawing stacks size over airflow, then wraps at lettered marks. Right: sheet 2 of 2. Switch to metric to see each 195 CFM diffuser at 92 L/s.` }] },
-        { runs: [{ text: "The two-outlet fitting P-Y and each volume damper P-VD is one station with one mark, under the line. A capped end is a bar across the line with no airflow and is never the critical end. The west trunk is 13 7/8\" wide: the sheet font has no 7/8 glyph, so it prints 13-7/8\"." }] },
-        { runs: [{ text: "Bottom right, the plan: each volume damper sits 1'-6\" up its branch from its diffuser. P-SD1, P-SD3 and P-SD5 carry placed tags (Tag all); the rest print automatic marks. No mark prints on a tag, a duct size or another mark: one with no clear spot beside its part moves further off on a leader." }] },
+        { runs: [{ text: `Left, the whole system fits a width of ${AIR_SCHEMATIC_FIT_WIDTH_MM} mm. Read each duct size above its airflow. Follow the letters where a line wraps. Top right, sheet 2 of 2 shows where each line began. Switch model units to compare the diffuser flows.` }] },
+        { runs: [{ text: "The two-outlet fitting P-Y and each damper P-VD have one mark below the line. A bar marks a capped end. It carries no airflow and cannot be the critical end. The west trunk shows a hyphenated fraction in imperial units and a whole number in metric." }] },
+        { runs: [{ text: "Bottom right, find the damper just upstream of each diffuser. P-SD1, P-SD3 and P-SD5 have placed tags. The rest use automatic marks. A leader moves the mark clear of nearby text when there is no room beside the part." }] },
         { runs: [{ text: `Script: documents.diagram(ctx, { kind: "air_schematic", maxWidthMm: ${AIR_SCHEMATIC_FIT_WIDTH_MM}, hints: { title: "Supply air schematic", notes: ["..."], highlightCriticalPath: true, systemKinds: ["supply_air"], roots: ["<unit id>"] } }); roots draws only the units named, so a system added later stays off; documents.printedSize reports the fitted size (the drawing plus an 8 mm margin each side). The air-schematic-fit example runs it.` }] },
       ],
     },
