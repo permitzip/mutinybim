@@ -38,6 +38,22 @@ function typeOf(elements: Elements, part: PartInstance): PartTypeElement | null 
   return t?.kind === "part_type" ? t : null;
 }
 
+/** Output capabilities live on the connector, so custom panel types can declare them too. */
+export const FIRE_ALARM_OUTPUT_TYPE = "fire_alarm.circuit_type";
+
+export function panelOutputIssue(elements: Elements, panel: PartInstance, id: string, circuit: FireAlarmCircuitType): string | null {
+  const type = typeOf(elements, panel);
+  const port = type?.definition.connectors.find(c => c.id === id);
+  // The kernel's logical source is valid without a physical terminal selection.
+  if (!port && id === "out") return null;
+  if (!port) return `Panel has no connector "${id}".`;
+  if (port.systemKind !== FIRE_ALARM_ADAPTER || port.domain !== "electrical" || port.flowDirection === "in") {
+    return `Connector "${id}" is not a fire-alarm output.`;
+  }
+  const stated = port.values?.[FIRE_ALARM_OUTPUT_TYPE];
+  return stated === undefined || stated === circuit ? null : `Connector "${id}" declares ${stated}, incompatible with ${circuit}.`;
+}
+
 /** What a placed part says it is in the fire-alarm system, or null when it declares no role (it is not a fire-alarm part). */
 export function fireAlarmRoleOf(elements: Elements, part: PartInstance): FireAlarmDeviceRole | null {
   const type = typeOf(elements, part);
