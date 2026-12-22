@@ -255,6 +255,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(value<{ room: string }[]>("Rooms that lose service").length).toBeGreaterThan(0);
   }, 120_000);
 
+  it("standby-sources declares a generic inverter without inventing any connected load", async () => {
+    const run = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["standby-sources"] ?? "", {
+      repoRoot: REPO_ROOT, apply: true, values: { declareInverter: true },
+    });
+    expect(run.preview?.status).toBe("previewed");
+    expect(run.preview?.report).toMatchObject([{ label: "Declared inverter", value: {
+      source: { kind: "inverter", declared: true }, equipment: [], loads: [], alsoServed: [],
+    } }]);
+    const inverter = Object.values(run.model.elements).find(el => el.kind === "part" && el.typeId === "example.inverter");
+    expect(inverter).toMatchObject({ values: { "electrical.standby_role": "inverter" } });
+  }, 120_000);
+
   // E-201's standby note sends a person here: the data hall has generators and UPS modules, and the emergency lights carry their own batteries.
   it("standby-sources with showcase checks the Showcase's emergency lights and exit signs and changes nothing", async () => {
     const start = freshShowcase();
@@ -264,6 +276,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     const report = run.preview?.report as { label: string; value: unknown }[];
     const value = <T>(label: string) => report.find((r) => r.label === label)?.value as T;
     const sources = value<{ id: string; kind: string }[]>("Standby sources");
+    expect(sources.find(s => s.id === "dc-ups-a1")).toMatchObject({ kind: "ups", declared: true });
     expect(sources.filter((s) => s.kind === "generator").map((s) => s.id).sort()).toEqual(["dc-gen-a", "dc-gen-b"]);
     expect(sources.filter((s) => s.kind === "ups").map((s) => s.id).sort()).toEqual([
       "dc-ups-a1", "dc-ups-a2", "dc-ups-b1", "dc-ups-b2",
