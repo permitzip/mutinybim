@@ -3725,8 +3725,8 @@ export function sheetViewports(model: ModelState, sheet: Sheet): Array<{ viewpor
 /** Measure the very same ink we send to the sheet. Keep moved annotations
  * separate so blank space between a title, arrow and frame stays usable.
  * The first box is always the frame. Schedules carry their own header. */
-export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: ViewElement, number: number, frame: ViewFrame, prims: Primitive[] = []): readonly ViewportPrintBox[] {
-  const boxes: ViewportPrintBox[] = [{ ...grown({ min: frame.center, max: frame.center }, frame.size.x / 2, frame.size.y / 2), part: "frame" }];
+export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: ViewElement, number: number, frame: ViewFrame, prims: Primitive[] = []): readonly [ViewportPrintBox, ...ViewportPrintBox[]] {
+  const boxes: [ViewportPrintBox, ...ViewportPrintBox[]] = [{ ...grown({ min: frame.center, max: frame.center }, frame.size.x / 2, frame.size.y / 2), part: "frame" }];
   if (view.viewType === "schedule") return boxes;
   const start = prims.length;
   const shown = viewportTitleShows(viewport.title);
@@ -3764,7 +3764,8 @@ export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: 
   for (const [from, to, part] of [[start, titleEnd, "title"], [titleEnd, prims.length, "north arrow"]] as const) {
     const points: Vec2[] = [];
     for (let i = from; i < to; i++) {
-      const p = prims[i]!;
+      const p = prims[i];
+      if (!p) continue;
       if (p.kind === "line") points.push(p.a, p.b);
       else if (p.kind === "text") points.push(...estimatedTextBox(p));
       else if (p.kind === "fill" || p.kind === "stroke") points.push(...p.points);

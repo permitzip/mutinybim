@@ -3836,8 +3836,9 @@ export const documents = {
       let placed: PrintedSize["placed"] = null;
       if (vp && frame && sheet?.kind === "sheet") {
         const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
-        const printBoxes = viewportPrintBoxes(model, vp, view, number, frame).map(paperBox);
-        placed = { viewportId: vp.id, sheetId: vp.sheetId, box: printBoxes[0]!, printBoxes };
+        const [first, ...rest] = viewportPrintBoxes(model, vp, view, number, frame);
+        const box = paperBox(first);
+        placed = { viewportId: vp.id, sheetId: vp.sheetId, box, printBoxes: [box, ...rest.map(paperBox)] };
       }
       if (scale !== undefined && !(scale > 0)) throw new ScriptRunError(`documents.printedSize: scale must be a positive number (48 = 1/4" = 1'-0"), got ${String(scale)}.`);
       const s = ownSize ? 1 : (scale ?? vp?.scale ?? view.props?.scale ?? DEFAULT_PLAN_SCALE);
@@ -6138,7 +6139,7 @@ export const documents = {
         const frame = frameForViewport(model, viewport, view);
         const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
         footprints.set(viewport.id, boxes);
-        items.push({ id: viewport.id, kind: "viewport", label: view.name, box: paperBox(boxes[0]!) });
+        items.push({ id: viewport.id, kind: "viewport", label: view.name, box: paperBox(boxes[0]) });
         seenIds.add(viewport.id);
       }
 
@@ -6191,13 +6192,18 @@ export const documents = {
       }
 
       const overlaps: { readonly a: string; readonly b: string; readonly overlapAreaMm2: number }[] = [];
-      const occupied = items.map(({ id, box }) => footprints.get(id) ?? [
-        { min: { x: box.xMm, y: box.yMm }, max: { x: box.xMm + box.widthMm, y: box.yMm + box.heightMm } },
-      ]);
-      for (let i = 0; i < items.length; i++) {
-        for (let j = i + 1; j < items.length; j++) {
-          const hit = printedIntersection(occupied[i]!, occupied[j]!);
-          if (hit) overlaps.push({ a: items[i]!.id, b: items[j]!.id, overlapAreaMm2: r2((hit.max.x - hit.min.x) * (hit.max.y - hit.min.y)) });
+      const occupied = items.map(({ id, box }) => ({
+        id,
+        boxes: footprints.get(id) ?? [
+          { min: { x: box.xMm, y: box.yMm }, max: { x: box.xMm + box.widthMm, y: box.yMm + box.heightMm } },
+        ],
+      }));
+      for (let i = 0; i < occupied.length; i++) {
+        for (let j = i + 1; j < occupied.length; j++) {
+          const a = occupied[i]!;
+          const b = occupied[j]!;
+          const hit = printedIntersection(a.boxes, b.boxes);
+          if (hit) overlaps.push({ a: a.id, b: b.id, overlapAreaMm2: r2((hit.max.x - hit.min.x) * (hit.max.y - hit.min.y)) });
         }
       }
 
@@ -6208,11 +6214,11 @@ export const documents = {
       const orientation = tbRow ? titleBlockOrientationOf(tbRow.definition) : "right";
       const paper = (mmVal: number): string => paperLengthText(mmVal, unitSystemOf(model));
       const outOfBounds: { readonly id: string; readonly reason: string }[] = [];
-      for (const [i, item] of items.entries()) {
-        const right = Math.max(...occupied[i]!.map(b => b.max.x));
-        const bottom = Math.max(...occupied[i]!.map(b => b.max.y));
-        const left = Math.min(...occupied[i]!.map(b => b.min.x));
-        const top = Math.min(...occupied[i]!.map(b => b.min.y));
+      for (const item of occupied) {
+        const right = Math.max(...item.boxes.map(b => b.max.x));
+        const bottom = Math.max(...item.boxes.map(b => b.max.y));
+        const left = Math.min(...item.boxes.map(b => b.min.x));
+        const top = Math.min(...item.boxes.map(b => b.min.y));
         if (left < drawingArea.min.x - t)
           outOfBounds.push({ id: item.id, reason: `left edge ${paper(left)} < ${paper(drawingArea.min.x)} margin` });
         else if (top < drawingArea.min.y - t)
