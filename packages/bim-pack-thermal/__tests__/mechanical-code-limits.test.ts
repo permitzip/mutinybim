@@ -135,6 +135,27 @@ describe("reading a unit's data", () => {
     expect(d.issues).toHaveLength(3);
   });
 
+  it("reads an economizer from a yes or no, or from the outdoor air section the energy model reads", () => {
+    const withSections = (params: Record<string, string | boolean>, typeValues: Record<string, string | boolean> = {}, given?: Record<string, string>) => {
+      const section = (sectionId: string) => ({ kind: "section" as const, sectionId });
+      const sections = [{ id: "in", name: "1", role: "intake" }, { id: "oa", name: "2", role: "damper", params }, { id: "mix", name: "3", role: "mixing_box" }];
+      const sectionLinks = [{ id: "a", from: section("in"), to: section("oa") }, { id: "b", from: section("oa"), to: section("mix") }];
+      const d = readEnergyCodeUnitData({ def: { ...(plain as object), sections, sectionLinks, typeValues } as never, sections, ...(given ? { given } : {}) });
+      return [d.economizer?.value, d.issues.length];
+    };
+    expect([true, false].map((economizer) => read({ economizer })).map((d) => [d.economizer?.value, d.issues.length])).toEqual([["air", 0], ["none", 0]]);
+    expect(withSections({ control: "modulating", economizer: true })).toEqual(["air", 0]);
+    expect(withSections({ control: "modulating", economizer: false })).toEqual(["none", 0]);
+    expect(withSections({ control: "fixed" })).toEqual(["none", 0]);
+    // A modulating damper alone can be for demand control ventilation.
+    expect(withSections({ control: "modulating" })).toEqual([undefined, 0]);
+    expect(withSections({ control: "fixed" }, { economizer: "water" })).toEqual(["water", 0]);
+    // The type and its sections disagree: not stated, with the reason, until someone settles it.
+    expect(withSections({ control: "fixed" }, { economizer: "air" })).toEqual([undefined, 1]);
+    expect(withSections({ control: "modulating", economizer: true }, { economizer: "none" })).toEqual([undefined, 1]);
+    expect(withSections({ control: "fixed" }, {}, { economizer: "air" })).toEqual(["air", 0]);
+  });
+
   it("reads the capacity tables mech.unit_selection uses: net as rated, gross only as an upper bound", () => {
     const from = (spec: ReturnType<typeof syntheticSpec>) => {
       const built = buildCoolingCapacityTables(spec);

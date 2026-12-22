@@ -4,6 +4,7 @@ import { evaluatePerformanceCurve, paramValue, type ParamValue, type PartSection
 import { convert } from "@permitzip/bim-units";
 import { DX_RATING_POINT, coolingCapacityAt, readCoolingCapacityTables, topCoolingStage } from "./epjson/cooling-capacity-table";
 import { HVAC_HEATING_TYPES, HVAC_RATING_PARAM_DEFS, HVAC_RATING_PARAMS, readHeatingType, type HvacHeatingType, type Sourced } from "./epjson/hvac-product-data";
+import { sectionEconomizer, unitSections } from "./epjson/unit-sections";
 import { HIGH_LIMIT_TYPES, HVAC_EQUIPMENT_CLASSES, type HighLimitType, type HvacEquipmentClass } from "./mechanical-code-limits";
 
 /**
@@ -258,6 +259,17 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
     if (issue) return void issues.push(`${issue}, not ${JSON.stringify(v.value)}`);
     return v as Sourced<T>;
   };
+  /** The economizer a value states, else the one the unit's sections show the energy model. The two must agree. */
+  const economizer = (): Sourced<(typeof ECONOMIZER_TYPES)[number]> | undefined => {
+    const v = raw(P.economizer);
+    const stated = typeof v?.value === "boolean" ? { value: v.value ? "air" as const : "none" as const, from: v.from } : typed<(typeof ECONOMIZER_TYPES)[number]>(P.economizer);
+    if (input.given?.[P.economizer] !== undefined) return stated;
+    const shown = sectionEconomizer(unitSections(input.def));
+    if (shown === undefined) return stated;
+    if (!stated) return { value: shown ? "air" : "none", from: "outdoor air section" };
+    if (shown ? stated.value === "air" : stated.value !== "air") return stated;
+    return void issues.push(`economizer is "${stated.value}" (${stated.from}), but the unit's sections show ${shown ? "an air economizer" : "no air economizer"}`);
+  };
   const numberOf = (name: string): Sourced<number> | undefined => {
     const v = raw(name);
     return typeof v?.value === "number" && Number.isFinite(v.value) ? { value: v.value, from: v.from } : undefined;
@@ -296,7 +308,7 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
     cop17: typed<number>(P.cop17),
     afue: typed<number>(HVAC_RATING_PARAMS.afue),
     zoning: typed<(typeof SYSTEM_ZONINGS)[number]>(P.zoning),
-    economizer: typed<(typeof ECONOMIZER_TYPES)[number]>(P.economizer),
+    economizer: economizer(),
     highLimit: typed<HighLimitType>(P.economizerHighLimit),
     highLimitF: typed<number>(P.economizerHighLimitF),
     highLimitBtuLb: typed<number>(P.economizerHighLimitBtuLb),

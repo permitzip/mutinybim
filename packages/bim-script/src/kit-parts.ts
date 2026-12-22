@@ -684,15 +684,17 @@ const ENERGY_CODE_DATA_OPTIONS = knownOptionKeys<EnergyCodeData>(Object.fromEntr
 export function energyCodeValues(data: EnergyCodeData & Partial<HvacRatings>, where: string): Record<string, ParamValue> {
   const names: Readonly<Record<string, string>> = { ...HVAC_RATING_KEYS, heating: HVAC_RATING_PARAMS.heatingType, ...ENERGY_CODE_PARAMS };
   const out: Record<string, ParamValue> = {};
-  for (const [key, v] of Object.entries(data)) {
+  const given: readonly (readonly [string, unknown])[] = Object.entries(data);
+  for (const [key, v] of given) {
     if (v === undefined) continue;
     const name = Object.hasOwn(names, key) ? names[key] : undefined;
     const def = ENERGY_CODE_INPUT_DEFS.find((d) => d.name === name);
     if (!name || !def) throw new PartBuildError(`${where}: ${key} isn't a value it takes. Use ${Object.keys(names).join(", ")}.`);
     if (key === "exceptions") {
-      const bad = Array.isArray(v) ? v.find((id) => !(ENERGY_CODE_EXCEPTION_IDS as readonly unknown[]).includes(id)) : v;
-      if (!Array.isArray(v) || bad !== undefined) throw new PartBuildError(`${where}: exceptions is a list of ${ENERGY_CODE_EXCEPTION_IDS.join(", ")} (got ${describeInvalidValue(bad)}).`);
-      out[name] = v.join(" ");
+      const list: readonly unknown[] | undefined = Array.isArray(v) ? v : undefined;
+      const bad = list ? list.find((id) => !(ENERGY_CODE_EXCEPTION_IDS as readonly unknown[]).includes(id)) : v;
+      if (!list || bad !== undefined) throw new PartBuildError(`${where}: exceptions is a list of ${ENERGY_CODE_EXCEPTION_IDS.join(", ")} (got ${describeInvalidValue(bad)}).`);
+      out[name] = list.join(" ");
       continue;
     }
     const issue = energyCodeValueIssue(def, v);

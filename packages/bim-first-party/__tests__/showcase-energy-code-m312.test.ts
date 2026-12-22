@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * M-309: four rooftop unit types against IECC 2021 C403. The types are in the
+ * M-312: four rooftop unit types against IECC 2021 C403. The types are in the
  * model for a script to check; none is placed, so the campus's loads are not
  * changed.
  */
@@ -12,7 +12,7 @@ import { readEnergyCodeUnitData } from "@permitzip/bim-pack-thermal";
 import { createShowcaseDemoModel } from "../src/seed";
 import { ENERGY_CODE_SHEET, ENERGY_CODE_TYPES, showcaseEnergyCode } from "../src/seed/showcase-energy-code";
 
-describe("Showcase M-309 HVAC energy code check", () => {
+describe("Showcase M-312 HVAC energy code check", () => {
   const model = createShowcaseDemoModel("showcase-energy-code");
   const detail = showcaseEnergyCode(model);
   const sheet = sceneToSvg(buildSheetSceneFor(model, ENERGY_CODE_SHEET, { projectName: "Showcase" })).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/[\u00a0\s]+/g, " ");
@@ -20,7 +20,7 @@ describe("Showcase M-309 HVAC energy code check", () => {
   it("saves the types with values the check reads, and places none", () => {
     for (const id of ENERGY_CODE_TYPES) {
       const type = model.elements[id];
-      if (type?.kind !== "part_type") throw new Error(`the M-309 part type ${id} is missing`);
+      if (type?.kind !== "part_type") throw new Error(`the M-312 part type ${id} is missing`);
       expect(readEnergyCodeUnitData({ def: type.definition }).issues).toEqual([]);
     }
     expect(elementsOfKind(model.elements, "part").filter((p) => ENERGY_CODE_TYPES.includes(p.typeId))).toEqual([]);
