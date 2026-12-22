@@ -602,6 +602,12 @@ export class IndexState {
       // A riser's flat-sided section is turned by what it joins. Its box holds it at any turn, so only its solids and measurements are read again.
       for (const id of this.turnDependents(prev, next, ids)) {
         this.forgetPairs(id);
+        const fitting = next[id];
+        // A bend can reach farther around a corner when the riser turns.
+        if (fitting?.kind === "run_fitting" && fitting.fittingType === "elbow") {
+          this.put(fitting);
+          continue;
+        }
         const slot = this.slotOf.get(id);
         if (slot !== undefined) this.pieceCache.delete(slot);
       }

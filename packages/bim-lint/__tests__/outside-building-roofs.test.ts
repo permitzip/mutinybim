@@ -104,6 +104,31 @@ describe("routed services at a native roof", () => {
     });
   });
 
+  it("measures the bend around a roof corner even with both elbow ports at one point", () => {
+    // Both straight legs stay two inches away from the southeast roof corner.
+    // A 40" radius swings the 20" duct into that corner. A matching bend
+    // with each leg a foot farther out misses it entirely.
+    const around = (offsetFt: number, layer?: "wrap" | "liner") => {
+      const m = roofWing();
+      const east = 60 + offsetFt;
+      m.duct("sa", SUPPLY, [[40, -offsetFt], [east, -offsetFt], [east, 15]], 0.4, undefined, "lvl-roof");
+      const elbow = m.head.elements["sa-f1"];
+      if (elbow?.kind !== "run_fitting") throw new Error("Missing elbow");
+      expect(elbow.ports.every(port => port.position.x === elbow.position.x && port.position.y === elbow.position.y)).toBe(true);
+      m.put({
+        ...elbow, params: { ...elbow.params, r_over_w: 2 },
+        ...(layer ? { insulation: { kind: layer, thicknessMm: 2 * IN } } : {}),
+      });
+      return engineFor(m.head).check({ config: config(), onlyRules: ["clash-hard"] });
+    };
+    expect(around(1)).toMatchObject([{ elementIds: expect.arrayContaining(["sa-f1", "roof-wing"]) }]);
+    expect(around(2)).toEqual([]);
+    // The bare elbow clears this corner by about an inch. Only an outside wrap reaches it.
+    expect(around(19.5 / 12)).toEqual([]);
+    expect(around(19.5 / 12, "liner")).toEqual([]);
+    expect(around(19.5 / 12, "wrap")).toMatchObject([{ elementIds: expect.arrayContaining(["sa-f1", "roof-wing"]) }]);
+  });
+
   it("checks plumb copper, electrical raceways and duct taps against the roof", () => {
     const m = roofWing();
     withUpgradePolicy(() => true, () => {
