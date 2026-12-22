@@ -3790,6 +3790,7 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
       if (!found) continue;
       out.push(part === "frame" ? found : {
         ...found,
+        at: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 },
         message: `The ${part} for viewport "${view.name}" on sheet ${sheet.number} runs past the drawing area. Move the ${part} inside the border and clear of the title block.`,
       });
       break;
@@ -3798,16 +3799,36 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
   return out;
 }
 
-/** First collision per pair, with frame-to-frame collisions taking priority. */
-export function printedIntersection(left: readonly ModelBox[], right: readonly ModelBox[]): ModelBox | null {
+/** Keep the first collision as the proof marker (frames first). Count the full
+ * shared area once, even where moved annotations overlap their own frame. */
+export function printedIntersection(left: readonly ModelBox[], right: readonly ModelBox[]): (ModelBox & { readonly areaMm2: number }) | null {
+  const hits: ModelBox[] = [];
   for (const a of left) {
     for (const b of right) {
       const min = { x: Math.max(a.min.x, b.min.x), y: Math.max(a.min.y, b.min.y) };
       const max = { x: Math.min(a.max.x, b.max.x), y: Math.min(a.max.y, b.max.y) };
-      if (max.x - min.x > OVERHANG_TOLERANCE_MM && max.y - min.y > OVERHANG_TOLERANCE_MM) return { min, max };
+      if (max.x - min.x > OVERHANG_TOLERANCE_MM && max.y - min.y > OVERHANG_TOLERANCE_MM) hits.push({ min, max });
     }
   }
-  return null;
+  const first = hits[0];
+  if (!first) return null;
+  if (hits.length === 1) return { ...first, areaMm2: (first.max.x - first.min.x) * (first.max.y - first.min.y) };
+  // At most nine intersections for two frame/title/arrow groups. In each
+  // vertical strip the covered y intervals are constant, so merge them once.
+  const edges = [...new Set(hits.flatMap(({ min, max }) => [min.x, max.x]))].sort((a, b) => a - b);
+  hits.sort((a, b) => a.min.y - b.min.y);
+  let areaMm2 = 0;
+  for (const [i, x] of edges.entries()) {
+    const next = edges[i + 1];
+    if (next === undefined) break;
+    let bottom = -Infinity;
+    for (const { min, max } of hits) {
+      if (min.x > x || max.x < next || max.y <= bottom) continue;
+      areaMm2 += (next - x) * (max.y - Math.max(min.y, bottom));
+      bottom = max.y;
+    }
+  }
+  return { ...first, areaMm2 };
 }
 
 /** Two viewports on one sheet whose printed frames overlap: what one prints lands on the other. */

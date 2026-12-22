@@ -13,7 +13,9 @@ import {
   executeCommand,
   frameForViewport,
   layoutSheet,
+  printedIntersection,
   sheetDrawingArea,
+  sheetProof,
   sheetViewportOverhangs,
   sheetViewportOverlaps,
   viewTitleBubbleCenter,
@@ -325,6 +327,15 @@ describe("on-paper viewport annotations", () => {
     expect(sheetViewportOverlaps(run([...pair, hideTitle, hideArrow], () => true), "sh-1")).toEqual([]);
   });
 
+  it("counts shared paper once when moved annotations overlap their frame", () => {
+    const frame = { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } };
+    const title = { min: { x: 5, y: 8 }, max: { x: 15, y: 12 } };
+    const other = { min: { x: 0, y: 0 }, max: { x: 15, y: 12 } };
+    // 100 + 40 minus the 5 x 2 shared region. The first marker stays on the frame.
+    expect(printedIntersection([frame, title], [other])).toEqual({ ...frame, areaMm2: 130 });
+    expect(printedIntersection([other], [title, frame])).toEqual({ ...title, areaMm2: 130 });
+  });
+
   it("checks moved titles and arrows against the border without filling the gap to the frame", () => {
     const moved: Command = { type: "set_viewport_title", viewportId: "vp-upper", titleOffsetMm: { x: 0, y: 440 } };
     const model = run([...pair, hideArrow, moved], () => true);
@@ -333,5 +344,8 @@ describe("on-paper viewport annotations", () => {
     const arrow = run([...pair, hideTitle, { type: "set_viewport_north_arrow", viewportId: "vp-upper", offsetMm: { x: -400, y: 0 } }], () => true);
     expect(sheetViewportOverhangs(arrow, "sh-1")).toMatchObject([{ viewportId: "vp-upper", message: expect.stringContaining("Move the north arrow inside") }]);
     expect(sheetViewportOverlaps(arrow, "sh-1")).toEqual([]);
+    const marker = (m: ModelState) => sheetProof(m, "sh-1").findings.find(f => f.kind === "viewport_overhang")?.at;
+    expect(marker(model)).toEqual({ x: 260, y: 649 });
+    expect(marker(arrow)).toEqual({ x: -66, y: 212 });
   });
 });

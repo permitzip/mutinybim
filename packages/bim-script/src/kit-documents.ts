@@ -6203,7 +6203,7 @@ export const documents = {
           const a = occupied[i]!;
           const b = occupied[j]!;
           const hit = printedIntersection(a.boxes, b.boxes);
-          if (hit) overlaps.push({ a: a.id, b: b.id, overlapAreaMm2: r2((hit.max.x - hit.min.x) * (hit.max.y - hit.min.y)) });
+          if (hit) overlaps.push({ a: a.id, b: b.id, overlapAreaMm2: r2(hit.areaMm2) });
         }
       }
 
