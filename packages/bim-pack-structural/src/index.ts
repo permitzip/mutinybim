@@ -43,7 +43,8 @@ export type { StructuralLoadCriterionKey, StructuralLoadCriteriaReadResult, Stru
 export { STRUCTURAL_LOADING_STANDARD_DOMAIN, STRUCTURAL_LOADING_STANDARD_KEY, structuralLoadingStandardOfRecord } from "./governing-loading-standard";
 export type { StructuralLoadingStandardRead } from "./governing-loading-standard";
 export { STRUCTURAL_CATALOG_ENTRY_ROWS } from "./catalog/entry-rows";
-export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, isPrecastSection, sectionProblem, type MemberSection, type WideFlangeSection } from "./sections";
+export { WIDE_FLANGE_SECTIONS, sectionById, memberSectionById, memberSectionNamed, isPrecastSection, sectionDefinitionText, sectionProblem, steelSectionNamed, type MemberSection, type SteelSection, type WideFlangeSection } from "./sections";
+export { SECTION_DEFINITION_KEY, readSectionDefinition, statedSectionNamed, wideFlangeOutline, type StatedWideFlangeSection, type WideFlangeDefinition } from "./sections-stated";
 export { STRUCT_SECTION_PARAMETER } from "./section-parameter";
 export * from "./steel-catalogue";
 export * from "./steel-catalogue/lookup-table";
@@ -58,6 +59,7 @@ export { spreadFooting, runSpreadFooting, spreadFootingInputSchema, SPREAD_FOOTI
 export {
   designPadAssembly,
   runPadAssembly,
+  padCheckStatus,
   padCheckInputOf,
   padDesignSizesOf,
   PAD_ASSEMBLY_CALC,
@@ -71,7 +73,7 @@ export {
   type PadEngineOptions,
 } from "./pad-assembly";
 export { padAssemblySheetSpec, PAD_ASSEMBLY_SHEET, PAD_ASSEMBLY_SHEET_ID } from "./pad-assembly-sheet";
-export { padFootingAssemblyInputSchema, normalisePadInput, type PadFootingAssemblyInput, type PadParsed } from "./pad-assembly-input";
+export { padFootingAssemblyInputSchema, normalisePadInput, parseHssDesignation, type ColumnShape, type PadFootingAssemblyInput, type PadParsed } from "./pad-assembly-input";
 export { PAD_METHODS, ROD_TABLE, ROD_GRADES, rodStressArea, nutBearingArea, type PadMethod, type PadMethodId, type PadMethodRegistry, type MethodEvidence } from "./pad-assembly-basis";
 export { wallFooting, runWallFooting, wallFootingInputSchema, WALL_FOOTING_CALC, WALL_FOOTING_CALC_ID, WALL_FOOTING_EXAMPLE, type WallFootingInput, type WallFootingResult } from "./wall-footing";
 export { SPREAD_FOOTING_SHEET, SPREAD_FOOTING_SHEET_ID, FOOTING_BLOCK_DEPENDENCY, spreadFootingSheetSpec } from "./footing-sheet";

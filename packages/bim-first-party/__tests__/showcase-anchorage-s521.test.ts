@@ -13,7 +13,7 @@ import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { ANCHOR_GEOMETRY_RULE_ID, ANCHOR_REVIEW_RULE_ID, ANCHOR_ROD_SCHEDULE, BASE_PLATE_SCHEDULE } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed";
 import { ANCHORAGE_PLATE_IDS, ANCHORAGE_PLATE_SCHEDULE_VIEW, ANCHORAGE_ROD_SCHEDULE_VIEW, ANCHORAGE_SHEET, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase-anchorage";
-import { PAD_DESIGN_GROUP } from "../src/seed/showcase-pad-footing";
+import { PAD_DESIGN_GROUP, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 
 const IN = 25.4;
 const model: ModelState = createShowcaseDemoModel("showcase-s521");
@@ -43,7 +43,7 @@ it("reads both schedules live from the same elements", () => {
     const view = model.elements[viewId];
     if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${viewId}`);
     const def = view.props.scheduleV2;
-    expect(def.filters).toEqual([...(packDef.filters ?? []), { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP }]);
+    expect(def.filters).toEqual([...(packDef.filters ?? []), { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP }, { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP }]);
     expect(validateScheduleDefinition(model, def, ctx(viewId))).toEqual([]);
     const rows = buildRowSet(model, def, ctx(viewId));
     expect(evaluateScheduleV2(rows, def).elementIds.flat().sort()).toEqual([...ANCHORAGE_PLATE_IDS].sort());

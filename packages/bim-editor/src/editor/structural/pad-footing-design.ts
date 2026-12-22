@@ -144,12 +144,14 @@ export const PAD_SECTIONS: readonly { readonly id: string; readonly title: strin
     ],
   },
   {
-    id: 'column', title: 'Column', note: 'The section is read from the column. Give d, bf, tf and tw only for a section not in the catalogue.', fields: [
+    id: 'column', title: 'Column', note: 'The section is read from the column: a W (W10X33) or a rectangular or square HSS (HSS8X8X1/2). For a W not in the catalogue give d, bf, tf and tw; for an HSS without a designation choose HSS and give d (Ht), bf (B) and the design wall t. An HSS designation sets t to 0.93 × its nominal wall unless you give t.', fields: [
       { path: 'column.section', label: 'Section', kind: 'text' },
-      { path: 'column.d', label: 'd', kind: 'number', unit: SMALL },
-      { path: 'column.bf', label: 'bf', kind: 'number', unit: SMALL },
-      { path: 'column.tf', label: 'tf', kind: 'number', unit: SMALL },
-      { path: 'column.tw', label: 'tw', kind: 'number', unit: SMALL },
+      { path: 'column.shape', label: 'Shape', kind: 'enum', options: [{ value: 'W', label: 'Wide flange (W)' }, { value: 'HSS', label: 'Rectangular or square HSS' }] },
+      { path: 'column.d', label: 'd (W depth, HSS Ht)', kind: 'number', unit: SMALL },
+      { path: 'column.bf', label: 'bf (W flange, HSS B)', kind: 'number', unit: SMALL },
+      { path: 'column.tf', label: 'tf (W only)', kind: 'number', unit: SMALL },
+      { path: 'column.tw', label: 'tw (W only)', kind: 'number', unit: SMALL },
+      { path: 'column.t', label: 't (HSS design wall)', kind: 'number', unit: SMALL },
     ],
   },
   {

@@ -4,8 +4,8 @@
  * Calc wording in either unit system: a measure prints as it always did in US
  * units and converts through bim-units in SI; a coefficient never converts.
  */
-import { imperialUnitIn } from "@permitzip/bim-kernel";
-import { measure, metricText, say, wordsIn } from "../src/calc-words";
+import { imperialUnitIn, unsupportedCharacters } from "@permitzip/bim-kernel";
+import { measure, metricText, printableCalcText, say, wordsIn } from "../src/calc-words";
 
 describe("calc wording", () => {
   const us = wordsIn("imperial");
@@ -50,5 +50,12 @@ describe("calc wording", () => {
     expect(both.wordsMetric).toBe("ld 361 mm vs 866 mm available");
     expect(imperialUnitIn(both.words)).not.toBeNull();
     expect(imperialUnitIn(both.wordsMetric)).toBeNull();
+  });
+
+  it("spells out what the sheet font cannot print", () => {
+    expect(printableCalcText("Vu 12 kip vs φVc 20 kip")).toBe("Vu 12 kip vs phi Vc 20 kip");
+    expect(printableCalcText("λ = 0.82, λn' = 2.1 in.; ℓ = 4.2 in.; t = ℓ·√(2Pu/(0.9·Fy·B·N))")).toBe("lambda = 0.82, lambda.n' = 2.1 in.; l = 4.2 in.; t = l·sqrt(2Pu/(0.9·Fy·B·N))");
+    const all = "÷≤−×ₓλ§°∞²γ·μφ√ℓψα—βρε…→✓✗–";
+    expect(unsupportedCharacters(printableCalcText(all))).toEqual([]);
   });
 });

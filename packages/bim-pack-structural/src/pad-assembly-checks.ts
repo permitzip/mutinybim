@@ -1,6 +1,6 @@
 import { bar, type BarSize } from "./aci-concrete";
 import { nutBearingArea, rodStressArea, WATER_PCF, type PadMethodId, type RodRow } from "./pad-assembly-basis";
-import type { PadNorm, PadSet } from "./pad-assembly-input";
+import type { ColumnShape, PadNorm, PadSet } from "./pad-assembly-input";
 import { spreadFooting, spreadFootingInputSchema, type SpreadFootingResult } from "./spread-footing";
 import { measure, say, type Measure, type Words } from "./calc-words";
 
@@ -209,7 +209,14 @@ export function minFilletWeld(thinner: number): number {
   return 0.3125;
 }
 
-export const weldLength = (d: number, bf: number, tf: number, tw: number): number => 2 * (2 * bf - tw) + 2 * (d - 2 * tf);
+/**
+ * Fillet length on the column's outline. W: both faces of both flanges and
+ * the web. Rectangular HSS: the outside perimeter less its corners, taken at
+ * ASTM A500's largest (3t) outside corner radius, the corners themselves not
+ * counted.
+ */
+export const weldLength = (d: number, bf: number, tf: number, tw: number, shape: ColumnShape = "W"): number =>
+  shape === "HSS_RECT" ? Math.max(2 * (d + bf) - 24 * tf, 0) : 2 * (2 * bf - tw) + 2 * (d - 2 * tf);
 
 export interface PlateBearing {
   readonly a1: number;
@@ -224,13 +231,18 @@ export function plateBearing(norm: PadNorm, g: PadGeom, fc: number): PlateBearin
   return { a1, root, phiPp: 0.65 * 0.85 * fc * a1 * root };
 }
 
-/** DG1 2nd ed. §3.1.2 required thickness for a concentric compression Pu. */
-export function dg1Thickness(n: number, b: number, d: number, bf: number, pu: number, phiPp: number, fy: number): { readonly m: number; readonly nn: number; readonly x: number; readonly lambda: number; readonly lambdaN: number; readonly l: number; readonly t: number } {
+/**
+ * DG1 required thickness for a concentric compression Pu. W: m = (N − 0.95d)/2,
+ * n = (B − 0.80bf)/2 and the yield-line λn'. Rectangular HSS: 0.95 times the
+ * depth and the width; for a tube λn' is not used (DG1 2nd ed. §3.1.3, 3rd ed. §4.3.1), so it is returned as 0.
+ */
+export function dg1Thickness(n: number, b: number, d: number, bf: number, pu: number, phiPp: number, fy: number, shape: ColumnShape = "W"): { readonly m: number; readonly nn: number; readonly x: number; readonly lambda: number; readonly lambdaN: number; readonly l: number; readonly t: number } {
+  const kb = shape === "HSS_RECT" ? 0.95 : 0.8;
   const mm = (n - 0.95 * d) / 2;
-  const nn = (b - 0.8 * bf) / 2;
+  const nn = (b - kb * bf) / 2;
   const x = phiPp > 0 ? ((4 * d * bf) / (d + bf) ** 2) * (pu / phiPp) : Infinity;
   const lambda = x >= 1 ? 1 : Math.min(1, (2 * Math.sqrt(x)) / (1 + Math.sqrt(1 - x)));
-  const lambdaN = (lambda * Math.sqrt(d * bf)) / 4;
+  const lambdaN = shape === "W" ? (lambda * Math.sqrt(d * bf)) / 4 : 0;
   const l = Math.max(mm, nn, lambdaN);
   return { m: mm, nn, x, lambda, lambdaN, l, t: pu > 0 ? l * Math.sqrt((2 * pu) / (0.9 * fy * b * n)) : 0 };
 }
@@ -459,35 +471,39 @@ export function evaluatePad(norm: PadNorm, g: PadGeom): PadEvaluation {
       bearing = b0;
       add({ key: "plate_bearing", group: "plate", label: "Concrete bearing under the plate", set: strength.find((s) => s.p === puMax)?.id ?? null, demand: puMax, capacity: b0.phiPp, quantity: "force", utilisation: puMax / b0.phiPp, methods: ["aisc_j8_bearing"], words: (w) => w`Pu ${k(puMax)} kip vs φcPp = 0.65 × 0.85·f'c·A1·√(A2/A1) = 0.65 × 0.85 × ${measure(fc, "psi", 0)} psi × ${measure(b0.a1, "in²", 1)} in² × ${fmt(b0.root, 3)} = ${k(b0.phiPp)} kip (√(A2/A1) ≤ 2)` });
       if (norm.mat.plateFy > 0) {
-        const d0 = dg1Thickness(g.n, g.b, d, bf, puMax, b0.phiPp, norm.mat.plateFy);
+        const d0 = dg1Thickness(g.n, g.b, d, bf, puMax, b0.phiPp, norm.mat.plateFy, norm.column.shape);
         dg1 = d0;
-        add({ key: "plate_thickness", group: "plate", label: "Plate thickness for bearing pressure", set: strength.find((s) => s.p === puMax)?.id ?? null, demand: d0.t, capacity: g.tp, quantity: "length", utilisation: d0.t / g.tp, methods: ["dg1_thickness"], words: (w) => w`m = ${L(d0.m)}, n = ${L(d0.nn)}, X = ${fmt(d0.x, 3)}, λ = ${fmt(d0.lambda, 3)}, λn' = ${L(d0.lambdaN)} in.; ℓ = ${L(d0.l)} in.; t_req = ℓ·√(2Pu/(0.9·Fy·B·N)) = ${L(d0.t, 3)} in. vs ${L(g.tp, 3)} in.` });
+        add({ key: "plate_thickness", group: "plate", label: "Plate thickness for bearing pressure", set: strength.find((s) => s.p === puMax)?.id ?? null, demand: d0.t, capacity: g.tp, quantity: "length", utilisation: d0.t / g.tp, methods: norm.column.shape === "W" ? ["dg1_thickness"] : ["dg1_thickness_hss"], words: (w) => norm.column.shape === "W" ? w`m = ${L(d0.m)}, n = ${L(d0.nn)}, X = ${fmt(d0.x, 3)}, λ = ${fmt(d0.lambda, 3)}, λn' = ${L(d0.lambdaN)} in.; ℓ = ${L(d0.l)} in.; t_req = ℓ·√(2Pu/(0.9·Fy·B·N)) = ${L(d0.t, 3)} in. vs ${L(g.tp, 3)} in.` : w`HSS: m = ${L(d0.m)}, n = ${L(d0.nn)} in. (λn' not used for a tube); ℓ = ${L(d0.l)} in.; t_req = ℓ·√(2Pu/(0.9·Fy·B·N)) = ${L(d0.t, 3)} in. vs ${L(g.tp, 3)} in.` });
       }
     }
     add({ key: "plate_min_thickness", group: "plate", label: "Plate at least the minimum thickness", set: null, demand: norm.plate.tMin, capacity: g.tp, quantity: "length", utilisation: norm.plate.tMin / g.tp, methods: ["plate_fit"], words: (w) => w`${L(g.tp, 3)} in. vs the ${L(norm.plate.tMin, 3)} in. design-criteria minimum` });
     const gapN = g.sN / 2 - d / 2;
-    add({ key: "rod_column_clearance", group: "plate", label: "Rods clear the column flanges", set: null, demand: crit.clearance, capacity: gapN, quantity: "length", utilisation: gapN > 0 ? crit.clearance / gapN : Infinity, methods: ["plate_fit"], words: (w) => w`sN/2 − d/2 = ${L(gapN)} in. vs ${L(crit.clearance)} in. clearance (washer and wrench room; a design criterion)` });
+    add({ key: "rod_column_clearance", group: "plate", label: norm.column.shape === "W" ? "Rods clear the column flanges" : "Rods clear the column walls", set: null, demand: crit.clearance, capacity: gapN, quantity: "length", utilisation: gapN > 0 ? crit.clearance / gapN : Infinity, methods: ["plate_fit"], words: (w) => w`sN/2 − d/2 = ${L(gapN)} in. vs ${L(crit.clearance)} in. clearance (washer and wrench room; a design criterion)` });
     const edgeN = (g.n - g.sN) / 2;
     const edgeB = (g.b - g.sB) / 2;
     add({ key: "plate_edge_distance", group: "plate", label: "Rod hole to plate edge", set: null, demand: crit.plateEdge, capacity: Math.min(edgeN, edgeB), quantity: "length", utilisation: Math.min(edgeN, edgeB) > 0 ? crit.plateEdge / Math.min(edgeN, edgeB) : Infinity, methods: ["plate_fit"], words: (w) => w`edge along N ${L(edgeN)} in., along B ${L(edgeB)} in. vs ${L(crit.plateEdge)} in.` });
     add({ key: "plate_hole", group: "plate", label: "Hole no larger than the table maximum", set: null, demand: crit.hole, capacity: g.rod.hole, quantity: "length", utilisation: crit.hole / g.rod.hole, methods: ["hole_table"], words: (w, metric) => w`hole ${L(crit.hole, 4)} in. vs ${L(g.rod.hole, 4)} in. for a ${metric ? w`${L(g.rod.da)}` : `${g.rod.label} in.`} rod (plate washer ${L(g.rod.washer, 2)} × ${L(g.rod.washerThickness, 4)} in.)` });
 
+    // Method lists that grow for a tube: its wall and its weld outline.
+    const hssWall: PadMethodId[] = norm.column.shape === "W" ? [] : ["hss_wall"];
+    const hssOutline: PadMethodId[] = norm.column.shape === "W" ? [] : ["hss_weld_outline"];
     // Welds.
     const thinner = Math.min(tf, g.tp);
     const wMin = minFilletWeld(thinner);
-    add({ key: "weld_min_size", group: "weld", label: "Fillet weld at least the Table J2.4 minimum", set: null, demand: wMin, capacity: g.weld, quantity: "length", utilisation: wMin / g.weld, methods: ["aisc_weld_min"], words: (w) => w`${L(g.weld, 4)} in. vs ${L(wMin, 4)} in. for a thinner part of ${L(thinner, 3)} in.` });
-    const lw = weldLength(d, bf, tf, tw);
+    add({ key: "weld_min_size", group: "weld", label: "Fillet weld at least the Table J2.4 minimum", set: null, demand: wMin, capacity: g.weld, quantity: "length", utilisation: wMin / g.weld, methods: ["aisc_weld_min", ...hssWall], words: (w) => w`${L(g.weld, 4)} in. vs ${L(wMin, 4)} in. for a thinner part of ${L(thinner, 3)} in.` });
+    const lw = weldLength(d, bf, tf, tw, norm.column.shape);
+    const outline = norm.column.shape === "W" ? "both faces of the flanges and the web" : "the tube's flat faces, corners left out";
     const perIn = 0.75 * 0.6 * norm.mat.fexx * 0.707;
     for (const s of strength.filter(supportedSet)) {
       const f = Math.hypot(shearOf(s), s.t) / lw;
       if (f === 0) continue;
       weldRequired = Math.max(weldRequired, f / perIn);
-      add({ key: `weld_strength:${s.id}`, group: "weld", label: `Column-to-plate weld, ${s.id}`, set: s.id, demand: f * lw, capacity: perIn * g.weld * lw, quantity: "force", utilisation: f / (perIn * g.weld), methods: ["aisc_weld_strength", "column_bearing_transfer"], words: (w) => w`√(V² + T²) = ${k(f * lw)} kip on ${L(lw, 1)} in. of fillet (both faces of the flanges and the web) vs 0.75 × 0.60·FEXX × 0.707 × ${L(g.weld, 4)} in. × L = ${k(perIn * g.weld * lw)} kip; compression bears (finished to bear)` });
+      add({ key: `weld_strength:${s.id}`, group: "weld", label: `Column-to-plate weld, ${s.id}`, set: s.id, demand: f * lw, capacity: perIn * g.weld * lw, quantity: "force", utilisation: f / (perIn * g.weld), methods: ["aisc_weld_strength", "column_bearing_transfer", ...hssWall, ...hssOutline], words: (w) => w`√(V² + T²) = ${k(f * lw)} kip on ${L(lw, 1)} in. of fillet (${outline}) vs 0.75 × 0.60·FEXX × 0.707 × ${L(g.weld, 4)} in. × L = ${k(perIn * g.weld * lw)} kip; compression bears (finished to bear)` });
     }
     for (const s of strength.filter((x) => supportedSet(x) && x.t > 0)) {
       const req = plateTensionRequired(norm, g, s.t / 2);
       tensionPlateRequired = Math.max(tensionPlateRequired, req.tReq);
-      add({ key: `plate_tension:${s.id}`, group: "plate", label: `Plate bending from rod tension, ${s.id}`, set: s.id, demand: req.tReq, capacity: g.tp, quantity: "length", utilisation: req.tReq / g.tp, methods: ["plate_tension_bending"], words: (w) => w`T per side ${k(s.t / 2)} kip at a = ${L(req.a)} in. from the flange face on b_eff = ${L(req.beff, 1)} in.: t_req = √(4·T·a/(0.9·Fy·b_eff)) = ${L(req.tReq, 3)} in. vs ${L(g.tp, 3)} in.` });
+      add({ key: `plate_tension:${s.id}`, group: "plate", label: `Plate bending from rod tension, ${s.id}`, set: s.id, demand: req.tReq, capacity: g.tp, quantity: "length", utilisation: req.tReq / g.tp, methods: ["plate_tension_bending"], words: (w) => w`T per side ${k(s.t / 2)} kip at a = ${L(req.a)} in. from the column face on b_eff = ${L(req.beff, 1)} in.: t_req = √(4·T·a/(0.9·Fy·b_eff)) = ${L(req.tReq, 3)} in. vs ${L(g.tp, 3)} in.` });
     }
     // OSHA 1926.755(a)(2): 300 lb 18 in. past the outer face of the column, each way.
     const mStrong = 300 * (18 + d / 2);

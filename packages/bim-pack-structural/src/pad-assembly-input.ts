@@ -1,3 +1,4 @@
+import { parseHssDesignation } from "./hss-designation";
 import { metricStockSizeText } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { z } from "zod";
@@ -125,17 +126,26 @@ export const padFootingAssemblyInputSchema = z
       .default({ lambda: 1, concrete_cracked: true }),
     column: z
       .object({
-        /** A wide-flange designation in the Structural catalogue ("W10X33"), or the four dimensions below. */
+        /**
+         * A wide-flange designation in the Structural catalogue ("W10X33"), a
+         * rectangular or square HSS designation ("HSS8X8X1/2", "HSS10X6X.375"),
+         * or the dimensions below. Round HSS and pipe are outside this calc.
+         */
         section: z.string().trim().max(40).optional(),
+        /** W: depth. HSS: overall depth Ht. */
         d: pos.optional(),
+        /** W: flange width. HSS: overall width B. */
         bf: pos.optional(),
         tf: pos.optional(),
         tw: pos.optional(),
+        /** HSS design wall thickness. Left out, it is 0.93 × the nominal wall of the designation (AISC 360-22 B4.2, ERW). */
+        t: pos.optional(),
         /** 0: the column depth d runs along the footing's x; 90: along y. */
         orientation_deg: z.number().finite().default(0),
         /** The column centre from the footing centre, along the footing's x and y; anything but zero is outside this calc. */
         offset_x: z.number().finite().default(0),
         offset_y: z.number().finite().default(0),
+        /** "W" (wide flange) or "HSS" (rectangular or square tube). An HSS designation sets it. */
         shape: z.string().trim().default("W"),
       })
       .strict()
@@ -275,10 +285,14 @@ export interface PadNorm {
     readonly cracked: boolean;
   };
   readonly column: {
+    /** W: flanges and web. HSS_RECT: a rectangular or square tube of wall t (tf and tw then both hold t). */
+    readonly shape: ColumnShape;
     readonly d: number | null;
     readonly bf: number | null;
     readonly tf: number | null;
     readonly tw: number | null;
+    /** HSS design wall thickness; null for a W. */
+    readonly t: number | null;
     readonly orientation: 0 | 90;
     readonly designation: string | null;
     readonly dimsFrom: "input" | "catalogue" | null;
@@ -406,12 +420,35 @@ export function normalisePadInput(p: PadParsed): PadNorm {
   let tw = l(col.tw) ?? null;
   let dimsFrom: "input" | "catalogue" | null = d !== null && bf !== null && tf !== null && tw !== null ? "input" : null;
   let designation: string | null = col.section ?? null;
-  if (col.shape.toUpperCase() !== "W" || (col.section && !/^W/i.test(col.section))) unsupported.push(`Column shape "${col.shape}", section "${col.section ?? "unspecified"}": only wide-flange (W) columns are designed; HSS, pipe and other shapes are outside this calc.`);
-  if (dimsFrom === null && col.section !== undefined) {
+  const hss = col.section !== undefined ? parseHssDesignation(col.section) : null;
+  const shapeWord = col.shape.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  const roundHss = hss?.shape === "HSS_ROUND" || shapeWord === "HSS_ROUND" || shapeWord === "ROUND_HSS" || shapeWord === "PIPE";
+  const shape: ColumnShape | null = roundHss ? null : hss ? "HSS_RECT" : shapeWord === "W" ? "W" : shapeWord === "HSS" || shapeWord === "HSS_RECT" || shapeWord === "HSS_SQUARE" ? "HSS_RECT" : null;
+  let t: number | null = l(col.t) ?? null;
+  if (roundHss) unsupported.push(`Column ${hss?.designation ?? `shape "${col.shape}"`}: round HSS and pipe columns are outside this calc (Design Guide 1, 3rd ed., leaves round sections out of its scope). Only W and rectangular or square HSS columns are designed.`);
+  else if (shape === null) unsupported.push(`Column shape "${col.shape}": only wide-flange (W) and rectangular or square HSS columns are designed; round HSS, pipe, channels, angles and built-up shapes are outside this calc.`);
+  else if (shape !== "W") {
+    // A tube: the outside dimensions from the designation unless given; one wall thickness serves as tf and tw.
+    if (hss) {
+      d = d ?? hss.d;
+      bf = bf ?? hss.bf;
+      designation = hss.designation;
+      if (t === null) {
+        t = 0.93 * hss.tNominal;
+        notes.push(`HSS design wall ${(0.93 * hss.tNominal).toFixed(3)} in. = 0.93 × the ${hss.tNominal.toFixed(3)} in. nominal wall (AISC 360-22 B4.2, ERW tube). Give column.t for an A1085 or SAW tube, whose design wall is the nominal wall.`);
+      }
+    }
+    tf = t;
+    tw = t;
+    dimsFrom = d !== null && bf !== null && t !== null ? (hss ? "catalogue" : "input") : null;
+    if (dimsFrom === null) missing.push("column Ht (d), B (bf) and wall t (or an HSS designation such as HSS8X8X1/2)");
+  } else if (/^HSS|^PIPE/i.test(col.section ?? "")) {
+    unsupported.push(`Column section "${col.section}" is not a designation this calc reads: give a rectangular or square HSS as HSS8X8X1/2 or HSS10X6X.375.`);
+  } else if (dimsFrom === null && col.section !== undefined) {
     const row = sectionById(col.section);
     if (!row) {
       if (/^W/i.test(col.section)) missing.push(`column dimensions d, bf, tf, tw ("${col.section}" is not in the Structural catalogue)`);
-      else unsupported.push(`Column section "${col.section}" is not a wide flange: only W columns are designed.`);
+      else unsupported.push(`Column section "${col.section}" is neither a wide flange nor an HSS: only W and rectangular or square HSS columns are designed.`);
     } else {
       d = d ?? to(row.depth, "in");
       bf = bf ?? to(row.flangeWidth, "in");
@@ -492,7 +529,7 @@ export function normalisePadInput(p: PadParsed): PadNorm {
       fexx,
       cracked: mat.concrete_cracked,
     },
-    column: { d, bf, tf, tw, orientation: orientation ?? 0, designation, dimsFrom },
+    column: { shape: shape ?? "W", d, bf, tf, tw, t: shape === "W" ? null : t, orientation: orientation ?? 0, designation, dimsFrom },
     footing: {
       bx: lock(L(f.width_x)),
       by: lock(L(f.width_y)),
@@ -543,3 +580,8 @@ export function normalisePadInput(p: PadParsed): PadNorm {
 }
 
 export { rodRow };
+
+/** The column cross-section families this calc designs. */
+export type ColumnShape = "W" | "HSS_RECT";
+
+export { parseHssDesignation };

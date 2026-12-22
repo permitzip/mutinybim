@@ -105,3 +105,29 @@ const METRIC_WORDS = wordsIn("metric");
 export function say(line: (w: Words, metric: boolean) => string): { readonly words: string; readonly wordsMetric: string } {
   return { words: line(IMPERIAL_WORDS, false), wordsMetric: line(METRIC_WORDS, true) };
 }
+
+/**
+ * Calc wording as the sheet font prints it. The drawing font has no Greek
+ * letters, no √ and no ℓ (see the kernel's `unsupportedCharacters`), so they
+ * are spelled out: "φVc" → "phi Vc", "λn'" → "lambda.n'", "√(A2/A1)" →
+ * "sqrt(A2/A1)", "ψc,N" → "psi_c,N". μ, ×, ·, ≤ and ² print as they are.
+ */
+export function printableCalcText(text: string): string {
+  return text
+    .replace(/φ/g, "phi ")
+    .replace(/λn'/g, "lambda.n'")
+    .replace(/λ/g, "lambda")
+    .replace(/√/g, "sqrt")
+    .replace(/ℓ/g, "l")
+    .replace(/ψ/g, "psi_")
+    .replace(/α/g, "alpha_")
+    .replace(/β/g, "beta_")
+    .replace(/γ/g, "gamma_")
+    .replace(/ρ/g, "rho_")
+    .replace(/ε/g, "eps_")
+    .replace(/∞/g, "inf")
+    .replace(/ₓ/g, "x")
+    .replace(/✓/g, "OK")
+    .replace(/✗/g, "NG")
+    .replace(/ {2,}/g, " ");
+}

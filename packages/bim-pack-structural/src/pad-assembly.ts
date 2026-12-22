@@ -8,7 +8,7 @@ import { spreadFooting, spreadFootingInputSchema } from "./spread-footing";
 
 /**
  * `struct.pad_footing_assembly`: one isolated rectangular pad footing under
- * one steel wide-flange column on a base plate with four cast-in anchor rods,
+ * one steel wide-flange (W) or rectangular or square HSS column on a base plate with four cast-in anchor rods,
  * designed or checked together from reaction sets the engineer supplies.
  *
  * Modes. auto: anything the input gives is a lock; the rest is sized in the
@@ -55,6 +55,11 @@ export interface PadCheckRow {
   readonly words: string;
   /** The same equation in SI units (mm, kN, kN·m, MPa, kPa); coefficients and ratios unchanged. A metric model's sheet prints this. */
   readonly wordsMetric: string;
+}
+
+/** A numeric pass under an unconfirmed method is still unverified in the editor and on paper. */
+export function padCheckStatus(row: PadCheckRow): "pass" | "fail" | "unverified" {
+  return row.status === "pass" && row.methods.some((method) => method.evidence === "unconfirmed") ? "unverified" : row.status;
 }
 
 export interface PadAssemblyDetail {
@@ -567,7 +572,7 @@ export function runPadAssembly(input: PadParsed, options: PadEngineOptions = {})
   issues.push({
     severity: "info",
     message:
-      "Scope: one concentric pad, one W column square to it, a 2 × 2 cast-in rod group, gravity reaction sets with shear. Not designed: base moments, torsion, footing flexure under uplift (top bars), pedestals, shear lugs, seismic detailing, partial soil contact, combined or strap footings. The plate is checked with the rigid-plate DG1 method; rod tension bending of the plate uses an effective-width model.",
+      "Scope: one concentric pad, one W or rectangular HSS column square to it, a 2 × 2 cast-in rod group, gravity reaction sets with shear. Not designed: base moments, torsion, footing flexure under uplift (top bars), pedestals, shear lugs, seismic detailing, partial soil contact, combined or strap footings. The plate is checked with the rigid-plate DG1 method; rod tension bending of the plate uses an effective-width model.",
     cite: [],
   });
   return { values, steps, issues, detail: r };
@@ -579,7 +584,7 @@ export const PAD_ASSEMBLY_CALC = defineCalc({
   domain: "struct",
   title: "Pad footing, base plate and anchor rods (ACI 318-19, AISC 360-22 / DG1)",
   summary:
-    "One isolated pad footing under a steel W column on a base plate with four cast-in anchor rods, designed (auto) or checked together from engineer-supplied service and strength reaction sets: gross or net soil bearing with self-weight, soil cover and dead and live surcharge, sliding, uplift and overturning, punching, one-way shear and flexure both ways, reinforcement, J8 concrete bearing, DG1 plate thickness, welds, friction or rod shear transfer (DG1-3 Eq. 4-30), AISC J3.7–J3.8 rod tension and shear, and the ACI 318-19 Chapter 17 rod checks. Defaults follow Tekla Structural Designer 2026 (US): moment and shear sections at the column face, λs applied, soil over the footing less the column; `code` selects the ACI 318-19 13.2.7 plate-midway section or neglects λs. Status PASS, FAIL, INCOMPLETE INPUTS, UNSUPPORTED or UNVERIFIED; never PASS with a missing, unsupported or unconfirmed check.",
+    "One isolated pad footing under a steel W or rectangular/square HSS column on a base plate with four cast-in anchor rods, designed (auto) or checked together from engineer-supplied service and strength reaction sets: gross or net soil bearing with self-weight, soil cover and dead and live surcharge, sliding, uplift and overturning, punching, one-way shear and flexure both ways, reinforcement, J8 concrete bearing, DG1 plate thickness, welds, friction or rod shear transfer (DG1-3 Eq. 4-30), AISC J3.7–J3.8 rod tension and shear, and the ACI 318-19 Chapter 17 rod checks. Defaults follow Tekla Structural Designer 2026 (US): moment and shear sections at the column face, λs applied, soil over the footing less the column; `code` selects the ACI 318-19 13.2.7 plate-midway section or neglects λs. Status PASS, FAIL, INCOMPLETE INPUTS, UNSUPPORTED or UNVERIFIED; never PASS with a missing, unsupported or unconfirmed check.",
   codeFamily: null,
   needsModel: false,
   input: padFootingAssemblyInputSchema,

@@ -131,7 +131,11 @@ describe("pad footing assembly: a straightforward check", () => {
   });
 
   it("cannot make a tubular column a W section by entering four dimensions", () => {
-    expect(run({ column: { section: "HSS8X8X1/4", d: 8, bf: 8, tf: 0.25, tw: 0.25 } }).unsupported.join(" ")).toMatch(/only wide-flange/);
+    // A tube is designed as a tube: DG1's HSS plate method on its design wall, never the W method with the typed flanges.
+    const tube = run({ column: { section: "HSS8X8X1/4", d: 8, bf: 8, tf: 0.25, tw: 0.25 } });
+    expect(tube.checks.find((c) => c.key === "plate_thickness")?.methods.map((m) => m.id)).toEqual(["dg1_thickness_hss"]);
+    expect(tube.notes.join(" ")).toMatch(/HSS design wall 0\.233 in\./);
+    expect(run({ column: { section: "HSS6.625X0.280" } }).unsupported.join(" ")).toMatch(/round HSS and pipe columns are outside this calc/);
   });
 
   it("never says PASS when a required check is missing", () => {

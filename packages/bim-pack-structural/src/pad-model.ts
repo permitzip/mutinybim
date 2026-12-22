@@ -208,7 +208,7 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
     column.section = section;
     read.push(`column section ${section} (column ${col.id})`);
   }
-  if (!column.section && column.d === undefined) notes.push(`Column ${col.id} names no section; give column d, bf, tf and tw.`);
+  if (!column.section && column.d === undefined) notes.push(`Column ${col.id} names no section; give a W designation or column d, bf, tf and tw, or an HSS designation (HSS8X8X1/2) or shape "HSS" with d, bf and t.`);
   const footing: Record<string, unknown> = { ...(base.footing ?? {}) };
   const plate: Record<string, unknown> = { ...(base.plate ?? {}) };
   const anchors: Record<string, unknown> = { ...(base.anchors ?? {}) };

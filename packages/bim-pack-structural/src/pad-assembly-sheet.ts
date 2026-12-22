@@ -1,11 +1,12 @@
 import type { CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { printableCalcText } from "./calc-words";
 import { statedFootingThicknessMm } from "./bodies";
 import { padStaleOf } from "./pad-model";
 import { padCalcRecordFor } from "./pad-calc-record";
 import { unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { readAnchorAssembly } from "./anchorage";
 import { fmt } from "./aci-concrete";
-import { PAD_ASSEMBLY_CALC_ID, designPadAssembly } from "./pad-assembly";
+import { PAD_ASSEMBLY_CALC_ID, designPadAssembly, padCheckStatus } from "./pad-assembly";
 import { padFootingAssemblyInputSchema } from "./pad-assembly-input";
 
 /**
@@ -183,8 +184,8 @@ export function padAssemblySheetSpec(model: ModelState, request: { readonly subj
       {
         title: "Checks",
         headers: ["Check", "Set", "Demand vs capacity", "D/C", "", "Method"],
-        // Sheet fonts carry no φ: spell it out on paper.
-        rows: r.checks.map((c) => [c.label, c.set ?? "", (metricWords ? c.wordsMetric : c.words).replace(/φ/g, "phi "), fmt(c.utilisation, 2), c.status === "pass" ? (c.methods.some((x) => x.evidence === "unconfirmed") ? "UNVERIFIED" : "OK") : "NG", c.methods.map((x) => x.reference).join("; ")]),
+        // Sheet fonts carry no Greek letters, √ or ℓ: spell them out on paper.
+        rows: r.checks.map((c) => [printableCalcText(c.label), c.set ?? "", printableCalcText(metricWords ? c.wordsMetric : c.words), fmt(c.utilisation, 2), ({ pass: "OK", fail: "NG", unverified: "UNVERIFIED" })[padCheckStatus(c)], printableCalcText(c.methods.map((x) => x.reference).join("; "))]),
       },
     ],
     result: { key: "max_utilisation", label: `Largest D/C (${r.status}${stale ? ", stale design rechecked" : ""})` },
