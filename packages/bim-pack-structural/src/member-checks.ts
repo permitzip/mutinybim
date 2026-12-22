@@ -1,9 +1,10 @@
-import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { clipPolygonToConvex, convexHullCcw, fineLengthText, instanceMaterialId, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel/types";
 import { deepestOverlap, distance, effectiveRuleParams, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
 import { beamEndColumn, BEARING_SLACK_MM } from "./load-path";
-import { sectionById } from "./sections";
+import { STRUCTURAL_MATERIAL } from "./materials";
+import { isPrecastSection, memberSectionById, sectionById } from "./sections";
 
 /**
  * Structure against structure (#1226): the coordination check's clash rules
@@ -293,6 +294,16 @@ function isRolledSteel(el: Extract<BimElement, { kind: "beam" }>): boolean {
   return el.classId === "struct.beam_steel" || sectionById(section) !== null;
 }
 
+/** Advice only. A material is no evidence of a framed end. Keep measuring
+ * generic steel shapes, and never let a finish override a precast section. */
+function steelSeatReview(el: Extract<BimElement, { kind: "beam" }>): boolean {
+  if (el.classId === "struct.beam_precast") return false;
+  const section = el.values?.["struct.section"];
+  if (isPrecastSection(memberSectionById(typeof section === "string" ? section : el.sectionName))) return false;
+  const material = instanceMaterialId(el);
+  return isRolledSteel(el) || material === "steel" || material === STRUCTURAL_MATERIAL.steelA992 || material === STRUCTURAL_MATERIAL.steelPrimer;
+}
+
 /** Ranges of `f` with axis `k` set to [a, b]. */
 function withRange(f: MemberFrame, k: MemberAxis, a: number, b: number): MemberRanges {
   return f.ranges.map((r, i) => (i === k ? [a, b] : r)) as unknown as MemberRanges;
@@ -458,12 +469,19 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
   for (const { end, support, at } of measured.ends) {
     if (support.kind === "seat") {
       if (support.lengthMm >= required - EPS_MM) continue;
+      const steel = steelSeatReview(el);
+      const contact = `${name} bears ${depthText(support.lengthMm, units)} on ${nameOf(ctx, support.supportId)} at its ${end}`;
+      const threshold = depthText(required, units, "up");
       const short = lengthText(required - support.lengthMm, units, { round: "up" });
       const basis = ratio > 0 ? ` (clear span/${ratio}, at least ${depthText(minMm, units)})` : "";
       ctx.emit({
         rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: end,
-        message: clip(`${name} bears ${depthText(support.lengthMm, units)} on ${nameOf(ctx, support.supportId)} at its ${end}; it needs ${depthText(required, units, "up")}${basis}`),
-        fix: { tool: "bim_run_script", hint: clip(`lengthen ${name} or widen its seat by at least ${short}`, 120) },
+        message: clip(steel
+          ? `${contact}. Below screening threshold ${threshold}. Review the steel connection.`
+          : `${contact}; it needs ${threshold}${basis}`),
+        fix: { tool: "bim_run_script", hint: steel
+          ? "Verify the steel connection and load path against its detail. The precast criterion cannot size this seat."
+          : clip(`lengthen ${name} or widen its seat by at least ${short}`, 120) },
       });
       continue;
     }
@@ -610,6 +628,7 @@ export function bearingLengthRule(pack: string): RuleDef {
     scope: "element",
     kinds: ["beam"],
     params: BEARING_PARAMS,
+    limits: "The ACI criterion is for precast seats. A short overlap on a steel member calls for connection review. The threshold does not establish steel connection capacity.",
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };
