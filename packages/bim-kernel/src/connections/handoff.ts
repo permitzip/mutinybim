@@ -234,11 +234,11 @@ export function resolveServiceHandoffs(elements: Elements, opts: ServiceHandoffO
   return handoffs;
 }
 
-function readTotals(
-  totals: ReadonlyMap<string, NetworkQuantities> | Readonly<Record<string, NetworkQuantities>>,
-  elementId: string,
-): NetworkQuantities | undefined {
-  return totals instanceof Map ? totals.get(elementId) : (totals as Readonly<Record<string, NetworkQuantities>>)[elementId];
+type UpstreamTotals = ReadonlyMap<string, NetworkQuantities> | Readonly<Record<string, NetworkQuantities>>;
+
+// Readonly maps may come from another realm. A record can have an element named "get".
+function isTotalsMap(totals: UpstreamTotals): totals is ReadonlyMap<string, NetworkQuantities> {
+  return typeof totals.get === "function";
 }
 
 /**
@@ -251,13 +251,14 @@ function readTotals(
  */
 export function transferQuantitiesAcrossHandoffs(
   handoffs: readonly ServiceHandoff[],
-  upstreamTotals: ReadonlyMap<string, NetworkQuantities> | Readonly<Record<string, NetworkQuantities>>,
+  upstreamTotals: UpstreamTotals,
   opts: HandoffTransferOptions = {},
 ): Map<string, NetworkQuantities> {
   const transferred = new Map<string, Record<string, number>>();
 
+  const isMap = isTotalsMap(upstreamTotals);
   for (const handoff of handoffs) {
-    const dynamic = readTotals(upstreamTotals, handoff.fromElementId);
+    const dynamic = isMap ? upstreamTotals.get(handoff.fromElementId) : upstreamTotals[handoff.fromElementId];
     const merged: Record<string, number> = { ...handoff.quantities };
     if (dynamic) {
       for (const [k, v] of Object.entries(dynamic)) {

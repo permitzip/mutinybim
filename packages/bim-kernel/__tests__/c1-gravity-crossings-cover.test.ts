@@ -7,6 +7,7 @@
  * - Surface cover-depth & trench-depth evaluation along sloped / vertically-offset segments
  * - Cross-service boundary handoffs & quantity propagation
  */
+import { runInNewContext } from "node:vm";
 import { performance } from "node:perf_hooks";
 import { asElementId, surfaceProfileAlong, type BimElement, type Level, type MepSystem, type PartInstance, type RunSegment, type ServiceLink } from "../src";
 import {
@@ -652,6 +653,11 @@ describe("cross-service boundary handoffs and quantity transfer", () => {
       peak_gpm: 60,
       flow_gpm: 120,
     });
+
+    // A readonly map supplied by another realm has a different Map constructor.
+    const otherRealm: typeof upstreamTotals = runInNewContext("new Map(entries)", { entries: [...upstreamTotals] });
+    expect(transferQuantitiesAcrossHandoffs(handoffs, otherRealm)).toEqual(transferred);
+    expect(transferQuantitiesAcrossHandoffs(handoffs, { ...Object.fromEntries(upstreamTotals), get: {} })).toEqual(transferred);
 
     // Optional mapQuantities converts gpm -> cfs cleanly across the boundary.
     const GPM_PER_CFS = 448.831;

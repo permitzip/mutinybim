@@ -149,7 +149,7 @@ const wallReads = new WeakMap<object, Map<string, WallRead>>();
 
 function rememberWall(scope: object, sourceId: string, read: WallRead): void {
   let reads = wallReads.get(scope);
-  if (!reads) wallReads.set(scope, (reads = new Map()));
+  if (!reads) wallReads.set(scope, (reads = new Map<string, WallRead>()));
   reads.set(sourceId, read);
 }
 
@@ -2641,7 +2641,7 @@ const typeParameterReads = new WeakMap<readonly ImportProduct[], Map<string, Typ
 function typeParameters(ctx: ImportRuleContext, p: ImportProduct, category: PartCategory, typeName: string): TypeParameters {
   const siblings = ctx.sameType(p);
   let reads = typeParameterReads.get(siblings);
-  if (!reads) typeParameterReads.set(siblings, (reads = new Map()));
+  if (!reads) typeParameterReads.set(siblings, (reads = new Map<string, TypeParameters>()));
   const readKey = `${category}\n${typeName}`;
   const had = reads.get(readKey);
   if (had) return had;
