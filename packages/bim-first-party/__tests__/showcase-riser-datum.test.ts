@@ -6,6 +6,7 @@
  * the datum as one piece, and an 8" branch is tapped 6" above the datum line.
  */
 import { buildSheetSceneFor, levelElevationOf, sheetProof, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { checkRouteLegs } from "@permitzip/bim-kernel/rated-routes";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
@@ -65,6 +66,23 @@ describe("Showcase M-204: a supply riser through a datum level", () => {
     const page = buildSheetSceneFor(m, RISER_DATUM_SHEET, options);
     expect(page.primitives.some(p => p.kind === "text" && /branch at rated walls/i.test(p.text))).toBe(true);
     expect(sheetProof(m, RISER_DATUM_SHEET, options).findings).toEqual([]);
+  });
+
+  it("keeps both example walls on M-204 and out of the building inventory", () => {
+    const walls = ["m204-barrier", "m204-low-wall"];
+    const group = "group-m204-riser-datum";
+    for (const id of walls) expect(m.elements[id]).toMatchObject({ kind: "wall", groupId: group });
+    const section = m.elements[RISER_BRANCH_SECTION];
+    expect(section?.kind === "view" && section.props?.groupDisplay?.[group]).toBe("show");
+    for (const id of ["view-sched-walls", "view-sched-campus-takeoff", "view-quantity-handoff"]) {
+      const view = m.elements[id];
+      if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error("Missing schedule " + id);
+      const rows = openScheduleWithFallback(m, view.props.scheduleV2, { viewId: id, revision: m.revision }).rows();
+      const ids = rows.rowElementIds?.flat() ?? rows.elementIds;
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.filter(wall => walls.includes(wall))).toEqual([]);
+    }
+    expect(sheetProof(m, "sheet-a103").counts.viewport_overhang).toBe(0);
   });
 
   it("keeps the isolated riser off the two building air schematics", () => {

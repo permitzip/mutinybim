@@ -54,9 +54,21 @@ it("samples the wall base and the sloping leg at each crossing", () => {
     const run = m.head.elements["slope-s1"];
     if (run?.kind !== "run_segment") throw new Error("Missing sloped test leg");
     const sloped = { ...run, end: { ...run.end, z: 3700 } };
-    const model = { ...m.head, elements: { ...m.head.elements, [run.id]: sloped } };
     // At 2 m the centre is 2.8 m high. At 6 m even the underside clears 3.2 m.
-    expect(checkRouteLegs(model, [run.id])[0]?.hits.map(h => h.hostId)).toEqual(["fire"]);
+    for (const reverse of [false, true]) {
+      const leg = reverse ? { ...sloped, start: sloped.end, end: sloped.start } : sloped;
+      const stored = { ...m.head, elements: { ...m.head.elements, [run.id]: leg } };
+      expect(checkRouteLegs(stored, [run.id])[0]?.hits.map(h => h.hostId)).toEqual(["fire"]);
+      // No stored run while drawing. The same line on either datum must agree.
+      for (const [levelId, shift] of [["L1", 0], ["L2", 4000]] as const) {
+        const preview = checkRouteSpan(m.head, {
+          ...air, levelId, start: leg.start, end: leg.end, riseMm: leg.end.z - leg.start.z,
+          bottomMm: 2350 - shift, topMm: 3850 - shift,
+        });
+        if (isPackRefusal(preview)) throw new Error(preview.refused);
+        expect(preview.map(hit => hit.hostId)).toEqual(["fire"]);
+      }
+    }
     m.ok({ type: "create_element", kind: "wall", elementId: "raised", levelId: "L1", size: { heightMm: 500, thicknessMm: 100 },
       placement: { kind: "line", start: { x: 4000, y: -2000 }, end: { x: 4000, y: 2000 } }, baseOffsetMm: 3200,
       values: { [FIRE_RESISTANCE_KEY]: 1 } });

@@ -8,6 +8,8 @@ const IN = 25.4;
 const X0 = 290_000;
 const Y0 = 274_000;
 
+const RISER_DATUM_GROUP = "group-m204-riser-datum";
+export const EXCLUDE_RISER_DATUM = { path: "group_id", op: "not_equals", value: RISER_DATUM_GROUP } as const;
 export const RISER_DATUM_SYSTEM = "sys-m204-riser-datum";
 /** The supply riser: a 12" round duct on Level 1 rising through the L1 Ceiling datum and Level 2. */
 export const RISER_DATUM_PREFIX = "m204-sa";
@@ -62,7 +64,7 @@ export function showcaseRiserDatumRuns(model: ModelState): readonly Command[] {
 
 /** The sheet, its elevation and plan, and its note, with every piece kept to those views. Run after `showcaseRiserDatumRuns`. */
 export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
-  const groupId = "group-m204-riser-datum";
+  const groupId = RISER_DATUM_GROUP;
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "run_segment" || el.kind === "run_fitting" || el.kind === "wall") && /^m204-/.test(el.id))
     .map((el) => el.id);
