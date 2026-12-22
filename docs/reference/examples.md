@@ -19654,6 +19654,29 @@ export default defineScript({
 });
 ```
 
+## Resolve sheet numbers before titles
+
+Previews two temporary sheets. DEMO-B selects the numbered sheet even when the first title matches.
+
+Run it: `npm run example -- resolve-sheet-number --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/resolve-sheet-number.ts`](../../packages/bim-script/examples/resolve-sheet-number.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const title = documents.sheet(ctx, { number: "DEMO-A", name: "DEMO-B" });
+    const number = documents.sheet(ctx, { number: "DEMO-B", name: "Number wins" });
+    const selected = documents.renderSheet(ctx, " demo-b ");
+    ctx.report("Sheet number before title", { title, number, selected: selected.targetId });
+  },
+});
+```
+
 ## Wall-to-roof junctions
 
 Checks an uncovered span in plan with checks.clashReport({ types: ["junctions"] }) and verifies the repair, then shows a wall bound to a gable roof peaking under its off-centre ridge.
