@@ -36,6 +36,13 @@ describe("unresolved steel beam sections", () => {
     });
   });
 
+  it("keeps the missing clash geometry warning visible with a long section name", () => {
+    const member = { ...beam, sectionName: "UNLISTED-" + "X".repeat(180) };
+    const warning = beamSectionUnresolved(model, member);
+    expect(warning?.message).toMatch(/UNLISTED-.*clash geometry is omitted/);
+    expect(warning?.message.length).toBeLessThanOrEqual(160);
+  });
+
   it("locates the warning at the beam start above the roof level, including its offset", () => {
     const frame = twoBayFrame({ beamSection: "UNKNOWN" });
     const original = frame.elements.B1;
@@ -51,7 +58,7 @@ describe("unresolved steel beam sections", () => {
     const emit = jest.fn();
     BEAM_SECTION_UNRESOLVED_RULE.run({ model, emit } as never, beam);
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({
-      fix: { tool: "bim_set_element", hint: expect.stringContaining("struct.section") },
+      fix: { tool: "bim_run_script", hint: expect.stringMatching(/building\.setSection.*struct\.section/) },
       rule: "struct.beam_section_unresolved",
       severity: "warning",
       elementIds: ["sample"],

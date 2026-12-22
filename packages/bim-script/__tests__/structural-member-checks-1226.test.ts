@@ -245,6 +245,14 @@ describe("#1226 struct.bearing_length", () => {
     await expect(exec(typed, inspect(["beam"]))).rejects.toThrow(/steel-type.*element_type/);
     const { output } = await exec(typed, inspect(["beam", "element_type"]));
     expect(brief(report<ClashReport>(output, "sections"))).toEqual([expect.stringContaining("UNKNOWN")]);
+
+    // The repair suggested by the warning is an instance change, never a silent type edit.
+    const fixed = await exec(typed, defineScript({ kind: "layout", parameters: {}, reads: { levels: true, kinds: ["beam", "element_type"] }, run(ctx) {
+      building.setSection(ctx, "steel", "W14X22");
+    } }));
+    expect(fixed.model.elements["steel-type"]).toEqual(type);
+    const checked = await exec(fixed.model, inspect(["beam", "element_type"]));
+    expect(brief(report<ClashReport>(checked.output, "sections"))).toEqual([]);
   });
 
   it("uses the tee type ahead of a stale steel name for both seats, and requires a partial read to carry that type", async () => {

@@ -127,7 +127,10 @@ export function beamSectionUnresolved(model: ModelState, el: BimElement): Struct
   const levelId = placement?.levelId ?? "";
   const level = model.elements[levelId];
   const levelName = level?.kind === "level" ? level.name : levelId || "Unknown level";
-  const label = `Beam ${el.id}`;
+  // Keep the safety consequence visible even for long imported identifiers.
+  // elementIds retains the complete ID for selection and editing.
+  const short = (text: string) => text.length > 44 ? text.slice(0, 43) + "…" : text;
+  const label = `Beam ${short(el.id)}`;
   const raw = sectionName ?? elementTypeValue(model.elements, el, STRUCT_KEYS.section);
   const section = sectionName ?? (raw !== undefined && typeof raw !== "string" ? "(invalid non-text value)" : "(not set)");
   const zMm = (level?.kind === "level" ? level.elevationMm : 0) + (placement?.kind === "line" ? placement.startOffsetMm : 0);
@@ -137,7 +140,7 @@ export function beamSectionUnresolved(model: ModelState, el: BimElement): Struct
     severity: "warning",
     elementIds: [el.id],
     at: { level: levelName, x_ft: el.start.x / FT, y_ft: el.start.y / FT, z_ft: zMm / FT },
-    message: `${label} section "${section}" isn't in the steel catalogue; clash geometry is omitted`.slice(0, 160),
-    fix: { tool: "bim_set_element", hint: `set ${label}'s struct.section to a supported steel section` },
+    message: `${label} section "${short(section)}" is unresolved. Its clash geometry is omitted.`,
+    fix: { tool: "bim_run_script", hint: "Verify the steel section, then preview building.setSection for this beam's struct.section." },
   };
 }
