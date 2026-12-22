@@ -100,6 +100,16 @@ it.each(["jest." + "mock('x')", "jest." + "spyOn(kernel, 'relocate')", "jest\n  
   expect(touchesBuild("jest.fn(); jest.useFakeTimers();")).toBe(false);
 });
 
+it("copies reserved field names as own data without changing the record prototype", () => {
+  const shared = Object.freeze({ label: "same part" });
+  const source = { ["__proto__"]: shared, other: shared };
+  const copy = unpack(pack(source));
+  expect(Object.getPrototypeOf(copy)).toBe(Object.prototype);
+  expect(Object.keys(copy)).toEqual(Object.keys(source));
+  expect(copy["__proto__"]).toBe(copy.other);
+  expect(Object.isFrozen(copy.other)).toBe(true);
+});
+
 it("keeps what JSON would change", () => {
   const twice = Object.freeze({ x: -0 });
   const original = { z: undefined, a: NaN, twice: [twice, twice], gap: [undefined, -0], length: 3 };

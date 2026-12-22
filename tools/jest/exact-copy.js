@@ -42,7 +42,12 @@ export function unpack(bytes) {
     if (copy) return copy;
     copy = Array.isArray(value) ? new Array(value.length) : {};
     made.set(value, copy);
-    for (const key of Object.keys(value)) copy[key] = remake(value[key]);
+    for (const key of Object.keys(value)) {
+      const child = remake(value[key]);
+      // An own field with this spelling is data. Assignment would call the inherited setter.
+      if (key === "__proto__") Object.defineProperty(copy, key, { value: child, enumerable: true, writable: true, configurable: true });
+      else copy[key] = child;
+    }
     return copy;
   };
   const data = remake(saved.data);
