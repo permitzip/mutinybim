@@ -1,5 +1,6 @@
 'use client'
 
+import { isReadonlyArray } from '../../contracts/is-readonly-array'
 import { useEffect, useMemo, useState } from 'react'
 import { isReferencePlan, modelLevels, sheetViewports, type ModelState, type Sheet, type Level, type SheetReference, type ViewBackgrounds, type ViewElement } from '@permitzip/bim-kernel'
 import { getDeviceBudgets } from '@permitzip/bim-viewer-3d/startup'
@@ -70,8 +71,8 @@ async function fetchBackgrounds(port: ViewBackgroundsPort, projectId: string, re
     const message = typeof body === 'object' && body !== null && 'error' in body ? String(body.error) : `HTTP ${res.status}`
     throw new Error(message)
   }
-  const backgrounds = typeof body === 'object' && body !== null && 'backgrounds' in body && Array.isArray(body.backgrounds) ? body.backgrounds : []
-  const skipped = typeof body === 'object' && body !== null && 'skipped' in body && Array.isArray(body.skipped) ? body.skipped : []
+  const backgrounds = typeof body === 'object' && body !== null && 'backgrounds' in body && isReadonlyArray(body.backgrounds) ? body.backgrounds : []
+  const skipped = typeof body === 'object' && body !== null && 'skipped' in body && isReadonlyArray(body.skipped) ? body.skipped : []
   const references: SheetReference[] = []
   const drawn: string[] = []
   for (const b of backgrounds) {

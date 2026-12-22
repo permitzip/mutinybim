@@ -1,5 +1,6 @@
 'use client'
 
+import { isReadonlyArray } from '../../contracts/is-readonly-array'
 import { useMemo, useState } from 'react'
 import {
   AlertTriangle,
@@ -82,8 +83,8 @@ function loadSavedFirmTemplates(key: string): readonly DecisionTemplateItem[] {
     if (typeof window === 'undefined') return []
     const raw = window.localStorage.getItem(key)
     if (!raw) return []
-    const parsed = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!isReadonlyArray(parsed)) return []
     return parsed.flatMap(value => {
       const item = decisionTemplateItemSchema.safeParse(value)
       return item.success ? [item.data] : []
