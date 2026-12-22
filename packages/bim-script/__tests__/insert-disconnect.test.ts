@@ -183,6 +183,27 @@ describe("electrical.insertDisconnect", () => {
     }))).rejects.toThrow(/multiple electrical inputs/);
   });
 
+  it.each([undefined, "builtin:disconnect-nf-60-208@1"])("keeps a 208 V load unfed without a panel and honors type %s", async typeId => {
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["part", "part_type", "service_link"] },
+      parameters: {},
+      run(ctx) {
+        ctx.edit({ type: "create_level", levelId: "l1", name: "Level 1", elevationMm: 0 });
+        const load = equipment.place(ctx, { level: "Level 1", type: "builtin:equipment-connection-3p@1", at: { x: units.ft(10), y: units.ft(3) }, mark: "M1" });
+        const disc = electrical.insertDisconnect(ctx, load, typeId ? { typeId } : {});
+        expect(disc.typeId).toBe(typeId ?? "builtin:disconnect-nf-30-208@1");
+        expect(disc.upstreamLinkId).toBeNull();
+        expect(electrical.removeDisconnect(ctx, load).restoredLinkId).toBeNull();
+      },
+    });
+    const run = runWithFeatures(() => runScript(script, {
+      slice: sliceModel(emptyModel("unfed"), script.manifest.reads, [], SERVER_FEATURES),
+      values: {}, scriptHash: "sha256:insert-disconnect-unfed",
+    }));
+    await expect(run).resolves.toMatchObject({ kind: "edits" });
+  });
+
   it.each([
     { typeId: undefined, refusal: null },
     { typeId: "builtin:disconnect-nf-30-480@1", refusal: /480.*208/ },

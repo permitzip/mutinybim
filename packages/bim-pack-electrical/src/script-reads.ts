@@ -623,6 +623,7 @@ function disconnectRead(model: ModelState, input: unknown) {
 }
 
 const DISCONNECT_STARTER_INPUT = z.object({
+  equipmentId: z.string().min(1).optional(),
   sourceId: z.string().min(1).nullable(),
   ratingA: z.number().finite().positive(),
   fused: z.boolean(),
@@ -632,7 +633,7 @@ function disconnectStarterRead(model: ModelState, input: unknown) {
   const parsed = DISCONNECT_STARTER_INPUT.safeParse(input);
   if (!parsed.success) return issuesIn(parsed.error);
   const { sourceId, ratingA, fused } = parsed.data;
-  return disconnectStarter(model.elements, sourceId, ratingA, fused);
+  return disconnectStarter(model.elements, sourceId, ratingA, fused, parsed.data.equipmentId);
 }
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [

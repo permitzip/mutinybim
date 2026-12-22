@@ -56,7 +56,7 @@ function breakerRating(link: ServiceLink): number | undefined {
 export function disconnectStarterProblem(model: ModelState, part: PartInstance): string | null {
   try {
     const upstream = electricalFeed(model, part)?.link;
-    const starter = disconnectStarter(model.elements, upstream?.source.elementId ?? null, (upstream && breakerRating(upstream)) ?? 30);
+    const starter = disconnectStarter(model.elements, upstream?.source.elementId ?? null, (upstream && breakerRating(upstream)) ?? 30, false, part.id);
     return "refused" in starter ? starter.refused : null;
   } catch (error) {
     if (error instanceof DisconnectProblem) return error.message;
@@ -80,7 +80,7 @@ function insert(model: ModelState, part: PartInstance, feed: ReturnType<typeof e
   const sourceId = upstream?.source.elementId ?? spec.sourceId;
   let typeId = spec.typeId;
   if (typeId === undefined) {
-    const starter = disconnectStarter(model.elements, sourceId ?? null, switchA, spec.fused);
+    const starter = disconnectStarter(model.elements, sourceId ?? null, switchA, spec.fused, part.id);
     if ("refused" in starter) throw new DisconnectProblem(starter.refused);
     typeId = starter.typeId;
   }

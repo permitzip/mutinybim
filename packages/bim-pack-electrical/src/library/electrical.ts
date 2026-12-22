@@ -1,5 +1,6 @@
 import { STARTER_WALL_BOX_GEOMETRY, STARTER_WALL_BOX_PARAMS } from "@permitzip/bim-kernel";
 import type { ClearanceZone, Dim, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive, LibraryEntry } from "@permitzip/bim-kernel";
+import { DISCONNECT_STOCK } from "./disconnect-stock";
 import { ELECTRICAL_MATERIAL } from "../materials";
 import { dedicatedSpaceZone } from "../calc/working-space";
 
@@ -622,8 +623,8 @@ function distributionTypes(version: string): LibraryEntry[] {
     { kind: "text", at: [0, 2.35], text: fused ? "DF" : "DS", heightMm: 1.75, units: "paper" },
   ];
 
-  const disconnect = (voltage: 208 | 480, fused: boolean, amps: number, fuseA: number | null, enclosure: string): LibraryEntry => ({
-    id: `builtin:disconnect-${fused ? "fused" : "nf"}-${amps}-${voltage}@1`,
+  const disconnect = ({ id, voltage, fused, amps, fuseA, enclosure }: typeof DISCONNECT_STOCK[number]): LibraryEntry => ({
+    id,
     definition: {
       familyName: fused ? "Disconnect switch, fused" : "Disconnect switch, non-fused",
       typeName: `${amps}A 600V 3P${fused ? `, ${fuseA}A fuses` : ""}, ${enclosure}${voltage === 208 ? ", 208Y/120V system" : ""}`,
@@ -726,12 +727,7 @@ function distributionTypes(version: string): LibraryEntry[] {
     TAP_BOX,
     wireTrough(208),
     wireTrough(480),
-    ...([480, 208] as const).flatMap((voltage) => [
-      disconnect(voltage, false, 30, null, "NEMA 3R"),
-      disconnect(voltage, false, 60, null, "NEMA 1"),
-      disconnect(voltage, true, 60, 40, "NEMA 1"),
-      disconnect(voltage, true, 100, 80, "NEMA 3R"),
-    ]),
+    ...DISCONNECT_STOCK.map(disconnect),
   ];
 }
 

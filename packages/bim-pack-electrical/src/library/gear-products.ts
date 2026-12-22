@@ -1,4 +1,5 @@
 import { productBody, productOption, type Dim, type LibraryEntry, type PartConnector, type ProductOption } from "@permitzip/bim-kernel";
+import { DISCONNECT_VOLTAGES } from "./disconnect-stock";
 import { ELECTRICAL_MATERIAL as material } from "../materials";
 
 // All dimensions are local mm. A catalog envelope includes trim and handles.
@@ -137,7 +138,7 @@ function disconnects(add: AddProduct) {
     if (model.endsWith("RB")) box(steel, 0, d(1, -7), z(1, -3), w(), 14, 6);
     // One 600 V switch can serve either system. Resolve both connector
     // voltages from the starter, and never apply a 480 V motor rating at 208 V.
-    for (const voltage of [480, 208] as const) {
+    for (const voltage of DISCONNECT_VOLTAGES) {
       add(`disconnect-${slug}-${voltage}`, {
         manufacturer: "Square D", model, sheet: dataSheet(model), geometry, material: finish,
         values: { width, depth, height },
