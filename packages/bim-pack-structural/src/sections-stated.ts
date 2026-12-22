@@ -79,13 +79,12 @@ const storedDefinition = z.looseObject({
 
 /** An I section's corners from its plates, mm: centred across `x`, its top at `y = 0`. No root fillets. */
 export function wideFlangeOutline(sec: Pick<WideFlangeSection, "depth" | "flangeWidth" | "webThickness" | "flangeThickness">): readonly SectionPoint[] {
-  const depthMm = to(sec.depth, "mm");
   const outline = symmetricISectionOutline({
-    widthMm: to(sec.flangeWidth, "mm"), depthMm, webMm: to(sec.webThickness, "mm"), flangeMm: to(sec.flangeThickness, "mm"),
+    verticalDatum: "top", widthMm: to(sec.flangeWidth, "mm"), depthMm: to(sec.depth, "mm"), webMm: to(sec.webThickness, "mm"), flangeMm: to(sec.flangeThickness, "mm"),
   });
   // Both the catalogue and sectionDefinitionProblem validate the plate dimensions before use.
   if (!outline) throw new RangeError("Invalid wide-flange dimensions");
-  return outline.map(({ x, y }) => ({ x, y: y - depthMm / 2 }));
+  return outline;
 }
 
 const shown = (v: number): string => String(Number(v.toPrecision(3)));
