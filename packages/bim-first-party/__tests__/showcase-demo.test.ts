@@ -30,7 +30,7 @@ import { showcaseDataHall } from "../src/seed/showcase-data-hall";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
 import { FOOTING_BODY_IDS, PEDESTAL_IDS, PEDESTAL_PAD_IDS } from "../src/seed/showcase-footing-bodies";
 import { FOUNDATION_ANCHORS_IDS } from "../src/seed/showcase-foundation-anchors";
-import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING } from "../src/seed/showcase-pad-footing";
+import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING } from "../src/seed/showcase-pad-footing";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
 import { POST_ON_BEAM_IDS } from "../src/seed/showcase-post-on-beam";
@@ -1216,6 +1216,7 @@ describe("createShowcaseDemoModel", () => {
       "S-524",
       "S-525",
       "S-526",
+      "S-527",
       "S-601",
       "S-603",
       "S-604",
@@ -1996,7 +1997,7 @@ describe("createShowcaseDemoModel", () => {
     // S-508's timber frame (#1513) has no catalogue section either; its own test covers it.
     // S-520's anchored footings stand under bare columns with nothing above them: a placement demonstration, not a frame.
     // S-526's pad is designed from typed reactions, not the frame: its column carries nothing modelled above it.
-    const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING]);
+    const bay = new Set<string>([...Object.values(SHOWCASE_PRECAST_BAY_IDS).flat(), ...FOOTING_BODY_IDS, ...PEDESTAL_IDS, ...PEDESTAL_PAD_IDS, ...Object.values(SECTION_OUTLINE_IDS), ...Object.values(POST_ON_BEAM_IDS).flat(), ...STRUCTURAL_ANNOTATION_COLUMNS, ...STRUCTURAL_ANNOTATION_FOOTINGS, ...Object.values(FOUNDATION_ANCHORS_IDS).flat(), ...ANCHORAGE_SUPPORT_IDS, ...ANCHORAGE_PLATE_IDS, PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING]);
     // S-603's tees and A-202's tee bear on two walls each, which the load path doesn't follow yet (#1214).
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.

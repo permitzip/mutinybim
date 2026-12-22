@@ -1,4 +1,5 @@
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
+import { printableCalcText } from "./calc-words";
 import { asElementId } from "@permitzip/bim-kernel";
 import { PAD_CALC_RECORD } from "./pad-calc-record";
 import type { CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
@@ -194,9 +195,9 @@ export function spreadFootingSheetSpec(model: ModelState, request: { readonly su
       {
         title: "ACI 318-19 checks",
         headers: ["Check", "Demand vs capacity", "D/C", "", "Clause"],
-        // Sheet fonts carry no φ: spell it out on paper.
+        // Sheet fonts carry no Greek letters, √ or ℓ: spell them out on paper.
         // A metric model prints the SI wording (mm, kN, kN·m, kPa); coefficients and bar marks are unchanged.
-        rows: r.checks.map((c) => [c.label, (metric ? c.wordsMetric ?? c.words : c.words).replace(/φ/g, "phi "), fmt(c.utilisation, 2), rowStatus(c), clauseOf(c)]),
+        rows: r.checks.map((c) => [c.label, printableCalcText(metric ? c.wordsMetric ?? c.words : c.words), fmt(c.utilisation, 2), rowStatus(c), clauseOf(c)]),
       },
     ],
     result: { key: "max_utilisation", label: resultLabel(status, r.passes) },

@@ -256,7 +256,7 @@ import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumn
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { STRUCTURAL_ANNOTATION_GROUP, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { ANCHORAGE_GROUP, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
-import { PAD_DESIGN_GROUP, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
+import { PAD_DESIGN_GROUP, PAD_HSS_GROUP, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -3833,7 +3833,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep the S-601, S-505, S-508, S-603, S-520, S-521 and S-526 studies off S-101 even if their footing marks change.
+        // Keep the S-601, S-505, S-508, S-603, S-520, S-521, S-526 and S-527 studies off S-101 even if their footing marks change.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -3846,6 +3846,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: FOUNDATION_ANCHORS_GROUP },
             { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
             { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP },
+            { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP },
           ],
         },
       },
@@ -3870,7 +3871,7 @@ function buildShowcase(modelId: string): ModelState {
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
           // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
-          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }, { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP }, { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP }],
+          filters: [{ path: "section", op: "present" }, { path: "grade", op: "present" }, { path: "group_id", op: "not_equals", value: STRUCTURAL_ANNOTATION_GROUP }, { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP }, { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
@@ -8154,7 +8155,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
   m = runCmds(m, showcasePlanSymbolSlab());
   m = runCmds(m, showcasePlanSymbols(m));
-  // S-526: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly and applied in place, with its stored calc record and calc sheet.
+  // S-526 and S-527: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
   m = runCmds(m, showcasePadFootingMembers());
   m = runCmds(m, showcasePadFootingDesign(m));
   m = runCmds(m, showcasePadFootingSheet(m));

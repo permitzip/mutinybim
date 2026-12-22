@@ -2,6 +2,7 @@
 import type { SectionParameterRow } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { blockoutsProblem, parseBlockouts } from "./blockouts";
+import { parseHssDesignation } from "./hss-designation";
 import { STRUCT_KEYS } from "./frame";
 import { isPrecastSection, memberSectionById, sectionProblem, WIDE_FLANGE_SECTIONS } from "./sections";
 import { doubleTeeOfWidth, precastFamiliesText } from "./sections-precast";
@@ -15,13 +16,21 @@ import { doubleTeeOfWidth, precastFamiliesText } from "./sections-precast";
  * a precast section and a steel class only a wide flange; a section the
  * catalogue lacks, or one for the other member, is refused in words listing
  * the families the member can take. A double tee keeps a flange width set
- * with it (`struct.flange_width`, checked against the tee).
+ * with it (`struct.flange_width`, checked against the tee). A steel column
+ * also takes a rectangular or square HSS ("HSS8X8X1/2"), drawn as its
+ * outside B by Ht box; a round HSS is refused.
  */
 export const STRUCT_SECTION_PARAMETER: SectionParameterRow = {
   key: STRUCT_KEYS.section,
   label: "Member section",
   resolve({ kind, classId, value, values, name }) {
     if (typeof value !== "string" || value.trim() === "") return `${name}: a section is a designation such as "W16X26", "PC24X36" or "12DT30".`;
+    const hss = parseHssDesignation(value);
+    if (hss) {
+      if (kind !== "column" || classId === `struct.${kind}_precast`) return `${name}: ${hss.designation} is a steel tube; only a steel column takes an HSS section.`;
+      if (hss.shape !== "HSS_RECT") return `${name}: ${hss.designation} is a round HSS; a column takes a rectangular or square HSS (HSS8X8X1/2) or a wide flange.`;
+      return { name: hss.designation, widthMm: hss.bf * 25.4, depthMm: hss.d * 25.4 };
+    }
     const problem = sectionProblem(value, kind);
     if (problem) return `${name}: ${problem}`;
     const sec = memberSectionById(value);
