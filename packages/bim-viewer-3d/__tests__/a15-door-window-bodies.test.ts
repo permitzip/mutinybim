@@ -322,4 +322,36 @@ describe("a15-door-window-bodies", () => {
     expect(frameBounds.min.z).toBe(1400);
     expect(frameBounds.max.z).toBe(2600);
   });
+
+  it("a curtain wall's frame and glass stop at a hosted double door, with jamb mullions and a bar over its head", () => {
+    const m = twoLevels("a15-storefront");
+    m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 127, heightMm: 3353 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 7200, y: 0 } }, values: { "architecture.wall_function": "CURTAIN" } });
+    m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", mark: "101", hostId: "w", s: 3300, side: 1, size: { widthMm: 1800, heightMm: 2134 }, values: { "architecture.door_operation": "DOUBLE_DOOR_SINGLE_SWING" } });
+    const [a, b, head] = [2400, 4200, 2134];
+    /** Each box of a solid: a prism is 8 corners per block, so read the mesh's boxes by connected blocks. */
+    const at = (group: string, x: number, z: number): boolean => {
+      const s = solidsOf(m, "w").find((q) => q.group === group) as Solid;
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      mesh.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(s.mesh!.positions), 3));
+      mesh.geometry.setIndex([...s.mesh!.indices]);
+      mesh.position.set(...s.center);
+      mesh.updateMatrixWorld();
+      return new THREE.Raycaster(new THREE.Vector3(x * MM, z * MM, 5), new THREE.Vector3(0, 0, -1)).intersectObject(mesh).length > 0;
+    };
+    // Nothing of the wall in the doorway: no sill, mullion, transom or glass.
+    for (const x of [a + 10, 3000, 3300, 3600, b - 10]) for (const z of [20, 300, 1200, head - 10]) {
+      expect([x, z, at("filler", x, z), at("glazing", x, z)]).toEqual([x, z, false, false]);
+    }
+    for (const z of [20, 1200, 3000]) {
+      expect(at("filler", a - 20, z)).toBe(true);
+      expect(at("filler", b + 20, z)).toBe(true);
+    }
+    for (const x of [a + 10, 3300, b - 10]) {
+      expect(at("filler", x, head + 20)).toBe(true);
+      expect(at("glazing", x, 2900)).toBe(true);
+    }
+    // Beside the door the sill and glass carry on.
+    expect(at("filler", 700, 20)).toBe(true);
+    expect(at("glazing", 700, 1500)).toBe(true);
+  });
 });

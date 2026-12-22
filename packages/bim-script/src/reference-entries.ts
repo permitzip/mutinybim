@@ -2089,10 +2089,10 @@ export default defineScript({
   },
   {
     name: "building.curtainWall",
-    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.",
+    summary: "A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them.",
     signature: "curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string",
     example: layout(`    building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11), mullionMaterial: "architecture.bronze_mullion" });`),
-    topics: ["curtain wall", "storefront", "glazing", "facade", "mullion", "architecture"],
+    topics: ["curtain wall", "storefront", "storefront door", "glazing", "facade", "mullion", "architecture"],
   },
   {
     name: "building.moveWall",
