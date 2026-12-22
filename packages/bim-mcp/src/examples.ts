@@ -74,13 +74,29 @@ const textBlock = z.looseObject({ type: z.literal("text"), text: z.string() });
 const body = z.record(z.string(), z.unknown());
 
 const CORE_TIMEOUT_MS = 180_000;
+const UNCONFIRMED_SAVE = "The save could not be confirmed. Check the model and approvals before trying again.";
 
 export async function callCore(client: Client, name: string, args: Body, timeout = CORE_TIMEOUT_MS): Promise<Body> {
   const result = await client.callTool({ name, arguments: args }, undefined, { timeout });
   const first = textBlock.safeParse(isReadonlyArray(result.content) ? result.content[0] : undefined);
-  if (result.isError || !first.success) return { status: "refused", message: `${name} refused. Check your model, options and access.` };
+  const refused = { status: "refused", message: `${name} refused. Check your model, options and access.` };
+  if (result.isError) return refused;
+  // A malformed receipt cannot establish whether a write landed. Stop here
+  // without retrying the mutation or claiming the server rejected it.
+  const saving = name === "bim_apply_output" || name === "bim_save_part_type";
+  const unreadable = (): Body => saving
+    ? { status: "pending", message: UNCONFIRMED_SAVE }
+    : { status: "refused", message: `${name} returned an unreadable reply.` };
+  if (!first.success) return saving ? unreadable() : refused;
   const { text } = first.data;
-  return text.trimStart().startsWith("{") ? body.parse(JSON.parse(text)) : { status: "refused", message: text };
+  if (!text.trimStart().startsWith("{")) return { status: "refused", message: text };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return unreadable();
+  }
+  return body.safeParse(parsed).data ?? unreadable();
 }
 
 /** A pending apply is still running on this connection. Follow only its exact receipt, within one RPC budget. */
@@ -89,7 +105,7 @@ async function applyAndWait(client: Client, args: Body): Promise<Body> {
   let id: string | undefined;
   const unconfirmed = (): Body => ({
     status: "pending", ...(id ? { apply_id: id } : {}),
-    message: "The save could not be confirmed. Check the model and approvals before trying again.",
+    message: UNCONFIRMED_SAVE,
   });
   for (;;) {
     // Limit the request rate even if a host immediately returns pending.

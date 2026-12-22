@@ -23,3 +23,12 @@ test("empty or errored replies cannot report success", async () => {
   await expect(callCore(client, "bim_check_output", {})).resolves.toEqual(refused);
   await expect(callCore(client, "bim_check_output", {})).resolves.toEqual(refused);
 });
+
+test("truncated JSON cannot start a preview or expose a partial reply", async () => {
+  const client = new Client({ name: "example", version: "1" });
+  const reply = jest.spyOn(client, "callTool").mockResolvedValueOnce({ content: [{ type: "text", text: ' {"status": "ok", "partial":' }] });
+  await expect(callCore(client, "bim_check_output", {})).resolves.toEqual({
+    status: "refused", message: "bim_check_output returned an unreadable reply.",
+  });
+  expect(reply).toHaveBeenCalledTimes(1);
+});
