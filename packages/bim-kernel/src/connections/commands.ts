@@ -119,8 +119,8 @@ export const serviceLinkCommandSchemas = [
   z.object({
     type: z.literal("add_link_members"),
     linkId: idSchema,
-    /** When replacing the sole endpoint, derive branch or feeder again without recreating the link. */
-    inferRoleWhenEmpty: z.boolean().optional().describe("For an empty link, infer branch or feeder from the replacement members. Otherwise retain the original role."),
+    /** When replacing the sole endpoint, recompute the role without recreating the link. */
+    inferRoleWhenEmpty: z.boolean().optional().describe("For an empty link, infer its role from the replacement members. Otherwise retain the original role."),
     members: z.array(memberSchema).min(1).max(200),
   }),
   z.object({
