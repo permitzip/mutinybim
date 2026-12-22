@@ -1553,7 +1553,7 @@ export default defineScript({
 
 ## Air terminal design airflow
 
-Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, places three on an ERV bath exhaust run, gives each 50 CFM and connects them with mechanical.connectDiffusers, then sizes the run from the 150 CFM the grilles put on it.
+Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
 
 Run it: `npm run example -- air-terminal-design-airflow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/air-terminal-design-airflow.ts`](../../packages/bim-script/examples/air-terminal-design-airflow.ts).
 
@@ -1563,13 +1563,11 @@ Run it: `npm run example -- air-terminal-design-airflow`, or paste it to an assi
  * Air terminal design airflow: bath exhaust grilles on an ERV exhaust run.
  *
  * The grilles are a library part drawn without an `airflow` parameter (a
- * plain 6x6 ceiling grille: a face and a neck). `mechanical.connectDiffusers`
- * gives each one a design airflow (`cfm`) and connects it into the exhaust
- * run in one step. A part whose type has no `airflow` parameter keeps the
- * value as `mechanical.airflow`, the same key the Mechanical add-on's own
- * terminals keep, and its neck carries it up the run: the run upstream of
- * all three grilles carries 150 CFM, and `mechanical.sizeDucts` sizes it
- * from that flow without being told a CFM.
+ * plain 6x6 ceiling grille with a face and a neck). Connect them first,
+ * then set design airflow on the already routed grilles without touching
+ * their branches. Each grille keeps its CFM as mechanical.airflow. A type
+ * with an editable airflow parameter would use that parameter instead.
+ * The upstream run carries 150 CFM and mechanical.sizeDucts reads it directly.
  *
  * 50 CFM per bath is a common intermittent bath exhaust rate; check the code
  * and the project's engineer for the rate that applies.
@@ -1587,8 +1585,8 @@ const BATH_CFM = 50;
 
 export default defineScript({
   kind: "layout",
-  notes: { publicNote: "Give bath exhaust grilles a design airflow and connect them into the ERV exhaust run." },
-  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type"] },
+  notes: { publicNote: "Set design airflow on bath exhaust grilles already connected to the ERV run." },
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point", "service_catalog"] },
   parameters: {},
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -1615,14 +1613,17 @@ export default defineScript({
       equipment.place(ctx, { level, type: "example.exhaust-grille-6x6", at: at(x, 4), height: ft(9), mark: `EG-${i + 1}` }),
     );
 
-    // 4. Design airflow on each grille and connected into the run, in one step.
-    const connected = mechanical.connectDiffusers(ctx, { from: grilles.map((part) => ({ part, cfm: BATH_CFM })), into: ea.segment(1) });
+    // 4. Connect once. Later airflow changes need only the terminal ids.
+    mechanical.connectDiffusers(ctx, { from: grilles, into: ea.segment(1) });
+    const revised = mechanical.setTerminalAirflow(ctx, {
+      terminals: grilles.map(({ id }) => ({ id, cfm: BATH_CFM })),
+    });
 
     // 5. Size the run from the flow the grilles put on it (no cfm given).
     const sized = mechanical.sizeDucts(ctx, { segments: [ea.segment(1)], shape: "round" });
 
     ctx.report("airflow", {
-      grilles: connected.terminals.map((t) => ({ id: t.elementId, cfm: t.cfm })),
+      grilles: revised.terminals,
       runCfm: sized.segments[0]?.cfm,
       suggested: sized.segments[0]?.suggested,
     });
@@ -10268,7 +10269,7 @@ export default defineScript({
 
 ## Phasing a renovation from demolition to new work
 
-A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition built in Phase 2, a plan per phase, and building.phaseStatus reading what each plan draws.
+A parcel and an existing building in Existing (the parcel lands there on its own as site context), Phase 1 and Phase 2 after Existing with building.createPhase, a partition demolished in Phase 1, an addition and a door through an existing wall built in Phase 2, a plan per phase whose walls join and are cut only by what stands in it, and building.phaseStatus reading what each plan draws.
 
 Run it: `npm run example -- phasing`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/phasing.ts`](../../packages/bim-script/examples/phasing.ts).
 
@@ -10282,8 +10283,11 @@ Run it: `npm run example -- phasing`, or paste it to an assistant connected to t
  * `building.setPhases`. Phase 1 and Phase 2 go after Existing with
  * `building.createPhase`; when a new phase lands before phases that already hold
  * work, the preview reports what its views won't draw. One existing wall is
- * demolished in Phase 1, the addition is built in Phase 2, and a plan per phase
- * shows each step. `building.phaseStatus` reads what each plan draws.
+ * demolished in Phase 1, the addition and a door through the existing south wall are
+ * built in Phase 2, and a plan per phase shows each step. `building.phaseStatus` reads
+ * what each plan draws. Walls join, and doors cut them, only where both stand in the
+ * plan's phase: the Existing plan has no gap where the addition will meet, and no hole
+ * for the new door.
  *
  * Run: npm run example -- phasing
  */
@@ -10298,7 +10302,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Phase a renovation: existing, demolition in Phase 1, addition in Phase 2");
-    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition in Phase 2, and add a plan per phase." });
+    ctx.note({ publicNote: "Put the site and existing walls in Existing, demolish one wall in Phase 1, build an addition and a new door in Phase 2, and add a plan per phase." });
     const level = building.level(ctx, { name: "Renovation L1", elevation: ft(0) });
 
     // Site context: created in Existing (the first phase) by the civil add-on's existing-conditions row.
@@ -10326,21 +10330,23 @@ export default defineScript({
     building.setPhases(ctx, [partition], { demolished: phase1 });
     const addEast = wall("reno-add-east", { x: 60, y: 0 }, { x: 60, y: 30 });
     const addition = [wall("reno-add-south", { x: 40, y: 0 }, { x: 60, y: 0 }), addEast, wall("reno-add-north", { x: 60, y: 30 }, { x: 40, y: 30 })];
-    building.setPhases(ctx, addition, { created: phase2 });
+    // A new door in an existing wall: the wall is drawn whole until Phase 2.
+    const newDoor = building.door(ctx, { id: "reno-new-door", wall: south, along: ft(8), width: ft(3), height: ft(7) });
+    building.setPhases(ctx, [...addition, newDoor], { created: phase2 });
 
-    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition.
+    // A plan per phase: Existing shows the building as found, Phase 1 the demolition dashed, Phase 2 the addition and door.
     for (const [phase, name] of [["phase-existing", "Existing"], [phase1, "Phase 1 - demolition"], [phase2, "Phase 2 - addition"]] as const) {
       const view = documents.planView(ctx, { level, name: `Renovation plan - ${name}`, scale: 96 });
       ctx.edit({ type: "set_view_properties", viewId: view, props: { phaseId: phase, phaseFilterId: "pf-all" } });
     }
 
-    const ids = [parcel, south, partition, addEast];
+    const ids = [parcel, south, partition, addEast, newDoor];
     const byPhase = {
       existing: building.phaseStatus(ctx, ids, "Existing"),
       phase1: building.phaseStatus(ctx, ids, phase1),
       phase2: building.phaseStatus(ctx, ids, phase2),
     };
-    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new") {
+    if (byPhase.phase2[parcel] !== "existing" || byPhase.phase1[partition] !== "demolished" || byPhase.phase2[partition] !== "gone" || byPhase.phase1[addEast] !== "future" || byPhase.phase2[addEast] !== "new" || byPhase.phase1[newDoor] !== "future") {
       throw new Error(`Unexpected phase statuses: ${JSON.stringify(byPhase)}`);
     }
     ctx.report("What each phase's plan draws", byPhase);
@@ -10836,7 +10842,13 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * person approves it, and it lands as one revision on the target with the
  * same element ids. Settle a conflict with `choose` (ours = target, theirs =
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
- * into the current branch (`branches.rebase`).
+ * into the current branch (`branches.rebase`). For several conflicts, send
+ * all reviewed choices together (up to 2000 entries). For example:
+ * branches.rebase(ctx, { resolutions: [
+ *   { elementId: "sample-a", choose: "ours" },
+ *   { elementId: "sample-b", choose: "theirs" },
+ * ] });
+ * This keeps the parent's first element and this branch's second element.
  *
  * Step "onto-main" is for a branch whose parent already merged into Main
  * (re-parent on merge): it rebases the current branch onto Main with
@@ -13923,8 +13935,8 @@ export default defineScript({
     });
     drafting.rect(ctx, { view: rtuDetail, at: pt(0, 15.5), width: inch(64), height: inch(34), lineStyle: "wide" });
     // Internal equipment panel division lines
-    drafting.line(ctx, { view: rtuDetail, from: pt(24, 15.5), to: pt(24, 49.5), lineStyle: "thin" });
-    drafting.line(ctx, { view: rtuDetail, from: pt(48, 15.5), to: pt(48, 49.5), lineStyle: "thin" });
+    drafting.line(ctx, { view: rtuDetail, from: pt(24, 15.5), to: pt(24, 49.5), lineStyle: "thin", tone: "halftone" });
+    drafting.line(ctx, { view: rtuDetail, from: pt(48, 15.5), to: pt(48, 49.5), lineStyle: "thin", tone: "halftone" });
     // Top condenser fan discharge collar
     drafting.rect(ctx, { view: rtuDetail, at: pt(8, 49.5), width: inch(22), height: inch(4), lineStyle: "medium" });
     // Right outdoor-air rain hood with bird screen
