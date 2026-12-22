@@ -338,6 +338,10 @@ export class InMemoryBranchHost {
     if (pending) return pending;
     const ref = await this.registry.get(modelId);
     if (!ref || ref.baseModelId !== mainId) return null;
+    // Someone else may have started opening it while the registry was read. A second copy would answer "saved" for
+    // edits that `snapshot()` never sees.
+    const begun = this.branches.get(modelId);
+    if (begun) return begun;
     const opening = this.openBranch(modelId);
     this.branches.set(modelId, opening);
     return opening;
