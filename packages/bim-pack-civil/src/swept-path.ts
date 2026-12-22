@@ -145,16 +145,19 @@ export const DESIGN_VEHICLES: Readonly<Record<DesignVehicleId, DesignVehicleSpec
     rearOverhangFt: 8.0,
     maxSteerAngleDeg: 35,
   },
+  // 2001 Green Book, as tabulated in TRB CTBSSP Synthesis 3, Table 2: 55.0 ft
+  // overall, WB1 14.6 ft, kingpin to trailer tandem 35.5 ft. The kingpin offset
+  // closes the length: 3.0 + 14.6 - 2.1 + 35.5 + 4.0 = 55.0 ft.
   wb_50: {
     id: "wb_50",
     name: "AASHTO WB-50 Intermediate Semitrailer",
     widthFt: 8.5,
-    wheelbaseFt: 19.5,
+    wheelbaseFt: 14.6,
     frontOverhangFt: 3.0,
     rearOverhangFt: 2.0,
     maxSteerAngleDeg: 34,
     trailer: {
-      kingpinOffsetFt: 1.5,
+      kingpinOffsetFt: 2.1,
       wheelbaseFt: 35.5,
       frontOverhangFt: 3.0,
       rearOverhangFt: 4.0,
