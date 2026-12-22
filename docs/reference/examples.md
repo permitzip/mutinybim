@@ -19585,6 +19585,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
+  notes: { publicNote: "Check how a temporary wall with a rating claim is reviewed." },
   run(ctx) {
     const typeId = ctx.id("review-type");
     const elementId = ctx.id("review-wall");
