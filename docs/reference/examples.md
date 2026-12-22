@@ -6645,7 +6645,7 @@ export default defineScript({
 });
 ```
 
-## Schedule of a script's own values
+## Schedule of stored values
 
 Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.
 

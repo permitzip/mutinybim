@@ -303,7 +303,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "schedule-pick-values", title: "Schedule of picked values",
     builds: "Two schedules from one filter each: the stacks whose number is in a list, and the stacks whose number is not in it. The same `in` and `not_in` conditions work on any schedule field, in place of a formula, several schedules or a stack of not_equals filters.",
     topics: ["schedule filter", "filter", "in", "not_in", "not in", "one of", "any of", "several values", "list of values", "pick rows", "exclude rows", "exclude groups", "selected stacks"] },
-  { name: "schedule-stored-values", title: "Schedule of a script's own values",
+  { name: "schedule-stored-values", title: "Schedule of stored values",
     builds: "Three beams, each with a source, a lead time and a release flag stored in `values` under the script's own names, and a schedule that shows, filters and sorts by them. Changing a stored value on a beam changes its row.",
     topics: ["schedule", "values", "stored value", "custom field", "custom parameter", "own field", "namespaced value", "custom column", "set_element_values", "follows the model", "static table", "beam schedule", "isn't a field"] },
   { name: "connector-square-route", title: "Pipe square to a turned unit",
