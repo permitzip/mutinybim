@@ -50,6 +50,9 @@
   "packages/bim-lint/__tests__/open-run-ends.test.ts": [
     "orphaned-fitting"
   ],
+  "packages/bim-lint/__tests__/parallel-supply.test.ts": [
+    "parallel-supply-flow"
+  ],
   "packages/bim-lint/__tests__/part-sweep-clearance.test.ts": [
     "dedicated-space-intrusion"
   ],

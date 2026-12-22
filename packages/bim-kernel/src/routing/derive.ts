@@ -64,7 +64,8 @@ function isDrainKind(systemKind: string): boolean {
   return row !== null && row.regime === "gravity" && row.medium === "liquid";
 }
 
-function isSupplyDeliveryKind(systemKind: string): boolean {
+/** Services for which routing treats an outward equipment port as a supply. */
+export function isSupplyDeliveryKind(systemKind: string): boolean {
   if (SUPPLY_DELIVERY_SYSTEMS.has(systemKind)) return true;
   const row = serviceById(systemKind);
   return row !== null && row.regime === "pressure" && row.medium !== "air" && row.medium !== "liquid";

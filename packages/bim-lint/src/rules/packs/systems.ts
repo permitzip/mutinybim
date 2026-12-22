@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, quantityText, routingIssues, runOpenEnds, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, pipeComponent, pipeNodeId, quantityText, routingIssues, runNeighbours, runOpenEnds, serviceById, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -143,6 +143,44 @@ export const systemRules: readonly RuleDef[] = [
         message: clip(`${el.name} serves ${equipment.map((id) => ctx.name(id)).join(", ")} but reaches no air terminals; its CFM and pressure aren't meaningful`),
         fix: { tool: "bim_route_run", hint: `route ${el.name} on to its diffusers or grilles` },
       });
+    },
+  },
+  {
+    id: "parallel-supply-flow",
+    version: 1,
+    pack: "systems",
+    severity: "warning",
+    title: "Stored pipe flow counts from one source on a shared supply header",
+    scope: "system",
+    kinds: ["mep_system"],
+    partialModelReadIssue(_model, scope) {
+      const missing = ["level", "mep_system", "run_segment", "run_fitting", "part", "part_type", "load_point", "service_catalog"].filter(kind => !scope.holdsAll(kind));
+      return missing.length ? `To check parallel supplies, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+    },
+    run(ctx, el) {
+      if (el.kind !== "mep_system" || el.domain !== "pipe" || !isSupplyDeliveryKind(el.systemKind) || serviceById(el.systemKind)?.regime !== "pressure") return;
+      const { elements } = ctx.model;
+      // A system may contain independent networks. Only walk components carrying demand, once each.
+      const seen = new Set<string>();
+      for (const id of ctx.systemMembers(el.id)) {
+        const segment = elements[id];
+        if (seen.has(id) || segment?.kind !== "run_segment" || !(segment.flow > 0)) continue;
+        const nodes = pipeComponent(elements, id);
+        for (const node of nodes) seen.add(node);
+        const sources = nodes.filter(node => isSourceNode(elements, node));
+        if (sources.length < 2) continue;
+        const legs = sources.flatMap(node => runNeighbours(elements, node)).filter(node => {
+          const leg = elements[node];
+          return leg?.kind === "run_segment" || leg?.kind === "run_fitting";
+        });
+        ctx.emit({
+          rule: "parallel-supply-flow",
+          severity: "warning",
+          elementIds: [el.id, ...sources.map(pipeNodeId), ...legs],
+          at: atOf(ctx, elements[legs[0] ?? ""] ?? segment),
+          message: "Multiple outlets feed this pipe network. Stored flows count from one source chosen by ID. Verify the flow split before sizing the supply legs.",
+        });
+      }
     },
   },
   {
