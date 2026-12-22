@@ -99,9 +99,16 @@ async function addMaterial(name = 'Reclaimed Oak') {
 
 async function addAsset(filename = 'drafting-stool.glb', name = 'Drafting Stool') {
   await click(screen.getByTestId('asset-library-upload-glb-toggle'))
-  const file = new File([new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0])], filename)
-  fireEvent.change(screen.getByTestId('glb-upload-input'), { target: { files: [file] } })
-  await screen.findByTestId('glb-upload-staged-file')
+  const bytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0])
+  // Use the browser's promise-based file read even when jsdom offers only FileReader.
+  const file = new File([bytes], filename)
+  if (typeof file.arrayBuffer !== 'function') {
+    Object.defineProperty(file, 'arrayBuffer', { value: async () => bytes.slice().buffer })
+  }
+  await act(async () => {
+    fireEvent.change(screen.getByTestId('glb-upload-input'), { target: { files: [file] } })
+  })
+  expect(screen.getByTestId('glb-upload-staged-file')).toHaveTextContent(filename)
   fireEvent.change(screen.getByTestId('glb-upload-name'), { target: { value: name } })
   await click(screen.getByTestId('glb-upload-submit'))
 }
