@@ -5,10 +5,11 @@
  * Ceiling datum and Level 2. It is cut at Level 2 only, so it runs through
  * the datum as one piece, and an 8" branch is tapped 6" above the datum line.
  */
-import { levelElevationOf, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, levelElevationOf, sheetProof, validateModel, type ModelState, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import { checkRouteLegs } from "@permitzip/bim-kernel/rated-routes";
 import { createShowcaseDemoModel } from "../src/seed";
 import {
+  RISER_BRANCH_SECTION,
   RISER_DATUM_BRANCH,
   RISER_DATUM_ELEVATION,
   RISER_DATUM_LEVEL,
@@ -49,6 +50,21 @@ describe("Showcase M-204: a supply riser through a datum level", () => {
   it("only the barrier at the ceiling datum intersects the supply branch", () => {
     const [leg] = checkRouteLegs(m, [`${RISER_DATUM_BRANCH}-s1`]);
     expect(leg?.hits.map(hit => hit.hostId)).toEqual(["m204-barrier"]);
+  });
+
+  it("prints the branch across both wall stations in a separate west elevation", () => {
+    const view = m.elements[RISER_BRANCH_SECTION];
+    if (view?.kind !== "view" || !view.props?.section) throw new Error("missing west elevation");
+    const { start, end } = view.props.section;
+    const branch = m.elements[`${RISER_DATUM_BRANCH}-s1`];
+    if (branch?.kind !== "run_segment") throw new Error("missing supply branch");
+    expect(start.x).toBe(end.x);
+    expect(start.y).toBeLessThan(branch.start.y);
+    expect(end.y).toBeGreaterThan(branch.end.y);
+    const options = { projectName: "Showcase" };
+    const page = buildSheetSceneFor(m, RISER_DATUM_SHEET, options);
+    expect(page.primitives.some(p => p.kind === "text" && /branch at rated walls/i.test(p.text))).toBe(true);
+    expect(sheetProof(m, RISER_DATUM_SHEET, options).findings).toEqual([]);
   });
 
   it("keeps the isolated riser off the two building air schematics", () => {

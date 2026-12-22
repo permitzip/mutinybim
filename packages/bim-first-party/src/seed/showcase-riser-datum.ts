@@ -13,6 +13,7 @@ export const RISER_DATUM_SYSTEM = "sys-m204-riser-datum";
 export const RISER_DATUM_PREFIX = "m204-sa";
 export const RISER_DATUM_BRANCH = "m204-branch";
 export const RISER_DATUM_SHEET = "sheet-m204";
+export const RISER_BRANCH_SECTION = "view-m204-branch-section";
 export const RISER_DATUM_PLAN = "view-m204-riser-datum";
 export const RISER_DATUM_ELEVATION = "view-m204-riser-datum-elev";
 /** The datum the riser passes (Showcase's "L1 Ceiling", a datum, not a story). */
@@ -83,6 +84,20 @@ export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
         section: { start: pt(X0 - 12 * FT, Y0 - 4 * FT), end: pt(X0 + 12 * FT, Y0 - 4 * FT), depthMm: Math.round(14 * FT), direction: 1 },
       },
     },
+    // Look along the walls so the short wall and the barrier no longer overlap in projection.
+    {
+      type: "create_view",
+      viewId: RISER_BRANCH_SECTION,
+      name: "Branch at rated walls, looking west",
+      viewType: "elevation",
+      crop: { min: pt(0, levelElevationOf(model.elements, "L1") - FT), max: pt(14 * FT, levelElevationOf(model.elements, "L2") + FT) },
+      props: {
+        scale: 24,
+        discipline: "mechanical",
+        groupDisplay: { [groupId]: "show" },
+        section: { start: pt(X0 + FT, Y0 - 3 * FT), end: pt(X0 + FT, Y0 + 11 * FT), depthMm: Math.round(2 * FT), direction: 1 },
+      },
+    },
     {
       type: "create_view",
       viewId: RISER_DATUM_PLAN,
@@ -101,6 +116,7 @@ export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
     { type: "create_sheet", sheetId: RISER_DATUM_SHEET, number: "M-204", name: "SUPPLY RISER THROUGH A DATUM LEVEL", discipline: "mechanical", group: "Mechanical", sortOrder: 406 },
     { type: "place_viewport", viewportId: "vp-m204-riser-datum-elev", sheetId: RISER_DATUM_SHEET, viewId: RISER_DATUM_ELEVATION, center: { x: 330, y: 260 }, scale: 24 },
     { type: "place_viewport", viewportId: "vp-m204-riser-datum", sheetId: RISER_DATUM_SHEET, viewId: RISER_DATUM_PLAN, center: { x: 330, y: 470 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-m204-branch-section", sheetId: RISER_DATUM_SHEET, viewId: RISER_BRANCH_SECTION, center: { x: 620, y: 300 }, scale: 24 },
     {
       type: "create_text_note",
       itemId: "note-m204-riser-datum",
@@ -108,7 +124,7 @@ export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
       at: { x: 45, y: 55 },
       width: 520,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE: SUPPLY RISER THROUGH A DATUM LEVEL (ELEVATION AND PLAN BELOW)", bold: true }] },
+        { runs: [{ text: "SHOWCASE: SUPPLY RISER THROUGH A DATUM LEVEL (ELEVATIONS AND PLAN BELOW)", bold: true }] },
         { runs: [{ text: "A 12\" round supply riser on Level 1 rises from 7 ft through the L1 Ceiling datum and Level 2. A riser is cut only where it passes a building story, so it is one piece from 7 ft up to Level 2 and a second piece above, each filed under the floor it runs through." }] },
         { runs: [{ text: "The 8\" branch is tapped 6\" above the L1 Ceiling datum line. Before #1251 every level line cut the riser, and the takeoff end clearance (11 13/16\") kept branches about a foot clear of each datum. A branch still keeps that clearance from the cut at Level 2." }] },
         { runs: [{ text: "Run rated-wall-elevations. The branch crosses the barrier on L1 Ceiling and clears the 7 ft wall on Level 1. Only the barrier needs a crossing review." }] },
