@@ -148,6 +148,7 @@ export const oneLineNodeSchema: z.ZodType<ElectricalOneLineNode> = z.lazy(() =>
 export const oneLineSpecSchema = z
   .object({
     title: text.optional(),
+    demolition: z.boolean().optional(),
     roots: z.array(oneLineNodeSchema).min(1).max(8),
     notes: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
   })
@@ -864,6 +865,7 @@ export function splitOneLineSpec(spec: ElectricalOneLineSpec, opts: SplitOneLine
             ];
       const sheetSpec: ElectricalOneLineSpec = {
         ...(title ? { title } : {}),
+        ...(spec.demolition ? { demolition: true } : {}),
         roots: [...sheetRoots],
         ...(diagramSheetNotes(spec.notes, sheetIndex, count) ? { notes: spec.notes } : {}),
       };
@@ -896,6 +898,7 @@ export function splitOneLineSpec(spec: ElectricalOneLineSpec, opts: SplitOneLine
         sheetLabel,
         spec: {
           ...(title ? { title } : {}),
+          ...(spec.demolition ? { demolition: true } : {}),
           roots: slice,
           ...(diagramSheetNotes(spec.notes, sheetIndex, count) ? { notes: spec.notes } : {}),
         },
@@ -937,7 +940,7 @@ function runRadialLayout(spec: ElectricalOneLineSpec, metrics: LayoutMetrics): R
   const entries = turned ? Object.fromEntries(Object.entries(b.entries).map(([k, v]) => [k, turn(v)])) : b.entries;
   // The title and the numbered notes print where every diagram's do (the kernel's shared blocks).
   appendDiagramTitleAndNotes(items, { ...(spec.title ? { title: spec.title } : {}), ...(spec.notes ? { notes: spec.notes } : {}) });
-  return { items, extent: oneLineItemsExtent(items), nodes, ranges: b.ranges, entries };
+  return { items, ...(spec.demolition === true ? { pattern: "dotted" } : {}), extent: oneLineItemsExtent(items), nodes, ranges: b.ranges, entries };
 }
 
 /** Lay out the whole diagram; throws the plain reason when the description can't be drawn. */

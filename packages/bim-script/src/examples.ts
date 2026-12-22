@@ -753,6 +753,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "source branch checks", "target changes", "merge check scope", "check revisions", "rebase and refresh", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
+    name: "demolition-one-line",
+    title: "Electrical demolition one-line",
+    builds: "Draw a meter, two breakers and panel buses with dotted linework on ED-601. For live one-lines, the model phases determine which equipment and feeders to dot.",
+    topics: ["demolition one-line", "single line", "dotted feeders", "electrical demolition", "remove equipment"],
+  },
+  {
     name: "grouped-lengths",
     title: "Grouped lengths",
     builds: "Create a window using a metric width or read W101 on the metric Showcase Window Schedule. Check the grouped feet and inches from a site measurement too.",

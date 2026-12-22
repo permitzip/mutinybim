@@ -188,7 +188,7 @@ export function afcLine(elements: Elements, partId: string, lengthMode?: FeederL
   return node.trail.length === 0 ? "AFC: utility value needed" : "AFC: not known (see Fault current)";
 }
 
-export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}): DiagramGraph {
+export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}, demolitionPattern: "dotted" | "dashed" = "dotted"): DiagramGraph {
   const detail = hints.detail ?? "full";
   const schematic = detail === "schematic";
   const showFeederLoads = hints.showLinkLoads === true || hints.showFeederLoads === true;
@@ -210,6 +210,8 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     return { keep: isExisting || isDemo, existing: isExisting, demo: isDemo };
   };
   const partPhaseMatches = partPhaseInfo;
+  const phaseStyle = ({ demo, existing }: ReturnType<typeof partPhaseInfo>) =>
+    demo ? { tone: "halftone" as const, pattern: demolitionPattern } : existing ? { tone: "halftone" as const } : {};
   const reads = new Set<ElementId>();
   const candidates = new Map<string, Candidate>();
   for (const el of elementsOfKind(elements, "part")) {
@@ -287,11 +289,6 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
         const where = plannedOf(member);
         const poles = link.source.positions.length;
         const circuit = poles > 0 ? `${c.name}-${[...link.source.positions].sort((a, b) => a - b).join(",")}` : "";
-        const loadPhaseStyle = phaseCheck.demo
-          ? ({ tone: "halftone", dashed: true } as const)
-          : phaseCheck.existing
-            ? ({ tone: "halftone" } as const)
-            : {};
         out.push({
           id: member.id,
           elementId: member.id,
@@ -306,7 +303,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           ],
           levelId: where.levelId,
           ...where.flag,
-          ...loadPhaseStyle,
+          ...phaseStyle(phaseCheck),
           service,
           feed: { linkId: link.id, device: c.kind === "disconnect" || c.kind === "fused_disconnect" ? "none" : "breaker", ...(rating !== undefined && c.kind !== "disconnect" && c.kind !== "fused_disconnect" ? { deviceLabel: `${rating}A${poles > 0 ? `/${poles}P` : ""}` } : {}) },
           children: [],
@@ -330,11 +327,6 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     const afc = hints.faultCurrent === true && c.info && c.info.kind !== "transformer" ? afcLine(elements, c.part.id, lengthMode) : null;
     const phaseInfo = partPhaseInfo(c.part, c.name);
     const isDemo = phaseInfo.demo;
-    const phaseStyle = isDemo
-      ? ({ tone: "halftone", dashed: true } as const)
-      : phaseInfo.existing
-        ? ({ tone: "halftone" } as const)
-        : {};
     const bond = c.kind === "transformer" ? secondaryBond(c.part, typeOf(elements, c.part), c.info) : null;
     const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
@@ -387,6 +379,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           lines: [...textLines(elements, src.part.id, labels("equipment")), ...plannedOf(src.part).extra],
           levelId: plannedOf(src.part).levelId,
           ...plannedOf(src.part).flag,
+          ...(src.part.phaseDemolished ? phaseStyle(partPhaseInfo(src.part, src.name)) : {}),
           service: "emergency",
           feed: feedEdge(elements, c.emergency, c.part.id, src.kind, schematic, lengthMode),
           children: [],
@@ -409,7 +402,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
       levelId: where.levelId,
       service,
       ...where.flag,
-      ...phaseStyle,
+      ...phaseStyle(phaseInfo),
       ...(c.supply && parent ? { feed: feedEdge(elements, c.supply, c.part.id, parent.kind, schematic, lengthMode, showFeederLoads) } : {}),
       children: [...kids, ...loads, ...future],
       ...(emergency ? { emergency } : {}),

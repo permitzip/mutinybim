@@ -4790,7 +4790,7 @@ export const documents = {
     });
     ctx.edit({ type: "set_view_properties", viewId, props: { diagram: nextDiagram } });
   },
-  /** Create a diagram view for `documents.place`. A one-line draws the lead below a fused disconnect only when it shows downstream equipment. */
+  /** Create a diagram view for `documents.place`. Set `diagram.demolition` to dot the entire static distribution. A one-line draws the lead below a fused disconnect only when it shows downstream equipment. */
   oneLine(ctx: ScriptContext, spec: OneLineDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
     if ("live" in spec) {

@@ -5468,7 +5468,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "Compare the remaining outline edges and sketches in the report. The script leaves the model unchanged." }] },
       ],
     },
-    // Mark SD-1(E) as Existing (halftone solid) and SD-2(D) as Demolished (dashed halftone + TO BE DEMOLISHED) on the One-Line Diagram
+    // Mark SD-1(E) as Existing (halftone solid) and SD-2(D) as Demolished (dotted halftone + TO BE DEMOLISHED) on the One-Line Diagram
     {
       type: "set_element_phases",
       ids: ["sd-1e"],
