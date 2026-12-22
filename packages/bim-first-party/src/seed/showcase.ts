@@ -4066,6 +4066,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
         { runs: [{ text: "MECHANICAL ROOM: the same contract checks the air-handler-to-supply-terminal route." }] },
         { runs: [{ text: "Run native-equipment-interface for mounted ports across two levels. Verified geometry and reciprocal joins are reported separately." }] },
+        { runs: [{ text: "Run angled-connectors. The outward pipe connector at the centre of the diagonal end cap should report no placement warnings." }] },
         { runs: [{ text: "Aligned references are not connections. This review does not select, size or approve equipment." }] },
       ],
     },

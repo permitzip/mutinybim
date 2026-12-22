@@ -1398,10 +1398,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.check",
-    summary: "`build` plus the kernel's connector placement warnings (a part with warnings still saves) and the part's headroom (see PartBuilder.headroom).",
+    summary: "`build` plus the kernel's connector placement warnings (a part with warnings still saves) and the part's headroom (see PartBuilder.headroom). Without a mesh, it can verify an outward connector at the centre of an exposed flat cap on a fully revolved solid. See angled-connectors.",
     signature: "check(): { definition: PartTypeDefinition; warnings: readonly string[]; headroom: PartHeadroom }",
     example: part(`${BOX}\n    const checked = b.check();\n    ctx.parts.define("acme.box.24", checked.definition);`),
-    topics: ["check", "warnings"],
+    topics: ["check", "warnings", "connector warnings", "revolved end cap"],
   },
   {
     name: "PartBuilder.headroom",

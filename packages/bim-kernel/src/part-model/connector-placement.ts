@@ -1,6 +1,7 @@
-import { localBounds, resolveConnectors, resolveGeometry, type PartTypeDefinition } from "../parts";
+import type { RevolveOp } from "@permitzip/bim-geometry";
+import { localBounds, resolveConnectors, resolveDim, resolveGeometry, type PartTypeDefinition } from "../parts";
 import { partGeometryReady, partMesh } from "./engine";
-import { allPlanes } from "./resolve";
+import { allPlanes, inFrame, resolvePartModel, type ResolvedPartModel } from "./resolve";
 import { isSolidProgramModel } from "./schema-3";
 import { definitionTypes } from "./types-table";
 
@@ -148,6 +149,46 @@ function onExteriorFace(mesh: ReturnType<typeof partMesh>, c: PlacedConnectorFra
   return false;
 }
 
+// Without a mesh, a complete turn still proves that a radial edge at the
+// end of a profile sweeps a flat cap. Check its centre in the sketch frame,
+// independent of the tilt of the axis or the direction the edge was drawn.
+function onTurnedCap(op: RevolveOp, c: PlacedConnectorFrame): boolean {
+  const loop = op.loops[0];
+  if (!loop || op.loops.length !== 1 || op.endDeg - op.startDeg !== 360) return false;
+  const [u, v] = op.axisPoint, [du, dv] = op.axisDirection;
+  const { uAxis, vAxis } = op.frame;
+  const facing = c.direction.reduce((sum, x, i) => sum + x * (du * (uAxis[i] ?? 0) + dv * (vAxis[i] ?? 0)), 0);
+  if (Math.abs(facing) < 1e-4) return false;
+  const tol = 1e-6;
+  const profile = loop.map(([a, b]) => ({
+    along: ((a - u) * du + (b - v) * dv) * Math.sign(facing),
+    radius: (b - v) * du - (a - u) * dv,
+  }));
+  // The solid engine rejects profiles which cross the rotation axis.
+  if (profile.some(p => p.radius < -tol) && profile.some(p => p.radius > tol)) return false;
+  const end = profile.reduce((max, p) => Math.max(max, p.along), -Infinity);
+  return profile.some(({ along, radius }, i) => {
+    if (Math.abs(radius) > tol || end - along > tol) return false;
+    const neighbours = [profile[(i + 1) % loop.length], profile[(i + loop.length - 1) % loop.length]];
+    if (!neighbours.some(p => p && end - p.along <= tol && Math.abs(p.radius) > tol)) return false;
+    const point = loop[i];
+    if (!point) return false;
+    const centre = inFrame(op.frame, ...point, 0);
+    return Math.hypot(...centre.map((x, k) => x - (c.position[k] ?? NaN))) < tol;
+  });
+}
+
+function exposedCap(solid: ResolvedPartModel, c: PlacedConnectorFrame): boolean {
+  if (solid.issues.length || solid.bodies || solid.program.steps.some(s => s.operation !== "join")) return false;
+  // Another join at the same point could cover the cap. Leave overlaps and
+  // Boolean operations to the mesh check whenever it is available.
+  const touching = solid.featureBounds.filter(b =>
+    c.position.every((x, i) => x >= (b.min[i] ?? NaN) - SLACK_MM && x <= (b.max[i] ?? NaN) + SLACK_MM));
+  if (touching.length !== 1) return false;
+  const step = solid.program.steps.find(s => s.id === touching[0]?.id);
+  return step?.op.kind === "revolve" && !step.transform && onTurnedCap(step.op, c);
+}
+
 /** Connector placement warnings for every size of a part definition, checked against each size's solid pieces. */
 export function partConnectorWarnings(def: PartTypeDefinition): string[] {
   return definitionTypes(def).flatMap(({ definition }) => {
@@ -167,10 +208,16 @@ export function partConnectorWarnings(def: PartTypeDefinition): string[] {
     }
     const pieces = prims.map(p => ({ ...localBounds([p]), cylinderAxis: p.kind === "cylinder" ? p.axis : axis }));
     const box = localBounds(prims);
+    let resolved: ResolvedPartModel | undefined;
     let mesh: ReturnType<typeof partMesh> | null | undefined;
     return resolveConnectors(definition).flatMap(c => {
       const warnings = connectorPlacementWarnings(definition.typeName, box, [c], pieces);
-      if (!warnings.length || !model || !partGeometryReady()) return warnings;
+      if (!warnings.length || !model) return warnings;
+      if (!partGeometryReady()) {
+        if (!model.features.some(f => f.kind === "revolve")) return warnings;
+        resolved ??= resolvePartModel(model, d => resolveDim(definition, {}, d));
+        return exposedCap(resolved, c) ? [] : warnings;
+      }
       if (mesh === undefined) {
         try {
           mesh = partMesh(definition);

@@ -1283,8 +1283,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "angled-connectors",
     title: "Angled air and power connectors",
-    builds: "Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
-    topics: ["radial connector", "angled connector", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
+    builds: "Check an outward connector at the centre of a revolved end cap. Place a synthetic cylinder with an angled duct opening that follows its diameter. Set the opening’s width axis and link motor voltage and horsepower to parameters.",
+    topics: ["radial connector", "angled connector", "revolved end cap", "connector warnings", "widthAxis", "power connector", "motor horsepower", "connectorAt", "parametric part"],
   },
   {
     name: "duct-registers",
