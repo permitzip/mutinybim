@@ -103,7 +103,12 @@ const DEFAULT_MAX_STEPS = 24;
 const DEFAULT_RESULT_CHARS = 12_000;
 const DEFAULT_MAX_OUTPUT_TOKENS = 16_000;
 const MAX_NUDGES = 2;
+/** Replies cut off at the output limit while calling tools: this many are sent back; one more ends the run. */
+const MAX_CUT_OFF = 2;
 const CUT_KEEP = 1_000;
+
+export const CUT_OFF_CALLS =
+  "Your last reply hit the output limit, so its tool calls were cut off and none of them ran. Send them again, shorter: one call at a time, and a smaller script if it was long.";
 
 const user = (text: string): LlmMessage => ({ role: "user", parts: [{ type: "text", text }] });
 function clip(text: string, max: number): string {
@@ -169,6 +174,7 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
   let specs: readonly ToolSpec[] = [];
   let steps = 0;
   let nudges = 0;
+  let cutOff = 0;
   let afterApply = false;
   let shortened = false;
   let preview: { args: Record<string, unknown>; script: AgentScript | null } | undefined;
@@ -231,6 +237,23 @@ export async function runAgent(options: AgentOptions): Promise<AgentResult> {
     if (steps >= maxSteps) return end("stopped", "steps", `Stopped after ${steps} AI calls, the most this run may make. ${applies.some((a) => a.landed) ? "Some edits landed; see applies." : "Nothing landed."}`);
     const reply = await call(afterApply ? AGENT_TASK_CLASSES.review : AGENT_TASK_CLASSES.script);
     if ("status" in reply) return reply;
+
+    // A reply cut off at the output limit may hold a half-written call (or a whole one after a cut one): run none of
+    // them. Its tool calls are dropped from the conversation, which keeps it valid, and the LLM is told to resend.
+    if (reply.toolCalls.length && reply.finish === "length") {
+      for (const tc of reply.toolCalls) {
+        toolCalls.push({ step: steps, name: tc.name, ok: false, status: "cut_off" });
+        emit({ type: "tool", step: steps, tool: tc.name, line: `${tc.name}: not run, the reply was cut off at the output limit` });
+      }
+      if (++cutOff > MAX_CUT_OFF) {
+        return end("stopped", "steps", `Stopped: the AI's reply was cut off at its output limit ${cutOff} times, so its tool calls never ran. ${applies.some((a) => a.landed) ? "Some edits landed; see applies." : "Nothing landed."}`);
+      }
+      // Do not replay a partial answer or provider-specific reasoning without
+      // its associated calls. A retry of an apply review stays on that route.
+      messages.push({ role: "assistant", parts: [{ type: "text", text: "(reply cut off)" }] }, user(CUT_OFF_CALLS));
+      continue;
+    }
+    if (reply.finish !== "length") cutOff = 0;
     afterApply = false;
     messages.push(reply.message);
 
