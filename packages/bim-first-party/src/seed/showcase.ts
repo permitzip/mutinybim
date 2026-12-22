@@ -2887,7 +2887,11 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "rec-102", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-wet", stationMm: Math.round(16.6 * FT), side: 1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-R1" },
     { type: "place_part", partId: "rec-103", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(12.2 * FT), side: -1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-K1" },
     { type: "place_part", partId: "rec-104", typeId: gfci.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-core", stationMm: Math.round(17.8 * FT), side: -1 }, offsetMm: Math.round(44 * IN), mark: "GFCI-K2" },
-    { type: "place_part", partId: "rec-remap", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: 900, side: -1, faceOffsetMm: 20 }, offsetMm: Math.round(18 * IN), mark: "R-17" },
+    // E-101: set out R-17 from the rough wall end, then trim the divider
+    // back to the perimeter. Its station drops to 900 mm, its box stays put.
+    { type: "move_line_end", elementId: "w-l1-studio-div", end: "start", to: pt(W_MAIN, -100), disjoin: true },
+    { type: "place_part", partId: "rec-remap", typeId: rec.id, levelId: "L1", position: pt(0, 0), host: { kind: "wall_face", elementId: "w-l1-studio-div", stationMm: 1000, side: -1, faceOffsetMm: 20 }, offsetMm: Math.round(18 * IN), mark: "R-17" },
+    { type: "move_line_end", elementId: "w-l1-studio-div", end: "start", to: pt(W_MAIN, 0), disjoin: true },
     { type: "place_part", partId: "rec-105", typeId: "showcase-recessed-duplex", partType: {
       ...rec.definition, typeName: "Recessed duplex, 50 mm box", source: { kind: "script" },
       typeParams: [...rec.definition.typeParams, ...WALL_RECESS_PARAMS],

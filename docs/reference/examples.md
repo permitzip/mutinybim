@@ -5802,7 +5802,7 @@ import { acoustics, building, defineScript, documents, equipment, units } from "
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "view"] },
+  reads: { levels: true, kinds: ["wall", "part_type", "part", "mounting_plane", "opening", "element_type", "view"] },
   parameters: {},
   run(ctx) {
     ctx.note({ publicNote: "Compare an acoustic panel remount with a stock change." });
@@ -5843,6 +5843,83 @@ export default defineScript({
     if (!final.rows.every((p) => rows.some((r) => r.element === p.id && r.cells.treatment_basis === p.basis)))
       throw new Error("The treatment schedule disagrees with the edited panels.");
     ctx.report("Acoustic treatment", { before: before.cuts, remount: moved.rows[0], afterSwap: final });
+  },
+});
+```
+
+## First panel reflections between seats
+
+Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.
+
+Run it: `npm run example -- reflection-paths`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/reflection-paths.ts`](../../packages/bim-script/examples/reflection-paths.ts).
+
+```ts
+/** Two seat origins, two finite faces. Only selected panel bodies are checked for obstructions. */
+import { acoustics, building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part_type", "part"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two equal-size panels on the same mounts." });
+    const mm = units.mm;
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const wall = building.walls(ctx, { level, points: [{ x: mm(0), y: mm(0) }, { x: mm(3600), y: mm(0) }],
+      thickness: mm(100), height: mm(2700) }).element(1);
+    const seat = parts.part("Listening position", { type: "Seat", category: "generic" });
+    seat.box({ length: mm(400), width: mm(400), height: mm(450) });
+    const stock = { width: mm(600), length: mm(1200), thickness: mm(50), mount: "wall" } as const;
+    ctx.edit({ type: "save_part_types", types: [
+      { typeId: "sample.seat", definition: seat.build() },
+      { typeId: "sample.soft", definition: acoustics.panel({ ...stock, product: "Fabric", role: "absorber" }) },
+      { typeId: "sample.hard", definition: acoustics.panel({ ...stock, product: "Wood", role: "reflector" }) },
+    ] });
+    const seats = [700, 1700].map((x, i) => equipment.place(ctx, {
+      level, type: "sample.seat", at: { x: mm(x), y: mm(1625) }, mark: "S" + (i + 1),
+    }).id);
+    const panelIds = ["sample.soft", "sample.hard"].map((type, i) => equipment.place(ctx, {
+      level, type, mark: "W" + (i + 1), height: mm(800), onWall: { wall, along: mm(1200 + 1000 * i), side: 1 },
+      values: { ac_gap: 25, ac_backing: "Board" },
+    }).id);
+    ctx.edit({ type: "create_group", groupId: "path.group", name: "Panel study" });
+    ctx.edit({ type: "assign_elements_to_group", groupId: "path.group", ids: [...seats, ...panelIds] });
+    const study = { speakerId: seats[0]!, listenerId: seats[1]!, height: mm(1200), panelIds };
+    const seating = { seatIds: seats, height: mm(1200), panelIds };
+    const pinned = acoustics.listeningMap(ctx, seating);
+    const baseline = acoustics.response(ctx, study);
+    const before = acoustics.paths(ctx, study);
+    const cuts = () => acoustics.takeoff(ctx, panelIds).cuts.sort((a, b) => a.product.localeCompare(b.product));
+    const order = cuts();
+    acoustics.exchange(ctx, panelIds[0]!, panelIds[1]!);
+    const after = acoustics.paths(ctx, study);
+    if (before.status !== "Geometry only" || after.status !== "Geometry only" ||
+      before.reflections[0]?.role !== "absorber" || after.reflections[0]?.role !== "reflector" ||
+      JSON.stringify(cuts()) !== JSON.stringify(order)) throw new Error("Check the hit panel and stock order.");
+    const comparison = acoustics.compareMaps(pinned, acoustics.listeningMap(ctx, seating));
+    if (comparison.status !== "Compared" || comparison.directions.unknown !== 2) throw new Error("No absorption reports.");
+    ctx.report("Seat map", comparison);
+    const changed = acoustics.response(ctx, study);
+    if (baseline.status !== "Simulation" || changed.status !== "Simulation" || baseline.setup === changed.setup ||
+      changed.arrivals[0]?.gains !== null) throw new Error("Missing coefficients must stay unknown.");
+    const decay = acoustics.decay("band_hz,edt_s,t20_s,t30_s\n500,0.36,0.39,");
+    const trace = acoustics.trace([0, 0.5, 0, -0.7], 8000, 1);
+    // Simulated summary records with explicit dummy digests. Never put a private export in a shared script.
+    const run = (simulation: typeof baseline, rows: typeof decay, token: string) => JSON.stringify({
+      version: 1, simulation, decay: rows, revision: 1, fileDigest: "sha256:" + token.repeat(64),
+      source: "Synthetic", air: "Air on", controls: "demo", notes: "", status: "Unverified operator association",
+    });
+    const a = run(baseline, decay, "a");
+    const b = run(changed, acoustics.decay("band_hz,edt_s,t20_s,t30_s\n500,0.34,0.35,"), "b");
+    const stale = acoustics.reviewReading(ctx, study, a);
+    const current = acoustics.reviewReading(ctx, study, b);
+    const difference = acoustics.compareDecay(a, b);
+    if (stale.status !== "Not proven" || current.status !== "Same setup" || difference.status !== "Reported B minus A") {
+      throw new Error("Check panel association and acquisition settings.");
+    }
+    ctx.report("Synthetic field exercise", { stale, current, difference });
+    ctx.report("Synthetic samples only", { baseline, changed, decay, firstBins: trace.peaks.slice(0, 3) });
+    ctx.report("Same stock, different surface", { before, after, order });
   },
 });
 ```
@@ -17827,6 +17904,45 @@ export default defineScript({
 });
 ```
 
+## Trim or extend a wall with a mounted device
+
+Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.
+
+Run it: `npm run example -- trim-wall-at-device --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/trim-wall-at-device.ts`](../../packages/bim-script/examples/trim-wall-at-device.ts).
+
+```ts
+/** On disposable Showcase, compare R-17 on E-101 before and after moving the wall start. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const wall = ctx.model.find("w-l1-studio-div");
+    const part = ctx.model.find("rec-remap");
+    if (wall?.kind !== "wall" || wall.start.x !== wall.end.x || wall.start.y >= wall.end.y ||
+        part?.kind !== "part" || part.host?.kind !== "wall_face" || part.host.elementId !== wall.id) {
+      ctx.report("Trim", "Open Showcase with the studio divider and R-17.");
+      return;
+    }
+    ctx.note({ publicNote: "Extend the studio divider at its start and confirm the mounted box stays in place." });
+    const at = { x: units.mm(wall.start.x), y: units.mm(wall.start.y - 100) };
+    building.moveWallEnd(ctx, wall.id, "start", at, { disjoin: true });
+    const next = ctx.model.find(part.id);
+    if (next?.kind !== "part" || next.host?.kind !== "wall_face" || next.host.elementId !== wall.id ||
+        next.position.x !== part.position.x || next.position.y !== part.position.y) {
+      throw Error("R-17 did not stay in place on the studio divider.");
+    }
+    ctx.report("R-17 on E-101", {
+      stationsMm: [part.host.stationMm, next.host.stationMm],
+      positionsMm: [part.position, next.position],
+    });
+    ctx.label("Extend the studio divider 100 mm while keeping R-17 in place");
+  },
+});
+```
+
 ## Wall symbol below an overhead duct
 
 Two hidden-line plans of Showcase R-01 with the same wall symbol. Only the second includes the overhead duct in its view range.
@@ -18704,7 +18820,7 @@ export default defineScript({
 
 ## Precast bearing and a beam-column clash
 
-Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
+Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Compares the same short overlap on a trial steel tube for connection review, removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
 
 Run it: `npm run example -- precast-bearing-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/precast-bearing-check.ts`](../../packages/bim-script/examples/precast-bearing-check.ts).
 
@@ -18770,6 +18886,14 @@ export default defineScript({
 
     const structure = () => checks.clashReport(ctx, { ids: [...ids, dt2, ...drop], types: ["structure"], detail: "full", maxFindings: 50 });
     ctx.report("Before: structure against structure", structure());
+
+    // Compare a trial steel tube on C-6 with the tee above. The 1 in. overlap
+    // remains an error for connection review. Keep the trial out of the final bay.
+    const trial = building.beam(ctx, { level: l2, from: at(50, 16 / 12), to: at(50, 12),
+      width: inch(5), depth: inch(8), baseOffset: inch(8), material: "steel", label: "HSS8x5", mark: "HSS-1" });
+    ctx.report("Steel connection review", checks.clashes(ctx, { ids: [trial], onlyRules: ["struct.bearing_length"] })
+      .map((f) => [f.message, f.fix?.hint]));
+    ctx.edit({ type: "delete_elements", ids: [trial], policy: "disconnect" });
 
     // Seat DT-2 4 in. on each ledge, and frame the drop beam into C-5 from each side.
     ctx.edit({ type: "delete_elements", ids: [dt2, ...drop], policy: "disconnect" });

@@ -273,6 +273,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
+  { name: "reflection-paths", title: "First panel reflections between seats",
+    builds: "Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.",
+    topics: ["acoustics", "reflection paths", "image source", "listening position", "same BOM", "seat map", "blind listening", "room response", "field reading", "decay comparison", "impulse response", "octave decay"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -1307,6 +1310,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "trim-wall-at-device",
+    title: "Trim or extend a wall with a mounted device",
+    fixture: "showcase",
+    builds: "Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.",
+    topics: ["trim wall", "extend wall", "wall start", "wall end", "hosted device", "receptacle", "moveWallEnd", "wall station"],
+  },
+  {
     name: "wall-symbol-under-run",
     title: "Wall symbol below an overhead duct",
     fixture: "showcase",
@@ -1413,8 +1423,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "precast-bearing-check",
     title: "Precast bearing and a beam-column clash",
-    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Then fixes both, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
-    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "sloped beam bearing", "plumb ends", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
+    builds: "Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: [\"structure\"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Compares the same short overlap on a trial steel tube for connection review, removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).",
+    topics: ["structural", "precast", "double tee", "inverted tee", "ledge", "bearing length", "bearing", "seat", "sloped beam bearing", "steel seat", "HSS bearing", "steel connection review", "plumb ends", "corbel", "girder", "column", "member clash", "beam through column", "structure against structure", "hard clash", "unsupported beam end", "beam end on nothing", "cantilever", "ACI 318 16.2.6.2", "coordination", "struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
     name: "timber-post-and-beam-stages",
