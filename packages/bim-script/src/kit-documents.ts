@@ -63,6 +63,8 @@ import {
   elementsAabb,
   elementsLinkedToDetail,
   elementsOfKind,
+  GRID_HEAD_MAX_LATERAL_MM,
+  gridHeadSettings,
   compareSheetNumbers,
   compareSheetReportOrder,
   enlargedPlanCommands,
@@ -82,6 +84,7 @@ import {
   isCalibrated,
   underlayHostLevelId,
   fieldProviderRegistry,
+  scheduleTemplatesOf,
   SCHEDULE_CATEGORIES,
   layoutOneLine,
   modelAabb,
@@ -2256,6 +2259,23 @@ function sheetSummaryOf(model: ModelState, sheet: Sheet): SheetSummary {
   };
 }
 
+interface TemplateScheduleSpec {
+  readonly template: string;
+  readonly name: string;
+  readonly filters?: readonly ScheduleFilter[];
+  readonly id?: string;
+}
+
+const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
+
+function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
+  assertKnownOptions(spec, TEMPLATE_OPTIONS, "documents.schedule (template form)");
+  const template = scheduleTemplatesOf().find((row) => row.id === spec.template);
+  if (!template) throw new ScriptRunError(`No enabled schedule template "${spec.template}". Choose an id from documents.scheduleTemplates(ctx).`);
+  const { definition } = template;
+  return { ...definition, name: spec.name, filters: [...definition.filters, ...(spec.filters ?? [])] };
+}
+
 const columnId = (path: string) => path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0, 80) || "column";
 
 function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefinitionV2 {
@@ -2863,6 +2883,16 @@ function publicationReview(ctx: ScriptContext, input: PublicationMetadataInput) 
 
 export type { ComponentCatalog, ComponentRatingQuery, ComponentRatingReview, PinnedComponentCatalog } from "@permitzip/bim-kernel";
 
+/** How a plan prints its grid heads, as `documents.gridHeads` takes it. */
+export interface GridHeadsSpec {
+  /** Jog overlapping heads on their own (the default on new plans). `false` disables automatic jogging without clearing manual placements. */
+  readonly auto?: boolean;
+  /** Put heads where you want them: the grid (its id or its name), the end ("start" or "end" of the grid line) and the sideways offset from the line in paper millimetres (positive turns left of the way out). Other heads stay as they were. */
+  readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offset: Measure }[];
+  /** Hand a head back to automatic jogging: the grids (ids or names) whose placed heads are cleared, or "all". */
+  readonly clear?: readonly string[] | "all";
+}
+
 /** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
@@ -3177,6 +3207,42 @@ export const documents = {
     const record = { ...(spec.notation ? { notation: spec.notation } : {}), ...(spec.references ? { references } : {}) };
     if (Object.keys(record).length === 0) throw new ScriptRunError("documents.structuralAnnotation: give a notation, references, or both.");
     ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
+  },
+  /**
+   * How a plan prints its grid heads (`view.props.gridHeads`). New plans jog overlapping bubbles apart in the
+   * drawing only: the grid lines, names and dimensions never move. `place` puts a head where you want it (a sideways
+   * offset from its line in paper mm) and the automatic layout then leaves it alone; `clear` hands heads back to the
+   * paired offset or automatic layout. `auto: false` disables automatic jogging without clearing manual placements. Offsets are paper millimetres, so they hold when the scale changes.
+   */
+  gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void {
+    const { view, grids } = onWorking(ctx, "documents.gridHeads", (model) => ({
+      view: model.elements[viewId],
+      grids: elementsOfKind(model.elements, "grid"),
+    }));
+    if (!view || view.kind !== "view" || view.deleted) throw new ScriptRunError(`documents.gridHeads: ${viewId} isn't a view the script reads. Give its id and include views in reads.kinds.`);
+    if (view.viewType !== "floor_plan" && view.viewType !== "ceiling_plan") throw new ScriptRunError("documents.gridHeads: choose a floor or ceiling plan.");
+    const find = (name: string): string => {
+      const direct = grids.find((g) => g.id === name);
+      if (direct) return direct.id;
+      const hits = grids.filter((g) => g.label === name);
+      if (!hits[0]) throw new ScriptRunError(`documents.gridHeads: no grid named ${name} in what the script reads. Include grids in reads.kinds.`);
+      if (hits.length > 1) throw new ScriptRunError(`documents.gridHeads: ${hits.length} grids are named ${name}. Give the grid's id instead (${hits.map((g) => g.id).join(", ")}).`);
+      return hits[0].id;
+    };
+    const current = view.props?.gridHeads;
+    const manual: Record<string, { a?: number; b?: number }> = {};
+    for (const [id, o] of Object.entries(current?.manual ?? {})) manual[id] = { ...o };
+    if (spec.clear === "all") for (const id of Object.keys(manual)) delete manual[id];
+    else for (const name of spec.clear ?? []) delete manual[find(name)];
+    for (const p of spec.place ?? []) {
+      if (p.end !== "start" && p.end !== "end") throw new ScriptRunError("documents.gridHeads: choose start or end.");
+      const offset = mm(p.offset, "Grid head paper offset");
+      if (!Number.isFinite(offset) || Math.abs(offset) > GRID_HEAD_MAX_LATERAL_MM) throw new ScriptRunError(`documents.gridHeads: the offset for ${p.grid} must be within ${GRID_HEAD_MAX_LATERAL_MM} paper mm of its line.`);
+      const id = find(p.grid);
+      manual[id] = { ...manual[id], [p.end === "start" ? "a" : "b"]: offset };
+    }
+    const auto = spec.auto ?? current?.auto ?? false;
+    ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: gridHeadSettings(auto, manual) } });
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {
@@ -3955,17 +4021,21 @@ export const documents = {
   editSchedule(ctx: ScriptContext, viewId: string, steps: EditSchedule["steps"]): void {
     ctx.edit({ type: "edit_schedule", viewId, steps });
   },
+  /** Templates supplied by the add-ons enabled on this model. */
+  scheduleTemplates(ctx: ScriptContext) {
+    return onWorking(ctx, "documents.scheduleTemplates", () => scheduleTemplatesOf().map(({ id, addon, name, description }) => ({ id, addon, name, description })));
+  },
   /**
    * A schedule view; returns its id. Put it on a sheet with `documents.place`.
-   * Give `classes` (rooms, spaces, zones, any class) for the full format, or
+   * Give an enabled `template` id, `classes` for the full format, or
    * `category` for a one-category list.
    */
-  schedule(ctx: ScriptContext, spec: ScheduleSpec | ClassScheduleSpec): string {
-    if (!("classes" in spec)) refuseScheduleCategory(spec.category);
+  schedule(ctx: ScriptContext, spec: ScheduleSpec | ClassScheduleSpec | TemplateScheduleSpec): string {
+    if (!("classes" in spec) && !("template" in spec)) refuseScheduleCategory(spec.category);
     const viewId = spec.id ?? ctx.id("schedule");
     const definition =
-      "classes" in spec
-        ? onWorking(ctx, "documents.schedule", () => classDefinition(spec, spec.name))
+      "template" in spec || "classes" in spec
+        ? onWorking(ctx, "documents.schedule", () => "template" in spec ? templateDefinition(spec) : classDefinition(spec, spec.name))
         : (() => {
             const v1Cols = spec.columns.map((entry, idx) => {
               if (typeof entry === "string") return { field: entry };
@@ -3990,7 +4060,7 @@ export const documents = {
               ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
             };
           })();
-    if ("classes" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
+    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },

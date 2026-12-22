@@ -89,6 +89,36 @@ describe('Design pad footing dialog', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
+  it('invalidates previews on changed loads, added reactions, soil edits and a newer revision', () => {
+    const log = startModel()
+    const submit = submitTo(log)
+    const target = resolvePadTarget(log.head, ['f1']) as PadTarget
+    const view = open(log.head, target, submit)
+    fillInputs()
+    const calculate = () => fireEvent.click(screen.getByTestId('pad-auto'))
+    calculate()
+    expect(screen.getByTestId('pad-check-osha_rods')).toHaveTextContent('Unverified')
+    showTab(/Reaction sets/)
+    type('pad-reaction-0-compression', '210')
+    expect(screen.getByTestId('pad-apply')).toBeDisabled()
+    calculate()
+    showTab(/Inputs/)
+    type('pad-soil-allowable_bearing', '2750')
+    expect(screen.getByTestId('pad-apply')).toBeDisabled()
+    calculate()
+    fireEvent.click(screen.getByTestId('pad-apply'))
+    expect(screen.getByTestId('pad-confirm')).toBeInTheDocument()
+    const changed = { ...log.head, revision: (log.head.revision + 1) as Revision }
+    view.rerender(<PadFootingDesignDialog open onOpenChange={jest.fn()} model={changed} target={target} editBlocked={null} submit={submit} />)
+    expect(screen.queryByTestId('pad-confirm')).toBeNull()
+    expect(screen.getByTestId('pad-apply')).toBeDisabled()
+    calculate()
+    showTab(/Reaction sets/)
+    fireEvent.click(screen.getByTestId('pad-add-service'))
+    expect(screen.getByTestId('pad-apply')).toBeDisabled()
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   it('designs, confirms, applies in place, survives save and reopen, goes stale after an edit and rechecks', () => {
     const log = startModel()
     const submit = submitTo(log)

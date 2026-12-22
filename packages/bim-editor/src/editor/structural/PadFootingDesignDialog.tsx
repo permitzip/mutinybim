@@ -1,9 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ModelState } from '@permitzip/bim-kernel'
 import { NativeSelect } from '@permitzip/bim-ui'
-import type { PadApplyPlan } from '@permitzip/bim-pack-structural'
+import { padCheckStatus, type PadApplyPlan } from '@permitzip/bim-pack-structural'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -60,8 +60,14 @@ const fmt = (v: number | null | undefined, digits = 2): string => (v === null ||
 export function PadFootingDesignDialog({ open, onOpenChange, model, target, editBlocked, submit, now = () => new Date().toISOString() }: PadFootingDesignDialogProps) {
   const stored = useMemo(() => storedOf(model, target), [model, target])
   const initial = useMemo(() => (stored.record ? draftOf(stored.record.input) : freshDraft(model, target)), [stored.record, model, target])
+  const dialog = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<PadDraft>(initial)
-  const [run, setRun] = useState<PadRun | null>(null)
+  // A preview belongs to one set of inputs on one revision. Never stamp an old
+  // plan with a newer expectedHeadRevision after a collaborator edits the model.
+  const [result, setResult] = useState<{ run: PadRun; draft: PadDraft; modelId: string; revision: ModelState['revision']; target: PadTarget } | null>(null)
+  const current = result && result.modelId === model.modelId && result.revision === model.revision &&
+    result.target.column === target.column && result.target.footing === target.footing && result.target.anchorAssembly === target.anchorAssembly
+  const run = current && result.draft === draft ? result.run : null
   const [refusal, setRefusal] = useState<string | null>(null)
   const [plan, setPlan] = useState<PadApplyPlan | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -82,12 +88,13 @@ export function PadFootingDesignDialog({ open, onOpenChange, model, target, edit
     setNotice(null)
     if ('refused' in out) {
       setRefusal(out.refused)
-      setRun(null)
+      setResult(null)
       return
     }
     setRefusal(null)
-    setRun(out)
+    setResult({ run: out, modelId: model.modelId, revision: model.revision, target, draft })
     setTab('results')
+    if (dialog.current) dialog.current.scrollTop = 0
   }
   const askApply = () => {
     if (!run) return
@@ -112,11 +119,13 @@ export function PadFootingDesignDialog({ open, onOpenChange, model, target, edit
       return
     }
     setPlan(null)
+    setResult(null)
     setNotice(`Applied ${run.detail.designId} rev ${run.detail.revision} (${run.detail.status}) to footing ${plan.footing}. The calc record is stored with the model; any later edit to the footing, column or plate marks it stale.`)
   }
   const reset = () => {
     setDraft(initial)
-    setRun(null)
+    setTab('inputs')
+    setResult(null)
     setPlan(null)
     setRefusal(null)
     setNotice(null)
@@ -129,7 +138,7 @@ export function PadFootingDesignDialog({ open, onOpenChange, model, target, edit
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-6xl" data-testid="pad-footing-design-dialog">
+      <DialogContent ref={dialog} className="max-h-[90vh] overflow-y-auto sm:max-w-6xl" data-testid="pad-footing-design-dialog">
         <DialogHeader>
           <DialogTitle>Design pad footing, base plate and anchor rods</DialogTitle>
           <DialogDescription>
@@ -150,7 +159,8 @@ export function PadFootingDesignDialog({ open, onOpenChange, model, target, edit
           </Alert>
         )}
 
-        <Tabs value={tab} onValueChange={setTab}>
+        {result && !run && <p role="status" className="text-sm">The inputs or model changed. Run the calculation again before applying.</p>}
+        <Tabs value={tab === 'results' && !run ? 'inputs' : tab} onValueChange={setTab}>
           <TabsList>
             <TabsTrigger value="inputs">Inputs</TabsTrigger>
             <TabsTrigger value="reactions">Reaction sets ({draft.reactions.length})</TabsTrigger>
@@ -311,14 +321,14 @@ function PadResults({ run, existing }: { readonly run: PadRun; readonly existing
         </TableHeader>
         <TableBody>
           {d.checks.map((c) => (
-            <TableRow key={c.key} data-testid={`pad-check-${c.key}`} data-status={c.status}>
+            <TableRow key={c.key} data-testid={`pad-check-${c.key}`} data-status={padCheckStatus(c)}>
               <TableCell>{c.label}</TableCell>
               <TableCell>{c.set ?? '—'}</TableCell>
               <TableCell>{fmt(c.demand)}</TableCell>
               <TableCell>{fmt(c.capacity)}</TableCell>
               <TableCell>{c.unit}</TableCell>
               <TableCell>{fmt(c.utilisation, 3)}</TableCell>
-              <TableCell>{c.status === 'pass' ? 'Pass' : 'Fail'}</TableCell>
+              <TableCell>{({ pass: 'Pass', fail: 'Fail', unverified: 'Unverified' })[padCheckStatus(c)]}</TableCell>
               <TableCell className="text-xs text-muted-foreground">{c.methods.map((m) => m.reference).join('; ')}</TableCell>
             </TableRow>
           ))}

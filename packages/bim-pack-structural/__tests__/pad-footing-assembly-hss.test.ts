@@ -49,6 +49,8 @@ describe("HSS designations", () => {
     expect(parseHssDesignation("hss 10×6×.375")).toMatchObject({ shape: "HSS_RECT", d: 10, bf: 6, tNominal: 0.375 });
     expect(parseHssDesignation("HSS12X8X5/16")).toMatchObject({ d: 12, bf: 8, tNominal: 0.3125 });
     expect(parseHssDesignation("HSS6.625X0.280")).toMatchObject({ shape: "HSS_ROUND", d: 6.625 });
+    expect(parseHssDesignation("HSS8 1/2 X 6 X 3/8")).toMatchObject({ d: 8.5, bf: 6, tNominal: 0.375 });
+    expect(parseHssDesignation("HSS8/0X6X3/8")).toBeNull();
     expect(parseHssDesignation("W10X33")).toBeNull();
     expect(parseHssDesignation("HSS4X4X3")).toBeNull(); // a wall past half the width is no tube
   });

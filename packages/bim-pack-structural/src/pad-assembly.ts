@@ -57,6 +57,11 @@ export interface PadCheckRow {
   readonly wordsMetric: string;
 }
 
+/** A numeric pass under an unconfirmed method is still unverified in the editor and on paper. */
+export function padCheckStatus(row: PadCheckRow): "pass" | "fail" | "unverified" {
+  return row.status === "pass" && row.methods.some((method) => method.evidence === "unconfirmed") ? "unverified" : row.status;
+}
+
 export interface PadAssemblyDetail {
   readonly status: PadStatus;
   readonly statusReasons: readonly string[];
