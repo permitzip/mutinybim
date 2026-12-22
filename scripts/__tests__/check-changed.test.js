@@ -216,6 +216,56 @@ test("a changed script example runs, with the check of the generated copy", () =
   expect(source).toContain(' in the catalogue, with its source"');
 });
 
+test("a changed opt-in example still selects the suite that runs it when the generated copy reaches every test", () => {
+  write("packages/all.test.ts", "it.each(KIT_EXAMPLES)");
+  write("packages/pinned.test.ts", 'run(OPT_IN_EXAMPLE_SOURCES["fixture-door-label"])');
+  write("packages/other.test.ts", 'run(OPT_IN_EXAMPLE_SOURCES["other"])');
+  land();
+  write("packages/bim-script/examples/opt-in/fixture-door-label.ts");
+  write("packages/bim-script/src/examples.generated.ts");
+  mockSelection(101, "packages/pinned.test.ts", "packages/other.test.ts");
+  const { status, stdout } = check();
+  expect(status).toBe(2);
+  expect(stdout).toContain('"--runTestsByPath" "packages/pinned.test.ts"');
+  expect(stdout).toContain('102 of 103 related test files');
+  expect(stdout).not.toContain('"--runTestsByPath" "packages/other.test.ts"');
+});
+
+test("an opt-in example without an execution test is not a full pass", () => {
+  write("packages/all.test.ts", "it.each(KIT_EXAMPLES)");
+  write("packages/other.test.ts", "run(OPT_IN_EXAMPLE_SOURCES.uncoveredSuffix)");
+  land();
+  write("packages/bim-script/examples/opt-in/uncovered.ts");
+  mockSelection(0);
+  const { status, stdout } = check();
+  expect(status).toBe(2);
+  expect(stdout.split("NOT RUN:")[1]).toContain("uncovered.ts");
+});
+
+test("opt-in scripts can also be imported or read as properties", () => {
+  write("packages/all.test.ts", "it.each(KIT_EXAMPLES)");
+  write("packages/pinned.test.ts", 'run(OPT_IN_EXAMPLE_SOURCES.fixture); import("../examples/opt-in/fixture-extra")');
+  land();
+  write("packages/bim-script/examples/opt-in/fixture.ts");
+  write("packages/bim-script/examples/opt-in/fixture-extra.ts");
+  mockSelection(0);
+  const { status, stdout } = check();
+  expect(status).toBe(0);
+  expect(stdout).toContain('"--runTestsByPath" "packages/pinned.test.ts"');
+  expect(stdout).toContain("- 1 related test file");
+});
+
+test("example names are literal in the Jest filter", () => {
+  write("packages/all.test.ts", "it.each(KIT_EXAMPLES)");
+  land();
+  write("packages/bim-script/examples/steel.v2.ts");
+  mockSelection(0);
+  const { stdout } = check();
+  const pattern = new RegExp(JSON.parse(stdout.match(/"-t" ("(?:[^"\\]|\\.)*")/)[1]));
+  expect(pattern.test("examples: steel.v2 also runs on a new model")).toBe(true);
+  expect(pattern.test("examples: steel-v2 also runs on a new model")).toBe(false);
+});
+
 test("every quick check runs despite a failure, then the tests don't", () => {
   write("packages/local.ts");
   mockSelection(1);

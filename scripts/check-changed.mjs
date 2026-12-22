@@ -101,11 +101,32 @@ function quickest(tests) {
   return tests.sort((a, b) => seconds(a) - seconds(b)).slice(0, suiteLimit).filter(test => (left -= seconds(test)) >= 0);
 }
 
+const literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Opt-in scripts run in their add-on's tests, outside the ordinary example catalogue. */
+function optInSuites(examples) {
+  const suites = new Set();
+  const changed = examples.filter(file => file.startsWith("packages/bim-script/examples/opt-in/") && existsSync(file));
+  if (!changed.length) return suites;
+  // Search once even if every example changed. Match the script key or import, not a similarly named script.
+  const candidates = gitGrep("-F", "-e", "OPT_IN_EXAMPLE_SOURCES", "-e", "/examples/opt-in/", "--", "*.test.*", "*.spec.*")
+    .map(test => [test, readFileSync(test, "utf8")]);
+  for (const file of changed) {
+    const name = literal(file.split("/").pop().slice(0, -3));
+    const lookup = String.raw`\bOPT_IN_EXAMPLE_SOURCES(?:\.${name}(?![\w$])|\[\s*["']${name}["']\s*\])`;
+    const direct = new RegExp(String.raw`${lookup}|/examples/opt-in/${name}(?:\.ts)?["']`);
+    const tests = candidates.filter(([, source]) => direct.test(source));
+    if (!tests.length) notRun.push(`Running ${file} on a model with its add-on. No test refers to it directly.`);
+    for (const [test] of tests) suites.add(test);
+  }
+  return suites;
+}
+
 /** Checks the generated copy of the script examples, and runs the changed ones. */
 function checkExamples(names) {
   const tests = gitGrep("-E", "-e", String.raw`\.each\(KIT_EXAMPLES`, "--", "*.test.ts");
   if (!tests.length) return notRun.push("The changed script examples: no test runs every example any more. Update scripts/check-changed.mjs.");
-  const changed = names.length ? String.raw`|(?<![\w-])(${names.join("|")})(?![\w-])` : "";
+  const changed = names.length ? String.raw`|(?<![\w-])(${names.map(literal).join("|")})(?![\w-])` : "";
   run(`script examples (${names.join(", ") || "generated copy"})`, ...jest, "-t", `with its source${changed}`, "--runTestsByPath", ...tests);
 }
 
@@ -177,8 +198,10 @@ function main() {
   // Jest selects these tests too, because its config can replace a slow one.
   const inputs = [...new Set([...code, ...testsNaming(checked)])];
   const guards = existsSync("scripts/check-guards.mjs") ? readFileSync("scripts/check-guards.mjs", "utf8") : "";
-  const related = (inputs.length ? relatedSuites(inputs.map(file => `./${file}`)) : []).filter(test => !guards.includes(`"${test}"`));
   const examples = files.filter(file => /^packages\/bim-script\/(examples\/.*\.ts|src\/examples\.generated\.ts)$/.test(file));
+  const optIn = optInSuites(examples);
+  const traced = inputs.length ? relatedSuites(inputs.map(file => `./${file}`)) : [];
+  const related = [...new Set([...traced, ...optIn])].filter(test => !guards.includes(`"${test}"`));
   if (failed.length) {
     if (examples.length) notRun.push("The script examples, because a check above failed.");
     if (related.length) notRun.push(`${plural(related.length, "related test file")}, because a check above failed.`);
@@ -188,11 +211,11 @@ function main() {
     checkExamples(examples.filter(file => /\/examples\/[^/]+$/.test(file) && existsSync(file)).map(file => file.split("/").pop().slice(0, -3)));
   }
   const over = related.length > suiteLimit;
-  const suites = quickest(related.filter(test => !over || files.includes(test)));
+  const suites = quickest(related.filter(test => !over || files.includes(test) || optIn.has(test)));
   const left = related.length - suites.length;
   if (left) {
     testsLeft = left;
-    const why = over ? `More than ${suiteLimit} is too many to run here, so only quick ones you changed do.` : "They are too slow to run here.";
+    const why = over ? `More than ${suiteLimit} is too many to run here, so only quick changed tests and direct opt-in example tests are considered.` : "They are too slow to run here.";
     notRun.push(`${left} of ${plural(related.length, "related test file")}. ${why}`);
   }
   if (suites.length) run(plural(suites.length, "related test file"), ...jest, "--runTestsByPath", ...suites);

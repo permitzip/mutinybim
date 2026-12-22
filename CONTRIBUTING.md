@@ -140,7 +140,8 @@ see what it would run.
 It takes about a minute for the source guards, generated docs, lockfiles,
 licenses, lint and types, then runs changed script examples and the tests that
 import or name your files. If that is more than 100 test files, it runs only the
-quick ones you changed. It leaves very slow ones to CI too. Some changes, such
+quick ones you changed and tests that load changed opt-in examples directly.
+It leaves very slow ones to CI too. Some changes, such
 as a new dependency or Jest setup, can affect every test. It ends with a list
 of what ran and what it left to CI.
 
