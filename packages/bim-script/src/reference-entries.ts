@@ -7,7 +7,11 @@
  *
  * A kit file that adds a function adds its entry here in the same change.
  */
+import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "@permitzip/bim-calc";
 import { kitExampleSource } from "./example-source";
+
+/** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
+const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");
 
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
@@ -619,10 +623,10 @@ export default defineScript({
   {
     name: "scriptRefusalOf",
     summary:
-      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message. Pass { repairHint: true } to also get a scoped repair_hint for a confirmed create ID collision or a missing record. Its revision identifies the run's saved starting point, not what exists outside the script's reads. Nothing retries or edits for you.",
+      "Returns { kernel_code, element_ids } from an error thrown when the kernel refuses ctx.edit, or undefined for other errors. A script can catch a refused edit and branch on its kernel_code. If the refusal stops the script, bim_run_script returns step_refused with the same fields beside the message. Pass { repairHint: true } to also get a scoped repair_hint for a confirmed create ID collision or a missing record; its next is the kit call or argument that fixes it (ctx.id(...), reads: { ids }, ctx.model.find(...)), the same next bim_run_script gives. Its revision identifies the run's saved starting point, not what exists outside the script's reads. Nothing retries or edits for you.",
     signature: "function scriptRefusalOf(err: unknown, options?: { readonly repairHint?: boolean }): ScriptRefusal | undefined",
     example: REFUSAL_SCRIPT,
-    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch", "repair hint"],
+    topics: ["refused", "refusal", "error", "catch", "code", "already exists", "element ids", "branch", "repair hint", "next"],
   },
   {
     name: "units.mm",
@@ -837,6 +841,13 @@ export default defineScript({
     topics: ["action receipt", "exact review", "preview", "approval", "excluded output", "model edits"],
   },
   {
+    name: "ctx.consequences",
+    summary: "What applying this run's edits so far would really do, read from the staged steps and the working copy, never from the label: added, changed and deleted counts, groups by family (delete, export, signoff, geometry, property, create, revert) with the staged operations and a bounded before → after sample, and the deletes, exportsFiles, bulk and signoffs flags. bim_run_script's preview returns the same summary as `consequences`, and the person's approval (CLI, MCP approval box, web approval page) lists it, so read it before you ask for approval. It covers the script's reads and excludes private notes. The host preview also counts work notes and changes outside the slice. For branches.discardChanges, omit this call and read the host preview. Only the host has the branch base.",
+    signature: "consequences(): { added: number; changed: number; deleted: number; groups: { family: string; label: string; elements: number; operations: { type: string; count: number }[]; files?: string[]; sample: { id: string; kind: string; name?: string; fields?: { field: string; before: string; after: string }[]; moreFields?: number }[]; more: number }[]; deletes: boolean; exportsFiles: boolean; bulk: boolean; signoffs: boolean; settingsChanged?: string[]; unmappedOperations?: string[] }",
+    example: kitExampleSource("apply-consequences"),
+    topics: ["consequences", "what will this apply do", "approval", "approve card", "delete flag", "export flag", "bulk change", "before after", "dry run", "impact summary", "blast radius", "review before apply"],
+  },
+  {
     name: "ctx.partTravelContact",
     summary: "Check one rigid slide or hinge swing from the current driver to the requested target. A contact bracket gives the last proved-clear value and a tested contact pose. An incomplete read or unsupported solid can return not-checked.",
     signature: 'partTravelContact(partId: string, positionId: string, target: number): {kind: "clear"} | {kind: "contact-bracket"; clearValue: number; contactValue: number; obstacleId: string} | {kind: "not-checked"; reason: string}',
@@ -859,7 +870,7 @@ export default defineScript({
   },
   {
     name: "ctx.export",
-    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`. `documents.exportModel` resolves level names and part marks.",
+    summary: "Queues up to 6 file exports (GLB, OBJ, STL, IFC, or registered format). A read-only script can export the current saved revision directly. A script that changes the model or saves part types previews an `export_manifest`. Links or paths appear in `exported_files` only after explicit approval and the changes are saved. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`. The mesh writer reports effective coordinates, exact counts, and sampled IDs in `metadata.mesh_manifest`; the IFC writer, the kinds it left out with why in `metadata.skipped`. `documents.exportModel` resolves level names and part marks.",
     signature: "export(request: ScriptExportRequest): void",
     example: layout(`    ctx.export({ target: "glb", scope: { kind: "model" }, label: "Full model GLB", detail: "fine" });`),
     topics: ["export", "glb", "gltf", "obj", "stl", "ifc", "3d", "sketchup", "cad", "mesh", "download", "part"],
@@ -1182,8 +1193,71 @@ export default defineScript({
     topics: ["acoustic treatment", "absorption", "panel schedule", "mounting"],
   },
   {
+    name: "acoustics.paths",
+    summary: "Trace a direct line and single specular reflections on 1 to 64 selected rectangular wall panels or clouds. Supply two placed seat IDs and an assumed height above their insertion points. Include the panels, types, hosts and levels in reads. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Only the selected panel boxes are tested for obstructions. Points are world mm. Paths are geometric candidates only, with no sound levels or audibility prediction.",
+    signature: "paths(ctx: ScriptContext, study: ReflectionStudy): ReflectionResult",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["acoustics", "reflection paths", "image source", "first reflection", "direct path", "speaker", "listener", "ceiling cloud", "listening position"],
+  },
+  {
+    name: "acoustics.listeningMap",
+    summary: "Pin a listening map for 2 to 8 distinct seat IDs and up to 64 panels. Read seats, panels, types, hosts and levels as for acoustics.paths. Reciprocal panel returns use one entry per unordered pair. Keep the map for acoustics.compareMaps and report the compact comparison.",
+    signature: "listeningMap(ctx: ScriptContext, study: ListeningStudy): ListeningMap",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["seat map", "listening map", "seat pairs", "acoustics", "room listening", "seat comparison"],
+  },
+  {
+    name: "acoustics.compareMaps",
+    summary: "Compare two listening maps by seat ID and position. Totals cover both directions for the second map. Same means identical 24 kHz synthetic impulse samples, independent of file association or stock. Missing evidence stays Not proven. In the editor, use Loop A/B or Blind X/Y to listen.",
+    signature: "compareMaps(a: ListeningMap, b: ListeningMap): ListeningComparison",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["blind listening", "A/B listening", "compare layouts", "same BOM", "acoustics", "compare seat maps", "blind X/Y"],
+  },
+  {
+    name: "acoustics.reviewReading",
+    summary: "Check an exported room summary against the live seat pair, panel assignment and prediction. Use the same reads as acoustics.paths. A marked return gives a timing residual (marked minus predicted in ms) only. The script reads unverified JSON, up to 64 KiB. Recheck the original WAV or CSV locally in the editor. Use only shareable data in scripts.",
+    signature: "reviewReading(ctx: ScriptContext, study: ReflectionStudy, json: string): ReadingReview",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["field reading", "return sample", "timing residual", "room summary", "setup changed", "acoustics"],
+  },
+  {
+    name: "acoustics.compareDecay",
+    summary: "Compare two exported octave decay summaries. Requires the same ordered positions, source, known ventilation state, explicit matching control ID and distinct file digests. Returns B minus A in seconds per metric and octave. Missing cells stay null. Files and conditions are operator declarations.",
+    signature: "compareDecay(firstJson: string, secondJson: string): DecayDifference",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["decay comparison", "compare decay", "octave differences", "matched decay runs", "acoustics", "reverberation change"],
+  },
+  {
+    name: "acoustics.response",
+    summary: "Simulate first returns off the selected panels only, using the same reads as acoustics.paths. Floor, ceiling, furniture and untreated walls are not modeled. Delay from direct assumes 343 m/s. The six relative pressure gains assume all unabsorbed energy reflects specularly. Null means no usable band. Compare setup hashes before reusing a file association. No late tail, SPL or performance claim.",
+    signature: "response(ctx: ScriptContext, study: ReflectionStudy): RoomResponse",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["acoustics", "room response", "first reflections", "auralization", "listening", "simulation"],
+  },
+  {
+    name: "acoustics.decay",
+    summary: "Read one position of octave decay CSV in seconds. Header band_hz,edt_s,t20_s,t30_s. Use unique octave rows from 63 to 8000 Hz and leave unknown cells blank. Use a separate file per setup. Table only, no audio or approval.",
+    signature: "decay(csv: string): OctaveDecay[]",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["acoustics", "decay", "CSV", "reverberation", "RT60", "dodecahedron", "T20", "EDT"],
+  },
+  {
+    name: "acoustics.trace",
+    summary: "Inspect linear peaks in the first 50 ms of a mono impulse response in quarter-ms bins, with null after the record ends. Supply the operator-marked zero-based direct arrival sample. Use a short sample excerpt here or import a local WAV in the editor. Peaks do not identify panels.",
+    signature: "trace(samples: readonly number[], rateHz: number, directSample: number): EarlyTrace",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["acoustics", "impulse response", "REW", "WAV", "direct arrival", "measurement"],
+  },
+  {
+    name: "acoustics.exchange",
+    summary: "Swap two compatible treatment types in one script application. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Keeps both instance marks, gaps and backing values. Requires different types, identical cut dimensions and matching mount kinds.",
+    signature: "exchange(ctx: ScriptContext, first: string, second: string): void",
+    example: kitExampleSource("reflection-paths"),
+    topics: ["acoustics", "reflection paths", "swap panels", "same BOM", "panel exchange", "cut list"],
+  },
+  {
     name: "acoustics.takeoff",
-    summary: "Read selected panel IDs once each. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.",
+    summary: "Read selected panel IDs once each. For existing wall mounts include opening and any other registered wall cutters in reads.kinds. Return a cut list by type, nominal single-face area, mount IDs, reports and applicability. No room prediction, isolation or noise rating.",
     signature: "takeoff(ctx: ScriptContext, ids: readonly string[]): AcousticTakeoff",
     example: kitExampleSource("acoustic-treatment"),
     topics: ["acoustics", "acoustic treatment", "absorption", "cut list", "BOM", "takeoff"],
@@ -1983,10 +2057,10 @@ export default defineScript({
   },
   {
     name: "building.moveWallEnd",
-    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`.",
+    summary: "Stretch or move one end of a wall (`\"start\" | \"end\"`) to a plan point, carrying joined corners unless `disjoin: true`. A straight trim or extension keeps wall-face parts in place and refuses a cut through a mount or its recess. See trim-wall-at-device.",
     signature: "moveWallEnd(ctx: ScriptContext, wallId: string, end: \"start\" | \"end\", to: PlanPoint, opts?: { readonly disjoin?: boolean }): void",
     example: layout(`${WALLS}\n    building.moveWallEnd(ctx, walls.element(1), "end", { x: units.ft(32), y: units.ft(0) });`),
-    topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture"],
+    topics: ["wall", "stretch", "endpoint", "corner", "join", "architecture", "trim wall", "extend wall", "wall start", "hosted device", "receptacle"],
   },
   {
     name: "building.materials",
@@ -2096,7 +2170,7 @@ export default defineScript({
   },
   {
     name: "building.sectionalDoor",
-    summary: "Create a sectional overhead door, a persisted element type with derived fixed headroom, backroom, sideroom, and operator service zones, then return the hosted door id. Its generic clearances need project review against the selected manufacturer.",
+    summary: "Create a sectional door and return its id. Edit the type to change panels, track, lift or operator on doors without overrides. Older doors may have copies. Clear their matching overrides with null to inherit. Verify the fixed clearance zones against manufacturer data after edits.",
     signature: "sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string",
     example: layout(`${WALLS}\n    const door = building.sectionalDoor(ctx, { wall: walls.element(1), along: units.ft(8), width: units.ft(10), height: units.ft(8), mark: "OH-1", trackRadiusIn: 15, liftType: "high_lift", highLift: units.in(18), sections: 6, operator: "jackshaft", operatorSide: "right" });`),
     topics: ["sectional door", "overhead door", "garage door", "high lift", "headroom", "backroom", "sideroom", "operator service"],
@@ -2195,6 +2269,13 @@ export default defineScript({
     signature: "space(ctx: ScriptContext, spec: { level: string; number: string; name: string; outline?: PlanPoint[]; ceilingHeight?: Measure; occupants?: number; use?: SpaceUseInput; id?: string }): string",
     example: layout(`    building.space(ctx, { level: "L1", number: "101", name: "Conference", use: "conference_meeting", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(18), y: units.ft(0) }, { x: units.ft(18), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], ceilingHeight: units.ft(9) });`),
     topics: ["room", "space", "number", "occupancy", "occupants", "space use"],
+  },
+  {
+    name: "building.zoneCeilingAssembly",
+    summary: "Reads an exact saved native spaces-zone and compares its rooms' authored hosted ceiling heights at their stored probe points. Pins room, level, host, type and declared material/layer reference owners. Missing and ambiguous sources, partial agreement and known disagreement stay distinct. No floor, finish or assembly equivalence is inferred.",
+    signature: "zoneCeilingAssembly(ctx: ScriptContext, spec: ZoneCeilingAssemblySpec): ZoneCeilingAssemblyReport",
+    example: layout(`    // On a complete saved model with this native member-spaces zone:\n    ctx.report("Zone ceiling evidence", building.zoneCeilingAssembly(ctx, { zoneId: "thermal-east" }));`),
+    topics: ["room", "zone", "ceiling", "assembly", "zone ceiling", "ceiling evidence", "material references", "authored source"],
   },
   {
     name: "building.previewSpaceDelete",
@@ -2669,7 +2750,7 @@ export default defineScript({
   },
   {
     name: "documents.setView",
-    summary: "Changes a view's `viewTopRef` (\"level_above\" | \"associated_level\" | \"unlimited\"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: [\"tags\"]` hides equipment labels & marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently; enlarged-plan callouts stay until `\"callouts\"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. An option setView doesn't read is refused with the closest real one, never saved as an empty edit.",
+    summary: "Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` (\"level_above\" | \"associated_level\" | \"unlimited\"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: [\"tags\"]` hides equipment labels & marks; granular toggles (`\"run_labels\"`/`\"pipe_labels\"`, `\"run_insulation\"`, `\"part_marks\"`, `\"space_labels\"`/`\"room_labels\"`, `\"explicit_tags\"`) hide classes independently; enlarged-plan callouts stay until `\"callouts\"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. An option setView doesn't read is refused with the closest real one, never saved as an empty edit.",
     signature: "setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void",
     example: layout(`    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plumbing", discipline: "plumbing" });\n    documents.setView(ctx, plan, { viewTopRef: "level_above", viewBottom: units.ft(-4), viewDepth: units.ft(0), browserGroup: "Plumbing", sortOrder: 300, detailLevel: "medium", showLineCodes: true, offsetStackedRuns: true, stackedRunSpacingMm: 1.8, stackedRunCallout: true, scale: 48 });\n    documents.setView(ctx, plan, { hideDrafting: ["tags"] });\n    // Linked architect's model: hide its ceilings and finishes in this plan.\n    documents.setView(ctx, plan, { references: { arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } } });`),
     topics: ["view", "view range", "under-slab", "viewBottom", "viewDepth", "viewDepthMm", "level above", "browser group", "sort order", "detail level", "symbolScale", "annotative", "category overrides", "single line", "double line", "schematic", "line code", "stacked runs", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "wall chase", "chase tag", "schematic offset", "section references", "tags", "callouts", "hide drafting", "enlarged plan", "diagramHints", "diagram hints", "compact", "maxWidthMm", "run_labels", "pipe_labels", "run_insulation", "part_marks", "space_labels", "room_labels", "explicit_tags", "hide pipe labels", "hide room labels", "hide insulation", "site imagery", "aerial", "ortho underlay", "lock view", "locked 3d view", "annotate 3d view", "freeze camera", "references", "linked model display", "hide linked category", "IFCCOVERING"],
@@ -3324,10 +3405,10 @@ export default defineScript({
   },
   {
     name: "documents.exportModel",
-    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Also queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`). An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
+    summary: "Print a review sheet as a vector PDF with documents.exportModel(ctx, { format: \"pdf\", scope: { sheet: \"M-101\" } }). For one combined PDF in list order use `scope: { sheets: [\"M-201\", \"M-101\"] }` with unique saved sheet IDs or numbers. Print up to 32 PDF sheets per run at their own paper sizes. See export-sheet-set-pdf. Also queues a 3D mesh, BIM, or AutoCAD CAD file export (`glb`, `obj`, `stl`, `ifc`, `dwg` binary AutoCAD R2000–R2018, `dxf`, or any add-on export target) for the whole model, a single level, specific elements/parts, a 2D view (`{ view }`), or a paper-space sheet (`{ sheet }`). An editing preview reports export settings and files are written only after approval and save; export-only scripts export a saved revision directly. An IFC 4.3 file (`format: \"ifc\"`) lists each kind of record it left out (views, sheets, types...) with count and reason in `metadata.skipped`. See export-ifc. A run's PDFs share 2 minutes and 2 GB on the host; past that no file is written, and export_note says why: print fewer sheets in one run, or give the 3D views on them a tighter crop box.",
     signature: "exportModel(ctx: ScriptContext, spec?: ExportModelSpec): ScriptExportRequest",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const w = building.walls(ctx, { level: lv, height: units.ft(10), thickness: units.in(6), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(20), y: units.ft(0) }] });\n    documents.exportModel(ctx, { format: "dwg", scope: "model", unit: "in", fileName: "building-3d.dwg" });\n    documents.exportModel(ctx, { format: "glb", scope: { elements: [w.element(1)] }, detail: "fine", fileName: "wall-export.glb" });`),
-    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note"],
+    topics: ["export", "pdf", "print pdf", "sheet set PDF", "combined PDF", "multiple sheets", "multipage PDF", "merge sheets", "print set", "vector PDF", "one PDF", "print sheet", "sheet pdf", "export pdf", "export 3d", "glb", "gltf", "obj", "stl", "ifc", "dwg", "dxf", "autocad", "sketchup", "blender", "rhino", "cad", "mesh", "part", "download", "pdf time limit", "export_note", "export ifc", "ifc 4.3", "skipped", "left out"],
   },
   {
     name: "documents.underlays",
@@ -3681,7 +3762,7 @@ export default defineScript({
   },
   {
     name: "ctx.decisions.record",
-    summary: "Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under `strictProvenance`, recorded determinations protect their governed subject from unapproved edits.",
+    summary: `Records an engineering determination in the model's Provenance Storybook and returns its deterministic id. An input may name an opaque project asset, exact SHA-256 digest and one 1-based PDF page with an optional normalized top-left region, an image region, or worksheet A1 range. Unchecked OCR goes on a draft only. A host must still authorize access to the actual bytes. Under \`strictProvenance\`, recorded determinations protect their governed subject from unapproved edits. To record the project's code of record for a discipline, use the model key \`code_of_record.<discipline>\` with value "<instrument> <edition>", \`edition\`, and \`instrument\` and \`edition\` inputs, as the Codes of Record form saves it. Calculations have tables for ${CALC_CODE_EDITION_WORDS}. Record one of these in exactly those words and ctx.calc resolves it with no edition named. Other codes may be recorded. Unsupported codes stop automatic table selection. IPC and IFGC values come from Virginia’s adoption. Verify local amendments (see code-of-record-edition).`,
     signature: "decisions.record(input: RecordDecisionInput): string",
     example: layout(`    const detId = ctx.decisions.record({ subject: { kind: "model" }, key: "design_basis.note", value: "IPC 2021", reasoning: "Project code basis", publicNote: "Sized per IPC 2021", decidedBy: "PE" });\n    ctx.report("detId", detId);`),
     topics: ["record determination", "provenance", "storybook", "decision", "design basis"],
@@ -3882,6 +3963,13 @@ export default defineScript({
     signature: "setConnectorDisposition(ctx: ScriptContext, partId: string, connectorId: string, disposition: ConnectorDisposition | null): void",
     example: layout(`    const rtuType = parts.starterTypes(ctx, "rooftop")[0];\n    if (!rtuType) throw new Error("No starter rooftop unit");\n    const unit = equipment.place(ctx, { level: "L1", type: rtuType.id, at: { x: units.ft(10), y: units.ft(10) }, mark: "RTU-1" });\n    parts.setConnectorDisposition(ctx, unit.id, "return", { status: "open_as_designed", reason: "plenum return" });`),
     topics: ["connector disposition", "connectorDispositions", "open_as_designed", "future port", "free connector", "unconnected port"],
+  },
+  {
+    name: "building.roomAssemblyProvenance",
+    summary: "Read a native space's plan area, level datum and stated heights, plus elevations and authored material or layer-set references of named floor, ceiling and overhead slab records at one point inside it. Read the source and level IDs, and the type IDs for inherited values. Slabs are section context, not room ownership. Only a ceiling with this space as its stored host and covering the point is measured. Give `floorFinishId` to read a placed floor finish over the point, with its own material source. Read ordered layers and total thickness from a loaded pack (`registered`) or a saved model entry (`project`, with `projectRecordId`). Partial reads include saved project layer sets. `finishLayerCatalogue` can supply a matching external library entry with its source. It cannot replace a registered or project set. Each read record says if it is native or a copy from a linked model (link, element, version). Absent, unread and detached sources are distinct. No linked geometry, room-wide assembly, offset or sloped slab, and no finish inferred from a slab or ceiling.",
+    signature: "roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport",
+    example: layout(`    const lower = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const upper = building.level(ctx, { name: "Upper floor", elevation: units.m(3.3) });\n    const at = (x: number, y: number) => ({ x: units.m(x), y: units.m(y) });\n    const outline = [at(0, 0), at(5, 0), at(5, 4), at(0, 4)];\n    const spaceId = building.space(ctx, { level: lower, name: "Meeting room", number: "101", outline, ceilingHeight: units.m(2.6) });\n    const floorSlabId = building.floor(ctx, { level: lower, points: outline, thickness: units.m(0.18) });\n    const structureSlabId = building.floor(ctx, { level: upper, points: outline, thickness: units.m(0.30) });\n    const ceilingId = building.ceiling(ctx, { level: lower, space: spaceId, outline, height: units.m(2.7), material: "architecture.act_ceiling" });\n    const floorFinishId = ctx.id("finish");\n    ctx.edit({ type: "create_element", elementId: floorFinishId, levelId: lower, kind: "component", category: "floor_finish", label: "Sheet vinyl", values: { "material.id": "architecture.sheet_vinyl", "material.layer_set": "sample:finish-a" }, placement: { kind: "point", position: { x: 2500, y: 2000 } }, size: { widthMm: 5000, depthMm: 4000 } });\n    // The statement is 2.6 m above the level, the ceiling is drawn at 2.7 m, and the slab underside is at 3.0 m.\n    ctx.report("Room assembly at the probe", building.roomAssemblyProvenance(ctx, { spaceId, at: at(2, 2), floorSlabId, ceilingId, structureSlabId, floorFinishId, finishLayerCatalogue: { source: "Example finishes, revision 1", entry: { id: "sample:finish-a", layers: [{ materialId: "architecture.sheet_vinyl", thicknessMm: 3, function: "finish" }] } } }));`),
+    topics: ["room assembly", "layer sets", "finish layers", "layer catalogue", "room provenance", "ceiling height", "floor slab", "structure above", "room materials", "source provenance", "room finish", "floor finish", "linked copy"],
   },
   {
     name: "checks.exitWidth",
@@ -4929,10 +5017,10 @@ export default defineScript({
   },
   {
     name: "mechanical.designDayLoads",
-    summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
+    summary: "Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: \"calc\"`) onto each space.",
     signature: "designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult",
-    example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF });`, '{ levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.thermal_design_day_loads"] }'),
-    topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "solar gains", "true bearings"],
+    example: route(`    const loads = mechanical.designDayLoads(ctx);\n    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF, units: loads.units.map((u) => ({ mark: u.mark, hour: u.hour, grossBtuh: u.totalBtuh, ratingBasis: u.ratedFrom })), incompleteUnits: loads.incompleteUnits });`, '{ levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point", "part", "part_type"], calc: ["mech.thermal_design_day_loads"] }'),
+    topics: ["mechanical", "hvac", "thermal", "loads", "cooling", "heating", "design day", "energyplus", "tonnage", "load_point", "cfm", "supply airflow", "room airflow", "supply air temperature", "unit peak hour", "block load", "rated capacity", "rooftop unit", "is the unit big enough", "equipment check", "solar gains", "true bearings"],
   },
   {
     name: "mechanical.thermalDesignDayBasis",
@@ -6007,9 +6095,10 @@ const authoredRecipes = defineRecipes([
       "A refusal during full-model preflight appears as has_issues with the same fields. When bim_check_output returns a refused batch, that batch also includes kernel_code and element_ids. For a creation ID left out of the reads, already_exists suggests reads.ids or the read for the kind the script requested. It does not print the existing element's kind.",
       "Inside a script, call scriptRefusalOf(err) in a catch. A refused edit leaves the script's model unchanged, so the script can recover and continue.",
       "For a known refusal, scriptRefusalOf(err, { repairHint: true }).repair_hint gives one fixed next step and the saved revision the run started from. It does not confirm whether an omitted record exists or grant access to it. Nothing retries for you.",
+      "The next convention: a finding, warning or refusal from bim_check_output, bim_run_script, bim_apply_output or the kit that one call or argument fixes carries next, the exact kit call, argument or bim_script_reference lookup to send (repair_hint.next inside a script). The same refusal always names the same step. An answer without next has no single fixed step: read its message. Example follow-next-step.",
     ],
     uses: ["scriptRefusalOf", "ctx.edit", "ctx.id"],
-    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch"],
+    topics: ["refused", "refusal", "refusals", "stopped", "step_refused", "kernel_code", "script_error", "error code", "already exists", "element ids", "why did it stop", "branch", "next", "next step", "how do I fix"],
     example: REFUSAL_SCRIPT,
   },
   {

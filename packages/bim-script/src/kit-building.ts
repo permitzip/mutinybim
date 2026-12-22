@@ -1,4 +1,4 @@
-import { sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
+import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
@@ -173,6 +173,7 @@ import { compareMaterialFlowAlternatives } from "./kit-material-flow-alternative
 export type { CopyTargetSpec, CopyToLevelsResult, CopyToLevelsSpec, LevelCopyResult } from "./kit-level-copy";
 export type { MaterialFlowAlternativesSpec, MaterialFlowAlternativesReview } from "./kit-material-flow-alternatives";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
+import { zoneCeilingAssembly, type ZoneCeilingAssemblyReport, type ZoneCeilingAssemblySpec } from "./zone-ceiling-assembly";
 import { compareWallAlternatives, type WallAlternativesResult, type WallAlternativesSpec } from "./wall-alternatives";
 import { previewSpaceDelete, type SpaceDeletePreview } from "./space-delete-preview";
 export type { SpaceImpact } from "./space-impact";
@@ -180,6 +181,8 @@ export type { SpaceDeleteEffect, SpaceDeleteIdList, SpaceDeletePreview, SpaceDel
 import { previewSpaceRejoin, type SpaceRejoinReview, type SpaceRejoinSnapshot, type SpaceRejoinSpec } from "./space-rejoin-review";
 import { hasSliceFeature, mayBeScriptContext, onCompleteWorking, onUneditedInput, onWorking, onWorkingIfAny, reportKeys, sliceOf } from "./working";
 import { partTypeRef } from "./part-type-ref";
+import { readRoomAssembly, type RoomAssemblyReport, type RoomAssemblySpec } from "./room-assembly";
+export type { RoomAssemblyFinish, RoomAssemblyLayer, RoomAssemblyLayers, RoomAssemblyOrigin, RoomAssemblyReport, RoomAssemblySpec, RoomAssemblySurface, RoomAssemblyUnavailable, RoomAssemblyValue } from "./room-assembly";
 import { prepareHostedFinish, type HostedFinishSpec, type HostedFinishResult } from "./hosted-finish";
 export type { HostedFinishReceipt, HostedFinishResult, HostedFinishSpec } from "./hosted-finish";
 import { placeValueRefusal } from "./place-values";
@@ -879,6 +882,12 @@ function refuseOtherSillKeys(values: Values | undefined): void {
 }
 
 function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, extraValues?: Values, resolvedSide?: 1 | -1): string {
+  const command = openingCommand(ctx, openingType, spec, extraValues, resolvedSide);
+  ctx.edit(command);
+  return command.elementId;
+}
+
+function openingCommand(ctx: ScriptContext, openingType: string, spec: OpeningSpec, extraValues?: Values, resolvedSide?: 1 | -1): CreateHosted {
   refuseOtherSillKeys(spec.values);
   const size = sizeMm({ width: spec.width, height: spec.height });
   const merged: Record<string, string | number | boolean> = {
@@ -891,7 +900,7 @@ function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, ext
   };
   if (spec.hole) for (const [k, v] of Object.entries(holeValues(ctx, spec.hole))) if (v !== null) merged[k] = v;
   const side = resolvedSide ?? spec.side ?? 1;
-  const command: CreateHosted = {
+  return {
     type: "create_hosted",
     elementId: spec.id ?? ctx.id(openingType),
     kind: "opening",
@@ -904,8 +913,6 @@ function opening(ctx: ScriptContext, openingType: string, spec: OpeningSpec, ext
     ...(Object.keys(merged).length > 0 ? { values: merged } : {}),
     ...(size ? { size } : {}),
   };
-  ctx.edit(command);
-  return command.elementId;
 }
 
 function isGlazedSwing(glazed: unknown, operation: unknown): boolean {
@@ -1671,6 +1678,11 @@ export const building = {
       return { status: "not_checked", slabId, reason: "Set reads.levels to true so room and slab levels can be compared.", excluded: [] };
     }
     return floorRoomCoverage((id) => ctx.model.find(id), slabId, roomIds, ctx.model.levels().filter((el) => el.kind === "level"));
+  },
+  /** Traces one space's values and named native section surfaces at a probe point, without editing. */
+  roomAssemblyProvenance(ctx: ScriptContext, spec: RoomAssemblySpec): RoomAssemblyReport {
+    const point = planMm(spec.at, "Room assembly probe");
+    return onWorking(ctx, "building.roomAssemblyProvenance", (model) => readRoomAssembly(model.elements, spec, point, sliceOf(ctx)?.complete === true));
   },
   /**
    * The floor or roof under an element or point, the ceiling and roof over
@@ -3474,6 +3486,8 @@ export const building = {
     const operator = spec.operator ?? "trolley";
     const operatorSide = spec.operatorSide ?? "right";
     const typeId = spec.typeId ?? spec.newTypeId ?? ctx.id("sectional-door-type");
+    const door = openingCommand(ctx, "door", { ...spec, typeId });
+    const placement = sectionalDoorCommands(door);
     // Generic planning values, not manufacturer data (verify with the selected manufacturer):
     // headroom = high lift + track radius + 2 in for the operator; backroom = door height less the high lift
     // + 18 in, or + 48 in with a trolley operator at the end of its rail; sideroom = 5 1/2 in per jamb;
@@ -3502,7 +3516,7 @@ export const building = {
       const compatibleSize = existing.size?.widthMm === widthMm && existing.size?.heightMm === heightMm;
       const compatibleValues = Object.entries(typeValues).every(([key, value]) => existing.values?.[key] === value);
       if (!compatibleSize || !compatibleValues) {
-        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
+        throw new Error(`${spec.typeId} does not match the requested sectional door dimensions, sections, track, lift, operator, and fixed clearances; use newTypeId to create a separate type.`);
       }
     } else {
       ctx.edit({
@@ -3515,15 +3529,8 @@ export const building = {
         values: typeValues,
       });
     }
-    const id = opening(ctx, "door", { ...spec, typeId }, {
-      "architecture.door_operation": "ROLLINGUP",
-      "architecture.sectional_track_radius_mm": radiusMm,
-      "architecture.sectional_lift_type": spec.liftType,
-      "architecture.sectional_section_count": sectionCount,
-      "architecture.sectional_operator": operator,
-    }, spec.side ?? 1);
-    ctx.edit({ type: "set_element_class", elementIds: [id], classId: "arch.sectional_door" });
-    return id;
+    for (const command of placement) ctx.edit(command);
+    return door.elementId;
   },
   /** Flip an existing door's hinge/hand (`"hinge"`), swing face (`"swing"`), or both (`"both"`). */
   flipDoor(ctx: ScriptContext, doorId: string, which: "hinge" | "swing" | "both" = "swing"): void {
@@ -3763,6 +3770,11 @@ export const building = {
     return planned.report;
   },
   /** Edits an existing space's number, name, level, outline, pinned use (`null` clears), occupants (`null` reverts to use default), heights, or note. */
+  /** Compare exact native hosted ceiling evidence across one saved zone. */
+  zoneCeilingAssembly(ctx: ScriptContext, spec: ZoneCeilingAssemblySpec): ZoneCeilingAssemblyReport {
+    return zoneCeilingAssembly(ctx, spec);
+  },
+
   editSpace(ctx: ScriptContext, spaceId: string, changes: SpaceEditSpec): void {
     const use = changes.use === undefined ? undefined : changes.use === null ? null : resolveSpaceUse(ctx, changes.use);
     const command: EditSpace = {

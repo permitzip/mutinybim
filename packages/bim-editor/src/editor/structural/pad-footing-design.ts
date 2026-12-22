@@ -1,4 +1,4 @@
-import { commandSchema, type BimElement, type Command, type ModelState } from '@permitzip/bim-kernel'
+import { commandSchema, elementsOfKind, foundationsOf, unitSystemOf, type BimElement, type Command, type ModelState } from '@permitzip/bim-kernel'
 import {
   PAD_ASSEMBLY_CALC_VERSION,
   PAD_DESIGN_KEYS,
@@ -50,9 +50,8 @@ export function resolvePadTarget(model: ModelState, selectedIds: readonly string
   if (selectedIds.length > 1) return { refused: 'Select one pad footing, column or base plate assembly.' }
   const el = model.elements[id]
   if (!el) return { refused: `${id} is not in the model.` }
-  const all = Object.values(model.elements)
   const assemblyOf = (pred: (a: NonNullable<ReturnType<typeof readAnchorAssembly>>) => boolean): string | null => {
-    for (const other of all) {
+    for (const other of elementsOfKind(model.elements, 'component')) {
       const a = readAnchorAssembly(other)
       if (a && pred(a)) return other.id
     }
@@ -69,7 +68,7 @@ export function resolvePadTarget(model: ModelState, selectedIds: readonly string
     return { column, footing: el.id, anchorAssembly: anchorAssembly && model.elements[anchorAssembly] ? anchorAssembly : null }
   }
   if (el.kind === 'column') {
-    const footing = all.find((o) => isPadFooting(o) && ((o as { supports?: readonly string[] }).supports ?? []).includes(el.id)) ?? live(model, textValue(el, 'struct.footing'))
+    const footing = foundationsOf(model.elements, el.id).map((id) => model.elements[id]).find(isPadFooting) ?? live(model, textValue(el, 'struct.footing'))
     const anchorAssembly = assemblyOf((a) => a.columnId === el.id)
     return { column: el.id, footing: footing && isPadFooting(footing) ? footing.id : null, anchorAssembly }
   }
@@ -375,6 +374,7 @@ export function planApply(model: ModelState, target: PadTarget, run: PadRun, sav
   }
   try {
     return padApplyPlan(finder(model), run.detail, {
+      unitSystem: unitSystemOf(model),
       column: target.column,
       ...(target.footing ? { footing: target.footing } : {}),
       ...(target.anchorAssembly ? { anchorAssembly: target.anchorAssembly } : {}),

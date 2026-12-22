@@ -71,6 +71,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "pad-footing-hss", title: "Design a pad footing and base plate under a rectangular HSS column",
     builds: "Draws a column, gives it an HSS8X8X1/2 section, reads it with structural.padFootingAssemblyFromModel and auto-designs the pad footing, bottom bars, base plate and four anchor rods with the W workflow; the plate uses Design Guide 1's HSS cantilevers (0.95 times the tube both ways, no lambda n') and a 0.93 design wall, and the design is applied to the model.",
     topics: ["structural", "pad footing", "base plate", "anchor rods", "HSS", "hollow structural section", "tube column", "AISC Design Guide 1", "auto design", "structural.padFootingAssembly", "structural.padFootingAssemblyFromModel", "structural.applyPadFootingAssembly"] },
+  { name: "code-of-record-edition", title: "Record a code edition calculations resolve",
+    builds: "Records the electrical code of record as NFPA 70 (NEC) 2023, in the words the Codes of Record form saves, and runs a feeder calculation that names no edition: it resolves NEC 2023 from the record. A plumbing code MutinyBIM has no tables for (the UPC) is still recorded, and the plumbing calculation stops and says why.",
+    topics: ["code of record", "code_of_record.electrical", "code_of_record.plumbing", "code_of_record.fuel_gas", "Codes of Record", "code edition", "supported editions", "NFPA 70", "NEC 2023", "NEC 2020", "IPC 2021", "IFGC 2021", "UPC", "no tables", "ctx.decisions.record", "ctx.calc"] },
   { name: "cad-file-link", title: "Link and reload a model drawing",
     builds: "Links synthetic DXF linework, refreshes it in place and reports the retained model file reference.",
     topics: ["CAD", "model files", "documents.linkCad", "documents.reloadCad", "underlay", "DXF"] },
@@ -279,6 +282,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "acoustic-treatment", title: "Acoustic treatment and panel cut list",
     builds: "Place three wall panels and a ceiling cloud, change one air gap, swap a reflector for an absorber and compare the native schedule to the cut list.",
     topics: ["acoustics", "acoustic treatment", "absorber", "reflector", "ceiling cloud", "mounting", "cut list"] },
+  { name: "reflection-paths", title: "First panel reflections between seats",
+    builds: "Compare a room response before and after exchanging panels. Read synthetic impulse and octave decay data.",
+    topics: ["acoustics", "reflection paths", "image source", "listening position", "same BOM", "seat map", "blind listening", "room response", "field reading", "decay comparison", "impulse response", "octave decay"] },
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
@@ -370,6 +376,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "One design basis for two different assets",
     builds: "A synthetic growing hall and transfer depot from one generator. Verify grids, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
     topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope"],
+  },
+  {
+    name: "grid-head-offsets",
+    title: "Stagger overlapping grid bubbles on a plan",
+    builds: "Separate crowded grid heads on a 1:96 plan. Jog both ends of adjacent grid lines by signed paper lengths without moving the axes or changing dimensions.",
+    topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
     name: "grid-dimension-chains",
@@ -622,6 +634,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Bulk group review",
     builds: "Draws three walls in different groups and previews the one eligible group assignment without applying it. One wall is locked, one is already in the target group, and the level is incompatible.",
     topics: ["group", "selection", "bulk edit", "lock", "partial"],
+  },
+  {
+    name: "zone-ceiling-evidence",
+    title: "Zone ceilings",
+    builds: "Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.",
+    topics: ["zone", "ceiling", "room", "type", "assembly", "provenance"],
   },
   {
     name: "hosted-finish",
@@ -1103,8 +1121,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "room-airflow",
     title: "Room airflow from room loads",
     fixture: "showcase",
-    builds: "Changes nothing. Works each room's supply airflow from its own load, with the outdoor air's load left on the coil, at the assumed 55 °F supply air and at the unit's own (60 °F by default) with mechanical.designDayLoads supplyDeltaTF, says whether cooling, heating or outdoor air set it, and runs the ASHRAE 62.1 multiple-zone check with each set of airflows. On Showcase it works the rooms of sheet M-301.",
-    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "M-301"],
+    builds: "Changes nothing. Compares room airflows at two supply temperatures (55 °F and 60 °F by default) using mechanical.designDayLoads supplyDeltaTF. Shows which load governs and how the raw outdoor air allowance differs from the room load. The ASHRAE 62.1 ventilation trial assumes one zone per ventilated room. M-301 uses the modeled zones. Reports each unit’s preliminary peak or missing data. On Showcase it shows the simultaneous room peak and flags an unverified intake path.",
+    topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
     name: "energyplus-coil-loads",
@@ -1166,6 +1184,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Print a sheet to PDF",
     builds: "Save a native paper-size review PDF from Showcase M-101 or a saved sheet in your own model.",
     topics: ["pdf", "print pdf", "sheet pdf", "print sheet", "review print", "export pdf", "vector pdf"],
+  },
+  {
+    name: "export-ifc",
+    title: "Export the model as IFC 4.3",
+    builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
+    topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
     name: "export-3d-object",
@@ -1307,6 +1331,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sleeve", "penetration", "wall opening", "floor opening", "core drill", "pipe", "slab", "coordination"],
   },
   {
+    name: "trim-wall-at-device",
+    title: "Trim or extend a wall with a mounted device",
+    fixture: "showcase",
+    builds: "Extend the studio divider 100 mm and compare R-17's wall station and plan position on E-101.",
+    topics: ["trim wall", "extend wall", "wall start", "wall end", "hosted device", "receptacle", "moveWallEnd", "wall station"],
+  },
+  {
     name: "wall-symbol-under-run",
     title: "Wall symbol below an overhead duct",
     fixture: "showcase",
@@ -1343,6 +1374,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     fixture: "showcase",
     builds: "Probes a known occupied level ID on the synthetic Showcase and reports one scoped repair hint without saving edits.",
     topics: ["refusal", "repair hint", "saved revision", "reads", "Showcase"],
+  },
+  {
+    name: "follow-next-step",
+    title: "Next step",
+    fixture: "showcase",
+    builds: "Probes two refused edits on the synthetic Showcase and reports the next step each names (repair_hint.next). Saves no edits.",
+    topics: ["next", "next step", "error", "refusal", "fix", "repair hint", "Showcase"],
   },
   {
     name: "insulation-fit",
@@ -1505,6 +1543,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Annotated isometric equipment detail",
     builds: "Draws a rooftop unit on its curb as a locked isometric (`documents.setView(ctx, view, { locked: true })`), tags its four parts (`documents.autoTag`), adds two notes whose leaders follow model points (`drafting.note` with `to: { element, at }`, text placed with `documents.pointIn3dView`) and two dimensions that read true model length (`documents.dimension` with `along: { element, edge }`). Places the view on a sheet at 1/2\" = 1'-0\", takes it off (`documents.removeViewport`) and places it again at 3/4\" = 1'-0\": the annotation belongs to the view and comes back with it at the new scale, the same size on paper.",
     topics: ["3d view", "annotate 3d view", "annotated isometric", "isometric detail", "equipment detail", "axonometric", "lock view", "locked view", "tag 3d view", "dimension 3d view", "note on 3d view", "leader", "true length", "rooftop unit", "roof curb", "remove viewport", "place again at another scale", "construction documents"],
+  },
+  {
+    name: "apply-consequences",
+    title: "Read what an apply would really do",
+    builds: "Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of the Showcase print room under the label \"Tidy the print room\" (G-705): the preview still lists DELETES for wall w-l1-print-s and its door, and the move of w-l1-print-w; decline it and nothing changes.",
+    topics: ["consequences", "what an apply does", "approval", "showcase", "print room", "review before apply", "delete", "bulk change", "export", "before and after", "preview", "staged edits", "diff"],
   },
   {
     name: "printed-3d-floors",

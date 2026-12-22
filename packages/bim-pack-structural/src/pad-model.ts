@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalBytes, isLiveElement, sha384Digest, type BimElement, type PackCommand } from "@permitzip/bim-kernel";
+import { canonicalBytes, fineLengthText, lengthText, isLiveElement, sha384Digest, type BimElement, type PackCommand, type UnitSystem } from "@permitzip/bim-kernel";
 import {
   ANCHOR_ASSEMBLY_CATEGORY,
   ANCHOR_ASSEMBLY_CLASS,
@@ -112,7 +112,7 @@ export function padOrientationOf(columnRot: number, footingRot: number): number 
 
 /** The evaluator assumes one centred column, one rectangular pad, and a continuous bearing stack.
  * Refuse a mismatched host instead of silently moving an existing footing or column. */
-function seatIssue(ftg: BimElement, col: BimElement, riseMm?: number): string | null {
+function seatIssue(ftg: BimElement, col: BimElement, seat?: { riseMm: number; units: UnitSystem }): string | null {
   if (!isFooting(ftg) || !isLiveElement(ftg) || col.kind !== "column" || !isLiveElement(col)) return "The pad and column must both be present.";
   const supports = (ftg as { supports?: readonly string[] }).supports ?? [];
   if (supports.length !== 1 || supports[0] !== col.id) return `Footing ${ftg.id} must support only column ${col.id}.`;
@@ -121,9 +121,10 @@ function seatIssue(ftg: BimElement, col: BimElement, riseMm?: number): string | 
   const base = pointOf(col, "Column");
   if (at.levelId !== base.levelId) return "The pad and column must reference the same level.";
   if (Math.hypot(at.position.x - base.position.x, at.position.y - base.position.y) > 1) return "The column must be centred on the pad.";
-  if (riseMm !== undefined) {
+  if (seat) {
+    const { riseMm, units } = seat;
     const gap = (base.offsetMm ?? 0) - (at.offsetMm ?? 0) - riseMm;
-    if (Math.abs(gap) > 0.1) return `The column base is ${r1(Math.abs(gap))} mm ${gap > 0 ? "above" : "below"} the top of the proposed plate. Coordinate the footing elevation, grout and plate thickness first.`;
+    if (Math.abs(gap) > 0.1) return `The column base is ${fineLengthText(Math.abs(gap), units)} ${gap > 0 ? "above" : "below"} the top of the proposed plate. Coordinate the footing elevation, grout and plate thickness first.`;
   }
   return null;
 }
@@ -297,6 +298,8 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
 export type PadPlannedCommand = PackCommand;
 
 export interface PadApplyPlanSpec {
+  /** Display units only. Calculation inputs retain their declared units. */
+  readonly unitSystem?: UnitSystem;
   readonly column: string;
   /** The footing to write to; left out, one is created under the column. */
   readonly footing?: string;
@@ -332,6 +335,8 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   const design = detail.design;
   if (!design) throw new PadModelError(`There is no design to write: the run's status is ${detail.status} (${detail.statusReasons.slice(0, 3).join("; ")}).`);
   const si = detail.units === "si";
+  const units = spec.unitSystem ?? (si ? "metric" : "imperial");
+  const dimensions = (w: number, d: number) => `${lengthText(w, units)} × ${lengthText(d, units)}`;
   const smallMm = (v: number) => (si ? v : v * IN_MM);
   const largeMm = (v: number) => (si ? v * 1000 : v * 12 * IN_MM);
   const col = need(find, spec.column, "Column");
@@ -367,7 +372,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     const values = copyOf ? Reflect.get(copyOf, "values") : undefined;
     const classId = copyOf ? Reflect.get(copyOf, "classId") : undefined;
     const forKinds = copyOf ? Reflect.get(copyOf, "forKinds") : undefined;
-    const name = copyOf && typeof priorName === "string" ? `${priorName.slice(0, 80)} (${prefix.toLowerCase()} ${r1(w)} × ${r1(d)} mm)` : `${prefix} ${r1(w)} × ${r1(d)} mm`;
+    const name = copyOf && typeof priorName === "string" ? `${priorName.slice(0, 80)} (${prefix.toLowerCase()} ${dimensions(w, d)})` : `${prefix} ${dimensions(w, d)}`;
     commands.push({
       type: "create_element_type",
       typeId,
@@ -384,7 +389,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     const ftg = need(find, spec.footing, "Footing");
     if (!isFooting(ftg)) throw new PadModelError(`${spec.footing} is not a footing.`);
     const at = pointOf(ftg, "Footing");
-    const issue = seatIssue(ftg, col, plateT + groutMm);
+    const issue = seatIssue(ftg, col, { units, riseMm: plateT + groutMm });
     if (issue) throw new PadModelError(issue);
     if (padOrientationOf(colAt.rotationDeg ?? 0, at.rotationDeg ?? 0) !== orientation % 180) throw new PadModelError("The column orientation differs from the design. Read the model and recheck.");
     const storedAssembly = text(ftg, PAD_DESIGN_KEYS.anchorAssembly);
@@ -406,17 +411,17 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
       written.push("Kept the scheduled pad type and its reinforcement notes. Compare the calculated bars with the schedule.");
     }
     if (resize) {
-      if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${r1(size.x)} × ${r1(size.y)} mm and the design is ${r1(widthMm)} × ${r1(depthMm)} mm; resizing was not allowed.`);
+      if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${dimensions(size.x, size.y)} and the design is ${dimensions(widthMm, depthMm)}; resizing was not allowed.`);
       const typed = sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
       newSize = { x: r1(widthMm), y: r1(depthMm) };
-      written.push(`footing ${ftg.id} resized in place to ${r1(widthMm)} × ${r1(depthMm)} mm (id, values, anchor, supports and links unchanged${typed})`);
+      written.push(`footing ${ftg.id} resized in place to ${dimensions(widthMm, depthMm)} (id, values, anchor, supports and links unchanged${typed})`);
     }
     footingAt = { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: newSize.x, d: newSize.y, off: at.offsetMm ?? 0 };
   } else {
     footingId = spec.newId("ftg");
     levelId = colAt.levelId;
     const footingRot = (colAt.rotationDeg ?? 0) + (orientation === 0 ? 90 : 0);
-    footingTopOffset = (colAt.offsetMm ?? 0) - plateT - groutMm;
+    footingTopOffset = Number(((colAt.offsetMm ?? 0) - plateT - groutMm).toFixed(6));
     const position = colAt.position;
     commands.push({
       type: "create_element",
@@ -444,7 +449,6 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   const embMm = r3(hefMm + groutMm);
   const rodLen = r3(embMm + plateT + smallMm(design.anchors.washerThickness) + 2 * smallMm(design.anchors.diameter));
   const hole = r3(smallMm(design.anchors.hole));
-  const units = si ? "metric" : "imperial";
   const pattern = rectangularPattern(plateW, plateD, { nx: 2, ny: 2, spacingXMm: r3(smallMm(design.anchors.spacingB)), spacingYMm: r3(smallMm(design.anchors.spacingN)) }, units);
   const geometry = { plateWidthMm: plateW, plateDepthMm: plateD, plateThicknessMm: r3(plateT), holeDiameterMm: hole, rodDiameterMm: rodDia, rodLengthMm: rodLen, rodEmbedmentMm: embMm, rods: pattern.rods, declaredCount: 4, pattern: pattern.pattern };
   const findings = [...pattern.findings, ...anchorAssemblyFindings(geometry, units)].filter((f) => f.severity === "error");

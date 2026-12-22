@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { PAD_ASSEMBLY_SHEET_ID, designPadAssembly, padApplyPlan, padFootingAssemblyInputSchema, padInputFromModel, type PadFootingAssemblyInput } from "@permitzip/bim-pack-structural";
-import { commandSchema, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 /**
  * S-528: a pad footing, base plate and four anchor rods designed by
@@ -86,7 +86,7 @@ function studyMembers(st: PadStudy): readonly Command[] {
   const at = { x: st.x0, y: Y0 };
   return [
     { type: "create_element", elementId: st.column, levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: st.typeId, material: "steel", placement: { kind: "point", position: at, rotationDeg: 90 }, size: { widthMm: st.sizeMm, depthMm: st.sizeMm }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: `C${st.n}`, "struct.section": st.section } },
-    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -(1.5 + 0.875) * IN, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${st.n}`, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
+    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -Number(((1.5 + 0.875) * IN).toFixed(6)), size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${st.n}`, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
     { type: "set_element_supports", elementId: st.footing, supports: [st.column] },
   ];
 }
@@ -105,6 +105,7 @@ function studyDesign(model: ModelState, st: PadStudy): readonly Command[] {
   const detail = designPadAssembly(padFootingAssemblyInputSchema.parse(fromModel.input));
   const ids = new Map<string, number>();
   const plan = padApplyPlan(find, detail, {
+    unitSystem: unitSystemOf(model),
     column: st.column,
     footing: st.footing,
     savedAt: "2026-12-21T00:00:00.000Z",

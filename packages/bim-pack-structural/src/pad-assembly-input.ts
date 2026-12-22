@@ -1,4 +1,5 @@
 import { parseHssDesignation } from "./hss-designation";
+import { metricStockSizeText } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { z } from "zod";
 import { REBAR, type BarSize } from "./aci-concrete";
@@ -479,7 +480,7 @@ export function normalisePadInput(p: PadParsed): PadNorm {
     const da = l(an.diameter) ?? 0;
     rod = ROD_TABLE.find((r) => Math.abs(r.da - da) <= (si ? 0.6 / 25.4 : 1e-6)) ?? null;
     if (!rod) unsupported.push(`Anchor rod diameter ${an.diameter} ${si ? "mm" : "in."}: the rod table holds ${ROD_TABLE.map((r) => r.label).join(", ")} in. (F1554 inch rods).`);
-    else if (si && Math.abs(rod.da * 25.4 - an.diameter) > 1e-6) notes.push(`Rod diameter ${an.diameter} mm read as the ${rod.label} in. F1554 rod (${(rod.da * 25.4).toFixed(2)} mm).`);
+    else if (si && Math.abs(rod.da * 25.4 - an.diameter) > 1e-6) notes.push(`Rod diameter ${metricStockSizeText(an.diameter)} read as the ${rod.label} in. F1554 rod (${metricStockSizeText(rod.da * 25.4)}).`);
   }
   const hef = need(l(an.embedment), "anchors.embedment (hef: an engineer's input, never chosen here)");
   if (an.count !== 4 || an.pattern !== "rectangular_2x2") unsupported.push(`Anchor layout ${an.count} rods "${an.pattern}": only four rods in a rectangular 2 × 2 pattern are designed.`);
