@@ -857,6 +857,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
   },
   {
+    name: "fire-alarm-notification",
+    title: "Fire-alarm notification appliances by space",
+    builds: "Spaces with horn/strobes that declare their own visual (candela) and audible (dBA) outputs, then ctx.read(\"fire_alarm.notification\") for an inventory by space: visual and audible counted apart, appliances with no declared rating named, and coverage always unverified. An inventory only: no requirement, reach or coverage model.",
+    topics: ["fire alarm", "notification appliance", "horn strobe", "visual", "strobe", "candela", "audible", "dBA", "coverage", "unverified", "inventory", "space", "fire_alarm.notification", "add-on read"],
+  },
+  {
     name: "fire-alarm-power",
     title: "Fire-alarm loads, voltage drop and battery",
     builds: "Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.",
