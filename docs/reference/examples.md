@@ -10876,7 +10876,8 @@ export default defineScript({
     electrical.setLuminaireIes(ctx, em, { profile: "troffer_2x4_led", emergencyMode: "battery_pack", emergencyLumens: 1400, egressFixture: true });
 
     // On a model with the Openings add-on, exitDoors: "designated" picks the doors whose Designated exit is Yes.
-    type Detail = { paths: { name: string; kind: string }[]; coverage: { exitDoors: unknown; uncheckedRoutes: unknown } };
+    type Path = { name: string; kind: string; gridPoints: unknown[]; minFc: number; minFc90Min: number; evidence: { status: string } };
+    type Detail = { paths: Path[]; coverage: { exitDoors: unknown; uncheckedRoutes: unknown } };
     const check = (exitDoors?: string[]) => {
       const result = electrical.runEgressLightingCheck<{ ok: true; run: { detail: Detail } } | { ok: false; reason: string }>(
         ctx, { gridSpacing: units.ft(2), ...(exitDoors ? { exitDoors } : {}) },
@@ -10885,12 +10886,17 @@ export default defineScript({
       return result.run.detail;
     };
     const pads = (r: Detail) => r.paths.filter((p) => p.kind === "exit_discharge").map((p) => p.name);
+    // Sampling a door does not mean the emergency light reaches it.
+    const lighting = (r: Detail) => r.paths.filter((p) => p.kind === "exit_discharge").map((p) => ({
+      name: p.name, samples: p.gridPoints.length, status: p.evidence.status,
+      ...(p.evidence.status === "not_checked" ? {} : { minimumFc: p.minFc, minimumFc90Min: p.minFc90Min }),
+    }));
     const all = check();
     const designated = check([exit]);
     const entrance = check([projected]);
-    ctx.report("Projecting exit D3 only", { pads: pads(entrance), exitDoors: entrance.coverage.exitDoors, unchecked: entrance.coverage.uncheckedRoutes });
+    ctx.report("Projecting exit D3 only", { pads: pads(entrance), lighting: lighting(entrance), exitDoors: entrance.coverage.exitDoors, unchecked: entrance.coverage.uncheckedRoutes });
     ctx.report("Automatic exit discharge without designations", pads(all));
-    ctx.report("Exit discharge sampled at the designated exit only", { pads: pads(designated), exitDoors: designated.coverage.exitDoors, unchecked: designated.coverage.uncheckedRoutes });
+    ctx.report("Exit discharge sampled at the designated exit only", { pads: pads(designated), lighting: lighting(designated), exitDoors: designated.coverage.exitDoors, unchecked: designated.coverage.uncheckedRoutes });
   },
 });
 ```

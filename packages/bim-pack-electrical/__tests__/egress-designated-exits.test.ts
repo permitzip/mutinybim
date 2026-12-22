@@ -6,7 +6,7 @@
  */
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision, type Space } from "@permitzip/bim-kernel";
 import { evaluateEgressPhotometrics } from "@permitzip/bim-pack-electrical";
 
 const FT = 304.8;
@@ -129,6 +129,31 @@ describe("egress lighting: designated exits (idea 68)", () => {
       expect(r.coverage.exitDoors.sampled).toEqual([]);
       expect(r.coverage.uncheckedRoutes).toEqual([{ pathId: `egress_discharge:${door}`, reason: "exit_door_not_exterior" }]);
     }
+  });
+
+  it("does not turn the pad back into the corridor when a detached slab touches the outside probe", () => {
+    const model = runCmds(projected(), [{
+      type: "create_element", kind: "slab", elementId: "opposite", levelId: "L1", size: { thicknessMm: 150 },
+      placement: { kind: "area", outline: [{ x: 0, y: -1500 }, { x: 5000, y: -1500 }, { x: 5000, y: -1200 }, { x: 0, y: -1200 }] },
+    }]);
+    const r = evaluateEgressPhotometrics(model, { exitDoorIds: ["d1"] });
+    expect(r.coverage.exitDoors.sampled).toEqual([]);
+    expect(r.coverage.uncheckedRoutes).toEqual([{ pathId: "egress_discharge:d1", reason: "exit_door_not_exterior" }]);
+  });
+
+  it("uses every room in a grouped space for orientation and rejects partial overlap with a later room", () => {
+    const model = projected();
+    const second = model.elements["corr-b"];
+    if (second?.kind !== "room") throw new Error("Missing second room");
+    const base: Space = {
+      id: asElementId("suite"), kind: "space", version: 1, authoredRev: {}, name: "Suite", number: "1", levelId: asElementId("L1"),
+      origin: { kind: "drawn" }, bounds: { kind: "rooms", roomIds: [asElementId("corr-b"), asElementId("corr-a")] },
+    };
+    const sample = (m: ModelState) => evaluateEgressPhotometrics(m, { exitDoorIds: ["d1"] }).coverage.exitDoors.sampled;
+    expect(sample({ ...model, elements: { ...model.elements, suite: base } })).toEqual(["d1"]);
+    const conflict = { ...second, outline: [{ x: 3100, y: -1700 }, { x: 6000, y: -1700 }, { x: 6000, y: -1300 }, { x: 3100, y: -1300 }] };
+    const suite = { ...base, bounds: { kind: "rooms" as const, roomIds: [asElementId("corr-a"), second.id] } };
+    expect(sample({ ...model, elements: { ...model.elements, suite, "corr-b": conflict } })).toEqual([]);
   });
 
   it("reports a requested discharge suppressed by explicit-only sampling", () => {
