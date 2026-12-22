@@ -14,6 +14,7 @@ import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
 import { EXCLUDE_GENERIC_IMPORT_STUDY } from "./showcase-generic-import-category";
 
+export const SEAM_REVIEW_GROUP = "group-a103-seam";
 export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 
 // Exclude isolated framing from both the footing and member schedules, even if a section is assigned later.
@@ -30,6 +31,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
   op: "not_in",
   value: [
     WALL_DEVICE_TRIAL_GROUP,
+    SEAM_REVIEW_GROUP,
     ...EXCLUDE_PAD_STUDIES.map((filter) => filter.value),
     STEM_WALLS_GROUP,
     EXCLUDE_RISER_DATUM.value,

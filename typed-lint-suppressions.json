@@ -143,14 +143,6 @@
       "count": 1
     }
   },
-  "packages/bim-pack-architecture/src/insulation.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/bim-pack-civil/src/hec22.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1

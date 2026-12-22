@@ -45,6 +45,8 @@ export class LintDeadline extends Error {
 }
 
 export interface LintRunOptions {
+  /** The model itself is incomplete, independently of the requested check scope. */
+  readonly partial?: boolean;
   readonly config: LintConfig;
   /** A scoped caller can flag dependencies it could not load for a subject. */
   readonly readIssue?: (element: BimElement) => string | undefined;
@@ -362,7 +364,7 @@ export class LintEngine {
     // The firm's and the project's rule settings travel with the model: merged here, under the caller's own, so every caller checks alike.
     const config = effectiveLintConfig(model, given.config);
     const opts = config === given.config ? given : { ...given, config };
-    const avail = { model, scopedEdit: scope.pairsFrom !== undefined, linked: this.linkedFor(config), hasNativeCeilings: state.hasNativeCeilings() };
+    const avail = { model, partial: opts.partial, scopedEdit: scope.pairsFrom !== undefined, linked: this.linkedFor(config), hasNativeCeilings: state.hasNativeCeilings() };
     const only = opts.onlyRules ? new Set(opts.onlyRules) : null;
     if (only) {
       const known = new Set(this.rules.map((r) => r.id));

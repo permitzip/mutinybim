@@ -351,7 +351,8 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
   }
 
   const errors = state.status === 'ready' ? state.open.filter((f) => f.severity === 'error').length : 0
-  const warnings = state.status === 'ready' ? state.open.length - errors : 0
+  const warnings = state.status === 'ready' ? state.open.filter((f) => f.severity === 'warning').length : 0
+  const info = state.status === 'ready' ? state.open.length - errors - warnings : 0
 
   return (
     <Card className="pointer-events-auto absolute top-3 left-3 z-30 flex max-h-[calc(100%-1.5rem)] w-[26rem] max-w-[calc(100%-1.5rem)] min-w-0 flex-col gap-3 overflow-hidden py-4 shadow-lg" data-testid="coordination-panel" role="region" aria-label={title}>
@@ -371,7 +372,7 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
           )}
         </CardTitle>
         <CardDescription>
-          {state.status === 'ready' ? `${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'} at Rev ${state.revision}: ${scopeText(state.settings, state.linkedCount)}` : 'Clashes with our work and linked models, equipment placement, systems and sheets.'}
+          {state.status === 'ready' ? `${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}${info ? `, ${info} info` : ''} at Rev ${state.revision}: ${scopeText(state.settings, state.linkedCount)}` : 'Clashes with our work and linked models, equipment placement, systems and sheets.'}
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="icon" aria-label={`Close ${title.toLowerCase()} (Esc)`} onClick={onClose} data-testid="coordination-close">

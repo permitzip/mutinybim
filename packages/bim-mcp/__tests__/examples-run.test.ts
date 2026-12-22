@@ -1024,6 +1024,27 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toEqual([{ label: "Undo exercise", value: expect.objectContaining({ wallPresent: true, mine: [] }) }]);
   }, 120_000);
 
+  it("reviews the matching wall segments on Showcase A-103 without edits", async () => {
+    const model = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["seam-review"] ?? "", {
+      repoRoot: REPO_ROOT, start: model,
+    });
+    expect(result.steps).toBe(0);
+    expect(result.report).toMatchObject([{ value: {
+      total: 1, by_severity: { info: 1, warning: 0, error: 0 },
+      findings: [{ rule: "architecture.continuous_surface_split", elementIds: ["split-wall-a", "split-wall-b"] }],
+    } }]);
+    // Both endpoints can be present in a slice while an opening is absent.
+    const onlyRules = ["architecture.continuous_surface_split"];
+    for (const scope of ["all", "touched"] as const) {
+      const touched = ["split-wall-a"];
+      expect(evaluateClashReport(model, { onlyRules, scope }, touched).total).toBe(1);
+      expect(evaluateClashReport(model, { onlyRules, scope, partialModel: true }, touched)).toMatchObject({
+        total: 0, warning: expect.stringContaining("limited to a level or zone"),
+      });
+    }
+  }, 120_000);
+
   it("floor-finish-coverage checks the saved pavers on Showcase A-101 without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["floor-finish-coverage"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),

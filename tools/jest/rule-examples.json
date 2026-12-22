@@ -133,6 +133,9 @@
     "architecture.stair_riser_tread",
     "architecture.stair_width"
   ],
+  "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
+    "architecture.continuous_surface_split"
+  ],
   "packages/bim-pack-civil/__tests__/c5v-grading-authoring.test.ts": [
     "civil.ada_slope_violation",
     "civil.daylight_outside_parcel",
