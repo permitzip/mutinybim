@@ -1487,6 +1487,11 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining([`24'-0"`, "GRAND TOTAL", `64'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s522-basis")).toBe(true);
+      } else if (sh.number === "S-526") {
+        // The original and the placed copy must both print the footing callout.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed.match(/#5 BARS EACH WAY, BOTTOM/g)).toHaveLength(2);
+        expect(printed).toContain("SAVING A DETAIL FOR REUSE");
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
