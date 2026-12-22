@@ -17,7 +17,7 @@ async function servedBuild(port: EditorPageBuildPort, signal: AbortSignal): Prom
   try {
     const answer = await port.read({ signal })
     if (answer.status === 404) return null
-    return (await readAnswer(Promise.resolve(answer), pageBuildSchema, 'check for a new version')).build
+    return (await readAnswer(answer, pageBuildSchema, 'check for a new version')).build
   } catch (err) {
     // Nothing for the person to do: the next check asks again.
     if (!signal.aborted) console.warn('[page-build] checking for a new version failed', err)
