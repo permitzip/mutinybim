@@ -109,7 +109,9 @@ function selfTest(): void {
     })()],
     ["a sample that isn't a number is no round", (() => {
       const lost: unknown = JSON.parse(JSON.stringify([Number.NaN, 1, 1]));
-      return aggregate([{ samples: [{ metric: "m", values: lost as number[] }] }, { samples: [{ metric: "m", values: [1] }] }]).get("m")?.rounds === 1;
+      const bad = { metric: "m", values: lost as number[] };
+      const good = { metric: "m", values: [1] };
+      return aggregate([{ samples: [bad, good] }, { samples: [good, bad] }, { samples: [good] }]).get("m")?.rounds === 1;
     })()],
   );
   const failed = cases.filter(([, ok]) => !ok);
@@ -236,7 +238,7 @@ interface Row {
 function aggregate(outputs: ReadonlyArray<Pick<SuiteOutput, "samples" | "script">>): Map<string, Row> {
   const rows = new Map<string, Row>();
   for (const out of outputs) {
-    const counted = new Set<Row>();
+    const valid = new Map<Row, boolean>();
     for (const s of out.samples) {
       const key = s.variant ? `${s.metric}|${s.variant}` : s.metric;
       const summary = summarize(s.values);
@@ -244,14 +246,12 @@ function aggregate(outputs: ReadonlyArray<Pick<SuiteOutput, "samples" | "script"
       const row = rows.get(key) ?? { key, metric: s.metric, variant: s.variant, perRun: [], rounds: 0, script: out.script };
       row.perRun.push(summary);
       // JSON turns NaN into null, which would sort as the smallest value: a round with one measured nothing.
-      if (!counted.has(row) && s.values.every(Number.isFinite)) {
-        row.rounds++;
-        counted.add(row);
-      }
+      valid.set(row, valid.get(row) !== false && s.values.every(Number.isFinite));
       if (s.counts) row.counts = s.counts;
       if (s.note) row.note = s.note;
       rows.set(key, row);
     }
+    for (const [row, ok] of valid) if (ok) row.rounds++;
   }
   return rows;
 }
@@ -311,10 +311,10 @@ async function main(): Promise<void> {
   const ci = flag("ci");
   const tier = arg("tier", ci ? budgets.ci.tier : "250k");
   const samplesPerRun = arg("samples", "21");
-  const suites = arg("suites", (ci ? CI_SUITES : ALL_SUITES).join(","))
-    .split(",")
-    .filter((s): s is SuiteName => (ALL_SUITES as readonly string[]).includes(s));
-  if (suites.length === 0) throw new Error(`--suites names no suite: use ${ALL_SUITES.join(", ")}`);
+  const suites = arg("suites", (ci ? CI_SUITES : ALL_SUITES).join(",")).split(",");
+  if (!suites.every((s): s is SuiteName => (ALL_SUITES as readonly string[]).includes(s))) {
+    throw new Error(`--suites=${suites.join(",")} contains an unknown or empty name. Use ${ALL_SUITES.join(", ")}`);
+  }
   const enforce = ci || flag("enforce");
   const factor = ci ? budgets.ci.budgetFactor : 1;
   const budgetMode = process.env.MUTINYBIM_PERF_BUDGETS ?? "absolute";

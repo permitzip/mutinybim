@@ -48,7 +48,7 @@ const SUITES = [
 
 const args = process.argv.slice(2);
 const value = (name) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const only = value("only")?.split(",").filter(Boolean);
+const only = value("only")?.split(",");
 const tier = value("tier") ?? "250k";
 if (!["XS", "250k", "1M"].includes(tier)) {
   console.error(`[perf-suites] --tier=${tier} is not XS, 250k or 1M`);
@@ -57,7 +57,7 @@ if (!["XS", "250k", "1M"].includes(tier)) {
 const jsonFile = value("json");
 const unknown = (only ?? []).filter((id) => !SUITES.some(([s]) => s === id));
 if (unknown.length) {
-  console.error(`[perf-suites] unknown suite(s): ${unknown.join(", ")}. Known: ${SUITES.map(([s]) => s).join(", ")}`);
+  console.error(`[perf-suites] unknown suite(s): ${unknown.map((id) => id || "(empty)").join(", ")}. Known: ${SUITES.map(([s]) => s).join(", ")}`);
   process.exit(2);
 }
 const mode = process.env.MUTINYBIM_PERF_BUDGETS ?? "absolute";
@@ -86,9 +86,15 @@ function readReport(file) {
 /** Jest exits 0 when every test was skipped, so a suite passes only if its report says every test ran. */
 function whyUnchecked(report, file, env) {
   if (!report) return "Jest left no report, so nothing shows its tests ran";
-  const skipped = (report.numPendingTests ?? 0) + (report.numTodoTests ?? 0);
-  if (report.numPassedTests > 0 && skipped === 0) return "";
-  return `${skipped} of ${report.numTotalTests ?? 0} tests skipped, ${report.numPassedTests ?? 0} passed. Check that ${file} skips none and still reads ${Object.keys(env).join(" and ")}, which SUITES in tools/perf/run-perf-suites.cjs sets`;
+  const { numPassedTests, numPendingTests, numTodoTests, numFailedTests, numTotalTests } = report;
+  const counts = [numPassedTests, numPendingTests, numTodoTests, numFailedTests, numTotalTests];
+  if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0) || numFailedTests !== 0 ||
+      numPassedTests + numPendingTests + numTodoTests !== numTotalTests || report.success === false) {
+    return `incomplete or inconsistent Jest test counts for ${file}. Check its report and rerun the suite`;
+  }
+  const skipped = numPendingTests + numTodoTests;
+  if (numPassedTests > 0 && skipped === 0) return "";
+  return `${skipped} of ${numTotalTests} tests skipped, ${numPassedTests} passed. Check that ${file} skips none and still reads ${Object.keys(env).join(" and ")}, which SUITES in tools/perf/run-perf-suites.cjs sets`;
 }
 
 console.log(`[perf-suites] ${selected.length} suite(s), ${tier} models, budgets ${mode}`);

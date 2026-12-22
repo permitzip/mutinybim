@@ -348,7 +348,7 @@ export function invariantVerdict(id: string, inv: InvariantBudget, run: Invarian
   }
   if (seen.value > inv.max) return { status: "FAIL", failure: `invariant ${id} = ${round(seen.value, 4)} > ${inv.max}` };
   if (seen.measured < seen.required) return { status: "MISSING", failure: `invariant ${id} failed: reported in ${seen.measured} of ${seen.required} rounds. Suite "${suite}" (scripts/perf/mutinybim) must report it every round.` };
-  if (inv.notMeasuredHere) return { status: "PASS", failure: `invariant ${id} failed: it is measured now, so delete its notMeasuredHere in docs/perf/mutinybim-budgets.json. Left there, it would hide the check going missing.` };
+  if (inv.notMeasuredHere) return { status: "FAIL", failure: `invariant ${id} failed: it is measured now, so delete its notMeasuredHere in docs/perf/mutinybim-budgets.json. Left there, it would hide the check going missing.` };
   return { status: "PASS" };
 }
 
@@ -360,6 +360,12 @@ export function loadBudgets(file = BUDGETS_FILE): Budgets {
   for (const [id, m] of Object.entries(parsed.metrics)) {
     if (!isRecord(m) || typeof m.p50 !== "number" || typeof m.p95 !== "number" || typeof m.unit !== "string") {
       throw new Error(`${file}: metric ${id} needs numeric p50 / p95 and a unit`);
+    }
+  }
+  for (const [id, inv] of Object.entries(parsed.invariants)) {
+    if (!isRecord(inv) || !Number.isFinite(inv.max)) throw new Error(`${file}: invariant ${id} needs a numeric max`);
+    if (inv.notMeasuredHere !== undefined && (typeof inv.notMeasuredHere !== "string" || !inv.notMeasuredHere.trim())) {
+      throw new Error(`${file}: invariant ${id} needs a reason in notMeasuredHere or a suite that reports it`);
     }
   }
   // Shape checked above; the remaining fields are documented strings.

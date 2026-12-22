@@ -59,8 +59,22 @@ describe("an invariant with a value", () => {
   });
 
   it("must drop its reason for having none, which would hide the check going missing later", () => {
+    expect(verdict("findings.ledgerMismatches", whole, once(0)).status).toBe("FAIL");
     expect(verdict("findings.ledgerMismatches", whole, once(0)).failure).toContain("delete its notMeasuredHere");
   });
+});
+
+it("requires a numeric invariant limit and a real reason for an exemption", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "perf-limits-"));
+  const file = path.join(dir, "budgets.json");
+  try {
+    for (const probe of [{}, { max: "0" }, { max: 0, notMeasuredHere: " " }]) {
+      writeFileSync(file, JSON.stringify({ ...budgets, invariants: { probe } }));
+      expect(() => loadBudgets(file)).toThrow("invariant probe");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 it("a size or ratio that goes missing fails, and the message names its suite", () => {
@@ -96,12 +110,16 @@ describe("npm run perf:suites", () => {
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  const report = (passed: number, skipped: number, todo = 0): string =>
-    JSON.stringify({ numPassedTests: passed, numPendingTests: skipped, numTodoTests: todo, numFailedTests: 0, numTotalTests: passed + skipped + todo, testResults: [] });
-  const run = (fake: string, exit = 0, args: string[] = []) => {
-    const r = spawnSync(process.execPath, [path.join(REPO_ROOT, "tools/perf/run-perf-suites.cjs"), "--only=k9", ...args], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", FAKE_REPORT: fake, FAKE_EXIT: String(exit) } });
+  const report = (passed: number, skipped: number, todo = 0, overrides = {}): string =>
+    JSON.stringify({ numPassedTests: passed, numPendingTests: skipped, numTodoTests: todo, numFailedTests: 0, numTotalTests: passed + skipped + todo, testResults: [], ...overrides });
+  const run = (fake: string, exit = 0, args: string[] = [], only = "k9") => {
+    const r = spawnSync(process.execPath, [path.join(REPO_ROOT, "tools/perf/run-perf-suites.cjs"), `--only=${only}`, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "", FAKE_REPORT: fake, FAKE_EXIT: String(exit) } });
     return { status: r.status, text: r.stdout + r.stderr };
   };
+
+  it("rejects an empty selection instead of passing zero suites", () => {
+    expect(run("", 0, [], "").status).toBe(2);
+  });
 
   it("passes a suite that ran every test", () => {
     expect(run(report(2, 0))).toMatchObject({ status: 0, text: expect.stringContaining("all 1 passed") });
@@ -112,6 +130,9 @@ describe("npm run perf:suites", () => {
     ["skipped one test", report(1, 1), "1 of 2 tests skipped, 1 passed"],
     ["left a test to do", report(1, 0, 1), "1 of 2 tests skipped, 1 passed"],
     ["had no tests", report(0, 0), "0 of 0 tests skipped, 0 passed"],
+    ["omitted counters", '{"numPassedTests":1}', "incomplete or inconsistent"],
+    ["lost a test", report(1, 0, 0, { numTotalTests: 2 }), "incomplete or inconsistent"],
+    ["reported a failure", report(1, 0, 0, { numFailedTests: 1 }), "incomplete or inconsistent"],
     ["left no report", "", "Jest left no report"],
     ["left half a report", '{"numPassedTests": 2', "Jest left no report"],
   ])("fails a suite that exits 0 but %s", (_what, fake, why) => {
