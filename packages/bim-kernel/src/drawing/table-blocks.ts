@@ -669,6 +669,10 @@ export function expandStructuredTableBlocks(scene: SheetScene, opts: ExpandStruc
   let changed = false;
 
   for (const block of blocks) {
+    if (block.sourceShape === "text") {
+      keptBlocks.push(block);
+      continue;
+    }
     const { firstBoldTitle, text } = textBlockRawLines(block);
     const parsed = parseStructuredBlockTable(text, firstBoldTitle);
     if (!parsed) {
