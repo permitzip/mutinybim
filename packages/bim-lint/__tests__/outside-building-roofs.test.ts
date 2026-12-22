@@ -65,13 +65,14 @@ describe("routed services at a native roof", () => {
     expect(fired(below, "clash-soft")).toEqual([]);
   });
 
+  const hatch = definePack({ id: "zz", name: "Roof hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
+    contribute(HOST_VOID_POINT, [{
+      kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
+      voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile: rect(4, 18, 10, 22) }),
+    }]),
+  ]);
+
   it("leaves the opening clear and catches a duct clipping its rim", () => {
-    const hatch = definePack({ id: "zz", name: "Roof hatch", version: "1.0.0", kernel: "^" + PACK_CONTRACT_VERSION }, [
-      contribute(HOST_VOID_POINT, [{
-        kind: "zz.hatch", label: "Hatch", hostKinds: ["architecture.roof"],
-        voidOf: (el, host) => ({ elementId: el.id, hostId: host.id, role: "open", profile: rect(4, 18, 10, 22) }),
-      }]),
-    ]);
     withPackSet(PackSet.create([hatch]), () => {
       const through = (end: number) => {
         const m = roofWing();
@@ -82,6 +83,55 @@ describe("routed services at a native roof", () => {
       expect(through(9)).toEqual([]);
       expect(through(11)).toHaveLength(1);
     });
+  });
+
+  it("updates cached clashes when only the hosted roof cut changes", () => {
+    withPackSet(PackSet.create([hatch]), () => {
+      const m = roofWing();
+      m.duct("sa", SUPPLY, [[5, 20], [9, 20]], 0.4, undefined, "lvl-roof");
+      const engine = engineFor(m.head);
+      const before = m.head;
+      const options = { config: config({ ruleset: "issue" }), onlyRules: ["clash-hard"] };
+      expect(engine.check(options)).toHaveLength(1);
+      m.put({ ...meta, id: "hatch", kind: "zz.hatch", hostId: "roof-wing" } as unknown as BimElement);
+      const opened = lintEdit(engine, { before, after: m.head, changedIds: ["hatch"], options, budgetMs: Infinity });
+      expect(engineFor(m.head).check(options)).toEqual([]);
+      expect(opened.resolved).toHaveLength(1);
+      expect(engine.check(options)).toEqual([]);
+      const closed = lintEdit(engine, { before: m.head, after: before, changedIds: ["hatch"], options, budgetMs: Infinity });
+      expect(closed.new).toHaveLength(1);
+      expect(engine.check(options)).toEqual(engineFor(before).check(options));
+    });
+  });
+
+  it("checks plumb copper, electrical raceways and duct taps against the roof", () => {
+    const m = roofWing();
+    withUpgradePolicy(() => true, () => {
+      m.ok({
+        type: "route_run", idPrefix: "cw", levelId: "lvl-roof", domain: "pipe",
+        size: { shape: "pipe", material: "copper", nominalMm: IN },
+        system: { id: "cold", kind: "domestic_cold_water", name: "Cold" },
+        elevationMm: -3 * FT, points: [{ x: 5 * FT, y: 5 * FT, elevationMm: 3 * FT }],
+      });
+      m.ok({
+        type: "route_run", idPrefix: "emt", levelId: "lvl-roof", domain: "conduit",
+        size: { shape: "conduit", tradeSizeMm: 2.5 * IN, conduitType: "emt" },
+        system: { id: "power", kind: "power", name: "Power" },
+        elevationMm: 4 * IN, points: [{ x: 10 * FT, y: 10 * FT }, { x: 25 * FT, y: 10 * FT }],
+      });
+      m.duct("sa", SUPPLY, [[25, 10], [25, 35]], 1, undefined, "lvl-roof");
+      m.ok({
+        type: "route_run", idPrefix: "boot", levelId: "lvl-roof", domain: "duct", system: SUPPLY,
+        size: { shape: "rect", width: 12 * IN, height: 8 * IN }, elevationMm: -FT,
+        from: { kind: "run_branch", segmentId: "sa-s1", face: "bottom" },
+        points: [{ x: 25 * FT, y: 20 * FT }, { x: 25 * FT, y: 20 * FT, elevationMm: -4 * FT }],
+      });
+    });
+    const tap = Object.values(m.head.elements).find(el => el.kind === "run_fitting" && el.fittingType === "tap");
+    expect(tap).toBeDefined();
+    const checks = engineFor(m.head).check({ config: config(), onlyRules: ["clash-hard"] });
+    const ids = checks.filter(f => f.elementIds.includes("roof-wing")).flatMap(f => f.elementIds);
+    expect(ids).toEqual(expect.arrayContaining(["cw-s2", "emt-s1", tap?.id]));
   });
 
   it("checks the structural clearance under the roof and ignores a clear run above", () => {
