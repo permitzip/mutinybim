@@ -1523,6 +1523,9 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
         expect(svg.replace(/\u00a0/g, " ")).toContain("AUTHOR PDF REVIEW");
         expect(svg.replace(/\u00a0/g, " ")).toContain("90 mm interval needs review");
+        const exitText = svg.replace(/\u00a0/g, " ");
+        expect(exitText).toContain("needs 560 mm, credited 560 mm. Meets the supplied width criteria.");
+        expect(exitText).toContain("credited width unknown");
       }
       if (sh.number === "G-023") {
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
