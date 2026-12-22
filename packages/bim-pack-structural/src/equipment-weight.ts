@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asQuantity, measure, type Measure } from "@permitzip/bim-units";
-import { STANDARD_GRAVITY } from "./frame";
+import { asQuantity, measure, STANDARD_GRAVITY, type Measure } from "@permitzip/bim-units";
 
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */

@@ -2,7 +2,7 @@ import { readFootingOutline } from "./footing-outline";
 import { elementsOfKind, kindsWrittenSince, paramValue } from "@permitzip/bim-kernel";
 import { elementPlacementOf, elementTypeValue } from "@permitzip/bim-pack/runtime";
 import type { BimElement, ElementId, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
-import { fromCanonical, qty, type Quantity } from "@permitzip/bim-units";
+import { fromCanonical, qty, STANDARD_GRAVITY, type Quantity } from "@permitzip/bim-units";
 import { memberSectionById, sectionById, type MemberSection } from "./sections";
 import { withFlangeWidth } from "./sections-precast";
 
@@ -42,8 +42,8 @@ function sectionAt(sec: MemberSection | null, flangeWidthMm: unknown): MemberSec
   return sec ? withFlangeWidth(sec, flangeWidthMm) : null;
 }
 
-/** Standard gravity (ISO 80000-3; the lbf definition), turning a mass into its weight. */
-export const STANDARD_GRAVITY = 9.80665;
+/** Retain the structural pack's public export. */
+export { STANDARD_GRAVITY };
 
 export interface FrameBeam {
   readonly id: string;
