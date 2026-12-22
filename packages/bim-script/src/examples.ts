@@ -830,6 +830,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "outage", "open breaker", "fed from", "what loses power", "rooms", "mechanical equipment", "electrical.outage", "add-on read"],
   },
   {
+    name: "fire-alarm-circuits",
+    title: "Fire-alarm panel, devices and circuits",
+    builds: "A fire alarm control panel, two smoke detectors, a pull station and a horn/strobe, an SLC and an NAC from the panel with fireAlarm.addCircuit, and one detector left off every circuit for the fire-alarm-connectivity check to report. Connectivity only: no spacing, capacity, coverage or code check.",
+    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit"],
+  },
+  {
     name: "standby-sources",
     title: "Standby sources",
     builds: "A one-line tree with a generator and an automatic transfer switch feeding an emergency panel, then reads ctx.read(\"electrical.standby\") for what GEN-1 backs up and the emergency loads (an unfed exit sign, an office light on a normal panel) that no standby source reaches.",
