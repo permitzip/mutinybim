@@ -1,3 +1,4 @@
+import { isReadonlyArray } from "./is-readonly-array";
 import { indexNames } from "./function-index";
 import { z } from "zod";
 import { scriptParameterSchema } from "@permitzip/bim-library";
@@ -416,7 +417,7 @@ export interface CommandEntry {
 }
 
 function typeOf(schema: z.ZodObject): string | null {
-  const t = schema.shape.type;
+  const t: unknown = schema.shape.type;
   return t instanceof z.ZodLiteral && typeof t.value === "string" ? t.value : null;
 }
 
@@ -498,7 +499,7 @@ export function jsonSchemaToTs(j: unknown, indent = ""): string {
   if (union) return union.map((b) => wrap(jsonSchemaToTs(b, indent))).join(" | ");
   if (typeof j.$ref === "string") return "unknown";
   const type = j.type;
-  if (Array.isArray(type)) return type.map((t) => jsonSchemaToTs({ ...j, type: t }, indent)).join(" | ");
+  if (isReadonlyArray(type)) return type.map((t) => jsonSchemaToTs({ ...j, type: t }, indent)).join(" | ");
   switch (type) {
     case "string":
       return "string";

@@ -1,3 +1,4 @@
+import { isReadonlyArray } from "./is-readonly-array";
 import { moistAirInputKJPerKg } from "./moist-air-input";
 import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { readSprinklered } from "./sprinklered";
@@ -442,7 +443,7 @@ const BLOCKOUT_KEYS = new Set(["along", "side", "length", "depth"]);
 
 /** Script blockouts as stored ones (mm), refusing a misspelt or missing key in words. */
 function blockoutsMm(fn: string, list: readonly BeamBlockout[]): Blockout[] {
-  if (!Array.isArray(list)) throw new ScriptRunError(`${fn}: give blockouts as a list of { along, side, length, depth }.`);
+  if (!isReadonlyArray(list)) throw new ScriptRunError(`${fn}: give blockouts as a list of { along, side, length, depth }.`);
   return list.map((b, i) => {
     if (!b || typeof b !== "object") throw new ScriptRunError(`${fn}: blockout ${i + 1} must be { along, side, length, depth }.`);
     const unknown = Object.keys(b).filter((k) => !BLOCKOUT_KEYS.has(k));
@@ -2424,8 +2425,8 @@ export const building = {
     },
   ): string {
     assertKnownOptions(spec, SWEEP_OPTIONS, "sweep");
-    if (!Array.isArray(spec.points) || spec.points.length < 2) throw new ScriptRunError("building.sweep: give points, at least two plan points along the path.");
-    if (!Array.isArray(spec.section) || spec.section.length < 3) throw new ScriptRunError("building.sweep: give section, at least three corners (x out from the path, y up), or use building.trimProfile.");
+    if (!isReadonlyArray(spec.points) || spec.points.length < 2) throw new ScriptRunError("building.sweep: give points, at least two plan points along the path.");
+    if (!isReadonlyArray(spec.section) || spec.section.length < 3) throw new ScriptRunError("building.sweep: give section, at least three corners (x out from the path, y up), or use building.trimProfile.");
     let path = spec.points.map((p, i) => planMm(p, `Sweep point ${i + 1}`));
     const last = path[path.length - 1]!;
     const repeated = path.length > 2 && Math.abs(path[0]!.x - last.x) < 0.05 && Math.abs(path[0]!.y - last.y) < 0.05;

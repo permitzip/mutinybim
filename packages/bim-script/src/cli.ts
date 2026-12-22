@@ -1,4 +1,5 @@
-import { assemblePackage, contentHashOf, makeItem, markRegistryVersion, packPackageTgz, parseItem, publishToRegistry, type PackageCodec, type RegistryStore } from "@permitzip/bim-library";
+import { z } from "zod";
+import { assemblePackage, contentHashOf, makeItem, markRegistryVersion, packageContentSchema, packageManifestSchema, packPackageTgz, parseItem, publishToRegistry, type PackageCodec, type RegistryStore } from "@permitzip/bim-library";
 import { checkScriptOutput } from "./check";
 import { runScript } from "./context";
 import { resolveValues, type ScriptDefinition } from "./define";
@@ -54,6 +55,17 @@ function flags(args: readonly string[]): { positional: string[]; named: Map<stri
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const jsonBytes = (v: unknown) => new TextEncoder().encode(`${JSON.stringify(v, null, 2)}\n`);
+
+// The packer computes the hashes and validates the complete manifest.
+const draftSchema = packageManifestSchema.extend({
+  contents: z.array(packageContentSchema.omit({ hash: true })),
+});
+
+function checkDraft(value: unknown, path: string): asserts value is z.infer<typeof draftSchema> {
+  // Keep the original JSON, including extra fields on nested records.
+  const parsed = draftSchema.safeParse(value);
+  if (!parsed.success) throw new Error(`${path} isn't a package draft: ${parsed.error.issues.map(i => `${i.path.join(".") || "(top)"}: ${i.message}`).join("; ")}`);
+}
 
 async function readSlice(io: CliIo, path: string | undefined): Promise<ModelSlice> {
   if (!path) throw new Error("--slice <slice.json> is required.");
@@ -114,8 +126,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       for (const rel of await io.listFiles(dir)) files.set(rel, await io.readFile(`${dir}/${rel}`));
       const draft = files.get("mutinybim.json");
       if (!draft) throw new Error(`${dir} has no mutinybim.json.`);
-      const assembled = assemblePackage(JSON.parse(text(draft)), files);
-      const manifest = JSON.parse(text(assembled.get("mutinybim.json") ?? new Uint8Array())) as { name: string; version: string };
+      const manifest: unknown = JSON.parse(text(draft));
+      checkDraft(manifest, `${dir}/mutinybim.json`);
+      const assembled = assemblePackage(manifest, files);
       const out = named.get("out") ?? `${manifest.name.replace(/^@/, "").replace("/", "-")}-${manifest.version}.tgz`;
       await io.writeFile(out, await packPackageTgz(assembled, io.codec));
       io.stdout(`Packed ${manifest.name} ${manifest.version} → ${out} (unsigned: a person signs it to publish).`);

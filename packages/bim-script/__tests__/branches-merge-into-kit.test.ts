@@ -60,6 +60,20 @@ describe("branches kit: branch to branch (#1339)", () => {
     expect(checkScriptOutput(baseModel(), JSON.parse(JSON.stringify(out)))).toMatchObject({ kind: "branch_action", ok: true });
   });
 
+  it("normalizes and rejects resolutions the same way for both rebase calls", async () => {
+    for (const rebase of [branches.rebase, branches.rebaseFromMain]) {
+      const out = await run(ctx => rebase(ctx, {
+        resolutions: [{ elementId: " lvl-1 ", field: " name ", choose: "custom", value: "Roof" }],
+      }));
+      expect(out).toMatchObject({
+        branchAction: { resolutions: [{ elementId: "lvl-1", field: "name", choose: "custom", value: "Roof" }] },
+      });
+      await expect(run(ctx => rebase(ctx, {
+        resolutions: [{ elementId: " ", choose: "ours" }],
+      }))).rejects.toThrow("resolutions[0].elementId must not be empty");
+    }
+  });
+
   it("refuses Main as a target (any case), Main as a source and a branch into itself, before sending anything", async () => {
     await expect(run((ctx) => branches.mergeInto(ctx, { target: "MAIN" }))).rejects.toThrow(MERGE_INTO_MAIN_SCRIPT_ERROR);
     await expect(run((ctx) => branches.mergeInto(ctx, { source: "main", target: "Unified set" }))).rejects.toThrow(/Main isn't merged into a branch/);

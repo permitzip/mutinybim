@@ -2943,7 +2943,7 @@
   },
   "packages/bim-script/src/cli.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/bim-script/src/context.ts": {
