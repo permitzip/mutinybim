@@ -44,12 +44,14 @@ const send = (url: string, init: RequestInit = {}) => new Promise<{ ok: boolean;
   req.end(body);
 });
 
+const panelFetch = jest.fn(send);
+
 const read = async (kind: "materials" | "assets"): Promise<Row[]> =>
   ((await (await send(`/api/library/${kind}`)).json()) as Record<string, Row[]>)[kind]!;
 
-function hosted(): Handler {
+function hosted(writable = true): Handler {
   const library = createLibraryAssetStore({ store: memoryObjectStore(), repo: createInMemoryLibraryAssetRepository() });
-  return (req, res) => library.handleNodeRequest(req, res, { actorUserId: "sample-user", authorizeWrite: async () => ({ ok: true }) });
+  return (req, res) => library.handleNodeRequest(req, res, { actorUserId: "sample-user", authorizeWrite: async () => writable ? { ok: true } : { ok: false, status: 403, error: "Only library editors can save." } });
 }
 function devServer(): Handler {
   const handle = createLocalLibraryHandler(dir);
@@ -70,7 +72,8 @@ beforeAll(() => {
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), "library-panel-"));
   posts = [];
-  Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: send });
+  panelFetch.mockClear();
+  Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true, value: panelFetch });
 });
 
 afterEach(async () => {
@@ -80,26 +83,42 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** Open the panel and wait until it has read both lists. */
+/** Wait for the panel's own HTTP replies, not a second pair of list requests. */
+async function flushPanelRequests() {
+  // A GLB upload starts a second request for the definition after the blob reply.
+  let seen = 0;
+  while (seen < panelFetch.mock.results.length) {
+    const pending = panelFetch.mock.results.slice(seen);
+    seen += pending.length;
+    await act(async () => { await Promise.all(pending.map((result) => result.value)); });
+  }
+}
+
 async function open(tab: "materials" | "assets") {
   render(createElement(AssetLibraryPanel, { activeTab: tab }));
-  await act(async () => { await Promise.all([read("assets"), read("materials")]); });
+  await flushPanelRequests();
 }
 
 async function addMaterial(name: string) {
   fireEvent.click(screen.getByTestId("asset-library-new-material-btn"));
   fireEvent.change(screen.getByTestId("material-author-name"), { target: { value: name } });
+  fireEvent.change(screen.getByTestId("material-author-tags"), { target: { value: "casework, oak" } });
   fireEvent.click(screen.getByTestId("material-author-submit"));
+  await flushPanelRequests();
   await waitFor(() => expect(screen.queryByTestId("material-author-dialog")).toBeNull());
 }
 
 async function addAsset(name: string) {
   fireEvent.click(screen.getByTestId("asset-library-upload-glb-toggle"));
-  const file = new File([new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0])], "stool.glb");
-  fireEvent.change(screen.getByTestId("glb-upload-input"), { target: { files: [file] } });
+  const bytes = new Uint8Array([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
+  const file = new File([bytes], "stool.glb");
+  // jsdom lacks the browser File.arrayBuffer method.
+  file.arrayBuffer ??= async () => bytes.buffer;
+  await act(async () => { fireEvent.change(screen.getByTestId("glb-upload-input"), { target: { files: [file] } }); });
   await screen.findByTestId("glb-upload-staged-file");
   fireEvent.change(screen.getByTestId("glb-upload-name"), { target: { value: name } });
   fireEvent.click(screen.getByTestId("glb-upload-submit"));
+  await flushPanelRequests();
   await waitFor(() => expect(screen.queryByTestId("glb-upload-section")).toBeNull());
 }
 
@@ -109,6 +128,19 @@ it("lists a material the hosted store already holds without crashing the Materia
   await open("materials");
   expect(await screen.findByText("Reclaimed Oak")).toBeInTheDocument();
   expect(screen.getByText("#8B5A2B")).toBeInTheDocument();
+});
+
+it("keeps a refused material editable without adding a card that disappears after reload", async () => {
+  await start(hosted(false));
+  await open("materials");
+  fireEvent.click(screen.getByTestId("asset-library-new-material-btn"));
+  fireEvent.change(screen.getByTestId("material-author-name"), { target: { value: "Pending Oak" } });
+  fireEvent.click(screen.getByTestId("material-author-submit"));
+  await flushPanelRequests();
+  expect(await screen.findByTestId("material-author-error")).toHaveTextContent("Only library editors can save.");
+  expect(screen.getByTestId("material-author-name")).toHaveValue("Pending Oak");
+  expect(screen.queryByTestId("material-card-custom.pending_oak")).toBeNull();
+  expect(await read("materials")).toEqual([]);
 });
 
 describe.each([["the hosted store", hosted], ["the dev server", devServer]] as const)("the Library panel on %s", (_, handler) => {
@@ -125,6 +157,9 @@ describe.each([["the hosted store", hosted], ["the dev server", devServer]] as c
     const rows = await read(tab);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject(definition);
+    if (tab === "materials") expect(rows[0]).toMatchObject({ license: "CC0-1.0", tags: ["casework", "oak"] });
+    const card = (tab === "materials" ? "material-card-" : "asset-card-") + String(rows[0]!.id);
+    expect(screen.getByTestId(card)).toBeInTheDocument();
     if (tab === "assets") {
       expect(sent.blobSha256).toMatch(/^[0-9a-f]{64}$/);
       expect((await send(definition.uri as string)).status).toBe(200);
@@ -133,6 +168,7 @@ describe.each([["the hosted store", hosted], ["the dev server", devServer]] as c
     cleanup();
     await open(tab);
     expect(await screen.findAllByText(name)).toHaveLength(1);
+    expect(screen.getByTestId(card)).toBeInTheDocument();
   });
 
   it("keeps one row when the same save arrives again", async () => {

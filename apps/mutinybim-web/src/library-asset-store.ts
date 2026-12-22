@@ -17,6 +17,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
   MATERIAL_PATTERNS,
+  MATERIAL_RIPPLES,
   materialRowProblems,
   visualAssetRowProblems,
   type MaterialCutHatch,
@@ -460,6 +461,7 @@ export function toMaterialDef(material: StoredLibraryMaterial): MaterialDef {
   const meta = material.metadata;
   const num = (key: string): number | undefined => (typeof meta[key] === "number" ? (meta[key] as number) : undefined);
   const str = (key: string): string | undefined => (typeof meta[key] === "string" ? (meta[key] as string) : undefined);
+  const ripples = MATERIAL_RIPPLES.find((r) => r === meta.ripples);
   const planCutFill =
     typeof meta.planCutFill === "string" || typeof meta.planCutFill === "number" ? meta.planCutFill : undefined;
   const planCutHatch = typeof meta.planCutHatch === "string" ? (meta.planCutHatch as MaterialCutHatch) : undefined;
@@ -474,6 +476,11 @@ export function toMaterialDef(material: StoredLibraryMaterial): MaterialDef {
     roughness: material.roughness,
     metalness: material.metalness,
     pattern: material.pattern,
+    ...(ripples !== undefined ? { ripples } : {}),
+    ...(typeof meta.supportsPlacement === "boolean" ? { supportsPlacement: meta.supportsPlacement } : {}),
+    ...(typeof meta.planarReflection === "boolean" ? { planarReflection: meta.planarReflection } : {}),
+    ...(num("planarReflectionOpacity") !== undefined ? { planarReflectionOpacity: num("planarReflectionOpacity") } : {}),
+    ...(meta.displayColorOnly === true ? { displayColorOnly: true as const } : {}),
     ...(num("opacity") !== undefined ? { opacity: num("opacity") } : {}),
     ...(planCutFill !== undefined ? { planCutFill } : {}),
     ...(planCutHatch !== undefined ? { planCutHatch } : {}),

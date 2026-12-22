@@ -776,9 +776,11 @@ describe.each(catalogs)("saving the editor's { scope, material } and { scope, as
   });
 
   test("keeps the parts of a definition that have no column", async () => {
-    const material = { ...input("material", "Oak", "custom.oak"), opacity: 0.5, textures: { tileWidthMm: 600, tileHeightMm: 300 } };
+    const surface = { opacity: 0.5, textures: { tileWidthMm: 600, tileHeightMm: 300 }, displayColorOnly: true,
+      supportsPlacement: false, ripples: "gentle", planarReflection: true, planarReflectionOpacity: 0.2 };
+    const material = { ...input("material", "Oak", "custom.oak"), ...surface };
     const asset = { ...input("asset", "Stool", "custom.stool"), catalogKind: "item", boundsMm: { widthMm: 400, depthMm: 400, heightMm: 650 } };
-    expect((await save(ann, "material", { scope: "personal", material })).row).toMatchObject({ opacity: 0.5, textures: material.textures });
+    expect((await save(ann, "material", { scope: "personal", material })).row).toMatchObject(surface);
     expect((await save(ann, "asset", { scope: "personal", asset })).row).toMatchObject({ catalogKind: "item", format: "glb", boundsMm: asset.boundsMm });
   });
 
