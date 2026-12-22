@@ -1354,8 +1354,8 @@ export function kitNamespaceCatalog(maxTopics = 5): readonly KitNamespaceSummary
 export function formatKitNamespaceLine(summary: KitNamespaceSummary): string {
   if (!summary.namespace) return summary.names.join(",");
   return summary.topics.length > 0
-    ? `${summary.namespace} (${summary.count}): ${summary.topics.join(", ")}`
-    : `${summary.namespace} (${summary.count}): ${summary.names.slice(0, 5).join(", ")}`;
+    ? `${summary.namespace} (${summary.count}): ${summary.topics.join(",")}`
+    : `${summary.namespace} (${summary.count}): ${summary.names.slice(0, 5).join(",")}`;
 }
 
 /** Namespaces closest to a misspelled namespace guess. */
@@ -2634,6 +2634,37 @@ export type AcousticConfiguration = { product: string; role: "absorber" | "refle
 export type AcousticBands = [number | null, number | null, number | null, number | null, number | null, number | null];
 export type AcousticReport = AcousticConfiguration & { source: string; revision: string; basis: "catalog" | "lab" | "assumed"; backing: string; gapMm: number; bands: AcousticBands };
 export type AcousticPanelSpec = Omit<AcousticConfiguration, "thicknessMm"> & { width: Measure; length: Measure; thickness: Measure; reports?: AcousticReport[] };
+export type ReflectionStudy = { speakerId: string; listenerId: string; height: Measure; panelIds: readonly string[] };
+export type ReflectionPointMm = { x: number; y: number; z: number };
+export type ReflectionResult = { status: "Not proven"; reason: string } | {
+  status: "Geometry only"; scope: "Selected panels only"; speakerMm: ReflectionPointMm; listenerMm: ReflectionPointMm;
+  direct: { length: Measure; blockedBy: string[] };
+  reflections: { panelId: string; mark: string; role: string; product: string; evidence: string; hitMm: ReflectionPointMm; length: Measure; extra: Measure; blockedBy: string[] }[];
+};
+export type RoomResponse = { status: "Not proven"; reason: string } | {
+  status: "Simulation"; setup: string; speedMps: number; directMs: number; bandsHz: readonly number[];
+  positions: { speakerId: string; listenerId: string; speakerMm: ReflectionPointMm; listenerMm: ReflectionPointMm };
+  arrivals: { panelId: string; mark: string; basis: string; delayMs: number; gains: (number | null)[] | null }[];
+};
+export type ListeningStudy = { seatIds: readonly string[]; panelIds: readonly string[]; height: Measure };
+export type ListeningMap = { status: "Not proven"; reason: string } | {
+  status: "Listening map"; pairs: { from: string; to: string; response: RoomResponse }[];
+};
+export type ListeningComparison = { status: "Not proven"; reason: string } | {
+  status: "Compared"; directions: { changed: number; same: number; seatChanged: number; unknown: number };
+  pairs: { from: string; to: string; change: "Not proven" | "Seat changed" | "Same" | "Changed" }[];
+};
+export type ReadingReview = { status: "Not proven"; reason: string } | {
+  status: "Same setup"; revision: number; source: string; air: string;
+} | {
+  status: "Timing only"; revision: number; source: string; air: string; panelId: string;
+  markedMs: number; predictedMs: number; differenceMs: number; sampleMs: number; shared: boolean;
+};
+export type DecayDifference = { status: "Not proven"; reason: string } | {
+  status: "Reported B minus A"; source: string; air: string; changes: OctaveDecay[];
+};
+export type OctaveDecay = { bandHz: number; edtSeconds: number | null; t20Seconds: number | null; t30Seconds: number | null };
+export type EarlyTrace = { directSample: number; rateHz: number; binMs: number; peaks: (number | null)[] };
 export type AcousticCut = { widthMm: number; lengthMm: number; thicknessMm: number };
 export type AcousticTakeoff = {
   rows: { id: string; mark: string; typeId: string; product: string; role: string; cut: AcousticCut; mountId: string | null; gapMm: number | null; backing: string | null; basis: string; bands: AcousticBands | null; reports: AcousticReport[] }[];
@@ -3450,6 +3481,8 @@ export interface CeilingViewSpec extends PlanViewSpec {
 }
 type ViewLinkDisplay = NonNullable<Extract<EditCommand, { type: "create_3d_view" }>["references"]>[string];
 export interface ViewChanges {
+  /** Replace grid bubble offsets in this plan by grid ID. Signed paper lengths up to 50 mm. Positive is right looking from start to end. Pass {} to reset. */
+  gridHeadOffsets?: Readonly<Record<string, Measure>>;
   /** Replace only the named placements. A null entry restores the default display. */
   readonly references?: Readonly<Record<string, (Omit<ViewLinkDisplay, "hiddenElements"> & { readonly hiddenElements?: readonly string[] }) | null>>;
   viewTemplate?: string | null;
