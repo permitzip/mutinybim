@@ -108,7 +108,9 @@ describe("people, lights and equipment on a cooling design day", () => {
     const { spaces } = evaluateAnalyticalDesignDaySpaces({ model: shifted, infiltrationAch: 0 });
     const profile = spaces.find((s) => s.spaceId === "sp-104")!.coolingHours;
     expect(spaces.every((s) => s.coolingHours.some((h) => h.hour === 20))).toBe(true);
-    expect(profile.filter((h) => h.roomLatentW > 0).map((h) => h.hour)).toEqual([20, 21]);
+    for (const conditionId of ["summer-0.4-db", "summer-0.4-enth"]) {
+      expect(profile.filter((h) => h.conditionId === conditionId && h.roomLatentW > 0).map((h) => h.hour)).toEqual([20, 21]);
+    }
     expect(gainScheduleData(roomGainSchedules(shifted).bySpace.get(asElementId("sp-104"))).map((v) => v.field)).toContain("Until: 22:00");
   });
 
