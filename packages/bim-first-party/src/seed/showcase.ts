@@ -8185,7 +8185,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnchorageSheet(m));
   // S-524: slab types (mark, thickness, reinforcement), model-linked slab notes or a type key, the legend and thickness detail by type.
   m = runCmds(m, showcaseSlabTypes());
-  // S-526: foundation construction types, one schedule row per type, the type marks on the plan, and the concrete quantity summary.
+  // S-527: foundation construction types, one schedule row per type, the type marks on the plan, and the concrete quantity summary.
   m = runCmds(m, showcaseFoundationTypes());
   // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
   m = runCmds(m, showcasePlanSymbolSlab());

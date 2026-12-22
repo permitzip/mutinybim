@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-526: foundation types read from the model. Each schedule row is a type, the plan marks are the
+ * Showcase S-527: foundation types read from the model. Each schedule row is a type, the plan marks are the
  * type marks, the quantity summary adds every placed instance, and the sheet prints it all in the
  * engineer's own words (reinforcement as typed, pier notes line for line).
  */
@@ -15,7 +15,7 @@ import { installFirstPartyAddOns } from "../src";
 
 beforeAll(() => installFirstPartyAddOns());
 
-const model: ModelState = createShowcaseDemoModel("showcase-s526");
+const model: ModelState = createShowcaseDemoModel("showcase-s527");
 const tag = (id: string) => withModelStatePacks(model, () => tagLines(model, { elementId: id, template: "auto", leader: false, styleId: FOUNDATION_TYPES_TAG_STYLE } as TagSpec));
 const rows = (def: ScheduleDefinitionV2) =>
   withModelStatePacks(model, () => {
@@ -24,13 +24,23 @@ const rows = (def: ScheduleDefinitionV2) =>
   });
 const vol = (ids: readonly string[]) => ids.reduce((s, id) => s + (measureElement(model.elements, model.elements[id]!)?.values["qto.volume"] ?? 0), 0);
 
-describe("Showcase S-526", () => {
+describe("Showcase S-527", () => {
   it("tags every footing with its type's mark", () => {
     for (const id of E.pads) expect(tag(id)).toEqual(["F5.0"]);
     expect(tag(E.alternate)).toEqual(["F5.0A"]);
     expect(tag(E.strip)).toEqual(["CF3.0-1.5"]);
     expect(tag(E.pedestal)).toEqual(["PD1"]);
     for (const id of E.piers) expect(tag(id)).toEqual(["P1"]);
+  });
+
+  it("centres each leaderless mark above or below the element it actually names", () => {
+    for (let i = 0; i < 8; i++) {
+      const tag = model.elements[`tag-s527-${i}`];
+      if (tag?.kind !== "drawing_item" || !tag.tag) throw new Error(`Missing foundation mark ${i}`);
+      const host = model.elements[tag.tag.elementId];
+      if (host?.kind !== "component") throw new Error("Expected a foundation component");
+      expect(tag.points[0]?.x).toBeCloseTo(host.position.x, 3);
+    }
   });
 
   it("shows one pad row per type: four pads, two rows", () => {
