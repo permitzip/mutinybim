@@ -334,19 +334,6 @@ function oneEdit(commands: readonly Command[], label: string): Command | string 
   return parsed.success ? parsed.data : notSent(commandIssueMessage(parsed.error, { type: "batch_edits", commands }));
 }
 
-function partTypeName(model: ModelState, partId: string): string {
-  const part = model.elements[partId];
-  const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
-  return type?.kind === "part_type" ? type.definition.typeName || type.definition.familyName : partId;
-}
-
-/** "WH-1 type: 14 parts": who a type-scope edit changes, named by the type and counted. */
-function typeScopeLine(model: ModelState, commands: readonly Command[], affected: number): string {
-  const ids = commands.flatMap((c) => (c.type === "set_parameters" ? [c.id] : []));
-  const names = [...new Set(ids.map((id) => partTypeName(model, id)))];
-  return `${names.join(", ")} type: ${affected} part${affected === 1 ? "" : "s"}`;
-}
-
 const confirmArg = z.boolean().optional().describe("Absent/false: preview only. true: commit the previewed change (needs base_revision and preview_token); it pauses for approval.");
 const tokenArg = z.string().min(16).max(64).optional().describe("The preview_token the preview returned.");
 const cellValue = z.union([z.string().max(200), z.number().finite(), z.boolean(), z.null()]);
@@ -744,7 +731,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
             continue;
           }
           commands.push(...plan.commands);
-          const scope = plan.scope === "type" ? typeScopeLine(model, plan.commands, plan.affectedElementIds.length) : null;
+          const scope = plan.scope === "type" ? `${plan.typeLabel} type: ${plan.affectedElementIds.length} part${plan.affectedElementIds.length === 1 ? "" : "s"}` : null;
           if (scope && !typeScope.includes(scope)) typeScope.push(scope);
           changes.push({ row: e.row, column: column.heading, to: e.value, scope: plan.scope, affects: plan.affectedElementIds.length, ...(plan.confirm ? { confirm: plan.confirm } : {}) });
         }

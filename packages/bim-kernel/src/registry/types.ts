@@ -142,7 +142,14 @@ export type FieldWriter =
       readonly sourceRef?: string;
     }
   | { readonly kind: "parameter"; readonly scope: "instance" | "type"; readonly name: string }
-  | { readonly kind: "command"; readonly command: string; readonly argument: string; readonly valueUnit?: UnitCode };
+  | {
+      readonly kind: "command";
+      readonly command: string;
+      readonly argument: string;
+      readonly valueUnit?: UnitCode;
+      /** The row is an element type. Write its values once and report all its instances before saving. */
+      readonly scope?: "type";
+    };
 
 /** A field's value as read from the model. Quantities are numbers in the field's unit. */
 export type FieldValue = number | string | boolean | null | readonly ElementId[];
@@ -185,6 +192,8 @@ export interface FieldDef {
   /** Maximum length for text values (default 400; up to 65536 for structured payloads). */
   readonly maxLength?: number;
   readonly writer: FieldWriter;
+  /** Optional provider check before a schedule writes a shared element type. Return a reason to refuse the cell. */
+  readonly typeEditRefusal?: (ctx: FieldReadContext, typeIds: readonly string[], value: FieldValue) => string | null;
   readonly deps?: DependencySignature;
   /** How the field's values add across rows; `"none"`: they don't, so a schedule refuses a total on it. Absent: the kind's rule. */
   readonly aggregation?: AggregationRule;

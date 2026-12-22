@@ -87,21 +87,6 @@ export function combineCommands(commands: readonly Command[], label: string): Co
   return batch.success ? batch.data : null
 }
 
-function typeLabels(model: Pick<ModelState, 'elements'>, elementIds: readonly string[]): string {
-  const names = new Set<string>()
-  for (const id of elementIds) {
-    const el = model.elements[id]
-    if (el?.kind === 'part_type') {
-      names.add(el.definition.typeName || el.definition.familyName)
-      continue
-    }
-    if (el?.kind !== 'part') continue
-    const type = model.elements[el.typeId]
-    names.add(type?.kind === 'part_type' ? type.definition.typeName || type.definition.familyName : el.typeId)
-  }
-  return [...names].join(', ')
-}
-
 function refusal(cell: CellRef, reason: string): CellRefusal {
   return { rowKey: cell.rowKey, columnId: cell.columnId, ...(cell.parent ? { parent: cell.parent } : {}), reason }
 }
@@ -160,7 +145,7 @@ export class KernelCellPlanner implements CellCommandPlanner {
       commands.push(...plan.commands)
       const heading = rows.columns.find((c) => c.id === edit.columnId)?.heading ?? edit.columnId
       if (plan.scope === 'type' && plan.confirm) {
-        typeScope.push({ typeLabel: typeLabels(model, plan.affectedElementIds), instanceCount: plan.affectedElementIds.length, columnHeading: heading })
+        typeScope.push({ typeLabel: plan.typeLabel, instanceCount: plan.affectedElementIds.length, columnHeading: heading })
       } else if (plan.scope === 'instance' && plan.confirm) {
         groupedRows.push({ rowKey: edit.rowKey, itemCount: plan.affectedElementIds.length, columnHeading: heading, message: plan.confirm })
       }
