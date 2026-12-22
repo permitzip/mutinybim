@@ -10,7 +10,7 @@
  *
  *   Room air: psat(23.9 °C) = 2.967 kPa, W = 0.62195 × 1.4835 / (101.325 − 1.4835) = 0.00924 kg/kg,
  *   v = 0.28706 × 297.05 × (1 + 1.6078 × 0.00924) / 101.325 = 0.8541 m³ per kg of dry air: 1.171 kg/m³.
- *   Cooling divisor = 1.171 × 1006 × 11.1 = 13,075 W per m³/s.
+ *   Cooling divisor = 1.171 × 1006 × 11.1 = 13,076 W per m³/s.
  *
  *   Room A  10 people × 73 W + 1,000 W lights + 1,000 W equipment = 2,730 W → 0.2088 m³/s (442 cfm)
  *   Room B  600 W equipment                                       =   600 W → 0.0459 m³/s ( 97 cfm)
