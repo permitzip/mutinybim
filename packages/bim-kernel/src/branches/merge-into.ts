@@ -4,7 +4,7 @@ import { resolveMergeConflicts, sameMergeContent, threeWayMerge, threeWayMergeSe
 import { mergeTargetLocks } from "./merge-locks";
 import { mergeElementName, requiredMergeIds, resolvedJointConflicts } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeResolution, type MergeResolutionOutcome, type MergeSideNames, type MergeWrite } from "./merge-types";
 import type { Connection } from "../types";
 
 /**
@@ -297,7 +297,7 @@ function resolutionOutcomes(
 ): MergeResolutionOutcome[] {
   // resolveMergeConflicts and threeWayMergeSettings prefer a whole-record choice,
   // then the first match for each field. A superseded choice never settled a conflict.
-  const whole = new Set(resolutions.filter((r) => !r.field).map((r) => r.elementId));
+  const whole = new Set(resolutions.filter((r) => !r.field && hasMergeResolutionValue(r)).map((r) => r.elementId));
   const used = new Map<ElementId, Set<string | undefined>>();
   return resolutions.map((r) => {
     const id = r.elementId;
@@ -308,6 +308,7 @@ function resolutionOutcomes(
       outcome,
       words,
     });
+    if (!hasMergeResolutionValue(r)) return out("not_applied", "A custom resolution requires an explicit value.");
     const applied = (words: string): MergeResolutionOutcome => {
       const field = id === MODEL_SETTINGS_MERGE_ID ? r.field?.replace(/^settings\./, "") : r.field;
       if (field && whole.has(id)) return out("not_applied", `The whole-record choice for ${id} takes precedence over ${field}.`);

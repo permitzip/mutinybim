@@ -3,7 +3,7 @@ import { sectionalDoorCommands, sprinkleredDecision, type SprinkleredSpec } from
 import { readSprinklered } from "./sprinklered";
 export type { SprinklerEvidenceState, SprinkleredReport, SprinkleredSpec } from "@permitzip/bim-pack-architecture";
 import { asRoof, encodeRailingPath, INSULATION_THICKNESS, TRIM_PROFILE_SHAPES, trimProfileSection, type TrimProfileShape, RAFTER_INSULATION_KIND, RAILING_PATH_KEY, RAILING_PATH_MAX_POINTS, railingPathClosed, railingPathForDrawing, railingPlacementEnd, SWEEP_SECTION_MAX_LENGTH } from "@permitzip/bim-pack-architecture";
-import { componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
+import { isReadonlyArray, componentBaseMm, outlineCcw, readSlabEdgeThickenings, PARAM_TEXT_DEFAULT_MAX, SWEEP_PATH_MAX_POINTS, SWEEP_SECTION_MAX_CORNERS, signedPolygonArea, memberSectionOutline, elementPlacementOf, isBuildingStoryLevel, measuredPlanRings, polygonAreaAndCentroid, roundBore, storedComponentHeightMm, toBinding, withLineBase, withLineTop, type LineBase, type LinePlacement, type LineTop, withMovedLineEnd } from "@permitzip/bim-kernel";
 import { storeyWallFacePartCopy } from "./storey-wall-face-part-copy";
 import { buttFooting as buttFootingImpl, unbuttFooting as unbuttFootingImpl, type ButtFootingResult, type ButtFootingSpec, type UnbuttFootingResult, type UnbuttFootingSpec } from "./kit-footing-butt";
 import { assignFoundationType as assignFoundationTypeImpl, duplicateFoundationType as duplicateFoundationTypeImpl, foundationType as foundationTypeImpl, previewFoundationTypes as previewFoundationTypesImpl, renameFoundationType as renameFoundationTypeImpl, type FoundationTypeSpec } from "./kit-foundation-types";
@@ -442,7 +442,7 @@ const BLOCKOUT_KEYS = new Set(["along", "side", "length", "depth"]);
 
 /** Script blockouts as stored ones (mm), refusing a misspelt or missing key in words. */
 function blockoutsMm(fn: string, list: readonly BeamBlockout[]): Blockout[] {
-  if (!Array.isArray(list)) throw new ScriptRunError(`${fn}: give blockouts as a list of { along, side, length, depth }.`);
+  if (!isReadonlyArray(list)) throw new ScriptRunError(`${fn}: give blockouts as a list of { along, side, length, depth }.`);
   return list.map((b, i) => {
     if (!b || typeof b !== "object") throw new ScriptRunError(`${fn}: blockout ${i + 1} must be { along, side, length, depth }.`);
     const unknown = Object.keys(b).filter((k) => !BLOCKOUT_KEYS.has(k));
@@ -2424,8 +2424,8 @@ export const building = {
     },
   ): string {
     assertKnownOptions(spec, SWEEP_OPTIONS, "sweep");
-    if (!Array.isArray(spec.points) || spec.points.length < 2) throw new ScriptRunError("building.sweep: give points, at least two plan points along the path.");
-    if (!Array.isArray(spec.section) || spec.section.length < 3) throw new ScriptRunError("building.sweep: give section, at least three corners (x out from the path, y up), or use building.trimProfile.");
+    if (!isReadonlyArray(spec.points) || spec.points.length < 2) throw new ScriptRunError("building.sweep: give points, at least two plan points along the path.");
+    if (!isReadonlyArray(spec.section) || spec.section.length < 3) throw new ScriptRunError("building.sweep: give section, at least three corners (x out from the path, y up), or use building.trimProfile.");
     let path = spec.points.map((p, i) => planMm(p, `Sweep point ${i + 1}`));
     const last = path[path.length - 1]!;
     const repeated = path.length > 2 && Math.abs(path[0]!.x - last.x) < 0.05 && Math.abs(path[0]!.y - last.y) < 0.05;

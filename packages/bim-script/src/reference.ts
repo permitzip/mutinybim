@@ -1,7 +1,7 @@
 import { indexNames } from "./function-index";
 import { z } from "zod";
 import { scriptParameterSchema } from "@permitzip/bim-library";
-import { COMMAND_POINT, LOCKABLE_CATEGORIES, SERVICE_LINE_CODE_POINT, activeServiceRegistry, commandSchema, editDistance, connectorEndTypeTable, type ConnectorEndTypeItem } from "@permitzip/bim-kernel";
+import { isReadonlyArray, COMMAND_POINT, LOCKABLE_CATEGORIES, SERVICE_LINE_CODE_POINT, activeServiceRegistry, commandSchema, editDistance, connectorEndTypeTable, type ConnectorEndTypeItem } from "@permitzip/bim-kernel";
 import { PACK_READ_POINT, activePackSet, isFirstPartyPackId } from "@permitzip/bim-kernel/packs";
 import { KIT_EXAMPLES, KIT_EXAMPLES_PATH } from "./examples";
 import { kitExampleSource } from "./example-source";
@@ -424,7 +424,7 @@ export interface CommandEntry {
 }
 
 function typeOf(schema: z.ZodObject): string | null {
-  const t = schema.shape.type;
+  const t: unknown = schema.shape.type;
   return t instanceof z.ZodLiteral && typeof t.value === "string" ? t.value : null;
 }
 
@@ -506,7 +506,7 @@ export function jsonSchemaToTs(j: unknown, indent = ""): string {
   if (union) return union.map((b) => wrap(jsonSchemaToTs(b, indent))).join(" | ");
   if (typeof j.$ref === "string") return "unknown";
   const type = j.type;
-  if (Array.isArray(type)) return type.map((t) => jsonSchemaToTs({ ...j, type: t }, indent)).join(" | ");
+  if (isReadonlyArray(type)) return type.map((t) => jsonSchemaToTs({ ...j, type: t }, indent)).join(" | ");
   switch (type) {
     case "string":
       return "string";
