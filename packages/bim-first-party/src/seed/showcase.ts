@@ -220,6 +220,7 @@ import { showcaseEnvelopeCodeSheet } from "./showcase-envelope-code";
 import { showcaseSheetImagesSheet } from "./showcase-sheet-images";
 import { showcasePresentationRenderSheet } from "./showcase-presentation-render";
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
+import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
@@ -9010,6 +9011,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseThermalShellSheet(m));
   // M-308: a rooftop unit type with published capacity tables, checked at three humidity setpoints. The type is saved, not placed.
   m = runCmds(m, showcaseUnitSelectionSheet());
+  // M-310: the building's load calculation report as live tables (mechanical.placeLoadReport).
+  m = runCmds(m, showcaseLoadReportSheet());
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",

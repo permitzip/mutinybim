@@ -1134,6 +1134,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["room airflow", "supply airflow", "cfm", "supply air temperature", "supplyDeltaTF", "sensible load", "room load", "coil load", "packaged unit", "ASHRAE 62.1", "multi-zone", "mechanical.designDayLoads", "unit peak hour", "rated capacity", "M-301"],
   },
   {
+    name: "load-calculation-report",
+    title: "Load calculation report on a sheet",
+    fixture: "showcase",
+    builds: "Works the building's heating and cooling loads with mechanical.loadCalculationReport and reports each unit's coil load at its own peak hour or why it can't be worked, whether the saved loads still agree, and every assumed input to confirm. Then puts the same report on a new sheet with mechanical.placeLoadReport: a summary, the rooms and what to confirm, as live tables. Showcase has it on sheet M-310.",
+    topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
+  },
+  {
     name: "energyplus-coil-loads",
     title: "EnergyPlus loads with outdoor air",
     builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",
