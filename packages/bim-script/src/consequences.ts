@@ -105,7 +105,8 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "set_part_position": "geometry", "set_pipe_sizes": "geometry", "set_project_origin": "geometry",
   "set_slab_edge_thickening": "geometry", "set_slope": "geometry", "set_straight_slider": "geometry",
   "set_survey_point": "geometry", "set_true_north": "geometry", "set_wall_end_attachment": "geometry",
-  "slide_branch": "geometry", "split_run": "geometry", "stretch_to_side": "geometry", "swap_fitting": "geometry",
+  "slide_branch": "geometry", "split_run": "geometry", "stretch_to_side": "geometry",
+  "struct.set_w_beam_section": "geometry", "swap_fitting": "geometry",
   "sync_levels": "geometry", "trim_extend_runs": "geometry",
   // property
   "add_link_members": "property", "answer_question": "property", "apply_construction_stage_date_rebase": "property",
@@ -232,7 +233,7 @@ const BOOKKEEPING: ReadonlySet<string> = new Set(["version", "authoredRev", "sch
 const GEOMETRY_FIELDS: ReadonlySet<string> = new Set([
   "start", "end", "position", "origin", "location", "at", "points", "path", "polygon", "boundary", "outline", "vertices",
   "rotation", "rotationDeg", "angleDeg", "angle", "levelId", "level", "storeyId", "placement", "geometry", "transform",
-  "bodyProfile", "endAttachments", "profile", "slope", "size", "width", "height", "depth", "length", "thickness", "diameter",
+  "bodyProfile", "endAttachments", "profile", "sectionName", "slope", "size", "width", "height", "depth", "length", "thickness", "diameter",
   "baseSurface", "topSurface", "hostId", "anchor", "crop", "cropBox", "camera",
 ]);
 

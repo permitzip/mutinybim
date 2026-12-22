@@ -42,6 +42,12 @@ export const setWBeamSectionCommandSchema = z.object({
 
 type SetWBeamSectionCommand = z.output<typeof setWBeamSectionCommandSchema>;
 
+declare module "@permitzip/bim-kernel/commands" {
+  interface PackCommandTypes {
+    [SET_W_BEAM_SECTION_COMMAND]: SetWBeamSectionCommand;
+  }
+}
+
 function currentSection(model: ModelState, beam: BimElement): string | null {
   const value = elementTypeValue(model.elements, beam, "struct.section");
   if (value !== undefined && typeof value !== "string") {

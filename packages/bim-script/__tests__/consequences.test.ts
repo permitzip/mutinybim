@@ -82,6 +82,29 @@ describe("operation families", () => {
 });
 
 describe("applyConsequences", () => {
+  it("shows the selected beam section and its changed dimensions together before approval", () => {
+    const level = apply(empty(), { type: "create_level", levelId: "l", name: "Level", elevationMm: 0 });
+    const before = apply(level, {
+      type: "create_element", elementId: "b", kind: "beam", classId: "struct.beam_steel", levelId: "l", label: "W16X26",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4800, y: 0 } },
+      size: { widthMm: 139.7, depthMm: 398.8 }, values: { "struct.section": "W16X26" },
+    });
+    const type = "struct.set_w_beam_section";
+    const after = apply(before, {
+      type, beam_id: "b", designation: "W12X26", mode: "manual_override", expected_current_section: "W16X26",
+      run_key: "preview", catalogue_publication: "Synthetic fixture", catalogue_release: "test", reason: "Review the resize.",
+    });
+    const summary = applyConsequences({ before, after, operations: [type] });
+    expect(summary.unmappedOperations).toBeUndefined();
+    expect(summary.groups).toMatchObject([{
+      family: "geometry", elements: 1, operations: [{ type, count: 1 }],
+      sample: [{ id: "b", fields: expect.arrayContaining([
+        expect.objectContaining({ field: "sectionName", before: JSON.stringify("W16X26"), after: JSON.stringify("W12X26") }),
+        expect.objectContaining({ field: "depthMm", before: "398.8", after: "309.9" }),
+      ]) }],
+    }]);
+  });
+
   it("reads a move and a delete from the model diff, with before → after values, whatever the label says", async () => {
     const before = await twoWalls();
     const [first, second] = walls(before);
