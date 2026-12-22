@@ -3989,7 +3989,7 @@ export const documents = {
     });
     ctx.edit({ type: "remove_viewport", viewportId });
   },
-  /** Edits a schedule view, one undo step per call: add / move / remove columns, filter, sort, group, totals. */
+  /** Edits a schedule view, one undo step per call: add / move / remove columns, filter, sort, group, totals, footer notes. */
   editSchedule(ctx: ScriptContext, viewId: string, steps: EditSchedule["steps"]): void {
     ctx.edit({ type: "edit_schedule", viewId, steps });
   },

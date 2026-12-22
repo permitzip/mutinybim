@@ -1010,11 +1010,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/annotation/detailing.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
-    }
-  },
   "packages/bim-kernel/src/annotation/markups.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 62
@@ -1061,11 +1056,6 @@
     }
   },
   "packages/bim-kernel/src/branches/merge-into.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/branches/merge-refs.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     }
@@ -1217,11 +1207,6 @@
     },
     "no-restricted-syntax": {
       "count": 9
-    }
-  },
-  "packages/bim-kernel/src/documents.ts": {
-    "no-restricted-syntax": {
-      "count": 2
     }
   },
   "packages/bim-kernel/src/documents/component-catalog.ts": {
@@ -2162,7 +2147,7 @@
   },
   "packages/bim-mcp/src/scripts/previews.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/bim-mcp/src/scripts/source-inspect.ts": {
@@ -3291,16 +3276,6 @@
   "packages/bim-viewer-3d/src/viewer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
-    }
-  },
-  "services/bim-authority/src/import/pg-runs.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/lineages/checkpoints.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "services/bim-authority/src/server.ts": {
