@@ -35,6 +35,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
+| `electrical.source_system` | Voltage system supplied by a distribution part |
 | `electrical.standby` | Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches |
 | `fire_alarm.battery` | Battery amp-hours a fire-alarm panel's declared load needs for stated standby and alarm hours and margin |
 | `fire_alarm.loads` | Fire-alarm circuit and panel loads from the currents each part declares; incomplete where a part states none |

@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 121 |
+| Built-in part types | 125 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -42,7 +42,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Materials | 9 |
 | Measure rules | 1 |
 | Network adapters | 1 |
-| Pack reads | 21 |
+| Pack reads | 22 |
 | Parameter sets | 6 |
 | Position policies | 1 |
 | Preview calculations | 1 |
