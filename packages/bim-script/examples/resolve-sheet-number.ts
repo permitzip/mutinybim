@@ -5,6 +5,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
+  notes: { publicNote: "Demonstrate sheet lookup with two temporary sheets." },
   run(ctx) {
     const title = documents.sheet(ctx, { number: "DEMO-A", name: "DEMO-B" });
     const number = documents.sheet(ctx, { number: "DEMO-B", name: "Number wins" });
