@@ -2016,6 +2016,11 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface GridHeadsSpec {
+  readonly auto?: boolean;
+  readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offsetPaperMm: number }[];
+  readonly clear?: readonly string[] | "all";
+}
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {

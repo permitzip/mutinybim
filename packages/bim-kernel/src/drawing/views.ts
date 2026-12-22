@@ -115,6 +115,7 @@ import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } fr
 import type { LinkedSurfaceSource } from "../surfaces/surfaces-at";
 import { linkedContextSolids } from "./linked-3d";
 import { drawViewGraphics } from "../layout/view-graphics-point";
+import { GRID_HEAD_STUB_MM, gridHeadKey, layoutGridHeads, type GridHeadLayout, type GridHeadInput } from "../annotation/grid-heads";
 import { drawCallout, drawElevationMark, drawSectionMark, drawViewTitleBubble, gridBubbleEndpoints, planReferenceClip, planReferenceViews, referencingSheet, viewportTitleLayout } from "../annotation/callouts";
 import { clipPolygonToPieces, clipSegmentToPolygon, decomposePolygonConvex, pointInPolygon, type ConvexClipPiece } from "./polygon-clip";
 import { inkGreyTextOnFills } from "./text-ground";
@@ -1117,6 +1118,7 @@ function seedPartLabelObstacles(
   takenPartBoxes: PartLabelIndex,
   symScale: number,
   onPart?: (el: PartInstance, look: CategoryLook) => void,
+  gridHeads?: GridHeadLayout,
 ): void {
   const wallPad = 0.6 * frame.scale;
   const partPad = 0.45 * frame.scale;
@@ -1143,7 +1145,9 @@ function seedPartLabelObstacles(
       const geo = planGridBubbles(p, el);
       if (!geo) continue;
       const r = geo.radius * frame.scale;
-      for (const bubble of geo.hasBubbleB ? [geo.bubbleA, geo.bubbleB] : [geo.bubbleA]) {
+      const placed = geo.hasBubbleB ? (["a", "b"] as const) : (["a"] as const);
+      for (const end of placed) {
+        const bubble = gridHeads?.heads.get(gridHeadKey(el.id, end))?.center ?? (end === "a" ? geo.bubbleA : geo.bubbleB);
         const c = paperToModel(frame, bubble);
         takenPartBoxes.add({ min: { x: c.x - r, y: c.y - r }, max: { x: c.x + r, y: c.y + r }, words: true });
       }
@@ -1489,6 +1493,14 @@ function drawPlan(
     layerBuckets[0].length + layerBuckets[1].length + layerBuckets[2].length + layerBuckets[4].length === 0
       ? layerBuckets[3]
       : [...layerBuckets[0], ...layerBuckets[1], ...layerBuckets[2], ...layerBuckets[3], ...layerBuckets[4]];
+  // Where each grid bubble prints: straight, or jogged sideways when neighbours would overlap it.
+  const gridHeadInputs: GridHeadInput[] = [];
+  for (const el of candidates) {
+    if (el.kind !== "grid" || !nearWindow(p, el) || !elementLook(model, view, el).visible || !shownAs(el).visible) continue;
+    const geo = planGridBubbles(p, el);
+    if (geo) gridHeadInputs.push({ id: el.id, label: el.label, geo });
+  }
+  const gridHeads = gridHeadInputs.length > 0 ? layoutGridHeads(gridHeadInputs, view.props?.gridHeads) : undefined;
   // Only pre-seed the spatial collision index when at least one visible part will place an automatic mark or clearance label.
   const hasPartLabels = candidates.some((el) => {
     if (el.kind !== "part") return false;
@@ -1498,7 +1510,7 @@ function drawPlan(
     return t?.kind === "part_type" && (t.definition.clearances?.length ?? 0) > 0;
   });
   if (hasPartLabels) {
-    seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, takenPartBoxes, symScale);
+    seedPartLabelObstacles(model, view, p, frame, display, shownAs, candidates, takenPartBoxes, symScale, undefined, gridHeads);
   }
   // Pre-compute 2D plan-only visual offsets for vertically stacked single-line runs
   // (keeps 3D geometry strictly as-installed while keeping overlapping lines legible on plans;
@@ -1660,8 +1672,20 @@ function drawPlan(
           pushGrid({ kind: "circle", at: c, r: geo.radius, pen: "thin", tone });
           pushGrid({ kind: "text", at: { x: c.x, y: c.y + 1.05 }, text: el.label, size: 2.8, anchor: "middle", bold: true, tone });
         };
-        drawBubble(geo.bubbleA);
-        if (geo.hasBubbleB) drawBubble(geo.bubbleB);
+        const headA = gridHeads?.heads.get(gridHeadKey(el.id, "a"));
+        const headB = gridHeads?.heads.get(gridHeadKey(el.id, "b"));
+        // A jogged head leaves the grid line with a slanted leader, then a short straight stub into the bubble.
+        const jogLeader = (head: typeof headA) => {
+          if (!head?.elbow) return;
+          const stubEnd = { x: head.elbow.x + head.out.x * GRID_HEAD_STUB_MM, y: head.elbow.y + head.out.y * GRID_HEAD_STUB_MM };
+          const pen = { pen: "thin" as const, tone: tone === "ink" ? ("halftone" as const) : tone };
+          pushGrid({ kind: "line", a: head.anchor, b: head.elbow, ...pen });
+          pushGrid({ kind: "line", a: head.elbow, b: stubEnd, ...pen });
+        };
+        jogLeader(headA);
+        jogLeader(headB);
+        drawBubble(headA?.center ?? geo.bubbleA);
+        if (geo.hasBubbleB) drawBubble(headB?.center ?? geo.bubbleB);
         break;
       }
       case "column": {

@@ -2826,6 +2826,16 @@ function publicationReview(ctx: ScriptContext, input: PublicationMetadataInput) 
 
 export type { ComponentCatalog, ComponentRatingQuery, ComponentRatingReview, PinnedComponentCatalog } from "@permitzip/bim-kernel";
 
+/** How a plan prints its grid heads, as `documents.gridHeads` takes it. */
+export interface GridHeadsSpec {
+  /** Jog overlapping heads on their own (the default). `false` prints every head straight. */
+  readonly auto?: boolean;
+  /** Put heads where you want them: the grid (its id or its name), the end ("start" or "end" of the grid line) and the sideways offset from the line in paper millimetres (positive turns left of the way out). Other heads stay as they were. */
+  readonly place?: readonly { readonly grid: string; readonly end: "start" | "end"; readonly offsetPaperMm: number }[];
+  /** Hand a head back to automatic jogging: the grids (ids or names) whose placed heads are cleared, or "all". */
+  readonly clear?: readonly string[] | "all";
+}
+
 /** A framing plan's structural annotation, as `documents.structuralAnnotation` takes it. */
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
@@ -3140,6 +3150,36 @@ export const documents = {
     const record = { ...(spec.notation ? { notation: spec.notation } : {}), ...(spec.references ? { references } : {}) };
     if (Object.keys(record).length === 0) throw new ScriptRunError("documents.structuralAnnotation: give a notation, references, or both.");
     ctx.edit({ type: "set_view_properties", viewId, props: { structuralAnnotation: record } } as never);
+  },
+  /**
+   * How a plan prints its grid heads (`view.props.gridHeads`). Overlapping bubbles are jogged apart on their own, in the
+   * drawing only: the grid lines, names and dimensions never move. `place` puts a head where you want it (a sideways
+   * offset from its line in paper mm) and the automatic layout then leaves it alone; `clear` hands heads back to the
+   * automatic layout; `auto: false` prints every head straight. Offsets are paper millimetres, so they hold when the scale changes.
+   */
+  gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void {
+    const view = ctx.model.find(viewId);
+    if (!view || view.kind !== "view") throw new ScriptRunError(`documents.gridHeads: ${viewId} isn't a view in this model.`);
+    const grids = onWorking(ctx, "documents.gridHeads", (model) => elementsOfKind(model.elements, "grid"));
+    const find = (name: string): string => {
+      const hits = grids.filter((g) => g.id === name || g.label === name);
+      if (hits.length === 0) throw new ScriptRunError(`documents.gridHeads: no grid named ${name} in this model.`);
+      if (hits.length > 1) throw new ScriptRunError(`documents.gridHeads: ${hits.length} grids are named ${name}; give the grid's id instead (${hits.map((g) => g.id).join(", ")}).`);
+      return hits[0]!.id;
+    };
+    const current = (view.props as { readonly gridHeads?: { readonly auto?: boolean; readonly manual?: Readonly<Record<string, { readonly a?: number; readonly b?: number }>> } } | undefined)?.gridHeads;
+    const manual: Record<string, { a?: number; b?: number }> = {};
+    for (const [id, o] of Object.entries(current?.manual ?? {})) manual[id] = { ...o };
+    if (spec.clear === "all") for (const id of Object.keys(manual)) delete manual[id];
+    else for (const name of spec.clear ?? []) delete manual[find(name)];
+    for (const p of spec.place ?? []) {
+      if (!Number.isFinite(p.offsetPaperMm) || Math.abs(p.offsetPaperMm) > 60) throw new ScriptRunError(`documents.gridHeads: the offset for ${p.grid} must be within 60 paper mm of its line.`);
+      const id = find(p.grid);
+      manual[id] = { ...manual[id], [p.end === "start" ? "a" : "b"]: p.offsetPaperMm };
+    }
+    const auto = spec.auto ?? current?.auto;
+    const record = { ...(auto === false ? { auto: false } : {}), ...(Object.keys(manual).length > 0 ? { manual } : {}) };
+    ctx.edit({ type: "set_view_properties", viewId, props: { gridHeads: Object.keys(record).length > 0 ? record : null } } as never);
   },
   /** A floor plan of one level; returns the view's id. */
   planView(ctx: ScriptContext, spec: PlanViewSpec): string {

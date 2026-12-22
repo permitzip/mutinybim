@@ -1725,6 +1725,13 @@ export default defineScript({
     topics: ["annotate column", "column annotation", "base plate", "foundation annotation", "footing annotation", "anchor", "grade note", "struct.base_plate", "struct.footing", "structure"],
   },
   {
+    name: "documents.gridHeads",
+    summary: "Controls how a plan prints its grid heads (the bubbles). Overlapping bubbles are jogged apart automatically, in the drawing only: the grid lines, names, ids and dimensions never move, and the same model and view always print the same jogs. `place` puts a head where you want it (the grid's id or name, the `end` of the grid line, and `offsetPaperMm`, the sideways offset from the line in paper millimetres, within 60); a placed head is never moved by the automatic layout. `clear` hands heads back to it (grid names, or \"all\"). `auto: false` prints every head straight. Offsets are paper millimetres, so they hold when the plan's scale changes. Only this view changes.",
+    signature: "gridHeads(ctx: ScriptContext, viewId: string, spec: GridHeadsSpec): void",
+    example: layout(`${PLAN}\n    building.grid(ctx, { level: "L1", label: "J", from: { x: units.ft(0), y: units.ft(-6) }, to: { x: units.ft(0), y: units.ft(26) } });\n    building.grid(ctx, { level: "L1", label: "K", from: { x: units.ft(1), y: units.ft(-6) }, to: { x: units.ft(1), y: units.ft(26) } });\n    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offsetPaperMm: 12 }] });`, "{ levels: true }"),
+    topics: ["grid", "grid head", "grid bubble", "jog", "jogged grid", "overlapping bubbles", "grid labels", "plan annotation", "view properties", "drafting", "structure"],
+  },
+  {
     name: "documents.structuralAnnotation",
     summary: "Sets a plan view's structural annotation: `notation` (`\"compact\"` prints each steel beam and column with the compact key; `\"legacy\"` keeps the earlier labels) and `references`, the engineer's reference tops of steel. Each reference has an `id`, a marker position `at`, a datum (`level` with an optional `offset`, or a stated `elevation`), an optional `region` it governs (absent: the whole plan) and a `label`. Beams print their offset from the reference, `[-6\"]`, worked out at draw time and never stored; none when at the reference. Two references that could both apply print nothing rather than a guess. Replaces the view's whole record. A new floor plan made with `discipline: \"structure\"` starts on `\"compact\"` with no references.",
     signature: "structuralAnnotation(ctx: ScriptContext, viewId: string, spec: StructuralAnnotationSpec): void",

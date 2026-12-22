@@ -11,7 +11,7 @@ import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
-  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -5081,6 +5081,8 @@ function SectionMarkerLinks({
     readonly curPaper: Vec2
     readonly moved: boolean
     readonly altKey: boolean
+    /** Grid bubbles: Shift held, so the drag places the head sideways instead of stretching the grid. */
+    readonly sideways?: boolean
     readonly frame: ViewFrame
     readonly view: ViewElement
   } | null>(null)
@@ -5246,6 +5248,13 @@ function SectionMarkerLinks({
       readonly radius: number
       readonly start: Vec2
       readonly end: Vec2
+      /** Where each head prints (jogged sideways when neighbours would overlap it), and how far from its line. */
+      readonly centerA: Vec2
+      readonly centerB: Vec2
+      readonly latA: number
+      readonly latB: number
+      readonly manualA: boolean
+      readonly manualB: boolean
     }> = []
     const allGrids = elementsOfKind(model.elements, 'grid')
     if (allGrids.length === 0) return out
@@ -5257,12 +5266,26 @@ function SectionMarkerLinks({
       const halfH = (win.y * frame.scale) / 2
       const bMin = { x: frame.modelCenter.x - halfW, y: frame.modelCenter.y - halfH }
       const bMax = { x: frame.modelCenter.x + halfW, y: frame.modelCenter.y + halfH }
+      const shown = new Set(visibleViewLevelElements(model, view).flatMap((el) => (el.kind === 'grid' ? [el.id as string] : [])))
+      const pending: Array<{ readonly g: (typeof allGrids)[number]; readonly geo: NonNullable<ReturnType<typeof gridBubbleEndpoints>>; readonly levelId: string }> = []
       for (const g of allGrids) {
         if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
         const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
         if (!geo) continue
-        const levelId = g.placement?.kind === 'line' ? g.placement.levelId : firstLevel
+        pending.push({ g, geo, levelId: g.placement?.kind === 'line' ? g.placement.levelId : firstLevel })
+      }
+      // The same layout the drawing uses, so a handle sits on the bubble that prints.
+      const heads = layoutGridHeads(pending.filter(({ g }) => shown.has(g.id)).map(({ g, geo }) => ({ id: g.id, label: g.label, geo })), view.props?.gridHeads).heads
+      for (const { g, geo, levelId } of pending) {
+        const headA = heads.get(`${g.id}:a`)
+        const headB = heads.get(`${g.id}:b`)
         out.push({
+          centerA: headA?.center ?? geo.bubbleA,
+          centerB: headB?.center ?? geo.bubbleB,
+          latA: headA?.lateral ?? 0,
+          latB: headB?.lateral ?? 0,
+          manualA: headA?.manual ?? false,
+          manualB: headB?.manual ?? false,
           key: `${view.id}:${g.id}`,
           id: g.id,
           label: g.label,
@@ -5914,14 +5937,19 @@ function SectionMarkerLinks({
           const pny = pax
           const axisDelta = drag && (draggingStart || draggingEnd) ? (drag.curPaper.x - drag.originPaper.x) * pax + (drag.curPaper.y - drag.originPaper.y) * pay : 0
           const perpDelta = drag && draggingLine ? (drag.curPaper.x - drag.originPaper.x) * pnx + (drag.curPaper.y - drag.originPaper.y) * pny : 0
-          const bAx = g.bubbleA.x + (draggingStart ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
-          const bAy = g.bubbleA.y + (draggingStart ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
-          const bBx = g.bubbleB.x + (draggingEnd ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
-          const bBy = g.bubbleB.y + (draggingEnd ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
-          const lineAx = g.pA.x + (draggingStart ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
-          const lineAy = g.pA.y + (draggingStart ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
-          const lineBx = g.pB.x + (draggingEnd ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
-          const lineBy = g.pB.y + (draggingEnd ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
+          // Shift-drag on a bubble slides the head sideways (paper mm from its line); a plain drag stretches the grid.
+          const sideDrag = !!drag?.sideways && (draggingStart || draggingEnd)
+          const sideDelta = drag && sideDrag ? (drag.curPaper.x - drag.originPaper.x) * (draggingStart ? pay : -pay) + (drag.curPaper.y - drag.originPaper.y) * (draggingStart ? -pax : pax) : 0
+          const stretchStart = draggingStart && !sideDrag
+          const stretchEnd = draggingEnd && !sideDrag
+          const bAx = g.centerA.x + (stretchStart ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0) + (sideDrag && draggingStart ? pay * sideDelta : 0)
+          const bAy = g.centerA.y + (stretchStart ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0) + (sideDrag && draggingStart ? -pax * sideDelta : 0)
+          const bBx = g.centerB.x + (stretchEnd ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0) + (sideDrag && draggingEnd ? -pay * sideDelta : 0)
+          const bBy = g.centerB.y + (stretchEnd ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0) + (sideDrag && draggingEnd ? pax * sideDelta : 0)
+          const lineAx = g.pA.x + (stretchStart ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
+          const lineAy = g.pA.y + (stretchStart ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
+          const lineBx = g.pB.x + (stretchEnd ? pax * axisDelta : 0) + (draggingLine ? pnx * perpDelta : 0)
+          const lineBy = g.pB.y + (stretchEnd ? pay * axisDelta : 0) + (draggingLine ? pny * perpDelta : 0)
           return (
             <g key={g.key} onPointerEnter={() => setHovered(g.key)} onPointerLeave={() => setHovered((cur) => (cur === g.key ? null : cur))}>
               {/* Live blue preview while dragging grid bubble or shifting grid line */}
@@ -6015,7 +6043,7 @@ function SectionMarkerLinks({
                       const pt = paperOf(e)
                       if (!pt) return
                       e.currentTarget.setPointerCapture(e.pointerId)
-                      setDrag({ kind: endKind, id: g.id, pointerId: e.pointerId, originPaper: pt, curPaper: pt, moved: false, altKey: e.altKey, frame: g.frame, view: g.view })
+                      setDrag({ kind: endKind, id: g.id, pointerId: e.pointerId, originPaper: pt, curPaper: pt, moved: false, altKey: e.altKey, sideways: e.shiftKey, frame: g.frame, view: g.view })
                     }}
                     onPointerMove={(e) => {
                       if (!drag || drag.kind !== endKind || drag.id !== g.id || e.pointerId !== drag.pointerId) return
@@ -6027,6 +6055,16 @@ function SectionMarkerLinks({
                       if (!drag || drag.kind !== endKind || drag.id !== g.id || e.pointerId !== drag.pointerId) return
                       e.stopPropagation()
                       const wasMoved = drag.moved
+                      if (drag.sideways) {
+                        // Place this head by hand (it keeps its place when the automatic layout runs), or with a plain Shift-click hand it back.
+                        const end = endKind === 'grid-start' ? 'a' : 'b'
+                        const sign = endKind === 'grid-start' ? 1 : -1
+                        const delta = (drag.curPaper.x - drag.originPaper.x) * sign * pay + (drag.curPaper.y - drag.originPaper.y) * -sign * pax
+                        const next = withGridHeadOffset(g.view.props?.gridHeads, g.id, end, wasMoved ? (end === 'a' ? g.latA : g.latB) + delta : null)
+                        setDrag(null)
+                        submit({ type: 'set_view_properties', viewId: g.view.id, props: { gridHeads: next } }, wasMoved ? `Place Grid ${g.label} head` : `Reset Grid ${g.label} head`)
+                        return
+                      }
                       const singleOnly = e.altKey || drag.altKey
                       const deltaA = (drag.curPaper.x - drag.originPaper.x) * pax + (drag.curPaper.y - drag.originPaper.y) * pay
                       setDrag(null)
@@ -6077,7 +6115,7 @@ function SectionMarkerLinks({
                     }}
                     onLostPointerCapture={() => setDrag(null)}
                   >
-                    <title>{`Drag Grid ${g.label} bubble along grid to extend/shorten (moves aligned grids; hold Alt for single grid)`}</title>
+                    <title>{`Drag Grid ${g.label} bubble along grid to extend/shorten (moves aligned grids; hold Alt for single grid). Shift-drag places the head sideways; Shift-click returns it to automatic.`}</title>
                   </circle>
                 )
               })}
