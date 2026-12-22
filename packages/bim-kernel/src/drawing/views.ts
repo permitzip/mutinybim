@@ -2126,6 +2126,7 @@ export function spaceLabelAnchor(model: ModelState, space: Space): Vec2 | null {
 }
 
 type ModelBox = { readonly min: Vec2; readonly max: Vec2 };
+type ViewportPrintBox = ModelBox & { readonly part: "frame" | "title" | "north arrow" };
 
 function boundsOfPoints(points: readonly Vec2[]): ModelBox {
   const min = { x: Infinity, y: Infinity };
@@ -3724,8 +3725,8 @@ export function sheetViewports(model: ModelState, sheet: Sheet): Array<{ viewpor
 /** Measure the very same ink we send to the sheet. Keep moved annotations
  * separate so blank space between a title, arrow and frame stays usable.
  * The first box is always the frame. Schedules carry their own header. */
-export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: ViewElement, number: number, frame: ViewFrame, prims: Primitive[] = []): readonly ModelBox[] {
-  const boxes = [grown({ min: frame.center, max: frame.center }, frame.size.x / 2, frame.size.y / 2)];
+export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: ViewElement, number: number, frame: ViewFrame, prims: Primitive[] = []): readonly ViewportPrintBox[] {
+  const boxes: ViewportPrintBox[] = [{ ...grown({ min: frame.center, max: frame.center }, frame.size.x / 2, frame.size.y / 2), part: "frame" }];
   if (view.viewType === "schedule") return boxes;
   const start = prims.length;
   const shown = viewportTitleShows(viewport.title);
@@ -3760,7 +3761,7 @@ export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: 
   const titleEnd = prims.length;
   const arrow = viewportNorthArrow(model, viewport, view);
   if (arrow) drawNorthArrow(prims, tl.northArrowCenter, arrow.deg);
-  for (const [from, to] of [[start, titleEnd], [titleEnd, prims.length]] as const) {
+  for (const [from, to, part] of [[start, titleEnd, "title"], [titleEnd, prims.length, "north arrow"]] as const) {
     const points: Vec2[] = [];
     for (let i = from; i < to; i++) {
       const p = prims[i]!;
@@ -3769,7 +3770,7 @@ export function viewportPrintBoxes(model: ModelState, viewport: Viewport, view: 
       else if (p.kind === "fill" || p.kind === "stroke") points.push(...p.points);
       else if (p.kind === "circle") points.push({ x: p.at.x - p.r, y: p.at.y - p.r }, { x: p.at.x + p.r, y: p.at.y + p.r });
     }
-    if (points.length) boxes.push(boundsOfPoints(points));
+    if (points.length) boxes.push({ ...boundsOfPoints(points), part });
   }
   return boxes;
 }
@@ -3782,9 +3783,16 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
     const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
-    const { min, max } = boundsOfPoints(boxes.flatMap(b => [b.min, b.max]));
-    const found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, unitSystemOf(model));
-    if (found) out.push(found);
+    // Report the frame at its actual size, or identify the misplaced annotation.
+    for (const { part, min, max } of boxes) {
+      const found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, unitSystemOf(model));
+      if (!found) continue;
+      out.push(part === "frame" ? found : {
+        ...found,
+        message: `The ${part} for viewport "${view.name}" on sheet ${sheet.number} runs past the drawing area. Move the ${part} inside the border and clear of the title block.`,
+      });
+      break;
+    }
   }
   return out;
 }

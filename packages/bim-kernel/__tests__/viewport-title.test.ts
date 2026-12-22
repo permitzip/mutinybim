@@ -328,10 +328,10 @@ describe("on-paper viewport annotations", () => {
   it("checks moved titles and arrows against the border without filling the gap to the frame", () => {
     const moved: Command = { type: "set_viewport_title", viewportId: "vp-upper", titleOffsetMm: { x: 0, y: 440 } };
     const model = run([...pair, hideArrow, moved], () => true);
-    expect(sheetViewportOverhangs(model, "sh-1")).toMatchObject([{ viewportId: "vp-upper" }]);
+    expect(sheetViewportOverhangs(model, "sh-1")).toMatchObject([{ viewportId: "vp-upper", message: expect.stringContaining("Move the title inside") }]);
     expect(sheetViewportOverlaps(model, "sh-1")).toEqual([]);
     const arrow = run([...pair, hideTitle, { type: "set_viewport_north_arrow", viewportId: "vp-upper", offsetMm: { x: -400, y: 0 } }], () => true);
-    expect(sheetViewportOverhangs(arrow, "sh-1")).toMatchObject([{ viewportId: "vp-upper" }]);
+    expect(sheetViewportOverhangs(arrow, "sh-1")).toMatchObject([{ viewportId: "vp-upper", message: expect.stringContaining("Move the north arrow inside") }]);
     expect(sheetViewportOverlaps(arrow, "sh-1")).toEqual([]);
   });
 });
