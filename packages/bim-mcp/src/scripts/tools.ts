@@ -3426,6 +3426,8 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
               renderedImages = await helpers.renderImages(extra, { project_id: args.project_id, model_id: args.model_id }, rendered, renderRequests, {
                 ...(linkedSources?.length ? { linkedSources } : {}),
                 ...(pinnedSheet ? { pinnedSheet } : {}),
+                signal: extra.signal,
+                onNote: (words) => { renderNote = [renderNote, words].filter(Boolean).join(" "); },
               });
             } catch (err) {
               renderNote = `Sheet/view image rendering failed: ${err instanceof Error ? err.message : String(err)}`;
