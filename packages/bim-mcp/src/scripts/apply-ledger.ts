@@ -331,7 +331,8 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (before && before.callerId === call.callerId) {
         // A saved result stays readable; any other ending is read once, so the same call can then try again.
         if (statusOf(before.result) !== "saved") ended.delete(call.key);
-        const again = await shown(call, before.access, before.result, before.applyId);
+        // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
+        const again = await shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
         // Nobody was told to call again for this one. When it can't be shown (the active branch changed since,
         // say), the call is a new apply and makes its own checks.
         if (before.answeredPending || statusOf(again) === "saved") return again;
