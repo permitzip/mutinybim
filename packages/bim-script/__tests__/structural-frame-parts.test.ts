@@ -100,6 +100,54 @@ describe("the structural-frame-parts example", () => {
 });
 
 describe("equipment.setClass", () => {
+  it("flags a frame part near a free end for review without crediting it with bearing", async () => {
+    const script = defineScript({
+      kind: "layout", parameters: {}, reads: READS,
+      run(ctx) {
+        const l1 = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+        const l2 = building.level(ctx, { name: "Level 2", elevation: inch(205) });
+        // Soffit at 192.5 in. A sloped rafter reaches about 192 in. at the start.
+        building.beam(ctx, { level: l2, from: { x: ft(0), y: ft(0) }, to: { x: ft(20), y: ft(0) }, width: inch(8), depth: inch(12.5), mark: "B" });
+        savePost(ctx);
+        const post = (mark: string, x: number, y = 0, rotationDeg = 0) =>
+          equipment.place(ctx, { level: l1, type: "test.post", at: { x: inch(x), y: inch(y) }, mark, rotationDeg });
+        const rafter = parts.pieceAlong(
+          { x: ft(0), y: ft(-3), z: inch(188) }, { x: ft(0), y: ft(3), z: inch(190) },
+          [[-76.2, -76.2], [76.2, -76.2], [76.2, 76.2], [-76.2, 76.2]],
+        );
+        ctx.edit({ type: "save_part_types", label: "Sloping frame", types: [{
+          typeId: "test.rafter",
+          definition: {
+            familyName: "Frame", typeName: "Sloping", category: "generic", typeParams: [], typeValues: {},
+            instanceParams: [], connectors: [], tagFields: ["mark"], geometry: [rafter],
+            symbol: [{ kind: "line", from: [0, -914.4], to: [0, 914.4] }], source: { kind: "script", key: "frame" },
+          },
+        }] });
+        const start = equipment.place(ctx, { level: l1, type: "test.rafter", at: { x: ft(0), y: ft(0) }, mark: "F1" });
+        post("GENERIC", 240);
+        // The rotated post's bounding box clips the far corner but its solid misses.
+        const corner = post("MISS", 244, 8, 45);
+        const mid = post("MID", 120);
+        const check = (gap: number) => checks.clashReport(ctx, { types: ["structure"], detail: "full", ruleParams: { "struct.bearing_length": { seat_gap_in: gap } } });
+        ctx.report("unclassified", check(1));
+        equipment.setClass(ctx, { parts: [start.id, corner.id, mid.id], classId: CLASS });
+        ctx.report("normal", check(1));
+        ctx.report("tight", check(0.25));
+      },
+    });
+    const { output } = await exec(empty(), script);
+    const normal = report<ClashReport>(output, "normal");
+    expect(brief(normal)).toEqual([
+      "struct.beam_end_unsupported: B has no verified support at its end. Check for a missing seat, connection or cantilever.",
+      "struct.beam_end_unsupported: B has no verified support at its start. Structural part F1 is near the underside. Verify the connection and load path.",
+    ]);
+    expect(normal.findings?.map((f) => f.severity)).toEqual(["warning", "warning"]);
+    const tight = brief(report<ClashReport>(output, "tight"));
+    expect(brief(report<ClashReport>(output, "unclassified"))).toEqual(tight);
+    expect(tight).toHaveLength(2);
+    expect(tight.join(" ")).not.toContain("Structural part");
+  });
+
   it("a part classed as structure starts no clash and is not read by struct.member_clash; native members and unclassed parts are checked as before", async () => {
     const script = defineScript({
       kind: "layout", parameters: {}, reads: READS,

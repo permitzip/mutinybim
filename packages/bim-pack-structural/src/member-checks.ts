@@ -20,7 +20,7 @@ import { isPrecastSection, memberSectionById, sectionById } from "./sections";
  *   the clear span / 180 and 3 in. (ACI 318-19 §16.2.6.2 and Table 16.2.6.2:
  *   minimum bearing for beams and stemmed members such as double tees); and a
  *   beam end that stops short of the column the load path counts under it.
- * - `struct.beam_end_unsupported`: a beam end that bears on nothing (no seat,
+ * - `struct.beam_end_unsupported`: a beam end with no verified support (no seat,
  *   no member it frames into, no column under it). A warning under its own
  *   id, never the bearing rule's: the end may be a cantilever, and a person
  *   who accepts that warning must not also hide a later short seat there.
@@ -367,8 +367,8 @@ type EndSupport =
   | { readonly kind: "framed" }
   /** No seat and no framed end, but the load path counts a column under it, this far from it. */
   | { readonly kind: "column"; readonly columnId: string; readonly gapMm: number }
-  /** Nothing: no seat, no member it frames into, no column. */
-  | { readonly kind: "none" };
+  /** A nearby structural part is a review lead only. It cannot establish a seat or carry a reaction here. */
+  | { readonly kind: "none"; readonly nearbyPartId?: string };
 
 interface BeamEnd {
   readonly end: "start" | "end";
@@ -425,15 +425,36 @@ function beamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>): 
   return measured;
 }
 
+/** Intersect the seat zone with structural part solids in the member's own
+ * frame. A rotated part's world box can cover a completely empty corner.
+ * Keep one stable reference for review. No part enters the support list. */
+function nearbyFramePart(f: MemberFrame, end: "start" | "end", parts: readonly BodyRecord[], s: SeatSettings): string | undefined {
+  if (!parts.length) return undefined;
+  const [[lo, hi], width, [bottom]] = f.ranges;
+  const zone = Math.min(hi - lo, Math.max(s.endZoneMm, END_INSET_MM));
+  const probe = frameBox(f, [end === "start" ? [lo, lo + zone] : [hi - zone, hi], width, [bottom - s.seatGapMm - EPS_MM * 2, bottom + EPS_MM * 2]]);
+  let found: string | undefined;
+  for (const part of parts) {
+    const id = part.elementId;
+    if (id && (!found || id < found) && deepestOverlap(probe, part.pieces()) > EPS_MM) found = id;
+  }
+  return found;
+}
+
 function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>, s: SeatSettings): BeamEnds | null {
   const me = memberOf(ctx, el.id);
   const f = me?.frame;
   if (!me || !f) return null;
   const measureSeats = s.checkSteel || !isRolledSteel(el);
   const supports: Member[] = [];
+  const frameParts: BodyRecord[] = [];
   for (const near of ctx.obstaclesNear(growAabb(me.body.box, s.seatGapMm + s.tolMm))) {
     const id = near.elementId;
     if (!id || id === el.id || !comparable(me.body, near)) continue;
+    if (near.kind === "structure" && ctx.model.elements[id]?.kind === "part") {
+      if (ctx.coexists(el.id, id)) frameParts.push(near);
+      continue;
+    }
     const m = memberOf(ctx, id);
     if (m && m.kind !== "slab") supports.push(m);
   }
@@ -452,7 +473,10 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
     if (seat) return { end, at, support: { kind: "seat", ...seat } };
     if (supports.some((support) => framedInto(f, end, support, s.tolMm, s.endZoneMm))) return { end, at, support: { kind: "framed" } };
     const column = beamEndColumn(ctx.model, el.id, end);
-    if (!column) return { end, at, support: { kind: "none" } };
+    if (!column) {
+      const nearbyPartId = nearbyFramePart(f, end, frameParts, s);
+      return { end, at, support: nearbyPartId ? { kind: "none", nearbyPartId } : { kind: "none" } };
+    }
     const columnMember = memberOf(ctx, column.id);
     return { end, at, support: { kind: "column", columnId: column.id, gapMm: columnMember ? gapTo(f, end, columnMember.pieces, s.endZoneMm) : 0 } };
   };
@@ -510,10 +534,16 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   const name = nameOf(ctx, el.id);
   for (const { end, support, at } of measured.ends) {
     if (support.kind !== "none") continue;
+    const part = support.nearbyPartId;
+    const issue = `${clip(name, 20)} has no verified support at its ${end}.`;
     ctx.emit({
       rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
-      message: clip(`${name} bears on nothing at its ${end}: no seat, no member it frames into, no column under it`),
-      fix: { tool: "bim_run_script", hint: clip(`seat ${name} on a column, beam ledge, corbel or wall; accept this warning if it is a cantilever`, 120) },
+      message: part
+        ? `${issue} Structural part ${clip(nameOf(ctx, part), 20)} is near the underside. Verify the connection and load path.`
+        : `${issue} Check for a missing seat, connection or cantilever.`,
+      fix: { tool: "bim_run_script", hint: part
+        ? "Check the connection detail and reaction capacity. Proximity alone does not establish bearing."
+        : "Verify the seat or framing connection. Accept this warning only for a confirmed cantilever." },
     });
   }
 }
@@ -652,10 +682,10 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "warning",
-    title: "Beam end bearing on nothing: no seat, no member it frames into and no column the load path finds under it (it may be a cantilever)",
+    title: "Beam end with no verified support. Check the seat, framing connection or cantilever.",
     scope: "element",
     kinds: ["beam"],
-    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Turn this rule off to stop reporting free ends.`,
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Include part and part_type in script reads to identify a structural part near the underside. Proximity does not establish bearing or capacity.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,
   };
