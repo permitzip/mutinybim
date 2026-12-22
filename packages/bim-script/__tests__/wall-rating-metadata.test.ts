@@ -1,9 +1,26 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { evaluateClashes } from "../src";
+import { evaluateClashes, sliceAsModel, sliceModel } from "../src";
 
 installFirstPartyAddOns();
+
+test("partial checks need only the type referenced by the selected wall", () => {
+  const m = twoLevels();
+  m.ok({ type: "create_element_type", typeId: "shaft", name: "2-hour shaft wall", forKinds: ["wall"] });
+  for (const [elementId, y] of [["plain", 0], ["typed", 3000]] as const) {
+    m.ok({ type: "create_element", elementId, kind: "wall", levelId: "L1",
+      ...(elementId === "typed" ? { typeId: "shaft" } : {}),
+      placement: { kind: "line", start: { x: 0, y }, end: { x: 4000, y } } });
+  }
+  const check = (wall: string, ids: string[] = []) => {
+    const slice = sliceModel(m.head, { levels: true, kinds: ["wall"], ids });
+    return evaluateClashes(sliceAsModel(slice), { ids: [wall], onlyRules: ["architecture.wall_rating_metadata"] }, [], slice);
+  };
+  expect(check("plain")).toEqual([]);
+  expect(() => check("typed")).toThrow(/wall type "shaft".*reads.ids/);
+  expect(check("typed", ["shaft"])).toMatchObject([{ elementIds: ["typed"] }]);
+});
 
 test("only walls claiming a rating without usable structured data need review", () => {
   const m = twoLevels();
