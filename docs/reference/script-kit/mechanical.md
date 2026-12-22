@@ -16,7 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.connectDiffusers`](#mechanicalconnectdiffusers): Connects supply diffusers and return/exhaust grilles into a duct trunk (`connect_into`), optionally setting per-terminal design `cfm` before connecting so airflow propagates upstream.
 - [`mechanical.unitFlows`](#mechanicalunitflows): Each unit's connected terminal flow beside its scheduled flow: walks the runs joined to each unit's source connector (the engine's joins), sums design flows from terminals and load points (counting an attached point only once) and compares with `scheduled` (by part id or mark), else the unit connector's flow, else a part value.
 - [`mechanical.psychrometrics`](#mechanicalpsychrometrics): Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups.
-- [`mechanical.selectUnit`](#mechanicalselectunit): Checks a unit's published capacity (`PartBuilder.coolingCapacityTables`) against a design load at the air its coil will really see, and gives `verdict`: `pass`, `fail` or `not_verified` (a condition outside the published table is never a pass).
+- [`mechanical.selectUnit`](#mechanicalselectunit): Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`).
 - [`mechanical.energyCodeCheck`](#mechanicalenergycodecheck): Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat.
 - [`mechanical.ventilationMultiZone`](#mechanicalventilationmultizone): Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
@@ -513,7 +513,7 @@ export default defineScript({
 
 ## mechanical.selectUnit
 
-Checks a unit's published capacity (`PartBuilder.coolingCapacityTables`) against a design load at the air its coil will really see, and gives `verdict`: `pass`, `fail` or `not_verified` (a condition outside the published table is never a pass). Solves the outdoor, room, return (with `plenumHeat`), mixed, coil entering, coil leaving and supply `states`; `checks` holds total, sensible, latent and heating with required, available and margin (negative is the shortfall). `roomLoad` is the room's own load: no outdoor air, plenum or fan heat. When the unit removes too little moisture, `balance` gives the humidity the room settles at. With subcooling or hot gas reheat tables, `dehumidification` gives each mode's share of the hour at `room.humiditySetpointPct`, the air leaving it, whether both setpoints hold, and `roomDrift`: how much warmer the room gets if humidity is held first. `outdoor` and `heating.outdoorDryBulb` default to the site's design conditions. Needs licensed review.
+Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. No fan heat is inferred at other airflows. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. Needs licensed review.
 
 ```ts
 selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport
@@ -1098,13 +1098,13 @@ export default defineScript({
 
 ## mechanical.designDayLoads
 
-Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
+Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
 
 ```ts
 designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult
 ```
 
-Topics: mechanical, hvac, thermal, loads, cooling, heating, design day, energyplus, tonnage, load_point, cfm, supply airflow, room airflow, supply air temperature, solar gains, true bearings
+Topics: mechanical, hvac, thermal, loads, cooling, heating, design day, energyplus, tonnage, load_point, cfm, supply airflow, room airflow, supply air temperature, unit peak hour, block load, rated capacity, rooftop unit, is the unit big enough, equipment check, solar gains, true bearings
 
 <details><summary>Example script</summary>
 
@@ -1112,11 +1112,11 @@ Topics: mechanical, hvac, thermal, loads, cooling, heating, design day, energypl
 import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
 export default defineScript({
   kind: "route",
-  reads: { levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point"], calc: ["mech.thermal_design_day_loads"] },
+  reads: { levels: true, kinds: ["site", "space", "zone", "wall", "opening", "slab", "architecture.roof", "load_point", "part", "part_type"], calc: ["mech.thermal_design_day_loads"] },
   parameters: {},
   run(ctx) {
     const loads = mechanical.designDayLoads(ctx);
-    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF });
+    ctx.report("Design-day loads", { tons: loads.coolingTons, heatBtuh: loads.heatingTotalBtuh, cfm: loads.supplyCfm, supplyAirBelowRoomF: loads.supplyDeltaTF, units: loads.units.map((u) => ({ mark: u.mark, hour: u.hour, grossBtuh: u.totalBtuh, ratingBasis: u.ratedFrom })), incompleteUnits: loads.incompleteUnits });
   },
 });
 ```
