@@ -475,10 +475,11 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     if (support.kind === "seat") {
       if (support.lengthMm >= required - EPS_MM) continue;
       const review = seatReview(ctx, el);
-      // The subject is part of the acceptance key. A seat decision must not
-      // suppress a steel connection review on the same pair, nor can a partial
-      // read that lacked the type stand in for either decision.
-      const subject = review === "steel" ? `steel_connection:${end}` : review === "type" ? `beam_type:${end}` : end;
+      // Bare end keys used to cover seats, steel connections and even gaps.
+      // Existing acceptances cannot tell which was reviewed. Give each a
+      // separate subject so an old decision cannot silence a new condition.
+      const basisId = review === "steel" ? "steel_connection" : review === "type" ? "beam_type" : "bearing_seat";
+      const subject = `${basisId}:${end}`;
       const supportName = nameOf(ctx, support.supportId);
       // Bound the names, keeping the measured contact and next action visible.
       const contact = `${review ? clip(name, 24) : name} bears ${depthText(support.lengthMm, units)} on ${review ? clip(supportName, 24) : supportName} at its ${end}`;
@@ -500,7 +501,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     // An end on nothing at all is struct.beam_end_unsupported's warning, under its own id.
     if (support.kind !== "column" || support.gapMm <= tolMm) continue;
     ctx.emit({
-      rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.columnId], at, subject: end,
+      rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.columnId], at, subject: `support_gap:${end}`,
       message: clip(`${name} stops ${depthText(support.gapMm, units)} short of ${nameOf(ctx, support.columnId)} at its ${end}: the load path counts it, but nothing carries it`),
       fix: { tool: "bim_run_script", hint: clip(`extend ${name} onto ${nameOf(ctx, support.columnId)}, or add a corbel or seat under it`, 120) },
     });

@@ -352,12 +352,12 @@ describe("#1226 struct.bearing_length", () => {
 
   it("keeps connection reviews distinct from seat sizing at the same two supports", async () => {
     // Both 34 in. columns extend 17 in. past their centre. Each end engages 1 in.
-    const bay = (material: string) => check((ctx, l) => {
+    const bay = (material: string, inset = 16) => check((ctx, l) => {
       for (const x of [0, 12]) {
         building.column(ctx, { id: `column-${x}`, level: l.l1, topLevel: l.l2, at: { x: ft(x), y: ft(0) },
           width: inch(34), depth: inch(34), columnMaterial: "concrete" });
       }
-      building.beam(ctx, { id: "beam", level: l.l2, from: { x: inch(16), y: ft(0) }, to: { x: inch(128), y: ft(0) },
+      building.beam(ctx, { id: "beam", level: l.l2, from: { x: inch(inset), y: ft(0) }, to: { x: inch(144 - inset), y: ft(0) },
         width: inch(5), depth: inch(8), baseOffset: inch(8), material });
     }, { compact: { onlyRules: ["struct.bearing_length"], detail: "compact" } });
     const steel = await bay("steel");
@@ -371,7 +371,14 @@ describe("#1226 struct.bearing_length", () => {
       expect.stringContaining("subject:steel_connection:"),
       expect.stringContaining("subject:steel_connection:"),
     ]);
-    for (const id of ids(concrete())!) expect(ids(steel())).not.toContain(id);
+    // Same member and supports, but shorten both ends to leave a 1 in. gap.
+    // The old "start"/"end" acceptances are ambiguous for all three cases.
+    const gap = await bay("concrete", 18);
+    expect(concrete().findings?.map(f => f.subject).sort()).toEqual(["bearing_seat:end", "bearing_seat:start"]);
+    expect(gap().findings?.map(f => f.subject).sort()).toEqual(["support_gap:end", "support_gap:start"]);
+    const allIds = [steel, concrete, gap].flatMap(result => ids(result()) ?? []);
+    expect(new Set(allIds).size).toBe(6);
+    for (const id of allIds) expect(id).not.toMatch(/subject:(start|end)$/);
   });
 
   it("reads a steel type, respects instance overrides and withholds extension advice if the beam type is missing", async () => {
