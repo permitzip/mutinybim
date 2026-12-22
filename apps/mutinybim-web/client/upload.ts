@@ -2,10 +2,25 @@
 import { readAnswer } from "@permitzip/bim-editor/contracts/read-answer";
 // Keep the standalone Files page small and avoid probing for dynamic code under its CSP.
 import * as z from "zod/mini";
+import { managedUploadTarget, storageAddress } from "../src/upload-target";
 
-const uploadTarget = z.looseObject({
-  id: z.uuid(), url: z.string().check(z.minLength(1)), headers: z.record(z.string(), z.string()),
-});
+function uploadTarget(model: string) {
+  return z.looseObject({
+    id: z.uuid(), url: z.string(), headers: z.record(z.string(), z.string()),
+  }).check(z.refine(({ id, url, headers }) => {
+    try {
+      const fields = new Headers(headers);
+      if (url.startsWith("/")) {
+        const expected = managedUploadTarget(model, id);
+        return url === expected.url && Object.entries(expected.headers).every(([k, v]) => fields.get(k) === v);
+      }
+      // The signature covers the original address. Check it without rewriting it.
+      return /^https?:\/\//i.test(url) && storageAddress(new URL(url));
+    } catch {
+      return false;
+    }
+  }));
+}
 const cancelled = z.looseObject({ cancelled: z.literal(true) });
 
 /** Shared by the Files page, sheet pictures and render exports. Never pass the
@@ -18,7 +33,7 @@ export async function uploadFile(model: string, file: File, signal: AbortSignal,
     });
   }
   signal.throwIfAborted();
-  const { id, url, headers } = await readAnswer(post("", { name: file.name, size: file.size }), uploadTarget, "start the upload");
+  const { id, url, headers } = await readAnswer(post("", { name: file.name, size: file.size }), uploadTarget(model), "start the upload");
   try {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
