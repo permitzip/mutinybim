@@ -285,9 +285,9 @@ const wall: ImportRuleDef = {
     if (result.ok && ctx.depthFills) {
       const host = result.records.at(-1);
       if (host?.kind === "wall") for (const fill of ctx.depthFills) {
-        if (besideWall(host, fill) && !measuredFill(fill, host, ctx)) {
-          return fail("its frame stands off the wall and the file does not show a matching rectangular through-cut");
-        }
+        const measured = measuredFill(fill, host, ctx);
+        if (typeof measured === "string") return fail(measured);
+        if (!measured && besideWall(host, fill)) return fail(FILL_CUT_CONFLICT);
       }
     }
     return result;
@@ -1167,6 +1167,7 @@ const opening: ImportRuleDef = {
     const depthField = ctx.options.fillDepthField;
     if (typeof depthField === "string" && product.hostId) {
       const fill = measuredFill(product, host, ctx);
+      if (typeof fill === "string") return fail(fill);
       if (fill) {
         const values = { ...placed.values, [OPENING_FILL_OFFSET_KEY]: fill.across, [depthField]: fill.depth };
         placed = { ...placed, values, position: roundPlan(openingPosition(host, placed.offset, { values })) };
@@ -1182,10 +1183,14 @@ const opening: ImportRuleDef = {
   },
 };
 
+const FILL_CUT_CONFLICT = "the file does not show a matching rectangular through-cut for its frame";
+
 /**
  * Measure a rectangular fill in its host frame only when the source independently
  * supplies a matching through-cut. A loose frame is never proof of a wall void.
  * Project actual corners, not an axis-aligned world box around a rotated product.
+ * Null leaves a schematic fill with the ordinary opening rule. A measured conflict
+ * keeps both products linked so landing the wall cannot introduce a different cut.
  */
 function measuredFill(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
   const [solid, ...rest] = p.geometry.extrusions;
@@ -1201,12 +1206,14 @@ function measuredFill(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
   const across = round((box.min[1] + box.max[1]) / 2);
   const { offset, width } = openingExtent(p, { from: box.min[0], to: box.max[0] });
   const hole = holeInFile(p, ctx, host, offset);
-  if (!hole || hole.from < -CUT_MATCH_MM || hole.to > length + CUT_MATCH_MM) return null;
+  // A frame can have a fitting gap around it. The ordinary cut margins preserve
+  // that gap. Enlarging a recess or moving a measured frame to fit is not valid.
+  if (!hole || hole.from < -CUT_MATCH_MM || hole.to > length + CUT_MATCH_MM ||
+      hole.from > box.min[0] + CUT_MATCH_MM || hole.to < box.max[0] - CUT_MATCH_MM ||
+      hole.lo > box.min[2] + CUT_MATCH_MM || hole.hi < box.max[2] - CUT_MATCH_MM) return FILL_CUT_CONFLICT;
   const matches = (a: number, b: number) => Math.abs(a - b) <= CUT_MATCH_MM;
   if (!matches(box.max[0] - box.min[0], width) ||
-      (p.overall.height !== null && !matches(box.max[2] - box.min[2], p.overall.height)) ||
-      !matches(hole.from, box.min[0]) || !matches(hole.to, box.max[0]) ||
-      !matches(hole.lo, box.min[2]) || !matches(hole.hi, box.max[2])) return null;
+      (p.overall.height !== null && !matches(box.max[2] - box.min[2], p.overall.height))) return null;
   return { across, depth: round(box.max[1] - box.min[1]) };
 }
 
