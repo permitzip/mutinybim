@@ -608,10 +608,11 @@ function distributionTypes(version: string): LibraryEntry[] {
       description: "Wall-mounted wireway for service or feeder conductors. Width runs along the wall. No bus, breaker or circuit positions.",
       hosting: "wall_face",
       typeParams: [
+        text("device_role", "Device role"),
         { ...length("width", "Width"), min: 1 }, { ...length("height", "Height"), min: 1 }, { ...length("depth", "Depth"), min: 1 },
         num("voltage", "Voltage", "v"), choice("phases", "Phases", ["3"]), choice("enclosure", "Enclosure", ENCLOSURES),
       ],
-      typeValues: { width: 48 * IN, height: 8 * IN, depth: 8 * IN, voltage, phases: "3", enclosure: "NEMA 1" },
+      typeValues: { device_role: "wireway", width: 48 * IN, height: 8 * IN, depth: 8 * IN, voltage, phases: "3", enclosure: "NEMA 1" },
       instanceParams: [text("panel_name", "Name")],
       connectors: [{ ...power("line", p("height"), p("voltage"), 3, 0), label: "Line", position: [0, half("depth"), p("height")] }],
       geometry: [{ kind: "box", center: [0, half("depth"), half("height")], size: [p("width"), p("depth"), p("height")], material: ELECTRICAL_MATERIAL.switchgearAnsi61 }],

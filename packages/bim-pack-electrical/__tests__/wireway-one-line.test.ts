@@ -137,3 +137,17 @@ it("draws only the two enclosed breakers downstream of a wire trough", () => {
   ]);
   expect(drawing.items.filter((item) => item.note && noteText(item.note.paragraphs).includes("100A MCB"))).toHaveLength(2);
 });
+
+it("retains a native trough's passive role after its family and type names change", () => {
+  const b = service("Wire trough");
+  const part = b.el("WW");
+  if (part.kind !== "part") throw new Error("Missing wire trough");
+  const type = b.el(part.typeId);
+  if (type.kind !== "part_type") throw new Error("Missing wire trough type");
+  const renamed = { ...type, definition: { ...type.definition, familyName: "Service gallery", typeName: "Above meter" } };
+  const elements = { ...b.head.elements, [type.id]: renamed };
+  expect(distributionOf(elements, part)).toMatchObject({ kind: "tap_box", ocpdRole: "passthrough", spaces: null });
+  expect(resolveField(elements, "WW", "wireway_size").text).toBe(resolveField(b.head.elements, "WW", "wireway_size").text);
+  expect(electricalDiagramGraph(elements).roots[0]?.children[0]?.kind).toBe("tap_box");
+  expect(oneLineSpecFromModel({ ...b.head, elements }).kindsFromNames).toContainEqual({ name: "WW", kind: "tap_box" });
+});

@@ -179,12 +179,18 @@ export function distributionKindOf(type: PartTypeElement, part: PartInstance): D
   }
 }
 
+/** Library roles survive a family rename. Older imported types still use their names. */
+export function declaredWireway(type: PartTypeElement): boolean {
+  return type.definition.category === "electrical_equipment" && type.definition.typeValues?.device_role === "wireway";
+}
+
 /** Plain wire troughs carry conductors but have no rated bus or circuit positions. */
 export function isWireway(type: PartTypeElement): boolean {
-  return type.definition.category === "electrical_equipment" && /wire[ _-]?(?:way|trough)/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
+  return declaredWireway(type) || type.definition.category === "electrical_equipment" && /wire[ _-]?(?:way|trough)/i.test(`${type.definition.familyName} ${type.definition.typeName}`);
 }
 
 function kindOf(type: PartTypeElement, kva: number | null): DistributionKind {
+  if (declaredWireway(type)) return "tap_box";
   const words = `${type.definition.familyName} ${type.definition.typeName}`;
   if (/meter (center|stack|bank)|multi-?meter/i.test(words)) return "switchboard";
   if (/generator|genset/i.test(words)) return "generator";

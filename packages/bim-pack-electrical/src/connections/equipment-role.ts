@@ -1,5 +1,5 @@
 import type { PartInstance, PartTypeElement } from "@permitzip/bim-kernel";
-import { distributionKindOf, type DistributionInfo } from "./systems";
+import { declaredWireway, distributionKindOf, type DistributionInfo } from "./systems";
 
 const KIND_WORDS = [
   [/utility/i, "utility"],
@@ -21,6 +21,7 @@ const KIND_WORDS = [
 /** The live graph, diagram builder and class registry share priority for named equipment.
  * Even where a UPS or CT cabinet carries a kVA rating it keeps its own role. */
 export function equipmentRole(part: PartInstance, type: PartTypeElement, info?: DistributionInfo | null) {
+  if (declaredWireway(type)) return "tap_box";
   const words = `${type.definition.familyName} ${type.definition.typeName}`;
   const named = KIND_WORDS.find(([re]) => re.test(words))?.[1];
   if (info?.kind === "disconnect" && (named === "disconnect" || named === "fused_disconnect")) {
