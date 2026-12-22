@@ -94,7 +94,7 @@ function carrierInCrop(model: ModelState, view: ViewElement): (el: BimElement) =
           || (pointInPolygon(corner, rings.outline) && !rings.holes.some(hole => pointInPolygon(corner, hole)));
       }
       if (outline(planPointsOf(el))) return true;
-      // A crop may cross the side of a duct or wall without its axis.
+      // A crop can intersect a solid without crossing its axis.
       const body = elementSolid(model, el, z);
       return !!body && projectSolidFaces(body, plan).some(face => outline(face.poly.map(xy)));
     }
