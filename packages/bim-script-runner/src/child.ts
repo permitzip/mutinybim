@@ -106,7 +106,7 @@ export function scriptLineOf(err: unknown): string {
 
 /** A field of an error from any realm: the script's errors come from its own context's Error. */
 function errorField(err: unknown, field: "message" | "stack"): string {
-  const value = typeof err === "object" && err !== null ? Reflect.get(err, field) : undefined;
+  const value: unknown = typeof err === "object" && err !== null ? Reflect.get(err, field) : undefined;
   return typeof value === "string" ? value : "";
 }
 
