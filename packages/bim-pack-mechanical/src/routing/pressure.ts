@@ -262,9 +262,11 @@ export interface SystemPressureReport {
   /** Where the critical path ends: the terminal or open end with the largest loss from the fan. Null when nothing is routed or every end is capped. */
   readonly criticalEndId: ElementId | null;
   readonly totalPa: number;
-  /** External static pressure the fan has to supply for the ductwork (the critical path). */
-  readonly requiredEspPa: number;
-  readonly requiredEspInWc: number;
+  /** Critical path loss in inches of water, including estimates before a unit is connected. */
+  readonly totalInWc: number;
+  /** A fan requirement exists only for a connected unit with design airflow. */
+  readonly requiredEspPa: number | null;
+  readonly requiredEspInWc: number | null;
   /** Every path end: terminals, caps and open ends, with the loss from the fan to it. */
   readonly ends: ReadonlyArray<{ readonly elementId: ElementId; readonly label: string; readonly pathPa: number }>;
   readonly warnings: readonly string[];
@@ -474,8 +476,9 @@ function emptyReport(system: MepSystem, air: SystemPressureReport["air"], reason
     criticalPath: [],
     criticalEndId: null,
     totalPa: 0,
-    requiredEspPa: 0,
-    requiredEspInWc: 0,
+    totalInWc: 0,
+    requiredEspPa: null,
+    requiredEspInWc: null,
     ends: [],
     warnings: [],
     memberIds,
@@ -820,6 +823,8 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
   if (partsWithoutDrop.length > 0) warnings.push(missingDropWarning(system.name, partsWithoutDrop.map((p) => p.label)));
   // With nothing drawing air, every loss is zero: a 0 in. w.c. answer would read as "no static needed".
   const noFlow = (walk.load.get(walk.root) ?? 0) <= 0;
+  const totalInWc = round(totalPa / PA_PER_IN_WC, 4);
+  const fanRequirement = hasFan && !noFlow;
   return {
     systemId: system.id,
     systemName: system.name,
@@ -833,8 +838,9 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
     criticalPath: steps,
     criticalEndId: worst ? ((elementOfNode(elements, worst.node)?.id ?? worst.node) as ElementId) : null,
     totalPa,
-    requiredEspPa: totalPa,
-    requiredEspInWc: round(totalPa / PA_PER_IN_WC, 4),
+    totalInWc,
+    requiredEspPa: fanRequirement ? totalPa : null,
+    requiredEspInWc: fanRequirement ? totalInWc : null,
     ends: ends.map((e) => ({ elementId: (elementOfNode(elements, e.node)?.id ?? e.node) as ElementId, label: label(e.node), pathPa: round(e.pathPa, 3) })),
     warnings,
     memberIds,

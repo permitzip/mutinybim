@@ -215,7 +215,7 @@ export function showcaseDuctPressureSheet(model: ModelState): readonly Command[]
     .filter((el) => el.kind === "mep_system" && el.domain === "duct" && el.id !== DUCT_PRESSURE_SYSTEM)
     .map((el) => el.id);
   const report = systemPressure(model, DUCT_PRESSURE_SYSTEM);
-  if (!report?.calculable) throw new Error(`M-404: ${report?.reason ?? "the supply system has no pressure report"}`);
+  if (!report?.calculable || report.requiredEspInWc === null) throw new Error(`M-404: ${report?.reason ?? "the supply system has no pressure report"}`);
   const partSteps = report.criticalPath.filter((s) => report.elements[s.elementId]?.kind === "part");
   const partsPa = partSteps.reduce((sum, s) => sum + s.lossPa, 0);
   const { attenuator, damper, diffuser } = DUCT_PRESSURE_ENTRIES;

@@ -26,7 +26,7 @@ import {
 describe("Showcase M-404 duct pressure with parts and terminals counted", () => {
   const model = createShowcaseDemoModel("showcase-duct-pressure-parts");
   const report = systemPressure(model, DUCT_PRESSURE_SYSTEM);
-  if (!report) throw new Error("no M-404 pressure report");
+  if (!report || report.requiredEspInWc === null) throw new Error("no M-404 pressure report");
   const loss = (id: string) => report.elements[id]?.lossPa ?? NaN;
 
   it("counts each part from its entry: the type's on SA-1, the placed part's on VD-1 and S-101", () => {

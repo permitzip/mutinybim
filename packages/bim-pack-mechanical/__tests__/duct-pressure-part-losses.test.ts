@@ -122,6 +122,9 @@ describe("a supply trunk awaiting its unit", () => {
     const r = systemPressure(m, "sys-sa", { hint: "branch-s1" });
     expect(r?.rootId).toBe(id);
     expect(r?.hasFan).toBe(false);
+    expect(r?.requiredEspPa).toBeNull();
+    expect(r?.requiredEspInWc).toBeNull();
+    expect(r?.totalInWc).toBeCloseTo((r?.totalPa ?? 0) / PA_PER_IN_WC, 4);
     expect(r?.criticalPath[0]?.elementId).toBe(id);
     const main = r?.elements[id];
     if (main?.kind !== "segment") throw new Error("missing trunk");
@@ -132,6 +135,7 @@ describe("a supply trunk awaiting its unit", () => {
     const ran = builtinCalcRegistry().run({ calc: "mech.duct_system_pressure", inputs: { system_id: "sys-sa" }, model: m });
     if (!ran.ok) throw new Error(ran.reason);
     expect(ran.run.values.find(v => v.key === "required_esp_in_wc")).toBeUndefined();
+    expect(ran.run.detail).toMatchObject({ requiredEspPa: null, requiredEspInWc: null, totalPa: r?.totalPa });
     expect(ran.run.values.find(v => v.key === "total_pa")?.value).toBe(r?.totalPa);
   });
 
@@ -196,7 +200,7 @@ describe("a worked example: a rated drop on the damper and on each diffuser", ()
   it("the critical path lists the parts as steps and its total is the fan's ESP", () => {
     const worst = endPa(after, "SD-1") >= endPa(after, "SD-2") ? "SD-1" : "SD-2";
     expect(after.requiredEspPa).toBeCloseTo(Math.max(endPa(after, "SD-1"), endPa(after, "SD-2")), 3);
-    expect(after.requiredEspInWc).toBeCloseTo(after.requiredEspPa / PA_PER_IN_WC, 4);
+    expect(after.requiredEspInWc).toBeCloseTo(after.totalPa / PA_PER_IN_WC, 4);
     const last = after.criticalPath[after.criticalPath.length - 1];
     expect(last?.label).toBe(worst === "SD-1" ? "SD-1 ceiling diffuser" : "SD-2 ceiling diffuser");
     expect(last?.lossPa).toBeCloseTo(diffuserPa, 3);
@@ -222,6 +226,7 @@ describe("a worked example: a rated drop on the damper and on each diffuser", ()
     expect(value("parts_without_pressure_drop")).toBe(0);
     expect(run.steps.map((s) => s.label)).toEqual(after.criticalPath.map((s) => s.label));
     const rtu = airSchematicGraph(m.elements).roots.find((root) => root.name === "RTU-1");
+    if (after.requiredEspInWc === null) throw new Error("Expected connected unit pressure");
     expect(rtu?.lines.map((l) => l.text).join(" ")).toContain(`REQ ESP ${after.requiredEspInWc.toFixed(2)} in.w.g.`);
   });
 

@@ -122,7 +122,7 @@ export const ductSystemPressureCalc = defineCalc({
     const cite = pressureCitations(report);
     const values: CalcValue[] = report.calculable
       ? [
-          ...(report.hasFan ? [{ key: "required_esp_in_wc", label: "External static pressure the fan needs", value: report.requiredEspInWc, unit: "in_wc" as const, cite }] : []),
+          ...(report.requiredEspInWc !== null ? [{ key: "required_esp_in_wc", label: "External static pressure the fan needs", value: report.requiredEspInWc, unit: "in_wc" as const, cite }] : []),
           { key: "total_pa", label: "Critical path loss", value: report.totalPa, unit: "Pa", cite },
           { key: report.hasFan ? "fan" : "pressure_datum", label: "Counted from", value: report.rootLabel, unit: null, cite },
           { key: "critical_end", label: "Critical path ends at", value: report.ends.find((e) => e.pathPa === report.totalPa)?.label ?? null, unit: null, cite },
