@@ -616,7 +616,19 @@ function luminaireSourceRead(model: ModelState, input: unknown) {
   return reviewSelectedLuminaireSources(model, fixtureIds);
 }
 
+const SOURCE_SYSTEM_INPUT = z.object({ sourceId: z.string().min(1) }).strict();
+
+/** Read the outgoing system, including a transformer's secondary, without computing a panel schedule. */
+function sourceSystemRead(model: ModelState, input: unknown) {
+  const parsed = SOURCE_SYSTEM_INPUT.safeParse(input);
+  if (!parsed.success) return issuesIn(parsed.error);
+  const part = model.elements[parsed.data.sourceId];
+  const info = part?.kind === "part" ? distributionOf(model.elements, part) : null;
+  return info?.system ?? { refused: `Cannot read the supply voltage of "${parsed.data.sourceId}". Include the source and its part type and check its voltage and phases.` };
+}
+
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
+  { id: "electrical.source_system", label: "Voltage system supplied by a distribution part", run: sourceSystemRead },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },

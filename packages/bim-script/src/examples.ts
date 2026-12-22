@@ -862,6 +862,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
   },
   {
+    name: "insert-disconnect",
+    title: "Insert a local disconnect on a 120/208 V panel",
+    builds: "Feeds a three-phase connection through a 30 A switch and reports the selected starter type.",
+    topics: ["208 V disconnect", "electrical.insertDisconnect", "local disconnect", "safety switch", "sourceId"],
+  },
+  {
     name: "disconnect-protection",
     title: "Service disconnect with an enclosed breaker",
     builds: "Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.",
