@@ -7,7 +7,7 @@ const hashesPattern = require(path.join(hashesDir, "package.json")).type === "mo
 module.exports = {
   // A name filter can omit the test that triggers a rule. Check full suites only.
   globals: {
-    ruleExamples: process.argv.some(arg => /^(?:-t|--testNamePattern|--test-name-pattern)(?:=|$)/.test(arg))
+    ruleExamples: process.argv.some(arg => /^(?:-[A-Za-z]*t|--testNamePattern|--test-name-pattern|--watch|--watchAll)(?:=|$)/.test(arg))
       ? {} : require("./tools/jest/rule-examples.json"),
   },
   testEnvironment: "jsdom",

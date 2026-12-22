@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // @mutinybim-bare-kernel
+import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { Linter } from "eslint";
 import { API } from "@typescript/native/sync";
@@ -105,9 +106,13 @@ it("keeps host code out of the kernel and closed packages out of add-ons", () =>
 });
 
 it("triggers every local ESLint rule on an invalid source file", () => {
+  const directory = resolve(__dirname, "../plugins");
+  const local = new Set(readdirSync(directory).filter(file => file.endsWith(".mjs"))
+    .map(file => require(resolve(directory, file)).default).filter(plugin => plugin?.rules));
   const rules = config.flatMap(({ plugins }) => Object.entries(plugins ?? {})
-    .filter(([name]) => name.startsWith("permitzip-mutinybim-"))
+    .filter(([, plugin]) => local.has(plugin))
     .flatMap(([name, plugin]) => Object.keys(plugin.rules ?? {}).map(rule => `${name}/${rule}`)));
+  expect(rules.length).toBeGreaterThan(0);
   const findings = lint(resolve("packages/bim-kernel/src/model.ts"), `
     import "@/lib/code-study";
     import "@permitzip/private";

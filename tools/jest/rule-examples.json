@@ -1,11 +1,12 @@
 {
   "packages/bim-first-party/__tests__/showcase-anchorage-s521.test.ts": [
-    "struct.anchor_assembly_geometry"
+    "struct.anchor_assembly_geometry",
+    "struct.anchor_assembly_review"
   ],
   "packages/bim-first-party/__tests__/showcase-building-code.test.ts": [
-    "architecture.stair_width",
-    "civil.landscape_compliance",
-    "struct.anchor_assembly_review",
+    "architecture.guard_height"
+  ],
+  "packages/bim-first-party/__tests__/showcase-post-on-beam-s508.test.ts": [
     "struct.column_on_beam"
   ],
   "packages/bim-lint/__tests__/annotation-lost-anchor.test.ts": [
@@ -67,7 +68,6 @@
     "ocpd-ignitable-material"
   ],
   "packages/bim-lint/__tests__/rules.test.ts": [
-    "architecture.building_code_unverified",
     "buried-equipment",
     "clash-self",
     "clash-soft",
@@ -98,7 +98,6 @@
     "wall-top-slab-clearance"
   ],
   "packages/bim-lint/__tests__/wall-junctions.test.ts": [
-    "architecture.guard_height",
     "wall-junction-base-target",
     "wall-junction-clearance",
     "wall-junction-coverage",
@@ -115,11 +114,14 @@
     "linked-detail-stale"
   ],
   "packages/bim-pack-architecture/__tests__/building-code.test.ts": [
+    "architecture.building_code_unverified",
     "architecture.garage_clear_height",
     "architecture.garage_openness",
     "architecture.garage_vehicle_barrier",
     "architecture.stair_flight_rise",
-    "architecture.stair_riser_tread"
+    "architecture.stair_headroom",
+    "architecture.stair_riser_tread",
+    "architecture.stair_width"
   ],
   "packages/bim-pack-civil/__tests__/c5v-grading-authoring.test.ts": [
     "civil.ada_slope_violation",
@@ -149,6 +151,7 @@
     "civil.easement_building_conflict",
     "civil.esc_inlet_protection_missing",
     "civil.esc_perimeter_control_missing",
+    "civil.landscape_compliance",
     "civil.parking_ada_compliance",
     "civil.setback_encroachment",
     "civil.swept_path_conflict"
@@ -173,7 +176,6 @@
     "conduit-fill"
   ],
   "packages/bim-pack-electrical/__tests__/photometrics.test.ts": [
-    "architecture.stair_headroom",
     "photometrics-egress-compliance",
     "photometrics-normal-illuminance"
   ],
@@ -216,6 +218,7 @@
   "packages/bim-pack-plumbing/__tests__/issue-1128-vent-layout-rules.test.ts": [
     "dry-vent-rise",
     "fixture-drain-vertical-before-vent",
+    "vent-drain-back",
     "vent-header-sizing",
     "wet-vent-connections",
     "wet-vent-order"
@@ -296,8 +299,5 @@
   ],
   "packages/bim-script/__tests__/structural-member-checks-1226.test.ts": [
     "struct.bearing_length"
-  ],
-  "packages/bim-script/__tests__/ws5-plumbing-mech-kit.test.ts": [
-    "vent-drain-back"
   ]
 }
