@@ -6243,11 +6243,12 @@ export default defineScript({
     const host = plumb.find((id) => Math.min(heightOf(id, "start"), heightOf(id, "end")) < tapHeightMm && Math.max(heightOf(id, "start"), heightOf(id, "end")) > tapHeightMm);
     if (!host) throw new Error("No riser piece at the tap height");
 
-    // The branch: off the riser's side just above the beam datum, 8 ft north.
-    routes.branch(ctx, {
-      ...base, id: "demo-riser-datum-branch", trunk: host, size: routes.round(inch(8)), height: units.mm(tapHeightMm),
-      points: [at(10, 0), at(10, 8)],
+    // Draw on the beam datum, then name the riser piece on Level 1 that spans the open end.
+    const branch = routes.along(ctx, {
+      ...base, id: "demo-riser-datum-branch", level: beam, size: routes.round(inch(8)), height: v.tap_above_datum,
+      points: [at(10, 4), at(10, 8)],
     });
+    routes.connectInto(ctx, { from: [{ elementId: branch.segment(1), port: "start" }], into: host });
 
     ctx.report("Riser through the beam datum", {
       beamDatumIsStory: building.isBuildingStory(ctx, beam),
@@ -12048,6 +12049,32 @@ export default defineScript({
     documents.place(ctx, planSheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`${proposal.ghosts.length} receptacles (${proposal.passes ? "meets" : "short of"} NEC 210.52), ${circuits.message.toLowerCase()} LP-1 ${Math.round(loads.connectedVa)} VA connected`);
+  },
+});
+```
+
+## Check lighting control symbols
+
+Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.
+
+Run it: `npm run example -- lighting-control-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/lighting-control-symbols.ts`](../../packages/bim-script/examples/lighting-control-symbols.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Inspect the controls on Showcase E-102 or review an existing electrical model.
+// Check the control function and wiring before choosing a replacement.
+import { checks, defineScript, parts } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["lighting-control-plan-symbol"], maxFindings: 20 });
+    ctx.report("Lighting controls missing plan symbols", {
+      total: review.total, findings: review.findings, notChecked: review.not_checked, warning: review.warning,
+    });
+    ctx.report("Built-in lighting controls", parts.starterTypes(ctx, "lighting control").map(t => t.id));
   },
 });
 ```
@@ -20439,7 +20466,7 @@ Run it: `npm run example -- rated-wall-elevations --showcase`, or paste it to an
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** On Showcase M-204 the branch rises above one wall and crosses another.
+/** On Showcase M-204 the branch clears one wall and crosses another.
  * This read-only check returns one warning, at the ceiling-level barrier. */
 import { checks, defineScript } from "@permitzip/bim-script";
 
@@ -20449,7 +20476,8 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const found = checks.clashes(ctx, {
-      ids: ["m204-branch-s1"], onlyRules: ["duct-rated-crossing"], scope: "all", includeLinked: false,
+      ids: ["m204-tap-1-s1", "m204-branch-s1"], involving: true,
+      onlyRules: ["duct-rated-crossing"], scope: "all", includeLinked: false,
     });
     ctx.report("M-204 rated crossings", found.map(f => ({ elements: f.elementIds, message: f.message })));
   },

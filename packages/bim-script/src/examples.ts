@@ -869,6 +869,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "lighting-control-symbols",
+    title: "Check lighting control symbols",
+    builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
+    fixture: "showcase",
+    topics: ["lighting-control-plan-symbol", "lighting control symbols", "switch symbols", "parts.starterTypes", "checks.clashReport"],
+  },
+  {
     name: "electrical-outage",
     title: "Electrical outage",
     builds: "A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read(\"electrical.outage\") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.",
