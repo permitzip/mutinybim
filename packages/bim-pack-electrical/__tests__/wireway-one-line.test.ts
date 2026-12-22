@@ -121,3 +121,19 @@ it("honors a custom equipment label on an existing generic wireway in metric uni
   }, "metric")!;
   expect(drawing.items.flatMap((item) => item.note ? [noteText(item.note.paragraphs)] : []).join("\n")).toContain("SIZE 600 MM X 600 MM X 250 MM");
 });
+
+it("draws only the two enclosed breakers downstream of a wire trough", () => {
+  const b = service("Wire trough");
+  for (const id of ["D1", "D2"]) {
+    b.ok({ type: "set_parameters", id, scope: "type", values: { mains: "100A MCB" } });
+    b.ok({ type: "edit_service_link", linkId: "to-" + id, electrical: { ratingA: 100 } });
+    expect(oneLineSpecFromModel(b.head).kindsFromNames).toContainEqual({ name: id, kind: "breaker_disconnect" });
+  }
+  const drawing = evaluateDiagram(b.head.elements, {
+    id: asElementId("sld"), props: { diagram: { kind: "one_line", hints: { utility: false } } },
+  }, "imperial")!;
+  expect(drawing.items.flatMap((item) => item.component ? [item.component.symbolId] : [])).toEqual([
+    "elec_ct_cabinet", "elec_equipment", "elec_breaker", "elec_breaker",
+  ]);
+  expect(drawing.items.filter((item) => item.note && noteText(item.note.paragraphs).includes("100A MCB"))).toHaveLength(2);
+});

@@ -62,7 +62,8 @@ export function oneLineSpecFromModel(model: ModelState): OneLineFromModel {
     const panelName = value(el, type, "panel_name");
     const name = (typeof panelName === "string" && panelName.trim()) || el.mark || type.definition.typeName;
     const words = `${type.definition.familyName} ${type.definition.typeName}`;
-    const role = equipmentRole(el, type);
+    const named = equipmentRole(el, type);
+    const role = named === "disconnect" || named === "fused_disconnect" ? equipmentRole(el, type, distributionOf(model.elements, el)) : named;
     const kind = explicitOneLineKind(model.elements, el, role) ?? role ?? KIND_WORDS.find(([re]) => re.test(words))?.[1] ?? "equipment";
     kindsFromNames.push({ name, kind });
     const fed = value(el, type, "fed_from");
