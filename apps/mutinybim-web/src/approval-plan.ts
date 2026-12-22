@@ -1,4 +1,4 @@
-import { graphicSegments, levelOf, partPlanOutline, planGraphicsContext, planGraphicsOf, type BimElement, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { drawRunFitting, drawRunSegment, graphicSegments, levelOf, odOf, partPlanOutline, planGraphicsContext, planGraphicsOf, type BimElement, type ModelState, type RunFitting, type RunSegment, type Vec2 } from "@permitzip/bim-kernel";
 import { MAX_TOUCHED_IDS, type ScriptApprovalPlan } from "@permitzip/bim-mcp";
 
 const MAX_RECORDS = 24;
@@ -20,8 +20,40 @@ function circle(center: Vec2, radius: number): Segment[] {
   return points.map((a, i) => [a, points[(i + 1) % points.length]!] as const);
 }
 
+// Use the sheet's physical outlines without labels or view-wide schematic gaps.
+function runOutline(model: ModelState, el: RunSegment | RunFitting): Segment[] {
+  const segments: Segment[] = [];
+  const options = { detail: "fine", showInsulation: false } as const;
+  // Stop even a single oversized symbol at the review limit. Never return
+  // a partial outline as evidence for a changed element.
+  const overflow = new Error("Too many lines for the review");
+  const line = (a: Vec2, b: Vec2) => {
+    if (segments.length === MAX_SEGMENTS) throw overflow;
+    segments.push([a, b]);
+  };
+  try {
+    if (el.kind === "run_fitting") {
+      if (el.ports.length > MAX_SEGMENTS) return [];
+      drawRunFitting(model, el, line, false, 48, options);
+    } else {
+      if (el.branches.length > MAX_SEGMENTS || (el.flex?.path.length ?? 0) > MAX_SEGMENTS) return [];
+      drawRunSegment(model, el, line, null, 48, options);
+      // A connected vertical's rise/drop symbol belongs to the fitting.
+      // The straight may be reviewed alone, so retain its real round section.
+      if (!segments.length && !el.flex && el.start.x === el.end.x && el.start.y === el.end.y) {
+        const diameter = odOf(el.size);
+        if (diameter > 0) return circle(el.start, diameter / 2);
+      }
+    }
+  } catch (error) {
+    if (error === overflow) return [];
+    throw error;
+  }
+  return segments;
+}
+
 function shape(model: ModelState, el: BimElement | undefined): Shape | undefined {
-  if (!el || (el.kind !== "part" && el.kind !== "wall" && el.kind !== "beam" && el.kind !== "column")) return undefined;
+  if (!el || (el.kind !== "part" && el.kind !== "wall" && el.kind !== "beam" && el.kind !== "column" && el.kind !== "run_segment" && el.kind !== "run_fitting")) return undefined;
   // Use only known physical plan representations. The review never pictures model
   // notes, arbitrary drawing text or user-authored render contents.
   const level = levelOf(model.elements, el)?.id;
@@ -29,6 +61,8 @@ function shape(model: ModelState, el: BimElement | undefined): Shape | undefined
   let segments: Segment[];
   if (el.kind === "part") {
     segments = partPlanOutline(model, el, { scale: 48 }).outline.flatMap<Segment>((piece) => piece.kind === "seg" ? [[piece.a, piece.b]] : circle(piece.c, piece.r));
+  } else if (el.kind === "run_segment" || el.kind === "run_fitting") {
+    segments = runOutline(model, el);
   } else {
     // Long storefronts may generate one group of mullion lines per metre.
     // Do not lay out a kilometre of them to prepare this small review.
