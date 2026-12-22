@@ -835,8 +835,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "fire-alarm-circuits",
     title: "Fire-alarm panel, devices and circuits",
-    builds: "A fire alarm control panel, two smoke detectors, a pull station and a horn/strobe, an SLC and an NAC from the panel with fireAlarm.addCircuit, and one detector left off every circuit for the fire-alarm-connectivity check to report. Connectivity only: no spacing, capacity, coverage or code check.",
-    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit"],
+    builds: "Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.",
+    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
   },
   {
     name: "fire-alarm-notification",
@@ -847,7 +847,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "fire-alarm-power",
     title: "Fire-alarm loads, voltage drop and battery",
-    builds: "A fire alarm panel and devices that state their own currents, then ctx.read(\"fire_alarm.loads\") for the declared totals (a device that states none leaves its totals incomplete, never zero) and ctx.read(\"fire_alarm.voltage_drop\") for the DC drop to the far end of an NAC on a stated supply, length and wire resistance. Declared data and plain arithmetic only: no capacity limit, code or manufacturer check.",
+    builds: "Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.",
     topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
   },
   {
@@ -1054,8 +1054,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "civil-swept-terrain",
     title: "Truck terrain on C-107 and C-108",
     fixture: "showcase",
-    builds: "Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.",
-    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108"],
+    builds: "Reads six SU-30 paths and checks a custom yard truck on ramp B, without saving a vehicle to the feature line. Reports first conflicts for grade, cross slope, crest and overhangs.",
+    topics: ["civil.sweptPath", "vehicle swept path", "ramp grade", "terrain", "C-107", "C-108", "custom vehicle"],
   },
   {
     name: "civil-site-constraints",

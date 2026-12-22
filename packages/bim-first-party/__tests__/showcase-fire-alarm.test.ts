@@ -8,7 +8,7 @@
  */
 import { circuitDesign, fireAlarmCircuits, fireAlarmPanelLoads, fireAlarmRules, notificationInventory } from "@permitzip/bim-pack-electrical";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import type { ModelState } from "@permitzip/bim-kernel";
+import { localBounds, resolveGeometry, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 
 const findings = (model: ModelState) => {
@@ -29,12 +29,22 @@ describe("Showcase fire-alarm connectivity", () => {
     expect(findings(model)).toEqual([]);
   });
 
+  it("uses the specified placement height exactly once", () => {
+    for (const [id, z] of [["facp-1", 1219], ["fa-sd-1", 2743], ["fa-ps-1", 1219], ["fa-hs-1", 2134]] as const) {
+      const part = model.elements[id];
+      const type = part?.kind === "part" ? model.elements[part.typeId] : null;
+      if (part?.kind !== "part" || type?.kind !== "part_type") throw new Error(`missing ${id}`);
+      const bounds = localBounds(resolveGeometry(type.definition, part.values));
+      expect(part.offsetMm + (bounds.min[2] + bounds.max[2]) / 2).toBe(z);
+    }
+  });
+
   it("reports a detector taken off its circuit", () => {
     const sd = model.elements["fa-sd-1"];
     if (sd?.kind !== "part") throw new Error("the Showcase detector is missing");
     const { served: _served, ...unassigned } = sd;
     const broken = { ...model, elements: { ...model.elements, "fa-sd-1": unassigned } } as ModelState;
-    expect(findings(broken)).toEqual(["no_circuit|fa-sd-1"]);
+    expect(findings(broken).sort()).toEqual(["circuit_integrity:fa-slc-1:disconnected|fa-sd-1,fa-slc-1", "no_circuit|fa-sd-1"]);
   });
 
   it("states no device currents, so its loads read as incomplete and never as zero", () => {

@@ -3236,7 +3236,7 @@ export default defineScript({
   },
   {
     name: "fireAlarm.addDevices",
-    summary: "Puts more placed devices on an existing fire-alarm circuit. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.",
+    summary: "Puts more placed devices on a fire-alarm circuit. Read service_link for existing circuits. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.",
     signature: "addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void",
     example: kitExampleSource("fire-alarm-circuits"),
     topics: ["fire alarm", "fire-alarm circuit", "add devices", "SLC", "NAC", "IDC"],
@@ -5347,11 +5347,11 @@ export default defineScript({
   },
   {
     name: "civil.sweptPath",
-    summary: "Check a vehicle swept path in plan or on terrain. Supply terrain.surfaceId and project limits for grade, cross-slope, break-over or overhang strikes. Missing ground cannot pass. See civil-swept-terrain on C-107 and C-108.",
+    summary: "Check a preset or custom vehicle swept path in plan or on terrain. Use a preset id or supply geometry in feet and degrees (3–80° steering lock) for this read. terrain.surfaceId selects the only ground checked against supplied limits; missing ground cannot pass.",
     signature: "sweptPath(ctx: ScriptContext, spec?: CivilSweptPathSpec): RunResult",
     example: kitExampleSource("civil-swept-terrain"),
-    topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30", "truck ramp", "grade limit", "cross slope", "ground clearance", "break over", "high centre", "approach angle", "departure angle", "overhang strike"],
-    searchPhrases: ["swept path terrain", "truck ramp grade", "vehicle ground clearance", "fire truck access grade", "truck cross slope", "trailer break over", "front overhang strike", "vehicle swept path"],
+    topics: ["civil", "swept path", "autoturn", "turning radius", "fire apparatus", "wb-67", "refuse truck", "su-30", "truck ramp", "grade limit", "cross slope", "ground clearance", "break over", "high centre", "approach angle", "departure angle", "overhang strike", "custom vehicle", "design vehicle dimensions"],
+    searchPhrases: ["swept path terrain", "truck ramp grade", "vehicle ground clearance", "fire truck access grade", "truck cross slope", "trailer break over", "front overhang strike", "vehicle swept path", "custom vehicle swept path", "custom design vehicle", "custom truck on grade"],
   },
   {
     name: "civil.setZoningRequirements",

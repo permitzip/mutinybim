@@ -7,7 +7,7 @@
  * read as a circuit.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { canonicalJson, withUpgradePolicy, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { canonicalJson, serviceHasMember, withUpgradePolicy, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import {
   ELECTRICAL_LINT_RULES,
@@ -122,7 +122,60 @@ describe("fire-alarm connectivity", () => {
 
   it("flags a device that refers to a circuit that is not in the model", () => {
     const m = edit(building().head, "sd1", (el) => (el.kind === "part" ? { ...el, served: { in: "ghost-circuit" as never } } : el));
-    expect(subjects(m)).toEqual(["unknown_circuit:ghost-circuit|error|sd1"]);
+    expect(subjects(m)).toEqual(["circuit_integrity:slc-1:disconnected|error|sd1,slc-1", "unknown_circuit:ghost-circuit|error|sd1"]);
+  });
+
+  it("reports a spare panel and reviews planned or unidentified members without inventing incompatibility", () => {
+    const b = new Building();
+    place(b, "facp", "control-panel", 0);
+    expect(subjects(b.head)).toEqual(["no_outgoing_circuit|warning|facp"]);
+    const m = building().head;
+    const planned = edit(m, "ps1", (el) => el.kind === "part" ? { ...el, planned: {} } : el);
+    expect(subjects(planned)).toEqual(["check_placement:slc-1|warning|ps1,slc-1"]);
+    const missingType = without(m, "type-fa-horn-strobe");
+    expect(subjects(missingType)).toEqual(["check_role:nac-1|warning|hs1,nac-1"]);
+    const plannedPanel = edit(m, "facp", (el) => el.kind === "part" ? { ...el, planned: {} } : el);
+    expect(lint(plannedPanel).map((f) => f.subject)).toEqual(Array(3).fill("unplaced_panel"));
+  });
+
+  it("checks both directions, including a missing member and a lost source pointer", () => {
+    const m = building().head;
+    const dropped = edit(m, "slc-1", (el) => el.kind === "service_link" ? { ...el, members: el.members.slice(1) } : el);
+    expect(subjects(dropped)).toEqual(["unlisted_device:slc-1|error|sd1,slc-1"]);
+    expect(subjects(without(m, "sd1"))).toEqual(["circuit_integrity:slc-1:element_not_found|error|slc-1"]);
+    const broken = edit(m, "facp", (el) => el.kind === "part" ? { ...el, feeds: el.feeds?.filter((id) => id !== "slc-1") } : el);
+    expect(subjects(broken)).toEqual(["circuit_integrity:slc-1:disconnected|error|facp,slc-1"]);
+    expect(subjects(without(m, "nac-1"))).toEqual(["invalid_feed:nac-1|error|facp", "unknown_circuit:nac-1|error|hs1"]);
+  });
+
+  it("reports spare circuits and restores connections when undoing a real panel removal", () => {
+    const b = building();
+    withUpgradePolicy(() => true, () => {
+      b.ok({ type: "remove_link_members", linkId: "nac-1", elementIds: ["hs1"] });
+      expect(subjects(b.head)).toEqual(["empty_circuit|warning|facp,nac-1", "no_circuit|warning|hs1"]);
+      b.ok({ type: "add_link_members", linkId: "nac-1", members: [{ elementId: "hs1" }] });
+      expect(subjects(b.head)).toEqual([]);
+      expect(b.refused({ type: "delete_elements", ids: ["facp"], policy: "disconnect" })).toContain("Nothing deleted");
+      const cs = b.ok({ type: "delete_elements", ids: ["facp"], policy: "cascade" });
+      expect(fireAlarmCircuits(b.head.elements)).toHaveLength(0);
+      expect(subjects(b.head)).toEqual(["hs1", "ps1", "ps2", "sd1", "sd2"].map((id) => `no_circuit|warning|${id}`));
+      b.ok({ type: "undo", revision: cs.revision });
+      expect(fireAlarmCircuits(b.head.elements)).toHaveLength(3);
+      expect(subjects(b.head)).toEqual([]);
+    });
+  });
+
+  it("indexes large loops per exact connector and uses fresh membership after a change", () => {
+    const b = building();
+    for (let n = 0; n < 20; n++) place(b, `spare-${n}`, "smoke-detector", 18000 + 1000 * n);
+    circuit(b, "slc-2", "facp", "SLC", Array.from({ length: 20 }, (_, i) => `spare-${i}`));
+    const link = b.head.elements["slc-2"] as ServiceLink;
+    expect(serviceHasMember(link, "spare-19", "in")).toBe(true);
+    expect(serviceHasMember(link, "spare-19", "other")).toBe(false);
+    withUpgradePolicy(() => true, () => b.ok({ type: "remove_link_members", linkId: "slc-2", elementIds: ["spare-19"] }));
+    expect(serviceHasMember(b.head.elements["slc-2"] as ServiceLink, "spare-19")).toBe(false);
+    expect(serviceHasMember(link, "spare-19")).toBe(true);
+    expect(subjects(b.head)).toEqual(["no_circuit|warning|spare-19"]);
   });
 
   it("flags a device on a circuit type its own type does not accept, and only when its type says what it accepts", () => {
@@ -204,6 +257,8 @@ describe("the fire-alarm script kit", () => {
     if (!sd3 || !slc) throw new Error("fixture incomplete");
     const add = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { fireAlarm.addDevices(ctx, slc.id, [sd3.id]); } });
     expect(lint(await apply(add, base))).toEqual([]);
+    const other = edit(base, slc.id, (el) => el.kind === "service_link" ? { ...el, adapter: "another_service" } : el);
+    await expect(apply(add, other)).rejects.toThrow(/not a fire-alarm circuit/);
     const bad = defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) { fireAlarm.addCircuit(ctx, { type: "XLC" as never, panel: "x" }); } });
     await expect(apply(bad, base)).rejects.toThrow();
   });

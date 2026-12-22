@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import type { ElectricalPackRead } from "../agent-tools";
 import { fireAlarmRoleOf, fireAlarmCircuits } from "./model";
@@ -38,11 +38,14 @@ function missingKinds(scope: PackReadScope | undefined): string | null {
   return missing.length === 0 ? null : `Fire-alarm loads follow every circuit and device, and this script's reads don't bring every ${missing.join(", ")}. Add them to reads.kinds, or read the whole model.`;
 }
 
-/** A fire-alarm panel by id or mark (any case); null when there is none. */
+/** An exact id wins. Marks are not unique, so never take the first match. */
 function panelKey(elements: ModelState["elements"], key: string): string | null {
+  const exact = elements[key];
+  if (exact?.kind === "part" && fireAlarmRoleOf(elements, exact) === "panel") return exact.id;
   const k = key.trim().toLowerCase();
-  const hit = Object.values(elements).find((el: BimElement) => el.kind === "part" && fireAlarmRoleOf(elements, el) === "panel" && (el.id === key || el.mark.trim().toLowerCase() === k));
-  return hit?.id ?? null;
+  if (!k) return null;
+  const hits = elementsOfKind(elements, "part").filter((el) => el.mark.trim().toLowerCase() === k && fireAlarmRoleOf(elements, el) === "panel");
+  return hits.length === 1 ? hits[0]?.id ?? null : null;
 }
 
 const NOTIFICATION_INPUT = z.object({ space: z.string().trim().min(1).max(200).optional().describe("One space (id, number or name); absent: every space.") }).strict();
@@ -59,9 +62,10 @@ export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
       const els = model.elements;
       const key = parsed.data.panel;
       const id = key === undefined ? null : panelKey(els, key);
-      if (key !== undefined && id === null) return { refused: `No fire-alarm panel "${key}".` };
-      const panels = fireAlarmPanelLoads(els).filter((p) => id === null || p.panelId === id);
-      const known = new Set(fireAlarmPanelLoads(els).map((p) => p.panelId));
+      if (key !== undefined && id === null) return { refused: `No unique fire-alarm panel "${key}". Use its exact ID.` };
+      const all = fireAlarmPanelLoads(els);
+      const panels = all.filter((p) => id === null || p.panelId === id);
+      const known = new Set(all.map((p) => p.panelId));
       const unassigned = fireAlarmCircuits(els).filter((c) => !known.has(c.source.elementId)).map((c) => c.id);
       return { note: FIRE_ALARM_LOAD_NOTE, panels, circuitsWithoutPanel: id === null ? unassigned : [] };
     },
@@ -87,7 +91,7 @@ export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
       const gap = missingKinds(scope);
       if (gap) return { refused: gap };
       const id = panelKey(model.elements, parsed.data.panel);
-      if (id === null) return { refused: `No fire-alarm panel "${parsed.data.panel}".` };
+      if (id === null) return { refused: `No unique fire-alarm panel "${parsed.data.panel}". Use its exact ID.` };
       const { panel: _panel, ...rest } = parsed.data;
       return fireAlarmBatteryCapacity(model.elements, { panelId: id, ...rest });
     },

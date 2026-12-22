@@ -1,13 +1,15 @@
-import type { BimElement, PartInstance } from "@permitzip/bim-kernel";
+import { completeSum, elementsOfKind, serviceHasMember, serviceIssues, type BimElement, type PartInstance, type ServiceLink, type ValidationIssue } from "@permitzip/bim-kernel";
 import {
   FIRE_ALARM_ALARM_A_PARAM,
   FIRE_ALARM_BATTERY_AH_PARAM,
   FIRE_ALARM_MIN_VOLTAGE_V_PARAM,
   FIRE_ALARM_STANDBY_A_PARAM,
+  acceptedCircuitTypes,
   circuitDesign,
   declaredNumber,
   fireAlarmCircuits,
   fireAlarmRoleOf,
+  isFireAlarmCircuit,
   type FireAlarmCircuitType,
 } from "./model";
 
@@ -24,7 +26,14 @@ import {
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-const round = (n: number, places = 6): number => Number(n.toFixed(places));
+// Preserve sub-microamp loads and sub-microvolt shortfalls. Remove only floating
+// point noise for presentation. Never compare a rounded drop or subtotal.
+function shown(n: number): number {
+  const display = Number(n.toPrecision(15));
+  return Number.isFinite(display) ? display : n;
+}
+// Equal decimal values can differ after binary arithmetic by a few ULPs.
+const atLeast = (value: number, limit: number): boolean => value >= limit || limit - value <= 4 * Number.EPSILON * Math.max(Math.abs(value), Math.abs(limit));
 const markOf = (el: BimElement | undefined, id: string): string => (el?.kind === "part" && el.mark.trim() !== "" ? el.mark.trim() : id);
 
 export interface CircuitLoad {
@@ -39,7 +48,8 @@ export interface CircuitLoad {
   /** Marks of the devices that state no standby (alarm) current. */
   readonly missingStandby: readonly string[];
   readonly missingAlarm: readonly string[];
-  /** Every device states both currents (and there is at least one device). */
+  readonly connectionIssue?: string;
+  /** Every device states both currents, with at least one device on a reciprocal circuit. */
   readonly complete: boolean;
 }
 
@@ -56,28 +66,52 @@ export interface PanelLoad {
   readonly complete: boolean;
 }
 
-function sumOrNull(values: readonly (number | null)[]): number | null {
-  let total = 0;
-  for (const v of values) {
-    if (v === null) return null;
-    total += v;
-  }
-  return round(total);
+function declaredTotal(values: readonly (number | null)[]): number | null {
+  const total = completeSum(values);
+  return total === null ? null : shown(total);
 }
 
 /** One circuit's declared load. A circuit with no devices has no load to total: it is incomplete, not zero. */
-export function fireAlarmCircuitLoad(elements: Elements, link: ReturnType<typeof fireAlarmCircuits>[number]): CircuitLoad {
+export function fireAlarmCircuitLoad(elements: Elements, link: ServiceLink): CircuitLoad {
+  return readCircuit(elements, link, unlistedMembers(elements));
+}
+
+// Inspect the reverse pointers once for a whole report, including devices
+// still naming a circuit from which someone removed them on only one side.
+function unlistedMembers(elements: Elements): Set<string> {
+  const unlisted = new Set<string>();
+  for (const part of elementsOfKind(elements, "part")) {
+    for (const [connector, id] of Object.entries(part.served ?? {})) {
+      const link = elements[id];
+      if (isFireAlarmCircuit(link) && !serviceHasMember(link, part.id, connector)) unlisted.add(id);
+    }
+  }
+  return unlisted;
+}
+
+function readCircuit(elements: Elements, link: ServiceLink, unlisted: ReadonlySet<string>): CircuitLoad {
   const design = circuitDesign(link);
   const members = link.members.map((m) => elements[m.elementId]).filter((el): el is PartInstance => el?.kind === "part");
   const standby = members.map((p) => declaredNumber(elements, p, FIRE_ALARM_STANDBY_A_PARAM));
   const alarm = members.map((p) => declaredNumber(elements, p, FIRE_ALARM_ALARM_A_PARAM));
   const missingStandby = members.filter((_, i) => standby[i] === null).map((p) => markOf(p, p.id));
   const missingAlarm = members.filter((_, i) => alarm[i] === null).map((p) => markOf(p, p.id));
-  const hasDevices = members.length > 0 && members.length === link.members.length;
-  const standbyA = hasDevices ? sumOrNull(standby) : null;
-  const alarmA = hasDevices ? sumOrNull(alarm) : null;
+  const panel = elements[link.source.elementId];
+  const issues: ValidationIssue[] = [];
+  serviceIssues(elements, link, issues);
+  const valid = isFireAlarmCircuit(link) && design.circuitType !== null && panel?.kind === "part" && fireAlarmRoleOf(elements, panel) === "panel" &&
+    !unlisted.has(link.id) && issues.length === 0 && new Set(members.map((p) => p.id)).size === link.members.length &&
+    members.every((p) => {
+      const role = fireAlarmRoleOf(elements, p);
+      const types = acceptedCircuitTypes(elements, p);
+      return role !== null && role !== "panel" && (types === null || (design.circuitType !== null && types.includes(design.circuitType)));
+    });
+  const hasDevices = valid && members.length > 0;
+  const standbyA = hasDevices ? declaredTotal(standby) : null;
+  const alarmA = hasDevices ? declaredTotal(alarm) : null;
   return {
     circuitId: link.id,
+    ...(!valid ? { connectionIssue: issues[0]?.message ?? "Verify the panel, circuit type and device membership." } : {}),
     name: design.name,
     circuitType: design.circuitType,
     panelId: link.source.elementId,
@@ -92,16 +126,27 @@ export function fireAlarmCircuitLoad(elements: Elements, link: ReturnType<typeof
 
 /** Each fire-alarm panel's declared load: its own, plus its circuits'. A circuit whose source is not a fire-alarm panel is not counted under any panel. */
 export function fireAlarmPanelLoads(elements: Elements): readonly PanelLoad[] {
-  const loads = fireAlarmCircuits(elements).map((link) => fireAlarmCircuitLoad(elements, link));
-  const panels = Object.values(elements)
-    .filter((el): el is PartInstance => el.kind === "part" && fireAlarmRoleOf(elements, el) === "panel")
+  const unlisted = unlistedMembers(elements);
+  const byPanel = new Map<string, CircuitLoad[]>();
+  for (const link of fireAlarmCircuits(elements)) {
+    const load = readCircuit(elements, link, unlisted);
+    const group = byPanel.get(load.panelId);
+    if (group) group.push(load);
+    else byPanel.set(load.panelId, [load]);
+  }
+  const panels = elementsOfKind(elements, "part")
+    .filter((el) => fireAlarmRoleOf(elements, el) === "panel")
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   return panels.map((panel) => {
-    const circuits = loads.filter((c) => c.panelId === panel.id);
+    const circuits = byPanel.get(panel.id) ?? [];
+    const linked = circuits.length > 0 && (panel.feeds ?? []).every((id) => {
+      const feed = elements[id];
+      return feed?.kind === "service_link" && feed.source.elementId === panel.id;
+    });
     const ownStandbyA = declaredNumber(elements, panel, FIRE_ALARM_STANDBY_A_PARAM);
     const ownAlarmA = declaredNumber(elements, panel, FIRE_ALARM_ALARM_A_PARAM);
-    const standbyA = sumOrNull([ownStandbyA, ...circuits.map((c) => c.standbyA)]);
-    const alarmA = sumOrNull([ownAlarmA, ...circuits.map((c) => c.alarmA)]);
+    const standbyA = linked ? declaredTotal([ownStandbyA, ...circuits.map((c) => c.standbyA)]) : null;
+    const alarmA = linked ? declaredTotal([ownAlarmA, ...circuits.map((c) => c.alarmA)]) : null;
     return { panelId: panel.id, mark: markOf(panel, panel.id), circuits, ownStandbyA, ownAlarmA, standbyA, alarmA, complete: standbyA !== null && alarmA !== null };
   });
 }
@@ -144,23 +189,29 @@ export const FIRE_ALARM_VOLTAGE_DROP_METHOD =
 export function fireAlarmVoltageDrop(elements: Elements, input: VoltageDropInput): VoltageDropResult {
   const base = { circuitId: input.circuitId, state: input.state, method: FIRE_ALARM_VOLTAGE_DROP_METHOD };
   const empty = { currentA: null, dropV: null, dropPct: null, endVoltageV: null, declaredMinimumV: null, meetsDeclaredMinimum: null };
-  const link = fireAlarmCircuits(elements).find((c) => c.id === input.circuitId);
-  if (!link) return { ...base, ...empty, refused: `No fire-alarm circuit ${input.circuitId}.` };
+  if ((input.state !== "alarm" && input.state !== "standby") || !Number.isFinite(input.supplyV) || input.supplyV <= 0 ||
+      !Number.isFinite(input.lengthFt) || input.lengthFt < 0 || !Number.isFinite(input.ohmPerKft) || input.ohmPerKft < 0)
+    return { ...base, ...empty, refused: "Use a valid current state, positive supply voltage and nonnegative length and resistance." };
+  const link = elements[input.circuitId];
+  if (!isFireAlarmCircuit(link)) return { ...base, ...empty, refused: `No fire-alarm circuit ${input.circuitId}.` };
   const load = fireAlarmCircuitLoad(elements, link);
+  if (load.connectionIssue) return { ...base, ...empty, refused: load.connectionIssue };
   const currentA = input.state === "standby" ? load.standbyA : load.alarmA;
   const minimums = link.members.map((m) => elements[m.elementId]).filter((el): el is PartInstance => el?.kind === "part").map((p) => declaredNumber(elements, p, FIRE_ALARM_MIN_VOLTAGE_V_PARAM));
-  const declaredMinimumV = minimums.length > 0 && minimums.every((v) => v !== null) ? Math.max(...(minimums as number[])) : null;
+  const declaredMinimumV = minimums.length > 0 && minimums.every((v) => v !== null) ? minimums.reduce<number>((max, v) => Math.max(max, v ?? 0), 0) : null;
   if (currentA === null) return { ...base, ...empty, declaredMinimumV, refused: `The ${input.state} current of ${load.name} is incomplete: ${(input.state === "standby" ? load.missingStandby : load.missingAlarm).join(", ") || "no devices"} state none.` };
-  const dropV = round((currentA * 2 * input.lengthFt * input.ohmPerKft) / 1000);
-  const endVoltageV = round(input.supplyV - dropV);
+  const dropV = (currentA * 2 * input.lengthFt * input.ohmPerKft) / 1000;
+  const endVoltageV = input.supplyV - dropV;
+  const percent = (dropV / input.supplyV) * 100;
+  if (!Number.isFinite(percent)) return { ...base, ...empty, refused: "Voltage arithmetic exceeded the numeric range." };
   return {
     ...base,
     currentA,
-    dropV,
-    dropPct: input.supplyV > 0 ? round((dropV / input.supplyV) * 100, 4) : null,
-    endVoltageV,
+    dropV: shown(dropV),
+    dropPct: shown(percent),
+    endVoltageV: shown(endVoltageV),
     declaredMinimumV,
-    meetsDeclaredMinimum: declaredMinimumV === null ? null : endVoltageV >= declaredMinimumV,
+    meetsDeclaredMinimum: declaredMinimumV === null ? null : atLeast(endVoltageV, declaredMinimumV),
   };
 }
 
@@ -195,6 +246,9 @@ export const FIRE_ALARM_BATTERY_METHOD =
 export function fireAlarmBatteryCapacity(elements: Elements, input: BatteryInput): BatteryResult {
   const base = { panelId: input.panelId, method: FIRE_ALARM_BATTERY_METHOD };
   const none = { standbyAh: null, alarmAh: null, requiredAh: null, declaredAh: null, meetsDeclared: null };
+  if (!Number.isFinite(input.standbyHours) || input.standbyHours < 0 || !Number.isFinite(input.alarmHours) || input.alarmHours < 0 ||
+      !Number.isFinite(input.margin) || input.margin < 1)
+    return { ...base, ...none, refused: "Use finite nonnegative hours and a multiplier of at least one." };
   const panel = fireAlarmPanelLoads(elements).find((p) => p.panelId === input.panelId);
   if (!panel) return { ...base, ...none, refused: `${input.panelId} is not a fire-alarm panel.` };
   const part = elements[input.panelId];
@@ -204,10 +258,11 @@ export function fireAlarmBatteryCapacity(elements: Elements, input: BatteryInput
       panel.ownStandbyA === null || panel.ownAlarmA === null ? `the panel's own current` : null,
       ...panel.circuits.filter((c) => !c.complete).map((c) => c.name),
     ].filter((g): g is string => g !== null);
-    return { ...base, ...none, declaredAh, refused: `The load on ${panel.mark} is incomplete (${gaps.join(", ")} state no current), so no capacity is calculated.` };
+    return { ...base, ...none, declaredAh, refused: `The load on ${panel.mark} is incomplete (${gaps.join(", ") || "check missing circuits and panel feeds"}), so no capacity is calculated.` };
   }
-  const standbyAh = round(panel.standbyA * input.standbyHours);
-  const alarmAh = round(panel.alarmA * input.alarmHours);
-  const requiredAh = round((standbyAh + alarmAh) * input.margin);
-  return { ...base, standbyAh, alarmAh, requiredAh, declaredAh, meetsDeclared: declaredAh === null ? null : declaredAh >= requiredAh };
+  const standbyAh = panel.standbyA * input.standbyHours;
+  const alarmAh = panel.alarmA * input.alarmHours;
+  const requiredAh = (standbyAh + alarmAh) * input.margin;
+  if (!Number.isFinite(requiredAh)) return { ...base, ...none, declaredAh, refused: "Battery arithmetic exceeded the numeric range." };
+  return { ...base, standbyAh: shown(standbyAh), alarmAh: shown(alarmAh), requiredAh: shown(requiredAh), declaredAh, meetsDeclared: declaredAh === null ? null : atLeast(declaredAh, requiredAh) };
 }

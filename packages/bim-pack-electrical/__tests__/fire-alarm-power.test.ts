@@ -79,12 +79,43 @@ describe("circuit and panel loads", () => {
     part(b, "d4", "smoke-detector", UNDECLARED);
     circuit(b, "slc-2", "facp", "SLC", ["d4"]);
     const m = b.head;
-    const slc2 = fireAlarmCircuitLoad(m.elements, fireAlarmCircuits(m.elements).find((c) => c.id === "slc-2") as never);
+    const second = fireAlarmCircuits(m.elements).find((c) => c.id === "slc-2");
+    if (!second) throw new Error("missing SLC-2 fixture");
+    const slc2 = fireAlarmCircuitLoad(m.elements, second);
     expect([slc2.standbyA, slc2.alarmA, slc2.complete, slc2.missingStandby, slc2.missingAlarm]).toEqual([null, null, false, ["D4"], ["D4"]]);
     const [panel] = fireAlarmPanelLoads(m.elements);
     expect([panel?.standbyA, panel?.alarmA, panel?.complete]).toEqual([null, null, false]);
     // The circuits that are complete keep their totals.
     expect(panel?.circuits.filter((c) => c.complete).map((c) => c.name).sort()).toEqual(["NAC-1", "SLC-1"]);
+  });
+
+  it("withholds the total when either side of a panel or device link is missing", () => {
+    const m = building().head;
+    const link = m.elements["slc-1"];
+    const panel = m.elements.facp;
+    if (link?.kind !== "service_link" || panel?.kind !== "part") throw new Error("fixture");
+    const { ["slc-1"]: _gone, ...withoutLink } = m.elements;
+    for (const elements of [
+      withoutLink,
+      { ...m.elements, facp: { ...panel, feeds: [] } },
+      { ...m.elements, "slc-1": { ...link, members: link.members.slice(1) } },
+    ]) {
+      expect(fireAlarmPanelLoads(elements)[0]).toMatchObject({ complete: false, standbyA: null, alarmA: null });
+      expect(fireAlarmBatteryCapacity(elements, { panelId: "facp", standbyHours: 24, alarmHours: 0.25, margin: 1.2 })).toMatchObject({ requiredAh: null, meetsDeclared: null });
+    }
+    const b = new Building();
+    part(b, "facp", "control-panel", PANEL);
+    expect(fireAlarmPanelLoads(b.head.elements)[0]?.complete).toBe(false);
+  });
+
+  it("does not validate the voltage on an incompatible circuit", () => {
+    const b = new Building();
+    part(b, "facp", "control-panel", PANEL);
+    part(b, "smoke", "smoke-detector", DETECTOR);
+    circuit(b, "nac", "facp", "NAC", ["smoke"]);
+    expect(fireAlarmVoltageDrop(b.head.elements, { circuitId: "nac", state: "alarm", supplyV: 24, lengthFt: 10, ohmPerKft: 3.2 }))
+      .toMatchObject({ endVoltageV: null, meetsDeclaredMinimum: null });
+    expect(fireAlarmPanelLoads(b.head.elements)[0]?.complete).toBe(false);
   });
 
   it("a panel that declares no current of its own is incomplete too", () => {
@@ -100,7 +131,9 @@ describe("circuit and panel loads", () => {
     const b = new Building();
     part(b, "facp", "control-panel", PANEL);
     circuit(b, "slc-1", "facp", "SLC", []);
-    const load = fireAlarmCircuitLoad(b.head.elements, fireAlarmCircuits(b.head.elements)[0] as never);
+    const [link] = fireAlarmCircuits(b.head.elements);
+    if (!link) throw new Error("missing circuit fixture");
+    const load = fireAlarmCircuitLoad(b.head.elements, link);
     expect([load.standbyA, load.complete]).toEqual([null, false]);
   });
 
@@ -133,6 +166,17 @@ describe("DC voltage drop", () => {
   it("says when the far end falls under the largest minimum voltage the devices declare", () => {
     const r = fireAlarmVoltageDrop(building().head.elements, { ...input, ohmPerKft: 60 });
     expect([r.dropV, r.endVoltageV, r.meetsDeclaredMinimum]).toEqual([9, 15, false]);
+  });
+
+  it("keeps a sub-microvolt shortfall and refuses negative resistance or overflowing arithmetic", () => {
+    const m = building().head;
+    const result = fireAlarmVoltageDrop(m.elements, { ...input, supplyV: 16.4799999 });
+    expect(result.endVoltageV).toBeLessThan(16);
+    expect(result.meetsDeclaredMinimum).toBe(false);
+    expect(fireAlarmVoltageDrop(m.elements, { ...input, supplyV: Number.MAX_VALUE }).endVoltageV).toBe(Number.MAX_VALUE);
+    for (const ohmPerKft of [-1, Number.MAX_VALUE]) {
+      expect(fireAlarmVoltageDrop(m.elements, { ...input, ohmPerKft })).toMatchObject({ endVoltageV: null, meetsDeclaredMinimum: null });
+    }
   });
 
   it("carries the standby current when asked for standby", () => {
@@ -173,6 +217,16 @@ describe("battery capacity", () => {
     expect([r.declaredAh, r.meetsDeclared]).toEqual([7, true]);
   });
 
+  it("compares the unrounded amp-hour total and validates the multiplier on a direct read", () => {
+    const m = building().head;
+    const barelyShort = fireAlarmBatteryCapacity(m.elements, { ...input, margin: 7.0000001 / 2.561 });
+    expect(barelyShort.requiredAh).toBeGreaterThan(7);
+    expect(barelyShort.meetsDeclared).toBe(false);
+    for (const margin of [0.99, Number.MAX_VALUE]) {
+      expect(fireAlarmBatteryCapacity(m.elements, { ...input, margin })).toMatchObject({ requiredAh: null, meetsDeclared: null });
+    }
+  });
+
   it("says a declared capacity is short when it is", () => {
     const r = fireAlarmBatteryCapacity(building().head.elements, { ...input, margin: 3 });
     expect([r.requiredAh, r.meetsDeclared]).toEqual([7.683, false]);
@@ -200,14 +254,26 @@ describe("the script reads", () => {
   const features = [LINKS_DESIGN_FEATURE];
   const model = (): ModelState => building().head;
 
-  async function read(id: string, input: unknown, reads: { all: true } | { kinds: string[] } = { all: true }) {
+  async function read(id: string, input: unknown, reads: { all: true } | { kinds: string[] } = { all: true }, start = model()) {
     let out: unknown;
     const script = defineScript({ kind: "layout", reads, parameters: {}, run(ctx) { out = ctx.read(id, input); ctx.report("fire_alarm", out); } });
-    const head: ModelState = { ...model(), revision: 0 as Revision, settings: DEFAULT_SETTINGS };
+    const head: ModelState = { ...start, revision: 0 as Revision, settings: DEFAULT_SETTINGS };
     const result = await runScript(script, { slice: sliceModel(head, script.manifest.reads, [], features), values: {}, scriptHash: "fa-power" });
     void executeCommand;
     return { out, result };
   }
+
+  it("rejects duplicate marks and prefers an exact panel ID", async () => {
+    const b = building();
+    const source = b.head.elements.facp;
+    if (source?.kind !== "part") throw new Error("fixture");
+    part(b, "alternate", "control-panel", PANEL);
+    const other = b.head.elements.alternate;
+    if (other?.kind !== "part") throw new Error("fixture");
+    const start = { ...b.head, elements: { ...b.head.elements, alternate: { ...other, mark: source.mark } } };
+    await expect(read("fire_alarm.loads", { panel: "FACP" }, { all: true }, start)).rejects.toThrow(/unique/);
+    expect((await read("fire_alarm.loads", { panel: "facp" }, { all: true }, start)).out).toMatchObject({ panels: [{ panelId: "facp" }] });
+  });
 
   it("fire_alarm.loads answers per panel and says what is not counted", async () => {
     const { out } = await read("fire_alarm.loads", {});

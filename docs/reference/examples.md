@@ -11405,7 +11405,7 @@ function buildPlant(ctx: ScriptContext): void {
 
 ## Fire-alarm panel, devices and circuits
 
-A fire alarm control panel, two smoke detectors, a pull station and a horn/strobe, an SLC and an NAC from the panel with fireAlarm.addCircuit, and one detector left off every circuit for the fire-alarm-connectivity check to report. Connectivity only: no spacing, capacity, coverage or code check.
+Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.
 
 Run it: `npm run example -- fire-alarm-circuits`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-circuits.ts`](../../packages/bim-script/examples/fire-alarm-circuits.ts).
 
@@ -11439,8 +11439,10 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
+  notes: { publicNote: "Placed generic fire-alarm devices and two logical circuits. SD-3 remains unassigned for review." },
   run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    ctx.label("Add two sample alarm circuits and leave SD-3 unassigned for review");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
 
     const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1" });
     const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1" });
@@ -11451,7 +11453,8 @@ export default defineScript({
     equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
 
     // Circuit types are distinct: an SLC for the initiating devices here, an NAC for the notification appliance.
-    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id, ps1.id], name: "SLC-1" });
+    const slc = fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    fireAlarm.addDevices(ctx, slc, [ps1.id]);
     fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
   },
 });
@@ -11469,8 +11472,8 @@ Run it: `npm run example -- fire-alarm-notification`, or paste it to an assistan
  * List the notification appliances in each space and the outputs each one
  * declares, visual and audible apart.
  *
- * The script draws three spaces, places a horn/strobe in each and a third outside
- * both, and gives them different declared outputs: one states a visual and an
+ * The script draws three spaces, places a horn/strobe in each of the first two
+ * and a third outside all three, and gives them different declared outputs: one states a visual and an
  * audible rating, one only a visual rating, one neither. It then asks the
  * Electrical add-on for the inventory. Each space reports how many appliances
  * declare a visual output, how many an audible output, and names those that
@@ -11488,24 +11491,26 @@ Run it: `npm run example -- fire-alarm-notification`, or paste it to an assistan
  */
 import { building, defineScript, equipment, units } from "@permitzip/bim-script";
 
-const at = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
+const at = (x: number, y: number) => ({ x: units.ft(2400 + x), y: units.ft(2400 + y) });
 const box = (x0: number, x1: number) => [at(x0, 0), at(x1, 0), at(x1, 20), at(x0, 20)];
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { levels: true, kinds: ["level", "part", "part_type", "room", "space"] },
+  notes: { publicNote: "Compare declared horn/strobe ratings in sample spaces. Coverage remains unverified." },
   parameters: {},
   run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-    building.space(ctx, { level, number: "101", name: "Office", outline: box(0, 20) });
-    building.space(ctx, { level, number: "102", name: "Corridor", outline: box(20, 40) });
-    building.space(ctx, { level, number: "103", name: "Storage", outline: box(40, 60) });
+    ctx.label("Compare visual and audible declarations in three sample spaces");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    building.space(ctx, { level, number: "FA-101", name: "Office", outline: box(0, 20) });
+    building.space(ctx, { level, number: "FA-102", name: "Corridor", outline: box(20, 40) });
+    building.space(ctx, { level, number: "FA-103", name: "Storage", outline: box(40, 60) });
 
-    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(10, 10), height: units.ft(7), mark: "HS-1", values: { fire_alarm_visual_cd: 75, fire_alarm_audible_dba: 85 } });
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(10, 10), height: units.ft(7), mark: "FA-N-HS-1", values: { fire_alarm_visual_cd: 75, fire_alarm_audible_dba: 85 } });
     // Visual rating only: counted under visual, named as having no audible rating.
-    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(30, 10), height: units.ft(7), mark: "HS-2", values: { fire_alarm_visual_cd: 15 } });
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(30, 10), height: units.ft(7), mark: "FA-N-HS-2", values: { fire_alarm_visual_cd: 15 } });
     // States neither, and stands in no space.
-    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(80, 10), height: units.ft(7), mark: "HS-3" });
+    equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(80, 10), height: units.ft(7), mark: "FA-N-HS-3" });
 
     ctx.report("Notification appliances by space", ctx.read("fire_alarm.notification", {}));
   },
@@ -11514,7 +11519,7 @@ export default defineScript({
 
 ## Fire-alarm loads, voltage drop and battery
 
-A fire alarm panel and devices that state their own currents, then ctx.read("fire_alarm.loads") for the declared totals (a device that states none leaves its totals incomplete, never zero) and ctx.read("fire_alarm.voltage_drop") for the DC drop to the far end of an NAC on a stated supply, length and wire resistance. Declared data and plain arithmetic only: no capacity limit, code or manufacturer check.
+Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.
 
 Run it: `npm run example -- fire-alarm-power`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fire-alarm-power.ts`](../../packages/bim-script/examples/fire-alarm-power.ts).
 
@@ -11522,13 +11527,13 @@ Run it: `npm run example -- fire-alarm-power`, or paste it to an assistant conne
 // SPDX-License-Identifier: Apache-2.0
 /**
  * Total the currents a fire-alarm panel's devices declare, check the far-end
- * voltage of one circuit, and size a battery, on figures the script states.
+ * voltage of one circuit, and estimate battery amp-hours for a starting layout.
  *
  * The script places a control panel and the devices on an SLC and an NAC,
- * each stating its own current, then asks the Electrical add-on for the
+ * each initially stating its own current, then asks the Electrical add-on for the
  * declared loads, the DC voltage drop to the far end of the NAC, and the
  * battery amp-hours the panel's load needs for the standby and alarm hours
- * given. A device that states no current makes its totals incomplete (null),
+ * given. Adding detector SD-3 without a current then leaves totals incomplete (null),
  * never zero; the reads say which device it is.
  *
  * Every number in this script (the currents, the 24 V supply, the 500 ft run,
@@ -11550,21 +11555,27 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {},
+  notes: { publicNote: "Sample alarm currents. Detector SD-3 has no rating, so panel battery capacity remains unknown." },
   run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
-    const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1", values: { fire_alarm_standby_a: 0.1, fire_alarm_alarm_a: 0.2, fire_alarm_battery_ah: 7 } });
+    ctx.label("Check one alarm circuit and show why the panel load is incomplete");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-EXAMPLE", values: { fire_alarm_standby_a: 0.1, fire_alarm_alarm_a: 0.2, fire_alarm_battery_ah: 7 } });
     const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
     const sd2 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(20, 4), height: units.ft(9), mark: "SD-2", values: { fire_alarm_standby_a: 0.001, fire_alarm_alarm_a: 0.002 } });
     const hs1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-horn-strobe@1", at: at(14, 12), height: units.ft(7), mark: "HS-1", values: { fire_alarm_standby_a: 0, fire_alarm_alarm_a: 0.075, fire_alarm_min_voltage_v: 16 } });
+    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    const nac = fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
+
+    // Initial layout only. Once SD-3 is added, this number is no longer valid.
+    ctx.report("Before SD-3 only, superseded by incomplete final panel load", ctx.read("fire_alarm.battery", { panel: panel.id, standbyHours: 24, alarmHours: 0.25, margin: 1.2 }));
+
     // Declares no current: its circuit's totals stay incomplete until it does.
     const sd3 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
 
-    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
     fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd3.id], name: "SLC-2" });
-    const nac = fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
 
     // Declared loads per circuit and panel; SLC-2 and the panel total are null (incomplete), with SD-3 named.
-    ctx.report("Fire-alarm loads", ctx.read("fire_alarm.loads", {}));
+    ctx.report("Fire-alarm loads", ctx.read("fire_alarm.loads", { panel: panel.id }));
     // 0.075 A over 500 ft of 3.2 ohm per 1000 ft on a 24 V supply: 0.24 V, 23.76 V at the far end.
     ctx.report("NAC-1 far-end voltage", ctx.read("fire_alarm.voltage_drop", { circuit: nac, state: "alarm", supplyV: 24, lengthFt: 500, ohmPerKft: 3.2 }));
   },
@@ -14169,7 +14180,7 @@ export default defineScript({
 
 ## Truck terrain on C-107 and C-108
 
-Reads six SU-30 paths and reports the first conflict and worst sampled margins for grade, cross slope, crest clearance and overhangs.
+Reads six SU-30 paths and checks a custom yard truck on ramp B, without saving a vehicle to the feature line. Reports first conflicts for grade, cross slope, crest and overhangs.
 
 Run it: `npm run example -- civil-swept-terrain --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/civil-swept-terrain.ts`](../../packages/bim-script/examples/civil-swept-terrain.ts).
 
@@ -14187,7 +14198,7 @@ export default defineScript({
   },
   parameters: {},
   run(ctx) {
-    ctx.label("Check SU-30 terrain on C-107 and C-108");
+    ctx.label("Check preset and custom vehicle terrain on C-107 and C-108");
     const ramp = { surfaceId: "gs-c107-ramp", maxGradePct: 10 };
     const routes = [
       ["fl-c107-a", ramp],
@@ -14207,6 +14218,25 @@ export default defineScript({
       const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
       ctx.report(featureLineId, {
         ...terrain, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
+        firstConflictMm: value("terrain_first_conflict_mm"),
+        findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
+      });
+    }
+
+    // One read-time custom vehicle on the same 12% ramp (C-107 route B).
+    // This does not change the saved line or assign an engineering design limit.
+    if (ctx.model.find("fl-c107-b")) {
+      const vehicle = {
+        id: "yard-18", name: "Synthetic yard truck", widthFt: 8, wheelbaseFt: 18,
+        frontOverhangFt: 5, rearOverhangFt: 5, maxSteerAngleDeg: 33,
+      };
+      const result = civil.sweptPath(ctx, { vehicle, featureLineId: "fl-c107-b", terrain: ramp });
+      if (!result.ok) throw new Error(result.reason);
+      const value = (key: string) => result.run.values.find(row => row.key === key)?.value ?? null;
+      // Identify the supplied vehicle here. The public CalcRun exposes values and issues.
+      ctx.report("C-107 route B · custom yard truck", {
+        vehicleId: vehicle.id, vehicleSource: "custom", surfaceId: ramp.surfaceId,
+        maxGradePct: ramp.maxGradePct, status: value("status"), peakGradePct: value("terrain_peak_grade_pct"),
         firstConflictMm: value("terrain_first_conflict_mm"),
         findings: result.run.issues.filter(issue => issue.severity === "error").map(issue => issue.message),
       });
