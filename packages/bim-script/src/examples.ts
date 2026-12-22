@@ -1302,6 +1302,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["internal gains", "heat gain", "people", "metabolic rate", "activity", "children", "lights", "radiant", "convective", "latent", "return air", "vented", "hood", "equipment", "heat balance", "EnergyPlus", "mechanical.setSpaceThermalLoads"],
   },
   {
+    name: "keep-saved-loads",
+    title: "A quick estimate that keeps EnergyPlus and typed loads",
+    fixture: "showcase",
+    builds: "On Showcase, types a sample cooling load for the operations center, then saves a quick estimate for it and the rooms RTU-1 serves (mechanical.designDayLoads with apply). The typed load stays and keptLoads says why. With replace_saved on, the estimate takes its place (replaceSavedLoads).",
+    topics: ["load_point", "saved load", "keep load", "overwrite", "replace EnergyPlus load", "typed load", "quick estimate", "design day", "EnergyPlus", "M-301", "mechanical.designDayLoads"],
+  },
+  {
     name: "load-assumptions",
     title: "Load assumptions, room by room",
     fixture: "showcase",
