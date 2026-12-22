@@ -23,6 +23,7 @@ import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaper
 import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
   DEFAULT_CUT_HEIGHT_MM,
+  DEFAULT_RCP_CUT_HEIGHT_MM,
   DEFAULT_DETAIL_SCALE,
   DEFAULT_PLAN_SCALE,
   dualScaleLabel,
@@ -108,6 +109,8 @@ import { elementCategoryChain, elementLook, elementViewCategory } from "../categ
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
+import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
+import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
@@ -532,12 +535,24 @@ export function planElements(model: ModelState, view: ViewElement): BimElement[]
   return others.length === 0 ? own : [...own, ...others];
 }
 
+function planCutHeightMm(view: ViewElement): number {
+  return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? DEFAULT_RCP_CUT_HEIGHT_MM : DEFAULT_CUT_HEIGHT_MM);
+}
+
 function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
-  return planGraphicsContext(model, {
+  const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
     ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
     standing: organizationStanding(model, view),
   });
+  // The default RCP projection looks up from 9 ft. Applying that height to
+  // background geometry would fill in ordinary doors and windows. Keep
+  // the host's standard plan cut unless the view or template changes the
+  // projection. New views persist the default, while old views can omit it.
+  if (ctx.lookingUp && planCutHeightMm(view) === DEFAULT_RCP_CUT_HEIGHT_MM) return ctx;
+  const floor = viewFloor(model, view);
+  const cutZ = floor + planCutHeightMm(view);
+  return { ...ctx, cutHeightMmOf: (el: BimElement) => cutZ - ownFloor(model, el, floor) };
 }
 
 function planProbePainter(model: ModelState, view: ViewElement): Painter {
@@ -1207,7 +1222,7 @@ function drawPlan(
   const stackedCalloutsOn = view.props?.stackedRunCallout === true && runsLabeled && runLayout.groups.length > 0;
   const fittingOffsetOf = (f: RunFitting): Vec2 | undefined => runLayout.fittingOffsets.get(f.id);
   const floorUnderlay = ceiling && view.props?.showFloorUnderlay === true;
-  const rcpCutZ = floor + (view.props?.cutHeightMm ?? 2743.2);
+  const cutZ = floor + planCutHeightMm(view);
   const rcpBottomZ =
     ceiling && view.props?.viewBottomMm !== undefined
       ? floor + view.props.viewBottomMm - (view.props.viewDepthMm ?? 0)
@@ -1224,14 +1239,14 @@ function drawPlan(
       if (rcpBottomZ !== null && topZ < rcpBottomZ - 1) {
         excluded = true;
         if (floorUnderlay && topZ >= floor - 10) isUnderlayBelow = true;
-      } else if (floorUnderlay && excluded && topZ <= rcpCutZ + 1 && topZ >= floor - 10) {
+      } else if (floorUnderlay && excluded && topZ <= cutZ + 1 && topZ >= floor - 10) {
         isUnderlayBelow = true;
       }
     } else if (floorUnderlay && excluded && el.kind === "part") {
       const ownDiscipline = Boolean(view.props?.discipline && disciplineCovers(view.props.discipline, (el.partition ?? DEFAULT_PARTITION).discipline));
       if (!ownDiscipline) {
         const z = elementHeightRange(model, el, floor);
-        if (z !== null && z[1] <= rcpCutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
+        if (z !== null && z[1] <= cutZ + 1 && z[1] >= floor - 10) isUnderlayBelow = true;
       }
     }
     if (excluded && !isUnderlayBelow) continue;
@@ -1590,7 +1605,7 @@ function drawPlan(
   // wholly beyond the cut it hides nothing, and cut by it, it hides with what is left and its section there.
   // Services and equipment are never cut by a plan: it shows them whole through its range, so they hide whole.
   const projector = planProjector(ceiling);
-  const cutProjector = planProjector(ceiling, ceiling ? rcpCutZ : floor + (view.props?.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM));
+  const cutProjector = planProjector(ceiling, cutZ);
   const index = new FaceIndex();
   const top = new Map<string, number>();
   const roles = new Map<string, SolidRole>();
@@ -2499,6 +2514,8 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   const waterCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const insulationCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const customSections: Array<{ el: BimElement; items: readonly SectionGraphic[]; tone: Tone }> = [];
+  /** Where the cut crosses each wall's layer joints, as distances along the cut. */
+  const layerCuts = new Map<string, readonly number[]>();
   const shownAs = organizationDisplay(model, view);
   const standing = organizationStanding(model, view);
   for (const el of levelElements(model, view)) {
@@ -2547,6 +2564,10 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
+    if (el.kind === "wall" && proj.cuts.length > 0) {
+      const detail = elementLook(model, view, el).detailLevel ?? display.detail;
+      layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale, standing }, cut.start, cut.end));
+    }
     tones.set(el.id, shown.halftone ? "halftone" : toneFor(model, view, el));
     if (shown.dashed) dashed.add(el.id);
     if (!runInsulationHidden(view)) for (const poly of insulationSectionCuts(model, el, projector)) insulationCuts.push({ poly, tone: tones.get(el.id) ?? "ink" });
@@ -2554,6 +2575,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawProjected(p, projected, tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
   });
+  drawLayerCuts(p, projected, layerCuts, tones, dashed);
   for (const w of waterCuts) drawWaterSectionCut(p, w.poly, w.tone);
   // After the water, so a finish's wide cut line is never crossed by water linework.
   for (const { el, a, b, tone, dashed } of finishCuts) {
@@ -2564,6 +2586,38 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawVectorUnderlays(model, p, "foreground", matchesSectionUnderlay, sectionPt);
   // Keep the datum lines behind solids and their masked labels legible above them.
   for (const head of levelHeads) p.prims.push(head);
+}
+
+/** Distances along a section's cut where it crosses the joints between a wall's material layers. None when the cut runs along the wall. */
+function layerJointsAcross(model: ModelState, wall: BimElement, at: { readonly detail: DetailLevel; readonly scale: number; readonly standing: PhaseStanding }, cutStart: Vec2, cutEnd: Vec2): readonly number[] {
+  const joints = layerJointsOf(model.elements, wall, at);
+  if (joints.length === 0) return [];
+  const j = lineJoinsOf(model.elements, wall.id, undefined, at.standing);
+  if (!j) return [];
+  const cutLen = length(sub(cutEnd, cutStart));
+  return joints.flatMap((joint) => {
+    const t = crossing(cutStart, cutEnd, layerJointPoint(j, joint.from, joint.offsetMm), layerJointPoint(j, joint.to, joint.offsetMm));
+    return t === null ? [] : [t * cutLen];
+  });
+}
+
+/** The joints between material layers in each cut wall, over its poché: plumb lines clipped to the cut shape, so openings stay clear. */
+function drawLayerCuts(p: Painter, projected: readonly ProjectedSolid[], layerCuts: ReadonlyMap<string, readonly number[]>, tones: ReadonlyMap<string, Tone>, dashed: ReadonlySet<string>): void {
+  for (const x of projected) {
+    const crossings = layerCuts.get(x.solid.owner);
+    if (!crossings || crossings.length === 0) continue;
+    const dash = dashed.has(x.solid.owner) ? PHASE_DASH : undefined;
+    for (const poly of x.cuts) {
+      const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
+      if (ring.length < 3) continue;
+      const lo = Math.min(...ring.map((q) => q.y));
+      const hi = Math.max(...ring.map((q) => q.y));
+      for (const u of crossings) {
+        const line = clipToConvex({ x: u, y: lo }, { x: u, y: hi }, ring);
+        if (line) lineIn(p, line[0], line[1], "thin", tones.get(x.solid.owner) ?? "ink", dash);
+      }
+    }
+  }
 }
 
 /**
@@ -3952,6 +4006,8 @@ const GLOBAL_SHEET_REBUILD_KINDS: ReadonlySet<string> = new Set([
   "service_link",
   "drawing_underlay",
   "view_template",
+  // Project materials and layer sets: a wall's poché and the joints between its layers.
+  "service_catalog",
 ]);
 
 function connectionTouchesSheet(

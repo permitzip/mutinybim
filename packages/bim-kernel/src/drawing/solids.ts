@@ -17,7 +17,7 @@ import { faceOpeningMesh } from "../routing/fittings/face-openings";
 import { fittingBody, openSectionTubes, ringPoint, segmentRings, straightPiece, widthAxisFor, type Ring } from "../routing/fittings/geometry";
 import { len3, p3, scale3, sub3, unit3 } from "../routing/geometry";
 import { drawnWidth } from "../routing/pipe/geometry";
-import { elementViewCategory } from "../categories/element";
+import { elementDrawsJoints, elementViewCategory } from "../categories/element";
 import { sizeHeight, sizeWidth } from "../routing/rules";
 import type { RunPoint, RunSize } from "../routing/types";
 import type { BimElement, ModelState, Vec2 } from "../types";
@@ -68,6 +68,8 @@ export interface ElementSolid {
   readonly sizeMm?: number;
   /** Modeled parts: their triangles in world millimetres (drawn instead of pieces). */
   readonly mesh?: WorldMesh;
+  /** Its pieces are separate things (`ObjectClass.drawsJoints`): keep the lines where two of them meet flush. */
+  readonly joints?: boolean;
 }
 
 const ROUND_SAMPLES = 16;
@@ -285,7 +287,8 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
           else pieces.push(prism(hull2(outline), z + prim.z, z + prim.z + prim.height));
         }
       }
-      if (mesh) return { owner: el.id, category, role, pieces, mesh: { ...mesh, edges: meshEdges(mesh.positions, mesh.indices) } };
+      const joints = pieces.length > 1 && elementDrawsJoints(model.elements, el) ? { joints: true } : {};
+      if (mesh) return { owner: el.id, category, role, pieces, ...joints, mesh: { ...mesh, edges: meshEdges(mesh.positions, mesh.indices) } };
       // A part shaped by a mesh file this host hasn't loaded draws nothing, never a box in its place.
       if (modeled && !loftRings && meshFileBodyOf(type.definition) && !meshFileLoaded(type.definition)) return { owner: el.id, category, role, pieces };
       if (modeled) {
@@ -300,7 +303,7 @@ export function elementSolid(model: ModelState, el: BimElement, floorMm: number,
         }
         return { owner: el.id, category, role, pieces, mesh: { positions, indices: local.indices, edges: meshEdges(mounted, local.indices) } };
       }
-      return { owner: el.id, category, role, pieces };
+      return { owner: el.id, category, role, pieces, ...joints };
     }
     case "wall": {
       const d = sub(el.end, el.start);

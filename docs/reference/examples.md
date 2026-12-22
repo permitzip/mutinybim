@@ -474,6 +474,121 @@ export default defineScript({
 });
 ```
 
+## Prefabricated wood trusses from their shop drawings
+
+Enters two synthetic truss shop drawings: a 28 ft fink as a named configuration and a two-ply flat girder point by point. Members are cut where they meet on every ply, connector plates sit on both faces, and the supplier's reactions, uplift and loads are stored with their source. Places nine fink trusses at 24 in. on two walls, changes one web with setWoodTrussData so all nine follow, and lists both marks in the Wood Truss Schedule.
+
+Run it: `npm run example -- wood-trusses`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-trusses.ts`](../../packages/bim-script/examples/wood-trusses.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Prefabricated wood trusses from their shop drawings.
+ *
+ * Truss suppliers send one drawing per mark: panel points, member sizes and
+ * grades, plates, bearings, reactions and design loads. This enters two:
+ *
+ * - T1, a 28 ft fink at 6/12 with a 9 in. heel, as a named configuration
+ *   (`building.woodTruss({ configuration: "fink", ... })`), nine at 24 in.;
+ * - T2, a two-ply flat girder entered point by point, as any drawing can be:
+ *   its panel points, chords and webs with their own sizes.
+ *
+ * Every member is cut where it meets the next, on each ply, with the plates
+ * on both faces. The reactions, uplift and loads are the supplier's, kept
+ * with the drawing they came from: nothing here is calculated. T1 is then
+ * read back, one web is made a 2x6, and all nine placed trusses follow.
+ *
+ * All values are invented. Run it: paste it to an assistant connected to the
+ * MutinyBIM tool server ("run this script"), or
+ * `npm run example -- wood-trusses`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const lbf = (n: number) => units.of("force", n, "lbf");
+const psf = (n: number) => units.of("area_load", n, "psf");
+// Far outside the Showcase campus and the other examples.
+const X0 = 2600;
+const Y0 = 2300;
+const at = (xFt: number, yFt: number) => ({ x: ft(X0 + xFt), y: ft(Y0 + yFt) });
+const SPAN = 28;
+const PLATE_HEIGHT = 9;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "part", "part_type"] },
+  parameters: {},
+  notes: { publicNote: "Enter two synthetic wood truss shop drawings, place them, and list them in a schedule." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    // The two bearing walls: 2x4 plates, their outside faces at the ends of the span.
+    for (const x of [1.75 / 12, SPAN - 1.75 / 12]) building.wall(ctx, { level, from: at(x, -1), to: at(x, 19), thickness: inch(3.5), height: ft(PLATE_HEIGHT) });
+
+    const plate = (point: string, lengthIn: number, widthIn: number, angleDeg = 0) => ({ at: point, length: inch(lengthIn), width: inch(widthIn), angleDeg, type: "20 ga" });
+    const roofLoads = { topLive: psf(20), topDead: psf(10), bottomDead: psf(10), wind: units.of("velocity", 115, "mph") };
+    const t1 = building.woodTruss(ctx, {
+      mark: "T1", configuration: "fink", span: ft(SPAN), pitch: 6, heel: inch(9), overhang: inch(16), spacing: inch(24), quantity: 9,
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: { size: "2x4", grade: "SP No.2" }, webs: { size: "2x4", grade: "SP No.3" } },
+      plates: [
+        // The heel plate laps both chords.
+        { ...plate("HL", 8, 5), offset: { x: inch(7), z: inch(1.5) } }, { ...plate("HR", 8, 5), offset: { x: inch(-7), z: inch(1.5) } },
+        plate("PK", 8, 7), plate("B1", 7, 5), plate("B2", 7, 5),
+        // Down from the middle of the top chord, so it laps the web too.
+        { ...plate("T1", 5, 4, 26.57), offset: { x: inch(1), z: inch(-2.25) } }, { ...plate("T2", 5, 4, -26.57), offset: { x: inch(-1), z: inch(-2.25) } },
+      ],
+      bearings: [
+        { from: inch(0), width: inch(3.5), support: "2x4 wall", down: lbf(1240), uplift: lbf(310) },
+        { from: ft(SPAN - 3.5 / 12), width: inch(3.5), support: "2x4 wall", down: lbf(1240), uplift: lbf(310) },
+      ],
+      designLoads: roofLoads,
+      supplier: { name: "Example Truss Co.", job: "EX-1001", drawing: "T1" },
+      source: "Example Truss Co. drawing T1",
+    });
+    const trusses = building.placeWoodTrusses(ctx, { truss: t1.type, level, at: at(0, 1), height: ft(PLATE_HEIGHT), count: 9 });
+
+    // T2 point by point: x from the left end, z up from the underside of the bottom chord.
+    const p = (xFt: number, zIn: number) => ({ x: ft(xFt), z: inch(zIn) });
+    const t2 = building.woodTruss(ctx, {
+      mark: "T2", span: ft(SPAN), plies: 2, quantity: 1,
+      points: { BL: p(0, 0), B1: p(7, 0), B2: p(14, 0), B3: p(21, 0), BR: p(SPAN, 0), TL: p(0, 30), T1: p(7, 30), T2: p(14, 30), T3: p(21, 30), TR: p(SPAN, 30) },
+      chords: [{ id: "TC1", kind: "top", from: "TL", to: "TR" }, { id: "BC1", kind: "bottom", from: "BL", to: "BR", lumber: { size: "2x8", grade: "SP No.1" } }],
+      webs: [
+        { id: "V1", from: "BL", to: "TL", line: "left", lumber: { size: "2x6", grade: "SP No.2" } }, { id: "D1", from: "TL", to: "B1" }, { id: "V2", from: "B1", to: "T1" },
+        { id: "D2", from: "T1", to: "B2" }, { id: "V3", from: "B2", to: "T2" }, { id: "D3", from: "B2", to: "T3" }, { id: "V4", from: "B3", to: "T3" }, { id: "D4", from: "B3", to: "TR" },
+        { id: "V5", from: "BR", to: "TR", line: "right", lumber: { size: "2x6", grade: "SP No.2" } },
+      ],
+      lumber: { topChord: { size: "2x6", grade: "SP No.2" }, bottomChord: "2x8", webs: { size: "2x4", grade: "SP No.3" } },
+      bearings: [{ from: inch(0), width: inch(3.5), down: lbf(4850) }, { from: ft(SPAN - 3.5 / 12), width: inch(3.5), down: lbf(4850) }],
+      supplier: { name: "Example Truss Co.", job: "EX-1001", drawing: "T2" },
+      source: "Example Truss Co. drawing T2",
+    });
+    const girder = building.placeWoodTrusses(ctx, { truss: t2.type, level, at: at(0, 18.5), height: ft(PLATE_HEIGHT) });
+
+    // The drawing's next revision has a bigger W2. Change it once: every T1 is cut again.
+    const { data } = building.woodTrussData(ctx, trusses[0] ?? t1.type);
+    const revised = building.setWoodTrussData(ctx, t1.type, {
+      ...data, webs: data.webs.map((w) => (w.id === "W2" ? { ...w, size: "2x6", depthMm: units.in_(inch(5.5), "mm") } : w)),
+    });
+
+    // The supplier's loads are values with units, so a script can hold them against the engineer of record's criteria.
+    const criteria = { topLive: 20, topDead: 15, bottomDead: 10 };
+    const stated = { topLive: data.designLoads?.topLivePa, topDead: data.designLoads?.topDeadPa, bottomDead: data.designLoads?.bottomDeadPa };
+    const psfOf = (pa: number | undefined) => (pa === undefined ? null : Math.round(units.in_(units.of("area_load", pa, "Pa"), "psf") * 10) / 10);
+    ctx.report("T1 loads against the engineer's criteria (psf)", (["topLive", "topDead", "bottomDead"] as const).map((k) => ({
+      load: k, criterion: criteria[k], supplier: psfOf(stated[k]), short: (psfOf(stated[k]) ?? 0) < criteria[k],
+    })));
+
+    const schedule = documents.schedule(ctx, { template: "struct:schedule_template:wood_truss_schedule", name: "Wood truss schedule" });
+    const lengths = (members: typeof t1.members) => Object.fromEntries(members.map((m) => [m.id, `${m.size}, ${Math.round(units.in_(m.length, "in") * 10) / 10} in.`]));
+    ctx.report("T1", { placed: trusses.length, members: lengths(revised.members), check: revised.warnings });
+    ctx.report("T2", { placed: girder.length, plies: 2, members: lengths(t2.members), check: t2.warnings });
+    ctx.report("Schedule", { view: schedule });
+    ctx.label(`${trusses.length} trusses T1 and one two-ply girder T2 from their shop drawings`);
+  },
+});
+```
+
 ## Concrete stem walls on continuous footings
 
 Draws four synthetic continuous footings in a rectangle and stands a concrete stem wall on each with building.stemWallRun: base at the footing top, narrower than the footing, joined at shared corners so corner concrete is counted once. One wall is then fixed with setWallSupport and its status read with wallSupport. The script enters no f'c and no reinforcement.
@@ -11537,7 +11652,7 @@ import { building, checks, defineScript, documents, units } from "@permitzip/bim
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type"] },
+  reads: { levels: true, kinds: ["opening", "view", "wall", "element_type", "organization"] },
   parameters: { showcase: { type: "boolean", label: "Use the Showcase Door Schedule", default: false } },
   run(ctx, { showcase }) {
     let schedule = "Door Schedule";
@@ -12072,6 +12187,33 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`${done.tagged} piece marks on the Level 2 framing plan (${samePiece} elements share a tagged piece)`);
+  },
+});
+```
+
+## Insert a local disconnect on a 120/208 V panel
+
+Feeds a three-phase connection through a 30 A switch and reports the selected starter type.
+
+Run it: `npm run example -- insert-disconnect`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/insert-disconnect.ts`](../../packages/bim-script/examples/insert-disconnect.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run with npm run example -- insert-disconnect. Check ratings against the actual equipment before use. */
+import { building, defineScript, electrical, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "service_link"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a local disconnect for a three-phase load on a 120/208 V panel." });
+    const level = building.level(ctx, { name: "Equipment room", elevation: units.ft(0) });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-mcb@3", at: { x: units.ft(2), y: units.ft(2) }, mark: "LP" });
+    const load = equipment.place(ctx, { level, type: "builtin:equipment-connection-3p@1", at: { x: units.ft(15), y: units.ft(2) }, mark: "M1" });
+    const result = electrical.insertDisconnect(ctx, load, { sourceId: panel.id, ratingA: 30 });
+    ctx.report("Switch type", result.typeId);
+    ctx.label("Feed M1 through a local disconnect on a 120/208 V panel");
   },
 });
 ```
@@ -20104,6 +20246,87 @@ export default defineScript({
     });
     ctx.report("Layers kept from IFC", rows);
     ctx.label(`${rows.length} imported wall${rows.length === 1 ? "" : "s"} and slabs with their file's layers`);
+  },
+});
+```
+
+## Wall layers in an enlarged plan and section
+
+A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.
+
+Run it: `npm run example -- wall-layer-joints`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-layer-joints.ts`](../../packages/bim-script/examples/wall-layer-joints.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Draw the layers of a cavity wall in an enlarged plan and a wall section.
+ *
+ * A wall that names a layer set draws a thin line at each joint between its
+ * layers wherever it is cut, in a view that asks for it: fine detail at 1:50
+ * or larger, including 1/4" = 1'-0" (1:48). The view's own `detailLevel` asks, or the walls
+ * category's alone (`categoryOverrides: { walls: { detailLevel: "fine" } }`),
+ * which leaves pipes and ducts as they were; `"medium"` there turns the
+ * layers off in a fine view.
+ *
+ * The drawing never guesses which way the layers run. `exteriorSide` says
+ * which face the first layer is on, seen from the wall's start to its end;
+ * without it only a wall whose layers read the same both ways draws them.
+ * Layers that don't add up to the wall's thickness aren't drawn
+ * (`building.layers` says so with `fits: false`), and lines that would print
+ * closer than 0.5 mm draw as one.
+ *
+ * Run it: `npm run example -- wall-layer-joints`.
+ */
+import { building, defineScript, documents, rendering, units } from "@permitzip/bim-script";
+
+const { m, mm } = units;
+/** Far from anything else in the model. */
+const at = (x: number, y: number) => ({ x: m(-120 + x), y: m(-60 + y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "A cavity wall corner with a window, its layers drawn in an enlarged plan and a wall section." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: m(0) });
+
+    // The assembly, exterior layer first: 300 mm in all.
+    const brick = rendering.defineMaterial(ctx, { id: "project.sample_brick", name: "Sample facing brick", category: "masonry", color: "#a4553a" });
+    const cavity = rendering.defineMaterial(ctx, { id: "project.sample_cavity", name: "Sample cavity", category: "insulation", color: "#d9d9d9" });
+    const wool = rendering.defineMaterial(ctx, { id: "project.sample_wool", name: "Sample mineral wool", category: "insulation", color: "#e8d27a" });
+    const block = rendering.defineMaterial(ctx, { id: "project.sample_block", name: "Sample concrete block", category: "masonry", color: "#8f9499" });
+    const set = rendering.defineLayerSet(ctx, {
+      id: "project.sample_cavity_wall", name: "Sample cavity wall 300",
+      layers: [
+        { material: brick, thickness: mm(90), function: "finish" },
+        { material: cavity, thickness: mm(40), function: "air_gap" },
+        { material: wool, thickness: mm(70), function: "insulation" },
+        { material: block, thickness: mm(100), function: "structure" },
+      ],
+    });
+
+    // Two walls drawn clockwise round the outside, so the outside is on their left. Their layers turn the corner on its miter.
+    const corners = [at(0, 0), at(0, 4), at(6, 4)];
+    const walls = [0, 1].map((i) => building.wall(ctx, { level, from: corners[i]!, to: corners[i + 1]!, height: m(3), thickness: mm(300) }));
+    rendering.setLayerSet(ctx, walls, set);
+    rendering.setFaceMaterials(ctx, walls, { exteriorSide: "left" });
+    building.window(ctx, { wall: walls[1]!, along: m(3), width: m(1.2), height: m(1.2), sill: m(0.9) });
+
+    const plan = documents.planView(ctx, { level, name: "Cavity wall corner", scale: 20, detailLevel: "fine", crop: { from: at(-0.5, 1.5), to: at(6.2, 4.5) } });
+    // Across the north wall through the window, from inside to outside: the layers stop at its sill and head.
+    const section = documents.sectionView(ctx, {
+      name: "Cavity wall section", from: at(3, 3), to: at(3, 5), direction: 1, depth: m(0.5), scale: 20,
+      crop: { from: { x: m(0), y: m(-0.3) }, to: { x: m(2), y: m(3.3) } },
+    });
+    documents.setView(ctx, section, { detailLevel: "fine" });
+    const sheet = documents.sheet(ctx, { number: "A-951", name: "Cavity wall layers" });
+    documents.place(ctx, sheet, plan, { x: mm(300), y: mm(300) });
+    documents.place(ctx, sheet, section, { x: mm(600), y: mm(300) });
+
+    const read = building.layers(ctx, walls[0]!);
+    ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
+    ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
   },
 });
 ```
