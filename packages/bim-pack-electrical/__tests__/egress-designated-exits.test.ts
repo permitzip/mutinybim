@@ -28,10 +28,10 @@ function runCmds(initial: ModelState, commands: readonly Command[]): ModelState 
 }
 
 /** A corridor with two exterior doors (D1, D2) in its south wall and one interior door (D3) in a partition. */
-function floor(projection = 0): ModelState {
+function floor(projection = 0, elevationMm = 0): ModelState {
   const base: ModelState = { modelId: "designated-exits", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   return runCmds(base, [
-    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm },
     {
       type: "add_architecture",
       levelId: "L1",
@@ -92,8 +92,8 @@ describe("egress lighting: designated exits (idea 68)", () => {
   });
 
   // The south entrance projects 750 mm beyond both the room and the building slab.
-  function projected(distance = 750, external = ["d1", "w-s"]) {
-    return runCmds(floor(distance), [
+  function projected(distance = 750, external = ["d1", "w-s"], elevationMm = 0) {
+    return runCmds(floor(distance, elevationMm), [
       { type: "create_element", kind: "slab", elementId: "floor", levelId: "L1", size: { thicknessMm: 150 },
         placement: { kind: "area", outline: [{ x: 0, y: 0 }, { x: 40 * FT, y: 0 }, { x: 40 * FT, y: 8 * FT }, { x: 0, y: 8 * FT }] } },
       { type: "set_element_values", elementIds: external, values: { "architecture.is_external": true } },
@@ -142,11 +142,48 @@ describe("egress lighting: designated exits (idea 68)", () => {
     }
   });
 
+  it("compares slab offsets locally and samples only the lowest level at its actual elevation", () => {
+    const model = underDoor(projected(750, undefined, 4200), 750, -500);
+    const options = { gridSpacingFt: 2, exitDoorIds: ["d1"] };
+    const r = evaluateEgressPhotometrics(model, options);
+    const points = r.paths.find((p) => p.kind === "exit_discharge")?.gridPoints;
+    expect(points).toHaveLength(9);
+    for (const point of points ?? []) expect(point.zMm).toBe(4200);
+    const basement = runCmds(model, [{ type: "create_level", levelId: "B1", name: "Basement", elevationMm: 1200 }]);
+    expect(evaluateEgressPhotometrics(basement, options).coverage.exitDoors.sampled).toEqual([]);
+  });
+
+  // At this projecting door the two points behind the threshold are at y = 150 and 450 mm.
+  it.each([
+    { shape: "remote shaft", x: 9000, y: 100, sampled: ["d1"] },
+    { shape: "shaft at the first probe", x: 2300, y: 100, sampled: [] },
+    { shape: "shaft between probes", x: 2300, y: 250, sampled: [] },
+    { shape: "shaft touching the first probe", x: 2300, y: 50, sampled: [] },
+    { shape: "shaft at the second probe", x: 2300, y: 400, sampled: [] },
+    { shape: "notch between probes", x: 0, y: 250, sampled: [] },
+  ])("checks the continuous floor behind a buried-slab exit with a $shape", ({ x, y, sampled }) => {
+    const model = underDoor(projected(), 750, -500);
+    const slab = model.elements.floor;
+    if (slab?.kind !== "slab") throw new Error("Missing floor");
+    const outline = x ? [...slab.outline] : [
+      ...slab.outline, { x: 0, y: 350 }, { x: 2800, y: 350 }, { x: 2800, y }, { x: 0, y },
+    ];
+    const holes = x ? [[{ x, y }, { x: x + 400, y }, { x: x + 400, y: y + 100 }, { x, y: y + 100 }]] : [];
+    const cut = runCmds(model, [{
+      type: "set_element_placement", elementId: "floor",
+      placement: { kind: "area", levelId: "L1", outline, holes, offsetMm: 0, vertical: "top" },
+    }]);
+    const r = evaluateEgressPhotometrics(cut, { gridSpacingFt: 2, exitDoorIds: ["d1"] });
+    expect(r.coverage.exitDoors.sampled).toEqual(sampled);
+    expect(r.coverage.status).toBe("not_checked");
+  });
+
   it("uses the highest face, including slopes and bottom-justified slabs", () => {
     const model = underDoor(projected(), 750, -500);
     const base = model.elements["pad-base"];
     if (base?.kind !== "slab" || base.placement?.kind !== "area") throw new Error("Missing slab");
     for (const placement of [
+      { ...base.placement, outline: base.placement.outline.slice(1) }, // stale area mirror
       { ...base.placement, vertical: "bottom" as const }, // -500 + 400 = -100 mm, above the floor underside
       { ...base.placement, slope: { directionDeg: 0, rise: 0.3 } }, // -500 + 1400 x 0.3 = -80 mm
       { ...base.placement, slope: { directionDeg: NaN, rise: 0.3 } },

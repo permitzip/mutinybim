@@ -1,10 +1,13 @@
 import {
+  areaPlacementMatchesOutline,
   elementsOfKind,
   findLevelByName,
   normalizeLevelName,
   outlineAreaMm2,
+  planRings,
   pointInPolygon2D,
   polygonOverlapAreaMm2,
+  segmentInsidePlanRings,
   slabTopRange,
   spaceOutlines,
   type Level,
@@ -747,12 +750,13 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string, exitDoo
     });
     const slabs = (slabsByLevel.get(groundLevel.id) ?? []).map((slab) => {
       const p = slab.placement;
-      const resolved = p?.kind === "area" && p.levelId === groundLevel.id && Number.isFinite(p.offsetMm)
+      const resolved = exitDoors && p?.kind === "area" && p.levelId === groundLevel.id && Number.isFinite(p.offsetMm)
+        && areaPlacementMatchesOutline(slab.outline, p)
         && (!p.slope || (Number.isFinite(p.slope.directionDeg) && Number.isFinite(p.slope.rise)))
         && ["top", "center", "bottom"].includes(p.vertical) && Number.isFinite(slab.thickness) && slab.thickness > 0;
       const range = resolved ? slabTopRange(slab) : undefined;
       const floor = range?.lowMm === 0 && range.highMm === 0;
-      return { ...footprint(slab.outline), high: range?.highMm, floor, slab };
+      return { ...footprint(slab.outline), high: range?.highMm, rings: floor ? planRings(slab) : null, thickness: slab.thickness };
     });
     const allFootprints = groundSpaces.concat(slabs);
     const hasLowerSlabs = slabs.some((s) => s.high !== undefined && s.high < 0);
@@ -780,18 +784,23 @@ function collectAutoEgressZones(model: ModelState, levelFilter?: string, exitDoo
       // Require a room and a continuous level slab behind the marked exit. Retain
       // shallow transitions, touching slabs and uncertain elevations as conflicts.
       const markedExit = exitDoors && op.values?.["architecture.is_external"] === true && host.values?.["architecture.is_external"] === true;
-      const behind = (side: number, f: ReturnType<typeof footprint>) =>
-        [900, 1200].every((mm) => contains(f, op.position.x + side * nx * mm, op.position.y + side * ny * mm));
-      const roomBehind = (side: number) => groundSpaces.some((f) => behind(side, f));
+      const probe = (mm: number) => ({ x: op.position.x + nx * mm, y: op.position.y + ny * mm });
+      const backingProbes = (side: number) => [probe(side * 900), probe(side * 1200)] as const;
+      const roomBehind = (side: number) => {
+        const probes = backingProbes(side);
+        return groundSpaces.some((f) => probes.every((p) => contains(f, p.x, p.y)));
+      };
       let footprints = allFootprints;
       if (markedExit && hasLowerSlabs) {
         const a = roomBehind(1);
         if (a !== roomBehind(-1)) {
+          const [near, far] = backingProbes(a ? 1 : -1);
           let depth = 0;
           for (const f of slabs) {
-            if (!f.floor || !behind(a ? 1 : -1, f)) continue;
-            const p = f.slab.placement;
-            if (p?.kind === "area" && !p.holes?.length) depth = Math.max(depth, f.slab.thickness);
+            if (!f.rings || !contains(f, near.x, near.y)) continue;
+            // A notch or shaft between probes breaks continuity. A remote opening does not.
+            if (!segmentInsidePlanRings(f.rings, near, far)) continue;
+            depth = Math.max(depth, f.thickness);
           }
           if (depth > 0) footprints = groundSpaces.concat(slabs.filter((s) => s.high === undefined || !Number.isFinite(s.high) || s.high >= -depth));
         }
