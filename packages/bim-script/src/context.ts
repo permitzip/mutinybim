@@ -11,8 +11,10 @@ import {
   partTravelContact,
   type PartTravelContact,
   dependsOn,
+  describedRecordWords,
   directTouchedIdsOf,
   lastResortFittingWords,
+  liveSheetById,
   elementsOfKind,
   executeCommand,
   isEditBatchCommand,
@@ -20,6 +22,7 @@ import {
   missingInputsOf,
   modelSetupHostPacks,
   proposersFor,
+  recordsDescribing,
   readActiveCodeAdoptions,
   runProposer,
   storybookIndex,
@@ -267,7 +270,8 @@ export interface ScriptContext {
    * What applying this run's edits so far would do, read from the staged
    * steps and the working copy, never from the label: added, changed and
    * deleted elements grouped by family (delete, export, sign-off, geometry,
-   * property, create, revert) with a bounded before → after sample, and
+   * property, create, revert) with a bounded sample (moves, turns and
+   * resizes in the model’s units; other values before → after), and
    * flags for deletes, file exports and bulk changes. The same summary the
    * preview (`consequences`) and the person's approval show; covers what
    * the script's reads brought in. The run's work note, recorded when the
@@ -839,7 +843,8 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         throw new ScriptRunError('ctx.render requires { kind: "sheet" | "view", targetId, label }.');
       }
       const cleanLabel = (request.label ?? "").trim().slice(0, 160) || `${request.kind} ${request.targetId}`;
-      renders.push({ ...request, targetId: request.targetId.trim(), label: cleanLabel });
+      const sheet = request.kind === "sheet" ? liveSheetById(working, request.targetId) : undefined;
+      renders.push({ ...request, targetId: sheet?.id ?? request.targetId.trim(), label: cleanLabel });
     },
     export(request) {
       readsOnly("ctx.export");
@@ -874,7 +879,7 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
           : scope.kind === "view"
             ? { kind: "view" as const, viewId: scope.viewId.trim() }
             : scope.kind === "sheet"
-              ? { kind: "sheet" as const, sheetId: scope.sheetId.trim() }
+              ? { kind: "sheet" as const, sheetId: liveSheetById(working, scope.sheetId)?.id ?? scope.sheetId.trim() }
               : scope.kind === "sheets"
                 ? { kind: "sheets" as const, sheetIds: [...scope.sheetIds] }
                 : scope.kind === "elements"
@@ -991,7 +996,10 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
         const words = withPackSet(input.packs, () => pinnedReadMissingWords(id, input.slice, activePackSet(), input.carriedAddOns)) ?? `No add-on read "${id}" on this model. ctx.reads() lists them`;
         throw new ScriptRunError(`${words}${missingTradesWords(input.slice)}.`);
       }
-      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, { holdsAll: (kind) => sliceHoldsAll(input.slice, kind) }));
+      const out: unknown = withPackSet(input.packs, () => def.run(working, readInput ?? {}, {
+        complete: input.slice.complete === true,
+        holdsAll: (kind) => sliceHoldsAll(input.slice, kind),
+      }));
       if (isRefusal(out)) throw new ScriptRunError(`${def.label}: ${out.refused}`);
       return out as T;
     },
@@ -1111,6 +1119,12 @@ export async function runScript(definition: ScriptDefinition, input: RunScriptIn
       // so the preview shows it rather than the model quietly missing a connection.
       if (step.type === "connect_into" && result.summary && result.summary.length > 1) {
         ctx.report(`Step ${n} (connect_into): not all connected`, result.summary.join(". "));
+      }
+      // Records about something this step deleted, kept or gone with it: said in the preview, never silent.
+      const about = step.type === "delete_elements" ? recordsDescribing(priorElements, new Set(result.removedIds), new Set(step.ids)) : [];
+      if (about.length > 0) {
+        const words = (gone: boolean) => about.filter((el) => (working.elements[el.id] === undefined) === gone).map(describedRecordWords);
+        ctx.report(`Step ${n} (delete_elements): records about what it deleted`, { deletedToo: words(true), keptWithoutIt: words(false) });
       }
       // A resize stretch whose end was on a tap moved that end clear of it; say where it went.
       const movedOffTap = step.type === "resize_stretch" ? (result.summary ?? []).filter((line) => / of the stretch at .* was on the /.test(line)) : [];

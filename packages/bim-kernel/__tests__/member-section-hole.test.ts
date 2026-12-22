@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  memberSectionAreaMm2, memberSectionHoleOutline, netSectionProperties, sectionHoleProblem, sectionProperties,
+  hollowRectangleSection, memberSectionAreaMm2, memberSectionHoleOutline, netSectionProperties, sectionHoleProblem, sectionProperties,
   type BimElement, type SectionPoint,
 } from "../src";
 
@@ -16,6 +16,39 @@ const beam = (extra: Record<string, unknown>) => ({ kind: "beam", id: "b", width
 const column = (extra: Record<string, unknown>) => ({ kind: "column", id: "c", size: { x: 200, y: 100 }, sectionOutline: OUTER, ...extra }) as unknown as BimElement;
 
 describe("net section properties", () => {
+  it("rejects invalid boundaries before subtracting or dividing", () => {
+    const repeated = [...OUTER, OUTER[0]!];
+    expect(sectionHoleProblem(repeated, CENTRED)).toMatch(/outline is invalid/);
+    expect(() => netSectionProperties(repeated)).toThrow(RangeError);
+    expect(() => netSectionProperties(OUTER, OUTER)).toThrow(/touch/);
+    expect(() => netSectionProperties(OUTER, rect(120, 140, 10, 30))).toThrow(/inside/);
+    expect(memberSectionHoleOutline(column({ sectionHole: [null, null, null] }))).toBeNull();
+  });
+
+  it("rejects an edge through a notch even when every corner is inside", () => {
+    const notched = [[0, 0], [8, 0], [8, 8], [6, 8], [6, 2], [2, 2], [2, 8], [0, 8]].map(([x, y]) => ({ x: x!, y: y! }));
+    expect(sectionHoleProblem(notched, rect(1, 7, 4, 6))).toMatch(/cross/);
+  });
+
+  it("retains the small section's centroidal moments near the coordinate limit", () => {
+    const solid = rect(19996, 20000, 19996, 20000);
+    const props = netSectionProperties(solid, rect(19997, 19999, 19997, 19999));
+    expect(props.areaMm2).toBe(12);
+    expect(props.cxMm).toBe(19998);
+    expect(props.cyMm).toBe(19998);
+    expect(props.ixMm4).toBeCloseTo(20, 9);
+    expect(props.iyMm4).toBeCloseTo(20, 9);
+    expect(sectionProperties(solid).ixMm4).toBeCloseTo(256 / 12, 9);
+    // Off-centre fractional corners exposed cancellation in origin-based subtraction.
+    const offset = rect(19996.1, 19999.3, 19996.3, 19998.7);
+    const shifted = offset.map(p => ({ x: p.x - 19998, y: p.y - 19998 }));
+    const near = netSectionProperties(rect(-2, 2, -2, 2), shifted);
+    const far = netSectionProperties(solid, offset);
+    expect(far.areaMm2).toBeCloseTo(near.areaMm2, 9);
+    expect(far.ixMm4).toBeCloseTo(near.ixMm4, 9);
+    expect(far.iyMm4).toBeCloseTo(near.iyMm4, 9);
+  });
+
   it("a solid section is unchanged: the same area and moment the solid function gives", () => {
     const net = netSectionProperties(OUTER);
     const solid = sectionProperties(OUTER);
@@ -107,4 +140,20 @@ describe("a member's void", () => {
     // A void that isn't inside the outline is ignored, so the member is the solid it was.
     expect(memberSectionAreaMm2(beam({ sectionHole: [{ x: 500, y: 0 }, { x: 600, y: 0 }, { x: 600, y: 50 }] }))).toBeCloseTo(20000, 6);
   });
+});
+
+it("builds the same rectangular ring about its centre or below its top edge", () => {
+  const size = { widthMm: 100, depthMm: 200, wallMm: 5 };
+  for (const verticalDatum of ["center", "top"] as const) {
+    const section = hollowRectangleSection({ ...size, verticalDatum });
+    if (!section) throw new Error("Expected a hollow section");
+    const { outline, sectionHole, areaMm2 } = section;
+    const top = verticalDatum === "top" ? 0 : 100;
+    expect(Math.max(...outline.map(p => p.y))).toBe(top);
+    expect(Math.max(...sectionHole.map(p => p.y))).toBe(top - 5);
+    expect(areaMm2).toBe(2900);
+    expect(netSectionProperties(outline, sectionHole).areaMm2).toBe(areaMm2);
+  }
+  for (const wallMm of [0, -1, 50, 60, Infinity, NaN]) expect(hollowRectangleSection({ ...size, wallMm })).toBeNull();
+  expect(hollowRectangleSection({ ...size, depthMm: 10 })).toBeNull();
 });

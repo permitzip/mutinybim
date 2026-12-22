@@ -10,7 +10,7 @@ import type { TrackedReader } from "../model";
 import { OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingWallFit } from "../hosting/rows";
 import { hostedIds } from "../qto/hosted";
 import { SURFACE_BIND_TARGETS, type GeometricPlacement, type LinePlacement, type PointPlacement, type SurfaceBinding } from "../placement/geometric";
-import { surfaceFaceRow } from "../surfaces/faces";
+import { bindingFaceRow } from "../surfaces/faces";
 import { MIN_TIED_HEIGHT_MM, tiedHeightMm, topTieRow } from "../placement/top-tie";
 import { areaOf } from "../placement/geometric-math";
 import { areaHolesProblem } from "../placement/area-holes";
@@ -98,7 +98,7 @@ export function checkSurfaceBindings(reader: TrackedReader, kind: string, name: 
     if (b?.elementId === undefined) continue;
     const found = reader.find(b.elementId);
     if (!found) refuse("element_not_found", `${b.elementId} isn't in this model, so ${name} can't run to it`, [id]);
-    if (!surfaceFaceRow(found.kind)) refuse("invalid_value", `${b.elementId} is a ${found.kind.replace(/_/g, " ")}; it has no top or underside to run to (floors, ceilings and roofs do)`, [id, found.id]);
+    if (!bindingFaceRow(found.kind)) refuse("invalid_value", `${b.elementId} is a ${found.kind.replace(/_/g, " ")}; it has no top or underside to run to (floors, ceilings and roofs do)`, [id, found.id]);
   }
 }
 
@@ -146,7 +146,7 @@ const common = {
   /** A sloped beam: its end's offset above the level, mm, when it differs from the start's (`baseOffsetMm`). Beams drawn one at a time only. */
   endOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
   /**
-   * Beams and columns: the member's own cross-section, one closed outline with no holes, mm (`elements/member-section.ts`).
+   * Beams and columns: the member's own cross-section, one closed outer ring and an optional sectionHole, mm (`elements/member-section.ts`).
    * A beam's is across its line (x to its left, y up, top at 0); a column's is its plan around its point. Its box is the
    * member's width and depth, so `size` may be left out; one given must match it.
    */
@@ -635,6 +635,17 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
   return el;
 }
 
+// Preserve Math.round's tie toward +infinity on the section's 0.01 mm grid. At a half step
+// inch conversion can place +66.675 just below the tie, shrinking a 133.35 mm bore on both sides.
+function sectionCoordinate(mm: number): number {
+  const scaled = mm * 100;
+  return Math.round(scaled + 2 * Number.EPSILON * Math.abs(scaled)) / 100;
+}
+
+function sectionPoint(q: SectionPoint): SectionPoint {
+  return { x: sectionCoordinate(q.x), y: sectionCoordinate(q.y) };
+}
+
 /**
  * A beam's or column's own section outline as it will be stored (counterclockwise, rounded to 0.01 mm) with its box,
  * or null when none is given. Refused on any other kind, when it isn't one simple outline, or when a stated width or
@@ -642,17 +653,17 @@ function draw(d: Draft, id: string, level: Level, input: Common, placement: Draw
  */
 function checkedSectionOutline(d: Draft, input: Common, size: { readonly widthMm?: number; readonly depthMm?: number }, eid: ElementId): { readonly points: readonly SectionPoint[]; readonly hole?: readonly SectionPoint[]; readonly widthMm: number; readonly depthMm: number } | null {
   if (input.sectionOutline === undefined) return null;
-  const points = counterClockwise(input.sectionOutline.map((q) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 })));
+  const points = counterClockwise(input.sectionOutline.map(sectionPoint));
   const problem = sectionOutlineProblem(points);
   if (problem) refuse("invalid_value", `${article(words(input.kind))}'s ${problem.replace(/^a /, "")}`, [eid]);
   const box = sectionOutlineBox(points);
-  const widthMm = Math.round(box.width * 100) / 100;
-  const depthMm = Math.round(box.depth * 100) / 100;
+  const widthMm = sectionCoordinate(box.width);
+  const depthMm = sectionCoordinate(box.depth);
   for (const [stated, own, what] of [[size.widthMm, widthMm, "width"], [size.depthMm, depthMm, "depth"]] as const) {
     if (stated !== undefined && Math.abs(stated - own) > SECTION_BOX_MATCH_MM) refuse("invalid_value", `The section outline is ${lengthText(own, unitSystemOf(d.reader.model))} in ${what}, not the ${lengthText(stated, unitSystemOf(d.reader.model))} given; leave size out and the outline sets it`, [eid]);
   }
   if (input.sectionHole === undefined) return { points, widthMm, depthMm };
-  const hole = counterClockwise(input.sectionHole.map((q) => ({ x: Math.round(q.x * 100) / 100, y: Math.round(q.y * 100) / 100 })));
+  const hole = counterClockwise(input.sectionHole.map(sectionPoint));
   const holeProblem = sectionHoleProblem(points, hole);
   if (holeProblem) refuse("invalid_value", `${article(words(input.kind))}'s section void is not valid: ${holeProblem}`, [eid]);
   return { points, hole, widthMm, depthMm };

@@ -19,6 +19,7 @@ export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
 export * from "./derived-id";
+export { isReadonlyArray } from "./is-readonly-array";
 export { editDistance } from "./edit-distance";
 export * from "./part-commands";
 export { planWallFacePartCopy, wallFacePartCopyInputSchema, type WallFacePartCopyBasis, type WallFacePartCopyInput, type WallFacePartCopyOptions, type WallFacePartCopyPlan } from "./part-model/storey-wall-face-copy";
@@ -61,6 +62,7 @@ export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
 export * from "./schedules/definition";
+export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.
 export * from "./schedules/paper";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
@@ -69,6 +71,7 @@ export * from "./layout/one-line";
 export * from "./drawing/views";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
+export { hasPartPlanSymbol } from "./drawing/part-outline";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
 export * from "./drawing/print-hash";
@@ -251,7 +254,7 @@ export type { Perimeter } from "./propose/perimeter";
 export * from "./catalog/entry-point";
 export * from "./layout/diagram-layout-point";
 export * from "./layout/view-graphics-point";
-export { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, partPlanOutline, type BatchedClearanceZone, type DrawPartSymbolOptions, type FillFn, type PartLabelBox, type PartLabelStore, type PlanOutline } from "./drawing/runs";
+export { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, partPlanOutline, type BatchedClearanceZone, type DrawPartSymbolOptions, type FillFn, type PartLabelBox, type PartLabelStore, type PlanOutline } from "./drawing/runs";
 export type * from "./connections/faces";
 export type * from "./registry/kind-row-faces";
 export { kindRowFaceProblems } from "./registry/kind-row-faces";
@@ -275,6 +278,7 @@ export * from "./diagrams/selection";
 // Contract 1.12.0 (round 14 wave 0): add-on library rows, the diagram layout row reader,
 // rated segments that don't bound rooms, tap offsets across a face and parts inserted on a run.
 export * from "./library/rows-point";
+export * from "./library/schedule-templates";
 export { layoutRowFor } from "./diagrams/evaluate";
 export * from "./routing/insert-part";
 export * from "./registry/class-plan-graphics-point";
@@ -292,6 +296,7 @@ export { openingBottomOffsetMm, hostVoidsOf, voidAreaM2, hostSolidBlocks, planGa
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
 export { hostedIds } from "./qto/hosted";
+export { describedRecordWords, recordsDescribing } from "./kinds/describes";
 export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";
@@ -338,6 +343,7 @@ export * from "./analysis/weather-asset";
 export * from "./requirements/scenario";
 // Generic 1D/2D piecewise-linear lookup tables (`TableLookup`).
 export * from "./math/table-lookup";
+export * from "./math/complete-sum";
 export * from "./performance";
 export * from "./part-model/sections";
 export * from "./part-model/schematic";
@@ -348,6 +354,7 @@ export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export * from "./model-change";
 export * from "./graph/model-diff";
 export * from "./drawing/sheet-impact";
 export * from "./graph/unified-storybook";

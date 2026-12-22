@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command, ModelState, ScheduleDefinitionV2, SectionPoint } from "@permitzip/bim-kernel";
+import { hollowRectangleSection, type Command, type ModelState, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 
 /**
  * S-510: square and rectangular steel tubes (HSS) drawn hollow.
@@ -27,7 +27,6 @@ const IN = 25.4;
 const X0 = 780_000;
 const Y0 = 400_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
-const p = (x: number, y: number): SectionPoint => ({ x: Math.round(x * IN * 100) / 100, y: Math.round(y * IN * 100) / 100 });
 
 export const HSS_TUBES_GROUP = "group-s510-hss-tubes";
 export const HSS_TUBES_SHEET = "sheet-s510";
@@ -36,16 +35,15 @@ export const HSS_TUBES_SECTION_VIEW = "view-s510-section";
 export const HSS_TUBES_SCHEDULE_VIEW = "view-s510-takeoff";
 export const HSS_TUBE_IDS = { tubeBeam: "s510-tube-beam", bar: "s510-bar", squareColumn: "s510-square-column", rectColumn: "s510-rect-column" } as const;
 
-/** A rectangular tube across a beam's line (x across, top at 0) and its void, a wall `t` in from every face, inches. */
-const beamRing = (w: number, d: number): readonly SectionPoint[] => [p(-w / 2, 0), p(w / 2, 0), p(w / 2, -d), p(-w / 2, -d)];
-const beamVoid = (w: number, d: number, t: number): readonly SectionPoint[] => [p(-w / 2 + t, -t), p(w / 2 - t, -t), p(w / 2 - t, -d + t), p(-w / 2 + t, -d + t)];
-/** The same tube in plan around a column's point. */
-const planRing = (w: number, d: number): readonly SectionPoint[] => [p(-w / 2, -d / 2), p(w / 2, -d / 2), p(w / 2, d / 2), p(-w / 2, d / 2)];
-const planVoid = (w: number, d: number, t: number): readonly SectionPoint[] => [p(-w / 2 + t, -d / 2 + t), p(w / 2 - t, -d / 2 + t), p(w / 2 - t, d / 2 - t), p(-w / 2 + t, d / 2 - t)];
+function tube(width: number, depth: number, wall: number, verticalDatum: "top" | "center") {
+  const profile = hollowRectangleSection({ widthMm: width * IN, depthMm: depth * IN, wallMm: wall * IN, verticalDatum });
+  if (!profile) throw new Error("Invalid S-510 section dimensions");
+  return profile;
+}
 
-export const HSS8X4X1_4_BEAM = { outline: beamRing(4, 8), hole: beamVoid(4, 8, 0.25) } as const;
-export const HSS6X6X3_8_COLUMN = { outline: planRing(6, 6), hole: planVoid(6, 6, 0.375) } as const;
-export const HSS8X4X1_4_COLUMN = { outline: planRing(4, 8), hole: planVoid(4, 8, 0.25) } as const;
+export const HSS8X4X1_4_BEAM = tube(4, 8, 0.25, "top");
+export const HSS6X6X3_8_COLUMN = tube(6, 6, 0.375, "center");
+export const HSS8X4X1_4_COLUMN = tube(4, 8, 0.25, "center");
 
 /** The four members by mark. */
 export const HSS_TUBE_TAKEOFF: ScheduleDefinitionV2 = {
@@ -56,7 +54,7 @@ export const HSS_TUBE_TAKEOFF: ScheduleDefinitionV2 = {
     { id: "qto.length", kind: "field", path: "qto.length", heading: "LENGTH" },
     { id: "qto.volume", kind: "field", path: "qto.volume", heading: "STEEL", total: true },
   ],
-  filters: [{ path: "mark", op: "contains", value: "HT-" }],
+  filters: [{ path: "group_id", op: "equals", value: HSS_TUBES_GROUP }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: true,
@@ -69,10 +67,10 @@ export const HSS_TUBE_TAKEOFF: ScheduleDefinitionV2 = {
 export function showcaseHssTubes(): readonly Command[] {
   const top = Math.round(10 * FT);
   return [
-    { type: "create_element", elementId: HSS_TUBE_IDS.tubeBeam, levelId: "L1", kind: "beam", classId: "struct.beam_steel", label: "HSS8X4X1/4", placement: { kind: "line", start: at(0, 0), end: at(12, 0) }, baseOffsetMm: top, sectionOutline: [...HSS8X4X1_4_BEAM.outline], sectionHole: [...HSS8X4X1_4_BEAM.hole], values: { mark: "HT-B1" } },
+    { type: "create_element", elementId: HSS_TUBE_IDS.tubeBeam, levelId: "L1", kind: "beam", classId: "struct.beam_steel", label: "HSS8X4X1/4", placement: { kind: "line", start: at(0, 0), end: at(12, 0) }, baseOffsetMm: top, sectionOutline: [...HSS8X4X1_4_BEAM.outline], sectionHole: [...HSS8X4X1_4_BEAM.sectionHole], values: { mark: "HT-B1" } },
     { type: "create_element", elementId: HSS_TUBE_IDS.bar, levelId: "L1", kind: "beam", classId: "struct.beam_steel", label: "8x4 bar", placement: { kind: "line", start: at(0, 6), end: at(12, 6) }, baseOffsetMm: top, sectionOutline: [...HSS8X4X1_4_BEAM.outline], values: { mark: "HT-B2" } },
-    { type: "create_element", elementId: HSS_TUBE_IDS.squareColumn, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(20, 0) }, size: { heightMm: top }, sectionOutline: [...HSS6X6X3_8_COLUMN.outline], sectionHole: [...HSS6X6X3_8_COLUMN.hole], values: { mark: "HT-C1" } },
-    { type: "create_element", elementId: HSS_TUBE_IDS.rectColumn, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(20, 6), rotationDeg: 30 }, size: { heightMm: top }, sectionOutline: [...HSS8X4X1_4_COLUMN.outline], sectionHole: [...HSS8X4X1_4_COLUMN.hole], values: { mark: "HT-C2" } },
+    { type: "create_element", elementId: HSS_TUBE_IDS.squareColumn, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(20, 0) }, size: { heightMm: top }, sectionOutline: [...HSS6X6X3_8_COLUMN.outline], sectionHole: [...HSS6X6X3_8_COLUMN.sectionHole], values: { mark: "HT-C1" } },
+    { type: "create_element", elementId: HSS_TUBE_IDS.rectColumn, levelId: "L1", kind: "column", classId: "struct.column_steel", material: "steel", placement: { kind: "point", position: at(20, 6), rotationDeg: 30 }, size: { heightMm: top }, sectionOutline: [...HSS8X4X1_4_COLUMN.outline], sectionHole: [...HSS8X4X1_4_COLUMN.sectionHole], values: { mark: "HT-C2" } },
   ];
 }
 
@@ -113,7 +111,7 @@ export function showcaseHssTubesSheet(model: ModelState): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "HSS TUBE BASIS", bold: true }] },
         { runs: [{ text: "1. EACH TUBE IS ITS OUTSIDE OUTLINE WITH A VOID INSIDE IT. IT IS DRAWN HOLLOW, CUT AS A RING AND MEASURED BY ITS NET AREA × LENGTH." }] },
-        { runs: [{ text: "2. CORNERS ARE SQUARE AND THE WALL IS THE NOMINAL WALL. A ROLLED TUBE'S ROUNDED CORNERS ARE NOT DRAWN, AND A DESIGN WALL IS A SMALLER FIGURE FOR CAPACITY. A LICENSED ENGINEER CONFIRMS BOTH." }] },
+        { runs: [{ text: "2. CORNERS ARE SQUARE AND THE WALL IS THE NOMINAL WALL. A ROLLED TUBE'S ROUNDED CORNERS ARE NOT DRAWN, AND DESIGN WALL THICKNESS AND CAPACITY DEPEND ON THE PRODUCT STANDARD." }] },
         { runs: [{ text: "3. NO WEIGHT IS GIVEN: THESE MEMBERS NAME NO CATALOGUE SECTION." }] },
         { runs: [{ text: "4. SYNTHETIC DEMONSTRATION MEMBERS, NOT FOR CONSTRUCTION." }] },
       ],

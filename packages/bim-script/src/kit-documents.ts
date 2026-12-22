@@ -84,6 +84,7 @@ import {
   isCalibrated,
   underlayHostLevelId,
   fieldProviderRegistry,
+  scheduleTemplatesOf,
   SCHEDULE_CATEGORIES,
   layoutOneLine,
   modelAabb,
@@ -301,7 +302,7 @@ import {
   type FormatStandardNoteOptions,
 } from "./standard-notes";
 import { drafting, type DetailViewSpec } from "./kit-drafting";
-import { resolveSheetElement } from "./sheet-reference";
+import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
 import { clarificationEvidenceReview, type ClarificationEvidenceReview, type ClarificationEvidenceReviewSpec } from "./clarification-evidence";
@@ -358,6 +359,8 @@ export interface ScheduleSpec {
   readonly title?: string;
   /** False: combine matching rows into grouped rows with a count column (default true). */
   readonly itemize?: boolean;
+  /** False omits the automatic Count on combined rows. Explicit count fields are always kept. */
+  readonly showAutoCount?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
   readonly graphics?: SheetTableGraphics;
   /** Optional footer notes printed below the schedule table / grand totals. */
@@ -398,6 +401,8 @@ export interface ClassScheduleSpec {
    * rule); any other column shows the members' shared value, or `<varies>` when they differ.
    */
   readonly itemize?: boolean;
+  /** False omits the automatic Count on combined rows. Explicit count fields are always kept. */
+  readonly showAutoCount?: boolean;
   /** Include subclasses of each class (default yes). */
   readonly includeSubclasses?: boolean;
   /** Optional shared sheet table graphics overrides (border, dividers, headerFill, zebraStripe, titleAlign, textSizeMm, maxWidthMm, cellPaddingMm). */
@@ -659,26 +664,6 @@ function mergeDiagramHints(spec: { readonly hints?: DiagramHints } & DiagramPagi
     ...(spec.sheetNumbers !== undefined ? { sheetNumbers: [...spec.sheetNumbers] } : {}),
   };
   return Object.keys(merged).length > 0 ? merged : undefined;
-}
-
-function detailOwnerIdIn(model: Pick<ModelState, "elements">, ownerRef: string): string {
-  const direct = model.elements[ownerRef];
-  if (direct && !("deleted" in direct && direct.deleted) && (direct.kind === "view" || direct.kind === "sheet")) {
-    return direct.id;
-  }
-  const key = ownerRef.trim().toLowerCase();
-  const namedView = Object.values(model.elements).find(
-    (e): e is ViewElement => e.kind === "view" && !e.deleted && e.name.trim().toLowerCase() === key,
-  );
-  if (namedView) return namedView.id;
-  const namedSheet = Object.values(model.elements).find(
-    (e): e is Sheet =>
-      e.kind === "sheet" &&
-      !e.deleted &&
-      (e.number.trim().toLowerCase() === key || e.title.trim().toLowerCase() === key),
-  );
-  if (namedSheet) return namedSheet.id;
-  throw new ScriptRunError(`No detail view or sheet "${ownerRef}" in what the script reads (give its id, or add views/sheets to reads.kinds).`);
 }
 
 /** A form schedule (a panel's, a switchboard's, a feeder list): the add-on's built-in form, filled from the model. */
@@ -1155,6 +1140,7 @@ export interface TitleBlockGraphicSlotSpec {
 export type TitleBlockSlotSpec = Exclude<TitleBlockSlot, { readonly kind: "graphic" }> | TitleBlockGraphicSlotSpec;
 
 export interface TitleBlockDefinitionSpec {
+  readonly borderStyles?: TitleBlockDefinition["borderStyles"];
   readonly alignmentGuides?: TitleBlockDefinition["alignmentGuides"];
   readonly paperName?: string;
   readonly paper?: { readonly width: TitleBlockLength; readonly height: TitleBlockLength };
@@ -1381,6 +1367,7 @@ function buildTitleBlockDefinition(spec: TitleBlockDefinitionSpec): TitleBlockDe
   };
   return titleBlockDefinitionSchema.parse({
     schema: 1,
+    ...(spec.borderStyles ? { borderStyles: spec.borderStyles } : {}),
     ...(spec.alignmentGuides ? { alignmentGuides: spec.alignmentGuides } : {}),
     paperName: spec.paperName ?? "ARCH D",
     paperMm,
@@ -2175,21 +2162,6 @@ function viewIn(model: Pick<ModelState, "elements">, ref: string, what: string):
   return named;
 }
 
-function sheetIn(model: Pick<ModelState, "elements">, ref: string): Sheet {
-  const direct = model.elements[ref];
-  if (direct?.kind === "sheet" && !direct.deleted) return direct;
-  const key = ref.trim().toLowerCase();
-  const hit = Object.values(model.elements).find(
-    (e): e is Sheet => e.kind === "sheet" && !e.deleted && (e.number.trim().toLowerCase() === key || e.title.trim().toLowerCase() === key),
-  );
-  if (!hit) throw new ScriptRunError(`No sheet "${ref}" in what the script reads.`);
-  return hit;
-}
-
-function sheetIdIn(model: Pick<ModelState, "elements">, ref: string): string {
-  return sheetIn(model, ref).id;
-}
-
 /** A name the kernel would refuse for its length, refused here in words that give the limit. */
 function nameFits(what: string, value: string, max: number): void {
   const n = value.trim().length;
@@ -2258,6 +2230,23 @@ function sheetSummaryOf(model: ModelState, sheet: Sheet): SheetSummary {
   };
 }
 
+interface TemplateScheduleSpec {
+  readonly template: string;
+  readonly name: string;
+  readonly filters?: readonly ScheduleFilter[];
+  readonly id?: string;
+}
+
+const TEMPLATE_OPTIONS = knownOptionKeys<TemplateScheduleSpec>({ template: true, name: true, filters: true, id: true });
+
+function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
+  assertKnownOptions(spec, TEMPLATE_OPTIONS, "documents.schedule (template form)");
+  const template = scheduleTemplatesOf().find((row) => row.id === spec.template);
+  if (!template) throw new ScriptRunError(`No enabled schedule template "${spec.template}". Choose an id from documents.scheduleTemplates(ctx).`);
+  const { definition } = template;
+  return { ...definition, name: spec.name, filters: [...definition.filters, ...(spec.filters ?? [])] };
+}
+
 const columnId = (path: string) => path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0, 80) || "column";
 
 function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefinitionV2 {
@@ -2282,6 +2271,7 @@ function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefini
     groups: [...(spec.groups ?? [])],
     grandTotals: spec.totals ?? false,
     itemize: spec.itemize ?? true,
+    ...(spec.showAutoCount === false ? { showAutoCount: false } : {}),
     presentation: { kind: "list" as const },
     display: { textSizeMm: 2.38, emptyText: "NONE", ...(spec.graphics ? { graphics: spec.graphics } : {}) },
     ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
@@ -2982,7 +2972,7 @@ export const documents = {
    */
   proofSheet(ctx: ScriptContext, sheet: string, spec: ProofSheetSpec = {}): ProofSheetReport {
     return onCompleteWorking(ctx, "documents.proofSheet", (model) => {
-      const r = kernelSheetProof(model, sheetIdIn(model, sheet), {
+      const r = kernelSheetProof(model, resolveSheetElement(ctx, model, sheet).id, {
         ...(spec.projectName !== undefined ? { projectName: spec.projectName } : {}),
         ...(spec.labelsOnly !== undefined ? { labelsOnly: spec.labelsOnly } : {}),
       });
@@ -3098,7 +3088,7 @@ export const documents = {
   },
   /** Visible title block guides in paper mm. Hidden sheets have no snap targets. */
   alignmentGuides(ctx: ScriptContext, sheet: string): AlignmentGrid | null {
-    return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(sheetIn(model, sheet)));
+    return onWorking(ctx, "documents.alignmentGuides", model => sheetAlignmentGuides(resolveSheetElement(ctx, model, sheet)));
   },
   /** A new sheet; returns its id. */
   sheet(ctx: ScriptContext, spec: SheetSpec): string {
@@ -3148,7 +3138,7 @@ export const documents = {
   },
   /** Normalized metadata for one sheet (by id, number, or title), reading `sheet.props` cleanly. */
   inspectSheet(ctx: ScriptContext, sheetRef: string): SheetSummary {
-    return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, sheetIn(model, sheetRef)));
+    return onWorking(ctx, "documents.inspectSheet", (model) => sheetSummaryOf(model, resolveSheetElement(ctx, model, sheetRef)));
   },
   /** Report order honors explicit ranks first. Choose number order to match the sheet browser and printed set. */
   sheets(ctx: ScriptContext, options?: { readonly order: "report" | "number" }): readonly SheetSummary[] {
@@ -3880,7 +3870,7 @@ export const documents = {
     return viewportId;
   },
   placePdf(ctx: ScriptContext, sheet: string, spec: SheetPdfSpec): string {
-    const ownerId = onWorking(ctx, "documents.placePdf", model => sheetIdIn(model, sheet));
+    const ownerId = onWorking(ctx, "documents.placePdf", model => resolveSheetElement(ctx, model, sheet).id);
     const pdf = sheetPdfSchema.parse({
       name: spec.name ?? "PDF", uri: spec.uri, page: spec.page, aspect: spec.aspect, crop: spec.crop ?? FULL_PDF_PAGE,
     });
@@ -3907,7 +3897,7 @@ export const documents = {
    * resolution at that size (300 dpi or more prints crisp).
    */
   placeImage(ctx: ScriptContext, sheet: string, spec: SheetImageSpec): PlacedSheetImage {
-    const sheetId = onWorking(ctx, "documents.placeImage", (model) => sheetIdIn(model, sheet));
+    const sheetId = onWorking(ctx, "documents.placeImage", (model) => resolveSheetElement(ctx, model, sheet).id);
     const read = readInlinePicture(spec.uri, SHEET_IMAGE_MAX_URI_CHARS);
     if ("problem" in read) throw new ScriptRunError(`documents.placeImage: ${read.problem}`);
     const size = pictureFrameMm(
@@ -4003,17 +3993,21 @@ export const documents = {
   editSchedule(ctx: ScriptContext, viewId: string, steps: EditSchedule["steps"]): void {
     ctx.edit({ type: "edit_schedule", viewId, steps });
   },
+  /** Templates supplied by the add-ons enabled on this model. */
+  scheduleTemplates(ctx: ScriptContext) {
+    return onWorking(ctx, "documents.scheduleTemplates", () => scheduleTemplatesOf().map(({ id, addon, name, description }) => ({ id, addon, name, description })));
+  },
   /**
    * A schedule view; returns its id. Put it on a sheet with `documents.place`.
-   * Give `classes` (rooms, spaces, zones, any class) for the full format, or
+   * Give an enabled `template` id, `classes` for the full format, or
    * `category` for a one-category list.
    */
-  schedule(ctx: ScriptContext, spec: ScheduleSpec | ClassScheduleSpec): string {
-    if (!("classes" in spec)) refuseScheduleCategory(spec.category);
+  schedule(ctx: ScriptContext, spec: ScheduleSpec | ClassScheduleSpec | TemplateScheduleSpec): string {
+    if (!("classes" in spec) && !("template" in spec)) refuseScheduleCategory(spec.category);
     const viewId = spec.id ?? ctx.id("schedule");
     const definition =
-      "classes" in spec
-        ? onWorking(ctx, "documents.schedule", () => classDefinition(spec, spec.name))
+      "template" in spec || "classes" in spec
+        ? onWorking(ctx, "documents.schedule", () => "template" in spec ? templateDefinition(spec) : classDefinition(spec, spec.name))
         : (() => {
             const v1Cols = spec.columns.map((entry, idx) => {
               if (typeof entry === "string") return { field: entry };
@@ -4034,11 +4028,12 @@ export const documents = {
             });
             return {
               ...v1,
+              ...(spec.showAutoCount === false ? { showAutoCount: false } : {}),
               ...(spec.graphics ? { display: { ...v1.display, graphics: spec.graphics } } : {}),
               ...(spec.footerNotes && spec.footerNotes.length > 0 ? { footerNotes: [...spec.footerNotes] } : {}),
             };
           })();
-    if ("classes" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
+    if ("classes" in spec || "template" in spec) onWorking(ctx, "documents.schedule", (model) => openRows(model, definition, viewId));
     ctx.edit({ type: "create_view", viewId, name: spec.name, viewType: "schedule", props: { scheduleV2: definition } });
     return viewId;
   },
@@ -4703,7 +4698,7 @@ export const documents = {
   },
   /** Packs a sheet's viewports into its drawing area (the editor's Arrange), as one edit. Returns how many moved. */
   packSheet(ctx: ScriptContext, sheet: string, spec: PackSheetSpec = {}): { readonly moved: number } {
-    const planned = onWorking(ctx, "documents.packSheet", (model) => sheetLayoutCommand(model, sheetIdIn(model, sheet), { mode: spec.mode ?? "pack", ...(spec.columns ? { columns: spec.columns } : {}), ...(spec.fitScales ? { fitScales: true } : {}), ...(spec.minScale ? { minScale: spec.minScale } : {}), ...(spec.order ? { order: spec.order } : {}), ...(spec.gap ? { gapMm: mm(spec.gap, "Gap") } : {}) }));
+    const planned = onWorking(ctx, "documents.packSheet", (model) => sheetLayoutCommand(model, resolveSheetElement(ctx, model, sheet).id, { mode: spec.mode ?? "pack", ...(spec.columns ? { columns: spec.columns } : {}), ...(spec.fitScales ? { fitScales: true } : {}), ...(spec.minScale ? { minScale: spec.minScale } : {}), ...(spec.order ? { order: spec.order } : {}), ...(spec.gap ? { gapMm: mm(spec.gap, "Gap") } : {}) }));
     if (planned.command) ctx.editSteps(planned.command);
     return { moved: planned.layout.moves.length };
   },
@@ -4711,7 +4706,7 @@ export const documents = {
   diagramKinds(ctx: ScriptContext): readonly { readonly kind: StoredDiagramKind; readonly label: string }[] {
     return onWorking(ctx, "documents.diagramKinds", () => diagramKinds());
   },
-  /** A live diagram view derived from the model by any active pack (`documents.diagramKinds(ctx)` lists available kinds). Returns the view's id. */
+  /** A live diagram view from an active pack. See `documents.diagramKinds(ctx)`. Routed air schematics follow the model units for size and airflow. Returns the view id. */
   diagram(ctx: ScriptContext, spec: LiveDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
     const hints = mergeDiagramHints(spec);
@@ -4795,7 +4790,7 @@ export const documents = {
     });
     ctx.edit({ type: "set_view_properties", viewId, props: { diagram: nextDiagram } });
   },
-  /** A one-line, riser, or live pack diagram in a new drafting view; returns the view's id. Put it on a sheet with `documents.place`. */
+  /** Create a diagram view for `documents.place`. Use "tap_box" for a wireway without a bus. Set `diagram.demolition` to dot the entire static distribution. A one-line draws the lead below a fused disconnect only when it shows downstream equipment. */
   oneLine(ctx: ScriptContext, spec: OneLineDiagramSpec): string {
     const viewId = spec.id ?? ctx.id("view");
     if ("live" in spec) {
@@ -4866,7 +4861,7 @@ export const documents = {
    */
   captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly {
     return onWorking(ctx, "documents.captureDetailAssembly", (model) => {
-      const viewId = detailOwnerIdIn(model, viewRef);
+      const viewId = resolveDrawingOwner(ctx, model, viewRef, "folded").id;
       const slice = sliceOf(ctx);
       // Views created here are complete even when the script starts with no reads.
       if (slice?.elements[viewId] && !opts.itemIds && !sliceHoldsAll(slice, "drawing_item")) {
@@ -4908,7 +4903,7 @@ export const documents = {
         }
       : { x: 0, y: 0 };
     const steps = onWorking(ctx, "documents.placeDetailAssembly", (model) => {
-      const ownerId = detailOwnerIdIn(model, ownerRef);
+      const ownerId = resolveDrawingOwner(ctx, model, ownerRef, "folded").id;
       let assembly: DetailAssemblyDef | undefined;
       if (typeof assemblyId === "string") assembly = detailAssemblyById(assemblyId);
       else {
@@ -4949,7 +4944,7 @@ export const documents = {
    */
   placedDetailState(ctx: ScriptContext, viewRef: string): PlacedDetailState {
     return onWorking(ctx, "documents.placedDetailState", (model) => {
-      const state = detailLocalState(model, detailOwnerIdIn(model, viewRef));
+      const state = detailLocalState(model, resolveDrawingOwner(ctx, model, viewRef, "folded").id);
       return state.state === "none" ? { state: "none" } : { state: state.state, source: state.source };
     });
   },
@@ -4960,7 +4955,7 @@ export const documents = {
    */
   updatePlacedDetail(ctx: ScriptContext, viewRef: string, definition: DetailAssemblyDef, source: DetailSourceInput, opts?: { readonly replaceLocalChanges?: boolean }): { readonly itemCount: number } {
     const planned = onWorking(ctx, "documents.updatePlacedDetail", (model) => {
-      const viewId = detailOwnerIdIn(model, viewRef);
+      const viewId = resolveDrawingOwner(ctx, model, viewRef, "folded").id;
       const state = detailLocalState(model, viewId);
       if (state.state === "none") throw new ScriptRunError("This detail view has no recorded library source, so there is nothing to update. Place a library detail with a source first.");
       if (state.state === "modified" && opts?.replaceLocalChanges !== true) {
@@ -6386,23 +6381,12 @@ export const documents = {
         if (!Array.isArray(rawScope.sheets) || !rawScope.sheets.length || rawScope.sheets.length > MAX_SCRIPT_PDF_SHEETS) {
           throw new ScriptRunError(`Choose 1 to ${MAX_SCRIPT_PDF_SHEETS} sheets for a PDF set.`);
         }
-        const numbers = new Map<string, string>();
-        for (const el of Object.values(model.elements)) {
-          if (el.kind === "sheet" && !el.deleted) {
-            numbers.set(el.number.trim().toLowerCase(), el.id);
-          }
-        }
-        const sheetIds = rawScope.sheets.map(ref => {
-          const key = typeof ref === "string" ? ref.trim() : "";
-          const direct = model.elements[key];
-          const id = direct?.kind === "sheet" && !direct.deleted ? direct.id : numbers.get(key.toLowerCase());
-          if (!id) throw new ScriptRunError(`No sheet "${key}" in what the script reads. Use a sheet id or number.`);
-          return id;
-        });
+        const sheetIds = rawScope.sheets.map(ref =>
+          resolveSheetElement(ctx, model, typeof ref === "string" ? ref : "", " Use a sheet ID or number.", false).id);
         scope = { kind: "sheets", sheetIds };
         defaultLabel = `${sheetIds.length} sheets (PDF)`;
       } else if ("sheet" in rawScope) {
-        const sheetId = sheetIdIn(model, rawScope.sheet);
+        const sheetId = resolveSheetElement(ctx, model, rawScope.sheet).id;
         const s = model.elements[sheetId];
         scope = { kind: "sheet", sheetId };
         defaultLabel = `Sheet ${s && s.kind === "sheet" ? s.number : rawScope.sheet} (${target.toUpperCase()})`;

@@ -1,13 +1,14 @@
-import { triangulateSimplePolygon } from "../drawing/polygon-clip";
-import { areaConvexPieces } from "../placement/area-pieces";
+import { pointInPolygon, triangulateSimplePolygon } from "../drawing/polygon-clip";
+import { areaConvexPieces, signedPolygonArea } from "../placement/area-pieces";
 import type { ConvexLoft } from "../registry/kind-row-faces";
 import { selfIntersects } from "../spaces/space-geometry";
 import type { Beam, BimElement, Column, SectionPoint, Vec2 } from "../types";
 
 /**
  * A beam's or column's own cross-section outline (`sectionOutline`): one closed
- * outline with no holes, in millimetres, in the convention the precast catalogue
- * already draws its sections with.
+ * outer ring in millimetres, in the convention the precast catalogue
+ * already draws its sections with. An optional inner ring uses the same frame
+ * for geometry, clash checks, quantities, drawings and export.
  *
  * - A beam's outline is across its line: `x` to the left of the line, looking
  *   from its start to its end, and `y` up. The top of the section is the
@@ -24,26 +25,57 @@ import type { Beam, BimElement, Column, SectionPoint, Vec2 } from "../types";
  * rectangle of its new size, and undo brings the outline back.
  */
 
-/** Twelve corners of a symmetric, sharp-edged I profile, centred on the origin.
+/** Twelve corners of a symmetric, sharp-edged I profile, centred on x, with the centre or top at y = 0.
  * No catalogue or material is assumed. Rounded or sloping faces need their own outline. */
 export function symmetricISectionOutline(dimensions: {
   readonly widthMm: number;
   readonly depthMm: number;
   readonly webMm: number;
   readonly flangeMm: number;
+  readonly verticalDatum?: "center" | "top";
 }): SectionPoint[] | null {
   const { widthMm, depthMm, webMm, flangeMm } = dimensions;
   if (![widthMm, depthMm, webMm, flangeMm].every((v) => Number.isFinite(v) && v > 0)
     || webMm >= widthMm || 2 * flangeMm >= depthMm) return null;
   const b = widthMm / 2;
   const w = webMm / 2;
-  const h = depthMm / 2;
-  const y = h - flangeMm;
+  // Build from the requested datum directly. Translating a centred outline
+  // afterwards can lose precision in the thickness at the top face.
+  const top = dimensions.verticalDatum === "top" ? 0 : depthMm / 2;
+  const bottom = top - depthMm;
+  const upper = top - flangeMm;
+  const lower = bottom + flangeMm;
   return [
-    { x: -b, y: h }, { x: -b, y }, { x: -w, y }, { x: -w, y: -y },
-    { x: -b, y: -y }, { x: -b, y: -h }, { x: b, y: -h }, { x: b, y: -y },
-    { x: w, y: -y }, { x: w, y }, { x: b, y }, { x: b, y: h },
+    { x: -b, y: top }, { x: -b, y: upper }, { x: -w, y: upper }, { x: -w, y: lower },
+    { x: -b, y: lower }, { x: -b, y: bottom }, { x: b, y: bottom }, { x: b, y: lower },
+    { x: w, y: lower }, { x: w, y: upper }, { x: b, y: upper }, { x: b, y: top },
   ];
+}
+
+/** Sharp-corner rectangular section with a constant wall. The outer ring
+ * runs counterclockwise and the inner one clockwise. No material or design
+ * thickness is inferred. Like the I profile, the datum is the centre or top. */
+export function hollowRectangleSection(dimensions: {
+  readonly widthMm: number;
+  readonly depthMm: number;
+  readonly wallMm: number;
+  readonly verticalDatum?: "center" | "top";
+}): { outline: SectionPoint[]; sectionHole: SectionPoint[]; areaMm2: number } | null {
+  const { widthMm, depthMm, wallMm } = dimensions;
+  if (![widthMm, depthMm, wallMm].every(v => Number.isFinite(v) && v > 0)
+    || 2 * wallMm >= Math.min(widthMm, depthMm)) return null;
+  const top = dimensions.verticalDatum === "top" ? 0 : depthMm / 2;
+  const ring = (inset: number) => {
+    const x = widthMm / 2 - inset;
+    const y0 = top - depthMm + inset;
+    const y1 = top - inset;
+    return [{ x: -x, y: y0 }, { x, y: y0 }, { x, y: y1 }, { x: -x, y: y1 }];
+  };
+  return {
+    outline: ring(0),
+    sectionHole: ring(wallMm).reverse(),
+    areaMm2: 2 * wallMm * (widthMm + depthMm - 2 * wallMm),
+  };
 }
 
 /** Corners one outline may have. A rolled section with its fillets drawn as short lines has about 24. */
@@ -154,23 +186,32 @@ export function counterClockwise(points: readonly SectionPoint[]): readonly Sect
   return Object.freeze((area2(points) < 0 ? [...points].reverse() : [...points]).map((p) => Object.freeze({ x: p.x, y: p.y })));
 }
 
-/** Area, centroid height and centroidal second moment about a horizontal axis of a simple outline (shoelace sums). */
-export function sectionProperties(points: readonly SectionPoint[]): { readonly areaMm2: number; readonly cyMm: number; readonly ixMm4: number } {
-  let a2 = 0;
-  let cy6 = 0;
-  let ix12 = 0;
+/** Polygon moments about a nearby common origin. Normalizing the sign keeps
+ * both windings equivalent without copying the ring or reversing its edges. */
+function ringMoments(points: readonly SectionPoint[], origin: SectionPoint) {
+  let a2 = 0, sx6 = 0, sy6 = 0, ix12 = 0, iy12 = 0;
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
     const q = points[(i + 1) % points.length]!;
-    const c = p.x * q.y - q.x * p.y;
+    const x = p.x - origin.x, y = p.y - origin.y;
+    const u = q.x - origin.x, v = q.y - origin.y;
+    const c = x * v - u * y;
     a2 += c;
-    cy6 += (p.y + q.y) * c;
-    ix12 += (p.y * p.y + p.y * q.y + q.y * q.y) * c;
+    sx6 += (x + u) * c;
+    sy6 += (y + v) * c;
+    ix12 += (y * y + y * v + v * v) * c;
+    iy12 += (x * x + x * u + u * u) * c;
   }
-  const area = a2 / 2;
-  const cy = cy6 / (3 * a2);
-  const ixOrigin = ix12 / 12;
-  return { areaMm2: Math.abs(area), cyMm: cy, ixMm4: Math.abs(ixOrigin - area * cy * cy) };
+  const sign = a2 < 0 ? -1 : 1;
+  return { a: Math.abs(a2) / 2, sx: sign * sx6 / 6, sy: sign * sy6 / 6, ix: sign * ix12 / 12, iy: sign * iy12 / 12 };
+}
+
+/** Area, centroid height and centroidal second moment about a horizontal axis of a simple outline (shoelace sums). */
+export function sectionProperties(points: readonly SectionPoint[]): { readonly areaMm2: number; readonly cyMm: number; readonly ixMm4: number } {
+  const origin = points[0] ?? { x: 0, y: 0 };
+  const m = ringMoments(points, origin);
+  const cy = m.sy / m.a;
+  return { areaMm2: m.a, cyMm: cy + origin.y, ixMm4: Math.abs(m.ix - m.a * cy * cy) };
 }
 
 /**
@@ -220,8 +261,8 @@ export function memberSectionAreaMm2(el: BimElement): number | null {
   const outline = memberSectionOutline(el);
   if (!outline) return null;
   // A valid void is no material: the area is the outline's less the void's.
-  const hole = memberSectionHoleOutline(el);
-  if (hole) return netSectionProperties(outline, hole).areaMm2;
+  const hole = checkedMemberHole(el, outline);
+  if (hole) return hole.netAreaMm2;
   return checkedOutline((el as Beam | Column).sectionOutline!)?.areaMm2 ?? null;
 }
 
@@ -290,24 +331,8 @@ export function extrudeSection(profile: readonly SectionPoint[], start: Vec2, en
     const e0 = vertex(at(a, end, zEnd));
     indices.push(s0, s1, e1, s0, e1, e0);
   }
-  if (hole) {
-    // The void's walls run the other way round, so they face into the void. Both caps are the section less the void.
-    const caps = holeCapTriangles(profile, hole);
-    if (!caps) return null;
-    for (const [a, b] of ringEdges(hole)) {
-      const s0 = vertex(at(b, start, zStart));
-      const s1 = vertex(at(a, start, zStart));
-      const e1 = vertex(at(a, end, zEnd));
-      const e0 = vertex(at(b, end, zEnd));
-      indices.push(s0, s1, e1, s0, e1, e0);
-    }
-    for (const [a, b, c] of caps) {
-      const e = [a, b, c].map((q) => vertex(at(q, end, zEnd)));
-      const f = [a, b, c].map((q) => vertex(at(q, start, zStart)));
-      indices.push(e[0] ?? 0, e[1] ?? 0, e[2] ?? 0, f[0] ?? 0, f[2] ?? 0, f[1] ?? 0);
-    }
-    return { positionsMm, indices };
-  }
+  if (hole) return closeHollowSection(profile, hole, positionsMm, indices,
+    (q) => vertex(at(q, start, zStart)), (q) => vertex(at(q, end, zEnd)));
   // Triangulation returns original coordinates. Keep close profile corners
   // distinct even when a cut flange barely projects beyond its stem.
   const tris = capTriangles(profile);
@@ -334,8 +359,7 @@ export function beamTopZ(el: Beam, floorMm: number, depthMm: number): { readonly
  * height the outline was drawn at. Every path that places a beam's outline (its drawn body, its IFC sweep) goes
  * through this, so an outline drawn from −100 to +50 mm is placed the same way everywhere.
  */
-export function beamSectionFromTop(outline: readonly SectionPoint[]): readonly SectionPoint[] {
-  const top = sectionOutlineBox(outline).maxY;
+export function beamSectionFromTop(outline: readonly SectionPoint[], top = sectionOutlineBox(outline).maxY): readonly SectionPoint[] {
   return top === 0 ? outline : outline.map((q) => ({ x: q.x, y: q.y - top }));
 }
 
@@ -346,28 +370,26 @@ export function beamSectionMesh(el: Beam, floorMm: number): SectionMesh | null {
   const box = sectionOutlineBox(outline);
   const z = beamTopZ(el, floorMm, box.depth);
   // The void moves with the outline, so the top of the section stays the beam's line.
-  const hole = memberSectionHoleOutline(el)?.map((q) => ({ x: q.x, y: q.y - box.maxY }));
-  return extrudeSection(beamSectionFromTop(outline), el.start, el.end, z.start, z.end, hole);
+  const hole = memberSectionHoleOutline(el);
+  return extrudeSection(beamSectionFromTop(outline, box.maxY), el.start, el.end, z.start, z.end, hole ? beamSectionFromTop(hole, box.maxY) : undefined);
 }
 
 /** A column's plan outline in world mm, turned and placed, counterclockwise, or null when it has no outline of its own. */
 export function columnSectionPlan(el: Column): readonly Vec2[] | null {
-  const outline = memberSectionOutline(el);
-  if (!outline) return null;
-  const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  return outline.map((q) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos }));
+  return columnRingPlan(el, memberSectionOutline(el));
 }
 
-/** A column's void in world mm, turned and placed like `columnSectionPlan`, counterclockwise, or null when it has none. */
+/** The void follows the same rotation and translation as its outer ring. */
 export function columnSectionHolePlan(el: Column): readonly Vec2[] | null {
-  const hole = memberSectionHoleOutline(el);
-  if (!hole) return null;
+  return columnRingPlan(el, memberSectionHoleOutline(el));
+}
+
+function columnRingPlan(el: Column, ring: readonly SectionPoint[] | null): readonly Vec2[] | null {
+  if (!ring) return null;
   const rad = el.placement?.kind === "point" && el.placement.rotationDeg ? (el.placement.rotationDeg * Math.PI) / 180 : 0;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
-  return hole.map((q) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos }));
+  return ring.map((q) => ({ x: el.position.x + q.x * cos - q.y * sin, y: el.position.y + q.x * sin + q.y * cos }));
 }
 
 /** An upright prism over a plan outline (counterclockwise, convex or not) from `z0` to `z1`, as a closed mesh. With `hole` (its plan, inside the outline) the prism is hollow. */
@@ -389,23 +411,7 @@ export function uprightSectionMesh(plan: readonly Vec2[], z0: number, z1: number
     const a1 = vertex(a, z1);
     indices.push(a0, b0, b1, a0, b1, a1);
   }
-  if (hole) {
-    const caps = holeCapTriangles(plan, hole);
-    if (!caps) return null;
-    for (const [a, b] of ringEdges(hole)) {
-      const a0 = vertex(b, z0);
-      const b0 = vertex(a, z0);
-      const b1 = vertex(a, z1);
-      const a1 = vertex(b, z1);
-      indices.push(a0, b0, b1, a0, b1, a1);
-    }
-    for (const [a, b, c] of caps) {
-      const top = [a, b, c].map((q) => vertex(q, z1));
-      const bottom = [a, b, c].map((q) => vertex(q, z0));
-      indices.push(top[0] ?? 0, top[1] ?? 0, top[2] ?? 0, bottom[0] ?? 0, bottom[2] ?? 0, bottom[1] ?? 0);
-    }
-    return { positionsMm, indices };
-  }
+  if (hole) return closeHollowSection(plan, hole, positionsMm, indices, (q) => vertex(q, z0), (q) => vertex(q, z1));
   const tris = capTriangles(plan);
   if (!tris) return null;
   const bottom = plan.map((q) => vertex(q, z0));
@@ -491,32 +497,23 @@ export function columnSectionPieces(el: Column, z0: number, z1: number): readonl
   return sections.map((section) => ({ r0: section.map((q) => at(q, z0)), r1: section.map((q) => at(q, z1)) }));
 }
 
-/** The closed ring's edges: each corner with the next. */
-function ringEdges(ring: readonly SectionPoint[]): (readonly [SectionPoint, SectionPoint])[] {
-  return ring.map((a, i) => [a, ring[(i + 1) % ring.length] ?? a] as const);
-}
-
-/** Whether `p` lies strictly inside the closed ring `ring` (even–odd rule), and not on its boundary. */
-function strictlyInside(p: SectionPoint, ring: readonly SectionPoint[]): boolean {
-  let inside = false;
-  for (const [a, b] of ringEdges(ring)) {
-    if (onSegment(p, a, b)) return false;
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
-
-/**
- * Why `hole` can't be the void of `outline`, or null when it can: a valid closed ring, every corner strictly inside the
- * outline, and no edge of the void meeting an edge of the outline (no touching, crossing or sharing a corner).
- */
+/** Only two valid simple rings are eligible. A void starting inside stays
+ * inside if none of its edges touch or cross the outer ring, even at a notch. */
 export function sectionHoleProblem(outline: readonly SectionPoint[], hole: readonly SectionPoint[]): string | null {
+  const outer = sectionOutlineProblem(outline);
+  if (outer) return `the outline is invalid: ${outer}`;
   const problem = sectionOutlineProblem(hole);
   if (problem) return `the void is invalid: ${problem}`;
-  if (hole.some((p) => !strictlyInside(p, outline))) return "the void must lie completely inside the section, not outside it";
-  const outer = ringEdges(outline);
-  for (const [a, b] of ringEdges(hole)) {
-    if (outer.some(([c, d]) => segmentsMeet(a, b, c, d))) return "the void must not touch or cross the section's outer boundary";
+  let a = hole.at(-1);
+  const last = outline.at(-1);
+  if (!a || !last || !pointInPolygon(a, outline, TOUCH_MM)) return "the void must lie completely inside the section";
+  for (const b of hole) {
+    let c = last;
+    for (const d of outline) {
+      if (segmentsMeet(a, b, c, d)) return "the void must not touch or cross the section's outer boundary";
+      c = d;
+    }
+    a = b;
   }
   return null;
 }
@@ -524,34 +521,22 @@ export function sectionHoleProblem(outline: readonly SectionPoint[], hole: reado
 /**
  * Net section properties of an outline less an optional void, mm: area, centroid, and second moments about the
  * centroidal axes. Each ring contributes its own origin moments (A, ∫x dA, ∫y dA, ∫x² dA, ∫y² dA), which subtract
- * on the common origin, then move to the net centroid (parallel axis). Rings may wind either way.
+ * on the common origin, then move to the net centroid (parallel axis). Rings may wind either way. Invalid input raises a RangeError.
  */
 export function netSectionProperties(outline: readonly SectionPoint[], hole?: readonly SectionPoint[]): { readonly areaMm2: number; readonly cxMm: number; readonly cyMm: number; readonly ixMm4: number; readonly iyMm4: number } {
-  const origin = (ring: readonly SectionPoint[]) => {
-    let a2 = 0;
-    let sx6 = 0;
-    let sy6 = 0;
-    let ix12 = 0;
-    let iy12 = 0;
-    for (const [p, q] of ringEdges(counterClockwise(ring))) {
-      const c = p.x * q.y - q.x * p.y;
-      a2 += c;
-      sx6 += (p.x + q.x) * c;
-      sy6 += (p.y + q.y) * c;
-      ix12 += (p.y * p.y + p.y * q.y + q.y * q.y) * c;
-      iy12 += (p.x * p.x + p.x * q.x + q.x * q.x) * c;
-    }
-    return { a: a2 / 2, sx: sx6 / 6, sy: sy6 / 6, ix: ix12 / 12, iy: iy12 / 12 };
-  };
-  const o = origin(outline);
-  const h = hole ? origin(hole) : { a: 0, sx: 0, sy: 0, ix: 0, iy: 0 };
+  const problem = hole === undefined ? sectionOutlineProblem(outline) : sectionHoleProblem(outline, hole);
+  if (problem) throw new RangeError(problem);
+  const origin = outline[0];
+  if (!origin) throw new RangeError("A section outline needs a corner");
+  const o = ringMoments(outline, origin);
+  const h = hole ? ringMoments(hole, origin) : { a: 0, sx: 0, sy: 0, ix: 0, iy: 0 };
   const a = o.a - h.a;
   const cx = (o.sx - h.sx) / a;
   const cy = (o.sy - h.sy) / a;
   return {
     areaMm2: a,
-    cxMm: cx,
-    cyMm: cy,
+    cxMm: cx + origin.x,
+    cyMm: cy + origin.y,
     ixMm4: o.ix - h.ix - a * cy * cy,
     iyMm4: o.iy - h.iy - a * cx * cx,
   };
@@ -563,55 +548,68 @@ export function netSectionProperties(outline: readonly SectionPoint[], hole?: re
  */
 export function memberSectionHoleOutline(el: BimElement): readonly SectionPoint[] | null {
   const outline = memberSectionOutline(el);
-  const raw: unknown = el.kind === "beam" || el.kind === "column" ? (el as Beam | Column).sectionHole : undefined;
-  if (!outline || !Array.isArray(raw)) return null;
-  const hole = counterClockwise(raw as readonly SectionPoint[]);
-  return sectionHoleProblem(outline, hole) ? null : hole;
+  return outline ? checkedMemberHole(el, outline)?.ring ?? null : null;
 }
 
-/**
- * The cap of a section with a void as triangles (corner coordinates, counterclockwise): the convex pieces
- * (`areaConvexPieces`, outline less void) fanned. Null unless they add up to the net area, so a hollow body is never
- * capped with a piece missing or across the void.
- */
-function holeCapTriangles(outline: readonly SectionPoint[], hole: readonly SectionPoint[]): (readonly [SectionPoint, SectionPoint, SectionPoint])[] | null {
-  const want = netSectionProperties(outline, hole).areaMm2;
-  const out: (readonly [SectionPoint, SectionPoint, SectionPoint])[] = [];
-  let got = 0;
-  for (const piece of areaConvexPieces(outline, [hole])) {
-    const ring = piece.filter((q, i) => {
-      const prev = piece[(i + piece.length - 1) % piece.length] ?? q;
-      return Math.hypot(q.x - prev.x, q.y - prev.y) > 1e-6;
-    });
-    const a = ring[0];
-    for (let i = 1; a && i + 1 < ring.length; i++) {
-      const b = ring[i];
-      const c = ring[i + 1];
-      if (!b || !c) continue;
-      got += Math.abs(cross(a, b, c)) / 2;
-      out.push([a, b, c]);
+interface CheckedHole {
+  readonly ring: readonly SectionPoint[];
+  readonly netAreaMm2: number;
+}
+
+/** A hole is valid only against its own outline. Cache both immutable records,
+ * just as for solid profiles, so reads do not repeat quadratic boundary checks. */
+const CHECKED_HOLES = new WeakMap<object, { outline: readonly SectionPoint[]; hole: CheckedHole | null }>();
+function checkedMemberHole(el: BimElement, outline: readonly SectionPoint[]): CheckedHole | null {
+  const raw = el.kind === "beam" || el.kind === "column" ? el.sectionHole : undefined;
+  if (!Array.isArray(raw)) return null;
+  const hit = CHECKED_HOLES.get(raw);
+  if (hit?.outline === outline) return hit.hole;
+  const hole = sectionHoleProblem(outline, raw) ? null : {
+    ring: counterClockwise(raw),
+    netAreaMm2: signedPolygonArea(outline) - Math.abs(signedPolygonArea(raw)),
+  };
+  CHECKED_HOLES.set(raw, { outline, hole });
+  return hole;
+}
+
+/** Use the same material bands for clash and both mesh caps. Inner walls face
+ * the opening. The near cap faces outwards, opposite the direction of sweep. */
+function closeHollowSection(outline: readonly SectionPoint[], hole: readonly SectionPoint[],
+    positionsMm: number[], indices: number[], start: (q: SectionPoint) => number, end: (q: SectionPoint) => number): SectionMesh | null {
+  const pieces = holeConvexSections(outline, hole);
+  let a = hole.at(-1);
+  if (!pieces || !a) return null;
+  for (const b of hole) {
+    const s0 = start(b), s1 = start(a), e1 = end(a), e0 = end(b);
+    indices.push(s0, s1, e1, s0, e1, e0);
+    a = b;
+  }
+  for (const [first, second, ...rest] of pieces) {
+    if (!first || !second || !rest.length) return null;
+    const far0 = end(first), near0 = start(first);
+    let far1 = end(second), near1 = start(second);
+    for (const point of rest) {
+      const far2 = end(point), near2 = start(point);
+      indices.push(far0, far1, far2, near0, near2, near1);
+      far1 = far2;
+      near1 = near2;
     }
   }
-  return want > 0 && Math.abs(got - want) <= 1e-3 + want * 1e-6 ? out : null;
+  return { positionsMm, indices };
 }
 
 const HOLE_CONVEX_SECTIONS = new WeakMap<readonly SectionPoint[], { readonly profile: readonly SectionPoint[]; readonly out: readonly (readonly SectionPoint[])[] | null }>();
 
-/** `convexSections` for a section with a void: the convex pieces of the outline less the void, worked out once per void. */
+/** Coordinates here may already be rotated and placed in the world. Apply the
+ * local coordinate limit only at the member boundary, never to a survey point.
+ * Locally anchored polygon areas also keep distant, thin sections precise. */
 function holeConvexSections(profile: readonly SectionPoint[], hole: readonly SectionPoint[]): readonly (readonly SectionPoint[])[] | null {
   const hit = HOLE_CONVEX_SECTIONS.get(hole);
   if (hit && hit.profile === profile) return hit.out;
-  const want = netSectionProperties(profile, hole).areaMm2;
-  const bands = areaConvexPieces(profile, [hole])
-    .map((piece) => piece.filter((q, i) => {
-      const prev = piece[(i + piece.length - 1) % piece.length] ?? q;
-      return Math.hypot(q.x - prev.x, q.y - prev.y) > 1e-6;
-    }))
-    .filter((piece) => piece.length >= 3);
-  const got = bands.reduce((sum, piece) => sum + Math.abs(area2(piece)) / 2, 0);
-  let out: readonly (readonly SectionPoint[])[] | null = null;
-  if (want > 0 && Math.abs(got - want) <= 1e-3 + want * 1e-6) out = bands;
-  else out = holeCapTriangles(profile, hole)?.map((t) => [...t]) ?? null;
+  const want = Math.abs(signedPolygonArea(profile)) - Math.abs(signedPolygonArea(hole));
+  const bands = areaConvexPieces(profile, [hole]);
+  const got = bands.reduce((sum, piece) => sum + signedPolygonArea(piece), 0);
+  const out = want > 0 && bands.length && Math.abs(got - want) <= 1e-3 + want * 1e-6 ? bands : null;
   HOLE_CONVEX_SECTIONS.set(hole, { profile, out });
   return out;
 }

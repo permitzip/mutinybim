@@ -40,7 +40,8 @@ it("measures each tube by its net area and the bar by its outline: 828 and 4,608
 
 it("draws the tube beam and the tube columns hollow: each mesh encloses its net volume, not its box's", () => {
   const beam = model.elements[ids.tubeBeam]!;
-  const mesh = beamSectionMesh(beam as never, 0)!;
+  if (beam.kind !== "beam") throw new Error("Expected a beam");
+  const mesh = beamSectionMesh(beam, 0)!;
   expect(meshVolume(mesh.positionsMm, mesh.indices)).toBeCloseTo(5.75 * IN * IN * 12 * FT, -1);
   for (const [id, netIn2] of [[ids.squareColumn, 8.4375], [ids.rectColumn, 5.75]] as const) {
     const col = model.elements[id]!;

@@ -206,8 +206,10 @@ function text(value: unknown): string | undefined {
 function linkedAddress(id: string, what: string, value: unknown): string {
   const raw = text(value);
   if (!raw) throw new Error(`[mutinybim-web] provider ${id}: models.${what} is required`);
-  const parsed = new URL(raw);
-  if (parsed.protocol !== "https:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost" && !parsed.hostname.endsWith(".localhost")) {
+  const parsed = URL.parse(raw);
+  if (!parsed || parsed.username || parsed.password || parsed.hash) throw new Error(`[mutinybim-web] provider ${id}: models.${what} needs a valid address without credentials or a fragment`);
+  const local = LOOPBACK.has(parsed.hostname) || parsed.hostname.endsWith(".localhost");
+  if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
     throw new Error(`[mutinybim-web] provider ${id}: models.${what} must be https (or this computer)`);
   }
   return parsed.toString();

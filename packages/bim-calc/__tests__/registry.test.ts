@@ -124,6 +124,7 @@ describe("the catalogue", () => {
       "mech.duct_acoustics",
       "mech.duct_friction",
       "mech.duct_system_pressure",
+      "mech.energy_code_check",
       "mech.heat_pump_electrical",
       "mech.load_calculation_report",
       "mech.makeup_air_heat",
@@ -164,6 +165,7 @@ describe("the catalogue", () => {
       "plumbing.water_meter",
       // Round 14: Structural is first-party.
       "struct.gravity_load_path",
+      "struct.pad_footing_assembly",
       "struct.prestressed_member",
       "struct.rc_column",
       "struct.simple_beam",
