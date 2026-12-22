@@ -319,9 +319,9 @@ function insertTransition(ctx: Ctx, seg: RunSegment, end: "start" | "end", outsi
   const id = newId(ctx, "f");
   let fields: Pick<RunFitting, "family" | "params">;
   if (choice) {
-    const family = fittingFamily(choice.family);
+    const family = chosen;
     if (!family) refuse("element_not_found", `There is no fitting type ${choice.family} in the library`, [seg.id]);
-    const mismatch = familyMismatch(family, { fittingType: "transition", domain: seg.domain, sizes: [outside, size] });
+    const mismatch = familyMismatch(family, { fittingType: "transition", domain: seg.domain, systemKind: system.systemKind, sizes: [outside, size] });
     if (mismatch) refuse("profile_incompatible", `A ${family.name} can't join ${sizeLabel(outside)} to ${sizeLabel(size)}: ${mismatch}`, [seg.id]);
     const bad = paramIssue(family, choice.params);
     if (bad) refuse("invalid_value", `${family.name}: ${bad}`, [seg.id]);

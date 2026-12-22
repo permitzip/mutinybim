@@ -11,6 +11,9 @@ import {
   applyChangeset,
   canonicalJson,
   fittingBody,
+  fittingFamily,
+  jointIssue,
+  transitionReason,
   planCommit,
   validateModel,
   type Changeset,
@@ -78,7 +81,7 @@ const straight = (material: "pvc" | "abs" | "cast_iron", inches = 2): Model => {
   expect(validateModel(m.head)).toEqual([]);
   return m;
 };
-const retype = (material: "pvc" | "abs" | "cast_iron" | "copper", family?: string, inches = 2): Command => ({
+const retype = (material: "pvc" | "abs" | "cast_iron" | "copper", family?: string, inches = 2): Extract<Command, { type: "resize_stretch" }> => ({
   type: "resize_stretch", idPrefix: "mat", segmentIds: ["main-s1"], fromMm: 1200, toMm: 2400, size: pipe(inches, material),
   ...(family ? { transition: { family } } : {}),
 });
@@ -166,7 +169,7 @@ describe("undo, redo and the fitting's body", () => {
       const body = fittingBody(m.head.elements, f);
       expect(body.family?.id).toBe(COUPLING);
       expect(body.tubes.length).toBeGreaterThan(0);
-      expect(Number.isFinite(body.lengthMm) && body.lengthMm > 0).toBe(true);
+      expect(body.lengthMm !== undefined && Number.isFinite(body.lengthMm) && body.lengthMm > 0).toBe(true);
       const mats = f.ports.map((p) => (p.size.shape === "pipe" ? p.size.material : "?")).sort();
       expect(mats).toEqual(["cast_iron", "pvc"]);
     }
@@ -174,6 +177,23 @@ describe("undo, redo and the fitting's body", () => {
 });
 
 describe("refusals that keep the safety rule", () => {
+  it("never substitutes a reader fallback for the named material", () => {
+    const imported = { ...pipe(2, "pvc"), materialId: "other.plastic" };
+    const family = fittingFamily(COUPLING);
+    // A reducer between two PVC sizes still uses the existing fallback compatibility.
+    expect(transitionReason({ ...pipe(3, "pvc"), materialId: "other.pvc" }, pipe(2, "pvc"))).toBeNull();
+    expect(transitionReason(imported, pipe(2, "cast_iron"), family)).toMatch(/doesn't join/);
+    expect(transitionReason(pipe(2, "pvc"), pipe(3, "pvc"), family)).toMatch(/both ends/);
+  });
+
+  it("still checks an explicitly selected joint on a transition coupling", () => {
+    const family = fittingFamily(COUPLING);
+    if (!family) throw new Error("Missing coupling");
+    expect(jointIssue(family, { joint: "no_hub" }, pipe(2, "pvc"))).toBeNull();
+    expect(jointIssue(family, { joint: "sweat" }, pipe(2, "pvc"))).toMatch(/does not support/);
+    expect(jointIssue(family, { end_type: "unknown.joint" }, pipe(2, "pvc"))).toMatch(/isn't on/);
+  });
+
   it("refuses a coupling that is not made for the pair of materials", () => {
     const m = straight("pvc");
     const r = m.refused(retype("abs", COUPLING));

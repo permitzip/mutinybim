@@ -1,5 +1,6 @@
 import {
   serviceOf,
+  transitionReason,
   type DirectionRule,
   type FittingChoice,
   type FittingFamily,
@@ -462,15 +463,11 @@ export function pipeFamilyFit(family: FittingFamily, f: FittingFitContext): stri
     if (service && !info.services.includes(service)) return `${family.name} is a ${info.services.map((s) => SERVICE_WORD[s]).join(" / ")} fitting; this system carries ${SERVICE_WORD[service]}`;
     if (info.ventOnly && service === "drainage") return `A ${family.name.toLowerCase()} has no sweep, so it can't take drainage; use a sanitary tee or a combination wye & 1/8 bend`;
   }
-  if (info.joinsMaterials) {
-    // A material-change fitting joins two different materials, listed as a pair, at one size.
+  if (info.joinsMaterials && f.fittingType === "transition") {
     const [a, b] = f.sizes;
-    if (f.fittingType === "transition" && a?.shape === "pipe" && b?.shape === "pipe") {
-      if (a.material === b.material) return `${family.name} changes the material; this joins ${a.material.replace(/_/g, " ")} to ${b.material.replace(/_/g, " ")} of the same kind`;
-      if (!info.joinsMaterials.some(([x, y]) => (x === a.material && y === b.material) || (x === b.material && y === a.material))) {
-        return `${family.name} doesn't join ${a.material.replace(/_/g, " ")} to ${b.material.replace(/_/g, " ")} pipe`;
-      }
-      if (Math.abs(a.nominalMm - b.nominalMm) >= 0.5) return `${family.name} changes the material at one size; change the size with a reducer first`;
+    if (a && b) {
+      const issue = transitionReason(a, b, family);
+      if (issue) return issue;
     }
   }
   for (const s of f.sizes) {

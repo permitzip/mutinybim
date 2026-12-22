@@ -56,7 +56,7 @@ export interface PipeFamilyInfo {
    * Transitions that change the pipe's material rather than its size: the pairs of materials one of
    * these joins, in either order, at one nominal size. Absent: it joins pipe of one material only.
    */
-  readonly joinsMaterials?: readonly (readonly [PipeMaterial, PipeMaterial])[];
+  readonly joinsMaterials?: readonly (readonly [string, string])[];
   /** Made in these nominal sizes only (inches). */
   readonly sizesIn?: { readonly min?: number; readonly max?: number };
   readonly accessory?: AccessoryKind;
@@ -163,9 +163,6 @@ export function pipeFamilyMismatch(
 /** Why a joint can't be used on this pipe, or null: the pipe's product row says which end types it is made with. */
 export function jointIssue(family: FittingFamily, params: Readonly<Record<string, number | string>>, size: RunSize | undefined): string | null {
   if (!family.pipe || size?.shape !== "pipe") return null;
-  // A fitting that changes the material has a different joint at each end (a band on plain-end pipe), so one stored
-  // joint can't be held against either pipe's product. Its pair of materials and size are what fit checks.
-  if (family.pipe.joinsMaterials) return null;
   const stored = params.joint;
   const table = pipeProductTable();
   const endType = pipeJointEndType(params);
@@ -174,6 +171,12 @@ export function jointIssue(family: FittingFamily, params: Readonly<Record<string
   if (typeof byId === "string" && pipeJointLabel(byId) === undefined) {
     const dot = byId.indexOf(".");
     return `This fitting's joint (${byId}) comes from ${dot > 0 ? `the ${byId.slice(0, dot)} add-on` : "an add-on"}, which isn't on for this model. It is kept as stored, but nothing checks it until that add-on is turned on`;
+  }
+  // A transition coupling can join unlike plain ends. Its own declared end types still apply.
+  if (family.pipe.joinsMaterials) {
+    const joint = endType ? storedJointName(endType) : stored;
+    if (typeof joint === "string" && family.pipe.joints.includes(joint)) return null;
+    return `${family.name} does not support the selected joint`;
   }
   const product = table.ofSize(size);
   if (!product || (endType !== undefined && table.makes(product, endType))) return null;
