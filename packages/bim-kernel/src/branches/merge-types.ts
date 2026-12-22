@@ -97,7 +97,7 @@ export function hasMergeResolutionValue(r: Pick<MergeResolution, "choose" | "val
 }
 
 /** A rebase or branch merge needs every choice in one request. Keep the list bounded independently of edit batches. */
-export const MAX_MERGE_RESOLUTIONS = 1000;
+export const MAX_MERGE_RESOLUTIONS = 2000;
 
 /** Same wire contract for raw script actions and hosted branch messages. */
 export const mergeResolutionInputSchema = z.object({

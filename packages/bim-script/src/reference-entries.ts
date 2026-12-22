@@ -11,7 +11,7 @@ import { CALC_CODE_OF_RECORD_DISCIPLINES, supportedCodeOfRecordEditions } from "
 import { MAX_MERGE_RESOLUTIONS } from "@permitzip/bim-kernel";
 import { kitExampleSource } from "./example-source";
 
-const resolutionLimit = `Supply up to ${MAX_MERGE_RESOLUTIONS} resolutions in one request. Older servers may still allow only 500.`;
+const resolutionLimit = `Supply up to ${MAX_MERGE_RESOLUTIONS} resolutions in one request within the script output size limit. Older servers may still allow only 500.`;
 
 /** The code editions calculations have tables for, from bim-calc's own lists: "electrical: NFPA 70 (NEC) 2020 or NFPA 70 (NEC) 2023; …". */
 const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}: ${supportedCodeOfRecordEditions(d).map((o) => o.label).join(" or ")}`).join("; ");

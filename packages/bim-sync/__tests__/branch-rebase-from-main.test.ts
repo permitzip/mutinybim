@@ -39,10 +39,11 @@ function airflowOf(el: BimElement | undefined): number {
 }
 
 describe("branch_rebase: pull/rebase Main into an open branch (#676)", () => {
-  it("accepts up to 1000 resolutions on each wire path and refuses the next one", () => {
-    const choices = Array.from({ length: 1000 }, (_, i) => ({ elementId: `entry-${i}`, choose: "theirs" }));
+  it("accepts up to 2000 resolutions on each wire path and refuses the next one", () => {
+    const choices = Array.from({ length: 2000 }, (_, i) => ({ elementId: `entry-${i}`, choose: "theirs" }));
     for (const request of [{ type: "branch_rebase" }, { type: "branch_merge_into", source: "a", target: "b" }]) {
       const read = (resolutions: typeof choices) => clientMessageSchema.safeParse({ ...request, requestId: "test", resolutions });
+      expect(read(choices.slice(0, 1250)).success).toBe(true);
       expect(read(choices)).toMatchObject({ success: true, data: { resolutions: choices } });
       expect(read([...choices, { elementId: "extra", choose: "ours" }]).success).toBe(false);
       expect(read([...choices.slice(1), { elementId: "missing", choose: "custom" }]).success).toBe(false);

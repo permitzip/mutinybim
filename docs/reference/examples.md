@@ -10837,7 +10837,7 @@ Run it: `npm run example -- branch-merge-into`, or paste it to an assistant conn
  * same element ids. Settle a conflict with `choose` (ours = target, theirs =
  * source) on `conflictId`. Step "rebase" pulls the parent's latest changes
  * into the current branch (`branches.rebase`). For several conflicts, send
- * all reviewed choices together (up to 1000 entries). For example:
+ * all reviewed choices together (up to 2000 entries). For example:
  * branches.rebase(ctx, { resolutions: [
  *   { elementId: "sample-a", choose: "ours" },
  *   { elementId: "sample-b", choose: "theirs" },
