@@ -4944,6 +4944,37 @@ export interface DhwrDesignSpec {
   readonly supplyTempF?: number; readonly returnTempF?: number; readonly pumpGpm?: number; readonly pumpHeadFt?: number;
   readonly bufferTankGal?: number; readonly aquastatLowF?: number; readonly aquastatHighF?: number;
 }
+export interface EaveDrainSpec {
+  readonly id: string;
+  readonly roof: string;
+  /** Zero-based native facet and outer roof outline edge, in stored order. */
+  readonly facetIndex: number;
+  readonly edgeIndex: number;
+  /** Plan station on the eave. The outlet axis is half a gutter width outboard. */
+  readonly outlet: PlanPoint;
+  readonly gutter: { readonly width: Measure; readonly depth: Measure; readonly thickness: Measure };
+  readonly pipe: { readonly nominal: Measure; readonly material: PipeMaterial };
+  readonly systemId: string;
+  readonly termination:
+    | { readonly kind: "connect"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "open"; readonly drop: Measure };
+}
+
+export interface EaveDrainResult {
+  readonly gutterId: string;
+  readonly typeId: string;
+  readonly outlet: { readonly elementId: string; readonly port: "out" };
+  readonly downpipeIds: readonly string[];
+  readonly systemId: string;
+  /** The selected edge, as saved, from its first corner to its second. */
+  readonly eave: { readonly start: PlanPoint; readonly end: PlanPoint };
+  /** Where the gutter's rim centre was designed: outside the edge, and above the underside of the eave. */
+  readonly rim: { readonly outward: Measure; readonly above: Measure };
+  readonly termination:
+    | { readonly kind: "connected"; readonly elementId: string; readonly port: string }
+    | { readonly kind: "intentionally_open"; readonly elementId: string; readonly port: "end" };
+}
+
 export interface PlumbingSystemDesignSpec {
   readonly name?: string; readonly sizingMode?: "check" | "auto" | null;
   readonly demandCurve?: "ashrae_a" | "ashrae_b" | "ashrae_c" | "ashrae_d" | "ipc_e_tank" | "ipc_e_valve" | "firm" | "legacy_fit" | null;
