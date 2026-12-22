@@ -209,11 +209,11 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.unitAirStates",
-    summary: "Read the saved EnergyPlus result of one packaged unit. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
+    summary: "Read the saved EnergyPlus result of one packaged unit. Use `reads: { all: true }` to check the saved inputs against the whole model. `values` has the air leaving each section (dry bulb, wet bulb, humidity ratio, relative humidity, airflow), coil total and sensible, and fan power, by section id and mode: cooling, subcooling, hot_gas_reheat, economizer, heating. Units are SI. A value or mode the run did not give is `null` with its `reason`, never zero. `parts` names the EnergyPlus object behind each section, read from the exported document. `status` is `current`, `out_of_date` (an input changed after the run) or `not_simulated`. Save one with `thermal.runEnergyPlus(ctx, { hvacMode: \"auto\", writeback: true })`. The part type needs its sections (`parts.unitAirPath`). The same record fills the state point sheet.",
     topics: ["thermal", "energyplus", "state points", "air states", "rooftop unit", "packaged unit", "coil", "reheat", "economizer", "fan power", "out of date", "saved result", "simulation result"],
     searchPhrases: ["state point table", "leaving air temperature by mode", "which energyplus object is the coil", "is the simulation out of date", "dehumidification with reheat results"],
     signature: "unitAirStates(ctx: ScriptContext, unit: string | { id: string }): UnitAirStatesSummary",
-    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const unit = ctx.model.parts().find((p) => p.mark === "RTU-1");\n    if (!unit) throw new Error("Place RTU-1 first.");\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
+    example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const units = ctx.model.ofKind("part").filter((p) => p.mark === "RTU-1");\n    const [unit] = units;\n    if (!unit || units.length !== 1) {\n      ctx.report("RTU-1 air states", { issue: unit ? "More than one part is marked RTU-1. Select a unit by ID." : "Place RTU-1 first." });\n      return;\n    }\n    const { status, run, values } = thermal.unitAirStates(ctx, unit.id);\n    ctx.report("RTU-1 air states", { status, run, cooling: values.filter((v) => v.mode === "cooling") });\n  },\n});\n`,
   },
   {
     name: "thermal.verifyEquipmentCutSheet",
@@ -1661,17 +1661,42 @@ export function searchReference(query: string, requestedLimit?: number): readonl
 /** Shared types the kit's signatures use. Generated from the commands where a command defines them. */
 const KIT_PRELUDE = `/** \`parts.unitAirPath\`: what the submitted unit has, in the order the air meets it. */
 export interface UnitAirPathSpec {
+  /** Fan before (\`blow_through\`) or after (\`draw_through\`) the cooling coil. */
   readonly fan: "blow_through" | "draw_through";
   /** True: the outdoor and return dampers modulate for free cooling. False: a fixed minimum outdoor position. */
   readonly economizer: boolean;
+  /**
+   * Outdoor dry bulb (°F) and enthalpy (Btu/lb) above which the economizer returns to minimum outdoor air. The sequence of
+   * operation and the energy model both read these. Leave out what the unit's controls don't state.
+   */
+  readonly economizerHighLimitF?: number;
+  readonly economizerHighLimitBtuLb?: number;
+  /** One motor linked to both economizer dampers, or a motor on each. Leave out when the product data doesn't say. */
+  readonly damperActuators?: "linked" | "separate";
+  /** How extra air leaves the unit. Leave out when the unit has no relief. */
   readonly relief?: "barometric" | "powered";
   readonly filterMerv?: number;
   /** A coil after the cooling coil that puts heat back to hold humidity. */
   readonly reheat?: "hot_gas" | "electric";
   readonly heat?: "electric" | "gas";
+  /** Compressor stages. Leave out when the product data doesn't say. */
+  readonly coolingStages?: number;
+  /** Where duct smoke detectors are. */
   readonly smokeDetectors?: readonly ("supply" | "return")[];
-  /** The unit's duct connectors (default \`sa\` and \`ra\`). */
-  readonly connectors?: { readonly supply?: string; readonly return?: string };
+  /**
+   * The unit's duct connectors. Supply and return default to \`sa\` and \`ra\`. Name the outdoor air and relief
+   * connectors when the type has them: the coil load calculation starts the outdoor air at its connector.
+   */
+  readonly connectors?: { readonly supply?: string; readonly return?: string; readonly outdoor?: string; readonly relief?: string };
+}
+
+type SavedAnalysis = Extract<EditCommand, { type: "save_analysis_result" }>;
+export interface UnitAirStatesSummary {
+  readonly status: "current" | "out_of_date" | "not_simulated";
+  readonly run: string | null;
+  readonly values: Readonly<SavedAnalysis["values"]>;
+  readonly parts: Readonly<NonNullable<SavedAnalysis["parts"]>>;
+  readonly notes: readonly string[];
 }
 
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
@@ -2960,6 +2985,9 @@ export interface AnchorAssemblyRead {
   readonly findings: readonly AnchorFinding[];
 }
 export type PartTypeDefinition = Extract<EditCommand, { type: "save_part_types" }> extends { types: (infer T)[] } ? (T extends { definition: infer D } ? D : never) : never;
+type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
+type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
+type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
 export type PartReloadPoint = { readonly x: Measure; readonly y: Measure; readonly z: Measure };
