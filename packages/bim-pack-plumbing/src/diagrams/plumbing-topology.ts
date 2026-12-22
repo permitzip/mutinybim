@@ -2,7 +2,7 @@ import { loadPointLoad, runEndOf, heightText, resolveConnectors, runHeightMm, sl
 import { isDeclaredVentThroughRoof } from "../checks/venting";
 import { gasNetwork, pressureLabel, type GasRegulator, type RegulatorRole } from "../routing/pipe/gas-zones";
 import { GAS_FUEL_LABEL, type GasFuel } from "../routing/pipe/gas-fuel";
-import { pipeSystemReportOf, type PipeSystemReport } from "../routing/pipe/hydraulics";
+import { fixtureLoad, pipeSystemReportOf, type PipeSystemReport } from "../routing/pipe/hydraulics";
 import type { UnitSystem, MepSystem, PartInstance, PartTypeDefinition, RunFitting, RunPoint, RunSegment, BimElement, ElementId, DiagramEdge, DiagramNode, DiagramPipe, DiagramPipeRole } from "@permitzip/bim-kernel";
 
 /** Semantic device classification propagated from model part types / fitting families to diagram renderers. */
@@ -712,7 +712,15 @@ function plumbingTree(elements: Elements, system: MepSystem, hidden: ReadonlySet
     const name = partName(elements, partId);
     const feed = edgeOf(piece);
     // The fixture's own load (its connector), not the pipe's: the pipe reaching it may carry the fixtures beyond it too.
-    const own = part?.kind === "part" && calculated ? Math.round(loadOf(elements, part, n.slice(n.indexOf("#") + 1)) * 100) / 100 : 0;
+    let own = 0;
+    if (part?.kind === "part" && calculated) {
+      const connectorId = n.slice(n.indexOf("#") + 1);
+      // Water drops follow the report's fixture table and supply units. Generic fixture_units may be drainage.
+      const load = report.kind === "water" && kind !== "domestic_hot_water_return"
+        ? fixtureLoad(elements, part, connectorId, "water", kind, system.design?.pipe ?? {}).value
+        : loadOf(elements, part, connectorId);
+      own = Math.round(load * 100) / 100;
+    }
     const appliance = gas?.appliances.find((a) => a.elementId === partId);
     const lines = [{ text: name.toUpperCase(), bold: true }, ...(appliance ? [{ text: mbhText(appliance.mbh) }] : own > 0 && unit ? [{ text: `${own.toLocaleString("en-US")} ${unit}` }] : [])];
     const at = part?.kind === "part" ? { x: part.position.x, y: part.position.y, z: runHeightMm(elements, part.levelId, part.offsetMm ?? 0) } : undefined;

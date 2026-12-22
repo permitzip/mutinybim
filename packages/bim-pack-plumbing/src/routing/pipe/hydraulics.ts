@@ -383,7 +383,8 @@ export type PipeSystemReport = WaterReport | DrainageReport | GasReport | NotCal
 
 type Service = "water" | "drainage" | "gas";
 
-function fixtureLoad(elements: Elements, part: PartInstance, connectorId: string, service: Service, kind: MepSystem["systemKind"], design: PipeDesign): { value: number; found: boolean } {
+/** One fixture's design load, before combining it with other fixtures on the same pipe. */
+export function fixtureLoad(elements: Elements, part: PartInstance, connectorId: string, service: Service, kind: MepSystem["systemKind"], design: PipeDesign): { value: number; found: boolean } {
   if (connectorRoleOf(elements, part, connectorId) !== "load") return { value: 0, found: true };
   const type = elements[part.typeId];
   if (type?.kind !== "part_type") return { value: 0, found: false };
