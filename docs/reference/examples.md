@@ -18179,7 +18179,7 @@ export default defineScript({
 
 ## Load assumptions, room by room
 
-Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, the unit that serves it, or nothing, which leaves them at full all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.
+Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.
 
 Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/load-assumptions.ts`](../../packages/bim-script/examples/load-assumptions.ts).
 
@@ -18189,8 +18189,8 @@ Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assi
  * Read the load assumptions, room by room.
  *
  * Each room's lights, equipment and people come with where they came from, and
- * so do the hours they run on a cooling design day: `room` when the room states
- * its own hours, `unit` when it follows the schedule of the unit that serves it,
+ * so do the hours they run on a cooling design day: `room` when the room or
+ * its suite sets the hours, `unit` when it follows the schedule of the unit that serves it,
  * and `none` when nothing says, which leaves them at full all day.
  *
  * It changes nothing. Showcase sheet M-303 prints the same rows.
@@ -18216,10 +18216,12 @@ export default defineScript({
         people: occupants,
         hours: gainHours.coolingDay,
         hoursFrom: gainHours.source,
+        inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
+        fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
       })),
       // Give these a unit schedule or their own hours, unless they really run all day.
-      fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none").map((r) => r.spaceNumber),
+      fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none" && !r.gainHours.fallback).map((r) => r.spaceNumber),
     });
   },
 });

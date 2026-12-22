@@ -6930,9 +6930,10 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
   readonly equipmentSource: string;
   /**
    * When its people, lights and equipment run. \`coolingDay\` is the cooling design day in words: "06:00–21:00 (20–100%)", "All day" or "Off".
-   * \`source\` is "room" (its own hours), "unit" (the schedule of the unit that serves it) or "none" (nothing says, so full all day).
+   * \`source\` is "room" (own or inherited from a suite), "unit" (serving unit) or "none" (full all day).
+   * A fallback indicates an unusable schedule or a missing cooling day rule. Both use full gains all day.
    */
-  readonly gainHours: { readonly scheduleKey: string | null; readonly scheduleName: string | null; readonly source: "room" | "unit" | "none"; readonly coolingDay: string };
+  readonly gainHours: { readonly scheduleKey: string | null; readonly scheduleName: string | null; readonly source: "room" | "unit" | "none"; readonly inheritedFromSpaceId?: string; readonly fallback?: "unusable_schedule" | "no_cooling_rule"; readonly coolingDay: string };
 }
 export interface BuildingEnvelopeScheduleResult {
   readonly ok: boolean;

@@ -3,8 +3,8 @@
  * Read the load assumptions, room by room.
  *
  * Each room's lights, equipment and people come with where they came from, and
- * so do the hours they run on a cooling design day: `room` when the room states
- * its own hours, `unit` when it follows the schedule of the unit that serves it,
+ * so do the hours they run on a cooling design day: `room` when the room or
+ * its suite sets the hours, `unit` when it follows the schedule of the unit that serves it,
  * and `none` when nothing says, which leaves them at full all day.
  *
  * It changes nothing. Showcase sheet M-303 prints the same rows.
@@ -30,10 +30,12 @@ export default defineScript({
         people: occupants,
         hours: gainHours.coolingDay,
         hoursFrom: gainHours.source,
+        inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
+        fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
       })),
       // Give these a unit schedule or their own hours, unless they really run all day.
-      fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none").map((r) => r.spaceNumber),
+      fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none" && !r.gainHours.fallback).map((r) => r.spaceNumber),
     });
   },
 });

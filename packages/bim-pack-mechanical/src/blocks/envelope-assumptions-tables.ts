@@ -21,6 +21,7 @@ import {
   extractThermalEnvelopeAndAssumptions,
   type CardinalOrientation,
   type GainHoursSource,
+  type RoomGainHours,
   type LoadAssumptionSource,
   type ThermalEnvelopeAndAssumptionsReport,
 } from "@permitzip/bim-pack-thermal";
@@ -124,6 +125,12 @@ function shortSourceTag(s: LoadAssumptionSource): string {
 }
 
 const GAIN_HOURS_TAG: Readonly<Record<GainHoursSource, string>> = { room: "Room", unit: "Unit", none: "None" };
+
+function gainHoursTag(hours: RoomGainHours): string {
+  if (hours.fallback === "unusable_schedule") return "Invalid";
+  if (hours.fallback === "no_cooling_rule") return "No rule";
+  return hours.inheritedFromSpaceId ? "Suite" : GAIN_HOURS_TAG[hours.source];
+}
 
 function collectDeps(report: ThermalEnvelopeAndAssumptionsReport, extraDeps: readonly ElementId[]): ElementId[] {
   const deps = new Set<ElementId>([asElementId(SITE_ID), ...extraDeps, ...report.compiled.watchedElementIds]);
@@ -349,7 +356,7 @@ export function renderLoadAssumptionsTable(
         infilCell,
         oaCell,
         spCell,
-        `${sp.gainHours.coolingDay} [${GAIN_HOURS_TAG[sp.gainHours.source]}]`,
+        `${sp.gainHours.coolingDay} [${gainHoursTag(sp.gainHours)}]`,
         geomCell,
       ].join(" | "),
     );
@@ -378,7 +385,7 @@ export function renderLoadAssumptionsTable(
 
   const named = new Map(spaceAssumptions.flatMap((sp) => (sp.gainHours.scheduleKey ? [[sp.gainHours.scheduleKey, sp.gainHours.scheduleName] as const] : [])));
   lines.push(
-    `Gain hours: people, lights and equipment on a cooling design day. [Room]=Room's own hours, [Unit]=Schedule of the unit that serves it, [None]=No schedule, so full all day.${named.size > 0 ? ` Schedules: ${[...named.values()].join(", ")}.` : ""}`,
+    `Gain hours: people, lights and equipment on a cooling design day. [Room]=Own hours, [Suite]=Inherited, [Unit]=Serving unit. Full all day if [None]=Unassigned, [Invalid]=Unusable schedule or [No rule]=No cooling day rule.${named.size > 0 ? ` Schedules: ${[...named.values()].join(", ")}.` : ""}`,
   );
 
   const ddParts = simulationBasis.designDays.map((dd) => {

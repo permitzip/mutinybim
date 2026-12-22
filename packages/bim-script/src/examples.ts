@@ -1283,7 +1283,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "load-assumptions",
     title: "Load assumptions, room by room",
     fixture: "showcase",
-    builds: "Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, the unit that serves it, or nothing, which leaves them at full all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.",
+    builds: "Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, its suite or the serving unit. Flags unusable schedules and missing cooling day rules that default to full gains all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.",
     topics: ["load assumptions", "internal gains", "people", "lights", "equipment", "occupancy schedule", "operating hours", "design day", "LPD", "plug load", "M-303", "mechanical.envelopeSchedule"],
   },
   {

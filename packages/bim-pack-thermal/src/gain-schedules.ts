@@ -16,6 +16,7 @@ import {
   type ModelState,
   type OperatingSchedule,
   type ScheduleDayType,
+  type SchedulePeriod,
 } from "@permitzip/bim-kernel";
 import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON } from "./internal-loads";
 
@@ -30,6 +31,8 @@ export interface RoomGainSchedules {
   readonly bySpace: ReadonlyMap<ElementId, RoomGainSchedule>;
   /** Rooms that state their own hours, `always_on` among them. */
   readonly stated: ReadonlySet<ElementId>;
+  /** The closest ancestor that supplied a declaration, including always_on. */
+  readonly inheritedFrom?: ReadonlyMap<ElementId, ElementId>;
   /** The rooms among them whose stated schedule can't be used. They stay at full all day, with a warning. */
   readonly unusable: ReadonlySet<ElementId>;
   /** What the answer was read from: zones, units, their types and the schedules. */
@@ -78,9 +81,11 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   }
   // The closest declaration wins, even if a suite was created before its sub-rooms.
   const own = new Map<ElementId, RoomGainSchedule | null>();
+  const inheritedFrom = new Map<ElementId, ElementId>();
   if (declared.size) for (const space of leafSpaces(model.elements)) {
     const source = declared.has(space.id) ? space : ancestorsOf(model.elements, space).find((p) => declared.has(p.id));
     if (!source) continue;
+    if (source.id !== space.id) inheritedFrom.set(space.id, source.id);
     own.set(space.id, declared.get(source.id) ?? null);
     if (unusableAt.has(source.id)) unusable.add(space.id);
   }
@@ -101,6 +106,7 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   return {
     bySpace: new Map([...new Map([...units, ...own])].flatMap(([id, s]) => (s ? [[id, s] as const] : []))),
     stated: new Set(own.keys()),
+    inheritedFrom,
     unusable,
     watchedElementIds: [...watched].sort().map(asElementId),
     warnings,
@@ -124,10 +130,14 @@ export type GainHoursSource = "room" | "unit" | "none";
 
 /** A room's hours of people, lights and equipment, as a report states them. */
 export interface RoomGainHours {
-  /** The operating schedule's key and name. Null at full all day. */
+  /** The selected operating schedule. Null if no usable schedule is assigned. */
   readonly scheduleKey: string | null;
   readonly scheduleName: string | null;
   readonly source: GainHoursSource;
+  /** For a room that inherited hours, the suite that supplied them. */
+  readonly inheritedFromSpaceId?: ElementId;
+  /** Full gains by default because a stated schedule or its summer rule is missing. */
+  readonly fallback?: "unusable_schedule" | "no_cooling_rule";
   /** The cooling design day in words: `06:00–21:00 (20–100%)`, `All day` or `Off`. */
   readonly coolingDay: string;
 }
@@ -136,11 +146,18 @@ export interface RoomGainHours {
 export function roomGainHours(gains: RoomGainSchedules, spaceId: ElementId, monthDay: { readonly month: number; readonly day: number }): RoomGainHours {
   const room = gains.bySpace.get(spaceId);
   const source = gains.stated.has(spaceId) && !gains.unusable.has(spaceId) ? "room" : room ? "unit" : "none";
-  return { scheduleKey: room?.key ?? null, scheduleName: room?.schedule.name ?? null, source, coolingDay: coolingDayText(room, monthDay) };
+  const inheritedFromSpaceId = gains.inheritedFrom?.get(spaceId);
+  const periods = room ? operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay) : [];
+  const fallback = gains.unusable.has(spaceId) ? "unusable_schedule" : room && !periods.length ? "no_cooling_rule" : undefined;
+  return {
+    scheduleKey: room?.key ?? null, scheduleName: room?.schedule.name ?? null, source,
+    ...(inheritedFromSpaceId ? { inheritedFromSpaceId } : {}),
+    ...(fallback ? { fallback } : {}),
+    coolingDay: coolingDayText(periods),
+  };
 }
 
-function coolingDayText(room: RoomGainSchedule | undefined, monthDay: { readonly month: number; readonly day: number }): string {
-  const periods = room ? operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay) : [];
+function coolingDayText(periods: readonly SchedulePeriod[]): string {
   if (!periods.length) return "All day";
   const two = (n: number): string => String(n).padStart(2, "0");
   const spans: { from: string; to: string; low: number; high: number }[] = [];
@@ -153,7 +170,12 @@ function coolingDayText(room: RoomGainSchedule | undefined, monthDay: { readonly
     else if (share > 0) spans.push({ from: start, to: end, low: share, high: share });
     start = end;
   }
-  const percent = (share: number): number => Math.round(share * 100);
+  // A fractional load is neither off nor at full power, even close to the endpoints.
+  const percent = (share: number): string => {
+    const rounded = Math.round(share * 1000) / 10;
+    if (rounded === 0) return "<0.1";
+    return rounded === 100 && share < 1 ? ">99.9" : String(rounded);
+  };
   return spans.map(({ from, to, low, high }) => {
     const hours = from === "00:00" && to === "24:00" ? "All day" : `${from}–${to}`;
     if (low === 1) return hours;
