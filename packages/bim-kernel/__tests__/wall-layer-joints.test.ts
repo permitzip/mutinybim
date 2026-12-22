@@ -96,6 +96,22 @@ describe("material layer joints in plan", () => {
     expect(at(2500)).toEqual([[0, 50, 6000, 50]]);
   });
 
+  it("keeps architectural openings in a default reflected ceiling plan and honors its explicit wall cut", () => {
+    const m = walls(STRAIGHT, LEFT);
+    m.ok({ type: "create_hosted", elementId: "door", kind: "opening", openingType: "opening", hostId: "w-1", s: 1500, side: 1,
+      size: { widthMm: 900, heightMm: 2100 }, values: { "opening.sill_mm": 0 } });
+    m.ok({ type: "create_hosted", elementId: "high", kind: "opening", openingType: "opening", hostId: "w-1", s: 4500, side: 1,
+      size: { widthMm: 1200, heightMm: 600 }, values: { "opening.sill_mm": 1800 } });
+    const at = (viewId: string, cutHeightMm?: number) => {
+      m.ok({ type: "create_view", viewId, name: viewId, viewType: "ceiling_plan", crop: { min: { x: -500, y: -500 }, max: { x: 6500, y: 500 } },
+        props: { level: "Level 1", scale: 20, detailLevel: "fine", ...(cutHeightMm === undefined ? {} : { cutHeightMm }) } });
+      return thinLines(m.head, viewId).filter(l => l[1] === 50 && l[3] === 50);
+    };
+    expect(at("default-rcp")).toEqual([[0, 50, 1050, 50], [1950, 50, 6000, 50]]);
+    expect(at("high-rcp", 2200)).toEqual([[0, 50, 3900, 50], [5100, 50, 6000, 50]]);
+    expect(at("above-rcp", 2600)).toEqual([[0, 50, 6000, 50]]);
+  });
+
   it("does not show a cut joint where only the top of the wall is visible", () => {
     expect(plan(walls(STRAIGHT, LEFT), { cutHeightMm: 3200 })).toEqual([]);
     const m = walls(STRAIGHT, LEFT);
@@ -106,6 +122,19 @@ describe("material layer joints in plan", () => {
     const withSlope = { ...m.head, elements: { ...m.head.elements, [wall.id]: { ...wall, bodyProfile } } };
     // Default 1219.2 mm cut meets the rising wall at (1219.2 - 500) * 3.
     expect(thinLines(withSlope, "plan")).toEqual([[2157.6, 0, 6000, 0], [2157.6, 50, 6000, 50]]);
+  });
+
+  it("uses only standing walls and openings to trim layer joints in plans and sections", () => {
+    const m = walls([...STRAIGHT, { x: 6000, y: -4000 }], RIGHT);
+    m.ok({ type: "set_element_phases", ids: ["w-1"], phaseCreated: "phase-existing" });
+    m.ok({ type: "set_element_phases", ids: ["w-2"], phaseCreated: "phase-new" });
+    m.ok({ type: "create_hosted", elementId: "high", kind: "opening", openingType: "opening", hostId: "w-1", s: 3000, side: 1,
+      size: { widthMm: 1200, heightMm: 600 }, values: { "opening.sill_mm": 1800 } });
+    m.ok({ type: "set_element_phases", ids: ["high"], phaseCreated: "phase-new" });
+    const existing = { phaseId: "phase-existing", phaseFilterId: "pf-all" };
+    expect(plan(m, { ...existing, cutHeightMm: 2000 })).toEqual([[0, -50, 6000, -50], [0, 0, 6000, 0]]);
+    // The future miter would stop the inside joint at 5950. An existing-phase cut at 5975 still crosses it.
+    expect(section(m, 5975, existing)).toContainEqual([950, 0, 950, 3000]);
   });
 
   it("keeps the physical layer side when both the wall and the exterior direction are reversed", () => {

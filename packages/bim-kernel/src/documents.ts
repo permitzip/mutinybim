@@ -973,6 +973,8 @@ export function sheetTitleBlock(sheet: { readonly props?: Pick<SheetProps, "titl
 export const DEFAULT_PLAN_SCALE = 48;
 export const DEFAULT_DETAIL_SCALE = 8;
 export const DEFAULT_CUT_HEIGHT_MM = 1219.2;
+/** The default RCP projection looks up at the ceiling, with standard plan openings for architectural context. */
+export const DEFAULT_RCP_CUT_HEIGHT_MM = 2743.2;
 
 /**
  * Common architectural scales offered in pickers, as model units per paper unit,

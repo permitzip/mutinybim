@@ -1,7 +1,7 @@
 import { keynoteTagFilter } from "../annotation/keynotes";
 import { ceilingSectionCuts, slabSectionCuts } from "./section-cuts";
 export { ceilingSectionCuts } from "./section-cuts";
-import { organizationDisplay, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
+import { organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
 import { activeCategoryRegistry, isRepetitiveDevicePartCategory, type CategoryRegistry } from "../categories/registry";
@@ -23,6 +23,7 @@ import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaper
 import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
   DEFAULT_CUT_HEIGHT_MM,
+  DEFAULT_RCP_CUT_HEIGHT_MM,
   DEFAULT_DETAIL_SCALE,
   DEFAULT_PLAN_SCALE,
   dualScaleLabel,
@@ -52,6 +53,7 @@ import { figureFrame, figurePrimitives, type SheetImage } from "../annotation/fi
 import { layoutMarkupLabels, markupBounds, markupToPrimitives, type MarkupLabel } from "../annotation/markups";
 import { partitionMembers } from "../partition";
 import { resolveTextStyle, type DisplayResolver } from "../organization/model";
+import type { PhaseStanding } from "../organization/standing";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementsOfKind } from "../store";
@@ -534,16 +536,22 @@ export function planElements(model: ModelState, view: ViewElement): BimElement[]
 }
 
 function planCutHeightMm(view: ViewElement): number {
-  return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? 2743.2 : DEFAULT_CUT_HEIGHT_MM);
+  return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? DEFAULT_RCP_CUT_HEIGHT_MM : DEFAULT_CUT_HEIGHT_MM);
 }
 
 function graphicsForPlan(model: ModelState, view: ViewElement, scale: number, detail: DetailLevel, levelId: string | undefined) {
-  const floor = viewFloor(model, view);
-  const cutZ = floor + planCutHeightMm(view);
   const ctx = planGraphicsContext(model, {
     scale, levelId: levelId ?? view.props?.level ?? "", detail, drawing: "view", lookingUp: view.viewType === "ceiling_plan",
     ...(view.props?.discipline ? { discipline: view.props.discipline } : {}), ...(view.props ? { viewHints: view.props } : {}),
+    standing: organizationStanding(model, view),
   });
+  // The default RCP projection looks up from 9 ft. Applying that height to
+  // architectural context would fill in ordinary doors and windows. Keep
+  // the host's standard plan cut unless the view or template changes the
+  // projection. New views persist the default, while old views can omit it.
+  if (ctx.lookingUp && planCutHeightMm(view) === DEFAULT_RCP_CUT_HEIGHT_MM) return ctx;
+  const floor = viewFloor(model, view);
+  const cutZ = floor + planCutHeightMm(view);
   return { ...ctx, cutHeightMmOf: (el: BimElement) => cutZ - ownFloor(model, el, floor) };
 }
 
@@ -1604,7 +1612,7 @@ function drawPlan(
   const tones = new Map<string, Tone>();
   const faces: Face[] = [];
   for (const el of bodies) {
-    const solid = elementSolid(model, el, reached.get(el.id) ?? floor);
+    const solid = elementSolid(model, el, reached.get(el.id) ?? floor, "display", graphicsCtx.standing);
     if (!solid) continue;
     const cutAway = solid.role === BUILDING_ROLE;
     const projectedFaces = projectSolidFaces(solid, cutAway ? cutProjector : projector);
@@ -2509,6 +2517,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   /** Where the cut crosses each wall's layer joints, as distances along the cut. */
   const layerCuts = new Map<string, readonly number[]>();
   const shownAs = organizationDisplay(model, view);
+  const standing = organizationStanding(model, view);
   for (const el of levelElements(model, view)) {
     if (hidden(model, view, el)) continue;
     const shown = shownAs(el);
@@ -2549,7 +2558,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
         continue;
       }
     }
-    const solid = elementSolid(model, el, ownFloor(model, el, floor));
+    const solid = elementSolid(model, el, ownFloor(model, el, floor), "display", standing);
     if (!solid) continue;
     const proj = projectSolid(solid, projector);
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
@@ -2557,7 +2566,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     projected.push(proj);
     if (el.kind === "wall" && proj.cuts.length > 0) {
       const detail = elementLook(model, view, el).detailLevel ?? display.detail;
-      layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale }, cut.start, cut.end));
+      layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale, standing }, cut.start, cut.end));
     }
     tones.set(el.id, shown.halftone ? "halftone" : toneFor(model, view, el));
     if (shown.dashed) dashed.add(el.id);
@@ -2580,10 +2589,10 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
 }
 
 /** Distances along a section's cut where it crosses the joints between a wall's material layers. None when the cut runs along the wall. */
-function layerJointsAcross(model: ModelState, wall: BimElement, at: { readonly detail: DetailLevel; readonly scale: number }, cutStart: Vec2, cutEnd: Vec2): readonly number[] {
+function layerJointsAcross(model: ModelState, wall: BimElement, at: { readonly detail: DetailLevel; readonly scale: number; readonly standing: PhaseStanding }, cutStart: Vec2, cutEnd: Vec2): readonly number[] {
   const joints = layerJointsOf(model.elements, wall, at);
   if (joints.length === 0) return [];
-  const j = lineJoinsOf(model.elements, wall.id);
+  const j = lineJoinsOf(model.elements, wall.id, undefined, at.standing);
   if (!j) return [];
   const cutLen = length(sub(cutEnd, cutStart));
   return joints.flatMap((joint) => {
@@ -3038,13 +3047,14 @@ function drawIso(model: ModelState, view: ViewElement, p: Painter, display: Disp
   const tones = new Map<string, Tone>();
   const dashed = new Set<string>();
   const shownAs = organizationDisplay(model, view);
+  const standing = organizationStanding(model, view);
   for (const el of levelElements(model, view)) {
     if (hidden(model, view, el)) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
     if (!planPointsOf(el).some(inCrop)) continue;
     // Floors and ceilings draw whole and hide what is under or over them.
-    const solid = viewSolid3d(model, el, ownFloor(model, el, floor));
+    const solid = viewSolid3d(model, el, ownFloor(model, el, floor), standing);
     if (!solid) continue;
     projected.push(projectSolid(solid, lowered));
     display.note(el);
@@ -3094,8 +3104,8 @@ function camera3dElements(model: ModelState, view: ViewElement, bottomMm: number
  * partition's name is not a key for the floor. Floor slabs and ceilings are
  * solids here too (`viewSolid3d`), so they draw and hide what is behind them.
  */
-function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>): { solid: ElementSolid; proj: ProjectedSolid } | null {
-  const solid = viewSolid3d(model, el, elementFloorMm(model, el));
+function solidKeptIn3d(model: ModelState, el: BimElement, projector: Projector, planes: ReturnType<typeof boxKeepPlanes>, standing: PhaseStanding): { solid: ElementSolid; proj: ProjectedSolid } | null {
+  const solid = viewSolid3d(model, el, elementFloorMm(model, el), standing);
   if (!solid) return null;
   const proj = projectSolidInBox(solid, projector, planes);
   return proj.faces.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0 ? null : { solid, proj };
@@ -3116,10 +3126,11 @@ export function view3dShows(model: ModelState, view: ViewElement): (el: BimEleme
   const bounds = boxAabb(box);
   const projector = cameraProjector(camera);
   const shownAs = organizationDisplay(model, view);
+  const standing = organizationStanding(model, view);
   let members: Set<string> | null = null;
   return (el) => {
     members ??= new Set(camera3dElements(model, view, bounds.min.z, bounds.max.z).map((m) => m.id as string));
-    return members.has(el.id) && !hidden(model, view, el) && shownAs(el).visible && solidKeptIn3d(model, el, projector, planes) !== null;
+    return members.has(el.id) && !hidden(model, view, el) && shownAs(el).visible && solidKeptIn3d(model, el, projector, planes, standing) !== null;
   };
 }
 
@@ -3152,6 +3163,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
   const tones = new Map<string, Tone>();
   const dashed = new Set<string>();
   const shownAs = organizationDisplay(model, view);
+  const standing = organizationStanding(model, view);
   for (const el of camera3dElements(model, view, bounds.min.z, bounds.max.z)) {
     if (hidden(model, view, el)) continue;
     // Cheap reject in plan before building a solid: nothing of it can reach the box.
@@ -3170,7 +3182,7 @@ function drawCamera3d(model: ModelState, view: ViewElement, p: Painter, display:
     if (maxX < bounds.min.x - REJECT_MARGIN_MM || minX > bounds.max.x + REJECT_MARGIN_MM || maxY < bounds.min.y - REJECT_MARGIN_MM || minY > bounds.max.y + REJECT_MARGIN_MM) continue;
     const shown = shownAs(el);
     if (!shown.visible) continue;
-    const kept = solidKeptIn3d(model, el, projector, planes);
+    const kept = solidKeptIn3d(model, el, projector, planes, standing);
     if (!kept) continue;
     const { solid, proj } = kept;
     projected.push(proj);

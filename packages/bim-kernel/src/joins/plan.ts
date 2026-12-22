@@ -48,10 +48,11 @@ function greyToHex(grey: number): string {
  * (`layerJointsOf`), broken at hosted voids.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
-  const j = lineJoinsOf(ctx.elements, el.id);
+  const standing = ctx.standing ?? null;
+  const j = lineJoinsOf(ctx.elements, el.id, undefined, standing);
   if (!j) return null;
   const cutMm = ctx.cutHeightMmOf?.(el) ?? PLAN_CUT_HEIGHT_MM;
-  const gaps = planGapsOf(ctx.elements, el.id, cutMm);
+  const gaps = planGapsOf(ctx.elements, el.id, cutMm, standing);
   const at = (d: number, side: 1 | -1): Vec2 => pointOn(j, d, side);
   const out: PlanGraphic[] = [];
 
@@ -150,10 +151,10 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   };
   const leftBreaks: Span[] = [...gaps];
   const rightBreaks: Span[] = [...gaps];
-  const meetings = lineMeetingsOf(ctx.elements, el.id);
+  const meetings = lineMeetingsOf(ctx.elements, el.id, undefined, standing);
   const addBreakFrom = (otherId: string, otherEnd: "start" | "end" | null): void => {
     if (isGlazedId(otherId)) return;
-    const other = lineJoinsOf(ctx.elements, otherId);
+    const other = lineJoinsOf(ctx.elements, otherId, undefined, standing);
     if (!other) return;
     // Skip collinear continuations (they meet end-to-end, not on left/right faces)
     if (Math.abs(j.u.x * other.u.y - j.u.y * other.u.x) < 0.05) return;
@@ -191,7 +192,7 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   face(-1, j.faces.startRight, j.faces.endRight, rightBreaks);
 
   // 2b. Joints between material layers. A teeing wall stops on the face, so its layers never break this wall's.
-  const joints = layerJointsOf(ctx.elements, el, ctx);
+  const joints = layerJointsOf(ctx.elements, el, ctx, j);
   if (joints.length > 0) {
     const breaks = mergeSpans(el.kind === "wall" ? [...gaps, ...outsideWallCut(el, cutMm)] : gaps);
     for (const joint of joints) along((d) => layerJointPoint(j, d, joint.offsetMm), joint.from, joint.to, breaks, "thin");

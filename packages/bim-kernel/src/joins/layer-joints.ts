@@ -1,5 +1,5 @@
 import { layerJointOffsetsMm } from "../elements/material-layers";
-import type { DetailLevel } from "../part-model/schema";
+import type { PlanGraphicsContext } from "../registry/kind-row-faces";
 import type { BimElement, Vec2 } from "../types";
 import { lineJoinsOf, type LineJoins } from "./solve";
 
@@ -30,9 +30,9 @@ export function layerJointPoint(j: LineJoins, d: number, offsetMm: number): Vec2
  * The layer joints a view at this detail level and scale draws for one wall, exterior first. Only fine detail at
  * `LAYER_JOINT_MAX_SCALE` or larger draws any. A joint too close on paper to the last line drawn is left out.
  */
-export function layerJointsOf(elements: Readonly<Record<string, BimElement>>, el: BimElement, view: { readonly detail: DetailLevel; readonly scale: number }): readonly LayerJoint[] {
+export function layerJointsOf(elements: Readonly<Record<string, BimElement>>, el: BimElement, view: Pick<PlanGraphicsContext, "detail" | "scale" | "standing">, joined?: LineJoins): readonly LayerJoint[] {
   if (view.detail !== "fine" || !(view.scale <= LAYER_JOINT_MAX_SCALE)) return [];
-  const j = lineJoinsOf(elements, el.id);
+  const j = joined ?? lineJoinsOf(elements, el.id, undefined, view.standing);
   if (!j) return [];
   const gap = LAYER_JOINT_MIN_GAP_PAPER_MM * view.scale;
   const half = j.widthMm / 2;
