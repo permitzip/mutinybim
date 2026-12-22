@@ -99,6 +99,12 @@ it("uses the inherited pad thickness and refuses to duplicate a schedule mark on
   const sized = { ...pad, size: ftg.size };
   const match = { ...type, values: { ...type.values, "struct.fnd_width_mm": ftg.size.x, "struct.fnd_depth_mm": ftg.size.y, "struct.footing_thickness_mm": 457.2 } };
   const same = (id: string) => id === sized.id ? sized : id === match.id ? match : model.elements[id];
+  const noType = (id: string) => id === match.id ? undefined : same(id);
+  expect(padStaleOf(noType, pad.id).stale).toBe(true);
+  const column = model.elements[PAD_DESIGN_COLUMN];
+  if (column?.kind !== "column") throw new Error("Missing column fixture");
+  const changed = (id: string) => id === column.id ? { ...column, values: { ...column.values, "struct.section": "W16X26" } } : same(id);
+  expect(() => padApplyPlan(changed, detail, apply)).toThrow(/Recheck the column section/);
   const plan = padApplyPlan(same, detail, apply);
   expect(plan.commands.some((c) => c.type === "create_element_type")).toBe(false);
   expect(JSON.stringify(plan.commands)).not.toContain('"struct.footing_thickness_mm"');
