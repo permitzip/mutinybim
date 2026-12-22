@@ -7,7 +7,7 @@
  * The writers cannot make these records, so each case commits a valid slab and
  * then swaps its stored holes, as an old record would hold them.
  */
-import { withUpgradePolicy, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
+import { measuredPlanRings, withUpgradePolicy, type ModelState, type Vec2 } from "@permitzip/bim-kernel";
 import type { BimElement } from "@permitzip/bim-kernel";
 import { activeLintRules, type Finding } from "../src";
 import type { RuleContext } from "../src/rules/registry";
@@ -68,8 +68,23 @@ describe(RULE, () => {
     expect(found[0]?.at).toMatchObject({ x_ft: Math.round((15_000 / FT) * 1e5) / 1e5, y_ft: Math.round((4000 / FT) * 1e5) / 1e5 });
   });
 
-  it("reports malformed stored openings the engine index can hold, without throwing", () => {
+  it("locates the warning on a sloped slab at its actual height above the level", () => {
+    const model = withStoredHoles(slabModel().head, [HOLE, HOLE]);
+    const slab = model.elements.floor;
+    if (slab?.kind !== "slab" || slab.placement?.kind !== "area") throw new Error("Missing floor");
+    const placement = { ...slab.placement, offsetMm: 125, vertical: "top" as const, slope: { rise: 0.05, directionDeg: 0 } };
+    const found = hits({ ...model, elements: { ...model.elements, floor: { ...slab, placement } } });
+    expect(found[0]?.at?.z_ft).toBeCloseTo((125 + 4000 * 0.05) / FT, 5);
+  });
+
+  it("reports malformed stored openings through the full engine, without throwing", () => {
     const cases: [string, unknown, RegExp][] = [
+      ["no list", null, /openings aren't a list of rings/],
+      ["not an array", { not: "a list" }, /openings aren't a list of rings/],
+      ["null ring", [null], /hole 1 isn't a list/],
+      ["null corner", [HOLE, [null, ...HOLE]], /hole 2 isn't a list/],
+      ["non-numeric coordinate", [[{ x: "a", y: 1 }, ...HOLE]], /hole 1 isn't a list/],
+      ["non-finite coordinate", [[{ x: NaN, y: 0 }, ...HOLE]], /hole 1 isn't a list/],
       ["an entry with two corners", [[{ x: 0, y: 0 }, { x: 1, y: 1 }]], /hole 1 isn't a list of at least three corner points/],
       ["a second entry with two corners", [HOLE, [{ x: 0, y: 0 }, { x: 1, y: 1 }]], /hole 2 isn't a list of at least three corner points/],
     ];
@@ -80,9 +95,21 @@ describe(RULE, () => {
     }
   });
 
-  // The engine's own index reads `hole.length` while it builds, so a `null` entry stops a whole check before any rule
-  // runs (shapes.ts, not this rule). The rule is run by hand for the shapes the index cannot carry.
-  describe("the rule on shapes the index cannot carry", () => {
+  it("updates the warning on edit and refuses a net area until the malformed opening is repaired", () => {
+    const valid = slabModel([HOLE]).head;
+    const broken = withStoredHoles(valid, [HOLE, null]);
+    const engine = engineFor(valid);
+    const check = () => engine.check({ config: config() }).filter(f => f.rule === RULE);
+    expect(check()).toEqual([]);
+    engine.advance(broken, ["floor"]);
+    expect(check().map(f => f.message)).toEqual([expect.stringContaining("hole 2")]);
+    expect(measuredPlanRings(broken.elements.floor!)).toBeNull();
+    engine.advance(valid, ["floor"]);
+    expect(check()).toEqual([]);
+    expect(measuredPlanRings(valid.elements.floor!)?.netAreaMm2).toBe(99_000_000);
+  });
+
+  describe("stored outlines and other element kinds", () => {
     function runRule(slab: Record<string, unknown>) {
       const emitted: Finding[] = [];
       const ctx = {
@@ -97,17 +124,6 @@ describe(RULE, () => {
       return emitted;
     }
     const area = (extra: Record<string, unknown>) => ({ outline: OUTER, placement: { kind: "area", levelId: "lvl-1", outline: OUTER, offsetMm: 0, vertical: "top", ...extra } });
-
-    it.each<[string, unknown, RegExp]>([
-      ["an entry that is null", [null], /hole 1 isn't a list of at least three corner points/],
-      ["an entry with a non-number corner", [HOLE, [{ x: "a", y: 1 }, { x: 1, y: 1 }, { x: 2, y: 2 }]], /hole 2 isn't a list of at least three corner points/],
-      ["an entry with a non-finite corner", [[{ x: NaN, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 5 }]], /hole 1 isn't a list of at least three corner points/],
-      ["openings that are not a list", { not: "a list" }, /openings aren't a list of rings/],
-    ])("reports %s", (_name, holes, message) => {
-      const found = runRule(area({ holes }));
-      expect(found).toHaveLength(1);
-      expect(found[0]?.message).toMatch(message);
-    });
 
     it("says so when the outline cannot be read, instead of guessing", () => {
       const found = runRule({ outline: undefined, placement: { kind: "area", outline: "not a ring", holes: [HOLE] } });

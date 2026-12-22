@@ -1,4 +1,4 @@
-import { areaRingsProblem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, inspectPlanRings, slabTopAt } from "@permitzip/bim-kernel";
 import { clip, feet } from "../format";
 import type { RuleDef } from "../registry";
 
@@ -21,11 +21,6 @@ import type { RuleDef } from "../registry";
  */
 export const SLAB_OPENING_INVALID = "slab-opening-invalid";
 
-const isPoint = (v: unknown): v is Vec2 =>
-  typeof v === "object" && v !== null && Number.isFinite((v as { readonly x?: unknown }).x) && Number.isFinite((v as { readonly y?: unknown }).y);
-
-const isRing = (v: unknown): v is readonly Vec2[] => Array.isArray(v) && v.length >= 3 && v.every(isPoint);
-
 export const slabOpeningRules: readonly RuleDef[] = [
   {
     id: SLAB_OPENING_INVALID,
@@ -39,36 +34,24 @@ export const slabOpeningRules: readonly RuleDef[] = [
       if (el.kind !== "slab") return;
       // The placement's holes are the slab's openings (the flat `outline` has none). Absent or empty: nothing to check.
       const stored: unknown = el.placement?.kind === "area" ? el.placement.holes : undefined;
-      if (stored === undefined || stored === null || (Array.isArray(stored) && stored.length === 0)) return;
-      const flat: unknown = el.outline;
-      const placed: unknown = el.placement?.kind === "area" ? el.placement.outline : undefined;
-      // The same outline the measured area and the clash body read: the flat field, else the placement's.
-      const outline: unknown = isRing(flat) ? flat : placed;
-      const name = ctx.name(el.id);
-
-      let problem: string | null = null;
-      let near: Vec2 | undefined;
-      if (!Array.isArray(stored)) problem = "openings aren't a list of rings, so they can't be checked";
-      else if (!isRing(outline)) problem = "outline isn't a list of corner points, so its openings can't be checked";
-      else {
-        const bad = stored.findIndex((hole: unknown) => !isRing(hole));
-        if (bad >= 0) problem = `hole ${bad + 1} isn't a list of at least three corner points`;
-        else {
-          problem = areaRingsProblem(outline, stored as readonly (readonly Vec2[])[]);
-          // The validator numbers a hole from 1 ("hole 2 must …", "holes 1 and 2 …"); the first number is the one to look at.
-          const first = problem ? /^holes? (\d+)/.exec(problem)?.[1] : undefined;
-          if (first !== undefined) near = (stored as readonly (readonly Vec2[])[])[Number(first) - 1]?.[0];
-        }
-      }
+      if (stored === undefined || (Array.isArray(stored) && stored.length === 0)) return;
+      const rings = inspectPlanRings(el);
+      const problem = rings ? rings.problem ?? areaRingsProblem(rings.outline, rings.holes)
+        : "outline isn't a list of corner points, so its openings can't be checked";
       if (problem === null) return;
-
-      const where = near ?? (isRing(outline) ? outline[0] : undefined) ?? { x: 0, y: 0 };
+      // The geometry validator numbers holes from one. A damaged list can be
+      // missing entries, so never index its filtered rings by the original number.
+      const first = !rings?.problem && /^holes? (\d+)/.exec(problem)?.[1];
+      const near = first ? rings?.holes[Number(first) - 1]?.[0] : undefined;
+      const where = near ?? rings?.outline[0] ?? { x: 0, y: 0 };
+      const level = ctx.levelNameOf(el);
+      const top = rings && rings.outline === el.outline ? slabTopAt(el, where) : 0;
       ctx.emit({
         rule: SLAB_OPENING_INVALID,
         severity: "warning",
         elementIds: [el.id],
-        at: { level: ctx.levelNameOf(el), x_ft: feet(where.x, 5), y_ft: feet(where.y, 5), z_ft: feet(ctx.elevationOfLevel(ctx.levelNameOf(el)) ?? 0, 5) },
-        message: clip(`${name}'s ${problem}`),
+        at: { level, x_ft: feet(where.x, 5), y_ft: feet(where.y, 5), z_ft: feet((ctx.elevationOfLevel(level) ?? 0) + top, 5) },
+        message: clip(`${ctx.name(el.id)}'s ${problem}`),
         fix: { tool: "bim_run_script", hint: "move the opening inside the slab, merge or remove a duplicate or overlapping one, or give the slab a new outline with its openings; nothing was changed" },
       });
     },
