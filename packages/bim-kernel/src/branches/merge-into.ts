@@ -214,10 +214,11 @@ export function planBranchMergeInto(input: BranchMergeIntoInput): BranchMergeInt
     }
     // A target record kept by "ours" can still need a host the source
     // moved it off or deleted with it. The original plan checked the
-    // incoming record, so recheck just the kept records against removals.
+    // incoming record. A blocked move also retains its target copy, so
+    // check those records alongside the explicit keeps.
     const removals = writes.filter(w => !isLive(w.record));
     if (removals.length) {
-      const refs = danglingReferenceConflicts({ base: input.base, ours: input.target, changedOnOurs: kept, writes: removals, sides });
+      const refs = danglingReferenceConflicts({ base: input.base, ours: input.target, changedOnOurs: [...kept, ...stranded], writes: removals, sides });
       conflicts.push(...refs.conflicts);
       for (const id of refs.blocked) stranded.add(id);
     }

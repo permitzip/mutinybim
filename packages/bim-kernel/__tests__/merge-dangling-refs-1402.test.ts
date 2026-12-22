@@ -104,6 +104,37 @@ describe("merges and the records a removal would strand (#1402)", () => {
     expect(incoming.deletes).toEqual(action === "moves" ? ["L6", "ROOF"] : ["L6", "ROOF", "w"]);
   });
 
+  test("keeping a hosted record protects the host and its level in one preview", () => {
+    const opening = { id: asElementId("opening"), kind: "opening", hostId: "w", version: 1, authoredRev: {} } as unknown as BimElement;
+    const before = [...base, wall("w", "L6"), opening];
+    const input = {
+      base: reader(before), target: reader(before), source: reader([base[2]!]),
+      changedOnSource: ids("L6", "w", "opening", "ROOF"), changedOnTarget: [],
+    };
+    const plan = planBranchMergeInto({ ...input, resolutions: [{ elementId: opening.id, choose: "ours" }] });
+    expect(plan.conflicts).toMatchObject([
+      { elementId: "w", kind: "deleted_on_branch", dependentIds: ["opening"] },
+      { elementId: "L6", kind: "deleted_on_branch", dependentIds: ["w"] },
+    ]);
+    expect(plan.deletes).toEqual(["ROOF"]);
+    expect([...planBranchMergeInto(input).deletes].sort()).toEqual(["L6", "ROOF", "opening", "w"]);
+  });
+
+  test("a move blocked by omitting its new level retains the wall's original level", () => {
+    const before = [...base, wall("w", "L6")];
+    const plan = planBranchMergeInto({
+      base: reader(before), target: reader(before), source: reader([base[2]!, level("new", "New", 0), wall("w", "new")]),
+      changedOnSource: ids("L6", "ROOF", "w", "new"), changedOnTarget: [],
+      resolutions: [{ elementId: asElementId("new"), choose: "ours" }],
+    });
+    expect(plan.conflicts).toMatchObject([
+      { elementId: "w", kind: "deleted_on_main", dependentIds: ["new"] },
+      { elementId: "L6", kind: "deleted_on_branch", dependentIds: ["w"] },
+    ]);
+    expect(plan.deletes).toEqual(["ROOF"]);
+    expect(plan.edits).toEqual([]);
+  });
+
   test("with nothing on the level, the delete merges cleanly (control)", () => {
     const plan = planBranchMergeInto({ base: reader(base), target: reader([...base, wall("w3", "L1")]), source: reader(source), changedOnSource, changedOnTarget: ids("w3") });
     expect(plan.conflicts).toEqual([]);
