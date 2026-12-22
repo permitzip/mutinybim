@@ -45,6 +45,8 @@ test('a merge that left parts out says what landed, what did not and why', async
   const unsure = 'The merge may be incomplete. Reload the review before trying again.'
   const waiting = [{ part: 'Electrical', words: needs }]
   for (const body of [{}, { landed: [] }, { landed: [], waiting: [] }, { landed: [], waiting: [{}] }, { viewerId: 'other', landed: [], waiting }]) expect(await said(body)).toBe(unsure)
+  expect(await said({ viewerId: 'other', landed: [], waiting, error: 'Another user’s record' }, false)).toBe(unsure)
+  expect(await said({ error: 'Review changed.' }, false)).toBe('Review changed.')
   expect(await said({ landed: [], waiting }, false)).toBe(unsure)
   await expect(hostedPullRequests('building', 'owner', async () => ({ ok: true, json: async () => { throw new Error('cut off') } }) as unknown as Response).land!(pin)).rejects.toThrow(unsure)
 })

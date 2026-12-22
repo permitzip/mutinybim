@@ -64,7 +64,8 @@ export function hostedPullRequests(modelId: string, userId: string, send: typeof
       if (!response.ok || !record(body) || body.viewerId !== userId || body.allLanded !== true) {
         const left = response.ok && record(body) && body.viewerId === userId ? partial.safeParse(body) : undefined
         if (left?.success) throw new Error(mergeResultWords(left.data))
-        throw Object.assign(new Error(errorText(body,
+        const refusal = record(body) && body.viewerId !== undefined && body.viewerId !== userId ? null : body
+        throw Object.assign(new Error(errorText(refusal,
           'The merge may be incomplete. Reload the review before trying again.')), { status: response.status })
       }
     },

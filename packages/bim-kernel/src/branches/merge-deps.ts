@@ -13,6 +13,7 @@
  */
 import { serviceNeighbours } from "../connections/links";
 import { networkOf } from "../network";
+import { linksOf } from "../routing/geometry";
 import { routingNeighbours } from "../routing/validate";
 import { isLiveElement } from "../store";
 import type { BimElement, Connection, ElementId, ModelState } from "../types";
@@ -147,6 +148,29 @@ function pairedIds(el: BimElement | null): Set<ElementId> {
   return new Set(el ? [...routingNeighbours(el), ...serviceNeighbours(el)] : []);
 }
 
+/** A change of socket on the same neighbour also replaces a joint. A
+ * route records the ports at both ends. A logical link records its member's
+ * connector in the part's served map. Check both sides of a reassignment,
+ * even when the set of neighbour IDs didn't change. */
+function changedPorts(before: BimElement, after: BimElement, bind: (other: ElementId) => void): void {
+  const previous = new Map(linksOf(before));
+  for (const [port, next] of linksOf(after)) {
+    const prior = previous.get(port);
+    previous.delete(port);
+    if (prior?.elementId === next.elementId && prior.port === next.port) continue;
+    if (prior) bind(prior.elementId);
+    bind(next.elementId);
+  }
+  for (const prior of previous.values()) bind(prior.elementId);
+  if (before.kind !== "part" || after.kind !== "part") return;
+  for (const [port, id] of Object.entries(before.served ?? {})) {
+    if (after.served?.[port] !== id) bind(id);
+  }
+  for (const [port, id] of Object.entries(after.served ?? {})) {
+    if (before.served?.[port] !== id) bind(id);
+  }
+}
+
 const liveOrNull = (el: BimElement | null | undefined): BimElement | null => (el && isLiveElement(el) ? el : null);
 
 /**
@@ -187,13 +211,16 @@ export function mergeDependencies(records: ReadonlyMap<ElementId, BimElement | n
         if (!needs.has(ref) && records.has(ref) && !liveOrNull(records.get(ref))) add(ref, id);
       }
     }
-    const was = pairedIds(target);
-    const now = pairedIds(record);
-    for (const other of new Set([...was, ...now])) {
-      if (!records.has(other) || (was.has(other) && now.has(other))) continue;
+    const bind = (other: ElementId) => {
+      if (!records.has(other)) return;
       add(id, other);
       add(other, id);
-    }
+    };
+    const was = pairedIds(target);
+    const now = pairedIds(record);
+    for (const other of was) if (!now.has(other)) bind(other);
+    for (const other of now) if (!was.has(other)) bind(other);
+    if (target && record && was.size && now.size) changedPorts(target, record, bind);
   }
   return new Map([...deps].map(([id, on]) => [id, [...on]]));
 }

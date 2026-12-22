@@ -9,7 +9,7 @@
  * through `applyMerge` with Main's own sequencer.
  */
 import { asElementId, validateModel, type BimElement, type Command, type MergeApprovalRecord, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { loadType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { applyMerge, InMemoryBranchHost, previewMerge, sequencerLander, type ApplyOutcome, type ApprovalSnapshot, type MergeApprovalSource, type MergeSides } from "../src";
 import { attach, avery, expectAnswer, settle } from "./support/b8-branch-host";
 
@@ -171,4 +171,25 @@ test.each<[string, Run]>([
   const out = await merge(run);
   expect(out.parts.length).toBeGreaterThan(1);
   expect(out).toMatchObject({ allLanded: true, waiting: [], revisions: 1 });
+});
+
+test("a circuit moved to another connector on the same unit lands with the connector change", async () => {
+  const load = loadType("Dual supply unit", "mechanical_equipment", 3);
+  const connector = load.connectors[0]!;
+  const dual: PartTypeDefinition = { ...load, connectors: [connector, { ...connector, id: "second", label: "Second", position: [100, 0, 300] }] };
+  const before: Command[] = [
+    { type: "place_part", partId: "dual", typeId: "type-dual", partType: dual, levelId: "lvl-1", position: { x: 5000, y: 8000 },
+      mark: "DUAL", values: { voltage: 480, load_va: 9000 } },
+    { type: "create_service_link", linkId: "feed-dual", sourceId: "h1", members: [{ elementId: "dual", connector: "power" }] },
+  ];
+  const edits: Command[] = [
+    { type: "remove_link_members", linkId: "feed-dual", elementIds: ["dual"] },
+    { type: "add_link_members", linkId: "feed-dual", members: [{ elementId: "dual", connector: "second" }] },
+  ];
+  const out = await merge({ before, edits });
+  expect(out).toMatchObject({ allLanded: true, waiting: [], revisions: 1 });
+  expect(out.head.elements.dual).toMatchObject({ served: { second: "feed-dual" } });
+  const held = await merge({ before, edits, unapproved: ["architecture"] });
+  expect(held).toMatchObject({ landed: [], revisions: 0 });
+  expect(held.head.elements.dual).toMatchObject({ served: { power: "feed-dual" } });
 });
