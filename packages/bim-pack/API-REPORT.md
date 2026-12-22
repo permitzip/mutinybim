@@ -176,6 +176,7 @@ Contract version: **1.18.0**
 - `type BuiltCommand`
 - `BUILTIN_PACK_SET`
 - `type BuiltinPartTypeRow`
+- `type BuiltinUseMatch`
 - `CALC_GOVERNING_WORDS`
 - `CALC_POINT`
 - `CALC_SHEET_POINT`
@@ -586,6 +587,7 @@ Contract version: **1.18.0**
 - `lookupTable2D`
 - `lookupTableProblems`
 - `lookupTableSchema`
+- `matchBuiltinUse`
 - `MATERIAL_BOTTOM_ID_KEY`
 - `MATERIAL_CUT_HATCHES`
 - `MATERIAL_EXTERIOR_ID_KEY`
@@ -849,6 +851,7 @@ Contract version: **1.18.0**
 - `SPACE_USE_RATE_VALUE_POINT`
 - `spaceBoundaryFacts`
 - `SPACES_BOUNDED_FEATURE`
+- `SPACES_BUILTIN_USE_FEATURE`
 - `SPACES_NESTED_FEATURE`
 - `SPACES_PARAMETER_RATES_FEATURE`
 - `SPACES_SEPARATORS_FEATURE`
