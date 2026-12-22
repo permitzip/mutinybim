@@ -304,6 +304,10 @@ describe("struct.w_beam_design and explicit section application", () => {
     expect(denied.ok).toBe(false);
     withUpgradePolicy(() => true, () => withPackSet(SET, () => {
       expect(executeCommand(precast, command).ok).toBe(false);
+      const removed = { ...beam, deleted: true };
+      const deleted = { ...model, elements: { ...model.elements, B2: removed } };
+      expect(runWBeamDesign(input(), deleted).detail).toMatchObject({ status: "incomplete", selected_designation: null });
+      expect(executeCommand(deleted, command).ok).toBe(false);
       for (const designation of ["W-UNKNOWN", "12DT30"]) expect(executeCommand(model, { ...command, designation }).ok).toBe(false);
       // A legacy catalogue name still drives the drawn section, even without a type or an explicit value.
       const legacy = { ...model, elements: { ...model.elements, B2: { ...beam, sectionName: "W16X26" } } };

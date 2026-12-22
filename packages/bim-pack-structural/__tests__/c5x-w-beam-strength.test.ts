@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { PackSet, runPackCalc } from "@permitzip/bim-pack";
-import { convert } from "@permitzip/bim-units";
+import { convert, qty } from "@permitzip/bim-units";
 import {
   STEEL_PROPERTY_BY_KEY,
   STEEL_PROPERTY_DEFS,
@@ -8,6 +8,7 @@ import {
   W_BEAM_STRENGTH_CALC,
   W_BEAM_STRENGTH_MODEL_CALC,
   recordSteelPropertyVerification,
+  sectionDefinitionText,
   steelCatalogueToLookupTable,
   type SteelCatalogueFile,
   type SteelFamily,
@@ -442,6 +443,40 @@ describe("struct.w_beam_strength_model", () => {
     expect(runModelStrengthIn({ ...model, elements: withoutLevel }).detail).toMatchObject({ outcome: "incomplete", flexure: null });
     const custom = { ...beam, widthMm: 70, depthMm: 100, sectionOutline: [{ x: -35, y: 0 }, { x: -35, y: -100 }, { x: 35, y: -100 }, { x: 35, y: 0 }] };
     expect(check(custom)).toMatchObject({ outcome: "unsupported", flexure: null, diagnostics: [expect.stringMatching(/outline/)] });
+  });
+
+  it("does not calculate a capacity from a deleted beam, level, or section type", () => {
+    const model: ReturnType<typeof twoBayFrame> = modelWithAssignedSection("W-SYNTH");
+    const beam = model.elements.B2;
+    if (beam?.kind !== "beam" || beam.placement?.kind !== "line") throw new Error("Missing synthetic B2");
+    for (const id of [beam.id, beam.placement.levelId, BEAM_TYPE]) {
+      const target = model.elements[id];
+      if (!target) throw new Error("Missing synthetic member data");
+      const removed = { ...target, deleted: true };
+      const current = { ...model, elements: { ...model.elements, [id]: removed } };
+      expect(runModelStrengthIn(current).detail).toMatchObject({ outcome: "incomplete", flexure: null, shear: null });
+    }
+  });
+
+  it("does not substitute a verified row for a separately dimensioned section with the same name", () => {
+    const model: ReturnType<typeof twoBayFrame> = modelWithAssignedSection("W-SYNTH");
+    const beam = model.elements.B2;
+    const type = model.elements[BEAM_TYPE];
+    if (beam?.kind !== "beam" || type?.kind !== "element_type") throw new Error("Missing synthetic B2 or its type");
+    // The verified synthetic row is 24 in deep. The measured member is only 13 in.
+    const inch = (n: number) => qty("length", n, "in");
+    const def = sectionDefinitionText({
+      name: "W-SYNTH", depth: inch(13), flangeWidth: inch(10), webThickness: inch(0.4), flangeThickness: inch(0.6),
+      weight: qty("line_load", 58, "plf"), source: "Synthetic measured member for software tests",
+    });
+    if ("problem" in def) throw new Error(def.problem);
+    for (const target of [beam, type]) {
+      const changed = { ...target, values: { ...target.values, "struct.section_definition": def.text } };
+      const current = { ...model, elements: { ...model.elements, [target.id]: changed } };
+      expect(runModelStrengthIn(current).detail).toMatchObject({
+        outcome: "unsupported", flexure: null, shear: null, diagnostics: [expect.stringMatching(/dimensions/)],
+      });
+    }
   });
 
   it("returns incomplete when the modeled beam has no assigned struct.section", () => {

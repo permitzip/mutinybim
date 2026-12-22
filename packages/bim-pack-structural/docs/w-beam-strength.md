@@ -130,9 +130,11 @@ The synthetic script's evidence is illustrative only.
 ## Checking an assigned member
 
 `struct.w_beam_strength_model` checks the beam's effective `struct.section`.
-The member must have a known level, a straight horizontal axis at fixed
-elevation, no roll and no separate stored outline. A catalogue designation
-alone cannot establish the properties of a custom or imported outline.
+The beam, its level and any referenced type must still exist. The check
+requires a straight horizontal axis at fixed elevation with no roll. A
+catalogue designation alone cannot establish the properties of an imported
+outline or a custom section defined on the member or its type. Both require
+separate review even if the external catalogue contains the same name.
 A recognized steel profile governs over stored drawing dimensions. Explicit
 member or type dimensions without a resolved profile prevent automatic
 assignment, as does a non-line placement with stale flat endpoints.
@@ -152,8 +154,8 @@ locations and the applicable moment diagram before relying on a result.
 live and total elastic deflection checks for the beam's placed model span.
 The calculation uses plan length and major-axis stiffness. It requires a
 horizontal beam at fixed elevation with no section roll. A slope, surface
-binding, top-level tie, roll or stored section outline prevents automatic
-selection and application. Only a deliberate manual override in this workflow
+binding, top-level tie, roll, stored section outline or custom section
+definition prevents automatic selection and application. Only a deliberate manual override in this workflow
 can replace a stored outline. Verify the profile and quantities before approving
 that replacement. A manual assignment performs no strength check.
 It requires an explicit lookup-table payload, verified section weight and

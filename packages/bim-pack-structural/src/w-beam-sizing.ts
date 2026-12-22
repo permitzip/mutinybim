@@ -1,8 +1,8 @@
-import { executeCommand, guard, refuse, type BimElement, type CommandContext, type ElementId, type ExecuteResult, type ModelState, type PackCommand } from "@permitzip/bim-kernel";
+import { executeCommand, guard, isLiveElement, refuse, type BimElement, type CommandContext, type ElementId, type ExecuteResult, type ModelState, type PackCommand } from "@permitzip/bim-kernel";
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { z } from "zod";
-import { sectionNameOf } from "./frame";
+import { sectionNameOf, steelSectionOf } from "./frame";
 import { sectionById } from "./sections";
 import { runWBeamDesign, wBeamDesignInputSchema } from "./w-beam-design";
 
@@ -51,7 +51,7 @@ function currentSection(model: ModelState, beam: BimElement): string | null {
   // A legacy beam can already draw a catalogue section from its name. The
   // default "Beam" and other free-form labels carry no section assignment.
   const name = sectionNameOf(model.elements, beam);
-  return name && sectionById(name) ? name : null;
+  return name && steelSectionOf(model.elements, beam) ? name : null;
 }
 
 function executeSetSection(model: ModelState, command: PackCommand, context: CommandContext): ExecuteResult {
@@ -59,7 +59,7 @@ function executeSetSection(model: ModelState, command: PackCommand, context: Com
   if (!parsed.success) refuse("invalid_value", "The W-beam section assignment command is invalid.");
   const input: SetWBeamSectionCommand = parsed.data;
   const found = model.elements[input.beam_id];
-  if (found?.kind !== "beam" || found.classId !== "struct.beam_steel") refuse("wrong_kind", `${input.beam_id} is not a modeled structural steel beam.`, [input.beam_id as ElementId]);
+  if (!isLiveElement(found) || found.kind !== "beam" || found.classId !== "struct.beam_steel") refuse("wrong_kind", `${input.beam_id} is not a modeled structural steel beam.`, [input.beam_id as ElementId]);
   if (input.mode !== "manual_override") {
     if (input.design_input === undefined) refuse("invalid_value", "The automatic section selection needs the original design inputs.", [found.id]);
     const checked = runWBeamDesign(input.design_input, model);

@@ -65,8 +65,8 @@ contract only, with **no kernel edits**. It imports `@permitzip/bim-pack`,
 - **An assigned W-beam check** (`struct.w_beam_strength_model`) requires
   a horizontal unrolled member, its assigned section and a stated length that
   matches its modeled axis. Check separate analytical lengths with the standalone
-  calculation. Both require explicit unbraced length. A stored outline requires
-  separate review before a catalogue section can replace it.
+  calculation. Both require explicit unbraced length. A stored outline or custom
+  section definition requires separate review before replacement.
 - **A model-linked W-beam design calc** (`struct.w_beam_design`): evaluates
   explicit LRFD/ASD demands, candidate self-weight, service cases, stated
   restraint inputs and caller-selected live/total deflection limits for a
