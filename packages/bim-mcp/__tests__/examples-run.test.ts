@@ -805,6 +805,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(placed?.value).toEqual({ stillNeeded: "Connect the return duct, or mark the return port as open if it takes air from the rooms or the ceiling plenum." });
     const { roomsBtuh, outdoorAirBtuh, fanHeatBtuh, coilLoadBtuh } = open?.value as Record<string, number>;
     expect(open?.value).toMatchObject({ returnAirCfm: 1600, reliefAirCfm: 0, recirculatedCfm: 1600, openReturn: true });
+    const [, , direct, mixed] = result.report as readonly { value: Record<string, number> }[];
+    expect(direct?.value.inletC).toBe(24);
+    expect(mixed?.value.inletC).toBeLessThan(24);
+    expect(direct?.value.residualW).toBeLessThan(direct!.value.roomW!);
+    expect(mixed?.value.residualW).toBe(mixed?.value.roomW);
+    expect(direct?.value.netW).toBeCloseTo(mixed!.value.netW!, 5);
     // Sheet M-311 prints this room and unit.
     expect(Math.abs((coilLoadBtuh ?? 0) - 56_957)).toBeLessThanOrEqual(5);
     expect(Math.min(roomsBtuh ?? 0, outdoorAirBtuh ?? 0, fanHeatBtuh ?? 0)).toBeGreaterThan(0);

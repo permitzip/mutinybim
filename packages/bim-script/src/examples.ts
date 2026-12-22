@@ -1186,8 +1186,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     name: "plenum-return-coil-load",
     title: "Coil load with a ceiling plenum return",
     fixture: "showcase",
-    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.",
-    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
+    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load. Compare dedicated outdoor air to the room and to the return.",
+    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition", "mechanical.outdoorAirDelivery", "DOAS", "ERV"],
   },
   {
     name: "energyplus-coil-loads",

@@ -140,7 +140,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 6 |
+| Pack reads | 7 |
 | Parameter sets | 4 |
 | Pressure targets | 1 |
 | Route constraints | 3 |

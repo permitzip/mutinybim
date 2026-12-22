@@ -706,6 +706,51 @@ function buildInlineDamperDefinition(kind: DamperKind, segment: RunSegment, syst
 // ------------------------------------------------------------------ public API
 
 
+export interface DeliveryAirState { readonly dryBulbC: number; readonly relativeHumidity: number }
+export interface DeliveryAirStream { readonly dryAirKgPerS: number; readonly leaving: DeliveryAirState | "untreated" }
+export interface OutdoorAirDeliverySpec {
+  readonly spaceId: string;
+  readonly conditionId: string;
+  readonly destination: "room" | "return";
+  readonly room: DeliveryAirState;
+  readonly primaryDryAirKgPerS: number;
+  readonly fanHeatW: number;
+  readonly supply: DeliveryAirStream | readonly (DeliveryAirStream & { readonly hour: number })[];
+}
+export interface AirDeliveryLoad { readonly sensibleW: number; readonly latentW: number; readonly totalW: number }
+export interface AirDeliveryHour {
+  readonly hour: number;
+  readonly spaceLoad: AirDeliveryLoad;
+  readonly residual: AirDeliveryLoad;
+  readonly upstream: AirDeliveryLoad & { readonly waterKgPerS: number };
+  readonly delivery: AirDeliveryLoad & { readonly waterKgPerS: number };
+  readonly coil: AirDeliveryLoad;
+  readonly coilWaterKgPerS: number;
+  readonly offCoil: { readonly dryBulbC: number; readonly humidityRatioKgPerKg: number } | null;
+  readonly warnings: readonly string[];
+  readonly netW: number;
+  readonly roomSupplyKgPerS: number;
+  readonly exhaustKgPerS: number;
+  readonly recirculatedKgPerS: number;
+  readonly inletDryBulbC: number;
+  readonly inletHumidityRatio: number;
+  readonly outdoorDryBulbC: number;
+  readonly outdoorHumidityRatio: number;
+  readonly deliveredDryBulbC: number;
+  readonly deliveredHumidityRatio: number;
+}
+export interface OutdoorAirDeliveryReport {
+  readonly spaceId: string;
+  readonly conditionId: string;
+  readonly destination: "room" | "return";
+  readonly fanHeatW: number;
+  readonly barometricPa: number;
+  readonly rows: readonly AirDeliveryHour[];
+  readonly upstreamPeak: AirDeliveryHour;
+  readonly coilPeak: AirDeliveryHour;
+  readonly netPeak: AirDeliveryHour;
+}
+
 /** Options for `mechanical.designDayLoads(ctx, spec?)`. */
 export interface DesignDayLoadsSpec {
   /** Optional space IDs to evaluate (defaults to conditioned/zoned spaces). */
@@ -2090,6 +2135,11 @@ export const mechanical = {
       detail: res.run.detail,
       raw: res,
     };
+  },
+
+  /** Compare signed hourly loads for one modeled room and an explicit ventilation stream. */
+  outdoorAirDelivery(ctx: ScriptContext, spec: OutdoorAirDeliverySpec): OutdoorAirDeliveryReport {
+    return ctx.read<OutdoorAirDeliveryReport>("mechanical.outdoor_air_delivery", spec);
   },
 
   /**
