@@ -110,6 +110,38 @@ export const mergeResolutionInputSchema = z.object({
 export const mergeResolutionsInputSchema = z.array(mergeResolutionInputSchema).max(MAX_MERGE_RESOLUTIONS);
 
 /**
+ * Merge into a branch only. Keeping an exact list of target records costs one
+ * entry on the wire, but the planner still sees a bounded set of explicit
+ * whole-element choices. No singular elementId means older readers reject
+ * the entry instead of silently dropping an unfamiliar top-level option.
+ */
+export const MAX_MERGE_INTO_CHOICES = 4096;
+const keepTargets = z.object({
+  choose: z.literal("ours"),
+  elementIds: z.array(z.string().min(1).max(200).refine(id =>
+    id.trim() === id && !Array.from(id).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127),
+  "Use exact element ids without surrounding whitespace or control characters.")).min(1).max(MAX_MERGE_INTO_CHOICES),
+}).strict();
+
+export const mergeIntoResolutionsInputSchema = z.array(z.union([mergeResolutionInputSchema, keepTargets]))
+  .max(MAX_MERGE_RESOLUTIONS).superRefine((entries, ctx) => {
+    const [group, other] = entries.filter(r => "elementIds" in r);
+    if (!group) return;
+    if (other) {
+      ctx.addIssue({ code: "custom", message: "Use only one group of target ids to keep." });
+      return;
+    }
+    const ids = group.elementIds;
+    const kept = new Set(ids);
+    if (ids.length + entries.length - 1 > MAX_MERGE_INTO_CHOICES) {
+      ctx.addIssue({ code: "custom", message: `Supply at most ${MAX_MERGE_INTO_CHOICES} choices including all grouped target ids.` });
+    }
+    if (kept.size !== ids.length || entries.some(r => "elementId" in r && kept.has(r.elementId.trim()))) {
+      ctx.addIssue({ code: "custom", message: "List each grouped target id only once, with no separate choice for that id." });
+    }
+  });
+
+/**
  * What became of one supplied resolution. `applied`: it settled a conflict,
  * or (`ours` on the whole element) kept the receiving side's copy of an
  * element the merge would otherwise change. `not_applied`: it names an
