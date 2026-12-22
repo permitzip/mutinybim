@@ -4655,7 +4655,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "add_field_block",
       itemId: "blk-m303-envelope",
       sheetId: "sheet-m303",
-      at: { x: 45, y: 82 },
+      at: { x: 45, y: 58 },
       block: {
         template: "ASHRAE 90.1 building envelope and fenestration schedule",
         title: "BUILDING ENVELOPE & FENESTRATION SCHEDULE (ASHRAE 90.1 / 183)",
@@ -4666,7 +4666,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "add_field_block",
       itemId: "blk-m303-assumptions",
       sheetId: "sheet-m303",
-      at: { x: 45, y: 400 },
+      at: { x: 45, y: 374 },
       block: {
         template: "ASHRAE 183 / 62.1 HVAC load basis and EnergyPlus 26.1 assumptions schedule",
         title: "HVAC LOAD BASIS & ENERGYPLUS 26.1 ASSUMPTIONS SCHEDULE",

@@ -18346,7 +18346,7 @@ export default defineScript({
   parameters: {
     watts_per_person: { type: "number", label: "Heat of one person (W)", default: 95 },
   },
-  run(ctx) {
+  run(ctx, { watts_per_person }) {
     ctx.label("Set the heat gains of two rooms");
     const rooms = new Set(thermal.compileEpJson(ctx, { includeEpJson: false }).summary.designOutdoorAir.map((z) => z.spaceId));
     if (![CONFERENCE, PRINT_ROOM].every((id) => rooms.has(id))) {
@@ -18355,7 +18355,7 @@ export default defineScript({
     }
     mechanical.setSpaceThermalLoads(ctx, {
       spaceId: CONFERENCE,
-      people: { activity: "seated_quiet", heatPerPerson: units.of("thermal_power", ctx.params.watts_per_person, "W") },
+      people: { activity: "seated_quiet", heatPerPerson: units.of("thermal_power", watts_per_person, "W") },
       lights: { mounting: "pendant" },
     });
     mechanical.setSpaceThermalLoads(ctx, { spaceId: PRINT_ROOM, equipment: { ventedPct: 20 } });
@@ -18368,7 +18368,7 @@ export default defineScript({
     const people = read("People", CONFERENCE);
     const equipment = read("ElectricEquipment", PRINT_ROOM);
     ctx.report("In the EnergyPlus model", { people, lights: read("Lights", CONFERENCE), equipment });
-    if (people?.activity_level_schedule_name !== `Activity_${ctx.params.watts_per_person}W` || equipment?.fraction_lost !== 0.2) throw new Error("The EnergyPlus model doesn't hold the stated heat.");
+    if (people?.activity_level_schedule_name !== `Activity_${watts_per_person}W` || equipment?.fraction_lost !== 0.2) throw new Error("The EnergyPlus model doesn't hold the stated heat.");
   },
 });
 ```
@@ -18418,6 +18418,10 @@ export default defineScript({
         inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
         fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
+        // Each of the three can have its own hours.
+        peopleHours: gains.people.hours.coolingDay,
+        lightsHours: gains.lighting.hours.coolingDay,
+        equipmentHours: gains.equipment.hours.coolingDay,
         wattsPerPerson: gains.people.heatW.value,
         ofThatSensibleW: gains.people.sensibleW,
         lightsToReturn: gains.lighting.returnFraction.value,

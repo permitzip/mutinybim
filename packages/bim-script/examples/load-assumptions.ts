@@ -36,6 +36,10 @@ export default defineScript({
         inheritedFromSpaceId: gainHours.inheritedFromSpaceId ?? null,
         fallback: gainHours.fallback ?? null,
         schedule: gainHours.scheduleName,
+        // Each of the three can have its own hours.
+        peopleHours: gains.people.hours.coolingDay,
+        lightsHours: gains.lighting.hours.coolingDay,
+        equipmentHours: gains.equipment.hours.coolingDay,
         wattsPerPerson: gains.people.heatW.value,
         ofThatSensibleW: gains.people.sensibleW,
         lightsToReturn: gains.lighting.returnFraction.value,

@@ -203,6 +203,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]) }]);
   }, 120_000);
 
+  it("room-heat-gains with showcase states the heat of two rooms, and load-assumptions reads it back", async () => {
+    const example = (name: string, start: ModelState) => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, start });
+    const set = await example("room-heat-gains", freshShowcase());
+    expect(set.report).toMatchObject([{ label: "In the EnergyPlus model", value: {
+      people: { activity_level_schedule_name: "Activity_95W" },
+      lights: { fraction_radiant: 0.32 },
+      equipment: { fraction_lost: 0.2, schedule_name: "InternalGains_DesignDay" },
+    } }]);
+    const read = await example("load-assumptions", set.model);
+    const { rooms } = (read.report as unknown as [{ value: { rooms: Record<string, unknown>[] } }])[0].value;
+    expect(rooms.find((r) => r.room === "201")).toMatchObject({ wattsPerPerson: 95, toConfirm: [] });
+    expect(rooms.find((r) => r.room === "105")).toMatchObject({ equipmentVented: 0.2, equipmentHours: "All day", lightsHours: "06:00–21:00 (20–100%)", toConfirm: ["split of the lights' heat"] });
+  }, 120_000);
+
   it("runs the saved-criteria simple-beam calculation on Showcase through the core script tools without edits", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["structural-load-criteria-simple-beam"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
