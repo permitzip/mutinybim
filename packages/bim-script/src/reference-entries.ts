@@ -5162,10 +5162,17 @@ export default defineScript({
   },
   {
     name: "mechanical.connectDiffusers",
-    summary: "Connects supply diffusers and return/exhaust grilles into a duct trunk (`connect_into`), optionally setting per-terminal design `cfm` before connecting so airflow propagates upstream. A part whose type has an `airflow` instance parameter takes the cfm there; any other air terminal (a library grille or register drawn without one, or the Mechanical add-on's own terminal) keeps it as `mechanical.airflow`, which its duct connector carries up the run, the run's `sizeDucts` reads and the air device schedule's CFM column shows. Refused early, in words, when a part's type fixes the airflow at that connector itself, or when cfm is negative.",
+    summary: "Connects library air terminal parts (supply diffusers and return/exhaust grilles) into a duct trunk (`connect_into`), optionally setting design `cfm` only on new connections. Skipped terminals keep their airflow and do not count toward `connectedCount`. Native Mechanical `terminal` elements cannot be connected with `connect_into`; use `mechanical.setTerminalAirflow` to adjust their airflow. A part whose type has an `airflow` instance parameter takes the cfm there; any other air terminal part keeps it as `mechanical.airflow`, which its duct connector carries up the run, the run's `sizeDucts` reads and the air device schedule's CFM column shows. Refused early, in words, when a part's type fixes the airflow at that connector itself, when a connection type overrides it, or when cfm is negative. When a connector has no declared flow and its part or type names a connection type, `connectDiffusers` requires `service_catalog` in partial reads to check whether the catalog overrides the requested airflow.",
     signature: "connectDiffusers(ctx: ScriptContext, spec: ConnectDiffusersSpec): ConnectDiffusersResult",
     example: kitExampleSource("air-terminal-design-airflow"),
     topics: ["mechanical", "hvac", "diffuser", "grille", "air terminal", "connect diffusers", "connect_into", "duct branch", "cfm", "design airflow", "mechanical.airflow", "mep.air_terminal", "exhaust grille", "no airflow parameter", "bath exhaust", "flow propagation"],
+  },
+  {
+    name: "mechanical.setTerminalAirflow",
+    summary: "Set or change design airflow on already connected air terminals without reconnecting. Give each id and nonnegative cfm once (port defaults to neck). Uses the editable airflow instance parameter or mechanical.airflow, as connectDiffusers does. Refuses fixed connector flow, non-load routed connectors, overriding connection types or attached load points, and incomplete runs before staging edits. Returns each id, cfm and upstream { segmentId, cfm } nearest the run root after all edits, or null when unrouted. Read part, part_type, run_segment, run_fitting, mep_system, load_point and service_catalog. For Mechanical terminal trees use reads.all on a complete model.",
+    signature: "setTerminalAirflow(ctx: ScriptContext, spec: SetTerminalAirflowSpec): SetTerminalAirflowResult",
+    example: kitExampleSource("air-terminal-design-airflow"),
+    topics: ["mechanical", "air terminal", "design airflow", "set terminal airflow", "already connected", "change diffuser cfm", "adjust grille airflow", "routed grille", "exhaust grille", "upstream run flow", "mechanical.airflow", "without reconnecting"],
   },
   {
     name: "mechanical.unitFlows",
