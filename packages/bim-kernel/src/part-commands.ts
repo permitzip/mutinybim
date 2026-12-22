@@ -69,6 +69,7 @@ import { adoptPartStarterConnectionType } from "./load-points/adopt-starter";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { MAX_CURB_MM, PARTS_WALL_FACE_HOST_FEATURE, partHostSchema, partsHostedOn, resolveMovedWallFacePart, linkedWallFrame, wallFaceFrame } from "./spatial";
 import { elementCoreWritable, peerReads } from "./elements/feature";
+import { sheetsWithoutViews } from "./commands/sheet-placements";
 import { documentIndex, documentRestoreRefusal } from "./commands/views";
 import { fieldText } from "./fields/resolver";
 import { DOCUMENT_FIELDS } from "./document-fields";
@@ -1061,10 +1062,10 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   }
   const sheetsTouched: ElementId[] = [];
   if (unplaced.size > 0) {
-    for (const sheet of documentIndex(model).sheets) {
-      if (plan.removed.has(sheet.id) || !sheet.viewIds.some((id) => unplaced.has(id))) continue;
+    for (const sheet of sheetsWithoutViews(documentIndex(model).sheets, unplaced)) {
+      if (plan.removed.has(sheet.id)) continue;
       reader.get(sheet.id);
-      working[sheet.id] = { ...sheet, viewIds: sheet.viewIds.filter((id) => !unplaced.has(id)) };
+      working[sheet.id] = sheet;
       sheetsTouched.push(sheet.id);
     }
   }

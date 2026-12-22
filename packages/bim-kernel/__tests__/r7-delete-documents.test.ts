@@ -77,6 +77,23 @@ describe("r7 delete_elements with views and sheets", () => {
     expect(validateModel(deleted)).toEqual([]);
   });
 
+  test("legacy unplaced views can be deleted or placed again without ghost or duplicate sheet references", () => {
+    const m = placedPlan();
+    const elements = { ...m.elements };
+    delete elements["vp-1"];
+    const old = { ...m, elements };
+    const removed = commit(old, { type: "delete_view", viewId: "v-plan" });
+    expect(removed.elements["s-1"]).toMatchObject({ viewIds: [] });
+    const place = (head: ModelState, sheetId: string) => commit(head, {
+      type: "place_viewport", viewportId: "vp-2", sheetId, viewId: "v-plan", center: { x: 300, y: 250 },
+    });
+    expect(place(old, "s-1").elements["s-1"]).toMatchObject({ viewIds: ["v-plan"] });
+    const next = place(commit(old, { type: "create_sheet", sheetId: "s-2", number: "M-102", name: "Other" }), "s-2");
+    expect(next.elements["s-1"]).toMatchObject({ viewIds: [] });
+    expect(next.elements["s-2"]).toMatchObject({ viewIds: ["v-plan"] });
+    expect(validateModel(next)).toEqual([]);
+  });
+
   test("cascade on a view takes its viewport and notes, and the sheet stops listing it", () => {
     const m = commit(placedPlan(), { type: "delete_elements", ids: ["v-plan"], policy: "cascade" });
     expect(live(m, "v-plan")).toBe(false);
