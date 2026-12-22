@@ -107,6 +107,8 @@ import { elementCategoryChain, elementLook, elementViewCategory } from "../categ
 import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
+import { layerJointPoint, layerJointsOf } from "../joins/layer-joints";
+import { lineJoinsOf } from "../joins/solve";
 import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
 import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
@@ -2497,6 +2499,8 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   const waterCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const insulationCuts: Array<{ poly: Vec2[]; tone: Tone }> = [];
   const customSections: Array<{ el: BimElement; items: readonly SectionGraphic[]; tone: Tone }> = [];
+  /** Where the cut crosses each wall's layer joints, as distances along the cut. */
+  const layerCuts = new Map<string, readonly number[]>();
   const shownAs = organizationDisplay(model, view);
   for (const el of levelElements(model, view)) {
     if (hidden(model, view, el)) continue;
@@ -2544,6 +2548,10 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
     if (proj.faces.length === 0 && proj.cuts.length === 0 && proj.cutFills.length === 0 && proj.edges.length === 0 && proj.centerline.length === 0) continue;
     display.note(el);
     projected.push(proj);
+    if (el.kind === "wall" && proj.cuts.length > 0) {
+      const detail = elementLook(model, view, el).detailLevel ?? display.detail;
+      layerCuts.set(el.id, layerJointsAcross(model, el, { detail, scale: p.scale }, cut.start, cut.end));
+    }
     tones.set(el.id, shown.halftone ? "halftone" : toneFor(model, view, el));
     if (shown.dashed) dashed.add(el.id);
     if (!runInsulationHidden(view)) for (const poly of insulationSectionCuts(model, el, projector)) insulationCuts.push({ poly, tone: tones.get(el.id) ?? "ink" });
@@ -2551,6 +2559,7 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawProjected(p, projected, tones, display, projector, slabCuts, dashed, true, (pa, occluderIndex) => {
     for (const cs of customSections) drawCustomSectionGraphics(pa, cs.el, cs.items, cs.tone, display, occluderIndex);
   });
+  drawLayerCuts(p, projected, layerCuts, tones, dashed);
   for (const w of waterCuts) drawWaterSectionCut(p, w.poly, w.tone);
   // After the water, so a finish's wide cut line is never crossed by water linework.
   for (const { el, a, b, tone, dashed } of finishCuts) {
@@ -2561,6 +2570,36 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
   drawVectorUnderlays(model, p, "foreground", matchesSectionUnderlay, sectionPt);
   // Keep the datum lines behind solids and their masked labels legible above them.
   for (const head of levelHeads) p.prims.push(head);
+}
+
+/** Distances along a section's cut where it crosses the joints between a wall's material layers. None when the cut runs along the wall. */
+function layerJointsAcross(model: ModelState, wall: BimElement, at: { readonly detail: DetailLevel; readonly scale: number }, cutStart: Vec2, cutEnd: Vec2): readonly number[] {
+  const j = lineJoinsOf(model.elements, wall.id);
+  if (!j) return [];
+  const cutLen = length(sub(cutEnd, cutStart));
+  return layerJointsOf(model.elements, wall, at).flatMap((joint) => {
+    const t = crossing(cutStart, cutEnd, layerJointPoint(j, joint.from, joint.offsetMm), layerJointPoint(j, joint.to, joint.offsetMm));
+    return t === null ? [] : [t * cutLen];
+  });
+}
+
+/** The joints between material layers in each cut wall, over its poché: plumb lines clipped to the cut shape, so openings stay clear. */
+function drawLayerCuts(p: Painter, projected: readonly ProjectedSolid[], layerCuts: ReadonlyMap<string, readonly number[]>, tones: ReadonlyMap<string, Tone>, dashed: ReadonlySet<string>): void {
+  for (const x of projected) {
+    const crossings = layerCuts.get(x.solid.owner);
+    if (!crossings || crossings.length === 0) continue;
+    const dash = dashed.has(x.solid.owner) ? PHASE_DASH : undefined;
+    for (const poly of x.cuts) {
+      const ring = hull2(poly.map((q) => ({ x: q.u, y: q.v })));
+      if (ring.length < 3) continue;
+      const lo = Math.min(...ring.map((q) => q.y));
+      const hi = Math.max(...ring.map((q) => q.y));
+      for (const u of crossings) {
+        const line = clipToConvex({ x: u, y: lo }, { x: u, y: hi }, ring);
+        if (line) lineIn(p, line[0], line[1], "thin", tones.get(x.solid.owner) ?? "ink", dash);
+      }
+    }
+  }
 }
 
 /**
@@ -3946,6 +3985,8 @@ const GLOBAL_SHEET_REBUILD_KINDS: ReadonlySet<string> = new Set([
   "service_link",
   "drawing_underlay",
   "view_template",
+  // Project materials and layer sets: a wall's poché and the joints between its layers.
+  "service_catalog",
 ]);
 
 function connectionTouchesSheet(

@@ -2,6 +2,7 @@ import { planGapsOf } from "../hosting/voids";
 import { resolveElementMaterial } from "../materials";
 import type { KindPlanGraphicsFace, PlanGraphic } from "../registry/kind-row-faces";
 import type { Vec2 } from "../types";
+import { layerJointPoint, layerJointsOf } from "./layer-joints";
 import { lineJoinsOf, lineMeetingsOf, type LineJoins } from "./solve";
 
 interface Span {
@@ -43,6 +44,8 @@ function greyToHex(grey: number): string {
  * building cut poché fill (split around hosted openings), both faces as
  * cut lines trimmed or mitered at corners and broken cleanly at both hosted
  * voids and tee/cross meetings, jamb caps at openings, and end caps where free.
+ * Fine detail at a large scale adds the joints between its material layers
+ * (`layerJointsOf`), broken at hosted voids.
  */
 export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
   const j = lineJoinsOf(ctx.elements, el.id);
@@ -173,18 +176,22 @@ export const lineJoinPlanGraphics: KindPlanGraphicsFace = (el, ctx) => {
     for (const e of meetings.atEnds) addBreakFrom(e.otherId, e.otherEnd);
   }
 
-  const face = (side: 1 | -1, from: number, to: number, breaks: readonly Span[]): void => {
+  const along = (point: (d: number) => Vec2, from: number, to: number, breaks: readonly Span[], pen: "cut" | "thin"): void => {
     const merged = mergeSpans(breaks);
     let s = from;
     for (const g of merged) {
       if (g.b <= s || g.a >= to) continue;
-      if (g.a > s) out.push({ form: "line", a: at(s, side), b: at(g.a, side), pen: "cut" });
+      if (g.a > s) out.push({ form: "line", a: point(s), b: point(g.a), pen });
       s = Math.max(s, g.b);
     }
-    if (to > s) out.push({ form: "line", a: at(s, side), b: at(to, side), pen: "cut" });
+    if (to > s) out.push({ form: "line", a: point(s), b: point(to), pen });
   };
+  const face = (side: 1 | -1, from: number, to: number, breaks: readonly Span[]): void => along((d) => at(d, side), from, to, breaks, "cut");
   face(1, j.faces.startLeft, j.faces.endLeft, leftBreaks);
   face(-1, j.faces.startRight, j.faces.endRight, rightBreaks);
+
+  // 2b. Joints between material layers. A teeing wall stops on the face, so its layers never break this wall's.
+  for (const joint of layerJointsOf(ctx.elements, el, ctx)) along((d) => layerJointPoint(j, d, joint.offsetMm), joint.from, joint.to, gaps, "thin");
 
   // 3. Opening jamb cap lines.
   for (const g of gaps) {

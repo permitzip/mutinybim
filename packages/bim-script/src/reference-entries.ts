@@ -5834,10 +5834,11 @@ export default defineScript({
   },
   {
     name: "rendering.setLayerSet",
-    summary: "Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values[\"material.layer_set\"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs.",
+    summary: "Validates a layer set id (an add-on's `kernel.material_layer_set` or the model's own `project.…`) and assigns (or clears with null) `values[\"material.layer_set\"]` on any number of elements (sent 500 ids per edit), driving automatic exterior/interior/top/bottom 3D face finishes and thermal calcs. A cut wall also draws the joints between its layers, in plans and sections at 1:50 or larger with fine detail (the view's `detailLevel`, or `categoryOverrides: { walls: { detailLevel: \"fine\" } }`); say which face the first layer is on with `rendering.setFaceMaterials(ctx, ids, { exteriorSide })`. See the wall-layer-joints example.",
     signature: "setLayerSet(ctx: ScriptContext, elementIds: string | readonly string[], layerSetId: string | null): void",
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setLayerSet(ctx, w, "architecture.ext_wall_cedar_rainscreen");`, "{ levels: true }"),
-    topics: ["rendering", "assembly", "layer set", "multi-face", "thermal", "r-value", "wall", "slab", "roof"],
+    topics: ["rendering", "assembly", "layer set", "multi-face", "thermal", "r-value", "wall", "slab", "roof", "wall layers", "layer lines", "layer joints", "wall section"],
+    searchPhrases: ["show wall layers in plan", "draw wall layers in a section"],
   },
   {
     name: "rendering.defineMaterial",
