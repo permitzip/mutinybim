@@ -265,6 +265,7 @@ import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesShe
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
+import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { MEMBER_MOVE_GROUP, showcaseMemberMoveCopy, showcaseMemberMoveCopySheet } from "./showcase-member-move-copy";
@@ -4345,12 +4346,24 @@ function buildShowcase(modelId: string): ModelState {
           ],
           filters: [{ path: "type_mark", op: "present" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           sort: [{ path: "type_mark", direction: "asc" }],
-          footerNotes: [
-            "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
-            "2. Verify final airflow balancing and static pressure against approved test-and-balance report.",
-          ],
         },
       },
+    },
+    {
+      type: "edit_schedule",
+      viewId: "view-sched-equipment-by-type",
+      steps: [
+        {
+          op: "set_footer_notes",
+          notes: [
+            "1. Coordinate electrical disconnect, starter, and roof curb dimensions with submitted equipment shop drawings.",
+            "2. Verify final airflow balancing and static pressure against preliminary test-and-balance report.",
+            "3. Temporary coordination note removed by edit_schedule.",
+          ],
+        },
+        { op: "patch_footer_note", index: 1, replace: [{ old: "preliminary", new: "approved" }] },
+        { op: "remove_footer_note", index: 2 },
+      ],
     },
     { type: "create_view", viewId: "view-diag-air", name: "Live Air Schematic", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "air_schematic", hints: { highlightCriticalPath: true, hidden: STANDALONE_AIR_SYSTEMS } } } },
     { type: "create_sheet", sheetId: "sheet-m101", number: "M-101", name: "MECHANICAL HVAC PLAN & SCHEDULES", discipline: "mechanical", group: "Mechanical", sortOrder: 401 },
@@ -5150,7 +5163,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
+      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
@@ -8366,6 +8379,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
+  // S-510: square and rectangular steel tubes drawn hollow (a void inside the section outline).
+  m = runCmds(m, showcaseHssTubes());
+  m = runCmds(m, showcaseHssTubesSheet(m));
   // S-507: a precast column and tee re-sectioned in place (struct.section redraws the member; building.setSection).
   m = runCmds(m, showcaseColumnResectionMembers());
   m = runCmds(m, showcaseColumnResection());

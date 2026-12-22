@@ -436,17 +436,21 @@ export function thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromL
   const roofs: string[] = [];
   const structure = { [ANALYTICAL_STAND_IN_KEY]: true, ...analyticalSourceValues(src.linkedModelId, []) };
   const ring = (points: readonly { readonly x: number; readonly y: number }[]) => points.map((p) => ({ x: p.x, y: p.y }));
+  // An open-air court cuts the same hole in both faces of the shell.
+  const footprints = plan.footprints.map((outline) => {
+    const holes = plan.courts.filter((c) => c[0] !== undefined && containsPoint(outline, c[0]));
+    return { kind: "area" as const, outline: ring(outline), ...(holes.length > 0 ? { holes: holes.map(ring) } : {}) };
+  });
   if (spec.floor !== false) {
     const f = typeof spec.floor === "object" ? spec.floor : {};
-    plan.footprints.forEach((outline, i) => {
+    footprints.forEach((placement, i) => {
       const id = `${prefix}-floor-${i + 1}`;
-      const holes = plan.courts.filter((c) => c[0] !== undefined && containsPoint(outline, c[0]));
       edit({
         type: "create_element",
         elementId: id,
         levelId,
         kind: "slab",
-        placement: { kind: "area", outline: ring(outline), ...(holes.length > 0 ? { holes: holes.map(ring) } : {}) },
+        placement,
         size: { thicknessMm: f.thickness !== undefined ? mm(f.thickness, "floor.thickness") : 150 },
         ...(f.typeId ? { typeId: f.typeId } : {}),
         values: structure,
@@ -460,14 +464,14 @@ export function thermalShellFromLink(ctx: ScriptContext, spec: ThermalShellFromL
     const r = typeof roofSpec === "object" ? roofSpec : {};
     // On the roof datum above when its height is the wall height; else on this level, raised to the wall tops.
     const onAbove = above !== undefined && !storeyAbove && Math.abs(above.elevationMm - floorMm - heightMm) <= 1;
-    plan.footprints.forEach((outline, i) => {
+    footprints.forEach((placement, i) => {
       const id = `${prefix}-roof-${i + 1}`;
       edit({
         type: "create_element",
         elementId: id,
         levelId: onAbove ? (above as Level).id : levelId,
         kind: "architecture.roof",
-        placement: { kind: "area", outline: ring(outline) },
+        placement,
         size: { thicknessMm: r.thickness !== undefined ? mm(r.thickness, "roof.thickness") : 200 },
         ...(r.typeId ? { typeId: r.typeId } : {}),
         values: { ...structure, ...(onAbove ? {} : { "architecture.base_offset_mm": heightMm }) },

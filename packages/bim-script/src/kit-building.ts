@@ -24,6 +24,7 @@ import {
   OPENING_CUT_KEYS,
   OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
+  hollowRectangleSection,
   hostVoidsOf,
   openingCutOf,
   openingSillMm,
@@ -243,7 +244,7 @@ export interface PlanAreaRead {
   readonly grossArea: Measure;
   /** The area the holes take out. */
   readonly holesArea: Measure;
-  /** Gross less holes: the same number as the element's `qto.area` in schedules and Properties. */
+  /** Net plan area. On a slope the surface area differs. */
   readonly netArea: Measure;
 }
 
@@ -317,6 +318,13 @@ function ksi(m: Measure, what: string): number {
 
 function planMm(p: PlanPoint, what: string): { x: number; y: number } {
   return { x: mm(p.x, `${what} x`), y: mm(p.y, `${what} y`) };
+}
+
+/** Convert hole corners once at the script boundary. The kernel checks the rings. */
+function planHoles(holes: readonly (readonly PlanPoint[])[] | undefined, label: string) {
+  return holes === undefined ? {} : {
+    holes: holes.map((ring, i) => ring.map((p, j) => planMm(p, `${label} ${i + 1} corner ${j + 1}`))),
+  };
 }
 
 /**
@@ -2148,7 +2156,7 @@ export const building = {
       placement: {
         kind: "area",
         outline: spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)),
-        ...(spec.holes ? { holes: spec.holes.map((h, i) => h.map((p, j) => planMm(p, `Slab hole ${i + 1} corner ${j + 1}`))) } : {}),
+        ...planHoles(spec.holes, "Slab hole"),
         ...(spec.spanDirectionDeg !== undefined ? { spanDirectionDeg: spec.spanDirectionDeg } : {}),
         ...(slope ? { slope } : {}),
       },
@@ -2166,6 +2174,8 @@ export const building = {
   roof(
     ctx: ScriptContext,
     spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & {
+      /** Openings through flat or shed roofs, each a ring of corners in plan. */
+      readonly holes?: readonly (readonly PlanPoint[])[];
       readonly form?: "flat" | "shed" | "gable" | "hip";
       readonly slopeRise?: number;
       readonly slopeDirectionDeg?: number;
@@ -2189,7 +2199,11 @@ export const building = {
       elementId: spec.id ?? ctx.id("roof"),
       levelId: levelOf(ctx, spec.level),
       kind: "architecture.roof",
-      placement: { kind: "area", outline: spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)) },
+      placement: {
+        kind: "area",
+        outline: spec.points.map((p, i) => planMm(p, `Outline point ${i + 1}`)),
+        ...planHoles(spec.holes, "Roof hole"),
+      },
       ...(spec.typeId ? { typeId: spec.typeId } : {}),
       ...(size ? { size } : {}),
       ...(mergedValues ? { values: mergedValues } : {}),
@@ -2643,6 +2657,25 @@ export const building = {
     };
     ctx.edit(command);
     return command.elementId;
+  },
+  /**
+   * Spread the returned outline and sectionHole into a beam or column. Square
+   * corners model the stated wall without inferring a design thickness or mass.
+   */
+  hollowRectangle(
+    _ctx: ScriptContext,
+    spec: { readonly for: "beam" | "column"; readonly width: Measure; readonly depth: Measure; readonly wall: Measure },
+  ): { readonly outline: readonly PlanPoint[]; readonly sectionHole: readonly PlanPoint[] } {
+    if (spec.for !== "beam" && spec.for !== "column") throw new ScriptRunError("building.hollowRectangle: choose a beam or column.");
+    const profile = hollowRectangleSection({
+      widthMm: mm(spec.width, "Tube width"),
+      depthMm: mm(spec.depth, "Tube depth"),
+      wallMm: mm(spec.wall, "Tube wall"),
+      verticalDatum: spec.for === "beam" ? "top" : "center",
+    });
+    if (!profile) throw new ScriptRunError("building.hollowRectangle: use positive dimensions with a wall less than half the smaller outside dimension.");
+    const point = ({ x, y }: { x: number; y: number }): PlanPoint => ({ x: measure("length", x, "mm"), y: measure("length", y, "mm") });
+    return { outline: profile.outline.map(point), sectionHole: profile.sectionHole.map(point) };
   },
   /** Declare contact over a column's entire head. Neither member is moved or cut. */
   columnHeadContact(ctx: ScriptContext, spec: { readonly columnId: string; readonly targetId: string; readonly clearance?: Measure; readonly id?: string }): string {
@@ -4011,7 +4044,7 @@ export const building = {
       ...(spec.thickness !== undefined ? { thicknessMm: mm(spec.thickness, "Ceiling thickness") } : {}),
       ...(spec.space ? { spaceId: spec.space } : {}),
       ...(spec.form ? { form: spec.form } : {}),
-      ...(spec.holes ? { holes: spec.holes.map((h, i) => h.map((p, j) => planMm(p, `Hole ${i + 1} corner ${j + 1}`))) } : {}),
+      ...planHoles(spec.holes, "Hole"),
       ...(spec.slope ? { slope: spec.slope } : {}),
       ...(spec.reference ? { reference: planMm(spec.reference, "Height reference") } : {}),
       ...(spec.grid ? { grid: ceilingGridMm(spec.grid) } : {}),
