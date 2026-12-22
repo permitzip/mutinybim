@@ -1,4 +1,4 @@
-import { previewRoomFromWalls, type BimElement, type ElementId } from "@permitzip/bim-kernel";
+import { convexHullCcw, cross, distanceToOutline, dot, length, pointInOutline, pointSegmentDistanceMm, previewRoomFromWalls, sub, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
 import { growAabb, measurePair, type PairMeasure } from "../../geometry/convex";
 import type { BodyRecord, Surface } from "../../index-state";
 import type { RuleContext } from "../registry";
@@ -144,70 +144,40 @@ export function bearsOnThisWall(ctx: RuleContext, part: BimElement, wall: BodyRe
  */
 export type WallContainment = { readonly kind: "inside" } | { readonly kind: "outside" } | { readonly kind: "unconfirmed"; readonly why: "gap" | "unattached" };
 
-type P2 = { readonly x: number; readonly y: number };
-
-function convexHull(points: readonly P2[]): P2[] {
-  const pts = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  if (pts.length < 3) return pts;
-  const cross = (o: P2, a: P2, b: P2) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const build = (list: readonly P2[]): P2[] => {
-    const out: P2[] = [];
-    for (const p of list) {
-      while (out.length >= 2 && cross(out[out.length - 2] as P2, out[out.length - 1] as P2, p) <= 0) out.pop();
-      out.push(p);
-    }
-    out.pop();
-    return out;
-  };
-  return [...build(pts), ...build([...pts].reverse())];
-}
-
-function inConvex(hull: readonly P2[], x: number, y: number): boolean {
-  if (hull.length < 3) return false;
-  let sign = 0;
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i] as P2;
-    const b = hull[(i + 1) % hull.length] as P2;
-    const c = (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
-    if (c === 0) continue;
-    const s = c > 0 ? 1 : -1;
-    if (sign !== 0 && s !== sign) return false;
-    sign = s;
-  }
-  return true;
-}
-
-function distToSegment(p: P2, a: P2, b: P2): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
-}
-
-/** Never more than this past the thickest bounding wall: a room's corner across a wall from the traced region. */
+/** Tolerance for the gap between a drawn room edge and the wall face. */
 const ACROSS_WALL_SLACK_MM = 150;
-
 type WallEl = Extract<BimElement, { readonly kind: "wall" }>;
 
-/** The gap's wall, and every wall of the level that meets it end to end, reach a modeled room: the loose end belongs to the building. */
-function wallsJoinedToRoom(ctx: RuleContext, levelId: string, levelName: string, start: string, rooms: readonly Surface[]): boolean {
-  // A wall is on a level by its partition's level: the level's name or its id.
-  const walls = Object.values(ctx.model.elements).filter((e): e is WallEl => e.kind === "wall" && (e.partition?.level === levelName || e.partition?.level === levelId));
-  if (walls.length > 2000) return false;
-  const meets = (a: WallEl, b: WallEl): boolean => {
-    const slack = Math.max(a.thickness, b.thickness) + ACROSS_WALL_SLACK_MM;
-    return [a.start, a.end].some((p) => distToSegment(p, b.start, b.end) <= slack) || [b.start, b.end].some((p) => distToSegment(p, a.start, a.end) <= slack);
-  };
-  const touchesRoom = (w: WallEl): boolean => rooms.some((r) => r.outline.some((v) => distToSegment(v, w.start, w.end) <= w.thickness + ACROSS_WALL_SLACK_MM));
-  const first = walls.find((w) => w.id === start);
-  if (!first) return false;
+/** A room along a wall shares a length of edge. A near corner alone cannot vouch for a detached enclosure. */
+function sharesEdge(rooms: readonly Surface[], start: Vec2, end: Vec2, reach: number): boolean {
+  const axis = sub(end, start);
+  const span = length(axis);
+  if (span === 0) return false;
+  return rooms.some(({ outline }) => outline.some((a, i) => {
+    const b = outline[(i + 1) % outline.length];
+    if (!b) return false;
+    const u = sub(a, start), v = sub(b, start);
+    if (Math.max(Math.abs(cross(axis, u)), Math.abs(cross(axis, v))) > reach * span) return false;
+    const x = dot(axis, u) / span, y = dot(axis, v) / span;
+    return Math.min(span, Math.max(x, y)) - Math.max(0, Math.min(x, y)) > ACROSS_WALL_SLACK_MM;
+  }));
+}
+
+/** Search adjacent bodies only. The total number of unrelated walls on the level cannot change the answer. */
+function wallsJoinedToRoom(ctx: RuleContext, first: WallEl, accepts: (wall: WallEl) => boolean, rooms: readonly Surface[]): boolean {
   const seen = new Set<string>([first.id]);
-  const queue: WallEl[] = [first];
-  while (queue.length > 0) {
-    const w = queue.shift() as WallEl;
-    if (touchesRoom(w)) return true;
-    for (const o of walls) {
-      if (seen.has(o.id) || !meets(w, o)) continue;
+  const queue = [first];
+  for (const w of queue) {
+    if (sharesEdge(rooms, w.start, w.end, w.thickness / 2 + ACROSS_WALL_SLACK_MM)) return true;
+    const body = ctx.body(w.id);
+    if (!body) continue;
+    for (const other of ctx.bodiesNear(growAabb(body.box, ACROSS_WALL_SLACK_MM))) {
+      if (other.elementId === null || seen.has(other.elementId)) continue;
+      const o = ctx.model.elements[other.elementId];
+      if (o?.kind !== "wall" || !accepts(o)) continue;
+      const slack = (w.thickness + o.thickness) / 2 + ACROSS_WALL_SLACK_MM;
+      if (![w.start, w.end].some(p => pointSegmentDistanceMm(p, o.start, o.end) <= slack)
+        && ![o.start, o.end].some(p => pointSegmentDistanceMm(p, w.start, w.end) <= slack)) continue;
       seen.add(o.id);
       queue.push(o);
     }
@@ -215,24 +185,30 @@ function wallsJoinedToRoom(ctx: RuleContext, levelId: string, levelName: string,
   return false;
 }
 
-export function containmentByWalls(ctx: RuleContext, part: BimElement, x: number, y: number, rooms: readonly Surface[]): WallContainment {
-  const hull = convexHull(rooms.flatMap((r) => r.outline));
-  const withinRooms = inConvex(hull, x, y);
-  const level = ctx.model.elements[part.kind === "part" ? part.levelId : ""];
+export function containmentByWalls(ctx: RuleContext, part: BimElement, x: number, y: number, band: readonly Surface[]): WallContainment {
+  if (part.kind !== "part") return { kind: "outside" };
+  const level = ctx.model.elements[part.levelId];
   if (level?.kind !== "level") return { kind: "outside" };
-  const traced = previewRoomFromWalls(ctx.model.elements, level.id as ElementId, { x, y });
-  if (!traced.ok) {
-    // The walls leave a gap near it. That is unconfirmed when the wall with the loose end is part of the modeled
-    // building (a modeled room stands against it) or the device is within the rooms' extent; else it is outside.
-    const attached = traced.gap !== undefined && wallsJoinedToRoom(ctx, level.id, level.name, traced.gap.elementId, rooms);
-    return traced.gap && (withinRooms || attached) ? { kind: "unconfirmed", why: "gap" } : { kind: "outside" };
-  }
-  const thickest = Math.max(0, ...traced.boundary.map((b) => {
-    const w = ctx.model.elements[b.elementId];
-    return w?.kind === "wall" ? w.thickness : 300;
-  }));
-  const reach = thickest + ACROSS_WALL_SLACK_MM;
-  const shared = rooms.some((r) => r.outline.some((v) => traced.boundary.some((b) => distToSegment(v, b.start, b.end) <= reach)));
-  if (shared) return { kind: "inside" };
-  return withinRooms ? { kind: "unconfirmed", why: "unattached" } : { kind: "outside" };
+  const sameLevel = (name: string | undefined) => name === level.name || name === level.id;
+  const accepts = (w: WallEl) => sameLevel(w.partition?.level) && ctx.coexists(part.id, w.id);
+  const rooms = band.filter(r => (r.level === null || sameLevel(r.level)) && (r.elementId === null || ctx.coexists(part.id, r.elementId)));
+  if (!rooms.length) return { kind: "outside" };
+  const seed = { x, y };
+  const traced = previewRoomFromWalls(ctx.model.elements, level.id, seed, id => {
+    const w = ctx.model.elements[id];
+    return w?.kind === "wall" && accepts(w);
+  });
+  if (traced.ok) {
+    for (const edge of traced.boundary) {
+      const w = ctx.model.elements[edge.elementId];
+      if (w?.kind === "wall" && sharesEdge(rooms, edge.start, edge.end, w.thickness + ACROSS_WALL_SLACK_MM)) return { kind: "inside" };
+    }
+  } else if (!traced.gap) return { kind: "outside" };
+
+  const hull = convexHullCcw(rooms.flatMap(r => r.outline));
+  const within = hull.length >= 3 && (pointInOutline(seed, hull) || distanceToOutline(seed, hull) === 0);
+  if (traced.ok) return within ? { kind: "unconfirmed", why: "unattached" } : { kind: "outside" };
+  const loose = traced.gap && ctx.model.elements[traced.gap.elementId];
+  return within || (loose?.kind === "wall" && wallsJoinedToRoom(ctx, loose, accepts, rooms))
+    ? { kind: "unconfirmed", why: "gap" } : { kind: "outside" };
 }

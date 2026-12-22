@@ -163,3 +163,20 @@ describe("outside-building with rooms only: the walls tell inside from outside",
     expect(findings(m)).not.toEqual([]);
   });
 });
+
+it("ignores a demolished wall even if it would close the corridor", () => {
+  const m = clinic();
+  at(m, 30, 10);
+  withUpgradePolicy(() => true, () => m.ok({ type: "set_element_phases", ids: ["east"], phaseCreated: "phase-existing", phaseDemolished: "phase-new" }));
+  expect(findings(m)).toHaveLength(1);
+});
+
+it("requires a shared edge, not just the nearest corner of the office", () => {
+  const m = clinic({ walls: false });
+  wall(m, "south", [20, 20], [40, 20]);
+  wall(m, "east", [40, 20], [40, 40]);
+  wall(m, "north", [40, 40], [20, 40]);
+  wall(m, "west", [20, 40], [20, 20]);
+  at(m, 30, 30);
+  expect(findings(m)).toMatchObject([{ severity: "error" }]);
+});

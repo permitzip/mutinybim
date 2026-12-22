@@ -170,6 +170,7 @@ export const placementRules: readonly RuleDef[] = [
     title: "Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building",
     scope: "element",
     kinds: ["part"],
+    reads: ["wall", "room", "space"],
     run: (ctx, el) => {
       const p = placed(ctx, el);
       if (!p || isSite(p.part, p.type) || onWallFace(ctx, p.part)) return;
