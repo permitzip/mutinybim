@@ -1422,6 +1422,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall symbol", "hidden receptacle", "overhead mask", "paper symbol", "wall-mounted symbol", "wall annotation", "missing outlet", "duct masking", "annotation visibility", "wall symbol under run"],
   },
   {
+    name: "wall-rating-metadata",
+    title: "Check wall fire rating metadata",
+    fixture: "showcase",
+    builds: "Compares a temporary wall named for a rating to the structured rating on M-204.",
+    topics: ["architecture.wall_rating_metadata", "checks.clashes", "arch.fire_resistance", "shaft"],
+  },
+  {
     name: "rated-wall-elevations",
     title: "Check rated wall crossings across levels",
     fixture: "showcase",
