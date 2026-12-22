@@ -20,7 +20,7 @@ export default defineScript({
     });
     const plan = documents.planView(ctx, { level, name: "Grid heads plan", scale: 96 });
     // Move the K head further out by hand. The other three stay automatic and re-space around it.
-    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offsetPaperMm: 18 }] });
+    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-18) }] });
     ctx.report("Grid heads", { note: "I.3, I.4, J and K are 18 inches apart. The plan jogs their bubbles apart; K is placed by hand. The grid positions, names and dimensions are unchanged. Use documents.gridHeads with clear: 'all' to return every head to automatic jogging." });
     ctx.label("Draw close grids, jog their heads and place one by hand");
   },

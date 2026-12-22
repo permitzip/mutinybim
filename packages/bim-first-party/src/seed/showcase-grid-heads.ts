@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { Command } from "@permitzip/bim-kernel";
+import type { Command, GridHeadSettings } from "@permitzip/bim-kernel";
 
 /**
- * S-530: grid head jogging. The same twelve synthetic grid lines on three plans of one level:
+ * S-530: grid head jogging. The same eight synthetic grid lines on three plans of one level:
  *
  * - Left: automatic jogging off. The bubbles of Q.3, Q.4, R and S, and of W and X, sit on top of each other.
  * - Middle: the default. The plan jogs the overlapping bubbles apart with a slanted leader; the lines and the
- *   widely spaced grids 1 and 2 do not move.
+ *   widely spaced grids 41 and 42 do not move.
  * - Right: the S head is placed by hand (18 paper mm from its line) and the automatic layout leaves it where it is.
  *
  * Jogging is drawing-only: every grid keeps its true position, name and id. Synthetic, in its own group, shown only on S-530.
@@ -31,7 +31,7 @@ export const GRID_HEADS_GRIDS = [
   { id: "s530-x", label: "X", from: [-4, 7.5], to: [24, 7.5] },
 ] as const;
 
-const view = (viewId: string, name: string, gridHeads?: Record<string, unknown>): Command =>
+const view = (viewId: string, name: string, gridHeads?: GridHeadSettings): Command =>
   ({
     type: "create_view",
     viewId,
@@ -39,23 +39,23 @@ const view = (viewId: string, name: string, gridHeads?: Record<string, unknown>)
     viewType: "floor_plan",
     crop: { min: at(-1, 0), max: at(22, 12) },
     props: { level: "Level 1", scale: 64, discipline: "structure", groupDisplay: { [GRID_HEADS_GROUP]: "show" }, ...(gridHeads ? { gridHeads } : {}) },
-  }) as Command;
+  });
 
 export function showcaseGridHeads(): readonly Command[] {
   return [
     ...GRID_HEADS_GRIDS.map(
       (g): Command =>
-        ({ type: "create_element", elementId: g.id, kind: "grid", levelId: "L1", label: g.label, placement: { kind: "line", start: at(g.from[0], g.from[1]), end: at(g.to[0], g.to[1]) } }) as Command,
+        ({ type: "create_element", elementId: g.id, kind: "grid", levelId: "L1", label: g.label, placement: { kind: "line", start: at(g.from[0], g.from[1]), end: at(g.to[0], g.to[1]) } }),
     ),
     { type: "create_group", groupId: GRID_HEADS_GROUP, name: "S-530 Grid heads", description: "Synthetic grids shown only on S-530.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids: GRID_HEADS_GRIDS.map((g) => g.id), groupId: GRID_HEADS_GROUP },
     view(GRID_HEADS_VIEWS.off, "Grid heads, automatic jogging off", { auto: false }),
     view(GRID_HEADS_VIEWS.auto, "Grid heads, automatic jogging"),
-    view(GRID_HEADS_VIEWS.manual, "Grid heads, S placed by hand", { manual: { "s530-s": { a: 18 } } }),
-    { type: "create_sheet", sheetId: GRID_HEADS_SHEET, number: "S-530", name: "GRID HEAD JOGGING", discipline: "structure", group: "Structural", sortOrder: 370 },
-    { type: "place_viewport", viewportId: "vp-s530-off", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.off, center: { x: 170, y: 250 } },
-    { type: "place_viewport", viewportId: "vp-s530-auto", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.auto, center: { x: 410, y: 250 } },
-    { type: "place_viewport", viewportId: "vp-s530-manual", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.manual, center: { x: 650, y: 250 } },
+    view(GRID_HEADS_VIEWS.manual, "Grid heads, S placed by hand", { manual: { "s530-s": { a: -18 } } }),
+    { type: "create_sheet", sheetId: GRID_HEADS_SHEET, number: "S-530", name: "GRID HEAD JOGGING", discipline: "structure", group: "Structural", sortOrder: 374 },
+    { type: "place_viewport", viewportId: "vp-s530-off", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.off, center: { x: 170, y: 250 }, titleOffsetMm: { x: 0, y: 56 } },
+    { type: "place_viewport", viewportId: "vp-s530-auto", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.auto, center: { x: 410, y: 250 }, titleOffsetMm: { x: 0, y: 56 } },
+    { type: "place_viewport", viewportId: "vp-s530-manual", sheetId: GRID_HEADS_SHEET, viewId: GRID_HEADS_VIEWS.manual, center: { x: 650, y: 250 }, titleOffsetMm: { x: 0, y: 56 } },
     {
       type: "create_text_note",
       itemId: "note-s530-basis",

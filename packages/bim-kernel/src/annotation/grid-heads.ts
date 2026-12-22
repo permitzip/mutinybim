@@ -49,11 +49,13 @@ export interface GridHeadPlacement {
   readonly end: "a" | "b";
   /** Where the grid line ends (paper mm). */
   readonly anchor: Vec2;
+  /** Visible segment endpoint, inset on paired jogs. */
+  readonly shaft: Vec2;
   /** Unit vector pointing away from the drawing along the grid. */
   readonly out: Vec2;
   /** Sideways offset of the bubble from the grid line (paper mm); 0 prints straight. */
   readonly lateral: number;
-  /** The corner where the slanted leader meets the stub; null when straight. */
+  /** The corner where the slanted leader meets the stub; null when straight or directly connected. */
   readonly elbow: Vec2 | null;
   readonly center: Vec2;
   readonly radius: number;
@@ -75,12 +77,14 @@ interface Item {
   readonly out: Vec2;
   readonly half: number;
   readonly manual: number | null;
+  readonly paired: { readonly center: Vec2; readonly shaft: Vec2 } | null;
   readonly radius: number;
 }
 
 const dot = (a: Vec2, b: Vec2): number => a.x * b.x + a.y * b.y;
 
 function center(item: Item, lateral: number): Vec2 {
+  if (item.paired) return item.paired.center;
   const perp = { x: -item.out.y, y: item.out.x };
   const rise = Math.abs(lateral) < STRAIGHT_BELOW_MM ? 0 : Math.abs(lateral) + GRID_HEAD_STUB_MM;
   const reach = rise + item.radius;
@@ -128,7 +132,11 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
     const ends: Array<["a" | "b", Vec2, Vec2]> = [["a", g.geo.pA, { x: -along.x, y: -along.y }]];
     if (g.geo.hasBubbleB) ends.push(["b", g.geo.pB, along]);
     for (const [end, anchor, out] of ends) {
-      const m = manual?.[end];
+      // A per-end edit takes precedence. Clearing it restores the original paired geometry.
+      // The paired offset follows the grid direction, whereas a single offset faces out.
+      const single = manual?.[end];
+      const paired = single === undefined ? g.geo.pairedOffsetMm : undefined;
+      const m = paired === undefined ? single : end === "a" ? -paired : paired;
       items.push({
         key: gridHeadKey(g.id, end),
         gridId: g.id,
@@ -137,6 +145,7 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
         out,
         half,
         radius: g.geo.radius,
+        paired: paired === undefined ? null : { center: end === "a" ? g.geo.bubbleA : g.geo.bubbleB, shaft: g.geo.shaft[end] },
         manual: typeof m === "number" && Number.isFinite(m) ? Math.max(-GRID_HEAD_MAX_LATERAL_MM, Math.min(GRID_HEAD_MAX_LATERAL_MM, m)) : null,
       });
     }
@@ -145,26 +154,30 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
   const lateral = new Map<string, number>();
   for (const it of items) lateral.set(it.key, it.manual ?? 0);
 
-  if (auto || items.some((it) => it.manual !== null)) {
+  if (auto) {
     // Heads leaving the drawing the same way compete for the same stretch of edge.
-    const buckets = new Map<string, Item[]>();
+    const buckets = new Map<number, Item[]>();
     for (const it of items) {
-      const k = `${Math.round((Math.atan2(it.out.y, it.out.x) * 180) / Math.PI * 2)}`;
-      buckets.set(k, [...(buckets.get(k) ?? []), it]);
+      const k = (Math.round((Math.atan2(it.out.y, it.out.x) * 360) / Math.PI) + 720) % 720;
+      const bucket = buckets.get(k);
+      if (bucket) bucket.push(it);
+      else buckets.set(k, [it]);
     }
-    for (const [, bucket] of [...buckets.entries()].sort((p, q) => Number(p[0]) - Number(q[0]))) {
-      if (!auto) break;
+    for (const bucket of buckets.values()) {
       const out = nth(bucket, 0).out;
       const perp = { x: -out.y, y: out.x };
-      const outAt = (it: Item) => dot(center(it, it.manual ?? 0), out);
-      // Heads leaving at different distances (a jogged head sits further out) only compete when those distances are less than a bubble apart.
-      const byOut = [...bucket].sort((p, q) => outAt(p) - outAt(q) || (p.key < q.key ? -1 : 1));
+      // A pinned jog can sit one row farther out, exactly where an automatic
+      // neighbour will land. Reserve its reach from the shaft to the bubble.
+      const near = (it: Item) => dot(it.anchor, out) + it.radius - it.half;
+      const far = (it: Item) => dot(center(it, it.manual ?? 0), out) + it.half;
+      const byOut = [...bucket].sort((p, q) => near(p) - near(q) || (p.key < q.key ? -1 : 1));
       const rows: Item[][] = [];
+      let occupiedTo = -Infinity;
       for (const it of byOut) {
         const row = rows[rows.length - 1];
-        const last = row?.[row.length - 1];
-        if (row && last && outAt(it) - outAt(last) < last.half + it.half + GRID_HEAD_GAP_MM) row.push(it);
+        if (row && near(it) < occupiedTo + GRID_HEAD_GAP_MM) row.push(it);
         else rows.push([it]);
+        occupiedTo = Math.max(occupiedTo, far(it));
       }
       for (const row of rows) {
         if (row.length < 2) continue;
@@ -189,17 +202,18 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
   const heads = new Map<string, GridHeadPlacement>();
   for (const it of items) {
     const lat = lateral.get(it.key) ?? 0;
-    const straight = Math.abs(lat) < STRAIGHT_BELOW_MM;
+    const straight = it.paired ? lat === 0 : Math.abs(lat) < STRAIGHT_BELOW_MM;
     const perp = { x: -it.out.y, y: it.out.x };
     const rise = Math.abs(lat);
     heads.set(it.key, {
       gridId: it.gridId,
       end: it.end,
       anchor: it.anchor,
+      shaft: it.paired?.shaft ?? it.anchor,
       out: it.out,
       lateral: straight ? 0 : lat,
-      elbow: straight ? null : { x: it.anchor.x + it.out.x * rise + perp.x * lat, y: it.anchor.y + it.out.y * rise + perp.y * lat },
-      center: straight ? { x: it.anchor.x + it.out.x * it.radius, y: it.anchor.y + it.out.y * it.radius } : center(it, lat),
+      elbow: straight || it.paired ? null : { x: it.anchor.x + it.out.x * rise + perp.x * lat, y: it.anchor.y + it.out.y * rise + perp.y * lat },
+      center: center(it, straight ? 0 : lat),
       radius: it.radius,
       manual: it.manual !== null,
     });
@@ -209,7 +223,7 @@ export function layoutGridHeads(grids: readonly GridHeadInput[], settings: GridH
 
 /** Whether any head in the layout is jogged. */
 export function gridHeadsJogged(layout: GridHeadLayout): boolean {
-  for (const h of layout.heads.values()) if (h.elbow) return true;
+  for (const h of layout.heads.values()) if (h.lateral !== 0) return true;
   return false;
 }
 

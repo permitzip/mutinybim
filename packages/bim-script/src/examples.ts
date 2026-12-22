@@ -292,6 +292,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sprinklered", "sprinkler evidence", "code notes", "Station 0", "specified", "fire protection"],
   },
   {
+    name: "exit-width",
+    title: "Station 0 exit width and conditional stair factors",
+    builds: "Two stairs with a day and event occupant scenario. One stair has an unverified riser, so its credited width stays unknown.",
+    topics: ["exit width", "stair factors", "credited width", "exit capacity", "unverified riser", "egress"],
+  },
+  {
     name: "native-space-region-options",
     title: "Generate options while keeping selected rooms",
     builds: "Read-only native placement options for the synthetic Showcase Plotter room. Copy a returned option ID and the layout digest to stage that option for normal approval.",
@@ -358,6 +364,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "One design basis for two different assets",
     builds: "A synthetic growing hall and transfer depot from one generator. Verify grids, elevations, grades, cross sections and reference-only omissions before authoring model geometry.",
     topics: ["parametric generation", "asset basis", "grid", "envelope", "section", "slope"],
+  },
+  {
+    name: "grid-head-offsets",
+    title: "Stagger overlapping grid bubbles on a plan",
+    builds: "Separate crowded grid heads on a 1:96 plan. Jog both ends of adjacent grid lines by signed paper lengths without moving the axes or changing dimensions.",
+    topics: ["grid bubbles", "grid head offsets", "offset grid heads", "move grid bubbles", "jog grid lines", "stagger grid heads", "gridHeadOffsets", "overlapping grids", "crowded grid labels", "grid labels"],
   },
   {
     name: "grid-dimension-chains",
@@ -929,6 +941,18 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Mechanical details",
     builds: "Two permit-ready CAD mechanical details (RTU on 14 in insulated roof curb with concentric diffuser dog-leg, and ceiling toilet exhaust fan with 6 in hooded exterior wall cap) using halftone/screened hatches, mechanical 2D components, break lines, CAD dimensions, aligned callout stacks, and automated overlap QA on sheet M-501.",
     topics: ["mechanical details sheet", "drafting", "detail view", "rtu curb", "exhaust fan", "louver", "callout", "hatch", "cad"],
+  },
+  {
+    name: "typical-detail-capture",
+    title: "Save a typical detail and reuse it",
+    builds: "Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.",
+    topics: ["typical detail", "save detail", "reusable detail", "detail library", "capture detail", "place detail", "footing"],
+  },
+  {
+    name: "typical-detail-revision",
+    title: "Typical detail revisions",
+    builds: "Places a typical detail on a view with its library source recorded (item, scope, revision, hash), reads whether the copy is unchanged or was modified, then updates it to revision 2 with documents.updatePlacedDetail, which refuses to discard local changes unless replaceLocalChanges is true.",
+    topics: ["typical detail", "detail revision", "library revision", "newer revision", "update detail", "detail provenance", "modified detail", "detail library"],
   },
   {
     name: "column-resection",

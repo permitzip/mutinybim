@@ -11,7 +11,7 @@ import { escapeLeavesField, leftFieldHint } from '../escape-step'
 import { CircleHelp, Scan, ChevronDown, Eye, EyeOff, KeyRound, Circle, Cloud, Minus, MousePointer2, MoveHorizontal, PaintBucket, PenTool, Printer, Puzzle, Rainbow, Repeat, Spline, Square, SquareDashed, TableProperties, Tag, Trash2, Type, Hexagon, Waves, Waypoints, ZoomIn, ZoomOut } from 'lucide-react'
 import { DEFAULT_ANNOTATION_CROP_OFFSET_MM, DEFAULT_NOTE_SIZE_MM, ELEV_RADIUS_MM, HEAD_RADIUS_MM, NORTH_ARROW_RADIUS_MM, boxToPaper, paperToBox, LEADER_ARROWS, NOTE_LIMITS, DEFAULT_PLAN_SCALE, paperSizeText, unitSystemOf, type UnitSystem, calloutBoundaryPolygon, calloutHead, calloutLeaderAnchor, calloutSyncCommands, canonicalJson, dimensionPoints, drawDimension, elementsOfKind, elevationMarkCenter, enlargedPlanCommands, gridBubbleEndpoints, layoutDraft, leaderPrimitives, leaderStart, noteAutoShoulderPaper, noteContentFingerprint, noteLabel, noteLeadersAfterMove, noteText, normalizeParagraphs, paragraphsForCommand, polygonBounds, referencingSheet, resolveBlockTableScheduleView, resolveNote, sectionMarkEndpoints,  tagLines,
   tagLinkedDetail,
-  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
+  formatSeeDetailRef, textBlockToSvg, viewportHasTitle, viewportNorthArrow, viewportTitleLayout, viewportTitleShows, cropForWindow, detailItemBounds, documentIndex, orphanedMarkups, markupOwnerWarning, frameForViewport, modelToPaper, organizationOf, paperDeltaToModel, paperWorkingAngleDeg, paperToModel, planReferenceViews, rectangleLines, sceneToSvg, scaleLabel, sheetViewports, viewCrop, viewOnPaper, viewportOnPaper, LOAD_SUMMARY_TEMPLATE, asElementId, blockFieldChoices, cleanSheetTableGraphics, fieldBlockTemplateProblem, gridHeadKey, layoutGridHeads, visibleViewLevelElements, withGridHeadOffset, renderFieldBlock, type AutoPartMarkHit, type FieldBlockSpec, type DrawingItem, type DrawingShape, type ModelState, type NoteLeader, type NoteParagraph, type Primitive, type RunPoint, type TextBlock, type Rect, type Vec2, type ViewElement, type ViewOnPaper, type ViewProps, type ViewFrame, type Viewport, type ViewportTitle, type ViewBackgrounds, type ElementId, type TagSpec, scheduleViewColumns } from '@permitzip/bim-kernel'
 import { distributionEquipment } from '@permitzip/bim-pack-electrical'
 import type { Presence } from '@permitzip/bim-sync'
 import { NOTE_LOCK_REFRESH_MS, PresenceClock, editingNoteActivity, lockMessage, noteLocks, type NoteLock } from '@permitzip/bim-sync/note-locks'
@@ -2774,7 +2774,15 @@ export function DrawingCanvas({ target, model, modelCoverage = 'visible-slice', 
             data-testid="drawing-paper"
             data-zoom={zoom.toFixed(3)}
           >
-            <div className="absolute inset-0 select-none [&_svg]:h-full [&_svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
+            {/* Standalone plans put grid heads outside the model crop. Let the
+                drawing reach the same paper coordinates as its grips. A sheet
+                still clips to its physical page, as does the printed preview. */}
+            <div
+              className={`absolute inset-0 select-none [&_svg]:h-full [&_svg]:w-full ${
+                !printedPreview && (openView?.viewType === 'floor_plan' || openView?.viewType === 'ceiling_plan') ? '[&>svg]:overflow-visible' : ''
+              }`}
+              dangerouslySetInnerHTML={{ __html: svg }}
+            />
             {printedPreview && drawn.scene && (
               <div className={`pointer-events-none absolute inset-0 ${liveNoteId ? 'invisible' : ''}`}>
                 <PrintedPdfLayer
@@ -5242,8 +5250,6 @@ function SectionMarkerLinks({
       readonly view: ViewElement
       readonly pA: Vec2
       readonly pB: Vec2
-      readonly bubbleA: Vec2
-      readonly bubbleB: Vec2
       readonly hasBubbleB: boolean
       readonly radius: number
       readonly start: Vec2
@@ -5253,8 +5259,6 @@ function SectionMarkerLinks({
       readonly centerB: Vec2
       readonly latA: number
       readonly latB: number
-      readonly manualA: boolean
-      readonly manualB: boolean
     }> = []
     const allGrids = elementsOfKind(model.elements, 'grid')
     if (allGrids.length === 0) return out
@@ -5269,33 +5273,31 @@ function SectionMarkerLinks({
       const shown = new Set(visibleViewLevelElements(model, view).flatMap((el) => (el.kind === 'grid' ? [el.id as string] : [])))
       const pending: Array<{ readonly g: (typeof allGrids)[number]; readonly geo: NonNullable<ReturnType<typeof gridBubbleEndpoints>>; readonly levelId: string }> = []
       for (const g of allGrids) {
-        if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
-        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
+        if (!shown.has(g.id)) continue
+        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt), view.props?.gridHeadOffsetsMm?.[g.id])
         if (!geo) continue
         pending.push({ g, geo, levelId: g.placement?.kind === 'line' ? g.placement.levelId : firstLevel })
       }
       // The same layout the drawing uses, so a handle sits on the bubble that prints.
-      const heads = layoutGridHeads(pending.filter(({ g }) => shown.has(g.id)).map(({ g, geo }) => ({ id: g.id, label: g.label, geo })), view.props?.gridHeads).heads
+      const heads = layoutGridHeads(pending.map(({ g, geo }) => ({ id: g.id, label: g.label, geo })), view.props?.gridHeads).heads
       for (const { g, geo, levelId } of pending) {
-        const headA = heads.get(`${g.id}:a`)
-        const headB = heads.get(`${g.id}:b`)
+        // Locked axes still reserve their paper space even when their grips are disabled.
+        if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
+        const headA = heads.get(gridHeadKey(g.id, 'a'))
+        const headB = heads.get(gridHeadKey(g.id, 'b'))
         out.push({
           centerA: headA?.center ?? geo.bubbleA,
           centerB: headB?.center ?? geo.bubbleB,
           latA: headA?.lateral ?? 0,
           latB: headB?.lateral ?? 0,
-          manualA: headA?.manual ?? false,
-          manualB: headB?.manual ?? false,
           key: `${view.id}:${g.id}`,
           id: g.id,
           label: g.label,
           levelId,
           frame,
           view,
-          pA: geo.pA,
-          pB: geo.pB,
-          bubbleA: geo.bubbleA,
-          bubbleB: geo.bubbleB,
+          pA: headA?.shaft ?? geo.shaft.a,
+          pB: headB?.shaft ?? geo.shaft.b,
           hasBubbleB: geo.hasBubbleB,
           radius: geo.radius,
           start: g.start,
@@ -5956,6 +5958,8 @@ function SectionMarkerLinks({
               {(draggingStart || draggingEnd || draggingLine) && (
                 <g className="pointer-events-none">
                   <line x1={lineAx} y1={lineAy} x2={lineBx} y2={lineBy} stroke={PRIMARY} strokeWidth={0.65} strokeDasharray="3 1.5" />
+                  {(g.latA !== 0 || (sideDrag && draggingStart)) && <line x1={lineAx} y1={lineAy} x2={bAx} y2={bAy} stroke={PRIMARY} strokeWidth={0.65} />}
+                  {g.hasBubbleB && (g.latB !== 0 || (sideDrag && draggingEnd)) && <line x1={lineBx} y1={lineBy} x2={bBx} y2={bBy} stroke={PRIMARY} strokeWidth={0.65} />}
                   <circle cx={bAx} cy={bAy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />
                   {g.hasBubbleB && <circle cx={bBx} cy={bBy} r={g.radius} fill={PRIMARY} fillOpacity={0.14} stroke={PRIMARY} strokeWidth={0.65} />}
                 </g>

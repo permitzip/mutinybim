@@ -361,9 +361,9 @@ function circleIn(p: Painter, center: Vec2, radius: number, pen: Pen, tone: Tone
 }
 
 /** Use the same clipped bubble geometry for drawing a grid and reserving its labels. */
-function planGridBubbles(p: Painter, el: Extract<BimElement, { kind: "grid" }>) {
+function planGridBubbles(view: ViewElement, p: Painter, el: Extract<BimElement, { kind: "grid" }>) {
   if (p.clipPoly && clipSegmentToPolygon(el.start, el.end, p.clipPoly).length === 0) return null;
-  return gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper);
+  return gridBubbleEndpoints(el.start, el.end, p.scale, p.min, p.max, p.toPaper, view.props?.gridHeadOffsetsMm?.[el.id]);
 }
 
 /** The annotation margin can hold a mark, but it must not pull an off-sheet part into the plan. */
@@ -1107,6 +1107,23 @@ function drawLoadPoints(model: ModelState, hostId: string, line: (a: Vec2, b: Ve
   }
 }
 
+function planGridHeads(
+  model: ModelState,
+  view: ViewElement,
+  p: Painter,
+  shownAs: (el: BimElement) => { readonly visible: boolean },
+  candidates: readonly BimElement[],
+): GridHeadLayout {
+  // Where each grid bubble prints: straight, or jogged sideways when neighbours would overlap it.
+  const gridHeadInputs: GridHeadInput[] = [];
+  for (const el of candidates) {
+    if (el.kind !== "grid" || !nearWindow(p, el) || !elementLook(model, view, el).visible || !shownAs(el).visible) continue;
+    const geo = planGridBubbles(view, p, el);
+    if (geo) gridHeadInputs.push({ id: el.id, label: el.label, geo });
+  }
+  return layoutGridHeads(gridHeadInputs, view.props?.gridHeads);
+}
+
 function seedPartLabelObstacles(
   model: ModelState,
   view: ViewElement,
@@ -1118,7 +1135,7 @@ function seedPartLabelObstacles(
   takenPartBoxes: PartLabelIndex,
   symScale: number,
   onPart?: (el: PartInstance, look: CategoryLook) => void,
-  gridHeads?: GridHeadLayout,
+  gridHeads: GridHeadLayout = planGridHeads(model, view, p, shownAs, candidates),
 ): void {
   const wallPad = 0.6 * frame.scale;
   const partPad = 0.45 * frame.scale;
@@ -1142,12 +1159,12 @@ function seedPartLabelObstacles(
     if (!nearWindow(p, el) || leftOutOfDisciplineView(view, el)) continue;
     if (el.kind === "grid") {
       if (!elementLook(model, view, el).visible || !shownAs(el).visible) continue;
-      const geo = planGridBubbles(p, el);
+      const geo = planGridBubbles(view, p, el);
       if (!geo) continue;
       const r = geo.radius * frame.scale;
       const placed = geo.hasBubbleB ? (["a", "b"] as const) : (["a"] as const);
       for (const end of placed) {
-        const bubble = gridHeads?.heads.get(gridHeadKey(el.id, end))?.center ?? (end === "a" ? geo.bubbleA : geo.bubbleB);
+        const bubble = gridHeads.heads.get(gridHeadKey(el.id, end))?.center ?? (end === "a" ? geo.bubbleA : geo.bubbleB);
         const c = paperToModel(frame, bubble);
         takenPartBoxes.add({ min: { x: c.x - r, y: c.y - r }, max: { x: c.x + r, y: c.y + r }, words: true });
       }
@@ -1493,14 +1510,7 @@ function drawPlan(
     layerBuckets[0].length + layerBuckets[1].length + layerBuckets[2].length + layerBuckets[4].length === 0
       ? layerBuckets[3]
       : [...layerBuckets[0], ...layerBuckets[1], ...layerBuckets[2], ...layerBuckets[3], ...layerBuckets[4]];
-  // Where each grid bubble prints: straight, or jogged sideways when neighbours would overlap it.
-  const gridHeadInputs: GridHeadInput[] = [];
-  for (const el of candidates) {
-    if (el.kind !== "grid" || !nearWindow(p, el) || !elementLook(model, view, el).visible || !shownAs(el).visible) continue;
-    const geo = planGridBubbles(p, el);
-    if (geo) gridHeadInputs.push({ id: el.id, label: el.label, geo });
-  }
-  const gridHeads = gridHeadInputs.length > 0 ? layoutGridHeads(gridHeadInputs, view.props?.gridHeads) : undefined;
+  const gridHeads = planGridHeads(model, view, p, shownAs, candidates);
   // Only pre-seed the spatial collision index when at least one visible part will place an automatic mark or clearance label.
   const hasPartLabels = candidates.some((el) => {
     if (el.kind !== "part") return false;
@@ -1655,13 +1665,16 @@ function drawPlan(
       }
       case "grid": {
         // Revit/AIA structural grid: chain-dash line extending past the crop box into the annotation margin with circular white-masked grid bubble.
-        const geo = planGridBubbles(p, el);
+        const geo = planGridBubbles(view, p, el);
         if (!geo) break;
         const pushGrid = (prim: Primitive) => {
           p.prims.push(prim);
           p.unclipped?.add(prim);
         };
-        pushGrid({ kind: "line", a: geo.pA, b: geo.pB, pen: "thin", tone: tone === "ink" ? "halftone" : tone, dash: [6, 1.5, 1, 1.5] });
+        const gridTone = tone === "ink" ? "halftone" : tone;
+        const headA = gridHeads.heads.get(gridHeadKey(el.id, "a"));
+        const headB = gridHeads.heads.get(gridHeadKey(el.id, "b"));
+        pushGrid({ kind: "line", a: headA?.shaft ?? geo.shaft.a, b: headB?.shaft ?? geo.shaft.b, pen: "thin", tone: gridTone, dash: [6, 1.5, 1, 1.5] });
         const drawBubble = (c: Vec2) => {
           const ring: Vec2[] = [];
           for (let i = 0; i < 24; i++) {
@@ -1672,11 +1685,14 @@ function drawPlan(
           pushGrid({ kind: "circle", at: c, r: geo.radius, pen: "thin", tone });
           pushGrid({ kind: "text", at: { x: c.x, y: c.y + 1.05 }, text: el.label, size: 2.8, anchor: "middle", bold: true, tone });
         };
-        const headA = gridHeads?.heads.get(gridHeadKey(el.id, "a"));
-        const headB = gridHeads?.heads.get(gridHeadKey(el.id, "b"));
         // A jogged head leaves the grid line with a slanted leader, then a short straight stub into the bubble.
         const jogLeader = (head: typeof headA) => {
-          if (!head?.elbow) return;
+          if (!head || head.lateral === 0) return;
+          if (!head.elbow) {
+            // Preserve a paired offset's single leader. Its end is masked by the ring.
+            pushGrid({ kind: "line", a: head.shaft, b: head.center, pen: "thin", tone: gridTone });
+            return;
+          }
           const stubEnd = { x: head.elbow.x + head.out.x * GRID_HEAD_STUB_MM, y: head.elbow.y + head.out.y * GRID_HEAD_STUB_MM };
           const pen = { pen: "thin" as const, tone: tone === "ink" ? ("halftone" as const) : tone };
           pushGrid({ kind: "line", a: head.anchor, b: head.elbow, ...pen });

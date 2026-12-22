@@ -84,6 +84,13 @@ describe("layoutGridHeads", () => {
     expect([...l.heads.values()].every((h) => h.elbow === null)).toBe(true);
   });
 
+  it("reserves the row neighbours jog into even when a pinned head sits farther out", () => {
+    const heads = [head("a", "1", 0), head("b", "2", 300), head("c", "3", 600)];
+    const layout = layoutGridHeads(heads, { manual: { c: { a: 8 } } });
+    expect(layout.heads.get("c:a")?.lateral).toBe(8);
+    expect(clear(centers(layout))).toBe(true);
+  });
+
   it("keeps a hand-placed head where it was put and moves the others around it", () => {
     const heads = [head("a", "1", 0), head("b", "2", 300), head("c", "3", 600)];
     const l = layoutGridHeads(heads, { manual: { b: { a: 0 } } });

@@ -61,7 +61,7 @@ describe("grid heads in the script kit", () => {
 
   it("places a head by grid name, keeps the others automatic, and clears it again", async () => {
     const m0 = await close();
-    const m1 = await run((ctx) => documents.gridHeads(ctx, planOf(m0).id, { place: [{ grid: "J", end: "start", offsetPaperMm: 15 }] }), m0);
+    const m1 = await run((ctx) => documents.gridHeads(ctx, planOf(m0).id, { place: [{ grid: "J", end: "start", offset: units.mm(15) }] }), m0);
     const jId = Object.values(m1.elements).find((e) => e.kind === "grid" && e.label === "J")!.id;
     expect(planOf(m1).props?.gridHeads).toEqual({ manual: { [jId]: { a: 15 } } });
     expect(touching(m1)).toEqual([]);
@@ -83,7 +83,7 @@ describe("grid heads in the script kit", () => {
     const m0 = await close();
     const view = planOf(m0).id;
     expect(await refusal((ctx) => documents.gridHeads(ctx, "nope", { auto: false }), m0)).toMatch(/isn't a view/);
-    expect(await refusal((ctx) => documents.gridHeads(ctx, view, { place: [{ grid: "ZZ", end: "start", offsetPaperMm: 5 }] }), m0)).toMatch(/no grid named ZZ/);
-    expect(await refusal((ctx) => documents.gridHeads(ctx, view, { place: [{ grid: "J", end: "start", offsetPaperMm: 500 }] }), m0)).toMatch(/within 60/);
+    expect(await refusal((ctx) => documents.gridHeads(ctx, view, { place: [{ grid: "ZZ", end: "start", offset: units.mm(5) }] }), m0)).toMatch(/no grid named ZZ/);
+    expect(await refusal((ctx) => documents.gridHeads(ctx, view, { place: [{ grid: "J", end: "start", offset: units.mm(500) }] }), m0)).toMatch(/within 60/);
   });
 });
