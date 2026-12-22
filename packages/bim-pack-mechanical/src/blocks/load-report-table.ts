@@ -41,6 +41,7 @@ const TOPIC_LABELS: Readonly<Record<LoadReportItem["topic"], string>> = {
   envelope: "Envelope",
   supply_air: "Supply air",
   fan: "Fan",
+  peak_hour: "Peak hour",
   rooms: "Rooms",
   equipment: "Equipment",
   saved_loads: "Saved loads",

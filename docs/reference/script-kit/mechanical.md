@@ -827,13 +827,13 @@ export default defineScript({
 
 ## mechanical.loadCalculationReport
 
-One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where. Changes nothing. Show `toConfirm` to the engineer with the numbers. Put it on sheets with `mechanical.placeLoadReport`. Example `load-calculation-report`.
+One load calculation report as data: each unit's coil load at its own peak hour (or, in `incompleteUnits`, why it can't be worked), every room (cooling, heating, supply airflow and what set it, outdoor air), what makes up the load, whether the loads saved in the model still agree with this calculation, and `toConfirm`: every input that was assumed and every room or unit left out, with where. The loads are a design-day reference calculation, not an EnergyPlus run. Changes nothing. Show `toConfirm` to the engineer with the numbers. Put it on sheets with `mechanical.placeLoadReport`. Example `load-calculation-report`.
 
 ```ts
 loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult
 ```
 
-Topics: mechanical, hvac, load calculation report, load report, loads, manual n, block load, room loads, cooling, heating, assumptions, load summary, equipment sizing, submittal, saved loads out of date, what the load calculation assumed, inputs to confirm
+Topics: mechanical, hvac, load calculation report, load report, loads, manual n, block load, room loads, cooling, heating, assumptions, load summary, equipment sizing, submittal, saved loads out of date, what the load calculation assumed, inputs to confirm, is EnergyPlus used for the loads, which method works the loads, last hour worked
 
 <details><summary>Example script</summary>
 
