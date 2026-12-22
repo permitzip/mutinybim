@@ -1641,10 +1641,11 @@ Run it: `npm run example -- open-duct-pressure`, or paste it to an assistant con
 // SPDX-License-Identifier: Apache-2.0
 import { building, defineScript, equipment, mechanical, routes, units } from "@permitzip/bim-script";
 
-// The open end at (0, 0) carries 300 CFM up to the tap and 150 CFM beyond.
+// The open end of the trunk carries 300 CFM up to the tap and 150 CFM beyond.
 // This estimates path loss only. Connect a unit before reading fan ESP.
 const ft = units.ft;
-const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+// Keep the sample clear of the Showcase building when run on the demo.
+const at = (x: number, y: number) => ({ x: ft(1800 + x), y: ft(1700 + y) });
 
 export default defineScript({
   kind: "layout",
