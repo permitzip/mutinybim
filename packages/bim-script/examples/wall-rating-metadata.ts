@@ -3,7 +3,7 @@ import { building, checks, defineScript, units } from "@permitzip/bim-script";
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { levels: true, ids: ["m204-barrier"] },
   parameters: {},
   notes: { publicNote: "Check how a temporary wall with a rating claim is reviewed." },
   run(ctx) {

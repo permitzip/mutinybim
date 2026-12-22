@@ -20,6 +20,8 @@ test("partial checks need only the type referenced by the selected wall", () => 
   expect(check("plain")).toEqual([]);
   expect(() => check("typed")).toThrow(/wall type "shaft".*reads.ids/);
   expect(check("typed", ["shaft"])).toMatchObject([{ elementIds: ["typed"] }]);
+  m.ok({ type: "set_element_values", elementIds: ["shaft"], values: { "arch.fire_resistance": 2 } });
+  expect(check("typed", ["shaft"])).toEqual([]);
 });
 
 test("only walls claiming a rating without usable structured data need review", () => {

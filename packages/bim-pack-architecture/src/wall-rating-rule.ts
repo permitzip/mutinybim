@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { elementLevel, wallBaseAtMm } from "@permitzip/bim-kernel";
 import { ratingOf } from "@permitzip/bim-kernel/rated-routes";
-import { feet, type RuleDef } from "@permitzip/bim-lint";
+import { elementTypeReadIssue, feet, type RuleDef } from "@permitzip/bim-lint";
 import { FIRE_RESISTANCE_KEY, FIRE_RESISTANCE_RATING, ratingHours } from "./ratings";
 
 const RULE = "architecture.wall_rating_metadata";
@@ -30,13 +30,8 @@ export const wallRatingRule: RuleDef = {
   id: RULE, version: 1, title: "Wall rating in name only",
   severity: "warning", pack: "architecture", coordinationGroup: "junctions", rank: 1295,
   scope: "element", kinds: ["wall"], reads: ["element_type"],
+  partialReadIssue: elementTypeReadIssue(RULE, "wall"),
   dependencyIds: (_, wall) => wall.kind === "wall" && wall.typeId ? [wall.typeId] : [],
-  partialReadIssue(model, wall, scope) {
-    if (wall.kind === "wall" && wall.typeId && !model.elements[wall.typeId] && !scope.holdsAll("element_type")) {
-      return `To run ${RULE}, include wall type "${wall.typeId}" in reads.ids or add element_type to reads.kinds.`;
-    }
-    return null;
-  },
   run(ctx, wall) {
     if (wall.kind !== "wall") return;
     const { elements } = ctx.model;
