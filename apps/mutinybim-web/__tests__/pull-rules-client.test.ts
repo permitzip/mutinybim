@@ -44,3 +44,12 @@ test('a comparison is asked for as changes and read back as two whole models', a
   const older = hostedPullRequests('building', 'owner', async () => answer({ ...result, comparison: whole }))
   expect((await older.request({ action: 'pullGet', id: 'review', live: true, compare: pin })).comparison).toEqual(whole)
 })
+
+test('an incomplete or ambiguous comparison never reaches the review screen', async () => {
+  const before = { modelId: 'building', revision: 11, elements: {}, connections: [], settings: {} }
+  const change = { state: { ...before, revision: 4 }, elements: {}, removed: [] }
+  for (const comparison of [{ before, change, after: before }, { before, change: { ...change, removed: [2] } }, { before, change: null }, { before }]) {
+    const port = hostedPullRequests('building', 'owner', async () => answer({ ...result, comparison }))
+    await expect(port.request({ action: 'pullGet', id: 'review', compare: { branchHead: 4, mainHead: 11 } })).rejects.toThrow('Reopen this model')
+  }
+})
