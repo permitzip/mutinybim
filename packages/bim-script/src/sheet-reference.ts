@@ -3,6 +3,20 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { sliceOf } from "./working";
 
+// A slice carries an immutable list across the runner boundary. Index it
+// lazily so printing a selection doesn't scan that list for every sheet.
+const sheetReadIndexes = new WeakMap<readonly string[], ReadonlySet<string>>();
+
+function canReadKey(keys: readonly string[] | undefined, key: string): boolean {
+  if (!keys) return false;
+  let index = sheetReadIndexes.get(keys);
+  if (!index) {
+    index = new Set(keys);
+    sheetReadIndexes.set(keys, index);
+  }
+  return index.has(key);
+}
+
 /** Match a live id first, then a number, then a unique title. PDF sets use IDs and numbers only. */
 export function resolveSheetElement(ctx: ScriptContext, model: ModelState, ref: string, hint = "", allowTitle = true): Sheet {
   const matches = sheetReferenceMatches(model, ref, allowTitle);
@@ -13,7 +27,7 @@ export function resolveSheetElement(ctx: ScriptContext, model: ModelState, ref: 
     // Bind the evidence to the input key, not the returned object. A renumber
     // during this script cannot certify a new number against unseen IDs.
     const key = sheetReferenceKey(ref);
-    if (!hit || (hit.id !== ref.trim() && sheetReferenceKey(hit.number) !== key) || !slice.sheetReads?.includes(key)) {
+    if (!hit || (hit.id !== ref.trim() && sheetReferenceKey(hit.number) !== key) || !canReadKey(slice.sheetReads, key)) {
       throw new ScriptReadError(`Sheet "${ref}" isn't in what this script reads, or this read can't uniquely identify it. Add "sheet" to reads.kinds or include the sheet ID in reads.ids and pass that ID, then run the script again.`);
     }
   }

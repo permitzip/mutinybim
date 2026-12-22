@@ -156,6 +156,36 @@ describe("sheet reference precedence", () => {
 });
 
 describe("partial sheet resolution in an isolated runner", () => {
+  it("indexes a partial selection once without reusing its authorization on a later run", async () => {
+    const reads = { ids: ["sheet-m101"] };
+    const partial = sliceModel(runCmd(makeModel(), {
+      type: "create_sheet", sheetId: "omitted", number: "X-001", name: "Other",
+    }), reads, [], FEATURES);
+    const keys = partial.sheetReads;
+    if (!keys || keys === "all") throw new Error("Expected partial sheet reads");
+    let visits = 0;
+    const counted = keys.slice();
+    keys.forEach((key, index) => Object.defineProperty(counted, index, {
+      get() { visits++; return key; },
+    }));
+    const script = defineScript({
+      kind: "layout", reads, parameters: {},
+      run(ctx) {
+        for (let i = 0; i < 100; i++) documents.inspectSheet(ctx, "M-101");
+        documents.renderSheet(ctx, "M-101");
+      },
+    });
+    const input = { slice: { ...partial, sheetReads: counted }, values: {}, scriptHash: "selection" };
+    await runScript(script, input);
+    expect(visits).toBeGreaterThan(0);
+    expect(visits).toBeLessThanOrEqual(keys.length);
+    const shadowed = runCmd(makeModel(), {
+      type: "create_sheet", sheetId: "M-101", number: "X-001", name: "Now omitted",
+    });
+    const slice = sliceModel(shadowed, reads, [], FEATURES);
+    await expect(runScript(script, { ...input, slice })).rejects.toThrow(/reads.kinds/);
+  });
+
   async function run(ref: string, action: "render" | "mark" | "set", renumber?: string) {
     const model = runCmd(makeModel(), { type: "create_sheet", sheetId: "S-001", number: "UNREAD-007", name: "Unrequested plan" });
     const reads = { ids: ["sheet-m101", "view-mech", "vp-mech", "lvl-1"] };
