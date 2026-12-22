@@ -34,7 +34,7 @@ export interface FieldType {
   readonly sourceRef?: string;
   /** How an edit gets back into the model (the field's `writer`); absent when locked. */
   readonly target?: FieldWriteTarget;
-  readonly typeEditRefusal?: FieldDef["typeEditRefusal"];
+  readonly prepareTypeEdit?: FieldDef["prepareTypeEdit"];
 }
 
 /** A field's writer, as the cell-edit planner needs it (`edit.ts`). */
@@ -78,7 +78,7 @@ function registryType(field: FieldDef): FieldType {
     ...(field.choices === undefined ? {} : { choices: field.choices }),
     label: field.label,
     ...writerOf(field),
-    ...(field.typeEditRefusal ? { typeEditRefusal: field.typeEditRefusal } : {}),
+    ...(field.prepareTypeEdit ? { prepareTypeEdit: field.prepareTypeEdit } : {}),
   };
 }
 

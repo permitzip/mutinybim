@@ -1,5 +1,5 @@
 import type { PartCategory } from "../parts";
-import type { BimElement, ElementId, ElementKind } from "../types";
+import type { BimElement, ElementId, ElementKind, ParamValue } from "../types";
 import type { AggregationRule, Kind, UnitCode } from "./units";
 
 /**
@@ -192,8 +192,8 @@ export interface FieldDef {
   /** Maximum length for text values (default 400; up to 65536 for structured payloads). */
   readonly maxLength?: number;
   readonly writer: FieldWriter;
-  /** Optional provider check before a schedule writes a shared element type. Return a reason to refuse the cell. */
-  readonly typeEditRefusal?: (ctx: FieldReadContext, typeIds: readonly string[], value: FieldValue) => string | null;
+  /** Normalize or refuse a type edit against all earlier cells in this paste, before generating the command. */
+  readonly prepareTypeEdit?: (ctx: FieldReadContext, typeIds: readonly string[], value: ParamValue | null) => { value: ParamValue | null } | { reason: string };
   readonly deps?: DependencySignature;
   /** How the field's values add across rows; `"none"`: they don't, so a schedule refuses a total on it. Absent: the kind's rule. */
   readonly aggregation?: AggregationRule;

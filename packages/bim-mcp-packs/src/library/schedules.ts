@@ -4,7 +4,7 @@ import { z } from "zod";
 import { NEC_EDITIONS, resolveNecEdition } from "@permitzip/bim-calc";
 import { necElectricalRules, distributionEquipment, electricalNodeDisplayReport, electricalRulesById } from "@permitzip/bim-pack-electrical";
 import { fieldPaths, formScheduleKindLabel, formScheduleKinds, formScheduleRow, isBoundFormKind, builtinFormTemplate, canonicalJson, commandIssueMessage, commandSchema, documentIndex, elementsOfKind, evaluateFormSchedule, executeCommand, fieldProviderRegistry, formScheduleSchema, scheduleEditStepSchema, scheduleV2Form, sheetDrawingArea, viewportFrameSize, withBaseFields, withPackParameters, type Command, type FormScheduleDefinition, type ModelState, type Registry, type ScheduleColumnDef, type ScheduleDefinitionV2, type SchedulePin, type UnitSystem, type Vec2, type ViewCommand, unitSystemOf } from "@permitzip/bim-kernel";
-import { ScheduleDefinitionError, applyScheduleSteps, openSchedule, scheduleProfile, scheduleV1ToV2, type CellValue, type ColumnValues, type RowSet, type RowSetColumn, type ScheduleSession } from "@permitzip/bim-kernel/schedules";
+import { beginScheduleEdits, ScheduleDefinitionError, applyScheduleSteps, openSchedule, scheduleProfile, scheduleV1ToV2, type CellValue, type ColumnValues, type RowSet, type RowSetColumn, type ScheduleSession } from "@permitzip/bim-kernel/schedules";
 import {
   FileLibraryProvider,
   ITEM_SECTIONS,
@@ -714,6 +714,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
         const changes: Record<string, unknown>[] = [];
         const typeScope: string[] = [];
         const refusals: { row: string; column: string; reason: string }[] = [];
+        const planCell = beginScheduleEdits(session);
         for (const e of args.edits) {
           const column = columns.find((c) => c.id === e.column) ?? columns.find((c) => c.heading.toLowerCase() === e.column.toLowerCase());
           if (!column) {
@@ -725,7 +726,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
             refusals.push({ row: e.row, column: column.id, reason: value.reason });
             continue;
           }
-          const plan = session.planEdit({ rowKey: e.row, columnId: column.id, value: value.value });
+          const plan = planCell({ rowKey: e.row, columnId: column.id, value: value.value });
           if (!plan.ok) {
             refusals.push({ row: e.row, column: column.id, reason: plan.reason });
             continue;
@@ -733,7 +734,7 @@ export function registerBimScheduleTools(server: McpServer, caller: ResolveBimCa
           commands.push(...plan.commands);
           const scope = plan.scope === "type" ? `${plan.typeLabel} type: ${plan.affectedElementIds.length} part${plan.affectedElementIds.length === 1 ? "" : "s"}` : null;
           if (scope && !typeScope.includes(scope)) typeScope.push(scope);
-          changes.push({ row: e.row, column: column.heading, to: e.value, scope: plan.scope, affects: plan.affectedElementIds.length, ...(plan.confirm ? { confirm: plan.confirm } : {}) });
+          changes.push({ row: e.row, column: column.heading, to: plan.normalizedValue === undefined ? e.value : plan.normalizedValue, scope: plan.scope, affects: plan.affectedElementIds.length, ...(plan.confirm ? { confirm: plan.confirm } : {}) });
         }
         const preview = { schedule: resolved.name, view_id: resolved.viewId, changes, ...(typeScope.length > 0 ? { type_scope: typeScope } : {}), ...(refusals.length > 0 ? { refused: refusals } : {}) };
         if (refusals.length > 0) return { refused: `${refusals.length} of ${args.edits.length} cell${args.edits.length === 1 ? "" : "s"} can't change (see refused). Fix or drop them; nothing is saved while any is refused.`, preview };

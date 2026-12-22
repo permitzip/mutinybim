@@ -10,7 +10,7 @@
  * schedules and the tag field did not exist.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { buildRowSet, openSchedule } from "@permitzip/bim-kernel/schedules";
+import { beginScheduleEdits, buildRowSet, openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
 import { ARCHITECTURE_PACK } from "@permitzip/bim-pack-architecture";
 import { evaluateScheduleV2, fieldProviderRegistry, measureElement, tagLines, type ModelState, type ScheduleDefinitionV2, type TagSpec } from "@permitzip/bim-kernel";
@@ -198,6 +198,13 @@ describe("reinforcement is kept as typed", () => {
       expect(session.planEdit({ rowKey: "t-f5", columnId: "mark", value: mark })).toMatchObject({ ok: false });
     }
     expect(session.planEdit({ rowKey: "t-f5", columnId: "mark", value: "F5.0B" })).toMatchObject({ ok: true, scope: "type" });
+    const paste = beginScheduleEdits(session);
+    const first = paste({ rowKey: "t-f5", columnId: "mark", value: " F9X " });
+    expect(first).toMatchObject({ ok: true, commands: [{ values: { [K.mark]: "F9X" } }] });
+    expect(paste({ rowKey: "t-f5a", columnId: "mark", value: " f9x " })).toMatchObject({ ok: false, reason: expect.stringContaining("already") });
+    expect(paste({ rowKey: "t-f5a", columnId: "mark", value: "F9Y" }).ok).toBe(true);
+    expect(beginScheduleEdits(session)({ rowKey: "t-f5a", columnId: "mark", value: "F9X" }).ok).toBe(true);
+    expect(cells(rows(m, PAD_FOOTING_SCHEDULE), "mark")).not.toContain("F9X");
     const value = '#6 @ 10" OC T&B EW';
     const plan = session.planEdit({ rowKey: "t-f5", columnId: "top", value });
     if (!plan.ok) throw new Error(plan.reason);

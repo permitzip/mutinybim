@@ -287,13 +287,15 @@ const typeField = (path: string, label: string, key: string | null, read: (t: Bi
   valueType: opts.quantity ? "quantity" : key === FND_KEYS.family ? "choice" : "text",
   ...(key === FND_KEYS.family ? { choices: FOUNDATION_FAMILIES } : {}),
   ...(key === FND_KEYS.mark || key === FND_KEYS.family ? {
-    typeEditRefusal: ({ elements }, ids, value) => {
-      if (ids.length !== 1 || !ids[0]) return "Change one foundation type at a time.";
+    prepareTypeEdit: ({ elements }, ids, value) => {
+      if (ids.length !== 1 || !ids[0]) return { reason: "Change one foundation type at a time." };
       const t = elements[ids[0]];
-      if (!isFoundationType(t)) return "This row no longer names a foundation type.";
+      if (!isFoundationType(t)) return { reason: "This row no longer names a foundation type." };
       const family = key === FND_KEYS.family ? FOUNDATION_FAMILIES.find((f) => f === value) : foundationFamilyOf(t);
-      if (!family) return "Choose a foundation family.";
-      return markRefusal(elements, t.id, family, key === FND_KEYS.mark ? text(value) : foundationMarkOf(t));
+      if (!family) return { reason: "Choose a foundation family." };
+      const mark = key === FND_KEYS.mark ? text(value) : foundationMarkOf(t);
+      const reason = markRefusal(elements, t.id, family, mark);
+      return reason ? { reason } : { value: key === FND_KEYS.mark ? mark : family };
     },
   } : {}),
   ...(opts.quantity ? { kind: "count" as const, unit: "ea" as const } : {}),
