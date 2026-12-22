@@ -197,6 +197,7 @@ import { showcaseWallTops } from "./showcase-wall-tops";
 import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
 import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
 import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
+import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
@@ -8203,6 +8204,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDoubleTeeTroughs());
   // S-604: a frame drawn as parts, classed as structure: clear in its walls, a duct through a brace rod still a clash.
   m = runCmds(m, showcaseStructuralFrameParts());
+  // S-606: prefabricated wood trusses from their shop drawings: a framed bay, their schedule and each named shape.
+  m = runCmds(m, showcaseWoodTrusses());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
   m = runCmds(m, showcaseBuildingCodeGarage());
