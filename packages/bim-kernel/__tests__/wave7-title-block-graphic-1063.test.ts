@@ -105,6 +105,18 @@ describe("wave7-title-block-graphic-1063", () => {
       fields: { drawn_by: "AB", checked_by: "CD", date: "2026-12-14" },
     });
     const drawn = drawTitleBlock(m, sheetOf(m), legacyV1, { projectName: "Civic Center", projectNumber: "2026-010" });
+    expect(drawn.primitives[0]?.kind).toBe("rect");
+    const styled = titleBlockDefinitionSchema.parse({
+      ...legacyV1, borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
+    });
+    const printed = drawTitleBlock(m, sheetOf(m), styled, { projectName: "Civic Center", projectNumber: "2026-010" });
+    expect(titleBlockDrawingArea(styled)).toEqual(area);
+    expect(printed.slots).toEqual(drawn.slots);
+    expect(printed.primitives.slice(0, 2)).toEqual([area.min.x, strip.left].map((x) =>
+      expect.objectContaining({ kind: "line", a: { x, y: strip.top }, b: { x, y: strip.bottom }, dash: [2, 1.5], widthMm: legacyV1.lines.borderMm }),
+    ));
+    expect(printed.primitives.slice(2)).toEqual(drawn.primitives.slice(2));
+    expect(titleBlockDefinitionSchema.safeParse({ ...legacyV1, borderStyles: { left: "typo" } }).success).toBe(false);
     expect(drawn.slots).toHaveLength(7);
     expect(drawn.codeSlot).toBeDefined();
     expect(drawn.codeSlot!.left).toBeGreaterThan(strip.left);
@@ -200,6 +212,13 @@ describe("wave7-title-block-graphic-1063", () => {
     expect(padded.max.y).toBeCloseTo(609.6 - 12.7 - 55 - 6, 5);
 
     const drawn = drawTitleBlock(m, sheetOf(m), bottomDef, { projectName: "North Annex", firmName: "North Studio" });
+    const styled = drawTitleBlock(m, sheetOf(m), { ...bottomDef, borderStyles: { strip: "dashed" } }, { projectName: "North Annex", firmName: "North Studio" });
+    expect(styled.primitives[0]).toEqual(drawn.primitives[0]);
+    expect(styled.primitives[1]).toMatchObject({
+      kind: "line", a: { x: strip.left, y: strip.top }, b: { x: strip.right, y: strip.top }, dash: [2, 1.5],
+    });
+    const hidden = drawTitleBlock(m, sheetOf(m), { ...bottomDef, borderStyles: { strip: "hidden" } }, { projectName: "North Annex", firmName: "North Studio" });
+    expect(hidden.primitives.slice(1)).toEqual(drawn.primitives.slice(2));
     expect(drawn.slots).toHaveLength(3);
     const totalW = strip.right - strip.left;
     expect(drawn.slots[0]!.right - drawn.slots[0]!.left).toBeCloseTo(180, 5);
