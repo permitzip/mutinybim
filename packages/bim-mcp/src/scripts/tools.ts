@@ -34,7 +34,7 @@ import {
   commandFields,
   commandNamed,
   evaluateClashReport,
-  previewDuplicateReport,
+  previewPlacementReport,
   evaluateSelfClashes,
   formatKitNamespaceLine,
   jsonBytes,
@@ -1323,7 +1323,7 @@ interface Checked {
   readonly change: ScriptChangeReport | ScriptEditChangeReport;
   readonly hash: string;
   readonly clashes?: ClashReport;
-  readonly duplicates?: ClashReport;
+  readonly placement?: ReturnType<typeof previewPlacementReport>;
   readonly linkedNote?: string;
   readonly selfClashes?: SelfClashReport;
   readonly governance?: ScriptImpactReport;
@@ -1395,7 +1395,7 @@ async function checked(
   if (!result.ok) return { stopped: result };
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
   if (output.kind === "part_types") await drawingEngine(helpers);
-  let duplicates: ClashReport | undefined;
+  let placement: ReturnType<typeof previewPlacementReport>;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
   const resolveClashLinkedSources = async (): Promise<readonly LinkedSurfaceSource[]> => {
@@ -1434,7 +1434,7 @@ async function checked(
     ...(clashOptions !== undefined && output.kind === "edits" && output.steps > 0
       ? {
           onAfterEdits: (after, touchedIds) => {
-            duplicates = withModelStatePacks(after, () => previewDuplicateReport(run.head, after, touchedIds));
+            placement = withModelStatePacks(after, () => previewPlacementReport(run.head, after, touchedIds));
             if (!clashOptions) return;
             reportClashes = async () => {
               let model = after;
@@ -1507,7 +1507,7 @@ async function checked(
     // The commands can stay identical while the storey they reach changes.
     hash: outputHash(reported, change.resolvedStoreys),
     ...(clashes ? { clashes } : {}),
-    ...(duplicates ? { duplicates } : {}),
+    ...(placement ? { placement } : {}),
     ...(clashLinkedNote ? { linkedNote: clashLinkedNote } : {}),
     ...(selfClashes ? { selfClashes } : {}),
     ...(governance ? { governance } : {}),
@@ -3795,8 +3795,9 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           const status = got.check.ok && one && !exportIssue && actionSupported ? "previewed" : "has_issues";
           const receipt = action ? actionReceipt(reviewInput(args, resolved.script.seed, values, run.slice, run.branch),
             got.output, got.hash, { ...got.change.summary, changedIds: got.change.changedIds }, status === "previewed" ? "staged" : "unattempted") : undefined;
-          const previewNativeWarnings = (() => {
+          const previewWarnings = (() => {
             const raw = [
+              ...(got.placement?.warnings ?? []),
               ...nativeFirstSourceWarnings(resolved.script.source),
               ...(got.check.kind === "edits" && got.check.warnings ? got.check.warnings : []),
             ];
@@ -3822,10 +3823,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             ...(got.change.consequences ? { consequences: consequencePreview(got.change.consequences) } : {}),
             checks: checkLines(got.check),
             ...(got.change.resolvedStoreys ? { resolved_storeys: capped(got.change.resolvedStoreys, MAX_FINDINGS).shown } : {}),
-            ...(previewNativeWarnings.length > 0 ? { warnings: previewNativeWarnings } : {}),
+            ...(previewWarnings.length > 0 ? { warnings: previewWarnings } : {}),
             ...(got.change.unreadRecords ? { unread_records_about_deleted: capped(got.change.unreadRecords, MAX_FINDINGS).shown } : {}),
             ...(got.clashes ? { clashes: got.clashes } : {}),
-            ...(got.duplicates ? { duplicates: got.duplicates } : {}),
+            ...(got.placement ? { duplicates: got.placement.duplicates } : {}),
             ...(got.selfClashes ? { self_clashes: got.selfClashes } : {}),
             ...(got.governance
               ? (() => {

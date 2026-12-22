@@ -43,6 +43,24 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  it("previews symbol-less controls once without counting them as duplicates", async () => {
+    const source = `import { defineScript, parts, units } from "@permitzip/bim-script";
+      export default defineScript({ kind: "layout", reads: { all: true }, parameters: {}, run(ctx) {
+        const button = parts.part("Scene control", { type: "Button", category: "electrical_device" });
+        button.instanceParam("device_role", { label: "Role", kind: "text" });
+        button.box({ length: units.mm(50), width: units.mm(25), height: units.mm(60) });
+        for (let i = 0; i < 2; i++) ctx.edit({
+          type: "place_part", partId: "ctrl-" + i, typeId: "scene-button",
+          ...(i === 0 ? { partType: button.build() } : {}),
+          levelId: "level-1", position: { x: 1000 * i, y: 0 }, offsetMm: 1200, rotationDeg: 0,
+          mark: "SC-" + i, values: { device_role: "lighting_control" },
+        });
+      }});`;
+    const { preview } = await runScriptThroughCoreTools(starterModel("control-preview"), source, { repoRoot: REPO_ROOT, apply: false });
+    expect(preview).toMatchObject({ status: "previewed", duplicates: { total: 0 } });
+    expect(preview?.warnings).toMatchObject([{ code: "lighting-control-plan-symbol", count: 2, message: expect.stringContaining("SC-") }]);
+  });
+
   it("duplicate-review surfaces both footprint hits and a reversed pipe overlap automatically", async () => {
     const { report, model } = await run("duplicate-review");
     expect(report?.[0]?.value).toEqual({ "duplicate-footprint": 2, "duplicate-run": 1 });

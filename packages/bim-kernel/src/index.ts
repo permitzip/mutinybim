@@ -70,6 +70,7 @@ export * from "./layout/one-line";
 export * from "./drawing/views";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
+export { hasPartPlanSymbol } from "./drawing/part-outline";
 export { liftTextOverColour, overlayLabelWriter } from "./drawing/text-over-colour";
 export * from "./drawing/sheet-proof";
 export * from "./drawing/print-hash";

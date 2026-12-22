@@ -11909,6 +11909,32 @@ export default defineScript({
 });
 ```
 
+## Check lighting control symbols
+
+Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.
+
+Run it: `npm run example -- lighting-control-symbols --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/lighting-control-symbols.ts`](../../packages/bim-script/examples/lighting-control-symbols.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Inspect the controls on Showcase E-102 or review an existing electrical model.
+// Check the control function and wiring before choosing a replacement.
+import { checks, defineScript, parts } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "report",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const review = checks.clashReport(ctx, { scope: "all", onlyRules: ["lighting-control-plan-symbol"], maxFindings: 20 });
+    ctx.report("Lighting controls missing plan symbols", {
+      total: review.total, findings: review.findings, notChecked: review.not_checked, warning: review.warning,
+    });
+    ctx.report("Built-in lighting controls", parts.starterTypes(ctx, "lighting control").map(t => t.id));
+  },
+});
+```
+
 ## Electrical outage
 
 A panel MDP feeding HP-1, which feeds a rooftop unit and an office lighting circuit, then opens MDP-1,3,5 with ctx.read("electrical.outage") and reports the panels, loads and rooms that lose power and what stays on (a battery-pack light) and why.

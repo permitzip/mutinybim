@@ -4073,10 +4073,14 @@ export default defineScript({
   },
   {
     name: "parts.starterTypes",
-    summary: "The starter library's part types in every discipline, filtered by words in the family, type, category or id. Place one with equipment.place by its id (the type is pinned into the model with the placement).",
+    summary: "Search the starter library before authoring a custom type. A family, type, category or id substring keeps its original results. Otherwise all words must match, in any order, including hosting and text type values. Try \"wall switches\", \"lighting control\" or \"ceiling sensors\". Place a matching native switch or dimmer by id with equipment.place and onWall. Keep its plan symbol and connector, then use equipment.controlZone for switching.",
     signature: "starterTypes(ctx: ScriptContext, words?: string): readonly StarterType[]",
-    example: layout(`    const panel = parts.starterTypes(ctx, "panelboard")[0];\n    if (!panel) throw new Error("No starter panelboard");\n    equipment.place(ctx, { level: "L1", type: panel.id, at: { x: units.ft(1), y: units.ft(1) }, mark: "LP-1" });`),
+    example: layout(`    const sw = parts.starterTypes(ctx, "wall switches").find((entry) => entry.id === "builtin:switch-single-pole@1");
+    if (!sw) throw new Error("No single-pole wall switch");
+    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(10), y: units.ft(0) }, thickness: units.in(6), height: units.ft(9) });
+    equipment.place(ctx, { level: "L1", type: sw.id, onWall: { wall, along: units.ft(3), side: 1 }, height: units.in(48), mark: "S-1" });`),
     topics: ["starter library", "part types", "built-in parts", "catalogue", "panelboard", "receptacle type"],
+    searchPhrases: ["switch", "switches", "wall switch", "wall switches", "place wall switches", "lighting control", "lighting controls", "native switches", "single pole switch"],
   },
   {
     name: "parts.refreshBuiltins",
