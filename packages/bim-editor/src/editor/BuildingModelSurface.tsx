@@ -6445,6 +6445,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           {(shown) =>
             shown && (
               <SheetFigureDialog
+                key={JSON.stringify([projectId, shown.modelId, openSheet.id, figureDialog])}
+                canEdit={canEdit}
                 mode={figureDialog}
                 sheet={openSheet}
                 model={shown}

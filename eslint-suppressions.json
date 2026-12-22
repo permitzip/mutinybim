@@ -822,11 +822,6 @@
       "count": 1
     }
   },
-  "packages/bim-editor/src/editor/views-sheets/use-sheet-images.ts": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
-    }
-  },
   "packages/bim-editor/src/editor/views-sheets/view-backgrounds.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1

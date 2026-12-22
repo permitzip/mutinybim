@@ -127,10 +127,34 @@ describe('pictures on sheets when the upload never reaches the app', () => {
     await waitFor(() => expect(onPlaced).toHaveBeenCalledTimes(1))
   })
 
-  it('a reply with nothing in it is a failed upload, not a stuck dialog', async () => {
-    const port = { link: jest.fn(offline), upload: jest.fn(async () => ({ ok: true, status: 200, json: async () => null, text: async () => 'null' })) } as unknown as EditorDataHost['sheetImages']
+  it.each([null, { results: [{ ok: 'false', id: 'bad' }] }, { results: [{ ok: true, id: '   ' }] }, { results: [{ ok: true, id: 5 }] }])('reports an unconfirmed upload for %j', async (body) => {
+    const port = { link: jest.fn(offline), upload: jest.fn(async () => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) })) } as unknown as EditorDataHost['sheetImages']
     const { result } = renderHook(() => useSheetImagesFrom(port, 'p', model))
-    expect(await result.current.upload(picture())).toEqual({ error: 'The upload failed (HTTP 200)' })
+    expect(await result.current.upload(picture())).toEqual({ error: "Couldn't confirm the upload. Check the project's files before trying again." })
+  })
+
+  it('does not carry a signed link or a pending replacement into another project', async () => {
+    const item: DrawingItem = { kind: 'drawing_item', id: 'fig' as ElementId, version: 1, authoredRev: {}, ownerId: sheet.id, shape: 'figure', points: [{ x: 0, y: 0 }, { x: 100, y: 75 }], figure: { kind: 'image', image: { fileId: 'same-id', name: 'plan.png', mime: 'image/png' } } }
+    const withImage = { ...model, elements: { ...model.elements, fig: item } }
+    const send = jest.fn(() => true)
+    const reply = (body: unknown, status = 200) => ({ ok: status === 200, status, json: async () => body, text: async () => JSON.stringify(body) })
+    let finish = () => {}
+    const port = {
+      link: jest.fn(async ({ projectId }: { projectId: string }) => projectId === 'a' ? reply({ download_url: 'private' }) : reply({ error: 'No access' }, 403)),
+      upload: () => new Promise((resolve) => { finish = () => resolve(reply({ results: [{ ok: true, id: 'late' }] })) }),
+    } as unknown as EditorDataHost['sheetImages']
+    function Properties({ project }: { project: string }) {
+      const images = useSheetImagesFrom(port, project, withImage)
+      return <><span>{images.url('same-id')}</span><FigureProperties item={item} canEdit blockedReason="" images={images} send={send} onDelete={jest.fn()} /></>
+    }
+    const { rerender } = render(<Properties project="a" />)
+    expect(await screen.findByText('private')).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Replace picture'), { target: { files: [picture()] } })
+    rerender(<Properties project="b" />)
+    expect(screen.queryByText('private')).toBeNull()
+    expect(await screen.findByText(/^No access/)).toBeVisible()
+    await act(async () => finish())
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('Replace picture says so, and takes the same file again', async () => {
@@ -197,6 +221,18 @@ describe('working on the 3D model when a linked model cannot be read', () => {
     expect(await session.selectAt(10, 10)).toMatchObject({ elementId: wall.id })
     expect(events.onSelection).toHaveBeenLastCalledWith({ kind: 'authored', element: wall })
     expect(events.onActivity).toHaveBeenCalledTimes(1)
+  })
+
+  it('a late pick cannot displace a later box selection or reopen its context menu', async () => {
+    let finish = () => {}
+    const pick = jest.fn(() => new Promise((resolve) => { finish = () => resolve(null) }))
+    const { session, events } = open({ pick, select: jest.fn(async () => {}) })
+    const first = session.selectAt(10, 10)
+    await session.selectGroup('box', [wall.id], null)
+    finish()
+    expect(await first).toBeUndefined()
+    expect(events.onSelection).toHaveBeenCalledTimes(1)
+    expect(events.onSelection).toHaveBeenCalledWith(expect.objectContaining({ kind: 'group', ids: [wall.id] }))
   })
 
   it('a click on a linked element that cannot be highlighted leaves nothing selected, here or in Properties', async () => {

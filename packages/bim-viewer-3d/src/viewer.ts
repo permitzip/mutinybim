@@ -4794,6 +4794,8 @@ export class ModelViewer3D {
     for (const id of touched) {
       const entry = this.references.get(id);
       if (entry) await this.paintReference(id, entry);
+      // A newer pick may have repainted while the linked worker answered.
+      if (this.selected !== pick) return;
     }
     if (this.markerMaterials) {
       const { normal, selected } = this.markerMaterials;

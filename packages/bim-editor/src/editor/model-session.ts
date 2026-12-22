@@ -1875,7 +1875,7 @@ export class ModelSession {
     }
   }
 
-  private async pickAndSelect(clientX: number, clientY: number): Promise<Pick | null> {
+  private async pickAndSelect(clientX: number, clientY: number): Promise<Pick | null | undefined> {
     this.flushNudge()
     if (!this.viewer) return null
     const cycled = this.planPick
@@ -1902,7 +1902,19 @@ export class ModelSession {
         return { source: 'native', elementId: hit.elementId, point: hit.point }
       }
     }
-    const rawPick = await this.viewer.pick(clientX, clientY)
+    // Take the ticket before the worker read. A slow first click must never
+    // replace a newer selection or open its context menu on the wrong object.
+    const token = ++this.selectionToken
+    const viewer = this.viewer
+    const stale = () => this.disposed || viewer !== this.viewer || token !== this.selectionToken
+    let rawPick: Pick | null
+    try {
+      rawPick = await viewer.pick(clientX, clientY)
+    } catch (err) {
+      if (stale()) return undefined
+      throw err
+    }
+    if (stale()) return undefined
     // Only now: a pick that fails leaves the selection as it was.
     this.setGroup(null)
     const selLocks = getSelectionLocks()
@@ -1916,9 +1928,8 @@ export class ModelSession {
           : selLocks.links
             ? rawPick
             : null
-    const token = ++this.selectionToken
     await this.markSelected(pick, token)
-    if (this.disposed || token !== this.selectionToken) return null
+    if (stale()) return undefined
     this.selectedId = pick?.source === 'native' ? pick.elementId : null
     if (!pick) {
       this.events.onSelection(null)
@@ -1947,7 +1958,7 @@ export class ModelSession {
       console.error('[ModelSession] reading linked element properties failed', { referenceId: pick.referenceId, localId: pick.localId, err })
       problem = "This element's properties couldn't be read. Select it again; if it keeps happening, reload the page."
     }
-    if (token !== this.selectionToken) return pick
+    if (stale()) return undefined
     const globalId = properties?.attributes.find((a) => a.name === 'GlobalId')?.value ?? null
     const base = { kind: 'reference', referenceLabel, referenceId: pick.referenceId, globalId, properties, problem, unplaced: null } as const
     if (!hasRevit || !ref || !properties) {
@@ -1963,11 +1974,11 @@ export class ModelSession {
 
   async clearSelection(): Promise<void> {
     this.flushNudge()
-    this.selectionToken += 1
+    const token = ++this.selectionToken
     this.selectedId = null
     this.setGroup(null)
-    await this.viewer?.select(null)
-    this.events.onSelection(null)
+    await this.markSelected(null, token)
+    if (!this.disposed && token === this.selectionToken) this.events.onSelection(null)
   }
 
   // ------------------------------------------------------------ hover, Tab to select more, groups
@@ -1983,6 +1994,7 @@ export class ModelSession {
     const token = ++this.selectionToken
     this.selectedId = null
     await this.markSelected(null, token)
+    if (this.disposed || token !== this.selectionToken) return
     this.setGroup(ids)
     this.clearHover()
     this.events.onSelection(this.groupIds ? { kind: 'group', scope, ids: this.groupIds, anchorId } : null)
@@ -2140,10 +2152,11 @@ export class ModelSession {
       return
     }
     this.setGroup(null)
-    this.selectionToken += 1
+    const token = ++this.selectionToken
     const element = id ? this.view?.elements[id] : undefined
-    this.selectedId = element ? element.id : null
     await this.viewer?.selectElement(element ? element.id : null)
+    if (this.disposed || token !== this.selectionToken) return
+    this.selectedId = element ? element.id : null
     this.events.onSelection(element ? { kind: 'authored', element } : null)
   }
 
