@@ -13,6 +13,8 @@ import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, runScript, searchReference, sliceModel, units, type ClashReport, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "@permitzip/bim-script";
 import { serverProtocol } from "@permitzip/bim-sync";
+import pocketExample from "../examples/beam-pocket-check";
+import blockoutExample from "../examples/double-tee-column-blockout";
 import rollExample from "../examples/beam-roll";
 import precastExample from "../examples/precast-bearing-check";
 
@@ -69,6 +71,26 @@ async function check(build: (ctx: ScriptContext, l: { l1: string; l2: string; l3
 
 const col = (ctx: ScriptContext, l: { l1: string; l2: string }, mark: string, x: number, y: number, top = l.l2) =>
   building.column(ctx, { level: l.l1, topLevel: top, at: { x: ft(x), y: ft(y) }, width: inch(34), depth: inch(34), columnMaterial: "concrete", mark });
+
+// The structure rules also read nearby members. A blank test model hides a
+// missing element_type read that would stop the same example on the Showcase.
+it.each([
+  ["beam roll", rollExample],
+  ["beam pocket", pocketExample],
+  ["double-tee blockout", blockoutExample],
+  ["precast bearing", precastExample],
+] as const)("runs the %s example alongside a type-defined steel beam", async (_, example) => {
+  const { model } = await exec(empty(), defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run(ctx) {
+    const level = building.level(ctx, { name: "Existing", elevation: ft(0) });
+    ctx.edit({ type: "create_element_type", typeId: "type-bm-w16x26", name: "Steel Beam — W16×26", forKinds: ["beam"], values: { "struct.section": "W16x26" } });
+    ctx.edit({ type: "create_element", elementId: "existing", levelId: level, kind: "beam", classId: "struct.beam_steel", typeId: "type-bm-w16x26",
+      placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
+  } }));
+  const after = await exec(model, example);
+  expect(after.output.kind).toBe("edits");
+  expect(after.model.elements.existing).toEqual(model.elements.existing);
+  expect(after.output.report?.length).toBeGreaterThan(0);
+});
 
 describe("#1226 structure against structure: the precast bay example", () => {
   it("reports the 1 in. tee seats and the beam through C-5, and nothing for the joints; clean after the fix", async () => {
