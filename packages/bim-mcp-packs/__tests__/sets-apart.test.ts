@@ -88,7 +88,7 @@ describe("printed sheets and sets, apart", () => {
   });
 
   /** A host of its own, drawing with `drawings`, and what reached its storage. */
-  async function host(drawings: SavedDrawings, images: (fileId: string) => Promise<Uint8Array> = async () => PNG) {
+  async function host(drawings: SavedDrawings, images: (fileId: string) => Promise<Uint8Array> = async () => PNG, dropAt?: "reserve" | "firmClasses") {
     const models = startInMemoryModelServer();
     await models.seed(model);
     const files = memoryDrawingSetFiles();
@@ -110,7 +110,10 @@ describe("printed sheets and sets, apart", () => {
     const server = { registerTool: (id: string, _config: unknown, handler: Handler) => handlers.set(id, handler) } as unknown as McpServer;
     const sheetImages = () => ({ load: (fileId: string) => { pictures.push(fileId); return images(fileId); } });
     registerBimViewTools(server, async () => caller, {
-      ...localViewToolsHost(dir), drawings, sheetImages, firmClasses: async () => ({ registry: firmClasses }),
+      ...localViewToolsHost(dir), drawings, sheetImages, firmClasses: async () => {
+        if (dropAt === "firmClasses") drop?.();
+        return { registry: firmClasses };
+      },
       storeSheetPdf: async (_extra, _project, _path, bytes) => { sheetPdfs.push(Buffer.from(bytes)); return { downloadUrl: "file:///sheet.pdf", expiresInSeconds: 300 }; },
     });
     registerBimDrawingSetTools(server, async () => caller, {
@@ -119,6 +122,7 @@ describe("printed sheets and sets, apart", () => {
         reserve: async ({ issueId, sheets }) => {
           const codes = Object.fromEntries(sheets.map((s) => [s.sheetId, `https://verify.test/${issueId.slice(0, 8)}/${s.sheetId}`]));
           reserved.push(codes);
+          if (dropAt === "reserve") drop?.();
           return codes;
         },
         record: async ({ model: _model, ...input }) => { recorded.push(input); return input.sheets.length; },
@@ -209,6 +213,46 @@ describe("printed sheets and sets, apart", () => {
     expect(h.reserved).toEqual([]);
     expect(left(h)).toEqual(NOTHING);
     await h.close();
+  }, 60_000);
+
+  it("refuses a different snapshot at the same revision before filing an issue", async () => {
+    const h = await host({
+      ...savedDrawingsHere,
+      drawingSet: (current, drawing, options) => {
+        const changed = executeCommand(current, { type: "set_sheet_properties", sheetId: "sheet-p101", name: "Changed in transit" });
+        if (!changed.ok) throw new Error(changed.error.message);
+        expect(changed.model.revision).toBe(current.revision);
+        return renderers.drawingSet(changed.model, drawing, options);
+      },
+    });
+    try {
+      const { revision } = await h.head();
+      const result = await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, accept_changes_since_print: true });
+      expect(result.refused).toMatch(/does not match the captured model/);
+      expect(left(h)).toEqual(NOTHING);
+    } finally { await h.close(); }
+  }, 120_000);
+
+  it("does not dispatch a sheet when access ends during the firm class lookup", async () => {
+    const sheetPdf = jest.fn(savedDrawingsHere.sheetPdf);
+    const h = await host({ ...savedDrawingsHere, sheetPdf }, undefined, "firmClasses");
+    try {
+      expect(await h.call("bim_print_sheet_pdf", { sheet: "M-101" })).toEqual({ refused: expect.stringContaining("access removed") });
+      expect(sheetPdf).not.toHaveBeenCalled();
+      expect(left(h)).toEqual(NOTHING);
+    } finally { await h.close(); }
+  }, 60_000);
+
+  it("does not dispatch an issue when access ends during Verify reservation", async () => {
+    const drawingSet = jest.fn(savedDrawingsHere.drawingSet);
+    const h = await host({ ...savedDrawingsHere, drawingSet }, undefined, "reserve");
+    try {
+      const { revision } = await h.head();
+      const result = await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, accept_changes_since_print: true });
+      expect(result.refused).toMatch(/access removed/);
+      expect(drawingSet).not.toHaveBeenCalled();
+      expect(left(h)).toEqual(NOTHING);
+    } finally { await h.close(); }
   }, 60_000);
 
   it("stores nothing when the issue itself is stopped, says the revision row is saved, and finishes when asked again", async () => {

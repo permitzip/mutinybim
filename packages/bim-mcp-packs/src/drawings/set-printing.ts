@@ -322,6 +322,7 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
           sheets: issuedSheets.map((sh) => ({ sheetId: String(sh.id), number: sh.number, title: sh.title, revisions: sh.props?.revisions ?? [] })),
         })
       : undefined;
+    s.requireOpen();
     const files = await issueDrawingSet(snapshotText, {
       ...issueOpts,
       issueId,

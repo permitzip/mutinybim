@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { buildSheetSceneFor, buildViewScene, canonicalJson, modelToPaper, withCategoryRegistry, type CategoryRegistry, type ModelState, type SheetDrawOptions, type SheetReference, type Vec2 } from "@permitzip/bim-kernel";
 import type { RenderSetOptions, RenderedDrawingSet, SheetDigest, SheetImageSource } from "@permitzip/bim-sheets";
+import { RenderJobError } from "./words";
 import { loadResvg } from "../scripts/render-images";
 import { highlightInView, highlightOnSheet, padBox, rasterizeSceneImage, unionBoxes, type PaperBox, type RenderedImage, type SceneImageOptions } from "./scene-image";
 
@@ -217,6 +218,11 @@ export const savedDrawingsHere: SavedDrawings = {
     return { bytes: pdf.bytes, notes: sheetPrintNotes(model, sheetId, on?.kind === "sheet" ? on.number : sheetId, pdf) };
   },
   async drawingSet(model, { purpose, set, fontDir }, { images }) {
+    // Verify the shareable snapshot after the worker reassembles the model.
+    // A regular print only carries a revision key, never an issue snapshot.
+    if (purpose === "issue" && createHash("sha256").update(canonicalJson(model)).digest("hex") !== set.snapshotSha256) {
+      throw new RenderJobError("The drawing does not match the captured model. Nothing was issued. Try again.");
+    }
     const { nodeNoteFonts, renderDrawingSet, setDrawOptions, sheetDigests } = await import("@permitzip/bim-sheets");
     const drawn = await renderDrawingSet(model, { ...set, noteFonts: nodeNoteFonts(fontDir), ...(images ? { images } : {}) });
     return purpose === "issue"
