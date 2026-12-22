@@ -18,6 +18,7 @@ import { secondaryBond } from "./transformer";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+const DISCONNECT: ReadonlySet<OneLineKind> = new Set(["disconnect", "fused_disconnect", "breaker_disconnect"]);
 const BUS: ReadonlySet<OneLineKind> = new Set(["switchboard", "panelboard", "mcc"]);
 /** Equipment that may start a service (no warning when nothing feeds it). */
 const SERVICE_START: ReadonlySet<string> = new Set<OneLineKind>(["utility", "meter", "ct_cabinet", "switchboard", "generator"]);
@@ -32,6 +33,7 @@ export function oneLineKindOf(elements: Elements, part: PartInstance, info: Dist
   const explicit = resolveField(elements, part.id, "param.one_line_kind").value;
   if (typeof explicit === "string") {
     const k = explicit.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (k === "breaker_disconnect") return k;
     if (k === "meter_stack" || k === "meter_center") return "switchboard";
     const known: readonly OneLineKind[] = ["utility", "meter", "ct_cabinet", "switchboard", "panelboard", "mcc", "transformer", "generator", "ats", "disconnect", "fused_disconnect", "vfd", "ups", "motor", "equipment"];
     const hit = known.find((x) => x === k);
@@ -61,7 +63,7 @@ function textLines(elements: Elements, elementId: string, templates: readonly st
 
 /** Keep both ratings when a disconnect's switch and protective device differ. */
 function disconnectRatingLine(elements: Elements, { part, info, kind }: Candidate): OneLineTextLine | null {
-  if (kind !== "disconnect" && kind !== "fused_disconnect") return null;
+  if (!DISCONNECT.has(kind)) return null;
   const bus = resolveField(elements, part.id, "bus_rating");
   const main = resolveField(elements, part.id, "main_rating");
   const breaker = info?.ocpdRole === "integral_ocpd" && !info.fused;
@@ -103,7 +105,7 @@ function feedEdge(
   const rating = design?.ratingA;
   // A disconnect or fused disconnect already IS its own disconnecting / overcurrent device;
   // never draw a redundant second breaker arc on its outgoing feeder.
-  const parentIsDisconnect = parentKind === "disconnect" || parentKind === "fused_disconnect";
+  const parentIsDisconnect = DISCONNECT.has(parentKind);
   const device: OneLineDevice = parentIsDisconnect ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
   const { breaker, conductors } = feederEdgeLabels(elements, link, fedId);
   const mark = design?.feederType;
@@ -253,7 +255,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
   const excludeEquipment = new Set(hints.excludeEquipmentIds ?? []);
 
   const loadsOf = (c: Candidate, service: string): DiagramNode[] => {
-    const isDisconnect = c.kind === "disconnect" || c.kind === "fused_disconnect";
+    const isDisconnect = DISCONNECT.has(c.kind);
     if (!BUS.has(c.kind) && !isDisconnect) return [];
     if (!hints.showLoads && includeEquipment.size === 0) return [];
     const out: DiagramNode[] = [];
@@ -299,7 +301,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           ...where.flag,
           ...loadPhaseStyle,
           service,
-          feed: { linkId: link.id, device: c.kind === "disconnect" || c.kind === "fused_disconnect" ? "none" : "breaker", ...(rating !== undefined && c.kind !== "disconnect" && c.kind !== "fused_disconnect" ? { deviceLabel: `${rating}A${poles > 0 ? `/${poles}P` : ""}` } : {}) },
+          feed: { linkId: link.id, device: isDisconnect ? "none" : "breaker", ...(rating !== undefined && !isDisconnect ? { deviceLabel: `${rating}A${poles > 0 ? `/${poles}P` : ""}` } : {}) },
           children: [],
         });
       }

@@ -6,8 +6,8 @@
  * and never reached the one-line. The rating line is the switch, and the
  * fuse when it differs.
  */
-import { type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, electricalDiagramGraph } from "@permitzip/bim-pack-electrical";
+import { evaluateDiagram, type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, electricalDiagramGraph, oneLineSpecFromModel } from "@permitzip/bim-pack-electrical";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const num = (name: string, label: string, unit: "a" | "v"): ParamDef => ({ name, label, kind: "number", unit, min: 0 });
@@ -47,6 +47,12 @@ function linesOf(graph: ReturnType<typeof electricalDiagramGraph>, id: string): 
   return walk(graph.roots) ?? [];
 }
 
+function symbolsOf(b: Building): string[] {
+  const view = { id: "one-line", props: { diagram: { kind: "one_line", hints: {} } } };
+  const drawing = evaluateDiagram(b.head.elements, view, "imperial");
+  return drawing?.items.flatMap((item) => item.component ? [item.component.symbolId] : []) ?? [];
+}
+
 function place(b: Building, id: string, type: PartTypeDefinition, name: string): void {
   b.ok({ type: "place_part", partId: id, typeId: `t-${id}`, partType: type, levelId: "lvl-1", position: { x: 0, y: 0 }, mark: name, values: { panel_name: name } });
 }
@@ -72,6 +78,9 @@ describe("a disconnect prints its rating on the one-line", () => {
     expect(ds.kind === "part" && distributionOf(b.head.elements, ds)).toMatchObject({ ocpdRole: "integral_ocpd", fused: false, mainA: 300 });
     expect(engine.report(b.head, "ds")?.capacity.limits.find((l) => l.kind === "main")?.description).toBe("its 300 A main breaker");
     expect(linesOf(electricalDiagramGraph(b.head.elements), "ds")).toContain(line);
+    // The breaker replaces the switch, and the outgoing feeder needs no second breaker.
+    expect(symbolsOf(b)).toEqual(["elec_breaker"]);
+    expect(oneLineSpecFromModel(b.head).spec?.roots.find((n) => n.name === "DS-1")?.kind).toBe("breaker_disconnect");
   });
 
   it("uses the installed fuse amperage even when the type also carries a breaker rating", () => {
@@ -118,6 +127,7 @@ describe("a disconnect prints its rating on the one-line", () => {
   it("prints the switch and a smaller fuse as two ratings", () => {
     const b = new Building();
     place(b, "ds", disconnectType(true, 100, 80), "DS-1");
+    expect(symbolsOf(b)).toEqual(["elec_disconnect_fused_end"]);
     expect(linesOf(electricalDiagramGraph(b.head.elements), "ds")).toContain("100A, 80A FUSES");
   });
 
@@ -125,6 +135,7 @@ describe("a disconnect prints its rating on the one-line", () => {
     const b = new Building();
     place(b, "ds", disconnectType(false, 30, null), "DS-2");
     const lines = linesOf(electricalDiagramGraph(b.head.elements), "ds");
+    expect(symbolsOf(b)).toEqual(["elec_disconnect"]);
     expect(lines).toContain("30A");
     expect(lines.some((l) => l.includes("FUSE"))).toBe(false);
   });

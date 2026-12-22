@@ -95,7 +95,7 @@ Task: electrical
 
 A panelboard, receptacles by code spacing, circuits from a room template, and the panel's loads per phase, in one script.
 
-1. Read supplyFrom?.text on electrical.loads to identify the source and its protective device. For an enclosed breaker disconnect, set mains to e.g. 225A MCB. Use fuse_rating for a fused disconnect. The disconnect-protection example shows the difference between bus and breaker ratings.
+1. Read supplyFrom?.text on electrical.loads to identify the source and its protective device. For an enclosed breaker disconnect, set mains to e.g. 225A MCB. Use fuse_rating for a fused disconnect. The disconnect-protection example shows the difference between bus and breaker ratings. A static documents.oneLine diagram uses the breaker_disconnect kind for an enclosed breaker.
 2. equipment.place a starter panelboard (parts.starterTypes(ctx, "panelboard") lists them).
 3. ctx.propose("electrical.receptacles") on the rooms, then ctx.acceptGhosts.
 4. Save a room template (save_catalog_entry, type circuit_template); ctx.read("electrical.circuit_template_plan") plans the circuits for whole rooms and ctx.editSteps sends them.
