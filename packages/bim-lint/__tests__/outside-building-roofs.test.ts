@@ -53,6 +53,24 @@ describe("routed services at a native roof", () => {
     expect(engine.check(options)).toEqual(engineFor(m.head).check(options));
   });
 
+  it("allows a riser to end at a rooftop unit but still checks a gap or a penetration", () => {
+    const atUnit = (offsetMm: number) => {
+      const m = roofWing();
+      m.placeRtu("rtu", { x: 20 * FT, y: 20 * FT }, offsetMm);
+      withUpgradePolicy(() => true, () => m.ok({
+        type: "route_run", idPrefix: "sa", levelId: "lvl-roof", domain: "duct", system: SUPPLY,
+        size: { shape: "rect", width: 24 * IN, height: 12 * IN }, elevationMm: -4 * FT,
+        from: { kind: "part", partId: "rtu", connectorId: "supply" },
+        points: [{ x: 20 * FT - 400, y: 20 * FT }, { x: 30 * FT, y: 20 * FT }],
+      }));
+      return engineFor(m.head).check({ config: config(), onlyRules: ["clash-hard", "clash-soft"] })
+        .filter(f => f.elementIds.includes("roof-wing")).map(f => f.rule);
+    };
+    expect(atUnit(0)).toEqual([]);
+    expect(atUnit(-IN)).toEqual(["clash-soft"]);
+    expect(atUnit(4 * IN)).toEqual(["clash-hard"]);
+  });
+
   it("checks the sloping material, not the whole box under the ridge", () => {
     const shed = () => roofWing({ "architecture.roof_form": "shed", "architecture.slope_rise": 1 / 12, "architecture.slope_direction_deg": 0 });
     // The underside rises from 0 to 5 ft. Both runs are inside the roof's bounding box.

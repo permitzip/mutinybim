@@ -681,6 +681,11 @@ function roofShape(elements: Elements, el: BimElement): ElementShape | null {
   return pieces.length ? { role: "roof", box: aabbOfPoints(pieces.flatMap(p => p.points)), pieces: () => pieces } : null;
 }
 
+/** A modelled bend whose port legs have no length. Its body comes from the swept rings. */
+export function isSweptElbow(el: RunFitting): boolean {
+  return el.fittingType === "elbow" && !!el.family && el.ports.every(port => len3(sub3(el.position, port.position)) < 1);
+}
+
 /** The element as a body, or null when it has no body the lint tests (annotations, documents, systems). */
 export function elementShape(elements: Elements, el: BimElement, levelElevationByName: (name: string) => number | null): ElementShape | null {
   switch (el.kind) {
@@ -719,7 +724,7 @@ export function elementShape(elements: Elements, el: BimElement, levelElevationB
       // A modelled bend often has both ports at the centreline intersection.
       // Its port legs have zero length. The actual fitting follows the kernel's
       // section rings, including the outer wrap but excluding internal lining.
-      if (el.fittingType === "elbow" && el.family && ports.every(port => len3(sub3(center, port.at)) < 1)) {
+      if (isSweptElbow(el)) {
         const tubes = el.insulation?.kind === "wrap" ? insulationEnvelope({ elements }, el) : fittingBody(elements, el).tubes;
         if (tubes.some(t => t.rings.length > 1)) {
           const bounds: P3[] = [];
