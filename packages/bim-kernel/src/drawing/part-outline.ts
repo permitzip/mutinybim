@@ -186,12 +186,28 @@ function planLines(model: ModelState, part: PartInstance, type: PartTypeElement,
   return { filteredSymbols, typeDisplay };
 }
 
+/** A dimension can collapse when instance parameters resolve. A blank label
+ * or a path consisting of one repeated point contributes no visible symbol. */
+function drawsPlanMark(s: ResolvedSymbol): boolean {
+  switch (s.kind) {
+    case "text": return s.text.trim().length > 0;
+    case "line": return s.from.x !== s.to.x || s.from.y !== s.to.y;
+    case "polyline": {
+      const first = s.points[0];
+      return !!first && s.points.some(p => p.x !== first.x || p.y !== first.y);
+    }
+    case "rect": return s.size.x !== 0 || s.size.y !== 0;
+    case "circle": return s.radius > 0;
+    case "arc": return s.radius > 0 && s.sweepDeg !== 0;
+  }
+}
+
 /** Can a plan draw a symbol at any detail level, without projecting the body?
  * A view can request symbols even for a type that normally draws its model. */
 export function hasPartPlanSymbol(model: ModelState, part: PartInstance): boolean {
   const type = model.elements[part.typeId];
   return part.planned === undefined && type?.kind === "part_type" &&
-    DETAIL_LEVELS.some(detail => planLines(model, part, type, detail).filteredSymbols.length > 0);
+    DETAIL_LEVELS.some(detail => planLines(model, part, type, detail).filteredSymbols.some(drawsPlanMark));
 }
 
 export function resolvePartPlan(

@@ -72,3 +72,16 @@ it("uses a registered class symbol even when the type supplies none", () => {
     withSymbolRegistry(symbols, () => expect(hits(m)).toEqual([]));
   });
 });
+
+it("warns on an invisible symbol after resolving its plan geometry", () => {
+  const blank: PartTypeDefinition["symbol"] = [
+    { kind: "text", at: [0, 0], text: "  ", heightMm: 2 },
+    { kind: "line", from: [0, 0], to: [0, 0] },
+    { kind: "polyline", points: [[5, 1], [5, 1]], closed: false },
+    { kind: "rect", center: [0, 0], size: [0, 0] },
+    { kind: "circle", center: [0, 0], radius: 0 },
+    { kind: "arc", center: [0, 0], radius: 3, startDeg: 0, sweepDeg: 0 },
+  ];
+  expect(hits(place({ ...box, symbol: blank }))).toHaveLength(1);
+  expect(hits(place({ ...box, symbol: [...blank, { kind: "line", from: [0, 0], to: [10, 0] }] }))).toEqual([]);
+});
