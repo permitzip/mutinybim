@@ -2147,6 +2147,7 @@ export const parts = {
    * The exact registered `systemKind` IDs the active model/pack set accepts on
    * connectors and routes (`"supply_air"`, `"domestic_cold_water"`,
    * `"compressed_air"`, `"vacuum"`, `"process_water"`, `"other"`, …),
+   * including "mechanical.transfer_air" for room-to-room ducts,
    * optionally filtered by connector domain (`"duct"`, `"pipe"`, `"electrical"`).
    */
   systemKinds(domain?: string): readonly RegisteredSystemKind[] {

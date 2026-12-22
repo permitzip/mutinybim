@@ -123,7 +123,7 @@ describe("air schematic: a cap is not a terminal", () => {
     const model = cappedStub();
     const report = systemPressure(model, SUPPLY.id);
     expect(report?.ends).toHaveLength(1);
-    expect(report).toMatchObject({ criticalPath: [], criticalEndId: null, totalPa: 0, requiredEspPa: 0, calculable: false });
+    expect(report).toMatchObject({ criticalPath: [], criticalEndId: null, totalPa: 0, requiredEspPa: null, requiredEspInWc: null, calculable: false });
   });
 
   it("never names a cap as the critical end, and leaves the pressure numbers as they were", () => {

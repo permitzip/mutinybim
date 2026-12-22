@@ -274,7 +274,7 @@ export interface AirBalanceResult {
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly pressure?: {
     readonly systemId: string;
-    /** External static pressure the fan needs: duct friction, routed fittings, and every inline part and terminal that has a pressure drop entered. */
+    /** External static pressure for a connected fan. Without a fan this is null. Read totalPa and issues for the provisional path loss. */
     readonly requiredEspInWc: number | null;
     readonly totalPa: number | null;
     readonly criticalEnd: string | null;

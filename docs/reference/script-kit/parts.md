@@ -540,7 +540,7 @@ Lists the exact registered `systemKind` IDs accepted by connectors, routes, and 
 systemKinds(domain?: string): readonly RegisteredSystemKind[]
 ```
 
-Topics: systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
+Topics: transfer air, mechanical.transfer_air, systemKind, system kind, system kinds, services, compressed_air, vacuum, process_water, connector, parts.systemKinds
 
 <details><summary>Example script</summary>
 

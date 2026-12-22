@@ -2287,7 +2287,7 @@ export class ModelSession {
     const engine = (this.pressureEngine ??= new airPack.PressureEngine())
     const pressure = summary.systemIds.map((sid) => {
       const report = engine.report(view, sid)
-      return { system: report?.systemName ?? sid, espInWc: report?.calculable ? report.requiredEspInWc : null, reason: report && !report.calculable ? (report.reason ?? null) : null }
+      return { system: report?.systemName ?? sid, espInWc: report?.calculable && report.hasFan ? report.requiredEspInWc : null, reason: report && !report.calculable ? (report.reason ?? null) : null }
     })
     return { summary, pressure }
   }
