@@ -65,7 +65,8 @@ export interface SetWallSupportSpec {
 
 /** Only the named elements and their own level and type, even on a large campus. */
 function elementsFor(ctx: ScriptContext, ids: readonly string[]): Record<string, BimElement> {
-  const out: Record<string, BimElement> = Object.create(null);
+  // Start empty and keep element IDs such as "constructor" distinct from inherited keys.
+  const out = Object.create(null) as Record<string, BimElement>;
   const read = (id: string) => {
     const el = out[id] ?? ctx.model.find(id);
     if (el) out[id] = el;

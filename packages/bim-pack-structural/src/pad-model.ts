@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalBytes, fineLengthText, lengthText, isLiveElement, sha384Digest, type BimElement, type PackCommand, type UnitSystem } from "@permitzip/bim-kernel";
+import { canonicalBytes, elementTypeOf, fineLengthText, lengthText, isLiveElement, sha384Digest, type BimElement, type PackCommand, type UnitSystem } from "@permitzip/bim-kernel";
 import {
   ANCHOR_ASSEMBLY_CATEGORY,
   ANCHOR_ASSEMBLY_CLASS,
@@ -363,27 +363,24 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
    * (its values, class and kinds) with the new size, so its type parameters stay what they were.
    */
   const sizeType = (el: BimElement, prefix: string, w: number, d: number, role: string): string => {
-    const prior = Reflect.get(el, "typeId");
-    const priorEl = typeof prior === "string" ? typeScope(find, el)[prior] : undefined;
-    const priorName = priorEl ? Reflect.get(priorEl, "name") : undefined;
-    const ours = typeof priorName === "string" && (priorName.startsWith(PAD_SIZE_TYPE_PREFIX) || priorName.startsWith(PLATE_SIZE_TYPE_PREFIX));
+    const priorEl = elementTypeOf(typeScope(find, el), el);
+    const priorName = priorEl?.name;
+    const ours = priorName?.startsWith(PAD_SIZE_TYPE_PREFIX) || priorName?.startsWith(PLATE_SIZE_TYPE_PREFIX);
     const copyOf = priorEl && !ours ? priorEl : undefined;
     const typeId = spec.newId(prefix === PAD_SIZE_TYPE_PREFIX ? "pad-size" : "plate-size");
-    const values = copyOf ? Reflect.get(copyOf, "values") : undefined;
-    const classId = copyOf ? Reflect.get(copyOf, "classId") : undefined;
-    const forKinds = copyOf ? Reflect.get(copyOf, "forKinds") : undefined;
-    const name = copyOf && typeof priorName === "string" ? `${priorName.slice(0, 80)} (${prefix.toLowerCase()} ${dimensions(w, d)})` : `${prefix} ${dimensions(w, d)}`;
+    const { values, classId, forKinds } = copyOf ?? {};
+    const name = copyOf ? `${copyOf.name.slice(0, 80)} (${prefix.toLowerCase()} ${dimensions(w, d)})` : `${prefix} ${dimensions(w, d)}`;
     commands.push({
       type: "create_element_type",
       typeId,
       name: name.slice(0, 120),
-      forKinds: Array.isArray(forKinds) && forKinds.length ? forKinds : ["component"],
+      forKinds: forKinds?.length ? forKinds : ["component"],
       ...(typeof classId === "string" ? { classId } : {}),
-      ...(values && typeof values === "object" && Object.keys(values).length ? { values } : {}),
+      ...(values && Object.keys(values).length ? { values } : {}),
       size: { widthMm: w, depthMm: d },
     });
     commands.push({ type: "set_element_type", elementIds: [el.id], typeId });
-    return copyOf ? `; ${role.toLowerCase()} type ${String(prior)} copied to ${typeId} with the new size` : "";
+    return copyOf ? `; ${role.toLowerCase()} type ${copyOf.id} copied to ${typeId} with the new size` : "";
   };
   if (spec.footing) {
     const ftg = need(find, spec.footing, "Footing");
