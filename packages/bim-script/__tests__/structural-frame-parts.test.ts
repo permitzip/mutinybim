@@ -130,6 +130,13 @@ describe("equipment.setClass", () => {
         const mid = post("MID", 120);
         const check = (gap: number) => checks.clashReport(ctx, { types: ["structure"], detail: "full", ruleParams: { "struct.bearing_length": { seat_gap_in: gap } } });
         ctx.report("unclassified", check(1));
+        // A generic part through this wall must still be a hard clash after opting into review.
+        building.wall(ctx, { level: l1, from: { x: ft(10), y: ft(-3) }, to: { x: ft(10), y: ft(3) }, height: ft(10), thickness: inch(8) });
+        const review = (ids: string[]) => checks.clashReport(ctx, { types: ["structure", "hard"], detail: "full",
+          ruleParams: { "struct.beam_end_unsupported": { candidate_part_ids: ids } } });
+        ctx.report("baseline", review([]));
+        ctx.report("candidate", review([start.id, mid.id, corner.id, "test.post"]));
+        ctx.report("after", review([]));
         equipment.setClass(ctx, { parts: [start.id, corner.id, mid.id], classId: CLASS });
         ctx.report("normal", check(1));
         ctx.report("tight", check(0.25));
@@ -139,13 +146,21 @@ describe("equipment.setClass", () => {
     const normal = report<ClashReport>(output, "normal");
     expect(brief(normal)).toEqual([
       "struct.beam_end_unsupported: B has no verified support at its end. Check for a missing seat, connection or cantilever.",
-      "struct.beam_end_unsupported: B has no verified support at its start. Structural part F1 is near the underside. Verify the connection and load path.",
+      "struct.beam_end_unsupported: B has no verified support at its start. Candidate part F1 is near the underside. Verify the connection and load path.",
     ]);
     expect(normal.findings?.map((f) => f.severity)).toEqual(["warning", "warning"]);
+    const before = report<ClashReport>(output, "baseline").findings ?? [];
+    const review = report<ClashReport>(output, "candidate").findings ?? [];
+    const hard = (rows: readonly Finding[]) => rows.filter((f) => f.rule === "clash-hard");
+    expect(hard(before).length).toBeGreaterThan(0);
+    expect(hard(review)).toEqual(hard(before));
+    expect(review.filter((f) => f.rule === "struct.beam_end_unsupported").map((f) => f.message).sort())
+      .toEqual(normal.findings?.map((f) => f.message).sort());
+    expect(report<ClashReport>(output, "after").findings).toEqual(before);
     const tight = brief(report<ClashReport>(output, "tight"));
     expect(brief(report<ClashReport>(output, "unclassified"))).toEqual(tight);
     expect(tight).toHaveLength(2);
-    expect(tight.join(" ")).not.toContain("Structural part");
+    expect(tight.join(" ")).not.toContain("Candidate part");
   });
 
   it("a part classed as structure starts no clash and is not read by struct.member_clash; native members and unclassed parts are checked as before", async () => {

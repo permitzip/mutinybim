@@ -448,11 +448,19 @@ function measureBeamEnds(ctx: RuleContext, el: Extract<BimElement, { kind: "beam
   const measureSeats = s.checkSteel || !isRolledSteel(el);
   const supports: Member[] = [];
   const frameParts: BodyRecord[] = [];
+  // This measurement can be requested by either rule first. Use the same
+  // session/firm/project settings in both, without changing a body's role.
+  const candidates = ctx.once("struct.beam_end_candidate_parts", () => {
+    const ids = ctx.config.rule_overrides?.[BEAM_END_UNSUPPORTED_RULE_ID]?.params?.["candidate_part_ids"];
+    return new Set<string>(Array.isArray(ids) ? ids : []);
+  });
   for (const near of ctx.obstaclesNear(growAabb(me.body.box, s.seatGapMm + s.tolMm))) {
     const id = near.elementId;
     if (!id || id === el.id || !comparable(me.body, near)) continue;
-    if (near.kind === "structure" && ctx.model.elements[id]?.kind === "part") {
-      if (ctx.coexists(el.id, id)) frameParts.push(near);
+    const item = ctx.model.elements[id];
+    if (item?.kind === "part") {
+      const type = candidates.has(id) ? ctx.model.elements[item.typeId] : undefined;
+      if ((near.kind === "structure" || (type?.kind === "part_type" && type.definition.category === "generic")) && ctx.coexists(el.id, id)) frameParts.push(near);
       continue;
     }
     const m = memberOf(ctx, id);
@@ -539,7 +547,7 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
     ctx.emit({
       rule: BEAM_END_UNSUPPORTED_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: end,
       message: part
-        ? `${issue} Structural part ${clip(nameOf(ctx, part), 20)} is near the underside. Verify the connection and load path.`
+        ? `${issue} Candidate part ${clip(nameOf(ctx, part), 20)} is near the underside. Verify the connection and load path.`
         : `${issue} Check for a missing seat, connection or cantilever.`,
       fix: { tool: "bim_run_script", hint: part
         ? "Check the connection detail and reaction capacity. Proximity alone does not establish bearing."
@@ -682,10 +690,16 @@ export function beamEndUnsupportedRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "warning",
-    title: "Beam end with no verified support. Check the seat, framing connection or cantilever.",
+    title: "Beam end with no verified support. Check the seat, framing connection or cantilever",
     scope: "element",
     kinds: ["beam"],
-    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Include part and part_type in script reads to identify a structural part near the underside. Proximity does not establish bearing or capacity.`,
+    params: {
+      candidate_part_ids: {
+        type: "string_list", default: [],
+        description: "Also review these generic part instance IDs at unresolved beam ends. No change to classes, clash roles, support or capacity.",
+      },
+    },
+    limits: `What counts as a seat or a framed end is set on ${BEARING_LENGTH_RULE_ID} (seat_gap_in, end_zone_in, check_steel) with the check's clash tolerance, so both rules read each beam end alike. Include part and part_type in script reads to identify structural parts or selected generic instances near the underside. Proximity does not establish bearing or capacity.`,
     partialReadIssue: membersReadIssue(BEAM_END_UNSUPPORTED_RULE_ID),
     run: runBeamEndUnsupported,
   };
