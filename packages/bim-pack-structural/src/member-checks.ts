@@ -715,19 +715,36 @@ function runBeamEndUnsupported(ctx: RuleContext, el: BimElement): void {
   }
 }
 
+/** Missing type data must never revive a stale section from the beam itself. */
+export function beamTypeReadIssue(rule: string): NonNullable<RuleDef["partialReadIssue"]> {
+  return (model, subject, scope) => {
+    if (subject.kind === "beam" && subject.typeId && !model.elements[subject.typeId] && !scope.holdsAll("element_type")) {
+      return `To run ${rule}, include beam type "${subject.typeId}" in reads.ids or add element_type to reads.kinds.`;
+    }
+    return null;
+  };
+}
+
 function runSteelConnectivity(ctx: RuleContext, el: BimElement): void {
   if (el.kind !== "beam") return;
   const measured = beamEnds(ctx, el);
-  if (!measured) return;
+  // A missing section suppresses geometry checks, but cannot resolve conflicting
+  // declarations. Pin that finding to the modelled line without inventing a body.
+  const reading = measured ?? memberMaterial(ctx.model, el);
   const name = nameOf(ctx, el.id);
-  if (measured.material === "conflict") {
+  if (reading.material === "conflict") {
+    const point = measured ? null : beamLine(ctx, el.id)?.start;
+    const at = measured?.ends[0].at ?? (point && { level: ctx.levelNameOf(el), x_ft: ft(point.x), y_ft: ft(point.y), z_ft: ft(point.z) });
+    if (!at) return;
+    const effect = measured ? "it is held to the precast bearing minimum until they agree" : "resolve the section before checking its ends";
     ctx.emit({
-      rule: STEEL_CONNECTIVITY_RULE_ID, severity: "warning", elementIds: [el.id], at: measured.ends[0].at, subject: "material",
-      message: clip(`${name}'s material conflicts (${measured.statements.join("; ")}): it is held to the precast bearing minimum until they agree`),
+      rule: STEEL_CONNECTIVITY_RULE_ID, severity: "warning", elementIds: [el.id], at, subject: "material",
+      message: clip(`${name}'s material conflicts (${reading.statements.join("; ")}): ${effect}`),
       fix: { tool: "bim_run_script", hint: clip(`set ${name}'s class, section and material to one material`, 120) },
     });
     return;
   }
+  if (!measured) return;
   for (const { end, support, at } of measured.ends) {
     if (support.kind === "connected" && support.overlapMm !== undefined) {
       const measuredLength = depthText(support.overlapMm, unitSystemOf(ctx.model));
@@ -820,9 +837,11 @@ export function beamsUnderPost(ctx: RuleContext, post: FrameSupportColumn): stri
 
 /** A partial script read must hold every member kind a seat or a clash could be with. */
 function membersReadIssue(rule: string): RuleDef["partialReadIssue"] {
-  return (_model, _subject, scope) => {
+  const checkType = beamTypeReadIssue(rule);
+  return (model, subject, scope) => {
     const missing = (["beam", "column", "wall", "slab"] as const).filter((k) => !scope.holdsAll(k));
-    return missing.length ? `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.` : null;
+    if (missing.length) return `To run ${rule}, include ${missing.join(", ")} in reads.kinds or set reads.all to true.`;
+    return checkType(model, subject, scope);
   };
 }
 

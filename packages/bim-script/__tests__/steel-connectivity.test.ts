@@ -105,9 +105,15 @@ describe("steel is not precast", () => {
     ]);
   });
 
+  it("preserves a class-only beam's missing section warning without measuring a fictional seat", async () => {
+    expect(await run((ctx, l) => {
+      posts(ctx, l);
+      beam(ctx, l, "B-1", [6, 0], [234, 0], { values: { "material.id": "" }, classId: "struct.beam_steel" });
+    })).toEqual([expect.stringMatching(/^struct\.beam_section_unresolved: Beam B-1 .*clash geometry is omitted/)]);
+  });
+
   it.each([
     ["catalogue section", { section: "W16X26" }],
-    ["class only", { values: { "material.id": "" }, classId: "struct.beam_steel" }],
     ["HSS designation", { values: { "material.id": "" }, label: "HSS8X4X1/4" }],
     ["C designation", { values: { "material.id": "" }, label: "C12X20.7" }],
     ["Z purlin designation", { values: { "material.id": "" }, label: "8Z2.5X14" }],
@@ -283,7 +289,10 @@ describe("struct.steel_connectivity", () => {
     expect(await run((ctx, l) => {
       posts(ctx, l);
       beam(ctx, l, "B-1", [6, 0], [234, 0], { values: { "material.id": "struct.cast_concrete" }, classId: "struct.beam_steel" });
-    }).then((m) => m.filter((x) => x.startsWith("struct.steel_connectivity")))).toEqual([expect.stringMatching(/B-1's material conflicts \(class struct\.beam_steel; material Cast-in-Place/)]);
+    })).toEqual([
+      expect.stringMatching(/^struct\.beam_section_unresolved: Beam B-1 .*clash geometry is omitted/),
+      expect.stringMatching(/struct\.steel_connectivity: B-1's material conflicts \(class struct\.beam_steel; material Cast-in-Place.*resolve the section/),
+    ]);
   });
 });
 

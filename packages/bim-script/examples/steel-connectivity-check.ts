@@ -26,7 +26,7 @@ const { ft, in: inch } = units;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "wall", "slab", "element_type"] },
   parameters: {},
   notes: { publicNote: "Check a conceptual steel bay's connectivity, then run the short filler beam to its girder." },
   run(ctx) {

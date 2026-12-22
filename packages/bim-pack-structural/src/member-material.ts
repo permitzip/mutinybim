@@ -1,7 +1,7 @@
 import { assignedMaterialId, materialIn, type MaterialDef } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
-import { sectionNameOf } from "./frame";
-import { isPrecastSection, memberSectionById, sectionById } from "./sections";
+import { memberSectionOf, sectionNameOf } from "./frame";
+import { isPrecastSection, type MemberSection } from "./sections";
 
 /**
  * What a beam is made of, for rules that apply to one material
@@ -39,8 +39,7 @@ type Family = "steel" | "concrete" | "timber" | "masonry";
  */
 const STEEL_DESIGNATION = /^(?:(?:W|WT|S|ST|M|MT|HP|C|MC|L|2L)\d+(?:\.\d+)?X[\d./-]+(?:X[\d./-]+)*(?:LLBB|SLBB)?|HSS\d[\d./-]*(?:X[\d./-]+){1,2}|PIPE\d[\d./-]*(?:STD|XS|XXS|SCH\d+)|\d+(?:\.\d+)?[CZ]S?\d[\d./X-]*|[CZ]\d+(?:\.\d+)?X\d.*|\d{3,4}[SZTU]\d{3}-\d{2}|TAPERED\d+(?:\.\d+)?-\d+(?:\.\d+)?)$/;
 
-function designationFamily(name: string): { readonly family: Family; readonly precast: boolean } | null {
-  const catalogued = memberSectionById(name);
+function designationFamily(catalogued: MemberSection | null, name: string): { readonly family: Family; readonly precast: boolean } | null {
   if (catalogued) return isPrecastSection(catalogued) ? { family: "concrete", precast: true } : { family: "steel", precast: false };
   return STEEL_DESIGNATION.test(name.toUpperCase().replace(/×/g, "X").replace(/\s+/g, "")) ? { family: "steel", precast: false } : null;
 }
@@ -75,15 +74,12 @@ export function memberMaterial(model: Pick<ModelState, "elements">, el: BimEleme
   if (classId === "struct.beam_precast" || classId === "struct.column_precast") found.push({ family: "concrete", precast: true, cast: false, says: `class ${classId}` });
 
   const section = sectionNameOf(model.elements, el);
-  const fromSection = section ? designationFamily(section) : null;
+  const fromSection = section ? designationFamily(memberSectionOf(model.elements, el), section) : null;
   if (section && fromSection) found.push({ ...fromSection, cast: false, says: `section ${section}` });
 
   const material = statedMaterial(model.elements, el);
   const fromMaterial = material ? materialFamily(material.text) : null;
   if (material && fromMaterial) found.push({ ...fromMaterial, says: `material ${material.shown}` });
-
-  // A plain beam whose only statement is an old free label naming a catalogue steel section.
-  if (found.length === 0 && el.kind === "beam" && !el.typeId && !section && sectionById(el.sectionName)) found.push({ family: "steel", precast: false, cast: false, says: `section ${el.sectionName}` });
 
   const families = new Set(found.map((f) => f.family));
   if (families.size > 1 || (found.some((f) => f.precast) && found.some((f) => f.cast))) return { material: "conflict", statements: found.map((f) => f.says) };
