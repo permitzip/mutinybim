@@ -1,4 +1,5 @@
 import type { ScriptContext } from "./context";
+import { padFooting } from "./kit-pad-footing";
 import { measureIn, qty, to, type Measure, type UnitCode } from "@permitzip/bim-units";
 import type { StructuralLoadCriteriaReadResult as StructuralPackLoadCriteriaReadResult, StructuralLoadCriterionKey } from "@permitzip/bim-pack-structural";
 
@@ -197,4 +198,4 @@ function simpleBeamFromCriteria(ctx: ScriptContext, input: StructuralSimpleBeamF
 }
 
 /** Structural script kit. Reads are subject to the script's declared model slice. */
-export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria });
+export const structural = Object.freeze({ loadCriteria, simpleBeamFromCriteria, ...padFooting });

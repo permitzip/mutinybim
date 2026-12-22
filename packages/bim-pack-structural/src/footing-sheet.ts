@@ -1,4 +1,6 @@
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
+import { asElementId } from "@permitzip/bim-kernel";
+import { PAD_CALC_RECORD } from "./pad-calc-record";
 import type { CalcSheetCitation, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { elementValueSource, recordsOfKinds, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
@@ -281,6 +283,10 @@ export const FOOTING_BLOCK_DEPENDENCY: BlockDependencyDef = {
     if (el?.kind !== "component" || !(el.category === "footing" || el.classId === "struct.footing_pad")) return false;
     out.add(el.id);
     for (const other of recordsOfKinds(elements, [...FRAME_KINDS])) out.add(other.id);
+    // The pad assembly sheet also reads the footing's calc record and its base plate assembly.
+    for (const other of recordsOfKinds(elements, [PAD_CALC_RECORD])) out.add(other.id);
+    const anchor = (el as { values?: Readonly<Record<string, unknown>> }).values?.["struct.pad_design_anchor_assembly"];
+    if (typeof anchor === "string" && elements[asElementId(anchor)]) out.add(asElementId(anchor));
     return true;
   },
 };

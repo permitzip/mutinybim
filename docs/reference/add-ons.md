@@ -203,13 +203,13 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Add-on library rows | 9 |
 | Block dependencies | 1 |
 | Bodies by class | 10 |
-| Calculation sheets | 2 |
-| Calculations | 5 |
+| Calculation sheets | 3 |
+| Calculations | 6 |
 | Catalog record types | 1 |
-| Commands | 1 |
+| Commands | 3 |
 | Derived-zone rules | 1 |
 | Element classes | 17 |
-| Element kinds | 1 |
+| Element kinds | 2 |
 | Field providers | 2 |
 | Field resolvers | 2 |
 | Linked model categories in plans | 1 |

@@ -52,6 +52,34 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     signature: "simpleBeamFromCriteria(ctx: ScriptContext, input: { readonly beamId: string; readonly criterion: StructuralLoadCriterionKey; readonly tributaryWidth: Measure; readonly supportCondition: \"simply_supported\"; readonly elasticModulus?: Measure; readonly momentOfInertia?: Measure }): StructuralSimpleBeamFromCriteriaResult",
     example: kitExampleSource("structural-load-criteria-simple-beam"),
   },
+  {
+    name: "structural.padFootingAssembly",
+    summary: "Design (mode \"auto\") or check (mode \"check\") one isolated pad footing under a steel W column on a base plate with four cast-in anchor rods, from engineer-supplied labelled service and strength reaction sets (compression or uplift, Vx, Vy, Mx, My, torsion kept together), runs the `struct.pad_footing_assembly` calc and returns its result. Imperial or SI (`units`). Checks: gross or net soil bearing with footing and soil weight and separate dead and live surcharge, sliding (friction, passive only when elected), uplift and overturning, punching on the plate's critical section, one-way shear and flexure both ways, minimum steel, spacing, development, rod head clearance; AISC J8 concrete bearing, DG1 plate thickness, rod clearances and plate edges, hole size, J2.4 minimum weld and weld strength; shear by friction or by the rods (never both); ACI 318-19 Chapter 17 steel tension and shear, breakout in tension and shear, pullout, side-face blowout, pryout and interaction, Table 17.9.2(a) spacing and edges and the OSHA 1926.755 four-rod and erection-load minimums even with no tension. In auto mode every value given is a lock (a manual override); the rest is sized: plan for bearing and stability, thickness for shear, punching and rod embedment, bars from the preference list, plate for bearing and fit, plate thickness, weld, rod diameter. Status: FAIL, INCOMPLETE INPUTS, UNSUPPORTED (base moment, torsion, uplift top bars, eccentric column, shear lug, non-W column, other rod layouts), UNVERIFIED (a method, table row or input such as catalogue column dimensions not yet confirmed) or PASS; never PASS with a missing, unsupported or unconfirmed check. `detail` holds the design, every check with demand, capacity, basis and evidence, the governing check, the auto-design log and a sha384 fingerprint. Read only.",
+    topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
+    signature: "padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult",
+    example: kitExampleSource("pad-footing-assembly"),
+  },
+  {
+    name: "structural.padFootingAssemblyFromModel",
+    summary: "Build a `structural.padFootingAssembly` input from model elements: the column's section, its turn on the footing and any offset from the footing centre; with a footing (mode \"check\", the default then) its plan size, thickness and stored bars as locks; with an anchor assembly its plate, rod diameter, hole, 2 × 2 spacing and embedment (hef = embedment below the plate less the grout). Reactions, soil and materials come from `base`, the engineer's input, which wins over anything read. The gravity load path is not used for reactions. Read only. Include the column, footing and assembly ids in `reads.ids`.",
+    topics: ["structural", "pad footing", "base plate", "anchor rods", "model", "recheck", "from model", "input"],
+    signature: "padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult",
+    example: kitExampleSource("pad-footing-assembly"),
+  },
+  {
+    name: "structural.applyPadFootingAssembly",
+    summary: "Write a pad footing assembly result to the model: the footing's size and thickness and a bottom-bar note (no rebar elements), and a base plate assembly at the column (created, or updated with `anchorAssembly`) with the plate, holes, rods and embedment, linked to the column and the footing. Creates a footing under the column when none is given. An existing footing whose plan size changes is resized in place (it takes a `Pad footing size` element type with the design's width and depth) and keeps its id, values, anchor, supports, phases and group; it is refused when the footing has its own outline or another element type, or with `allowFootingResize: false`. Stores the run's design id, revision, status, fingerprint, calc version, a geometry digest and the chosen sizes (`struct.pad_design_sizes`) on the footing; writing a design never makes it pass, and any later edit makes it stale. It also stores the full calc record (`struct.pad_calc_record`: the whole input, every check's demand and capacity, governing check, unsupported and missing items, methodology, links and time; `storeRecord: false` skips it), which survives save and reopen. In the editor, select the footing and use Structural › Design pad footing…, or place the `struct.pad_footing_assembly` calc sheet on it: the sheet reads the stored record, rechecks the model as it is in check mode and marks the design STALE where the sizes changed.",
+    topics: ["structural", "pad footing", "base plate", "anchor rods", "apply", "write", "model", "editable results", "calc record", "save", "reopen", "persist", "resize in place", "editor dialog", "Design pad footing"],
+    signature: "applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult",
+    example: kitExampleSource("pad-footing-assembly"),
+  },
+  {
+    name: "structural.padFootingAssemblyStale",
+    summary: "Whether the pad footing assembly design stored on a footing still matches the model: stale when the footing, its column or its anchor assembly changed since the design was written (geometry digest), or when `input` differs from the inputs it was run on (fingerprint). A stale design keeps no status: recheck it with `padFootingAssemblyFromModel` (mode \"check\") and `padFootingAssembly`. Read only.",
+    topics: ["structural", "pad footing", "stale", "recheck", "fingerprint", "revision", "manual edit"],
+    signature: "padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult",
+    example: kitExampleSource("pad-footing-assembly"),
+  },
 ];
 
 const EXTRA_BUILDING_ENTRIES: readonly KitEntry[] = [
@@ -1774,6 +1802,52 @@ export interface StructuralSimpleBeamFromCriteriaResult {
     readonly deflection: "calculated" | "not_calculated_missing_EI";
   };
   readonly calculation: RunResult;
+}
+/** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
+export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
+/** The \`struct.pad_footing_assembly\` input. imperial: plan sizes and depths in ft, other lengths in., forces kip, moments kip·ft, soil psf, f'c and fy psi, steel ksi, unit weights pcf. si: m, mm, kN, kN·m, kPa, MPa, kN/m³. In auto mode a value given is a lock. */
+export interface PadFootingAssemblyInputSpec {
+  readonly units: "imperial" | "si"; readonly mode?: "auto" | "check"; readonly design_id?: string; readonly revision?: string; readonly project?: string;
+  readonly source?: { readonly kind: "manual" | "model"; readonly column_id?: string; readonly footing_id?: string; readonly anchor_assembly_id?: string; readonly model_revision?: string; readonly note?: string };
+  readonly reactions: readonly PadReactionSetSpec[];
+  readonly soil?: { readonly allowable_bearing?: number; readonly bearing_basis?: "gross" | "net"; readonly friction_coefficient?: number; readonly unit_weight?: number; readonly embedment_depth?: number; readonly groundwater?: "none" | { readonly depth: number }; readonly dead_surcharge?: number; readonly live_surcharge?: number; readonly passive?: { readonly elect: boolean; readonly resistance: number }; readonly sliding_fs?: number; readonly uplift_fs?: number; readonly overturning_fs?: number };
+  readonly materials?: { readonly fc?: number; readonly fy?: number; readonly concrete_unit_weight?: number; readonly lambda?: number; readonly aggregate?: number; readonly plate_grade?: "A36" | "A572-50"; readonly plate_fy?: number; readonly rod_grade?: "F1554-36" | "F1554-55" | "F1554-105"; readonly weld_fexx?: number; readonly concrete_cracked?: boolean };
+  readonly column?: { readonly section?: string; readonly d?: number; readonly bf?: number; readonly tf?: number; readonly tw?: number; readonly orientation_deg?: number; readonly offset_x?: number; readonly offset_y?: number; readonly shape?: string };
+  readonly footing?: { readonly width_x?: number; readonly width_y?: number; readonly thickness?: number; readonly cover?: number; readonly bars_x?: { readonly size: string; readonly count: number }; readonly bars_y?: { readonly size: string; readonly count: number }; readonly bar_sizes?: readonly string[]; readonly keep_square?: boolean; readonly plan_increment?: number; readonly thickness_increment?: number; readonly min_thickness?: number; readonly max_width?: number; readonly max_thickness?: number; readonly lower_layer?: "x" | "y" };
+  readonly plate?: { readonly n?: number; readonly b?: number; readonly thickness?: number; readonly grout_thickness?: number; readonly min_thickness?: number; readonly thickness_increment?: number; readonly plan_increment?: number; readonly weld_size?: number; readonly edge_distance?: number };
+  readonly anchors?: { readonly diameter?: number; readonly embedment?: number; readonly count?: number; readonly pattern?: string; readonly spacing_n?: number; readonly spacing_b?: number; readonly hole_diameter?: number; readonly washers_welded?: boolean; readonly torqued?: boolean; readonly shear_transfer?: "friction" | "anchor_rods" | "shear_lug"; readonly plate_friction_coefficient?: number; readonly rod_to_column_clearance?: number };
+  readonly max_iterations?: number;
+}
+export type PadFootingStatus = "PASS" | "FAIL" | "INCOMPLETE INPUTS" | "UNSUPPORTED" | "UNVERIFIED";
+export interface PadFootingCheckRow { readonly key: string; readonly group: string; readonly label: string; readonly set: string | null; readonly demand: number; readonly capacity: number; readonly unit: string; readonly utilisation: number; readonly status: "pass" | "fail"; readonly methods: readonly { readonly id: string; readonly reference: string; readonly evidence: "primary" | "secondary" | "repository" | "derivation" | "unconfirmed" }[]; readonly words: string; readonly wordsMetric: string }
+/** Lengths in the input's units (footing plan in ft or m, the rest in in. or mm). */
+export interface PadFootingDesign {
+  readonly footing: { readonly widthX: number; readonly widthY: number; readonly thickness: number; readonly barsX: { readonly size: string; readonly count: number }; readonly barsY: { readonly size: string; readonly count: number }; readonly cover: number };
+  readonly plate: { readonly n: number; readonly b: number; readonly thickness: number; readonly grout: number; readonly weld: number; readonly grade: string };
+  readonly anchors: { readonly diameter: number; readonly label: string; readonly grade: string; readonly embedment: number | null; readonly spacingN: number; readonly spacingB: number; readonly hole: number; readonly washer: number; readonly washerThickness: number; readonly count: number; readonly shearTransfer: string | null };
+  readonly rodCoordinates: readonly { readonly x: number; readonly y: number }[];
+  readonly locked: readonly string[];
+}
+export interface PadFootingAssemblyDetail {
+  readonly status: PadFootingStatus; readonly statusReasons: readonly string[]; readonly mode: "auto" | "check"; readonly designId: string; readonly revision: string; readonly project: string | null; readonly units: "imperial" | "si";
+  readonly source: { readonly kind: "manual" | "model"; readonly column_id?: string; readonly footing_id?: string; readonly anchor_assembly_id?: string; readonly model_revision?: string; readonly note?: string };
+  readonly fingerprint: string; readonly calcVersion: string; readonly design: PadFootingDesign | null; readonly checks: readonly PadFootingCheckRow[];
+  readonly governing: { readonly key: string; readonly label: string; readonly set: string | null; readonly utilisation: number } | null;
+  readonly failures: readonly string[]; readonly missing: readonly string[]; readonly unsupported: readonly string[];
+  readonly unverified: readonly { readonly method: string; readonly reference: string; readonly toConfirm: string }[]; readonly unverifiedInputs: readonly string[];
+  readonly governingStrengthSet: string | null; readonly iterations: number; readonly designLog: readonly string[]; readonly notes: readonly string[];
+  readonly reactions: readonly { readonly id: string; readonly label: string; readonly level: string; readonly compression: number; readonly uplift: number; readonly vx: number; readonly vy: number; readonly mx: number; readonly my: number; readonly torsion: number }[];
+  readonly input: PadFootingAssemblyInputSpec;
+}
+export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
+export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
+export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
+export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
+export interface PadFootingApplyResult { readonly footing: string; readonly anchorAssembly: string; readonly geometryDigest: string; readonly written: readonly string[] }
+export interface PadFootingStaleResult {
+  readonly footing: string; readonly designed: boolean; readonly stale: boolean; readonly reasons: readonly string[];
+  readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
+  readonly currentGeometryDigest: string | null;
 }
 export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
 export interface IssueVariantSheetSelection {

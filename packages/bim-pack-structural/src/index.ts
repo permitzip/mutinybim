@@ -54,6 +54,24 @@ export { SIMPLE_BEAM_CALC, SIMPLE_BEAM_METHOD, runSimpleBeam } from "./calc";
 export { straightBarMat, type RebarMatSpec } from "./rebar";
 export { REBAR, beta1, developmentLength, oneWayShearVc, requiredFlexuralSteel, slabMinSteelRatio, factoredFromService, LICENSED_REVIEW_NOTICE, type BarSize } from "./aci-concrete";
 export { spreadFooting, runSpreadFooting, spreadFootingInputSchema, SPREAD_FOOTING_CALC, SPREAD_FOOTING_CALC_ID, SPREAD_FOOTING_EXAMPLE, type SpreadFootingInput, type SpreadFootingResult, type FootingDirection } from "./spread-footing";
+export {
+  designPadAssembly,
+  runPadAssembly,
+  padCheckInputOf,
+  padDesignSizesOf,
+  PAD_ASSEMBLY_CALC,
+  PAD_ASSEMBLY_CALC_ID,
+  PAD_ASSEMBLY_CALC_VERSION,
+  PAD_ASSEMBLY_EXAMPLE,
+  type PadAssemblyDetail,
+  type PadCheckRow,
+  type PadDesign,
+  type PadStatus,
+  type PadEngineOptions,
+} from "./pad-assembly";
+export { padAssemblySheetSpec, PAD_ASSEMBLY_SHEET, PAD_ASSEMBLY_SHEET_ID } from "./pad-assembly-sheet";
+export { padFootingAssemblyInputSchema, normalisePadInput, type PadFootingAssemblyInput, type PadParsed } from "./pad-assembly-input";
+export { PAD_METHODS, ROD_TABLE, ROD_GRADES, rodStressArea, nutBearingArea, type PadMethod, type PadMethodId, type PadMethodRegistry, type MethodEvidence } from "./pad-assembly-basis";
 export { wallFooting, runWallFooting, wallFootingInputSchema, WALL_FOOTING_CALC, WALL_FOOTING_CALC_ID, WALL_FOOTING_EXAMPLE, type WallFootingInput, type WallFootingResult } from "./wall-footing";
 export { SPREAD_FOOTING_SHEET, SPREAD_FOOTING_SHEET_ID, FOOTING_BLOCK_DEPENDENCY, spreadFootingSheetSpec } from "./footing-sheet";
 export { rcColumn, runRcColumn, rcColumnInputSchema, RC_COLUMN_CALC, RC_COLUMN_CALC_ID, RC_COLUMN_EXAMPLE, type RcColumnInput, type RcColumnResult, type InteractionPoint } from "./rc-column";
@@ -115,3 +133,5 @@ export { ANCHOR_GEOMETRY_RULE_ID, ANCHOR_REVIEW_RULE_ID } from "./anchorage-lint
 export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 
 export * from "./plan-symbols";
+export { PAD_CALC_RECORD, SAVE_PAD_CALC, DELETE_PAD_CALC, PAD_CALC_RECORD_MAX_BYTES, PAD_CALC_RECORD_ROW, SAVE_PAD_CALC_COMMAND, DELETE_PAD_CALC_COMMAND, readPadCalcRecord, padCalcRecordFor, padCalcRecordCommand, padMethodologyOf, padCalcRecordId, type PadCalcRecord, type SavePadCalcCommand } from "./pad-calc-record";
+export { PAD_DESIGN_KEYS, PAD_SIZE_TYPE_PREFIX, PLATE_SIZE_TYPE_PREFIX, PadModelError, padApplyPlan, padGeometryDigest, padInputFromModel, padOrientationOf, padStaleOf, type FindElement, type PadApplyPlan, type PadApplyPlanSpec, type PadFromModelResult, type PadFromModelSpec, type PadPlannedCommand, type PadStaleResult } from "./pad-model";
