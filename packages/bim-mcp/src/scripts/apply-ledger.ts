@@ -148,15 +148,33 @@ export interface ApplyLedger {
 
 const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: stringifyToolJson(value) }] });
 
-function statusOf(result: ToolResult): string | undefined {
+interface Receipt { readonly status?: unknown; readonly kind?: unknown; readonly exported_files?: unknown }
+
+function receiptOf(result: ToolResult): Receipt {
   const first = result.content[0];
-  if (result.isError || !first || first.type !== "text") return undefined;
+  if (result.isError || !first || first.type !== "text") return {};
   try {
-    const parsed = JSON.parse(first.text) as { status?: unknown };
-    return typeof parsed.status === "string" ? parsed.status : undefined;
+    const parsed: unknown = JSON.parse(first.text);
+    return typeof parsed === "object" && parsed !== null ? parsed : {};
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+function statusOf(result: ToolResult): string | undefined {
+  const { status } = receiptOf(result);
+  return typeof status === "string" ? status : undefined;
+}
+
+/**
+ * A saved model edit pins the revision it was previewed on, so the same call
+ * again can only be a retry. A branch action (rebase, propose a merge,
+ * comment, close, checkout) can be asked for again with the same arguments
+ * after other work: it must run, not read the last one's "saved".
+ */
+function onlyARetry(result: ToolResult): boolean {
+  const { status, kind } = receiptOf(result);
+  return status === "saved" && kind !== "branch_action";
 }
 
 const READ_AGAIN = "Call bim_apply_output again with exactly the same apply_with.args to read this apply's result. While the server retains the apply, this joins it or reads its ending. Do not preview it again or split the script. After a restart, sign-in change or long delay, check the model before retrying.";
@@ -250,8 +268,9 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   const now = options.now ?? Date.now;
   const running = new Map<string, Running>();
   /**
-   * Results the caller may not have read: every apply that answered pending, and every saved one. A client that
-   * gave up while the server was busy never saw a pending answer; its retry reads the save instead of running again.
+   * Results the caller may not have read: every apply that answered pending, and every saved model edit. A client
+   * that gave up while the server was busy never saw a pending answer; its retry reads the save instead of running
+   * again. An edit that wrote files is kept only when it answered pending, as its files have their own list.
    */
   const ended = new Map<string, { readonly answeredPending: boolean; readonly access: ApplyAccess | undefined; readonly callerId: string; readonly result: ToolResult; readonly at: number; readonly applyId: string }>();
 
@@ -308,7 +327,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (first !== "late") {
         // This call read the ending itself: only a saved result stays to be read again.
         const kept = ended.get(call.key);
-        if (kept?.applyId === entry.id && statusOf(first) !== "saved") ended.delete(call.key);
+        if (kept?.applyId === entry.id && !onlyARetry(first)) ended.delete(call.key);
         return first;
       }
       entry.answeredPending = true;
@@ -329,14 +348,15 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     async answer(call) {
       forget();
       const before = ended.get(call.key);
-      if (before && before.callerId === call.callerId) {
-        // A saved result stays readable; any other ending is read once, so the same call can then try again.
+      if (before) {
+        if (before.callerId !== call.callerId) return refused();
+        // A saved edit stays readable; any other ending is read once, so the same call can then run again.
         if (statusOf(before.result) !== "saved") ended.delete(call.key);
         // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
         const again = await shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
-        // Nobody was told to call again for this one. When it can't be shown (the active branch changed since,
-        // say), the call is a new apply and makes its own checks.
-        if (before.answeredPending || statusOf(again) === "saved") return again;
+        // Until the caller has read a saved branch action, a refused read must not make room for a second run.
+        if (statusOf(again) === "saved" && !onlyARetry(before.result) && ended.get(call.key) === before) ended.delete(call.key);
+        return again;
       }
       const joined = running.get(call.key);
       if (joined) {
@@ -378,7 +398,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       void entry.done.then(async (result) => {
         running.delete(call.key);
         const { answeredPending } = entry;
-        if (!answeredPending && (tool !== "bim_apply_output" || statusOf(result) !== "saved")) return;
+        if (!answeredPending && (tool !== "bim_apply_output" || !onlyARetry(result) || receiptOf(result).exported_files !== undefined)) return;
         ended.set(call.key, { answeredPending, access: entry.access, callerId: entry.callerId, result, at: now(), applyId: entry.id });
         forget();
         if (!answeredPending) return;

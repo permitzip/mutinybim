@@ -58,6 +58,8 @@ it("shares the first answer window before switching to short status polls", asyn
 
 describe("an apply that ended before anyone was told it was pending", () => {
   const result = (status: string): ToolResult => ({ content: [{ type: "text", text: JSON.stringify({ status, revision: 1 }) }] });
+  const branchAction = (action: string, version: number): ToolResult => ({ content: [{ type: "text", text: JSON.stringify({ status: "saved", kind: "branch_action", action, version }) }] });
+  const status = (answer: ToolResult) => (JSON.parse((answer.content[0] as { text: string }).text) as { status: string }).status;
   const callWith = (work: () => Promise<ToolResult>, stillAllowed = async () => true) => ({ key: "same", callerId: "owner", modelId: "demo", extra: {}, work, stillAllowed });
 
   it("gives a saved result to the same call again, without running it twice", async () => {
@@ -71,7 +73,7 @@ describe("an apply that ended before anyone was told it was pending", () => {
     expect(ended).not.toHaveBeenCalled();
   });
 
-  it("runs a refused one again, and a saved one the caller can no longer read", async () => {
+  it("runs a refused one again, but never a saved one the caller can no longer read", async () => {
     const ledger = createApplyLedger();
     const refused = jest.fn(async () => result("refused"));
     await ledger.answer(callWith(refused));
@@ -81,8 +83,40 @@ describe("an apply that ended before anyone was told it was pending", () => {
     const other = createApplyLedger();
     const saved = jest.fn(async () => result("saved"));
     await other.answer(callWith(saved));
-    await other.answer(callWith(saved, async () => false));
-    expect(saved).toHaveBeenCalledTimes(2);
+    expect(status(await other.answer(callWith(saved, async () => false)))).toBe("refused");
+    expect(await other.answer(callWith(saved))).toEqual(result("saved"));
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["rebase_from_main", "propose_merge", "pull_comment", "create", "merge_into", "close", "checkout"])("runs the branch action %s again each time it is sent", async (action) => {
+    const ledger = createApplyLedger();
+    let version = 0;
+    const work = jest.fn(async () => branchAction(action, ++version));
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction(action, 1));
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction(action, 2));
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads a branch action that answered pending once, then runs it again", async () => {
+    const ledger = createApplyLedger({ answerMs: 5 });
+    const first = Promise.withResolvers<ToolResult>();
+    const work = jest.fn(async () => branchAction("rebase_from_main", 2)).mockImplementationOnce(() => first.promise);
+    expect(status(await ledger.answer(callWith(work)))).toBe("pending");
+    first.resolve(branchAction("rebase_from_main", 1));
+    await new Promise((done) => setTimeout(done, 20));
+    // A read that is refused leaves the result for the caller to read later.
+    expect(status(await ledger.answer(callWith(work, async () => false)))).toBe("refused");
+    expect(JSON.parse((await ledger.answer(callWith(work))).content.map((c) => c.type === "text" ? c.text : "").join(""))).toMatchObject({ status: "saved", version: 1 });
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction("rebase_from_main", 2));
+  });
+
+  it("does not repeat the files of a saved edit", async () => {
+    const ledger = createApplyLedger();
+    const work = jest.fn(async (): Promise<ToolResult> => ({ content: [{ type: "text", text: JSON.stringify({ status: "saved", revision: 1, exported_files: [] }) }] }));
+    await ledger.answer(callWith(work));
+    await ledger.answer(callWith(work));
+    expect(work).toHaveBeenCalledTimes(2);
   });
 });
 
