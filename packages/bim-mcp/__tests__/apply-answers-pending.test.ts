@@ -83,7 +83,8 @@ describe("an apply that ended before anyone was told it was pending", () => {
     const other = createApplyLedger();
     const saved = jest.fn(async () => result("saved"));
     await other.answer(callWith(saved));
-    expect(status(await other.answer(callWith(saved, async () => false)))).toBe("refused");
+    const denied = await other.answer(callWith(saved, async () => false));
+    expect(JSON.parse((denied.content[0] as { text: string }).text)).toMatchObject({ status: "refused", nothing_changed: true });
     expect(await other.answer(callWith(saved))).toEqual(result("saved"));
     expect(saved).toHaveBeenCalledTimes(1);
   });
@@ -294,6 +295,7 @@ describe("bim_apply_output answers pending instead of timing out", () => {
     const first = await call("bim_apply_output", args);
     answer.resolve({ approved: false, declined: true, message: "Declined." });
     expect(first).toMatchObject({ status: "refused", apply_pending: true });
+    expect(first).not.toHaveProperty("nothing_changed");
     await waitFor(() => ended.length === 1);
     expect(JSON.stringify(first)).not.toContain("/approvals/private");
     expect(edits.value).toBe(0);

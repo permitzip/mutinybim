@@ -148,6 +148,15 @@ export interface ApplyLedger {
 
 const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: stringifyToolJson(value) }] });
 
+/** A refused retry cannot undo earlier work or promise that pending work will stop. */
+export function refusedReplay(state: "pending" | "ended" | "unknown"): ToolResult {
+  return json({
+    status: "refused",
+    message: "Cannot verify access to the original result. Check the model and your permissions.",
+    ...(state === "pending" ? { apply_pending: true } : state === "ended" ? { nothing_changed: true } : {}),
+  });
+}
+
 interface Receipt { readonly status?: unknown; readonly kind?: unknown; readonly exported_files?: unknown }
 
 function receiptOf(result: ToolResult): Receipt {
@@ -284,13 +293,6 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     }
   };
 
-  const refused = (pending = false) => json({
-    status: "refused",
-    message: "Cannot verify access to the original result. Check the model and your permissions.",
-    // Refusing to disclose the link does not cancel the original apply.
-    ...(pending ? { apply_pending: true } : {}),
-  });
-
   async function shown(call: ApplyCall, access: ApplyAccess | undefined, result: ToolResult, applyId?: string, budgetMs = APPLY_ANSWER_MS): Promise<ToolResult> {
     let allowed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -306,7 +308,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     } finally {
       if (timer) clearTimeout(timer);
     }
-    if (!allowed) return refused(statusOf(result) === "pending");
+    if (!allowed) return refusedReplay(statusOf(result) === "pending" ? "pending" : "ended");
     return applyId ? withCallId(result, words.idField, applyId) : result;
   }
 
@@ -349,7 +351,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       forget();
       const before = ended.get(call.key);
       if (before) {
-        if (before.callerId !== call.callerId) return refused();
+        if (before.callerId !== call.callerId) return refusedReplay("unknown");
         // A saved edit stays readable; any other ending is read once, so the same call can then run again.
         if (statusOf(before.result) !== "saved") ended.delete(call.key);
         // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
@@ -360,7 +362,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       }
       const joined = running.get(call.key);
       if (joined) {
-        if (joined.callerId !== call.callerId) return refused();
+        if (joined.callerId !== call.callerId) return refusedReplay("unknown");
         // Concurrent callers share the initial wait. Only shorten polls once
         // a pending answer has actually been sent, or an ordinary concurrent
         // save would enter the pending cache after just one second.
