@@ -16,6 +16,7 @@ const CALC_CODE_EDITION_WORDS = CALC_CODE_OF_RECORD_DISCIPLINES.map((d) => `${d}
 /** Whole queries that request a kit namespace. Opt in explicitly because a
  * namespace name can also be a trade term (for example, "check valve"). */
 export const KIT_NAMESPACE_SEARCH_PREFIXES: ReadonlyMap<string, string> = new Map([
+  ["automation", "automation."],
   ["branch", "branches."],
   ["branches", "branches."],
 ]);
@@ -1312,6 +1313,14 @@ export default defineScript({
     topics: ["component", "assembly", "internal port", "section links", "equipment-assembly", "performance curve", "schedule", "sizes", "custom part", "equipment", "rooftop unit", "rtu", "water heater", "panel", "family", "wall_face", "hosting", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "degrees", "atan2 quadrants", "inverse-trig-part-formulas"],
   },
   {
+    name: "parts.unitAirPath",
+    summary: "A packaged rooftop unit's or air handler's air path, for `parts.part(name, { …, assembly: parts.unitAirPath({ … }) })`: outdoor air hood and damper, return air and damper, relief (`barometric` or `powered`), economizer mixing box, filter (`filterMerv`), supply fan before or after the coil (`fan: \"blow_through\" | \"draw_through\"`), DX coil, `reheat` coil (`hot_gas` or `electric`), `heat` (`electric` or `gas`) and `smokeDetectors` (`supply`, `return`). `damperActuators` is `linked` (one motor on both economizer dampers) or `separate`; left out, no motor is drawn and the drawing says it isn't stated. `coolingStages` is the number of compressor stages. `economizerHighLimitF` and `economizerHighLimitBtuLb` are the outdoor conditions the economizer closes above; the energy export and the sequence of operation both read them. `connectors` names the unit's supply and return duct connectors (default `sa`, `ra`), and its `outdoor` and `relief` ones when it has them: the coil load needs the outdoor air connector. `mechanical.createSchematicView` with kind `hvac_system_schematic` draws the cutaway from it; `mechanical.selectUnit` with `saveToUnit` adds numbered air states and airflows. List only what the submitted unit has.",
+    signature: "unitAirPath(spec: UnitAirPathSpec): { sections: PartSection[]; sectionLinks: PartSectionLink[]; schematic: PartSchematic }",
+    example: kitExampleSource("rtu-real-performance"),
+    topics: ["airside schematic", "unit schematic", "rooftop unit schematic", "RTU diagram", "air handler diagram", "cutaway", "sections", "assembly", "economizer", "mixing box", "outdoor air damper", "outdoor air hood", "relief", "hot gas reheat coil", "electric heat", "duct smoke detector", "state points", "air states"],
+    searchPhrases: ["draw a rooftop unit schematic with state points", "airside unit schematic with CFM labels"],
+  },
+  {
     name: "PartBuilder.mechanism",
     summary: "Groups named solid features into rigid bodies and gives them fixed, revolute or prismatic joints. Unassigned features belong to ground. Closures can check or solve the stated constraints. Axis and closure coordinates are drawn coordinates in millimetres, and turns are in degrees.",
     signature: "mechanism(spec: Mechanism): PartBuilder",
@@ -1549,7 +1558,7 @@ export default defineScript({
     summary: "Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.",
     signature: "hvacRatings(ratings: HvacRatings): PartBuilder",
     example: kitExampleSource("hvac-zone-map"),
-    topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown"],
+    topics: ["hvac ratings", "product data", "heating type", "heat pump", "electric resistance", "PTAC", "PTHP", "VPAK", "SEER2", "EER2", "HSPF2", "cooling capacity", "airflow", "hard-sized", "energy model", "heating type unknown", "economizer", "free cooling"],
   },
   {
     name: "PartBuilder.coolingCapacityTables",
@@ -3364,10 +3373,10 @@ export default defineScript({
   },
   {
     name: "electrical.runEgressLightingCheck",
-    summary: "Check modeled egress routes against the configured lighting limits at the start and after 90 minutes. For exit discharge, pass door IDs in exitDoors or use \"designated\" with opening reads to select doors marked Yes. An empty selection leaves the aggregate unchecked. Omit exitDoors for standard exterior ground-floor doors. For a projecting exit missed by both 600 mm probes, designate it and mark the door and wall external. A room must back it at 900 and 1200 mm on one side with the opposite pad clear of rooms and slabs. This check does not certify compliance.",
+    summary: "Check modeled egress routes against the configured lighting limits at the start and after 90 minutes. For exit discharge, pass door IDs in exitDoors or use \"designated\" with opening reads to select doors marked Yes. An empty selection leaves the aggregate unchecked. Omit exitDoors for standard exterior ground-floor doors. For a projecting exit missed by both 600 mm probes, designate it and mark the door and wall external. A room must back it at 900 and 1200 mm on one side with the opposite pad clear of rooms and slabs. At a designated external door and wall, a slab wholly below the underside of the level floor backing the room does not block the pad. This check does not certify compliance.",
     signature: "runEgressLightingCheck<T = unknown>(ctx: ScriptContext, spec?: EgressLightingCheckSpec): T",
     example: layout(`${WALLS}\n    building.room(ctx, { level: "L1", number: "100", name: "Main Corridor", outline: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(8) }, { x: units.ft(0), y: units.ft(8) }] });\n    const em1 = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led-em@1", at: { x: units.ft(8), y: units.ft(4) }, height: units.ft(9), mark: "EM1" });\n    const em2 = equipment.place(ctx, { level: "L1", type: "builtin:troffer-2x4-led-em@1", at: { x: units.ft(22), y: units.ft(4) }, height: units.ft(9), mark: "EM2" });\n    electrical.setLuminaireIes(ctx, [em1, em2], { profile: "troffer_2x4_led", emergencyMode: "battery_pack", emergencyLumens: 1400, emergencyRuntimeMin: 90, emergencyEndFactor: 0.6, egressFixture: true });\n    const res = electrical.runEgressLightingCheck(ctx, { gridSpacing: units.ft(2) });\n    ctx.report("Egress lighting", res);`, '{ levels: true, calc: ["electrical.photometrics_egress"] }'),
-    topics: ["egress lighting", "emergency lighting", "nfpa 101", "ibc 1008", "90-minute", "life safety", "exit discharge", "stairs", "designated exit", "projecting exit", "door setback", "exit_door_not_exterior"],
+    topics: ["egress lighting", "emergency lighting", "nfpa 101", "ibc 1008", "90-minute", "life safety", "exit discharge", "stairs", "designated exit", "projecting exit", "buried slab", "exit over footing", "door setback", "exit_door_not_exterior"],
   },
   {
     name: "electrical.runExteriorPhotometrics",
@@ -4121,14 +4130,14 @@ export default defineScript({
   },
   {
     name: "checks.insulationPenetration",
-    summary: "Check one selected insulation proxy against one solid of any material. Use convex uncut flat or shed roofs or flat slabs, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Reports collision only when the minimum projection overlap across separating axes exceeds tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.",
+    summary: "Check one selected insulation proxy against one solid of any material. Use convex flat or shed roofs or flat slabs with optional openings, or a dimensioned rectangular counterpart beam. Use 3 to 64 corners without redundant points. Class-specific beam bodies are unsupported. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Reports the deepest convex piece overlap across separating axes. An ambiguous split at the threshold returns not_verified. Collision requires overlap above tolerance (default 1 mm, plus 0.000001 mm for rounding). Shared faces and overlapping bounds alone are clear. Missing or unsupported geometry returns not_verified. Reports both IDs, penetrationMm and toleranceMm. No edits or automatic selection.",
     signature: "insulationPenetration(ctx: ScriptContext, spec: InsulationPenetrationSpec): InsulationPenetrationResult",
     example: kitExampleSource("insulation-fit"),
     topics: ["insulation penetration", "insulation clash", "sloped roof overlap", "rafter", "beam", "solid collision"],
   },
   {
     name: "checks.insulationFit",
-    summary: "Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use uncut convex flat slabs or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.",
+    summary: "Check a selected insulation and lining pair over a convex plan outline on the insulation top or underside. Use convex flat slabs with or without through openings or flat or shed roof proxies. Use 3 to 64 corners without redundant points per outline. Read both IDs and their referenced types. Use reads.levels for the complete level list. A legacy partition must identify one level unambiguously. If an add-on registers cutters for either solid, read the complete model without a level or zone filter. Give expectedGap (zero for contact) and tolerance as lengths. Fit requires full coverage and every signed gap along the outward normal within tolerance. A negative gap places the lining face behind the selected plane. Use checks.insulationPenetration for solid overlap. Reports IDs, fullCoverage, coverage fraction, interfaceAreaM2, coveredAreaM2 and minGapMm/maxGapMm on the common area. Partial coverage is a mismatch. Missing intent returns measurements with status not_verified. Invalid inputs and unsupported geometry also return not_verified.",
     signature: "insulationFit(ctx: ScriptContext, spec: InsulationFitSpec): InsulationFitResult",
     example: kitExampleSource("insulation-fit"),
     topics: ["insulation contact", "lining air gap", "partial lining contact", "insulation fit", "continuous contact", "gypsum lining"],
@@ -5064,6 +5073,34 @@ export default defineScript({
     topics: ["plumbing", "combustion vent", "flue", "exhaust", "combustion air", "intake", "water heater", "boiler", "category iv"],
   },
   {
+    name: "automation.drawings",
+    summary: "Preview five live Building Automation sheets for one rooftop unit. The set covers airflow and controls, sequence, alarms and commissioning, BACnet points and trends, and state points with their EnergyPlus parts. What the model doesn't have prints as missing. Pass equipmentId and optionally start (101 by default). Returns sheet and view IDs. An existing matching set returns created=false. Conflicts stop the whole set. Include view, sheet and viewport alongside the controls reads shown in the example.",
+    signature: "drawings(ctx: ScriptContext, spec: RtuDrawingSpec): RtuDrawingSet",
+    example: kitExampleSource("rtu-drawings"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "control flow diagram", "drawing generator", "BA-101", "sequence of operation", "BACnet", "sheets", "commissioning", "mechanical.rtu_drawings"],
+  },
+  {
+    name: "automation.review",
+    summary: "Trace connected supply outlets and return grilles by level in airflow. Review integration.fanProof, exhaust airflow, DDC and equipment responsibilities, wired I/O and BACnet point ownership with CSV. `operation` is the offline simulation's own case, for automation.simulate; the unit's sequence, alarms and field tests are in sequence.review. No device access.",
+    signature: "review(ctx: ScriptContext, spec: RtuReviewSpec): RtuReview",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "DDC", "RTU", "points list", "fan proof", "mechanical.rtu_controls", "commissioning", "CSV", "BACnet points", "point mapping", "sequence of operations", "alarm matrix", "trends", "trend logs"],
+  },
+  {
+    name: "automation.configure",
+    summary: "Preview a rooftop unit's control assignments using its linked controller. changes.channels sets controller terminals and changes.bacnet.instances sets object instances (0 to 4194302), each by a control point's mark or id; both are saved on the control points themselves, so the drawings, the points list and the BACnet list show the same ones. A mark two points share is refused: use the id. Set changes.bacnet.deviceId for the controller. Set changes.fanProof to differential-pressure, airflow-switch or unassigned and changes.exhaustId to the exhaust fan ID. Change network, sensor or served space. An empty channel clears a terminal. A unit with its own factory controller is its own controllerId. Call automation.review to inspect the result before approval.",
+    signature: "configure(ctx: ScriptContext, spec: RtuConfigureSpec): void",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["building automation", "BAS", "HVAC controls", "RTU", "DDC", "I/O", "channel assignments", "zone sensor", "mechanical.configure_rtu", "ZCO2", "BACnet", "device ID", "object instance", "point mapping"],
+  },
+  {
+    name: "automation.simulate",
+    summary: "Run a built-in RTU sequence scenario offline using an ID from automation.review(ctx, spec).operation.tests. Returns timed output steps, alarm events and trend samples with quality. Does not create field results.",
+    signature: "simulate(ctx: ScriptContext, spec: { equipmentId: string; scenarioId: string }): RtuSimulation",
+    example: kitExampleSource("rtu-controls"),
+    topics: ["HVAC controls", "sequence of operations", "alarm history", "alarms", "trends", "trend logs", "functional tests", "fan failure", "BAS simulation", "mechanical.rtu_simulation", "OA-LOW", "OA-TRACK", "RELIEF-TRACK", "EA-TRACK", "EF-FAIL", "EF-STS", "OA-CFM", "RELIEF-CFM", "EA-CFM", "oa-tracking", "exhaust-proof"],
+  },
+  {
     name: "mechanical.setSystemDesign",
     summary: "Configures design parameters on a duct system via `set_system_design`: altitude, air temperature, duct material, friction method, wrap/liner insulation, and equal-friction/velocity/aspect-ratio sizing criteria. `insulation` goes on every duct and fitting of the system already drawn (one `set_run_insulation`, scope system) and on new runs; `existing: \"keep\"` sets only the default for new runs. The preview's report says how many duct pieces it insulated.",
     signature: "setSystemDesign(ctx: ScriptContext, systemRef: string, spec: MechanicalSystemDesignSpec): { readonly systemId: string }",
@@ -5135,7 +5172,7 @@ export default defineScript({
   },
   {
     name: "mechanical.selectUnit",
-    summary: "Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. Needs licensed review.",
+    summary: "Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. `saveToUnit: true` also keeps the cooling conditions and loads on the placed unit (`design_*` values), so an `hvac_system_schematic` draws its numbered air states and airflows, solved again each time it is drawn. `fan.stageWatts` and `tablePressure` are not kept there. Needs licensed review.",
     signature: "selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport",
     example: kitExampleSource("rtu-real-performance"),
     topics: ["equipment selection", "unit selection", "RTU", "capacity check", "undersized unit", "shortfall", "psychrometrics", "mixed air", "coil leaving air", "supply air temperature", "latent load", "sensible heat ratio", "humidity setpoint", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "room humidity", "heating rise"],

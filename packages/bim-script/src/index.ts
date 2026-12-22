@@ -84,6 +84,8 @@ export type { ServiceAmenityKind, ServiceAmenitySpec, ServiceDemandReport, Servi
 export * from "./kit-mechanical";
 export type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
 export * from "./kit-controls";
+export * from "./kit-sequence";
+export * from "./kit-automation";
 export * from "./kit-thermal";
 export * from "./kit-civil";
 export * from "./kit-rendering";

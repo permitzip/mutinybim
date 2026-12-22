@@ -5,7 +5,7 @@ import { ENERGY_CODE_INPUT_DEFS, ENERGY_CODE_PARAMS as P } from "@permitzip/bim-
 import { builtinCalcRegistry, type ProvisionSetInput } from "@permitzip/bim-calc";
 
 /**
- * M-312: rooftop units checked against the project's energy code of record
+ * M-313: rooftop units checked against the project's energy code of record
  * (`mech.energy_code_check`, the calc behind `mechanical.energyCodeCheck`), and
  * the smallest one again under a made-up city's amendments, saved as data.
  *
@@ -17,7 +17,7 @@ import { builtinCalcRegistry, type ProvisionSetInput } from "@permitzip/bim-calc
  * The types are saved but not placed: units in the campus would join its loads
  * and its energy model. A script can check them live by their type ids.
  */
-export const ENERGY_CODE_SHEET = "sheet-m312";
+export const ENERGY_CODE_SHEET = "sheet-m313";
 
 const COMMON = {
   heating_type: "gas", [P.equipmentClass]: "packaged_air_conditioner", [P.zoning]: "single_zone", [P.fanVolumeControl]: "constant",
@@ -87,7 +87,7 @@ export const SHOWCASE_LOCAL_CODE = {
 } satisfies ProvisionSetInput;
 
 export const showcaseEnergyCodeEdits = (): readonly Command[] => [
-  { type: "save_part_types", label: "Rooftop units for the energy code check (M-312)", types: TYPES.map((t) => ({ typeId: t.id, definition: definition(t) })) },
+  { type: "save_part_types", label: "Rooftop units for the energy code check (M-313)", types: TYPES.map((t) => ({ typeId: t.id, definition: definition(t) })) },
   { type: "save_catalog_entry", entry: { type: "energy_code", name: SHOWCASE_LOCAL_CODE.id, set: SHOWCASE_LOCAL_CODE } } as Command,
 ];
 
@@ -95,8 +95,8 @@ export const showcaseEnergyCodeEdits = (): readonly Command[] => [
 export function showcaseEnergyCode(model: ModelState, only: { readonly units?: readonly string[]; readonly code?: string } = {}): EnergyCodeCheckDetail {
   const inputs = { units: only.units ?? ENERGY_CODE_TYPES, ...(only.code ? { code_basis: only.code } : {}), occupancy: "all_other", stories_above_grade: 1, ventilation_hours_per_year: 4_000 };
   const result = builtinCalcRegistry().run({ calc: "mech.energy_code_check", inputs, model });
-  if (!result.ok) throw new Error(`Showcase M-312: mech.energy_code_check refused: ${result.reason}`);
-  if (!result.run.detail) throw new Error(`Showcase M-312: ${result.run.issues.map((i) => i.message).join(" ")}`);
+  if (!result.ok) throw new Error(`Showcase M-313: mech.energy_code_check refused: ${result.reason}`);
+  if (!result.run.detail) throw new Error(`Showcase M-313: ${result.run.issues.map((i) => i.message).join(" ")}`);
   return result.run.detail as EnergyCodeCheckDetail;
 }
 
@@ -126,7 +126,7 @@ export function showcaseEnergyCodeSheet(model: ModelState): readonly Command[] {
   const detail = showcaseEnergyCode(model);
   const table = (key: string, t: EnergyCodeTable, center: { readonly x: number; readonly y: number }): readonly Command[] => [
     {
-      type: "create_view", viewId: `view-m312-${key}`, name: t.name, viewType: "schedule",
+      type: "create_view", viewId: `view-m313-${key}`, name: t.name, viewType: "schedule",
       props: {
         discipline: "mechanical",
         scheduleV2: {
@@ -140,16 +140,16 @@ export function showcaseEnergyCodeSheet(model: ModelState): readonly Command[] {
         },
       },
     } as Command,
-    { type: "place_viewport", viewportId: `vp-m312-${key}`, sheetId: ENERGY_CODE_SHEET, viewId: `view-m312-${key}`, center },
+    { type: "place_viewport", viewportId: `vp-m313-${key}`, sheetId: ENERGY_CODE_SHEET, viewId: `view-m313-${key}`, center },
   ];
   return [
-    { type: "create_sheet", sheetId: ENERGY_CODE_SHEET, number: "M-312", name: "HVAC ENERGY CODE CHECK", discipline: "mechanical", group: "Mechanical", sortOrder: 412 },
+    { type: "create_sheet", sheetId: ENERGY_CODE_SHEET, number: "M-313", name: "HVAC ENERGY CODE CHECK", discipline: "mechanical", group: "Mechanical", sortOrder: 413 },
     ...table("requirements", detail.tables.requirements, { x: 216, y: 92 }),
     ...table("open", detail.tables.openItems, { x: 246, y: 299.5 }),
     ...table("local", localChangesTable(model), { x: 632, y: 200 }),
     ...table("comcheck", detail.tables.comcheck, { x: 329, y: 471 }),
     {
-      type: "create_text_note", itemId: "note-m312", ownerId: ENERGY_CODE_SHEET, at: { x: 480, y: 34 }, width: 300, textSize: 3,
+      type: "create_text_note", itemId: "note-m313", ownerId: ENERGY_CODE_SHEET, at: { x: 480, y: 34 }, width: 300, textSize: 3,
       paragraphs: [
         { runs: [{ text: "ONE SIZE UP CHANGES WHAT THE CODE ASKS FOR", bold: true }] },
         ...[

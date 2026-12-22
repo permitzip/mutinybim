@@ -3,7 +3,7 @@
 import { evaluatePerformanceCurve, paramValue, type ParamValue, type PartSection, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
 import { DX_RATING_POINT, coolingCapacityAt, readCoolingCapacityTables, topCoolingStage } from "./epjson/cooling-capacity-table";
-import { HVAC_HEATING_TYPES, HVAC_RATING_PARAM_DEFS, HVAC_RATING_PARAMS, readHeatingType, type HvacHeatingType, type Sourced } from "./epjson/hvac-product-data";
+import { ECONOMIZER_TYPES, statedEconomizerType, HVAC_HEATING_TYPES, HVAC_RATING_PARAM_DEFS, HVAC_RATING_PARAMS, readHeatingType, type HvacHeatingType, type Sourced } from "./epjson/hvac-product-data";
 import { economizerHighLimit, sectionEconomizer, unitSections, type EconomizerHighLimit } from "./epjson/unit-sections";
 
 /**
@@ -52,7 +52,7 @@ export type HvacEquipmentClass = (typeof HVAC_EQUIPMENT_CLASSES)[number];
 export const HIGH_LIMIT_TYPES = ["fixed_dry_bulb", "differential_dry_bulb", "fixed_enthalpy_fixed_dry_bulb", "differential_enthalpy_fixed_dry_bulb"] as const;
 export type HighLimitType = (typeof HIGH_LIMIT_TYPES)[number];
 export const SYSTEM_ZONINGS = ["single_zone", "multiple_zone"] as const;
-export const ECONOMIZER_TYPES = ["none", "air", "water"] as const;
+export { ECONOMIZER_TYPES };
 export const ECONOMIZER_RELIEFS = ["none", "barometric", "powered"] as const;
 /** `single_zone_variable` is variable volume serving one zone: the fan power limit treats it as constant volume. */
 export const FAN_VOLUME_CONTROLS = ["constant", "single_zone_variable", "multiple_zone_variable"] as const;
@@ -244,7 +244,8 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
   /** The economizer a value states, else the one the unit's sections show the energy model. The two must agree. */
   const economizer = (): Sourced<(typeof ECONOMIZER_TYPES)[number]> | undefined => {
     const v = raw(P.economizer);
-    const stated = typeof v?.value === "boolean" ? { value: v.value ? "air" as const : "none" as const, from: v.from } : typed<(typeof ECONOMIZER_TYPES)[number]>(P.economizer);
+    const kind = statedEconomizerType(v?.value);
+    const stated = v && kind !== undefined ? { value: kind, from: v.from } : typed<(typeof ECONOMIZER_TYPES)[number]>(P.economizer);
     if (input.given?.[P.economizer] !== undefined || (v && v.value !== "" && !stated)) return stated;
     const shown = sectionEconomizer(unitSections(input.def));
     if (shown === undefined) return stated;
