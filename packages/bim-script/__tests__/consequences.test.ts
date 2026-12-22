@@ -82,8 +82,11 @@ describe("operation families", () => {
 });
 
 describe("applyConsequences", () => {
-  it("shows the selected beam section and its changed dimensions together before approval", () => {
-    const level = apply(empty(), { type: "create_level", levelId: "l", name: "Level", elevationMm: 0 });
+  it.each([
+    { unitSystem: "metric" as const, from: "398.8 mm", to: "309.9 mm" },
+    { unitSystem: "imperial" as const, from: '15.701"', to: '12.201"' },
+  ])("shows the selected beam and changed $unitSystem dimensions before approval", ({ unitSystem, from, to }) => {
+    const level = apply({ ...empty(), settings: { ...DEFAULT_SETTINGS, unitSystem } }, { type: "create_level", levelId: "l", name: "Level", elevationMm: 0 });
     const before = apply(level, {
       type: "create_element", elementId: "b", kind: "beam", classId: "struct.beam_steel", levelId: "l", label: "W16X26",
       placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4800, y: 0 } },
@@ -104,11 +107,12 @@ describe("applyConsequences", () => {
 
     const summary = applyConsequences({ before, after, operations: [type] });
     expect(summary.unmappedOperations).toBeUndefined();
+    expect(consequenceLines(summary).join("\n")).toContain(`depthMm ${from} → ${to}`);
     expect(summary.groups).toMatchObject([{
       family: "geometry", elements: 1, operations: [{ type, count: 1 }],
       sample: [{ id: "b", fields: expect.arrayContaining([
         expect.objectContaining({ field: "sectionName", before: JSON.stringify("W16X26"), after: JSON.stringify("W12X26") }),
-        expect.objectContaining({ field: "depthMm", before: "398.8", after: "309.9" }),
+        expect.objectContaining({ field: "depthMm", before: from, after: to }),
       ]) }],
     }]);
   });
