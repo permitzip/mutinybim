@@ -115,6 +115,19 @@ describe("equipment.setHost", () => {
     expect(part(off, "wh").host).toBeUndefined();
   });
 
+  it("seats a list of placement results and existing ids without changing part identity", async () => {
+    const seated = await land((ctx) => {
+      const slab = floor(ctx);
+      const a = equipment.place(ctx, { id: "a", level: "L1", type: HEATER, at: at(5, 5), mark: "WH-A" });
+      equipment.place(ctx, { id: "b", level: "L1", type: HEATER, at: at(20, 5), mark: "WH-B" });
+      equipment.setHost(ctx, { parts: [a, "b"], onSlab: slab, curb: units.mm(250) });
+    });
+    for (const id of ["a", "b"]) {
+      expect(part(seated, id)).toMatchObject({ id, mark: "WH-" + id.toUpperCase(), host: { kind: "slab", elementId: "slab" }, curbMm: 250, offsetMm: 250 });
+    }
+    await expect(land(ctx => equipment.setHost(ctx, { parts: [], onSlab: "slab" }), seated)).rejects.toThrow(/at least one part/);
+  });
+
   it("refuses a curb with no slab, an unknown option, and a slab that isn't there", async () => {
     const placed = await land((ctx) => { floor(ctx); equipment.place(ctx, { id: "wh", level: "L1", type: HEATER, at: at(10, 10), onSlab: "slab" }); });
     await expect(land((ctx) => equipment.setHost(ctx, { parts: "wh", onSlab: null, curb: units.in(6) }), placed)).rejects.toThrow(/needs a slab/);
