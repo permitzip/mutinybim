@@ -337,6 +337,8 @@ describe("createShowcaseDemoModel", () => {
     expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("SHOWCASE: SANITARY FITTING RULES");
+    expect(svg).toContain("OPEN ON PURPOSE");
+    expect(proof.findings.filter(f => f.kind === "note_overhang")).toEqual([]);
     expect(svg).toContain("Drop 62.5 mm over 3000 mm horizontal");
     expect(svg).toContain("Model against design");
     expect(svg).toContain("Exercise criterion B");
@@ -1241,6 +1243,7 @@ describe("createShowcaseDemoModel", () => {
       "M-404",
       "M-405",
       "M-501",
+      "M-701",
       "P-001",
       "P-101",
       "P-102",
