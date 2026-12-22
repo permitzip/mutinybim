@@ -27,8 +27,8 @@ const S522_WEIGHT_WARNINGS = ["EN-G1", "EN-J1", "EN-J2"].map(
   (mark) => `${mark}'s section "Beam" isn't in the catalogue, so its own weight isn't counted`,
 );
 
-/** S-527's HSS8X8X1/2 column: the steel catalogue lists wide flanges only, so the tube's own weight isn't counted. */
-const S527_WEIGHT_WARNINGS = [`C527's section "HSS8X8X1/2" isn't in the catalogue, so its own weight isn't counted`];
+/** S-529's HSS8X8X1/2 column: the steel catalogue lists wide flanges only, so the tube's own weight isn't counted. */
+const S529_WEIGHT_WARNINGS = [`C529's section "HSS8X8X1/2" isn't in the catalogue, so its own weight isn't counted`];
 
 /** Every weight the load path says it leaves out on the Showcase, sorted. */
-export const SHOWCASE_WEIGHT_WARNINGS: readonly string[] = [...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S527_WEIGHT_WARNINGS].sort();
+export const SHOWCASE_WEIGHT_WARNINGS: readonly string[] = [...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S529_WEIGHT_WARNINGS].sort();

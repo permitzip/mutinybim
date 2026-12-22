@@ -17,8 +17,8 @@ import type { Citation } from "./aci-concrete";
  *   (`struct.spread_footing` 1.0.0), reused unchanged with its own tests;
  * - "derivation": statics written out in the steps (weights, eccentricity,
  *   factors of safety the engineer sets);
- * - "unconfirmed": taken from the code as remembered, with no reachable
- *   source to confirm the equation, factor or limit.
+ * - "unconfirmed": the source or the implementation of the required check
+ *   is incomplete. Citing a clause does not establish that the whole assembly was checked.
  *
  * A design whose applicable checks use any "unconfirmed" method is
  * UNVERIFIED, never PASS. To lift a method out of "unconfirmed", confirm the
@@ -152,8 +152,9 @@ export const PAD_METHODS = Object.freeze({
     "29 CFR 1926.755",
     "(a)(1), (a)(2)",
     "At least four anchor rods; the rods, the column-to-plate weld and the foundation resist 300 lb applied 18 in. from the extreme outer face of the column in each direction at the top of the column shaft. Here: rod tension from that moment over the rod spacing, against the rod design strengths.",
-    "primary",
-    ["osha.gov 1926.755"],
+    "unconfirmed",
+    ["https://www.osha.gov/laws-regs/regulations/standardnumber/1926/1926.755"],
+    "Erection load screened on plate and rods only. Check the column-to-plate weld and foundation under this load in each direction.",
   ),
   embedment_fit: m("embedment_fit", "MutinyBIM detailing rule (design criteria)", "rod heads above the bottom mat", "Footing thickness − hef ≥ bottom cover + the two bottom bar diameters, so the rod heads clear the bottom mat.", "derivation", ["Geometry"]),
   plate_fit: m("plate_fit", "MutinyBIM detailing rule (design criteria)", "rod clearance and plate edge distance", "Rod centre to column face and rod centre to plate edge at least the design-criteria distances, which the engineer may change.", "derivation", ["Geometry"]),

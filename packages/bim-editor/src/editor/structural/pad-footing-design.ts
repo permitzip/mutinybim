@@ -11,6 +11,8 @@ import {
   padMethodologyOf,
   padStaleOf,
   readAnchorAssembly,
+  sectionNameOf,
+  statedFootingThicknessMm,
   type PadApplyPlan,
   type PadAssemblyDetail,
   type PadCalcRecord,
@@ -404,7 +406,7 @@ export function storedOf(model: ModelState, target: PadTarget): { readonly recor
 /** A fresh draft for a target with no stored calc: the column's section, the Tekla code defaults, nothing else assumed. */
 export function freshDraft(model: ModelState, target: PadTarget): PadDraft {
   const col = model.elements[target.column]
-  const section = textValue(col, 'struct.section')
+  const section = col ? sectionNameOf(model.elements, col) : null
   const mark = textValue(model.elements[target.footing ?? ''], 'mark') ?? textValue(col, 'mark')
   return draftOf({
     units: 'imperial',
@@ -426,7 +428,7 @@ export function existingOf(model: ModelState, target: PadTarget, units: Units): 
   if (ftg) {
     const size = (ftg as { size?: { x: number; y: number } }).size
     if (size) out.footing = `${large(size.x)} × ${large(size.y)}`
-    const t = valuesOf(ftg)['struct.footing_thickness_mm']
+    const t = statedFootingThicknessMm(model.elements, ftg)
     if (typeof t === 'number') out.thickness = small(t)
     const bars = textValue(ftg, PAD_DESIGN_KEYS.bars)
     if (bars) out.bars = bars

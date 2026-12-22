@@ -32,8 +32,8 @@ export interface PadFootingFromModelSpec {
   readonly anchorAssembly?: string;
   /**
    * What the engineer supplies: units, reactions, soil, materials and any locks. The model fills the column
-   * section, orientation and offset, and (as locks, which check mode needs) the footing size and thickness and
-   * the plate and rods it finds. A value the base input gives wins over the model's.
+   * section and orientation, and (as locks in check mode) the footing size and thickness and
+   * the plate and rods it finds. Read the footing type too. The column must be centred on the pad.
    */
   readonly base: PadFootingAssemblyInput;
   /** "check" (recheck the geometry the model holds) or "auto" (design; the model's geometry is not locked). Default "check" when a footing is given. */

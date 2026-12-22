@@ -95,7 +95,7 @@ export { PRESTRESSED_MEMBER_CALC, PRESTRESSED_MEMBER_EXAMPLE, PRESTRESSED_CITES,
 export { PRESTRESSED_MEMBER_SHEET, PRESTRESSED_MEMBER_SHEET_ID, prestressedMemberSheetSpec } from "./prestressed-sheet";
 export { tributaryStrips, carriesDeck, deckPointShares, type DeckSpan, type SpanSupport, type TributaryStrip, type DeckPointShare } from "./tributary";
 export { TRIBUTARY_RULE, TRIBUTARY_RULE_ID, TRIBUTARY_PURPOSE, beamStrips, deckStrips } from "./tributary-zone";
-export { frameOf, frameSupportsOf, STRUCT_KEYS, OPERATING_WEIGHT_STORAGE, STANDARD_GRAVITY, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameEquipment, type FrameFooting, type FrameSupportColumn, type FrameSupports } from "./frame";
+export { frameOf, frameSupportsOf, sectionNameOf, STRUCT_KEYS, OPERATING_WEIGHT_STORAGE, STANDARD_GRAVITY, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameEquipment, type FrameFooting, type FrameSupportColumn, type FrameSupports } from "./frame";
 export {
   LOAD_PATH_READ_KINDS,
   structuralLoadPath,
@@ -135,3 +135,5 @@ export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 export * from "./plan-symbols";
 export { PAD_CALC_RECORD, SAVE_PAD_CALC, DELETE_PAD_CALC, PAD_CALC_RECORD_MAX_BYTES, PAD_CALC_RECORD_ROW, SAVE_PAD_CALC_COMMAND, DELETE_PAD_CALC_COMMAND, readPadCalcRecord, padCalcRecordFor, padCalcRecordCommand, padMethodologyOf, padCalcRecordId, type PadCalcRecord, type SavePadCalcCommand } from "./pad-calc-record";
 export { PAD_DESIGN_KEYS, PAD_SIZE_TYPE_PREFIX, PLATE_SIZE_TYPE_PREFIX, PadModelError, padApplyPlan, padGeometryDigest, padInputFromModel, padOrientationOf, padStaleOf, type FindElement, type PadApplyPlan, type PadApplyPlanSpec, type PadFromModelResult, type PadFromModelSpec, type PadPlannedCommand, type PadStaleResult } from "./pad-model";
+
+export * from "./foundation-types";

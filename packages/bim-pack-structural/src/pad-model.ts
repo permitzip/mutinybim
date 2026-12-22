@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalBytes, sha384Digest, type BimElement, type PackCommand } from "@permitzip/bim-kernel";
+import { canonicalBytes, isLiveElement, sha384Digest, type BimElement, type PackCommand } from "@permitzip/bim-kernel";
 import {
   ANCHOR_ASSEMBLY_CATEGORY,
   ANCHOR_ASSEMBLY_CLASS,
@@ -10,6 +10,10 @@ import {
   readAnchorAssembly,
   rectangularPattern,
 } from "./anchorage";
+import { sectionNameOf } from "./frame";
+import { sectionById } from "./sections";
+import { statedFootingThicknessMm } from "./bodies";
+import { foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
 import { padDesignSizesOf, type PadAssemblyDetail } from "./pad-assembly";
 import type { PadFootingAssemblyInput } from "./pad-assembly-input";
 import { padCalcRecordCommand, type SavePadCalcCommand } from "./pad-calc-record";
@@ -74,8 +78,27 @@ function pointOf(el: BimElement, what: string): PointPlacement {
 const sizeOf = (el: BimElement): { readonly x: number; readonly y: number } => (el as { size?: { x: number; y: number } }).size ?? { x: 0, y: 0 };
 function need(find: FindElement, id: string, what: string): BimElement {
   const el = find(id);
-  if (!el) throw new PadModelError(`${what} ${id} is not in the model (or not in the script's reads).`);
+  if (!el || !isLiveElement(el)) throw new PadModelError(`${what} ${id} is not in the model (or not in the script's reads).`);
   return el;
+}
+/** Supply only the named type to the same readers used by the drawing and the schedule.
+ * A partial script read must not silently substitute the drawing default or clone an unknown type. */
+function typeScope(find: FindElement, el: BimElement): Readonly<Record<string, BimElement>> {
+  const id = "typeId" in el ? el.typeId : undefined;
+  if (!id) return {};
+  const type = need(find, id, "Element type");
+  if (type.kind !== "element_type") throw new PadModelError(`Include element type ${id} in the model read.`);
+  return { [id]: type };
+}
+function columnSection(find: FindElement, column: BimElement): string | null {
+  const own = sectionNameOf({}, column);
+  return own ?? sectionNameOf(typeScope(find, column), column);
+}
+function confirmSection(actual: string | null, requested?: string): void {
+  const canonical = (name: string) => sectionById(name)?.id ?? name.trim().toUpperCase();
+  if (actual && requested && canonical(actual) !== canonical(requested)) {
+    throw new PadModelError(`The column is ${actual}, but the calculation uses ${requested}. Recheck the column section.`);
+  }
 }
 const isFooting = (el: BimElement): boolean => el.kind === "component" && ((el as { category?: string }).category === "footing" || (el as { classId?: string }).classId === "struct.footing_pad");
 
@@ -87,11 +110,29 @@ export function padOrientationOf(columnRot: number, footingRot: number): number 
   return Math.round(rel * 100) / 100;
 }
 
+/** The evaluator assumes one centred column, one rectangular pad, and a continuous bearing stack.
+ * Refuse a mismatched host instead of silently moving an existing footing or column. */
+function seatIssue(ftg: BimElement, col: BimElement, riseMm?: number): string | null {
+  if (!isFooting(ftg) || !isLiveElement(ftg) || col.kind !== "column" || !isLiveElement(col)) return "The pad and column must both be present.";
+  const supports = (ftg as { supports?: readonly string[] }).supports ?? [];
+  if (supports.length !== 1 || supports[0] !== col.id) return `Footing ${ftg.id} must support only column ${col.id}.`;
+  if (text(ftg, "struct.footing_outline")) return `Footing ${ftg.id} has its own outline. This check requires a rectangular pad.`;
+  const at = pointOf(ftg, "Footing");
+  const base = pointOf(col, "Column");
+  if (at.levelId !== base.levelId) return "The pad and column must reference the same level.";
+  if (Math.hypot(at.position.x - base.position.x, at.position.y - base.position.y) > 1) return "The column must be centred on the pad.";
+  if (riseMm !== undefined) {
+    const gap = (base.offsetMm ?? 0) - (at.offsetMm ?? 0) - riseMm;
+    if (Math.abs(gap) > 0.1) return `The column base is ${r1(Math.abs(gap))} mm ${gap > 0 ? "above" : "below"} the top of the proposed plate. Coordinate the footing elevation, grout and plate thickness first.`;
+  }
+  return null;
+}
+
 /** What the geometry digest covers, in mm and degrees, as plain values. */
 export interface PadGeometryParts {
   readonly footing: { readonly x: number; readonly y: number; readonly rot: number; readonly w: number; readonly d: number; readonly t: number | null; readonly off: number; readonly bars: string | null };
-  readonly column: { readonly id: string; readonly x: number; readonly y: number; readonly rot: number; readonly section: string | null } | null;
-  readonly anchors: { readonly x: number; readonly y: number; readonly rot: number; readonly off: number; readonly w: number; readonly d: number; readonly t: number; readonly hole: number; readonly rod: number; readonly emb: number; readonly rods: readonly { readonly x: number; readonly y: number }[]; readonly weld: number | null } | null;
+  readonly column: { readonly id: string; readonly level: string; readonly off: number; readonly x: number; readonly y: number; readonly rot: number; readonly section: string | null } | null;
+  readonly anchors: { readonly level: string; readonly support: string | null; readonly column: string | null; readonly rodMaterial: string | null; readonly plateMaterial: string | null; readonly x: number; readonly y: number; readonly rot: number; readonly off: number; readonly w: number; readonly d: number; readonly t: number; readonly hole: number; readonly rod: number; readonly emb: number; readonly rods: readonly { readonly x: number; readonly y: number }[]; readonly weld: number | null } | null;
 }
 
 const round = (v: number | null | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
@@ -104,8 +145,8 @@ export function padDigestOf(parts: PadGeometryParts): string {
   return sha384Digest(
     canonicalBytes({
       footing: { x: round(f.x), y: round(f.y), rot: round(f.rot), w: round(f.w), d: round(f.d), t: round(f.t), off: round(f.off), bars: f.bars },
-      column: c ? { id: c.id, x: round(c.x), y: round(c.y), rot: round(c.rot), section: c.section } : null,
-      anchors: a ? { x: round(a.x), y: round(a.y), rot: round(a.rot), off: round(a.off), w: round(a.w), d: round(a.d), t: round(a.t), hole: round(a.hole), rod: round(a.rod), emb: round(a.emb), rods: a.rods.map((p) => [round(p.x), round(p.y)]), weld: round(a.weld) } : null,
+      column: c ? { id: c.id, level: c.level, off: round(c.off), x: round(c.x), y: round(c.y), rot: round(c.rot), section: c.section } : null,
+      anchors: a ? { level: a.level, support: a.support, column: a.column, rodMaterial: a.rodMaterial, plateMaterial: a.plateMaterial, x: round(a.x), y: round(a.y), rot: round(a.rot), off: round(a.off), w: round(a.w), d: round(a.d), t: round(a.t), hole: round(a.hole), rod: round(a.rod), emb: round(a.emb), rods: a.rods.map((p) => [round(p.x), round(p.y)]), weld: round(a.weld) } : null,
     }),
   );
 }
@@ -121,9 +162,9 @@ export function padGeometryParts(find: FindElement, footingId: string, columnId:
   const colAt = col ? pointOf(col, "Column") : null;
   const ancAt = anc ? pointOf(anc, "Anchor assembly") : null;
   return {
-    footing: { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: sizeOf(ftg).x, d: sizeOf(ftg).y, t: num(ftg, "struct.footing_thickness_mm"), off: at.offsetMm ?? 0, bars: text(ftg, PAD_DESIGN_KEYS.bars) },
-    column: col && colAt ? { id: col.id, x: colAt.position.x, y: colAt.position.y, rot: colAt.rotationDeg ?? 0, section: text(col, "struct.section") } : null,
-    anchors: a && ancAt ? { x: ancAt.position.x, y: ancAt.position.y, rot: ancAt.rotationDeg ?? 0, off: ancAt.offsetMm ?? 0, w: mmOf(a.plateWidthMm), d: mmOf(a.plateDepthMm), t: mmOf(a.plateThicknessMm), hole: mmOf(a.holeDiameterMm), rod: mmOf(a.rodDiameterMm), emb: mmOf(a.rodEmbedmentMm), rods: a.rods ?? [], weld: num(anc, "struct.pad_design_weld_mm") } : null,
+    footing: { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: sizeOf(ftg).x, d: sizeOf(ftg).y, t: statedFootingThicknessMm(typeScope(find, ftg), ftg), off: at.offsetMm ?? 0, bars: text(ftg, PAD_DESIGN_KEYS.bars) },
+    column: col && colAt ? { id: col.id, level: colAt.levelId, off: colAt.offsetMm ?? 0, x: colAt.position.x, y: colAt.position.y, rot: colAt.rotationDeg ?? 0, section: columnSection(find, col) } : null,
+    anchors: a && ancAt ? { level: ancAt.levelId, support: a.supportId, column: a.columnId, rodMaterial: text(anc, ANCHOR_KEYS.rodMaterial), plateMaterial: text(anc, ANCHOR_KEYS.plateMaterial), x: ancAt.position.x, y: ancAt.position.y, rot: ancAt.rotationDeg ?? 0, off: ancAt.offsetMm ?? 0, w: mmOf(a.plateWidthMm), d: mmOf(a.plateDepthMm), t: mmOf(a.plateThicknessMm), hole: mmOf(a.holeDiameterMm), rod: mmOf(a.rodDiameterMm), emb: mmOf(a.rodEmbedmentMm), rods: a.rods ?? [], weld: num(anc, "struct.pad_design_weld_mm") } : null,
   };
 }
 
@@ -159,7 +200,8 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
   const col = need(find, spec.column, "Column");
   if (col.kind !== "column") throw new PadModelError(`${spec.column} is a ${col.kind}, not a column.`);
   const colAt = pointOf(col, "Column");
-  const section = text(col, "struct.section");
+  const section = columnSection(find, col);
+  confirmSection(section, base.column?.section);
   const column: Record<string, unknown> = { ...(base.column ?? {}) };
   if (column.section === undefined && section) {
     column.section = section;
@@ -176,15 +218,20 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
     const ftg = need(find, spec.footing, "Footing");
     if (!isFooting(ftg)) throw new PadModelError(`${spec.footing} is not a footing.`);
     const at = pointOf(ftg, "Footing");
+    const issue = seatIssue(ftg, col);
+    if (issue) throw new PadModelError(issue);
     footingRot = at.rotationDeg ?? 0;
     const size = sizeOf(ftg);
-    const tMm = num(ftg, "struct.footing_thickness_mm") ?? 457.2;
-    if (num(ftg, "struct.footing_thickness_mm") === null) notes.push(`Footing ${ftg.id} states no thickness; its 18 in. drawing default is used.`);
+    const scope = typeScope(find, ftg);
+    const type = foundationTypeOf(scope, ftg);
+    if (type && foundationFamilyOf(type) !== "pad") throw new PadModelError("The scheduled foundation is not an isolated pad.");
+    const tMm = statedFootingThicknessMm(scope, ftg);
+    if (tMm === null) notes.push(`Footing ${ftg.id} states no thickness. Supply a thickness to check it.`);
     if (lock) {
       if (footing.width_x === undefined) footing.width_x = toLarge(size.x);
       if (footing.width_y === undefined) footing.width_y = toLarge(size.y);
-      if (footing.thickness === undefined) footing.thickness = toSmall(tMm);
-      read.push(`footing ${ftg.id}: ${toLarge(size.x)} × ${toLarge(size.y)} ${si ? "m" : "ft"}, ${toSmall(tMm)} ${si ? "mm" : "in."} thick`);
+      if (footing.thickness === undefined && tMm !== null) footing.thickness = toSmall(tMm);
+      read.push(`footing ${ftg.id}: ${toLarge(size.x)} × ${toLarge(size.y)} ${si ? "m" : "ft"}, ${tMm === null ? "thickness unknown" : `${toSmall(tMm)} ${si ? "mm" : "in."} thick`}`);
       const bars = text(ftg, PAD_DESIGN_KEYS.bars);
       if (bars && footing.bars_x === undefined) {
         const m = /^x (\d+) (#\d+); y (\d+) (#\d+)$/.exec(bars);
@@ -196,16 +243,10 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
       }
       if (footing.bars_x === undefined) notes.push(`Footing ${ftg.id} holds no bar design; give footing.bars_x (and bars_y) to check it.`);
     }
-    const dx = colAt.position.x - at.position.x;
-    const dy = colAt.position.y - at.position.y;
-    if (Math.hypot(dx, dy) > 1) {
-      const rad = (-footingRot * Math.PI) / 180;
-      column.offset_x = toSmall(dx * Math.cos(rad) - dy * Math.sin(rad));
-      column.offset_y = toSmall(dx * Math.sin(rad) + dy * Math.cos(rad));
-      read.push(`column ${toSmall(Math.hypot(dx, dy))} ${si ? "mm" : "in."} off the footing centre`);
-    }
+    column.offset_x = 0;
+    column.offset_y = 0;
   }
-  if (column.orientation_deg === undefined) {
+  if (spec.footing || column.orientation_deg === undefined) {
     column.orientation_deg = padOrientationOf(colAt.rotationDeg ?? 0, footingRot);
     read.push(`column orientation ${String(column.orientation_deg)}° on the footing`);
   }
@@ -296,6 +337,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   const col = need(find, spec.column, "Column");
   if (col.kind !== "column") throw new PadModelError(`${spec.column} is a ${col.kind}, not a column.`);
   const colAt = pointOf(col, "Column");
+  confirmSection(columnSection(find, col), detail.input.column.section);
   const commands: PadPlannedCommand[] = [];
   const written: string[] = [];
   const widthMm = r3(largeMm(design.footing.widthX));
@@ -309,6 +351,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   let footingAt: { x: number; y: number; rot: number; w: number; d: number; off: number };
   let footingId: string;
   let footingTopOffset: number;
+  let scheduled = false;
   let levelId: string;
   /**
    * Resize in place by a type with the design's size. An element of another type takes a copy of that type
@@ -316,7 +359,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
    */
   const sizeType = (el: BimElement, prefix: string, w: number, d: number, role: string): string => {
     const prior = Reflect.get(el, "typeId");
-    const priorEl = typeof prior === "string" ? find(prior) : undefined;
+    const priorEl = typeof prior === "string" ? typeScope(find, el)[prior] : undefined;
     const priorName = priorEl ? Reflect.get(priorEl, "name") : undefined;
     const ours = typeof priorName === "string" && (priorName.startsWith(PAD_SIZE_TYPE_PREFIX) || priorName.startsWith(PLATE_SIZE_TYPE_PREFIX));
     const copyOf = priorEl && !ours ? priorEl : undefined;
@@ -341,14 +384,29 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     const ftg = need(find, spec.footing, "Footing");
     if (!isFooting(ftg)) throw new PadModelError(`${spec.footing} is not a footing.`);
     const at = pointOf(ftg, "Footing");
+    const issue = seatIssue(ftg, col, plateT + groutMm);
+    if (issue) throw new PadModelError(issue);
+    if (padOrientationOf(colAt.rotationDeg ?? 0, at.rotationDeg ?? 0) !== orientation % 180) throw new PadModelError("The column orientation differs from the design. Read the model and recheck.");
+    const storedAssembly = text(ftg, PAD_DESIGN_KEYS.anchorAssembly);
+    if (storedAssembly && storedAssembly !== spec.anchorAssembly) throw new PadModelError(`Footing ${ftg.id} is already linked to assembly ${storedAssembly}. Recheck that assembly.`);
     footingId = ftg.id;
     footingTopOffset = at.offsetMm ?? 0;
     levelId = at.levelId;
     const size = sizeOf(ftg);
     let newSize = size;
-    if (Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5) {
+    const resize = Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5;
+    const scope = typeScope(find, ftg);
+    const type = foundationTypeOf(scope, ftg);
+    if (type) {
+      const thickness = statedFootingThicknessMm(scope, ftg);
+      if (foundationFamilyOf(type) !== "pad" || resize || thickness === null || Math.abs(thickness - thicknessMm) > 0.001 || foundationDifferences(scope, ftg).length) {
+        throw new PadModelError("Assign a matching pad type in the foundation schedule first. A design cannot resize a shared type or copy its mark.");
+      }
+      scheduled = true;
+      written.push("Kept the scheduled pad type and its reinforcement notes. Compare the calculated bars with the schedule.");
+    }
+    if (resize) {
       if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${r1(size.x)} × ${r1(size.y)} mm and the design is ${r1(widthMm)} × ${r1(depthMm)} mm; resizing was not allowed.`);
-      if (text(ftg, "struct.footing_outline")) throw new PadModelError(`Footing ${ftg.id} has its own outline; this design is for a rectangular pad.`);
       const typed = sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
       newSize = { x: r1(widthMm), y: r1(depthMm) };
       written.push(`footing ${ftg.id} resized in place to ${r1(widthMm)} × ${r1(depthMm)} mm (id, values, anchor, supports and links unchanged${typed})`);
@@ -413,8 +471,12 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   let anchorAt: { x: number; y: number; rot: number; off: number; w: number; d: number };
   if (spec.anchorAssembly) {
     const anc = need(find, spec.anchorAssembly, "Anchor assembly");
-    if (!readAnchorAssembly(anc)) throw new PadModelError(`${spec.anchorAssembly} is not a base plate assembly.`);
+    const assembly = readAnchorAssembly(anc);
+    if (!assembly) throw new PadModelError(`${spec.anchorAssembly} is not a base plate assembly.`);
     const at = pointOf(anc, "Anchor assembly");
+    if (at.levelId !== levelId || (assembly.columnId && assembly.columnId !== col.id) || (assembly.supportId && assembly.supportId !== footingId)) {
+      throw new PadModelError("The anchor assembly belongs to a different level, column or support.");
+    }
     anchorId = anc.id;
     const size = sizeOf(anc);
     let newSize = size;
@@ -450,14 +512,14 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   const sizes = padDesignSizesOf(detail);
   const digest = padDigestOf({
     footing: { ...footingAt, t: thicknessMm, bars },
-    column: { id: col.id, x: colAt.position.x, y: colAt.position.y, rot: colAt.rotationDeg ?? 0, section: text(col, "struct.section") },
-    anchors: { ...anchorAt, t: r3(plateT), hole, rod: rodDia, emb: embMm, rods: pattern.rods, weld: weldMm },
+    column: { id: col.id, level: colAt.levelId, off: colAt.offsetMm ?? 0, x: colAt.position.x, y: colAt.position.y, rot: colAt.rotationDeg ?? 0, section: columnSection(find, col) },
+    anchors: { ...anchorAt, level: levelId, support: footingId, column: col.id, rodMaterial: String(values[ANCHOR_KEYS.rodMaterial]), plateMaterial: String(values[ANCHOR_KEYS.plateMaterial]), t: r3(plateT), hole, rod: rodDia, emb: embMm, rods: pattern.rods, weld: weldMm },
   });
   commands.push({
     type: "set_element_values",
     elementIds: [footingId],
     values: {
-      "struct.footing_thickness_mm": thicknessMm,
+      ...(!scheduled ? { "struct.footing_thickness_mm": thicknessMm } : {}),
       [PAD_DESIGN_KEYS.bars]: bars,
       [PAD_DESIGN_KEYS.designId]: detail.designId,
       [PAD_DESIGN_KEYS.revision]: detail.revision,
@@ -507,9 +569,19 @@ export function padStaleOf(find: FindElement, footingId: string, opts: { readonl
   const anchorId = text(ftg, PAD_DESIGN_KEYS.anchorAssembly);
   const supports = (ftg as { supports?: readonly string[] }).supports ?? [];
   const columnId = opts.column ?? supports[0] ?? null;
-  const current = padGeometryDigest(find, ftg.id, columnId, anchorId);
   const reasons: string[] = [];
-  if (anchorId && !find(anchorId)) reasons.push(`The anchor assembly ${anchorId} the design wrote is not in the model (or the script's reads).`);
+  let current: string | null;
+  try {
+    current = padGeometryDigest(find, ftg.id, columnId, anchorId);
+  } catch (error) {
+    if (!(error instanceof PadModelError)) throw error;
+    return { footing: ftg.id, designed: true, stale: true, reasons: [error.message], stored, currentGeometryDigest: null };
+  }
+  const col = columnId ? find(columnId) : undefined;
+  const seat = col ? seatIssue(ftg, col) : "The supported column is missing.";
+  if (seat) reasons.push(seat);
+  const anchor = anchorId ? find(anchorId) : undefined;
+  if (anchorId && (!anchor || !isLiveElement(anchor))) reasons.push(`The anchor assembly ${anchorId} the design wrote is not in the model (or the script's reads).`);
   if (current !== stored.geometryDigest) reasons.push("The footing, the column or the anchor assembly changed since the design was written.");
   if (opts.fingerprint !== undefined && opts.fingerprint !== stored.fingerprint) reasons.push("The inputs differ from the ones the stored design was run on.");
   return { footing: ftg.id, designed: true, stale: reasons.length > 0, reasons: reasons.length ? reasons : ["The stored design matches the model."], stored, currentGeometryDigest: current };

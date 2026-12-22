@@ -70,7 +70,7 @@ import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
 import { EXCLUDE_WALL_DEVICE_TRIAL, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
-import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
+import { DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
   CIVIL_CLASS,
@@ -116,7 +116,7 @@ import {
   stormProfileHydraulicSeries,
 } from "@permitzip/bim-pack-civil";
 import { LIGHTING_FIXTURE_SCHEDULE, conduitInternalAreas, conduitOutsideDiameterMm, evaluateEgressPhotometrics, evaluateNormalPhotometrics } from "@permitzip/bim-pack-electrical";
-import { convert, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
+import { convert, measureIn, parseQuantity, PROFILE_METRIC_MM, to } from "@permitzip/bim-units";
 import { SCHOOL_LIGHTING_2020, SPACE_USE_RATE_TARGETS, spaceUseCatalog, spaceUseRateTargets, standardNoteParagraphs } from "@permitzip/bim-library";
 import {
   AIR_DEVICE_SCHEDULE,
@@ -249,8 +249,10 @@ import { FOOTING_BODIES_GROUP, showcaseFootingBodies, showcaseFootingBodiesSheet
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { FOUNDATION_ANCHORS_GROUP, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
+import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
 import { showcaseBeamEndStretch, showcaseBeamEndStretchMembers, showcaseBeamEndStretchSheet } from "./showcase-beam-end-stretch";
 import { showcaseSlabTypes } from "./showcase-slab-types";
+import { FOUNDATION_TYPES_GROUP, showcaseFoundationTypes } from "./showcase-foundation-types";
 import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-symbols";
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
@@ -978,8 +980,10 @@ function buildShowcase(modelId: string): ModelState {
           label: "Summer 0.4% Peak Enthalpy (DOAS)",
           season: "summer",
           basis: "peak_enthalpy",
-          dryBulbC: Number(convert(90, "degF", "degC").toFixed(2)),
-          enthalpyKJPerKg: 92,
+          // Richmond Intl AP (WMO 724010), 0.4% enthalpy, its mean coincident dry bulb and daily range.
+          dryBulbC: 32,
+          enthalpyKJPerKg: 80.2,
+          dailyRangeC: 10.4,
           month: 7,
           day: 21,
           windSpeedMPerS: Number(convert(7.5, "mph", "m/s").toFixed(2)),
@@ -3658,7 +3662,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_viewport", viewportId: "vp-sched-doors", sheetId: "sheet-a103", viewId: "view-sched-doors", center: { x: 225, y: 420 } },
     {
       type: "create_text_note", itemId: "note-a103-resize", ownerId: "sheet-a103",
-      at: { x: 125, y: 569 }, width: 215, textSize: 2.5,
+      at: { x: 125, y: 581 }, width: 215, textSize: 2.5,
       paragraphs: [{ runs: [{ text: "Preview resize-door with showcase set to true on a copy. Compare D102 in the door schedule after approval. Its mark, centre and wall stay the same." }] }],
     },
     { type: "place_viewport", viewportId: "vp-sched-windows", sheetId: "sheet-a103", viewId: "view-sched-windows", center: { x: 605, y: 175 } },
@@ -3833,7 +3837,7 @@ function buildShowcase(modelId: string): ModelState {
       type: "create_view", viewId: "view-sched-footings", name: "Footing and Pile Cap Schedule", viewType: "schedule",
       props: {
         discipline: "structure",
-        // Keep the S-601, S-505, S-508, S-603, S-520, S-521, S-526 and S-527 studies off S-101 even if their footing marks change.
+        // Keep separate study groups off S-101 regardless of their footing marks or types.
         scheduleV2: {
           ...FOOTING_SCHEDULE,
           filters: [
@@ -3847,6 +3851,7 @@ function buildShowcase(modelId: string): ModelState {
             { path: "group_id", op: "not_equals", value: ANCHORAGE_GROUP },
             { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP },
             { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP },
+            { path: "group_id", op: "not_equals", value: FOUNDATION_TYPES_GROUP },
           ],
         },
       },
@@ -7278,6 +7283,39 @@ function buildShowcase(modelId: string): ModelState {
     },
   ]);
 
+  // A synthetic worksheet, kept separate from the building's own exit design.
+  const exitMm = (value: number) => measure("length", value, "mm");
+  const exitReading = (value: number, verified: boolean) => ({ value: exitMm(value), verified, source: "Synthetic field log S-69" });
+  const exitReview = evaluateExitWidth({
+    criteria: {
+      source: "Station 0 synthetic worksheet W-69", maxCreditShare: 0.5,
+      maxRise: exitMm(175), minRun: exitMm(270), qualifyingStairPerPerson: exitMm(7),
+      otherStairPerPerson: exitMm(9), levelPerPerson: exitMm(5.5),
+    },
+    exits: ["A", "B"].map((id) => ({
+      id, kind: "stair", minimum: exitMm(1050), rise: exitReading(170, id === "A"),
+      run: exitReading(300, true), clearWidth: exitReading(1130, true),
+    })),
+    scenarios: [{ name: "Day", occupants: 160, assigned: { A: 80, B: 80 } }],
+  });
+  const dayScenario = exitReview.scenarios.find((scenario) => scenario.name === "Day");
+  if (!dayScenario) throw new Error("showcase: missing Day scenario for the exit width exercise");
+  const exitRows = dayScenario.rows.map((row) => {
+    const details = row.demand && row.credited && row.perPerson
+      ? `${measureIn(row.perPerson, "mm")} mm/person needs ${measureIn(row.demand, "mm")} mm, credited ${measureIn(row.credited, "mm")} mm. ${row.message}`
+      : row.message;
+    return { runs: [{ text: `Stair ${row.id} (${row.assigned} people) — ${details}` }] };
+  });
+  m = runCmds(m, [{
+    type: "create_text_note", itemId: "note-g024-exit-width", ownerId: "sheet-g024-plot", at: { x: 28, y: 145 }, width: 290, textSize: 3.9,
+    paragraphs: [
+      { runs: [{ text: "STATION 0 • EXIT WIDTH EXERCISE", bold: true }] },
+      { runs: [{ text: exitReview.source + ". Each stair can credit at most half the demand. Stair B has an unverified riser." }] },
+      ...exitRows,
+      { runs: [{ text: "Run the exit-width example for both occupant scenarios. " + exitReview.review }] },
+    ],
+  }]);
+
   m = runCmds(m, [
     { type: "create_sheet", sheetId: "sheet-g023-audience", number: "G-023", name: "ISSUE AUDIENCE PREFLIGHT",
       discipline: "general", group: "Coordination", sortOrder: 811, titleBlock: "ansi_b_mutinybim" },
@@ -8142,6 +8180,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseBeamEndStretchMembers());
   m = runCmds(m, showcaseBeamEndStretch(m));
   m = runCmds(m, showcaseBeamEndStretchSheet(m));
+  // S-526: a typical detail drawn once, saved as a reusable drawing (captureDetailAssembly) and placed again.
+  m = runCmds(m, showcaseTypicalDetailSource());
+  m = runCmds(m, showcaseTypicalDetailSheet(m));
   // S-508 (#1513): a post standing on a beam, named in a warning, beside posts on posts and on footings.
   m = runCmds(m, showcasePostOnBeam());
   // S-509: the compact structural annotation (beam keys, reference TOS, moment ends, column and footing annotations).
@@ -8152,10 +8193,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnchorageSheet(m));
   // S-524: slab types (mark, thickness, reinforcement), model-linked slab notes or a type key, the legend and thickness detail by type.
   m = runCmds(m, showcaseSlabTypes());
+  // S-527: foundation construction types, one schedule row per type, the type marks on the plan, and the concrete quantity summary.
+  m = runCmds(m, showcaseFoundationTypes());
   // S-525: deck and reinforcement plan symbols (bare deck, composite deck, negative-moment note), one linked to a slab and one manual.
   m = runCmds(m, showcasePlanSymbolSlab());
   m = runCmds(m, showcasePlanSymbols(m));
-  // S-526 and S-527: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
+  // S-528 and S-529: a pad footing, base plate and anchor rods designed by struct.pad_footing_assembly under a W and under a rectangular HSS column, applied in place, with stored calc records and calc sheets.
   m = runCmds(m, showcasePadFootingMembers());
   m = runCmds(m, showcasePadFootingDesign(m));
   m = runCmds(m, showcasePadFootingSheet(m));
@@ -8972,13 +9015,15 @@ function buildShowcase(modelId: string): ModelState {
       "architecture.keep_out_operator_side": "right",
     } },
     { type: "create_element", elementId: "showcase-ohdoor-wall", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 5000 }, placement: { kind: "line", start: pt(100000, 50000), end: pt(112000, 50000) } },
-    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "create_hosted", elementId: "showcase-ohdoor-door", kind: "opening", openingType: "door", mark: "OH-1", hostId: "showcase-ohdoor-wall", s: 6000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP", "opening.cut_start_mm": 40, "opening.cut_end_mm": 75, "opening.cut_above_mm": 90 } },
     { type: "set_element_class", elementIds: ["showcase-ohdoor-door"], classId: "arch.sectional_door" },
+    { type: "create_hosted", elementId: "showcase-ohdoor-control", kind: "opening", openingType: "door", mark: "OH-2", hostId: "showcase-ohdoor-wall", s: 10000, side: 1, typeId: "showcase-ohdoor-high-lift", size: { widthMm: 3000, heightMm: 2400 }, values: { "architecture.door_operation": "ROLLINGUP" } },
+    { type: "set_element_class", elementIds: ["showcase-ohdoor-control"], classId: "arch.sectional_door" },
     { type: "route_run", idPrefix: "showcase-ohdoor-duct", levelId: "L1", domain: "duct", size: { shape: "rect", width: 600, height: 400 }, elevationMm: 3300, insulation: null, system: { id: OVERHEAD_DOOR_SUPPLY_SYSTEM, kind: "supply_air", name: "Supply air" }, points: [pt(104300, 51000), pt(107700, 51000)] },
     // A coordination plan must show the overhead run. The architectural
     // floor-plan template deliberately hides it. Cut through the right track.
     { type: "create_view", viewId: "view-ohdoor-high-lift", name: "Overhead duct at door OH-1", viewType: "floor_plan",
-      crop: { min: pt(102200, 48100), max: pt(109800, 54300) },
+      crop: { min: pt(103700, 48100), max: pt(112300, 54300) },
       props: { level: "Level 1", scale: 24, discipline: "mechanical", viewTopMm: 5000, cutHeightMm: 1200, visualStyle: "hidden_line" } },
     { type: "create_view", viewId: "view-ohdoor-track-section", name: "OH-1 • Section through the track", viewType: "section",
       crop: { min: pt(0, -300), max: pt(4000, 4400) },
@@ -8996,6 +9041,7 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "HEIGHTS ABOVE GARAGE FLOOR", bold: true }] },
       { runs: [{ text: "Headroom limit   3300 mm     /     Bottom of duct   3100 mm" }] },
       { runs: [{ text: "Top of track   3030 mm     /     Door head   2400 mm" }] },
+      { runs: [{ text: "Both doors are 3000 × 2400 mm. OH-1 has 40 mm left, 75 mm right and 90 mm head lining. OH-2 fits its opening without lining." }] },
     ] },
   ]);
 

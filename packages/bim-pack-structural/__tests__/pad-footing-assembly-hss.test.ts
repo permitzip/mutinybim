@@ -10,7 +10,7 @@
  *
  * Expected numbers are worked by hand in the comments. Synthetic data only.
  */
-import { designPadAssembly, padFootingAssemblyInputSchema, parseHssDesignation, PAD_METHODS, type PadAssemblyDetail } from "../src";
+import { designPadAssembly, padFootingAssemblyInputSchema, parseHssDesignation, PAD_METHODS, type PadAssemblyDetail, type PadMethodRegistry } from "../src";
 
 type Input = Parameters<typeof padFootingAssemblyInputSchema.parse>[0];
 
@@ -34,6 +34,9 @@ const BASE = {
 
 const run = (column: Record<string, unknown> = BASE.column, extra: Record<string, unknown> = {}): PadAssemblyDetail =>
   designPadAssembly(padFootingAssemblyInputSchema.parse({ ...BASE, column, ...extra } as Input));
+/** The method registry with every method marked confirmed, as pad-footing-assembly.test.ts does: the PASS path. */
+const CONFIRMED = Object.fromEntries(Object.entries(PAD_METHODS).map(([id, m]) => [id, { ...m, evidence: m.evidence === "unconfirmed" ? "secondary" : m.evidence }])) as unknown as PadMethodRegistry;
+const confirmedRun = (): PadAssemblyDetail => designPadAssembly(padFootingAssemblyInputSchema.parse({ ...BASE } as Input), { methods: CONFIRMED });
 const check = (r: PadAssemblyDetail, key: string) => {
   const c = r.checks.find((x) => x.key === key);
   if (!c) throw new Error(`no check ${key}: ${r.checks.map((x) => x.key).join(", ")}`);
@@ -92,12 +95,13 @@ describe("pad footing assembly under an HSS8X8X1/2", () => {
     expect(check(r, "bearing:S").demand).toBeCloseTo(2971.3, 0);
   });
 
-  it("passes with today's method registry: no method it uses is unconfirmed", () => {
+  it("adds no unconfirmed method of its own: it is UNVERIFIED only for the erection check a W pad also leaves open, and PASS once that is confirmed", () => {
     const used = r.checks.flatMap((c) => c.methods);
-    expect(used.filter((x) => x.evidence === "unconfirmed")).toEqual([]);
+    expect([...new Set(used.filter((x) => x.evidence === "unconfirmed").map((x) => x.id))]).toEqual(["osha_erection"]);
     expect(used.map((x) => x.id)).toEqual(expect.arrayContaining(["dg1_thickness_hss", "hss_wall"]));
     expect(r.unsupported).toEqual([]);
-    expect(r.status).toBe("PASS");
+    expect(r.status).toBe("UNVERIFIED");
+    expect(confirmedRun().status).toBe("PASS");
   });
 
   it("gives the same result from shape HSS with the dimensions typed in", () => {
@@ -108,7 +112,8 @@ describe("pad footing assembly under an HSS8X8X1/2", () => {
 
   it("auto-designs a plate, rods and footing for the tube", () => {
     const auto = designPadAssembly(padFootingAssemblyInputSchema.parse({ ...BASE, mode: "auto", footing: { cover: 3 }, plate: { grout_thickness: 1.5 }, anchors: { diameter: 0.75, embedment: 12, hole_diameter: 1.3125, shear_transfer: "friction" } } as Input));
-    expect(auto.status).toBe("PASS");
+    expect(auto.status).toBe("UNVERIFIED");
+    expect(auto.checks.filter((c) => c.status === "fail")).toEqual([]);
     // The rods clear the 8 in. tube along N.
     expect(auto.design?.anchors.spacingN ?? 0).toBeGreaterThan(8);
   });

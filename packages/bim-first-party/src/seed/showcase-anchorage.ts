@@ -112,9 +112,9 @@ export function showcaseAnchorage(): readonly Command[] {
   return [...footings, ...assemblies];
 }
 
-/** S-526 and S-527 design their own base plates; keep them off these schedules, as S-101 keeps each study's footings off its own. */
-const offS526 = { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP } as const;
-const offS527 = { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP } as const;
+/** S-528 and S-529 design their own base plates; keep them off these schedules, as S-101 keeps each study's footings off its own. */
+const offS528 = { path: "group_id", op: "not_equals", value: PAD_DESIGN_GROUP } as const;
+const offS529 = { path: "group_id", op: "not_equals", value: PAD_HSS_GROUP } as const;
 
 /** The plan, the section, both schedules and sheet S-521. Run after `showcaseAnchorage`. */
 export function showcaseAnchorageSheet(model: ModelState): readonly Command[] {
@@ -145,8 +145,8 @@ export function showcaseAnchorageSheet(model: ModelState): readonly Command[] {
         section: { start: at(-3, 0.25), end: at(19, 0.25), depthMm: 1 * FT, direction: 1, referencingViewId: ANCHORAGE_PLAN_VIEW, showInDisciplines: ["structure"] },
       },
     },
-    { type: "create_view", viewId: ANCHORAGE_ROD_SCHEDULE_VIEW, name: "Anchor Rod Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...ANCHOR_ROD_SCHEDULE, filters: [...(ANCHOR_ROD_SCHEDULE.filters ?? []), offS526, offS527] } } },
-    { type: "create_view", viewId: ANCHORAGE_PLATE_SCHEDULE_VIEW, name: "Base Plate Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BASE_PLATE_SCHEDULE, filters: [...(BASE_PLATE_SCHEDULE.filters ?? []), offS526, offS527] } } },
+    { type: "create_view", viewId: ANCHORAGE_ROD_SCHEDULE_VIEW, name: "Anchor Rod Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...ANCHOR_ROD_SCHEDULE, filters: [...(ANCHOR_ROD_SCHEDULE.filters ?? []), offS528, offS529] } } },
+    { type: "create_view", viewId: ANCHORAGE_PLATE_SCHEDULE_VIEW, name: "Base Plate Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BASE_PLATE_SCHEDULE, filters: [...(BASE_PLATE_SCHEDULE.filters ?? []), offS528, offS529] } } },
     { type: "create_sheet", sheetId: ANCHORAGE_SHEET, number: "S-521", name: "BASE PLATES AND ANCHOR RODS", discipline: "structure", group: "Structural", sortOrder: 366 },
     { type: "place_viewport", viewportId: "vp-s521-plan", sheetId: ANCHORAGE_SHEET, viewId: ANCHORAGE_PLAN_VIEW, center: { x: 220, y: 300 } },
     { type: "place_viewport", viewportId: "vp-s521-section", sheetId: ANCHORAGE_SHEET, viewId: ANCHORAGE_SECTION_VIEW, center: { x: 220, y: 120 } },

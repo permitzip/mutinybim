@@ -8,10 +8,10 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
-- [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design (mode "auto") or check (mode "check") one isolated pad footing under a steel W or rectangular/square HSS column on a base plate with four cast-in anchor rods, from engineer-supplied labelled service and strength reaction sets (compression or uplift, Vx, Vy, Mx, My, torsion kept together), runs the `struct.pad_footing_assembly` calc and returns its result.
-- [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a `structural.padFootingAssembly` input from model elements: the column's section, its turn on the footing and any offset from the footing centre; with a footing (mode "check", the default then) its plan size, thickness and stored bars as locks; with an anchor assembly its plate, rod diameter, hole, 2 × 2 spacing and embedment (hef = embedment below the plate less the grout).
-- [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a pad footing assembly result to the model: the footing's size and thickness and a bottom-bar note (no rebar elements), and a base plate assembly at the column (created, or updated with `anchorAssembly`) with the plate, holes, rods and embedment, linked to the column and the footing.
-- [`structural.padFootingAssemblyStale`](#structuralpadfootingassemblystale): Whether the pad footing assembly design stored on a footing still matches the model: stale when the footing, its column or its anchor assembly changed since the design was written (geometry digest), or when `input` differs from the inputs it was run on (fingerprint).
+- [`structural.padFootingAssembly`](#structuralpadfootingassembly): Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED).
+- [`structural.padFootingAssemblyFromModel`](#structuralpadfootingassemblyfrommodel): Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly.
+- [`structural.applyPadFootingAssembly`](#structuralapplypadfootingassembly): Write a calculated pad, bottom-bar note, linked base plate and rods.
+- [`structural.padFootingAssemblyStale`](#structuralpadfootingassemblystale): Compare the stored design with the footing, column and assembly.
 
 ## structural.loadCriteria
 
@@ -115,7 +115,7 @@ export default defineScript({
 
 ## structural.padFootingAssembly
 
-Design (mode "auto") or check (mode "check") one isolated pad footing under a steel W or rectangular/square HSS column on a base plate with four cast-in anchor rods, from engineer-supplied labelled service and strength reaction sets (compression or uplift, Vx, Vy, Mx, My, torsion kept together), runs the `struct.pad_footing_assembly` calc and returns its result. Imperial or SI (`units`). Checks: gross or net soil bearing with footing and soil weight and separate dead and live surcharge, sliding (friction, passive only when elected), uplift and overturning, punching on the plate's critical section, one-way shear and flexure both ways, minimum steel, spacing, development, rod head clearance; AISC J8 concrete bearing, DG1 plate thickness, rod clearances and plate edges, hole size, J2.4 minimum weld and weld strength; shear by friction or by the rods (never both); ACI 318-19 Chapter 17 steel tension and shear, breakout in tension and shear, pullout, side-face blowout, pryout and interaction, Table 17.9.2(a) spacing and edges and the OSHA 1926.755 four-rod and erection-load minimums even with no tension. In auto mode every value given is a lock (a manual override); the rest is sized: plan for bearing and stability, thickness for shear, punching and rod embedment, bars from the preference list, plate for bearing and fit, plate thickness, weld, rod diameter. Status: FAIL, INCOMPLETE INPUTS, UNSUPPORTED (base moment, torsion, uplift top bars, eccentric column, shear lug, non-W column, other rod layouts), UNVERIFIED (a method, table row or input such as catalogue column dimensions not yet confirmed) or PASS; never PASS with a missing, unsupported or unconfirmed check. `detail` holds the design, every check with demand, capacity, basis and evidence, the governing check, the auto-design log and a sha384 fingerprint. Read only.
+Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.
 
 ```ts
 padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult
@@ -148,9 +148,8 @@ Topics: structural, foundation, pad footing, spread footing, isolated footing, b
  *    picked from #5 to #9, the plate grown to fit the rods, its thickness
  *    set by Design Guide 1. Moment and shear sections are at the column face
  *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
- *    the ACI 318-19 13.2.7 plate-midway section). The status is PASS only when
- *    every check passes, every method used is confirmed against its source and
- *    no input is missing.
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
  * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
  *    and a base plate assembly with the rods, linked to both; the run's
  *    status, fingerprint and a geometry digest are stored on the footing, and
@@ -237,7 +236,7 @@ export default defineScript({
 
 ## structural.padFootingAssemblyFromModel
 
-Build a `structural.padFootingAssembly` input from model elements: the column's section, its turn on the footing and any offset from the footing centre; with a footing (mode "check", the default then) its plan size, thickness and stored bars as locks; with an anchor assembly its plate, rod diameter, hole, 2 × 2 spacing and embedment (hef = embedment below the plate less the grout). Reactions, soil and materials come from `base`, the engineer's input, which wins over anything read. The gravity load path is not used for reactions. Read only. Include the column, footing and assembly ids in `reads.ids`.
+Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly. Check mode reads plan size, type or instance thickness, bars, plate and rods. Supply reactions, soil and materials in base. Include the element ids and referenced types in reads.ids, or include element_type in reads.kinds with the required elements. Read only.
 
 ```ts
 padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult
@@ -270,9 +269,8 @@ Topics: structural, pad footing, base plate, anchor rods, model, recheck, from m
  *    picked from #5 to #9, the plate grown to fit the rods, its thickness
  *    set by Design Guide 1. Moment and shear sections are at the column face
  *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
- *    the ACI 318-19 13.2.7 plate-midway section). The status is PASS only when
- *    every check passes, every method used is confirmed against its source and
- *    no input is missing.
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
  * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
  *    and a base plate assembly with the rods, linked to both; the run's
  *    status, fingerprint and a geometry digest are stored on the footing, and
@@ -359,7 +357,7 @@ export default defineScript({
 
 ## structural.applyPadFootingAssembly
 
-Write a pad footing assembly result to the model: the footing's size and thickness and a bottom-bar note (no rebar elements), and a base plate assembly at the column (created, or updated with `anchorAssembly`) with the plate, holes, rods and embedment, linked to the column and the footing. Creates a footing under the column when none is given. An existing footing whose plan size changes is resized in place (it takes a `Pad footing size` element type with the design's width and depth) and keeps its id, values, anchor, supports, phases and group; it is refused when the footing has its own outline or another element type, or with `allowFootingResize: false`. Stores the run's design id, revision, status, fingerprint, calc version, a geometry digest and the chosen sizes (`struct.pad_design_sizes`) on the footing; writing a design never makes it pass, and any later edit makes it stale. It also stores the full calc record (`struct.pad_calc_record`: the whole input, every check's demand and capacity, governing check, unsupported and missing items, methodology, links and time; `storeRecord: false` skips it), which survives save and reopen. In the editor, select the footing and use Structural › Design pad footing…, or place the `struct.pad_footing_assembly` calc sheet on it: the sheet reads the stored record, rechecks the model as it is in check mode and marks the design STALE where the sizes changed.
+Write a calculated pad, bottom-bar note, linked base plate and rods. Omit footing to create one. An existing pad must support that column alone, with matching orientation and elevation. Include referenced types in the read. A scheduled foundation needs a matching pad type first. Check the calculated bars against the schedule. Set allowFootingResize to false to prevent resizing. The stored calculation keeps the original status and survives reopening unless storeRecord is false.
 
 ```ts
 applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult
@@ -392,9 +390,8 @@ Topics: structural, pad footing, base plate, anchor rods, apply, write, model, e
  *    picked from #5 to #9, the plate grown to fit the rods, its thickness
  *    set by Design Guide 1. Moment and shear sections are at the column face
  *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
- *    the ACI 318-19 13.2.7 plate-midway section). The status is PASS only when
- *    every check passes, every method used is confirmed against its source and
- *    no input is missing.
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
  * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
  *    and a base plate assembly with the rods, linked to both; the run's
  *    status, fingerprint and a geometry digest are stored on the footing, and
@@ -481,7 +478,7 @@ export default defineScript({
 
 ## structural.padFootingAssemblyStale
 
-Whether the pad footing assembly design stored on a footing still matches the model: stale when the footing, its column or its anchor assembly changed since the design was written (geometry digest), or when `input` differs from the inputs it was run on (fingerprint). A stale design keeps no status: recheck it with `padFootingAssemblyFromModel` (mode "check") and `padFootingAssembly`. Read only.
+Compare the stored design with the footing, column and assembly. Include the footing type in the read. Supply input to check the saved inputs too. If stale, rebuild the input with padFootingAssemblyFromModel and recheck with padFootingAssembly. Read only.
 
 ```ts
 padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult
@@ -514,9 +511,8 @@ Topics: structural, pad footing, stale, recheck, fingerprint, revision, manual e
  *    picked from #5 to #9, the plate grown to fit the rods, its thickness
  *    set by Design Guide 1. Moment and shear sections are at the column face
  *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
- *    the ACI 318-19 13.2.7 plate-midway section). The status is PASS only when
- *    every check passes, every method used is confirmed against its source and
- *    no input is missing.
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
  * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
  *    and a base plate assembly with the rods, linked to both; the run's
  *    status, fingerprint and a geometry digest are stored on the footing, and

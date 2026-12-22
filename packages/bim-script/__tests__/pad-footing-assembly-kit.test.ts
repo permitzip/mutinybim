@@ -65,10 +65,10 @@ describe("structural.padFootingAssembly through the kit", () => {
       footingId = applied.footing;
       anchorId = applied.anchorAssembly;
     });
-    expect(designedStatus).toBe("PASS");
+    expect(designedStatus).toBe("UNVERIFIED");
     const ftg = log.head.elements[footingId]!;
     const values = (ftg as { values?: Record<string, unknown> }).values ?? {};
-    expect(values["struct.pad_design_status"]).toBe("PASS");
+    expect(values["struct.pad_design_status"]).toBe("UNVERIFIED");
     expect(String(values["struct.pad_design_fingerprint"])).toMatch(/^sha384:/);
     expect(JSON.parse(String(values["struct.pad_design_sizes"]))).toMatchObject({ u: "imperial", da: 0.75 });
     const a = readAnchorAssembly(log.head.elements[anchorId]!)!;
@@ -79,7 +79,7 @@ describe("structural.padFootingAssembly through the kit", () => {
     // The full calc record is in the model: the whole input, every check, the links and the time.
     const stored = padCalcRecordFor(log.head, footingId);
     expect(stored).not.toBeNull();
-    expect(stored?.status).toBe("PASS");
+    expect(stored?.status).toBe("UNVERIFIED");
     expect(stored?.columnId).toBe("c1");
     expect(stored?.anchorAssemblyId).toBe(anchorId);
     expect(stored?.input).toMatchObject({ design_id: "C1-PAD", soil: { allowable_bearing: 3000 }, code: { critical_section: "column_face", size_effect: true } });
@@ -92,7 +92,7 @@ describe("structural.padFootingAssembly through the kit", () => {
     expect(padCalcRecordFor(reopened.head, footingId)).toEqual(stored);
     const sheet = padAssemblySheetSpec(reopened.head, { subjectId: footingId, options: {} });
     if ("refused" in sheet) throw new Error(sheet.refused);
-    expect(sheet.title).toContain("PASS");
+    expect(sheet.title).toContain("UNVERIFIED");
     expect(sheet.title).not.toContain("STALE");
 
     // Checking the applied design against the model as it stands passes: every size reads back exactly.
@@ -101,7 +101,7 @@ describe("structural.padFootingAssembly through the kit", () => {
       const fromModel = structural.padFootingAssemblyFromModel(ctx, { column: "c1", footing: footingId, anchorAssembly: anchorId, base: INPUT, mode: "check" });
       asApplied = structural.padFootingAssembly(ctx, fromModel.input).status;
     });
-    expect(asApplied).toBe("PASS");
+    expect(asApplied).toBe("UNVERIFIED");
 
     // A hand edit after reopening: the footing cut to 12 in.
     const log2 = reopened;
@@ -129,13 +129,15 @@ describe("structural.padFootingAssembly through the kit", () => {
     const log = new Log(empty());
     log.ok({ type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 });
     let footingId = "";
+    // Keep a common plate thickness so resizing the plan leaves the column bearing on its plate.
+    const fixedPlate = { ...INPUT, plate: { grout_thickness: 1.5, thickness: 1.25 } };
     await apply(log, (ctx) => {
       const column = building.column(ctx, { id: "c1", level: "L1", at: { x: ft(10), y: ft(20) }, section: "W10X33", height: ft(12), mark: "C1" });
-      footingId = structural.applyPadFootingAssembly(ctx, { column, result: structural.padFootingAssembly(ctx, INPUT), mark: "F1", savedAt: "2026-12-21T12:00:00.000Z" }).footing;
+      footingId = structural.applyPadFootingAssembly(ctx, { column, result: structural.padFootingAssembly(ctx, fixedPlate), mark: "F1", savedAt: "2026-12-21T12:00:00.000Z" }).footing;
     });
     const before = log.head.elements[footingId] as unknown as { size: { x: number; y: number }; supports?: string[]; values?: Record<string, unknown> };
     // A heavier column needs a bigger footing: apply the new design onto the same footing.
-    const heavier = { ...INPUT, reactions: [{ id: "S", label: "s", level: "service" as const, compression: 200 }, { id: "U", label: "u", level: "strength" as const, compression: 280 }] };
+    const heavier = { ...fixedPlate, reactions: [{ id: "S", label: "s", level: "service" as const, compression: 200 }, { id: "U", label: "u", level: "strength" as const, compression: 280 }] };
     await apply(log, (ctx) => {
       structural.applyPadFootingAssembly(ctx, { column: "c1", footing: footingId, anchorAssembly: String(before.values?.["struct.pad_design_anchor_assembly"]), result: structural.padFootingAssembly(ctx, heavier), savedAt: "2026-12-21T12:05:00.000Z" });
     });

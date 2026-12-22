@@ -3,7 +3,7 @@ import { PAD_ASSEMBLY_SHEET_ID, designPadAssembly, padApplyPlan, padFootingAssem
 import { commandSchema, type Command, type ModelState } from "@permitzip/bim-kernel";
 
 /**
- * S-526: a pad footing, base plate and four anchor rods designed by
+ * S-528: a pad footing, base plate and four anchor rods designed by
  * `struct.pad_footing_assembly` and applied to the model, with the calc sheet.
  *
  * A W10X33 gravity column stands on a 5 ft square, 18 in. pad. Auto Design
@@ -14,7 +14,7 @@ import { commandSchema, type Command, type ModelState } from "@permitzip/bim-ker
  * assembly created on it, and the full calc record stored in the model. The
  * sheet's calc block reads that record and rechecks the model as it stands.
  *
- * S-527 runs the same study under an HSS8X8X1/2 column: the footing and
+ * S-529 runs the same study under an HSS8X8X1/2 column: the footing and
  * anchor checks are the W's, the plate uses DG1's HSS cantilevers (0.95 times
  * the tube both ways, no λn') and the weld runs on the tube's flat faces.
  *
@@ -27,17 +27,17 @@ const IN = 25.4;
 const X0 = 660_000;
 const Y0 = 420_000;
 
-export const PAD_DESIGN_SHEET = "sheet-s526";
-export const PAD_DESIGN_GROUP = "group-s526-pad-design";
-export const PAD_DESIGN_PLAN_VIEW = "view-s526-plan";
-export const PAD_DESIGN_COLUMN = "s526-col";
-export const PAD_DESIGN_FOOTING = "s526-ftg";
+export const PAD_DESIGN_SHEET = "sheet-s528";
+export const PAD_DESIGN_GROUP = "group-s528-pad-design";
+export const PAD_DESIGN_PLAN_VIEW = "view-s528-plan";
+export const PAD_DESIGN_COLUMN = "s528-col";
+export const PAD_DESIGN_FOOTING = "s528-ftg";
 
 /** The engineer's inputs for the demonstration (synthetic). */
 export const PAD_DESIGN_INPUT: PadFootingAssemblyInput = {
   units: "imperial",
   mode: "auto",
-  design_id: "F526-PAD",
+  design_id: "F528-PAD",
   revision: "A",
   project: "Showcase (synthetic)",
   reactions: [
@@ -51,17 +51,17 @@ export const PAD_DESIGN_INPUT: PadFootingAssemblyInput = {
   anchors: { diameter: 0.75, embedment: 12, hole_diameter: 1.3125, shear_transfer: "friction" },
 };
 
-/** S-527: the same study under a rectangular HSS column. */
-export const PAD_HSS_SHEET = "sheet-s527";
-export const PAD_HSS_GROUP = "group-s527-pad-design";
-export const PAD_HSS_PLAN_VIEW = "view-s527-plan";
-export const PAD_HSS_COLUMN = "s527-col";
-export const PAD_HSS_FOOTING = "s527-ftg";
+/** S-529: the same study under a rectangular HSS column. */
+export const PAD_HSS_SHEET = "sheet-s529";
+export const PAD_HSS_GROUP = "group-s529-pad-design";
+export const PAD_HSS_PLAN_VIEW = "view-s529-plan";
+export const PAD_HSS_COLUMN = "s529-col";
+export const PAD_HSS_FOOTING = "s529-ftg";
 
 /** The HSS study's inputs: the W study's reactions, soil and materials, an HSS8X8X1/2 column (synthetic). */
-export const PAD_HSS_INPUT: PadFootingAssemblyInput = { ...PAD_DESIGN_INPUT, design_id: "F527-PAD", column: { section: "HSS8X8X1/2" } };
+export const PAD_HSS_INPUT: PadFootingAssemblyInput = { ...PAD_DESIGN_INPUT, design_id: "F529-PAD", column: { section: "HSS8X8X1/2" } };
 
-/** One pad study on its own sheet: S-526 under a W column, S-527 under a rectangular HSS. */
+/** One pad study on its own sheet: S-528 under a W column, S-529 under a rectangular HSS. */
 interface PadStudy {
   readonly n: string;
   readonly x0: number;
@@ -78,20 +78,20 @@ interface PadStudy {
   readonly input: PadFootingAssemblyInput;
 }
 
-const W_STUDY: PadStudy = { n: "526", x0: X0, column: PAD_DESIGN_COLUMN, footing: PAD_DESIGN_FOOTING, sheet: PAD_DESIGN_SHEET, group: PAD_DESIGN_GROUP, view: PAD_DESIGN_PLAN_VIEW, sheetName: "PAD FOOTING AND BASE PLATE", sortOrder: 370, section: "W10X33", typeId: "type-col-w10x33", sizeMm: 254, input: PAD_DESIGN_INPUT };
-const HSS_STUDY: PadStudy = { n: "527", x0: X0 + 40 * FT, column: PAD_HSS_COLUMN, footing: PAD_HSS_FOOTING, sheet: PAD_HSS_SHEET, group: PAD_HSS_GROUP, view: PAD_HSS_PLAN_VIEW, sheetName: "PAD FOOTING ON AN HSS COLUMN", sortOrder: 371, section: "HSS8X8X1/2", typeId: "type-col-hss8x8x1-2", sizeMm: 203, input: PAD_HSS_INPUT };
+const W_STUDY: PadStudy = { n: "528", x0: X0, column: PAD_DESIGN_COLUMN, footing: PAD_DESIGN_FOOTING, sheet: PAD_DESIGN_SHEET, group: PAD_DESIGN_GROUP, view: PAD_DESIGN_PLAN_VIEW, sheetName: "PAD FOOTING AND BASE PLATE", sortOrder: 372, section: "W10X33", typeId: "type-col-w10x33", sizeMm: 254, input: PAD_DESIGN_INPUT };
+const HSS_STUDY: PadStudy = { n: "529", x0: X0 + 40 * FT, column: PAD_HSS_COLUMN, footing: PAD_HSS_FOOTING, sheet: PAD_HSS_SHEET, group: PAD_HSS_GROUP, view: PAD_HSS_PLAN_VIEW, sheetName: "PAD FOOTING ON AN HSS COLUMN", sortOrder: 373, section: "HSS8X8X1/2", typeId: "type-col-hss8x8x1-2", sizeMm: 203, input: PAD_HSS_INPUT };
 const STUDIES = [W_STUDY, HSS_STUDY] as const;
 
 function studyMembers(st: PadStudy): readonly Command[] {
   const at = { x: st.x0, y: Y0 };
   return [
     { type: "create_element", elementId: st.column, levelId: "L1", kind: "column", classId: "struct.column_steel", typeId: st.typeId, material: "steel", placement: { kind: "point", position: at, rotationDeg: 90 }, size: { widthMm: st.sizeMm, depthMm: st.sizeMm }, topLevelId: "L2", topOffsetMm: -Math.round(4 * IN), values: { mark: `C${st.n}`, "struct.section": st.section } },
-    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -Math.round(8 * IN), size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${st.n}`, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
+    { type: "create_element", elementId: st.footing, levelId: "L1", kind: "component", category: "footing", classId: "struct.footing_pad", placement: { kind: "point", position: at }, baseOffsetMm: -(1.5 + 0.875) * IN, size: { widthMm: Math.round(5 * FT), depthMm: Math.round(5 * FT) }, values: { mark: `F${st.n}`, "material.id": "architecture.concrete_slab", "struct.footing_thickness_mm": 18 * IN } },
     { type: "set_element_supports", elementId: st.footing, supports: [st.column] },
   ];
 }
 
-/** The columns and their undersized starting pads: a W10X33 (S-526) and an HSS8X8X1/2 (S-527). */
+/** The columns and their undersized starting pads: a W10X33 (S-528) and an HSS8X8X1/2 (S-529). */
 export function showcasePadFootingMembers(): readonly Command[] {
   return [
     { type: "create_element_type", typeId: HSS_STUDY.typeId, name: "Steel Column — HSS8×8×1/2 (ASTM A500 Gr. C)", forKinds: ["column"], values: { "struct.section": "HSS8X8X1/2", "struct.grade": "A500 Gr. C", "material.id": "architecture.bronze_mullion" } },
@@ -162,7 +162,7 @@ function studySheet(model: ModelState, st: PadStudy): readonly Command[] {
   ];
 }
 
-/** The plans and sheets S-526 and S-527 with their calc blocks. Run after `showcasePadFootingDesign`. */
+/** The plans and sheets S-528 and S-529 with their calc blocks. Run after `showcasePadFootingDesign`. */
 export function showcasePadFootingSheet(model: ModelState): readonly Command[] {
   return STUDIES.flatMap((st) => studySheet(model, st));
 }

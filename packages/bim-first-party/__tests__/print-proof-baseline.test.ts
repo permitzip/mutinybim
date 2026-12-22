@@ -93,7 +93,7 @@ function headline(model: ModelState): PrintCounts {
  * Lowered from 141 to the measured 85: block tables read the model's settings, so the mechanical loads,
  * ventilation, envelope and load-assumption tables on M-301 and M-303 print m², kW, L/s and °C.
  * Lowered 2026-12-22 from 85 to the measured 78: footing and pad footing calc sheets word their checks
- * in SI on a metric model (S-101's spread footing, S-526's pad footing, base plate and anchors).
+ * in SI on a metric model (S-101's spread footing, S-528's pad footing, base plate and anchors).
  */
 const IMPERIAL: Headline = { collisions: 1324, collisionsOutsideDenseViews: 120, crowdedLabels: 950, crowdedLabelsOutsideDenseViews: 220, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 0 };
 const METRIC: Headline = { collisions: 1399, collisionsOutsideDenseViews: 125, crowdedLabels: 973, crowdedLabelsOutsideDenseViews: 225, labelsOffHost: 0, valueMismatches: 1, generatedUnitLeaks: 78 };
