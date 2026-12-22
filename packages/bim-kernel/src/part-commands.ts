@@ -14,6 +14,7 @@ import { hasOpeningCut, openingCutOf, openingHoleSpan } from "./hosting/rows";
 import { translatedFlatLine, translatedPlacement } from "./placement/line-face";
 import { draftElements, elementValues, elementsOfKind } from "./store";
 import type { PlannedPlacement } from "./placement/types";
+import { isAttached, type PlacementAnchor } from "./placement/anchor";
 import {
   connectorDispositionSchema,
   disciplineOfCategory,
@@ -34,7 +35,10 @@ import {
   MARK_MAX_LENGTH,
   asElementId,
   readModelSettings,
+  type Beam,
   type BimElement,
+  type Column,
+  type Component,
   type Connection,
   type ElementId,
   type Level,
@@ -629,14 +633,24 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         if (flipSide) authored.push({ elementId: id, field: "values.host.side", value: nextSide });
         break;
       }
+      case "column":
       case "component": {
         const position = roundVec({ x: el.position.x + d.x, y: el.position.y + d.y });
-        if (el.placement?.kind === "area" && (d.x !== 0 || d.y !== 0)) {
-          if (!elementCoreWritable()) refuse("invalid_value", "Moving an area component requires a server that supports element placements", [id]);
-          p.set({ ...el, position, placement: translatedPlacement(el.placement, d) });
-        } else {
-          p.set({ ...el, position });
-        }
+        // A line, path or area placement is where the piece really is (a strip footing's line); `position` only anchors it.
+        const shaped = el.placement !== undefined && el.placement.kind !== "point";
+        const moved = d.x !== 0 || d.y !== 0;
+        if (shaped && moved && !elementCoreWritable()) refuse("invalid_value", `Moving ${label(el)} requires a server that supports element placements`, [id]);
+        const placement = el.placement && elementCoreWritable() ? translatedPlacement(el.placement, d) : el.placement;
+        p.set({ ...el, position, ...(placement ? { placement } : {}) });
+        if (el.kind === "column") authored.push({ elementId: id, field: "position", value: position });
+        break;
+      }
+      case "beam": {
+        if (el.placement && !elementCoreWritable()) refuse("invalid_value", `Moving ${label(el)} requires a server that supports element placements`, [id]);
+        // Both ends move by the same amount, so length and direction stay as they were.
+        const next = translatedFlatLine(el, d, 0);
+        p.set(next);
+        authored.push({ elementId: id, field: "start", value: next.start }, { elementId: id, field: "end", value: next.end });
         break;
       }
       default:
@@ -716,18 +730,128 @@ export function unlinkedCopyValues(values: PartInstance["values"]): PartInstance
   return rest;
 }
 
+/** Kinds whose ids an instance value can name (a base plate's column, a strip footing's pads). Levels, types and grids aren't remapped. */
+const REFERABLE_KINDS: ReadonlySet<string> = new Set(["column", "beam", "component", "part", "wall", "slab"]);
+
+const DROP = Symbol("drop");
+
+/**
+ * A copy's instance values. A value that names another element follows the
+ * copy when that element is copied too, and is left off when it isn't: a copy
+ * never claims its original's relationships. JSON text is read the same way.
+ */
+function copiedValues(values: Readonly<Record<string, ParamValue>>, idMap: ReadonlyMap<string, ElementId>, elements: ModelState["elements"]): Record<string, ParamValue> {
+  const remap = (v: unknown): unknown => {
+    if (typeof v === "string") {
+      const copy = idMap.get(v);
+      if (copy !== undefined) return copy;
+      const target = Object.hasOwn(elements, v) ? elements[v] : undefined;
+      return target && REFERABLE_KINDS.has(target.kind) ? DROP : v;
+    }
+    if (Array.isArray(v)) {
+      const out = v.map(remap);
+      return out.includes(DROP) ? DROP : out;
+    }
+    if (v && typeof v === "object") {
+      const out = Object.entries(v).map(([k, x]) => [k, remap(x)] as const);
+      return out.some(([, x]) => x === DROP) ? DROP : Object.fromEntries(out);
+    }
+    return v;
+  };
+  const out: Record<string, ParamValue> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (key === "mark") continue;
+    let next: unknown = value;
+    if (typeof value === "string" && /^\s*[[{]/.test(value)) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        parsed = undefined;
+      }
+      if (parsed !== undefined) {
+        const mapped = remap(parsed);
+        next = mapped === DROP ? DROP : JSON.stringify(mapped) === JSON.stringify(parsed) ? value : JSON.stringify(mapped);
+      }
+    } else next = remap(value);
+    if (next !== DROP) out[key] = next as ParamValue;
+  }
+  return out;
+}
+
+/** A component's anchor on its copy: kept only when everything it follows is copied with it. */
+function copiedAnchor(anchor: PlacementAnchor, idMap: ReadonlyMap<string, ElementId>): PlacementAnchor | undefined {
+  if (!isAttached(anchor)) return undefined;
+  const to = (id: ElementId) => idMap.get(id);
+  switch (anchor.kind) {
+    case "element": {
+      const id = to(anchor.id);
+      return id && { ...anchor, id };
+    }
+    case "centroid": {
+      const ids = anchor.ids.map(to);
+      return ids.every((x): x is ElementId => x !== undefined) ? { ...anchor, ids } : undefined;
+    }
+    default:
+      // Grids aren't copied, so a copy at another spot no longer sits on them.
+      return undefined;
+  }
+}
+
+/**
+ * A copy of a beam, column or component `d` away: the same level, offsets,
+ * type, section, material and properties. It starts unlocked, with no mark, no
+ * source identity (an IFC GlobalId names one element) and only the
+ * relationships to elements copied with it.
+ */
+function copyMember(src: Beam | Column | Component, newId: ElementId, d: Vec2, idMap: ReadonlyMap<string, ElementId>, model: ModelState): BimElement {
+  if (src.placement && !elementCoreWritable()) refuse("invalid_value", `Copying ${label(src)} requires a server that supports element placements`, [src.id]);
+  const { locked: _locked, provenance, values, placement, ...kept } = src;
+  const basis = provenance?.basis;
+  const base = {
+    ...kept,
+    id: newId,
+    version: 0,
+    authoredRev: {},
+    ...(basis !== undefined ? { provenance: { basis } } : {}),
+    ...(values ? { values: copiedValues(values, idMap, model.elements) } : {}),
+    ...(placement ? { placement: translatedPlacement(placement, d) } : {}),
+  };
+  const shift = (p: Vec2): Vec2 => roundVec({ x: p.x + d.x, y: p.y + d.y });
+  if (base.kind === "beam") {
+    // The same move `move_elements` makes, from the source's flat line.
+    const line = translatedFlatLine(src as Beam, d, 0);
+    return { ...base, start: line.start, end: line.end, ...(line.placement ? { placement: line.placement } : {}) } as Beam;
+  }
+  if (base.kind === "column") return { ...base, position: shift((src as Column).position) } as Column;
+  const { anchor, supports, ...component } = base as Component;
+  const nextAnchor = anchor && copiedAnchor(anchor, idMap);
+  const nextSupports = supports?.flatMap((id) => idMap.get(id) ?? []);
+  return {
+    ...component,
+    position: shift((src as Component).position),
+    ...(nextAnchor ? { anchor: nextAnchor } : {}),
+    ...(nextSupports?.length ? { supports: nextSupports } : {}),
+  };
+}
+
 function copyElements(model: ModelState, command: Extract<PartCommand, { type: "copy_elements" }>): ExecuteResult {
   const reader = new TrackedReader(model);
   const ids = uniqueIds(command.ids, "copy");
   const newIds = uniqueIds(command.newIds, "copy's new ids");
-  if (newIds.length !== ids.length) refuse("invalid_value", `Give one new id per part copied (${ids.length} parts, ${newIds.length} ids)`);
+  if (newIds.length !== ids.length) refuse("invalid_value", `Give one new id per element copied (${ids.length} elements, ${newIds.length} ids)`);
   const d = roundVec(command.delta);
   const working = draftElements(model.elements);
+  const idMap = new Map<string, ElementId>(ids.map((id, i) => [id, newIds[i] as ElementId]));
   ids.forEach((id, i) => {
     const src = reader.get(id);
-    if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts`, [id]);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
     if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
+    if (src.kind === "beam" || src.kind === "column" || src.kind === "component") {
+      working[newId] = copyMember(src, newId, d, idMap, model);
+      return;
+    }
+    if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts, beams, columns and components`, [id]);
     const { links: _connected, served: _served, feeds: _feeds, supportedRunId: _support, straightSlider: _slider, ...unconnected } = src;
     const values = unlinkedCopyValues(src.values);
     working[newId] = {
