@@ -14,6 +14,7 @@ import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding, type LintConfig } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel, showcaseInUnits } from "../src/seed/showcase";
+import { BEAM_END_STRETCH_IDS } from "../src/seed/showcase-beam-end-stretch";
 import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
 
 const model = createShowcaseDemoModel("showcase-1226");
@@ -26,14 +27,18 @@ const free = (mark: string) => [`${mark} bears on nothing at its end: no seat, n
  * ramp's two tees lie flange edge to flange edge: neither frames into the other.)
  */
 // S-506 (#923) shows two beams with their own section, resting on nothing: a section demonstration, not a frame.
-const FREE_END_WARNINGS = [...free("SP-1"), ...free("SP-2"), ...free("SP-N"), ...free("SP-S"), ...free("DT-R1"), ...free("DT-R2"), ...free("SO-L1"), ...free("SO-B1")].sort();
+// On S-522 both joist ends meet the girder geometrically. The starts and the two
+// girder ends are free. This check can see the crossing, unlike the gravity load path.
+const S522_IDS = new Set<string>(Object.values(BEAM_END_STRETCH_IDS));
+const S522_WARNINGS = [...free("EN-G1"), ...["EN-J1", "EN-J2"].map((mark) => `${mark} bears on nothing at its start: no seat, no member it frames into, no column under it`)];
+const FREE_END_WARNINGS = [...S522_WARNINGS, ...free("SP-1"), ...free("SP-2"), ...free("SP-N"), ...free("SP-S"), ...free("DT-R1"), ...free("DT-R2"), ...free("SO-L1"), ...free("SO-B1")].sort();
 /**
  * S-501 (#1223) starts its three 62 ft 12DT30s at LB-1's web face, so each sits the whole 6 in. ledge. The check
  * reads LB-1 by its L42/24 section (web on its line, ledge to one side). It used to read a box of the overall 30 in.
  * centred on the line, which put the ledge's edge 3 in. short and reported a 3 in. seat where 4 in. is needed.
  */
 const S501_SEATS = ["DT-1", "DT-2", "DT-3"].flatMap((m) => [`${m} bears 6" on IT-1 at its end; it needs 7" (clear span/180, at least 7")`, `${m} bears 6" on LB-1 at its start; it needs 7" (clear span/180, at least 7")`]);
-const elsewhere = (f: Finding) => f.elementIds.some((id) => id.startsWith("ramp-") || id.startsWith("s501-") || id.startsWith("s506-"));
+const elsewhere = (f: Finding) => f.elementIds.some((id) => id.startsWith("ramp-") || id.startsWith("s501-") || id.startsWith("s506-") || S522_IDS.has(id));
 const inBay = (f: Finding) => f.elementIds.some((id) => id.startsWith("pc-"));
 const STRUCTURE_RULES = new Set(["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported"]);
 
@@ -49,6 +54,7 @@ describe("Showcase S-601: precast bearing and member coordination (#1226)", () =
   it("S-601 and the campus report no structural member clash and no short or missing seat", () => {
     const found = structure();
     expect(found.filter((f) => !elsewhere(f)).map((f) => f.message)).toEqual([]);
+    expect(model.elements[SHOWCASE_PRECAST_BAY_IDS.edge]).toMatchObject({ kind: "beam", placement: { startOffsetMm: 0, endOffsetMm: -305 } });
     expect(found.filter(inBay)).toEqual([]);
     expect(found.filter((f) => f.rule === "struct.member_clash")).toEqual([]);
   });
@@ -87,7 +93,7 @@ describe("Showcase S-601: precast bearing and member coordination (#1226)", () =
     expect(sheetProof(metric, id, { projectName: "Showcase" }).counts.unit_leak).toBe(0);
   });
 
-  it("the existing wall EW-1 demolished in New Construction never clashes with the tees; kept, it clashes with both", () => {
+  it("keeping EW-1 through New Construction clashes with both tees and the sloped edge beam at midspan", () => {
     const wall = model.elements[SHOWCASE_PRECAST_BAY_IDS.existingWall];
     expect(wall).toMatchObject({ kind: "wall", phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
     // struct.member_clash is what checks.clashes runs for types ["structure"] and ["hard"].
@@ -104,6 +110,7 @@ describe("Showcase S-601: precast bearing and member coordination (#1226)", () =
     expect(clashes).toEqual([
       expect.stringMatching(/^DT-1 and EW-1 overlap .*not a joint$/),
       expect.stringMatching(/^DT-2 and EW-1 overlap .*not a joint$/),
+      'E-1 and EW-1 overlap 8", away from either one\'s end: not a joint',
     ]);
   });
 

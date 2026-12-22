@@ -53,7 +53,7 @@ import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementValues, elementsOfKind, recordsOfKinds } from "../store";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
-import { FaceIndex, cellFor, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
+import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
 import { resolveElementFaceMaterials, resolveElementMaterial } from "../materials";
 import { kindRowOf, storedField } from "../kinds";
@@ -1902,7 +1902,7 @@ function drawPlan(
   // Services and equipment are never cut by a plan: it shows them whole through its range, so they hide whole.
   const projector = planProjector(ceiling);
   const cutProjector = planProjector(ceiling, ceiling ? rcpCutZ : floor + (view.props?.cutHeightMm ?? DEFAULT_CUT_HEIGHT_MM));
-  const index = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+  const index = new FaceIndex();
   const top = new Map<string, number>();
   const roles = new Map<string, SolidRole>();
   const tones = new Map<string, Tone>();
@@ -2926,7 +2926,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
     if (look.singleLineBelowMm !== null) return look.singleLineBelowMm > 0 && (s.sizeMm ?? 0) < look.singleLineBelowMm;
     return isSingleLineRun(domain, s.sizeMm !== undefined ? { shape: "round", diameter: s.sizeMm } : undefined, detail, null);
   };
-  const index = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+  const index = new FaceIndex();
   const faces: Face[] = [];
   const cutPlane = Number.isFinite(projector.nearMax) ? projector.nearMax : null;
   for (const x of projected) {
@@ -2946,7 +2946,7 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   // Linked-model context (`linked-3d.ts`): hidden by the view's own faces and by itself, never hiding the work.
   let contextIndex: FaceIndex | null = null;
   if (context.length > 0) {
-    contextIndex = new FaceIndex(cellFor(p.min.x, p.min.y, p.max.x, p.max.y));
+    contextIndex = new FaceIndex();
     const contextFaces: Face[] = [];
     for (const f of faces) contextIndex.add(f);
     for (const x of context) {
@@ -3613,7 +3613,7 @@ function halftoned(prim: Primitive): Primitive {
 
 function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undefined, ctx: AnnotationDrawContext, window: { min: Vec2; max: Vec2 }, model: ModelState): void {
   const drawnDetail: Primitive[] = [];
-  if (drawDetailItem({ toPaper: p.toPaper, scale: p.scale, prims: drawnDetail }, item)) {
+  if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: p.toPaper, scale: p.scale, prims: drawnDetail }, item)) {
     for (const prim of drawnDetail) {
       if (prim.kind === "line") {
         const clipped = clipSegment(prim.a, prim.b, window.min, window.max);
@@ -4793,7 +4793,7 @@ function drawSheetItems(
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
-    if (drawDetailItem({ toPaper: (q) => q, scale: 1, prims }, item)) continue;
+    if (drawDetailItem({ unitSystem: unitSystemOf(model), toPaper: (q) => q, scale: 1, prims }, item)) continue;
     const pen = item.lineStyle?.weight ?? "medium";
     const dash = item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined;
     switch (item.shape) {
@@ -4819,7 +4819,14 @@ function drawSheetItems(
         const frame = figureFrame(item.points);
         if (!frame || !item.figure) break;
         if (item.figure.kind === "chart") prims.push(...figurePrimitives(model, item.figure, frame.min, frame.max));
-        else {
+        else if (item.figure.kind === "pdf") {
+          const pdf = item.figure.pdf;
+          images.push({
+            itemId: item.id, fileId: pdf.fileId ?? `inline:${item.id}`, name: pdf.name,
+            mime: "application/pdf", pdf, at: frame.min,
+            size: { x: frame.max.x - frame.min.x, y: frame.max.y - frame.min.y },
+          });
+        } else {
           const image = item.figure.image;
           // A picture kept in the model prints from its own bytes; a workspace picture from the host's file.
           images.push({

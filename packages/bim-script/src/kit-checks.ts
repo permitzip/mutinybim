@@ -1,5 +1,7 @@
 import { readSprinklered } from "./sprinklered";
 import type { SprinkleredReport } from "@permitzip/bim-pack-architecture";
+export type { ExitMeasurement, ExitWidthSpec, ExitWidthRow, ExitWidthReport } from "@permitzip/bim-pack-architecture";
+import { evaluateExitWidth, type ExitWidthReport, type ExitWidthSpec } from "@permitzip/bim-pack-architecture";
 import {
   asStair, checkInsulationFit, checkInsulationPenetration, checkStairArrival, DOOR_CLEARANCE_RULES, STAIR_ARRIVAL_RULE,
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
@@ -19,7 +21,6 @@ import {
   type CompareRegistersSpec,
   type RegisterComparison,
   type RegisterSide,
-  editDistance,
   elementValues,
   elementsOfKind,
   evaluateRoutingZones,
@@ -68,7 +69,7 @@ import { touchedScopeOf, touchedScopeWarning } from "./touched-scope";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { Point3Spec } from "./kit-documents";
 import type { ScriptContext } from "./context";
-import { assertKnownOptions, knownOptionKeys } from "./option-keys";
+import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { ScriptBuildError, comparingResults, onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, reportKeys, sliceOf } from "./working";
 import { floorFinishCoverage } from "./floor-finish-coverage";
@@ -125,19 +126,6 @@ const SCOPE_MEANS: Readonly<Record<ClashScope, string>> = {
   level: "every finding on the level",
   all: "the whole model",
 };
-
-function nearestOf<T extends string>(given: string, options: readonly T[]): T | null {
-  let best: T | null = null;
-  let bestDistance = Infinity;
-  const threshold = Math.max(1, Math.floor(given.length / 3));
-  for (const o of options) {
-    if (Math.abs(given.length - o.length) > threshold) continue;
-    const d = editDistance(given, o, { adjacentSwaps: true });
-    if (d < bestDistance) [best, bestDistance] = [o, d];
-  }
-  // Only a near spelling: "warnign" is "warning"; "hard" is not "error".
-  return best !== null && bestDistance <= threshold ? best : null;
-}
 
 const alias = <T extends string>(words: Readonly<Record<string, T>>, key: string) => Object.hasOwn(words, key) ? words[key] : undefined;
 const listed = (xs: readonly string[]) => xs.map((x) => `"${x}"`).join(", ");
@@ -533,6 +521,30 @@ function allowedRules(types: readonly ClashType[] | undefined): ReadonlySet<stri
   return out;
 }
 
+/** Kinds with no body, that size, place or type nothing with one: drawings, and records of what was asked or decided. */
+const BODILESS_KINDS: ReadonlySet<string> = new Set([
+  "view", "view_template", "sheet", "viewport", "tag", "dimension", "drawing_item",
+  "determination", "question", "requirement_state", "observation", "issued_artifact",
+]);
+
+/**
+ * Whether a check with these options could answer differently after an edit to
+ * records of `kinds` only. False for a sheet title or a text note, so a host
+ * can skip indexing the whole model. An unknown kind, or a rule that reads
+ * one of them, is checked.
+ */
+export function clashChecksRead(model: ModelState, options: RawClashReportOptions, kinds: Iterable<string>): boolean {
+  const asked = [...new Set(kinds)];
+  if (asked.some((kind) => !BODILESS_KINDS.has(kind))) return true;
+  if (asked.length === 0) return false;
+  const types = allowedRules(options.types);
+  const only = options.onlyRules ? new Set(options.onlyRules) : null;
+  const config = readLintConfig({ ruleset: options.ruleset ?? (only ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
+  return rulesFor([...activeLintRules(), ...PROXIMITY_REVIEWS], effectiveLintConfig(model, config))
+    .filter((rule) => (!types || types.has(rule.id)) && (!only || only.has(rule.id)))
+    .some((rule) => !rule.kinds || [...rule.kinds, ...(rule.reads ?? [])].some((kind) => asked.includes(kind)));
+}
+
 /** Named inputs for a scoped host to look up under the model's installed add-ons. */
 export function junctionInputRules() {
   return activeLintRules().flatMap(rule =>
@@ -574,9 +586,11 @@ export function evaluateClashes(
   touchedIds: readonly string[] = [],
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
+  /** Stop with an error once `performance.now()` passes this. Tested between elements, not while the model is indexed. */
+  deadline?: number,
 ): readonly Finding[] {
   const scoped = touchedScopeOf(model, options, touchedIds)?.ids ?? touchedIds;
-  return evaluateScopedClashes(model, options, scoped, input, linkedSources);
+  return evaluateScopedClashes(model, options, scoped, input, linkedSources, deadline);
 }
 
 // Re-expanding a bounded scope would add the next page of instances while
@@ -587,6 +601,7 @@ function evaluateScopedClashes(
   scoped: readonly string[],
   input?: ModelSlice | ModelState,
   linkedSources?: readonly LinkedSurfaceSource[],
+  deadline?: number,
 ): readonly Finding[] {
   const scope: ClashScope = options.scope ?? "all";
   const ids =
@@ -664,6 +679,7 @@ function evaluateScopedClashes(
   }
   const raw = engine.check({
     config,
+    ...(deadline !== undefined ? { deadline } : {}),
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(only ? { onlyRules: only } : {}),
@@ -1122,6 +1138,19 @@ export const checks = {
   /** Attach the current sprinkler evidence tag to every dependent code note. */
   sprinklered(ctx: ScriptContext, notes: readonly string[] = []): SprinkleredReport {
     return readSprinklered(ctx, notes);
+  },
+  /** Check supplied measurements and occupant allocations. Native stair geometry is nominal only. */
+  exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport {
+    return onWorking(ctx, "checks.exitWidth", (model) => {
+      const exits = spec.exits.map((exit) => {
+        if (exit.kind !== "stair") return exit;
+        const el = model.elements[exit.id];
+        if (el && asStair(el)) return exit;
+        // A missing stair cannot inherit measurements for a different or unavailable object.
+        return { id: exit.id, kind: exit.kind, minimum: exit.minimum };
+      });
+      return evaluateExitWidth({ ...spec, exits });
+    });
   },
   /** Test supplied faces against a 3D region without inferring a material thickness. */
   surfaceContacts({ min, max, triangles }: SurfaceContactsSpec): SurfaceContactsResult {

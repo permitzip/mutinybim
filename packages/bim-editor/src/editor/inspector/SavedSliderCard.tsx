@@ -46,8 +46,10 @@ export function SavedSliderProof({ answer, name }: { answer: MoveAnswer; name: (
       <p>{prefix.distanceMm === 0 && !prefix.includesLimit
         ? 'No clear prefix established.'
         : prefix.includesLimit ? `Clear through ${mm(prefix.distanceMm)}.` : `Clear before ${mm(prefix.distanceMm)} (limit not included).`}</p>
-      {answer.unresolvedEvidence.filter(item => item.reason === 'host-world-outer-bound' && item.possibleSpanMm).slice(0, 3).map(item => (
-        <p key={item.obstacleId}>Possible overlap with linked bound {item.obstacleId}: {mm(item.possibleSpanMm![0])} to {mm(item.possibleSpanMm![1])}. Contact not proven.</p>
+      {answer.unresolvedEvidence.flatMap(({ reason, obstacleId, possibleSpanMm }) =>
+        reason === 'host-world-outer-bound' && possibleSpanMm ? [{ obstacleId, span: possibleSpanMm }] : []
+      ).slice(0, 3).map(({ obstacleId, span }) => (
+        <p key={obstacleId}>Possible overlap with linked bound {obstacleId}: {mm(span[0])} to {mm(span[1])}. Contact not proven.</p>
       ))}
       {answer.state === 'clear' && <p>Touching counts as contact. No clearance margin is applied.</p>}
       {unknownLinks && <p>Linked model inventory is not verified.</p>}
@@ -122,7 +124,7 @@ export function SavedSliderCard({ model, part, onPark }: Props) {
           <div className="space-y-2">
             {fresh?.answer ? <SavedSliderProof answer={fresh.answer} name={name} /> :
               <p role="status" className="text-xs">{fresh ? 'Not proven. The geometry check could not complete.' : 'Not checked for this revision.'}</p>}
-            <Button type="button" variant="outline" size="sm" onClick={check}>Check travel</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void check()}>Check travel</Button>
             <p className="text-xs text-muted-foreground">Read-only check of the named path. Does not change the parked pose.</p>
           </div>
         ) : null}
