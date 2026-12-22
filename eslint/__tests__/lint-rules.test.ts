@@ -63,3 +63,26 @@ it("reads an add-on's files that use the lint package, and nothing else in it", 
   expect(reports(`import { z } from "zod";\n${silent}`, addOn)).toBe(0);
   expect(reports(silent, "packages/bim-lint/__tests__/new-rule.test.ts")).toBe(0);
 });
+
+it.each([
+  ["an exemption in a callback", rule("later(() => { // not skipped: the callback retries\n }); return;")],
+  ["a locally shadowed helper", rule(`const emitNotChecked = () => {}; ${REPORT}`)],
+  ["a throw suppressed by finally", rule("try { throw err; } finally { return; }")],
+  ["a conditional report in finally", rule(`try { return; } finally { if (err) ${REPORT} }`)],
+])("still reports %s", (_, source) => expect(reports(source)).toBe(1));
+
+it.each([
+  ["a report in finally", rule(`try { retry(); return; } finally { ${REPORT} }`)],
+  ["a throw in finally", rule("try { retry(); } finally { throw err; }")],
+  ["a report before a final return", rule(`try { ${REPORT} } finally { return; }`)],
+  ["a report in a loop that runs at least once", rule(`do { ${REPORT} } while (more);`)],
+])("accepts %s", (_, source) => expect(reports(source)).toBe(0));
+
+it("checks registration through the pack runtime and follows renamed and namespaced helpers", () => {
+  const addOn = "packages/bim-pack-plumbing/src/rules.ts";
+  expect(reports(`import { LINT_RULE_POINT } from "@permitzip/bim-pack/runtime"; ${rule("return;")}`, addOn)).toBe(1);
+  expect(reports(`import * as pack from "@permitzip/bim-pack/runtime"; register(pack.LINT_RULE_POINT); ${rule("return;")}`, addOn)).toBe(1);
+  expect(reports(`import type { RuleDef } from "./placement"; ${rule("return;")}`, addOn)).toBe(0);
+  expect(reports(`import { emitNotChecked as report } from "@permitzip/bim-pack/runtime"; ${rule(REPORT.replace("emitNotChecked", "report"))}`, addOn)).toBe(0);
+  expect(reports(`import * as lint from "@permitzip/bim-lint"; ${rule("lint." + REPORT)}`, addOn)).toBe(0);
+});

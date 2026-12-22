@@ -15,71 +15,109 @@
  */
 
 const REASON = /\bnot skipped:\s*\S/i;
-const RULE_TYPES = new Set(["RuleContext", "RuleDef"]);
+const RULE_BINDINGS = new Set(["RuleContext", "RuleDef", "LINT_RULE_POINT", "emitNotChecked"]);
+const LINT = "@permitzip/bim-lint";
+const RUNTIME = "@permitzip/bim-pack/runtime";
 
-const isReport = (node) => node?.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "emitNotChecked";
+function usesLint(node, sourceCode) {
+  if (node.source.value === LINT) return true;
+  if (node.source.value !== RUNTIME) return false;
+  return node.specifiers.some((s) => {
+    if (s.type === "ImportSpecifier") return RULE_BINDINGS.has(s.imported.name);
+    if (s.type !== "ImportNamespaceSpecifier") return false;
+    return sourceCode.getDeclaredVariables(s).some((variable) =>
+      variable.references.some(({ identifier }) => RULE_BINDINGS.has(identifier.parent.property?.name ?? identifier.parent.right?.name)),
+    );
+  });
+}
 
-/**
- * Every way a statement can end: "said" (reported or threw), "silent" (left
- * without a word), "break" or "continue" (still looking for its loop or
- * switch), and "open" (runs on to the next statement).
- */
-function endings(node) {
+/** Follow aliases through imports. A local function with the same name does not count. */
+function isReport(node, sourceCode) {
+  if (node?.type !== "CallExpression") return false;
+  const { callee } = node;
+  const member = callee.type === "MemberExpression" && !callee.computed && callee.property.name === "emitNotChecked";
+  const id = member ? callee.object : callee;
+  if (id.type !== "Identifier") return false;
+  for (let scope = sourceCode.getScope(id); scope; scope = scope.upper) {
+    const binding = scope.set.get(id.name);
+    if (!binding) continue;
+    const def = binding.defs[0];
+    if (def?.type !== "ImportBinding") return false;
+    const path = def.parent.source.value;
+    if (path !== LINT && path !== RUNTIME && !path.endsWith("/not-checked")) return false;
+    return member ? def.node.type === "ImportNamespaceSpecifier" : def.node.imported?.name === "emitNotChecked";
+  }
+  return !member && id.name === "emitNotChecked";
+}
+
+/** A report survives a return in finally. A throw can be silenced by it. */
+function endings(node, sourceCode) {
   switch (node.type) {
     case "ThrowStatement":
-      return ["said"];
+      return ["throw"];
     case "ExpressionStatement":
-      return [isReport(node.expression) ? "said" : "open"];
+      return [isReport(node.expression, sourceCode) ? "report" : "open"];
     case "ReturnStatement":
-      return [isReport(node.argument) ? "said" : "silent"];
+      return [isReport(node.argument, sourceCode) ? "report" : "silent"];
     case "BreakStatement":
       return [node.label ? "silent" : "break"];
     case "ContinueStatement":
       return [node.label ? "silent" : "continue"];
     case "BlockStatement":
-      return inOrder(node.body);
+      return inOrder(node.body, sourceCode);
     case "LabeledStatement":
-      return endings(node.body);
+      return endings(node.body, sourceCode);
     case "IfStatement":
-      return [...endings(node.consequent), ...(node.alternate ? endings(node.alternate) : ["open"])];
+      return [...endings(node.consequent, sourceCode), ...(node.alternate ? endings(node.alternate, sourceCode) : ["open"])];
     case "SwitchStatement": {
-      // A case without a break runs on into the next one.
-      const ends = node.cases.flatMap((_, i) => inOrder(node.cases.slice(i).flatMap((c) => c.consequent)));
-      if (!node.cases.some((c) => c.test === null)) ends.push("open");
-      return ends.map((end) => (end === "break" ? "open" : end));
+      // Walk backwards so falling through a case reuses the next case's endings.
+      const ends = new Set();
+      let next = ["open"];
+      for (let i = node.cases.length - 1; i >= 0; --i) {
+        next = inOrder(node.cases[i].consequent, sourceCode, next);
+        for (const end of next) ends.add(end === "break" ? "open" : end);
+      }
+      if (!node.cases.some((c) => c.test === null)) ends.add("open");
+      return [...ends];
     }
-    case "TryStatement":
-      return [node.block, node.handler?.body].filter(Boolean).flatMap(endings).concat(node.finalizer ? endings(node.finalizer).filter((end) => end !== "open") : []);
+    case "TryStatement": {
+      let prior = endings(node.block, sourceCode);
+      if (node.handler) prior = [...prior.filter((end) => end !== "throw"), ...endings(node.handler.body, sourceCode)];
+      if (!node.finalizer) return prior;
+      const after = endings(node.finalizer, sourceCode);
+      return [...new Set(prior.flatMap((end) => end === "report" ? [end] : after.map((last) => last === "open" ? end : last)))];
+    }
+    case "DoWhileStatement":
+      return endings(node.body, sourceCode).map((end) => end === "break" || end === "continue" ? "open" : end);
     case "ForStatement":
     case "ForInStatement":
     case "ForOfStatement":
     case "WhileStatement":
-    case "DoWhileStatement":
-      return ["open", ...endings(node.body).filter((end) => end !== "break" && end !== "continue")];
+      return ["open", ...endings(node.body, sourceCode).filter((end) => end !== "break" && end !== "continue")];
     default:
       return ["open"];
   }
 }
 
-function inOrder(statements) {
+function inOrder(statements, sourceCode, fallthrough = ["open"]) {
   const ends = new Set();
   for (const statement of statements) {
-    const next = endings(statement);
+    const next = endings(statement, sourceCode);
     for (const end of next) if (end !== "open") ends.add(end);
     if (!next.includes("open")) return [...ends];
   }
-  return [...ends, "open"];
+  return [...new Set([...ends, ...fallthrough])];
 }
 
 /** The innermost `catch` a comment is written in. */
 function catchAround(sourceCode, comment) {
   let node = sourceCode.getNodeByRangeIndex(comment.range[0]);
-  while (node && node.type !== "CatchClause") node = node.parent;
+  while (node && node.type !== "CatchClause") {
+    if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") return null;
+    node = node.parent;
+  }
   return node;
 }
-
-const usesLint = (node) =>
-  node.source.value === "@permitzip/bim-lint" || node.specifiers.some((s) => s.type === "ImportSpecifier" && RULE_TYPES.has(s.imported.name));
 
 const noSilentCatch = {
   meta: {
@@ -94,10 +132,10 @@ const noSilentCatch = {
   create(context) {
     const { sourceCode } = context;
     const inLint = context.filename.replaceAll("\\", "/").includes("packages/bim-lint/src/");
-    if (!inLint && !sourceCode.ast.body.some((node) => node.type === "ImportDeclaration" && usesLint(node))) return {};
+    if (!inLint && !sourceCode.ast.body.some((node) => node.type === "ImportDeclaration" && usesLint(node, sourceCode))) return {};
     return {
       CatchClause(node) {
-        if (endings(node.body).every((end) => end === "said")) return;
+        if (endings(node.body, sourceCode).every((end) => end === "report" || end === "throw")) return;
         if (sourceCode.getCommentsInside(node.body).some((comment) => REASON.test(comment.value) && catchAround(sourceCode, comment) === node)) return;
         context.report({ node, messageId: "silent" });
       },
