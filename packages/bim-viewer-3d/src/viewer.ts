@@ -49,6 +49,7 @@ import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals } from "./procedural-textures";
 import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor } from "@permitzip/bim-kernel";
@@ -1414,9 +1415,10 @@ export class ModelViewer3D {
     this.clearTravelGhost();
     this.clearPositionPreview(false);
     this.lastAuthored = { accepted, view };
+    const disposed = new Set<THREE.BufferGeometry>();
     for (const entry of this.nativeEntries) {
       this.nativeRoot.remove(entry.object);
-      disposeObject(entry.object);
+      disposeObject(entry.object, disposed);
     }
     if (this.visualAssetRoot) {
       for (const child of [...this.visualAssetRoot.children]) {
@@ -1504,14 +1506,15 @@ export class ModelViewer3D {
     const instance = rest.length + batchedBeams > INSTANCE_THRESHOLD;
     for (const b of batches) this.drawBatch(b, b.group === "wall" || !instance);
 
+    const meshes = new DrawMeshes();
     if (instance) {
       this.drawInstanced(rest.filter((s) => !provisional.has(s.elementId) && !skip(s) && s.shape !== "mesh" && !needsIndividualSolid(s)), (s) => tones.get(s.elementId) ?? "normal", materialFor);
-      for (const s of rest) if ((s.shape === "mesh" || needsIndividualSolid(s)) && !provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, materialFor(s), true, tones.get(s.elementId) === "dashed");
+      for (const s of rest) if ((s.shape === "mesh" || needsIndividualSolid(s)) && !provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, materialFor(s), true, tones.get(s.elementId) === "dashed", meshes);
       for (const s of rest) if (provisional.has(s.elementId) && !skip(s)) this.drawSolid(s, this.palette.provisional, false);
     } else {
       for (const s of rest) {
         if (skip(s)) continue;
-        this.drawSolid(s, provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed");
+        this.drawSolid(s, provisional.has(s.elementId) ? this.palette.provisional : materialFor(s), true, tones.get(s.elementId) === "dashed", meshes);
       }
     }
     if (preview && view.elements[preview.part.id] === preview.part && view.elements[preview.part.typeId] === previousView?.elements[preview.part.typeId]) {
@@ -2720,9 +2723,14 @@ export class ModelViewer3D {
     });
   }
 
-  private drawSolid(s: Solid, material: THREE.Material, outline: boolean, dashedEdges = false) {
-    const geometry = solidGeometry(s);
+  private drawSolid(s: Solid, material: THREE.Material, outline: boolean, dashedEdges = false, meshes?: DrawMeshes) {
     const modelEl = this.lastAuthored?.view.elements[s.elementId];
+    const uv = modelEl && this.lastAuthored ? resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl) : undefined;
+    // Grid UVs depend on placement and transformed textures are edited in place.
+    const shared = s.shape === "mesh" && s.mesh && modelEl?.kind !== "ceiling" && (!uv || isIdentityMaterialUvTransform(uv))
+      ? meshes?.body(s.mesh, () => solidGeometry(s))
+      : undefined;
+    const geometry = shared ?? solidGeometry(s);
     if (modelEl?.kind === "ceiling") {
       const grid = modelEl.grid ?? { spacingXMm: 1219.2, spacingYMm: 609.6 };
       // Mesh vertices are local to `s.center` (Three.js metres where kernelX = x*1000, kernelY = -z*1000);
@@ -2735,12 +2743,7 @@ export class ModelViewer3D {
     } else {
       ensureBoxUVs(geometry);
     }
-    if (modelEl && this.lastAuthored?.view) {
-      const uv = resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl);
-      if (!isIdentityMaterialUvTransform(uv)) {
-        applyMaterialUvTransform(geometry, uv);
-      }
-    }
+    if (uv && !isIdentityMaterialUvTransform(uv)) applyMaterialUvTransform(geometry, uv);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = s.group !== "glazing" && s.group !== "mounting_plane";
     mesh.receiveShadow = true;
@@ -2758,7 +2761,10 @@ export class ModelViewer3D {
       const edges = new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.dashedEdgeMaterial());
       edges.computeLineDistances();
       mesh.add(edges);
-    } else if (outline) mesh.add(new THREE.LineSegments(cleanEdgesGeometry(geometry, 30), this.palette.edge));
+    } else if (outline) {
+      const edges = shared && meshes ? meshes.outline(shared) : cleanEdgesGeometry(geometry, 30);
+      mesh.add(new THREE.LineSegments(edges, this.palette.edge));
+    }
     this.nativeRoot.add(mesh);
     const entry = { object: mesh, elementId: s.elementId, solids: [s] };
     this.nativeEntries.push(entry);
@@ -4958,7 +4964,8 @@ export class ModelViewer3D {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.controls.dispose();
-    for (const entry of this.nativeEntries) disposeObject(entry.object);
+    const disposed = new Set<THREE.BufferGeometry>();
+    for (const entry of this.nativeEntries) disposeObject(entry.object, disposed);
     disposeObject(this.ghostRoot);
     this.clearPositionPreview();
     this.clearTravelGhost();
@@ -5033,7 +5040,7 @@ function solidGeometry(s: Solid): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(s.mesh.positions, 3));
     if (s.mesh.uvs && s.mesh.uvs.length === (s.mesh.positions.length / 3) * 2) {
-      g.setAttribute("uv", new THREE.BufferAttribute(s.mesh.uvs, 2));
+      g.setAttribute("uv", new THREE.BufferAttribute(s.mesh.uvs.slice(), 2));
     }
     g.setIndex(new THREE.BufferAttribute(s.mesh.indices, 1));
     g.computeVertexNormals();
@@ -5050,9 +5057,11 @@ function placeSolid(object: THREE.Object3D, s: Solid) {
   object.rotation.set(rx, ry, rz, "YXZ");
 }
 
-function disposeObject(object: THREE.Object3D) {
+function disposeObject(object: THREE.Object3D, disposed?: Set<THREE.BufferGeometry>) {
   object.traverse((child) => {
-    if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose();
+    if (!(child instanceof THREE.Mesh || child instanceof THREE.LineSegments) || disposed?.has(child.geometry)) return;
+    disposed?.add(child.geometry);
+    child.geometry.dispose();
   });
 }
 
