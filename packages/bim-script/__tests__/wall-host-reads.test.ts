@@ -83,3 +83,24 @@ it("still reports a missing wall host", async () => {
     ["outside-building", ["out"]], ["outside-building", ["sleeve"]], ["floating-equipment", ["sleeve"]],
   ]);
 });
+
+it("keeps native comparison walls on their own levels without treating a linked wall ID as a native host", () => {
+  const m = fixture();
+  m.ok({ type: "create_element", kind: "wall", elementId: "upstairs", levelId: "L2",
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { heightMm: 3000, thicknessMm: 100 } });
+  m.ok({ type: "place_part", partId: "linked", typeId: "sample.sleeve", levelId: "L1",
+    position: { x: 0, y: 0 }, offsetMm: 2000, mark: "SL-3",
+    host: { kind: "linked_wall_face", linkedModelId: "architect", globalId: "partition",
+      start: { x: 0, y: 0 }, end: { x: 4000, y: 0 }, stationMm: 1000, side: 1 } });
+  const read = sliceModel(m.head, { ids: ["linked", "upstairs"] });
+  expect(read.elements.partition).toBeUndefined();
+  const walls = (model: ModelState) => evaluateClashes(model, { types: ["hard"] })
+    .filter(f => f.elementIds.includes("linked"))
+    .map(f => [...f.elementIds].sort());
+  expect(walls(sliceAsModel(read))).toEqual([]);
+  expect(read.elements.L2).toBeDefined();
+  // Explicitly comparing the native wall on the same floor must still flag the interference.
+  const allWalls = sliceModel(m.head, { ids: ["linked"], kinds: ["wall"] });
+  expect(walls(m.head)).toEqual([["linked", "partition"]]);
+  expect(walls(sliceAsModel(allWalls))).toEqual(walls(m.head));
+});

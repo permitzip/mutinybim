@@ -605,9 +605,9 @@ export function sliceModel(
       if (!stair?.topLevelId) implicitTop = true;
       if (stair?.arrivalSlabId && !model.elements[stair.arrivalSlabId]) missingArrivalSlabs.add(stair.arrivalSlabId);
     }
-    // In a wall-host review, other selected walls must stay on their own
-    // floors or a wall upstairs can appear to intersect the part downstairs.
-    if (el.kind === "wall" && (wallHosts.size > 0 || el.endAttachments)) {
+    // A selected wall needs its own elevation even when the comparison
+    // part is free or mounted on a linked face with no native host.
+    if (!whole && el.kind === "wall") {
       const level = elementLevel(model.elements, el);
       if (level && isLiveElement(level)) elements[level.id] = level;
     }
