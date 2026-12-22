@@ -799,8 +799,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Four doors with fire ratings written four ways, read back as minutes with the text kept: 60 min and 1 h match, and a bare 90 is reported as having no unit.",
     topics: ["fire rating", "duration", "minutes", "door rating", "units"] },
   { name: "egress-designated-exits", title: "Egress lighting at designated exits",
-    builds: "A corridor with two exterior doors and one emergency light: egress lighting sampled at every exterior door, then only at the door designated as an exit.",
-    topics: ["egress lighting", "designated exit", "exit discharge", "exit door", "emergency lighting"] },
+    builds: "Compare automatic exit discharge with two single-door checks. The projecting exit extends beyond the corridor footprint.",
+    topics: ["egress lighting", "designated exit", "exit discharge", "exit door", "emergency lighting", "projecting exit", "door setback", "exit_door_not_exterior"] },
   { name: "discipline-plan-labels", title: "Tags clear of a panel's working space; no framing sizes on MEP plans",
     builds: "Models an electrical room under two W16x26 beams with a panel on its north wall (its NEC 110.26 working space drawn in front). documents.autoTag tags the panel on a 1/8\" power plan with leaders always: the tag keeps off the working space's name and the plan's other words, moving off on its leader. A mechanical plan of the room draws the beams halftone without their sizes; the framing plan prints them. Puts the three plans on sheet E-901.",
     topics: ["auto tag", "autoTag", "working space", "110.26", "panel tag", "leader", "tag overlaps label", "discipline plan", "reference discipline", "showReferenceDisciplines", "beam sizes", "structural labels", "mechanical plan", "power plan", "halftone"] },
@@ -1141,6 +1141,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["load calculation report", "load report", "loads", "manual n", "cooling load", "heating load", "unit peak hour", "assumptions", "sheet", "mechanical.loadCalculationReport", "mechanical.placeLoadReport", "M-310"],
   },
   {
+    name: "plenum-return-coil-load",
+    title: "Coil load with a ceiling plenum return",
+    fixture: "showcase",
+    builds: "An open office served by a rooftop unit whose type says where its cooling coil is. As placed, the unit asks where its return air comes from. Once its return port is marked open to the ceiling plenum with parts.setConnectorDisposition, mechanical.designDayLoads gives its coil load: rooms, outdoor air and fan heat at one hour. Ducting the return to grilles gives the same load.",
+    topics: ["packaged unit", "coil load", "plenum return", "ceiling plenum", "return air", "open return", "return airflow", "outdoor air", "mechanical.designDayLoads", "parts.setConnectorDisposition"],
+  },
+  {
     name: "energyplus-coil-loads",
     title: "EnergyPlus loads with outdoor air",
     builds: "Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.",
@@ -1457,6 +1464,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Checks the saved limestone pavers on Showcase A-101. Finds a 0.30 m² gap and checks the same zone with a planned border.",
     fixture: "showcase",
     topics: ["floor finish", "coverage", "finish zone", "uncovered area", "flooring gaps", "exclusions"],
+  },
+  {
+    name: "move-copy-frame",
+    title: "Move a structural bay and copy it to the next grid line",
+    builds: "Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the moved members' ids and the copies' new ids.",
+    topics: ["structural", "move beam", "move column", "copy beam", "copy column", "copy and paste", "repeat bay", "footing anchor", "move_elements", "copy_elements"],
   },
   {
     name: "beam-roll",
