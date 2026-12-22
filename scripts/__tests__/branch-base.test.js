@@ -185,3 +185,29 @@ test.each([
   setRef("origin", current);
   expect(suppressions().status).toBe(isMain ? 0 : 1);
 });
+
+test("a stale duplicate remote does not hide the same repository's fetched main", () => {
+  run("remote", "add", "archive", MAIN);
+  run("remote", "add", "upstream", MAIN);
+  setRef("archive", old);
+  setRef("upstream", current);
+  bothUse("upstream/main", current);
+});
+
+test("a nested path with the same suffix is not the main repository", () => {
+  run("remote", "add", "origin", "https://github.com/fork/permitzip/mutinybim.git");
+  setRef("origin", current);
+  bothRefuse("No remote points at permitzip/mutinybim");
+});
+
+test("two unrelated tips for main need a refresh or an explicit base", () => {
+  run("remote", "add", "origin", MAIN);
+  run("remote", "add", "upstream", MAIN);
+  setRef("origin", current);
+  run("switch", "-qc", "other", old);
+  writeFileSync(join(cwd, "README.md"), "Other");
+  setRef("upstream", land("Other (#2)"));
+  run("switch", "-q", "topic");
+  bothRefuse("main disagree", "git fetch origin", "git fetch upstream");
+  expect(suppressions(current).status).toBe(0);
+});

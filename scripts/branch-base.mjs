@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 
 const REPO = "permitzip/mutinybim";
 // Any host name, because SSH aliases are common. A folder on disk is someone's copy.
-const REPO_URL = /^(?!file:)[^/]{2,}:(.*\/)?permitzip\/mutinybim(\.git)?\/?$/i;
+const REPO_URL = /^(?:(?:https?|ssh|git):\/\/[^/]+\/|(?!file:)[^/:]{2,}:\/?)permitzip\/mutinybim(?:\.git)?\/?$/i;
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] }).trim();
 function attempt(...args) {
@@ -24,9 +24,17 @@ function mainRepository() {
   git remote add ${name} https://github.com/${REPO}.git
   git fetch ${name}`);
   }
-  const remote = remotes.find(name => attempt("rev-parse", "--verify", "--quiet", `refs/remotes/${name}/main`));
-  if (!remote) throw new Error(`${remotes[0]}/main is missing. Run ${fetchMain(remotes[0])}`);
-  return remote;
+  // A contributor can have both an SSH and an HTTPS remote for this repository.
+  // Select by history, not alphabetic remote order or a commit's timestamp.
+  const refs = remotes.flatMap(name => {
+    const tip = attempt("rev-parse", "--verify", "--quiet", `refs/remotes/${name}/main`);
+    return tip ? [{ name, tip }] : [];
+  });
+  if (!refs.length) throw new Error(`${remotes[0]}/main is missing. Run ${fetchMain(remotes[0])}`);
+  const newest = refs.find(({ tip }) => refs.every(other =>
+    other.tip === tip || attempt("merge-base", other.tip, tip) === other.tip));
+  if (!newest) throw new Error(`Copies of ${REPO} main disagree. Refresh them with: ${refs.map(r => fetchMain(r.name)).join(" and ")}`);
+  return newest.name;
 }
 
 // Names both sides because a single-branch clone doesn't update main otherwise.
