@@ -84,7 +84,10 @@ describe("an apply that ended before anyone was told it was pending", () => {
     const saved = jest.fn(async () => result("saved"));
     await other.answer(callWith(saved));
     const denied = await other.answer(callWith(saved, async () => false));
-    expect(JSON.parse((denied.content[0] as { text: string }).text)).toMatchObject({ status: "refused", nothing_changed: true });
+    // The edit did save, so the refusal must not read as if it had not.
+    expect(JSON.parse((denied.content[0] as { text: string }).text)).toMatchObject({
+      status: "refused", nothing_changed: true, message: expect.stringMatching(/This retry changed nothing\. .*may already have saved/),
+    });
     expect(await other.answer(callWith(saved))).toEqual(result("saved"));
     expect(saved).toHaveBeenCalledTimes(1);
   });
