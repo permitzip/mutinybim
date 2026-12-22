@@ -855,10 +855,10 @@
   },
   "packages/bim-script/src/floor-finish-coverage.ts": {
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 5
+      "count": 4
     },
     "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
+      "count": 3
     }
   },
   "packages/bim-script/src/hosted-finish.ts": {
