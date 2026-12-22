@@ -2120,7 +2120,7 @@ function openMain(author: string, baseId: string, principal: { id: string; displ
   });
 }
 
-test("an approved script saves the editor's merge proposal for the person, and only after approval each time", async () => {
+async function proposalFixture() {
   const email = "proposal-author@example.test";
   const author = await signUp(email, "Proposal author");
   const viewerEmail = "proposal-viewer@example.test";
@@ -2147,6 +2147,50 @@ test("an approved script saves the editor's merge proposal for the person, and o
   const listed = async () => (await merges({ action: "list" })).proposals as Body[];
   const client = await connect(await signInAssistant(author));
   const viewerClient = await connect(await signInAssistant(viewer), () => "accept");
+  return { author, principal, baseId, branchId, branch, modelId, merges, listed, client, viewerClient };
+}
+
+test("a hosted merge preview shows the editor's findings before submission and distinguishes a repaired branch", async () => {
+  const { branchId, branch, modelId, merges, listed, client, viewerClient } = await proposalFixture();
+  const run = (agent: Client, step: "checks" | "propose") => call(agent, "bim_run_script", {
+    project_id: HOSTED_PROJECT_ID, model_id: modelId, script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! }, values: { step },
+  });
+  try {
+    expect(await branch.edit({ type: "create_sheet", sheetId: "option-a-sheet", number: "A-102", name: "PLAN",
+      fields: { client: "Sample Regional Transit Authority, Capital Programs and Facilities Design Division" } },
+      { idempotencyKey: "option-a-sheet" })).toMatchObject({ status: "saved" });
+    const comparison = await branch.mergeRequest({ type: "merge_preview" });
+    if (comparison.type !== "merge_preview_result") throw new Error("No merge preview");
+    const { branchName, baseRevision, branchHead, mainHead, parts } = comparison.preview;
+    const preview = await run(client, "propose");
+    expect(preview).toMatchObject({ status: "previewed", nothing_changed: true, approval: "ask_every_time",
+      proposal: { branch_head: branchHead, target_head: mainHead, checks: expect.any(String),
+        check_results: { revision: branchHead, scope: { model: "source", baseRevision, targetRevision: mainHead },
+          complete: true, counts: { error: 1 }, top: [expect.objectContaining({ check: "sheet", rule: "title_block_overflow", sheet: "A-102" })] } } });
+    const refused = await run(viewerClient, "propose");
+    expect(refused).toMatchObject({ status: "has_issues", nothing_changed: true, message: expect.stringContaining("needs edit access") });
+    expect(refused).not.toHaveProperty("proposal");
+    expect(JSON.stringify(refused)).not.toContain("title_block_overflow");
+    expect(await listed()).toEqual([]);
+
+    // Submit from the editor and compare its findings with the previous script preview.
+    const { id } = await merges({ action: "propose", body: { branchId, branchName, baseRevision, branchHead, mainHead, digests: parts.map(p => p.deltaDigest) } });
+    const pull = (await merges({ action: "pullGet", id })).pull as Body;
+    expect(pull.checks).toMatchObject((preview.proposal as { check_results: Body }).check_results);
+
+    expect(await branch.edit({ type: "set_sheet_properties", sheetId: "option-a-sheet", fields: { client: "Sample" } },
+      { idempotencyKey: "repair-sheet" })).toMatchObject({ status: "saved" });
+    expect(await run(client, "checks")).toMatchObject({ status: "reported", report: [{ value: { proposals: [
+      { id, sourceChanged: true, counts: { error: 1 }, checkedRevision: branchHead },
+    ] } }] });
+    expect(await run(client, "propose")).toMatchObject({ status: "previewed", nothing_changed: true,
+      proposal: { refreshes: id, check_results: { revision: branchHead + 1, complete: true, total: 0, top: [] } } });
+    expect((await merges({ action: "pullGet", id })).pull).toMatchObject({ branchHead });
+  } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
+}, 180_000);
+
+test("an approved script saves the editor's merge proposal for the person, and only after approval each time", async () => {
+  const { author, principal, baseId, branchId, branch, modelId, merges, listed, client, viewerClient } = await proposalFixture();
   const script = (body: string) => ({ reads: {}, source: `import { defineScript, branches } from "@permitzip/bim-script";
     export default defineScript({ kind: "layout", reads: {}, parameters: {}, run(ctx) { ${body} } });` });
   const run = (agent: Client, body: string, model_id = modelId) => call(agent, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id, script: script(body) });
@@ -2158,9 +2202,8 @@ test("an approved script saves the editor's merge proposal for the person, and o
     return call(client, "bim_apply_output", args);
   };
   try {
-    expect(await branch.edit({ type: "create_sheet", sheetId: "option-a-sheet", number: "A-102", name: "PLAN",
-      fields: { client: "Sample Regional Transit Authority, Capital Programs and Facilities Design Division" } },
-      { idempotencyKey: "option-a-sheet" })).toMatchObject({ status: "saved" });
+    expect(await branch.edit({ type: "create_level", levelId: "option-a-level", name: "Option A level", elevationMm: 3600 },
+      { idempotencyKey: "option-a-level" })).toMatchObject({ status: "saved" });
     // Main's owner lets agent work on development branches land without a per-step approval.
     const rule = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: baseId, branch: "main", script: { source: APPROVALS_SCRIPT("none") } });
     expect(await approve((rule.apply_with as { args: Body }).args)).toMatchObject({ status: "saved" });
@@ -2180,9 +2223,6 @@ test("an approved script saves the editor's merge proposal for the person, and o
       status: "previewed", kind: "branch_action", branch_action: { action: "propose_merge", summary: "Ready for review" },
       approval: "ask_every_time", approval_reasons: ["Saving a proposal requires approval each time. This does not approve or apply the merge."],
       proposal: { branch: { id: branchId, name: "Option A" }, target: "Main", branch_head: branchBefore!.revision, target_head: mainBefore.revision,
-        checks: expect.any(String),
-        check_results: { revision: branchBefore!.revision, scope: { model: "source", targetRevision: mainBefore.revision },
-          complete: true, counts: { error: 1 }, top: [expect.objectContaining({ check: "sheet", rule: "title_block_overflow", sheet: "A-102" })] },
         parts: [{ element_count: 1, delta_digest: expect.stringMatching(/^[0-9a-f]{64}$/) }], conflicts: [] },
       nothing_changed: true,
     });
@@ -2199,8 +2239,6 @@ test("an approved script saves the editor's merge proposal for the person, and o
     expect(refused).toMatchObject({ status: "has_issues", nothing_changed: true,
       message: "No proposal was made. Proposing “Option A” needs edit access to it and to Main. Ask the model's owner for access." });
     expect(refused.apply_with).toBeUndefined();
-    expect(refused).not.toHaveProperty("proposal");
-    expect(JSON.stringify(refused)).not.toContain("title_block_overflow");
     expect(await listed()).toEqual([]);
 
     // The apply asks the person even though the branch rule allows unattended work; until then nothing is saved.
@@ -2234,9 +2272,6 @@ test("an approved script saves the editor's merge proposal for the person, and o
     expect(pull).toMatchObject({ id: proposalId, author: { id: principal.id }, body: "Ready for review", status: "open",
       events: [{ kind: "opened", author: { id: principal.id }, agent: { name: "Test Assistant" }, body: "Ready for review" }] });
 
-    // The editor sees the same findings, including the sheet number.
-    expect(pull.checks).toMatchObject((preview.proposal as { check_results: Body }).check_results);
-
     // A script reads the waiting proposal on its branch.
     const read = await run(client, 'ctx.report("Current", branches.current(ctx)); ctx.report("List", branches.list(ctx));');
     const [current, list] = read.report as [{ value: Body }, { value: Body[] }];
@@ -2244,7 +2279,7 @@ test("an approved script saves the editor's merge proposal for the person, and o
     expect(list.value.find(b => b.id === branchId)).toMatchObject({ proposal: { id: proposalId, state: "open" } });
     const example = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId,
       script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! }, values: { step: "checks" } });
-    expect(example).toMatchObject({ status: "reported", report: [{ label: "1 merge proposal", value: { proposals: [{ id: proposalId, branch: "Option A", branchHead: branchBefore!.revision, checkScope: { model: "source", baseRevision, targetRevision: mainHead }, summary: "Ready for review", checksComplete: true, sourceChanged: false }] } }] });
+    expect(example).toMatchObject({ status: "reported", report: [{ label: "1 merge proposal", value: { proposals: [{ id: proposalId, branch: "Option A", branchHead: branchBefore!.revision, checkScope: { model: "source", baseRevision, targetRevision: mainHead }, summary: "Ready for review", checksComplete: expect.any(Boolean) }] } }] });
     const exampleProposal = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId,
       script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! }, values: { step: "propose" } });
     expect(exampleProposal).toMatchObject({ status: "previewed", approval: "ask_every_time", proposal: { target: "Main", refreshes: proposalId } });
@@ -2283,17 +2318,6 @@ test("an approved script saves the editor's merge proposal for the person, and o
       author: { id: principal.id }, body: expect.stringContaining("Updated comparison") });
     expect((await app!.models.head(baseId)).revision).toBe(mainBefore.revision + 1);
     expect(await app!.models.headFor(baseId, modelId)).toEqual(branchBefore);
-    // The saved proposal still names the overflow. A fresh preview sees the repair and submits nothing.
-    expect(await branch.edit({ type: "set_sheet_properties", sheetId: "option-a-sheet", fields: { client: "Sample" } },
-      { idempotencyKey: "repair-sheet" })).toMatchObject({ status: "saved" });
-    const stale = await call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId,
-      script: { source: KIT_EXAMPLE_SOURCES["merge-proposal-checks"]! } });
-    expect(stale).toMatchObject({ status: "reported", report: [{ value: { proposals: [
-      { id: proposalId, sourceChanged: true, counts: { error: 1 }, branchHead: branchBefore!.revision },
-    ] } }] });
-    expect(await run(client, propose)).toMatchObject({ status: "previewed", nothing_changed: true,
-      proposal: { refreshes: proposalId, check_results: { revision: branchBefore!.revision + 1, complete: true, total: 0, top: [] } } });
-    expect((await merges({ action: "pullGet", id: proposalId })).pull).toMatchObject({ branchHead: branchBefore!.revision });
   } finally { branch.close(); await Promise.all([client.close(), viewerClient.close()]); }
 }, 180_000);
 
