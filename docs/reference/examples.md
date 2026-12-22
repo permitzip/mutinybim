@@ -2728,6 +2728,9 @@ Run it: `npm run example -- air-schematic-fit`, or paste it to an assistant conn
  * critical end. A size the sheet font has no fraction for prints in plain
  * digits (13-7/8").
  *
+ * On a metric model, each 195 CFM diffuser reads 92 L/s. The same
+ * routes and part definitions work in both systems.
+ *
  * Run it: `npm run example -- air-schematic-fit`.
  */
 import { building, defineScript, documents, equipment, mechanical, routes, units } from "@permitzip/bim-script";
@@ -5645,8 +5648,12 @@ export default defineScript({
 
     // 2. A short stub that turns down 3 1/2" from its start: 1-1/2" pipe may be
     //    shorter than the model's shortest straight piece, down to what its elbow leaves.
-    routes.along(ctx, { ...base, id: "demo-dwv-short-stub", size: pvc(1.5), height: units.mm(600),
+    const stub = routes.along(ctx, { ...base, id: "demo-dwv-short-stub", size: pvc(1.5), height: units.mm(600),
       points: [pt(0, -2500), pt(90, -2500), { ...pt(90, -2500), height: units.mm(100) }] });
+
+    // Turn directly at the bottom of the drop. The 960 mm outlet starts at 100 mm and falls 20 mm.
+    routes.along(ctx, { ...base, id: "demo-dwv-foot", size: pvc(1.5), from: routes.atRunEnd(stub.segment(2), "end"),
+      turnAtStart: true, slope: { rise: units.in(0.25), per: units.ft(1) }, flow: "with_points", points: [pt(1050, -2500)] });
 
     // 3. A square branch 450 mm short of the trunk's elbow. At 6" the elbow and the branch fitting are both
     //    longer and would overlap: slideHosted moves the fitting the least it needs, and its branch follows.
@@ -8063,6 +8070,44 @@ export default defineScript({
     }
     const marginMm = 28; // ASSUMED: left margin carried over from the draft
     ctx.report("Sheet values", { sheet: cover.number, name: cover.title, marginMm, source: "ASSUMED draft margin" });
+  },
+});
+```
+
+## Draw a wireway on an electrical one-line
+
+A CT cabinet feeds a native wire trough with separate leads to two disconnects. The live E-601 one-line follows the trough name and dimensions.
+
+Run it: `npm run example -- wireway`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wireway.ts`](../../packages/bim-script/examples/wireway.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Place a wire trough and draw its live one-line. Run with npm run example -- wireway. */
+import { building, defineScript, documents, equipment, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Place a CT cabinet, wire trough and two disconnects. Draw their live service one-line on E-601." },
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const place = (type: string, name: string, x: number) => equipment.place(ctx, {
+      type, level, at: { x: units.ft(x), y: units.ft(4) }, mark: name, values: { panel_name: name },
+    });
+    const ct = place("builtin:ct-cabinet-meter-800-480@1", "CT-1", 4);
+    const trough = place("builtin:wire-trough-480@1", "WIREWAY", 10);
+    const ds1 = place("builtin:disconnect-fused-60-480@1", "DS-1", 16);
+    const ds2 = place("builtin:disconnect-fused-60-480@1", "DS-2", 19);
+    for (const [source, load] of [[ct, trough], [trough, ds1], [trough, ds2]] as const) {
+      ctx.edit({ type: "create_service_link", linkId: ctx.id("link"), sourceId: source.id, members: [{ elementId: load.id }] });
+    }
+    const view = documents.oneLine(ctx, {
+      name: "Wireway to two disconnects", live: "one_line", hints: { roots: [ct.id], utility: false },
+    });
+    const sheet = documents.sheet(ctx, { number: "E-601", name: "Service wireway", discipline: "electrical" });
+    documents.place(ctx, sheet, view, { x: units.mm(300), y: units.mm(200) });
+    ctx.report("Wireway one-line", documents.printedSize(ctx, view));
   },
 });
 ```
@@ -18089,10 +18134,10 @@ Run it: `npm run example -- room-gain-hours --showcase`, or paste it to an assis
 /**
  * Give rooms their own hours in the cooling load.
  *
- * On a cooling design day, a room's people, lights and equipment follow the
- * operating schedule of the unit its thermal zone names. A room that runs all
- * night, such as a server room, needs to say so: `"always_on"`. A room can
- * also follow an operating schedule of its own.
+ * On a cooling design day and in a weather-file run, a room's people, lights and
+ * equipment follow the operating schedule of the unit its thermal zone names. A
+ * room that runs all night, such as a server room, needs to say so:
+ * `"always_on"`. A room can also follow an operating schedule of its own.
  *
  * On Showcase this keeps the print room's equipment on all night, gives the
  * conference room an evening schedule, and reads the hours back from the

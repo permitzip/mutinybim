@@ -327,6 +327,12 @@ describe("createShowcaseDemoModel", () => {
     expect(armLength).toBeCloseTo(90, 0);
     expect(armLength).toBeLessThan(model.settings.minStraightMm);
     expect(straightPiece(model.elements, arm).lengthMm).toBeGreaterThan(0);
+    const outlet = model.elements["p001-dwv-foot-s1"];
+    if (outlet?.kind !== "run_segment") throw new Error("Missing outlet from the drop");
+    expect(outlet.start.z).toBe(100);
+    expect(outlet.end.z).toBe(80);
+    const foot = model.elements[outlet.links.start?.elementId ?? ""];
+    expect(foot?.kind === "run_fitting" && foot.ports.some((p) => p.link?.elementId === "p001-dwv-short-stub-s2")).toBe(true);
     // The drain is 6" now, and the square branch slid from where it was drawn (2550 mm) to just clear of the elbow.
     expect(trunk.size).toEqual({ shape: "pipe", nominalMm: 6 * 25.4, material: "pvc" });
     const layout = hostedPipeLayout(model.elements, trunk);

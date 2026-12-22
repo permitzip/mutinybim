@@ -24,6 +24,7 @@ import {
   type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
+import { hvacSystemSchematicGraph } from "../src/diagrams/hvac-system-schematic";
 import { airSchematicGraph, layoutAirSchematic } from "../src/diagrams/air-schematic";
 import { PA_PER_IN_WC, PressureEngine, partPressureEntry, systemPressure, type SystemPressureReport } from "../src";
 
@@ -230,6 +231,28 @@ describe("a worked example: a rated drop on the damper and on each diffuser", ()
     const rtu = airSchematicGraph(m.elements).roots.find((root) => root.name === "RTU-1");
     if (after.requiredEspInWc === null) throw new Error("Expected connected unit pressure");
     expect(rtu?.lines.map((l) => l.text).join(" ")).toContain(`REQ ESP ${after.requiredEspInWc.toFixed(2)} in.w.g.`);
+  });
+
+  it("prints the same rating and loss in both air diagrams, and compares before rounding", () => {
+    const fan = m.elements["rtu"];
+    if (fan?.kind !== "part") throw new Error("Expected a rooftop unit");
+    const rated = (static_pressure: number) => ({ ...m.elements, [fan.id]: { ...fan, values: { ...fan.values, static_pressure } } });
+    const elements = rated(0.5);
+    const graph = airSchematicGraph(elements, {}, { units: "metric" });
+    expect(graph.roots[0]?.lines.map(l => l.text)).toContain(`ESP ${after.totalPa.toFixed(1)} / 124.5 Pa OK`);
+    const equipment = hvacSystemSchematicGraph(elements, {}, { units: "metric" });
+    expect(equipment.roots.find(r => r.elementId === fan.id)?.lines.map(l => l.text).join(" ")).toContain("124.5 Pa");
+    const drawn = layoutAirSchematic(graph.roots, { elements, units: "metric", highlightCriticalPath: true });
+    const text = drawn.items.flatMap(i => i.shape === "text" ? i.lines.map(l => l.text) : []);
+    expect(text).toContain("ΔP 3.1 Pa");
+    expect(text).toContain(`CRIT · ΔP ${after.totalPa.toFixed(1)} Pa`);
+    // A small shortfall may be invisible at printed precision in either system.
+    const exact = after.totalPa / PA_PER_IN_WC;
+    for (const units of ["metric", "imperial"] as const) {
+      const label = (rating: number) => airSchematicGraph(rated(rating), {}, { units }).roots[0]?.lines.map(l => l.text).join(" ");
+      expect(label(exact)).toContain(" OK");
+      expect(label(exact - 0.00001)).toContain(" OVER");
+    }
   });
 
   it("the air schematic draws the inline damper once, with the pressure drop counted for it", () => {
