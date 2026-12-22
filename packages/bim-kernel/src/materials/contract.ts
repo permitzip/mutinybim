@@ -1,3 +1,4 @@
+import { isReadonlyArray } from "../is-readonly-array";
 import { defineExtensionPoint } from "../packs/contract";
 import { isMaterialLayerFunction, KNOWN_MATERIAL_LAYER_FUNCTIONS, type MaterialLayerSet } from "../types";
 
@@ -370,7 +371,7 @@ export function materialLayerSetRowProblems(items: readonly MaterialLayerSet[]):
       out.push("material layer set has no id");
       continue;
     }
-    if (!Array.isArray(item.layers) || item.layers.length === 0) {
+    if (!isReadonlyArray(item.layers) || item.layers.length === 0) {
       out.push(`material layer set ${item.id} has no layers`);
       continue;
     }

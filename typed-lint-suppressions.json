@@ -292,49 +292,9 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/construction/calendar-review.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/coordination/register-crosswalk.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 3
-    }
-  },
-  "packages/bim-kernel/src/coordination/technical-room-fit.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 2
-    }
-  },
   "packages/bim-kernel/src/documents.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
-    }
-  },
-  "packages/bim-kernel/src/drawing/part-outline.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/elements/section-sweep.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 5
     }
   },
   "packages/bim-kernel/src/findings/ledger.ts": {
@@ -342,52 +302,14 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/graph/record-bedrock.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 3
-    }
-  },
-  "packages/bim-kernel/src/import/kept-sets.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 4
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 6
-    }
-  },
   "packages/bim-kernel/src/import/rules.ts": {
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    }
-  },
-  "packages/bim-kernel/src/joins/carry.ts": {
-    "@typescript-eslint/no-unsafe-return": {
       "count": 2
     }
   },
   "packages/bim-kernel/src/kinds/records/rows.ts": {
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
-    }
-  },
-  "packages/bim-kernel/src/materials/contract.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 11
     }
   },
   "packages/bim-kernel/src/packs/pin.ts": {
@@ -405,39 +327,8 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/part-model/motion.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/performance/curves.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/placement/anchor.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/placement/plan-coverage.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/bim-kernel/src/qto/handoff.ts": {
     "@typescript-eslint/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "packages/bim-kernel/src/reference-contact.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 8
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
     }
   },
@@ -471,14 +362,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/schedules/definition.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 4
-    }
-  },
   "packages/bim-kernel/src/schedules/engine/patch.ts": {
     "@typescript-eslint/no-unsafe-argument": {
       "count": 2
@@ -495,23 +378,6 @@
   "packages/bim-kernel/src/schedules/schedule.ts": {
     "@typescript-eslint/no-unsafe-argument": {
       "count": 1
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 4
-    }
-  },
-  "packages/bim-kernel/src/schedules/styled-gantt.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-call": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
     }
   },
   "packages/bim-kernel/src/services/registry.ts": {
@@ -524,26 +390,8 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/site-context-ingestion.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 2
-    }
-  },
-  "packages/bim-kernel/src/spatial-occlusion.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 8
-    }
-  },
   "packages/bim-kernel/src/store.ts": {
     "@typescript-eslint/no-unsafe-return": {
-      "count": 2
-    }
-  },
-  "packages/bim-kernel/src/story-reads.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
       "count": 2
     }
   },

@@ -143,7 +143,7 @@ function scaleLocalSymbols(rawSymbols: readonly ResolvedSymbol[], viewScale: num
   }
   const paperK = viewScale * symbolScale;
   if (modelBoost === 1 && (!hasPaper || paperK === 1)) return rawSymbols;
-  const out: ResolvedSymbol[] = new Array(rawSymbols.length);
+  const out = new Array<ResolvedSymbol>(rawSymbols.length);
   for (let i = 0; i < rawSymbols.length; i++) {
     const s = rawSymbols[i]!;
     out[i] = scaleSymbolPrimitive(s, s.units === "paper" ? paperK : modelBoost);
