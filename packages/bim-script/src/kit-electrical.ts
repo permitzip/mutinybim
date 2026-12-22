@@ -653,7 +653,7 @@ export const electrical = {
   insertDisconnect(ctx: ScriptContext, equipmentRef: PlacedPart | string, spec: InsertDisconnectSpec = {}): InsertDisconnectResult {
     const { offset, height, ...options } = spec;
     const plan = ctx.read<{ command: unknown; result: InsertDisconnectResult }>("electrical.disconnect_plan", {
-      action: "insert", equipment: typeof equipmentRef === "string" ? equipmentRef : equipmentRef.id, ...options,
+      ...options, action: "insert", equipment: typeof equipmentRef === "string" ? equipmentRef : equipmentRef.id,
       ...(offset?.x === undefined ? {} : { dxMm: asMm(offset.x) }),
       ...(offset?.y === undefined ? {} : { dyMm: asMm(offset.y) }),
       ...(height === undefined ? {} : { heightMm: asMm(height) }),

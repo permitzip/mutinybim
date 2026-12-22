@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Cable, CircleDot, Power, ToggleLeft, Unplug, Waypoints } from 'lucide-react'
-import { faultCurrentAt, faultCurrentSummary, electricalConnections, hasPositions, isLocalDisconnectPart, planDisconnect, panelSchedule, upstreamLinkOfPart } from '@permitzip/bim-pack-electrical'
+import { disconnectStarterProblem, faultCurrentAt, faultCurrentSummary, electricalConnections, hasPositions, isLocalDisconnectPart, planDisconnect, panelSchedule, upstreamLinkOfPart } from '@permitzip/bim-pack-electrical'
 import { serviceLinkName, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Checkbox } from '../../ui/checkbox'
@@ -201,6 +201,9 @@ export function ElectricalProperties({
         )
       }
 
+      const preflight = showDisconnectControls && !localDisc && part?.kind === 'part' ? disconnectStarterProblem(model, part) : null
+      const issue = preflight ?? (disconnectProblem?.id === id ? disconnectProblem.message : null)
+
       const changeDisconnect = (action: 'insert' | 'remove') => {
         if (part?.kind !== 'part' || editBlocked !== null) return
         const plan = planDisconnect(model, { action, equipment: part.id })
@@ -266,13 +269,13 @@ export function ElectricalProperties({
                     Remove disconnect
                   </Button>
                 ) : (
-                  <Button variant="outline" size="sm" onClick={() => changeDisconnect('insert')} disabled={editBlocked !== null} title={editBlocked ?? undefined} data-testid="electrical-props-add-disconnect">
+                  <Button variant="outline" size="sm" onClick={() => changeDisconnect('insert')} disabled={editBlocked !== null || preflight !== null} title={editBlocked ?? preflight ?? undefined} data-testid="electrical-props-add-disconnect">
                     <Power data-icon="inline-start" />
                     Add local disconnect
                   </Button>
                 )}
               </div>
-              {disconnectProblem?.id === id && <p role="alert" className="text-xs text-destructive">{disconnectProblem.message}</p>}
+              {issue && <p role="alert" className="text-xs text-destructive">{issue}</p>}
               {!localDisc && (
                 <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
                   <Checkbox

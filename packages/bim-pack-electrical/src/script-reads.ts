@@ -19,7 +19,7 @@ import { CONNECTED_LOAD_ONLY, connectedLoadsOnly } from "./connections/rules";
 import { outageFrom } from "./connections/outage";
 import { standbyReport, standbySources } from "./connections/standby";
 import { disconnectPlanInput, planDisconnect } from "./connections/disconnect";
-import { distributionOf } from "./connections/systems";
+import { disconnectStarter, distributionOf } from "./connections/systems";
 import { planCircuitTemplate } from "./connections/templates";
 import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
@@ -622,20 +622,22 @@ function disconnectRead(model: ModelState, input: unknown) {
   return parsed.success ? planDisconnect(model, parsed.data) : issuesIn(parsed.error);
 }
 
-const SOURCE_SYSTEM_INPUT = z.object({ sourceId: z.string().min(1) }).strict();
+const DISCONNECT_STARTER_INPUT = z.object({
+  sourceId: z.string().min(1).nullable(),
+  ratingA: z.number().finite().positive(),
+  fused: z.boolean(),
+}).strict();
 
-/** Read the outgoing system, including a transformer's secondary, without computing a panel schedule. */
-function sourceSystemRead(model: ModelState, input: unknown) {
-  const parsed = SOURCE_SYSTEM_INPUT.safeParse(input);
+function disconnectStarterRead(model: ModelState, input: unknown) {
+  const parsed = DISCONNECT_STARTER_INPUT.safeParse(input);
   if (!parsed.success) return issuesIn(parsed.error);
-  const part = model.elements[parsed.data.sourceId];
-  const info = part?.kind === "part" ? distributionOf(model.elements, part) : null;
-  return info ? { ...info.system, kind: info.kind, busA: info.busA } : { refused: `Cannot read the supply voltage of "${parsed.data.sourceId}". Include the source and its part type and check its voltage and phases.` };
+  const { sourceId, ratingA, fused } = parsed.data;
+  return disconnectStarter(model.elements, sourceId, ratingA, fused);
 }
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
-  { id: "electrical.source_system", label: "Voltage system supplied by a distribution part", run: sourceSystemRead },
+  { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase", run: loadsRead },

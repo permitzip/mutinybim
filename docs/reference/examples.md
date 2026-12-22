@@ -12081,6 +12081,7 @@ export default defineScript({
   reads: { levels: true, kinds: ["part", "part_type", "service_link"] },
   parameters: {},
   run(ctx) {
+    ctx.note({ publicNote: "Demonstrate a local disconnect for a three-phase load on a 120/208 V panel." });
     const level = building.level(ctx, { name: "Equipment room", elevation: units.ft(0) });
     const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-mcb@3", at: { x: units.ft(2), y: units.ft(2) }, mark: "LP" });
     const load = equipment.place(ctx, { level, type: "builtin:equipment-connection-3p@1", at: { x: units.ft(15), y: units.ft(2) }, mark: "M1" });

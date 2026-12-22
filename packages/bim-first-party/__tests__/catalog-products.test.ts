@@ -57,6 +57,17 @@ test.each(products)("resolves and places $id with its registered services", ({ i
   }
 });
 
+test.each(["nf-30", "nf-60", "fused-60", "fused-100"])("disconnect %s product ports follow the selected system", slug => {
+  for (const voltage of [208, 480]) {
+    const options = products.filter(row => row.definition.typeValues.reference_type === `builtin:disconnect-${slug}-${voltage}@1`);
+    expect(options.length).toBeGreaterThan(0);
+    for (const { definition } of options) {
+      expect(resolveConnectors(definition).map(port => [port.id, port.voltage])).toEqual([["line", voltage], ["load", voltage]]);
+      if (voltage === 208) expect(definition.typeValues.motor_hp_at_480v_three_phase).toBeUndefined();
+    }
+  }
+});
+
 test.each([
   ["nf-30", "HU361RB", 30, undefined, 20],
   ["nf-60", "HU362", 60, undefined, 50],

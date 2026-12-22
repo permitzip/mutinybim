@@ -27,6 +27,7 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.conduit_fill` | Check conductor fill of a modeled conduit by segmentId (NEC Chapter 9, needs licensed review) |
 | `electrical.conduit_products` | Conduit types, trade sizes, outside diameters, internal areas and bend radii |
 | `electrical.disconnect_plan` | Plan inserting or removing an inline disconnect |
+| `electrical.disconnect_starter` | Local disconnect type for the supply voltage and switch rating |
 | `electrical.element_row_facts` | A circuit's panel, slots and load; the circuit a device is on |
 | `electrical.export_radiance` | Export LBNL Radiance .rad, .ies, and .pts scene files from the model |
 | `electrical.feeder_proposal` | The feeder a panel's demand load needs |
@@ -36,7 +37,6 @@ What the add-ons let a script read with `ctx.read("<id>", input)`. A read never 
 | `electrical.outage` | What loses power when a breaker opens: equipment, loads and the rooms they serve, and what stays on and why |
 | `electrical.planned_row_facts` | A planned part's circuit |
 | `electrical.rebalance_plan` | Phase moves that balance a panel |
-| `electrical.source_system` | Voltage system supplied by a distribution part |
 | `electrical.standby` | Standby sources (generator, transfer switch, UPS, inverter), what one backs up, and emergency loads no standby source reaches |
 | `fire_alarm.battery` | Battery amp-hours a fire-alarm panel's declared load needs for stated standby and alarm hours and margin |
 | `fire_alarm.loads` | Fire-alarm circuit and panel loads from the currents each part declares; incomplete where a part states none |

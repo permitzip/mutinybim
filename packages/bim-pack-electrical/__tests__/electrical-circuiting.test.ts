@@ -9,7 +9,7 @@
  */
 import { builtinPartType, catalogElementId, connectionTypes, executeCommand, partTypeIssues, resolveField, withUpgradePolicy, type Command, type ConnectionTypeEntry, type ModelState, type PartTypeDefinition, type Room } from "@permitzip/bim-kernel";
 import { feederTypeText, feederTypes, linkConstruction, type CircuitTemplateEntry, type FeederTypeEntry } from "../src/catalog";
-import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeByMark, feederTypeField, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, disconnectStarter, distributionOf, effectiveBranchPoles, electricalCheck, electricalDiagramGraph, equipmentConnectionOf, feederTypeByMark, feederTypeField, feederTypeInfoOf, panelSchedule, phaseState, planCircuitTemplate, planRebalance, suggestUnits, uncircuitedLoads, type ElectricalRules } from "@permitzip/bim-pack-electrical";
 import { Building, referenceBuilding, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const positionsOf = (b: Building, id: string) => {
@@ -528,6 +528,18 @@ describe("built-in electrical parts", () => {
       expect(entry).toBeDefined();
       expect(partTypeIssues(entry?.definition as PartTypeDefinition)).toEqual([]);
     }
+  });
+
+  it("matches local switches to the outgoing voltage and refuses unsupported sources or ratings", () => {
+    const b = referenceDistribution();
+    placeBuiltin(b, "single", "builtin:panelboard-125-208-1ph@3");
+    const els = b.head.elements;
+    expect(disconnectStarter(els, "l1", 30)).toEqual({ typeId: "builtin:disconnect-nf-30-208@1" });
+    expect(disconnectStarter(els, "t1", 40, true)).toEqual({ typeId: "builtin:disconnect-fused-60-208@1" });
+    expect(disconnectStarter(els, "mdp", 40)).toEqual({ typeId: "builtin:disconnect-nf-60-480@1" });
+    expect(disconnectStarter(els, "single", 30)).toEqual({ refused: expect.stringContaining("1-phase") });
+    expect(disconnectStarter(els, "missing", 30)).toEqual({ refused: expect.stringContaining("missing") });
+    expect(disconnectStarter(els, "l1", 80)).toEqual({ refused: expect.stringContaining("80 A") });
   });
 
   it("reads each kind as distribution equipment of the right sort, with its system and ratings", () => {
