@@ -514,7 +514,7 @@ export default defineScript({
 
 ## mechanical.selectUnit
 
-Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. No fan heat is inferred at other airflows. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. Needs licensed review.
+Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`). Verify the air route and fan duty separately. `verdict` is `pass`, `fail` or `not_verified`. `checks` compares thermal loads with available capacity. `states` shows design air conditions. Give `fan.stageWatts` at other airflows. For altitude-specific tables give `tablePressure` with the exact published source and range in Pa. Exclude outdoor air, plenum and fan heat from `roomLoad`. Give `plenumHeat` once as a thermal_power measure or Btu/h. `balance` reports room humidity. With reheat tables, `dehumidification` reports hourly mode shares, leaving air, whether both targets hold and `roomDrift` when prioritizing humidity. A relaxed moisture target uses its own operating point. `outdoor` and `heating.outdoorDryBulb` default to site design conditions. Needs licensed review.
 
 ```ts
 selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport
@@ -673,11 +673,12 @@ export default defineScript({
       room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: accepted_rh, humiditySetpointPct: reheat_setpoint },
       outdoorAir: 250,
       roomLoad: { sensible, latent },
-      fan: { watts: 900, position: "blow_through" },
+      fan: { watts: 900, position: "blow_through", stageWatts: [{ stage: 1, watts: 350 }] },
       heating: { roomDryBulb: degF(70), roomLoss: 18000, capacity: 51200 },
     });
     if (!selection.ok) throw new Error(selection.summary);
     ctx.report("Selection", { verdict: selection.verdict, summary: selection.summary, checks: selection.checks, issues: selection.issues });
+    ctx.report("Cooling stages", selection.stages);
     ctx.report("Air states", selection.states.map((s) => ({ point: s.label, cfm: s.airflowCfm, db: `${s.dryBulbF.toFixed(1)} °F`, wb: `${s.wetBulbF.toFixed(1)} °F`, rh: `${s.relativeHumidityPct.toFixed(0)}%` })));
     ctx.report("Dehumidification", selection.dehumidification);
 
@@ -984,7 +985,7 @@ export default defineScript({
 
 ## mechanical.designDayLoads
 
-Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
+Computes ASHRAE design-day cooling (sensible, latent, total Btu/h & tons), heating (Btu/h), and supply airflow (CFM) per space from 3D space boundaries and site design days. Loads are at the coil, with outdoor air. Each room's airflow comes from its own load without outdoor air (`roomCoolingSensibleBtuh`, `roomHeatingBtuh`), at least the outdoor air minimum, and `airflowGovernedBy` says which set it. `units` estimates gross cooling at each unit’s peak hour, including outdoor air and fan heat. Net or nominal ratings alone cannot verify equipment selection. `incompleteUnits` explains missing inputs and gives a simultaneous room peak when available. A return open to the ceiling plenum needs its port marked open (example `plenum-return-coil-load`). The airflow assumes a supply air difference: set `supplyDeltaTF` (default 20) and `heatingSupplyDeltaTF` (default 34) to the unit's real supply air. Solar gains use true bearings. Example `room-airflow`. Pass `{ apply: true }` to persist calculated `load_point` records (`basis: "calc"`) onto each space.
 
 ```ts
 designDayLoads(ctx: ScriptContext, spec?: DesignDayLoadsSpec): DesignDayLoadsResult
