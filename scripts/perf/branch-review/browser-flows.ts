@@ -40,8 +40,13 @@ async function main(): Promise<void> {
       const frame = window.requestAnimationFrame.bind(window);
       let running: FrameRequestCallback | null = null;
       window.requestAnimationFrame = callback => {
-        const run = (at: number) => { running = callback; try { callback(at); } finally { running = null; } };
-        return running === callback ? window.setTimeout(() => frame(run), 5000) : frame(run);
+        // Keep the frame callback inline. tsx wraps a named local function in
+        // a helper that Playwright cannot copy into the browser's JS context.
+        if (running === callback) return window.setTimeout(() => window.requestAnimationFrame(callback), 5000);
+        return frame(at => {
+          running = callback;
+          try { callback(at); } finally { running = null; }
+        });
       };
     });
     await page.addInitScript(() => {
