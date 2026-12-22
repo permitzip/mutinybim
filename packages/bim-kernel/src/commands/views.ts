@@ -79,6 +79,7 @@ import { disciplineWriteProblem } from "../disciplines/registry";
 import { draftElements } from "../store";
 import { canonicalViewLevel } from "../levels";
 import { fieldBlockSpecSchema } from "../blocks/schema";
+import { sheetsWithoutViews } from "./sheet-placements";
 import { checkEdit } from "../validate";
 import {
   asElementId,
@@ -1951,6 +1952,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       touched.push(el.id);
     };
     const docs = () => documentIndex(model);
+    const unplace = (viewId: ElementId, except?: ElementId) => {
+      for (const updated of sheetsWithoutViews(docs().sheets, new Set([viewId]), except)) {
+        reader.get(updated.id);
+        write(updated);
+      }
+    };
     refuseDiagramFrameEdit(model, command);
     if ((command.type === "create_view_template" || command.type === "update_view_template") && command.props?.detailSource != null) {
       fail("A library detail source belongs to a placed detail, not a view template.", [command.viewTemplateId]);
@@ -2124,8 +2131,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           reader.find(vp.id);
           write({ ...vp, deleted: true });
           authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
-          if (sheet?.kind === "sheet") write({ ...sheet, viewIds: sheet.viewIds.filter((v) => v !== view.id) });
         }
+        unplace(view.id);
         write({ ...view, deleted: true });
         authored.push({ elementId: view.id, field: F.deleted, value: "true" });
         break;
@@ -2447,7 +2454,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         };
         checkViewport(sheet, vp);
         write(vp);
-        write({ ...sheet, viewIds: [...sheet.viewIds, view.id] });
+        unplace(view.id, sheet.id);
+        write({ ...sheet, viewIds: [...sheet.viewIds.filter((id) => id !== view.id), view.id] });
         break;
       }
       case "move_viewport": {
@@ -2567,10 +2575,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       }
       case "remove_viewport": {
         const vp = live(reader, command.viewportId, "viewport", "The viewport");
-        const sheet = reader.find(vp.sheetId);
         write({ ...vp, deleted: true });
         authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
-        if (sheet?.kind === "sheet") write({ ...sheet, viewIds: sheet.viewIds.filter((v) => v !== vp.viewId) });
+        unplace(vp.viewId);
         break;
       }
       case "add_drawing_item": {
