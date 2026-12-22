@@ -55,6 +55,8 @@ export interface PipingLayout extends OneLineLayout {
 
 export interface PipingLayoutOptions {
   readonly labels?: readonly PipeLabel[];
+  /** Show each water fixture's load below its mark, independently of pipe labels. Defaults to true. */
+  readonly showFixtureLoads?: boolean;
   /** The units the drawing's lengths and default sizes print in (the model's); absent, imperial. */
   readonly units?: UnitSystem;
   /** Per-node drag offsets (`hints.pins`) handled natively by specialized riser layouts so every incident pipe re-routes cleanly. */
