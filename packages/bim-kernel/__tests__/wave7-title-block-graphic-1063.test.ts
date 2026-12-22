@@ -15,7 +15,9 @@ import {
   buildTitleBlockPreviewScene,
   commandSchema,
   drawTitleBlock,
+  TITLE_BLOCK_BORDERS_FEATURE,
   executeCommand,
+  withUpgradePolicy,
   sceneToSvg,
   sheetDrawingArea,
   titleBlockDefinitionSchema,
@@ -109,6 +111,13 @@ describe("wave7-title-block-graphic-1063", () => {
     const styled = titleBlockDefinitionSchema.parse({
       ...legacyV1, borderStyles: { left: "dashed", top: "hidden", right: "hidden", bottom: "hidden", strip: "dashed" },
     });
+    const apply = () => run(m, {
+      type: "set_sheet_properties", sheetId: "s1", titleBlockRow: { ...row, definition: styled },
+    });
+    expect(() => withUpgradePolicy(feature => feature !== TITLE_BLOCK_BORDERS_FEATURE, apply)).toThrow(/border styles/);
+    expect(sheetOf(m).props?.titleBlockRow?.definition.borderStyles).toBeUndefined();
+    const updated = withUpgradePolicy(() => true, apply);
+    expect(sheetOf(updated).props?.titleBlockRow?.definition.borderStyles).toEqual(styled.borderStyles);
     const printed = drawTitleBlock(m, sheetOf(m), styled, { projectName: "Civic Center", projectNumber: "2026-010" });
     expect(titleBlockDrawingArea(styled)).toEqual(area);
     expect(printed.slots).toEqual(drawn.slots);
