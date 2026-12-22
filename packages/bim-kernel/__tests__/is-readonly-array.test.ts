@@ -21,3 +21,17 @@ test("material validation checks the container and each row", () => {
   expect(materialLayerSetRowProblems([{ id: "wall", layers: { 0: layer, length: 1 } }]))
     .toEqual(["material layer set wall has no layers"]);
 });
+
+test("missing add-on rows produce diagnostics and do not hide later invalid layers", () => {
+  const layers = new Array<MaterialLayer>(3);
+  // @ts-expect-error Simulate a missing row from a JSON add-on alongside a sparse entry.
+  layers[1] = null;
+  layers[2] = { materialId: "panel", thicknessMm: -1 };
+  // @ts-expect-error An add-on may also pass a missing set.
+  expect(materialLayerSetRowProblems([null, { id: "wall", layers }])).toEqual([
+    "material layer set has no id",
+    "material layer set wall layer 1 must be a record",
+    "material layer set wall layer 2 must be a record",
+    "material layer set wall layer 3 thicknessMm must be >= 0",
+  ]);
+});

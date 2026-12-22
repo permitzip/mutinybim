@@ -19,6 +19,7 @@ export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
 export * from "./derived-id";
+export { isReadonlyArray } from "./is-readonly-array";
 export { editDistance } from "./edit-distance";
 export * from "./part-commands";
 export { planWallFacePartCopy, wallFacePartCopyInputSchema, type WallFacePartCopyBasis, type WallFacePartCopyInput, type WallFacePartCopyOptions, type WallFacePartCopyPlan } from "./part-model/storey-wall-face-copy";

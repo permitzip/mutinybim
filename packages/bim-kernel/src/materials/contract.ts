@@ -367,7 +367,7 @@ export const MATERIAL_LAYER_SET_POINT = defineExtensionPoint<MaterialLayerSet>({
 export function materialLayerSetRowProblems(items: readonly MaterialLayerSet[]): string[] {
   const out: string[] = [];
   for (const item of items) {
-    if (typeof item.id !== "string" || item.id.trim().length === 0) {
+    if (!item || typeof item.id !== "string" || item.id.trim().length === 0) {
       out.push("material layer set has no id");
       continue;
     }
@@ -376,7 +376,11 @@ export function materialLayerSetRowProblems(items: readonly MaterialLayerSet[]):
       continue;
     }
     for (let i = 0; i < item.layers.length; i++) {
-      const layer = item.layers[i]!;
+      const layer = item.layers[i];
+      if (!layer || typeof layer !== "object" || isReadonlyArray(layer)) {
+        out.push(`material layer set ${item.id} layer ${i + 1} must be a record`);
+        continue;
+      }
       if (typeof layer.materialId !== "string" || layer.materialId.trim().length === 0) {
         out.push(`material layer set ${item.id} layer ${i + 1} has no materialId`);
       }
