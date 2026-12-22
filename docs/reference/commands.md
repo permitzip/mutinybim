@@ -596,6 +596,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - baseOffsetMm?: number
 - endOffsetMm?: number
 - sectionOutline?: { x: number; y: number }[]
+- sectionHole?: { x: number; y: number }[]
 
 ## create_element_type
 
@@ -627,6 +628,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - baseOffsetMm?: number
 - endOffsetMm?: number
 - sectionOutline?: { x: number; y: number }[]
+- sectionHole?: { x: number; y: number }[]
 
 ## create_group
 

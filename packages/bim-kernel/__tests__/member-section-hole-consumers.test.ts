@@ -81,6 +81,17 @@ describe("a member section with a void", () => {
     }
   });
 
+  it("keeps the local section limit independent of the placed column coordinates", () => {
+    const original = column(members(37));
+    for (const x of [24000, 8500000]) {
+      const moved: Column = { ...original, position: { x, y: -x } };
+      const mesh = uprightSectionMesh(columnSectionPlan(moved)!, 0, HEIGHT, columnSectionHolePlan(moved))!;
+      // The independent volume check also uses a nearby origin.
+      const local = mesh.positionsMm.map((n, i) => i % 3 === 0 ? n - x : i % 3 === 1 ? n + x : n);
+      expect(meshVolume(local, mesh.indices)).toBeCloseTo(NET * HEIGHT, 0);
+    }
+  });
+
   it("turns a column's void with it, about the same point", () => {
     const m = members(90);
     const hole = columnSectionHolePlan(column(m))!;
@@ -145,11 +156,13 @@ describe("a member section with a void", () => {
 
   it("refuses a void without an outline, outside it, crossing it, or on another kind", () => {
     const m = twoLevels("member-hole-refuse");
+    const prior = m.head;
     const make = { type: "create_element", elementId: "x", levelId: "L1", kind: "beam", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: LEN, y: 0 } }, baseOffsetMm: 3000 } as const;
     expect(m.refused({ ...make, sectionHole: HOLE })).toMatch(/section outline/i);
     expect(m.refused({ ...make, sectionOutline: OUTER, sectionHole: [{ x: 500, y: -20 }, { x: 600, y: -20 }, { x: 600, y: -80 }, { x: 500, y: -80 }] })).toMatch(/inside/i);
     expect(m.refused({ ...make, sectionOutline: OUTER, sectionHole: [{ x: -80, y: -20 }, { x: 160, y: -20 }, { x: 160, y: -80 }, { x: -80, y: -80 }] })).toMatch(/section void/i);
-    expect(m.refused({ ...make, sectionOutline: OUTER, sectionHole: [{ x: -100, y: -20 }, { x: 80, y: -20 }, { x: 80, y: -80 }, { x: -100, y: -80 }] })).toMatch(/completely inside/i);
+    expect(m.refused({ ...make, sectionOutline: OUTER, sectionHole: [{ x: -100, y: -20 }, { x: 80, y: -20 }, { x: 80, y: -80 }, { x: -100, y: -80 }] })).toMatch(/must not touch or cross the section's outer boundary/i);
     expect(m.refused({ ...make, kind: "wall", sectionHole: HOLE } as never)).toBeTruthy();
+    expect(m.head).toBe(prior);
   });
 });

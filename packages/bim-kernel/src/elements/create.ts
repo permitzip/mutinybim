@@ -146,7 +146,7 @@ const common = {
   /** A sloped beam: its end's offset above the level, mm, when it differs from the start's (`baseOffsetMm`). Beams drawn one at a time only. */
   endOffsetMm: z.number().finite().min(-100_000).max(100_000).optional(),
   /**
-   * Beams and columns: the member's own cross-section, one closed outline with no holes, mm (`elements/member-section.ts`).
+   * Beams and columns: the member's own cross-section, one closed outer ring and an optional sectionHole, mm (`elements/member-section.ts`).
    * A beam's is across its line (x to its left, y up, top at 0); a column's is its plan around its point. Its box is the
    * member's width and depth, so `size` may be left out; one given must match it.
    */

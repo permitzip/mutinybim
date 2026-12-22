@@ -10,7 +10,7 @@
  * Fails on the code before it: there was no kit function, and the only edit
  * that reached `struct.section` left the member drawn at its old size.
  */
-import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, WALLS_TOP_CONSTRAINT_FEATURE, withUpgradePolicy, type Beam, type Column, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { measureElement, planGraphicsContext, planGraphicsOf, sectionProperties, DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, WALLS_TOP_CONSTRAINT_FEATURE, withUpgradePolicy, type Beam, type Column, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { building, defineScript, runScript, sliceModel, units, type ScriptContext } from "../src";
 
@@ -72,6 +72,27 @@ const frame = () =>
 describe("building.setSection re-sections a member in place", () => {
   beforeAll(() => {
     installFirstPartyAddOns();
+  });
+
+  it("keeps a void in both member helpers, the turned column plan and the sloped beam takeoff", async () => {
+    const at = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const outline = [at(-100, -50), at(100, -50), at(100, 50), at(-100, 50)];
+    const sectionHole = [at(-80, -30), at(80, -30), at(80, 30), at(-80, 30)];
+    const model = await run((ctx) => {
+      building.level(ctx, { id: "L1", name: "Ground", elevation: units.mm(0) });
+      building.column(ctx, { level: "L1", id: "post", classId: "struct.column_steel", at: at(50000, 30000), rotationDeg: 32, height: units.mm(3000), outline, sectionHole });
+      building.beam(ctx, { level: "L1", id: "tube", from: at(0, 0), to: at(6000, 0), startOffset: units.mm(3000), endOffset: units.mm(4000), outline, sectionHole });
+    });
+    const post = model.elements["post"]!;
+    const ctx = planGraphicsContext(model, { levelId: "L1", scale: 48, discipline: "structure", detail: "medium", drawing: "view" });
+    const cuts = planGraphicsOf(post, ctx)?.flatMap((g) => g.form === "polyline" && g.pen === "cut" ? [sectionProperties(g.points).areaMm2] : []);
+    expect(cuts?.[0]).toBeCloseTo(20000, 5);
+    expect(cuts?.[1]).toBeCloseTo(9600, 5);
+    for (const [id, volume] of [["post", 0.0312], ["tube", 0.0624]] as const) {
+      const quantities = measureElement(model.elements, model.elements[id]!)?.values;
+      expect(quantities?.["qto.volume"]).toBeCloseTo(volume, 7);
+      expect(quantities?.["qto.mass"]).toBeUndefined();
+    }
   });
 
   it("redraws a precast column from the catalogue and keeps its id, placement, mark, phase and stage", async () => {

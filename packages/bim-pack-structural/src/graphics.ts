@@ -97,13 +97,14 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const hy = dMm / 2;
     // A column with its own outline (from an IFC file) is cut as that outline, whatever section it names.
     const own = columnSectionPlan(el);
+    const hole = own && columnSectionHolePlan(el);
     const ownBox = own ? sectionOutlineBox(memberSectionOutline(el) ?? []) : null;
     const out: PlanGraphic[] = own && ownBox
       ? [
         { form: "polyline", points: rectPoly(c, ownBox.minX - 12, ownBox.maxX + 12, ownBox.minY - 12, ownBox.maxY + 12, cos, sin), closed: true, pen: "none", fill: "#ffffff" },
         { form: "polyline", points: own, closed: true, pen: "cut", fill: "#222222" },
         // A hollow column's void is the sheet showing through, outlined as the cut is.
-        ...(columnSectionHolePlan(el) ? [{ form: "polyline" as const, points: columnSectionHolePlan(el) ?? [], closed: true, pen: "cut" as const, fill: "#ffffff" }] : []),
+        ...(hole ? [{ form: "polyline" as const, points: hole, closed: true, pen: "cut" as const, fill: "#ffffff" }] : []),
       ]
       : [
         // White background mask under the column section so grid lines break cleanly behind the steel profile.

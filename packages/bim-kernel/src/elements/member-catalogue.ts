@@ -79,7 +79,8 @@ export function incompatibleSection(el: Beam | Column, elements: Readonly<Record
     const name = catalogueName(el, elements, field);
     if (!name) continue;
     const profile = catalogue.lookup(name);
-    if (profile && !matches(el.sectionOutline, profile)) return { field, name };
+    // A void cannot inherit a solid catalogue profile's section properties or mass.
+    if (profile && (el.sectionHole || !matches(el.sectionOutline, profile))) return { field, name };
   }
   return null;
 }

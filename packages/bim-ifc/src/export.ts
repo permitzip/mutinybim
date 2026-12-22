@@ -1716,11 +1716,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       // In the column's own turned frame. An instance outline takes precedence over the nominal profile.
       const catalogue = el.sectionOutline ? null : catalogueSectionOf(el, els);
       const own = memberSectionOutline(el) ?? catalogue?.outline;
+      const hole = own && memberSectionHoleOutline(el);
       if (catalogue) recordCatalogue(bag, catalogue);
       const body = !(span.heightMm > 0)
         ? null
         : own
-          ? geo.prism(own, 0, span.heightMm, [memberSectionHoleOutline(el)].flatMap((h) => (h ? [h] : [])))
+          ? geo.prism(own, 0, span.heightMm, hole ? [hole] : [])
           : el.size.x > 0 && el.size.y > 0 ? geo.box({ x: -el.size.x / 2, y: -el.size.y / 2, z: 0 }, { x: el.size.x / 2, y: el.size.y / 2, z: span.heightMm }) : null;
       const mark = stringField(el, "mark") ?? (typeof el.values?.mark === "string" && el.values.mark.trim() ? el.values.mark.trim() : null);
       const name = mark ?? catalogue?.name ?? (typeof el.values?.["struct.section"] === "string" ? el.values["struct.section"] : null) ?? el.material;
@@ -1766,10 +1767,12 @@ function writeIfc<Schema extends typeof IFC_SCHEMA | typeof IFC4_ARCHITECTURE_SC
       const catalogue = meshBody ? null : profile;
       const stored = memberSectionOutline(el) ?? catalogue?.outline;
       // Top at the beam's line, as the beam is drawn (beamSectionMesh), and the justification taken from the outline's own depth.
-      const own = stored ? beamSectionFromTop(stored) : undefined;
+      const box = stored && sectionOutlineBox(stored);
+      const own = stored && box ? beamSectionFromTop(stored, box.maxY) : undefined;
       // The void moves with the outline, so the section's top stays on the beam's line.
-      const ownHole = stored ? memberSectionHoleOutline(el)?.map((q) => ({ x: q.x, y: q.y - sectionOutlineBox(stored).maxY })) : undefined;
-      if (stored) depth = sectionOutlineBox(stored).depth;
+      const hole = stored && memberSectionHoleOutline(el);
+      const ownHole = hole && box ? beamSectionFromTop(hole, box.maxY) : undefined;
+      if (box) depth = box.depth;
       if (catalogue) recordCatalogue(bag, catalogue);
       const startOff = p?.startOffsetMm ?? 0;
       const endOff = p?.endOffsetMm ?? 0;

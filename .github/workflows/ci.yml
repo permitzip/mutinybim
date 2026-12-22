@@ -61,6 +61,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+      # Before the install: npm ci accepts most of what this catches.
+      - name: Check that the lockfiles match package.json
+        run: $REPORT --kind lines --name "Lockfiles" -- node scripts/check-lockfiles.mjs
       - name: Install
         run: $REPORT --kind lines --name "Install" -- bash -c "$INSTALL"
       - name: Check that lint suppressions only decrease
