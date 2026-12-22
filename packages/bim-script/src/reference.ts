@@ -3398,11 +3398,16 @@ export interface LinkedOpeningsFilter { readonly levelId?: string; readonly elev
 export interface LinkedSpacesFilter { readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedElementsFilter { readonly ifcClass?: string; readonly kind?: string; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly modelId?: string }
 export interface LinkedWallSnapScriptOptions { readonly cutZMm?: number; readonly levelId?: string; readonly elevationMm?: number; readonly toleranceMm?: number; readonly maxDistanceMm?: number; readonly preferRoomSidePoint?: { readonly x: number; readonly y: number }; readonly modelId?: string }
+/** These identities belong to every routed segment and fitting, in any discipline. */
+type SliceElement<K extends string> =
+  K extends Level["kind"] ? Level :
+  K extends "run_segment" | "run_fitting" ? BimElement & { readonly kind: K; readonly systemId: string; readonly levelId: string } :
+  BimElement & { readonly kind: K };
 export interface SliceReader {
   get(id: string): BimElement;
   find(id: string): BimElement | undefined;
   /** Preserve the requested kind without closing the list of add-on kinds or guessing their fields. */
-  ofKind<K extends string>(kind: K): (K extends Level["kind"] ? Level : BimElement & { readonly kind: K })[];
+  ofKind<K extends string>(kind: K): SliceElement<K>[];
   levels(): Level[];
   /** With reads.ids set to "selection", read the attached IDs. Pass selection_context to pin the saved target. */
   selection(): BimElement[];
