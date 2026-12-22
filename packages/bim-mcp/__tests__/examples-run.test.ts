@@ -690,6 +690,36 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
   }, 120_000);
 
+  it("wood-header-check draws the shallowest header within its limits and places its live calculation", async () => {
+    const result = await run("wood-header-check");
+    // By hand, M = 500 x 6² / 8 = 2,250 lb-ft: 5.5 and 7.25 in. fail in bending, 9.25 in. is at 0.738 (fb 631, CL 0.855).
+    expect(result.report).toEqual([{
+      label: "H-1 wood header sizes tried",
+      value: {
+        tried: [
+          expect.objectContaining({ depth_in: 5.5, within: false, governing: "Bending", demandOverLimit: 1.866 }),
+          expect.objectContaining({ depth_in: 7.25, within: false, governing: "Bending", demandOverLimit: 1.114, over: [expect.stringContaining("H-1: Bending is over its limit")] }),
+          expect.objectContaining({ depth_in: 9.25, within: true, governing: "Bending", demandOverLimit: 0.738, over: [] }),
+          expect.objectContaining({ depth_in: 11.25, within: true, demandOverLimit: 0.558 }),
+        ],
+        notices: expect.arrayContaining([expect.stringContaining("design aid for a licensed engineer"), expect.stringContaining("Not checked")]),
+      },
+    }]);
+    expect(ofKind(result.model, "beam")).toHaveLength(1);
+    const block = Object.values(result.model.elements).find((el) => el.kind === "drawing_item" && el.block?.calc?.template === "struct.wood_beam");
+    expect(block).toMatchObject({ block: { subjectId: ofKind(result.model, "beam")[0]?.id } });
+  }, 120_000);
+
+  it("wood-header-check runs on the Showcase: it says why it changed the model and its sheet number is free", async () => {
+    const start = freshShowcase();
+    const result = await runExample(KIT_EXAMPLE_SOURCES["wood-header-check"] ?? "", { repoRoot: REPO_ROOT, start });
+    const added = Object.values(result.model.elements).filter((el) => !start.elements[el.id]);
+    const header = added.find((el) => el.kind === "beam");
+    expect(header?.values?.mark).toBe("H-1");
+    expect(added.find((el) => el.kind === "sheet")).toMatchObject({ number: "S-CALC-H1" });
+    expect(added.find((el) => el.kind === "drawing_item" && el.block?.calc?.template === "struct.wood_beam")).toMatchObject({ block: { subjectId: header?.id } });
+  }, 180_000);
+
   it("concrete-foundation-design refuses a pile cap at F2B even with the same mark and dimensions", async () => {
     const model = freshShowcase("cap-at-f2b");
     const pad = model.elements["ftg-2b"];
