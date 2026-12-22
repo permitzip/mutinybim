@@ -6,78 +6,90 @@ import type { InMemoryHostSnapshot } from "@permitzip/bim-sync";
 const COMMA = Buffer.from(",");
 /** Encoding lets other work in after this long. */
 const PAUSE_AFTER_MS = 12;
-/** Most a model keeps. A larger history is still saved whole: what is past this is encoded again on every save. */
-const BYTES_KEPT_PER_MODEL = 128 * 1024 * 1024;
-/** Models that keep their bytes at once in this process. The one saved longest ago encodes everything on its next save. */
-const MODELS_KEPT = 8;
-/** Models keeping bytes, the one saved longest ago first. */
-const keeping = new Set<ModelFileBytes>();
+/**
+ * Most that all models of a process keep together. These bytes are outside the
+ * JavaScript heap, so its limit does not count them, and the hosted machine
+ * also has to hold a script and a picture being made.
+ */
+export const BYTES_KEPT = 256 * 1024 * 1024;
+
+/** One limit for every model: the one saved longest ago gives up its bytes first, and encodes everything on its next save. */
+export class KeptBytes {
+  /** The model saved longest ago first. */
+  private readonly models = new Set<ModelFileBytes>();
+
+  constructor(readonly limit = BYTES_KEPT) {}
+
+  get total(): number {
+    let total = 0;
+    for (const model of this.models) total += model.keptBytes;
+    return total;
+  }
+
+  /** `model` was saved just now, and keeps no more than the limit itself. */
+  saved(model: ModelFileBytes): void {
+    this.models.delete(model);
+    this.models.add(model);
+    let total = this.total;
+    for (const oldest of this.models) {
+      if (total <= this.limit) break;
+      total -= oldest.keptBytes;
+      oldest.release();
+    }
+  }
+
+  forget(model: ModelFileBytes): void { this.models.delete(model); }
+}
+
+const allModels = new KeptBytes();
 
 /**
  * The bytes of a saved model file, exactly as `JSON.stringify` writes it.
  *
  * Every save writes Main, its history and the history of every branch, and
  * almost all of that is what the last save wrote: a changeset never changes
- * once it is made, and a head is replaced, not edited. So each is encoded
- * once and its bytes are kept for as long as the object itself is. A save then
- * encodes the new changeset, the head if it moved, and the small records.
+ * once it is made, and a head is replaced, not edited. So the bytes the last
+ * save wrote are kept, and a save encodes the new changeset, the head if it
+ * moved, and the small records. What is not kept is encoded again: losing any
+ * of these bytes costs time, never data.
  *
- * A save writes the kept bytes from where they are instead of joining them
- * first. They are plain memory beside the JavaScript heap, at most the size of
- * the model's file, for the few models saved last.
+ * A save writes the bytes from where they are instead of joining them first.
  */
 export class ModelFileBytes {
-  private changesets = new WeakMap<Changeset, Buffer>();
-  private head: { readonly of: ModelState; readonly bytes: Buffer } | null = null;
-  /** Bytes of the changesets kept. The head's come on top: only the last one is kept. */
+  /** What the last save wrote, by the record it is of. */
+  private kept: ReadonlyMap<Changeset | ModelState, Buffer> = new Map();
+  /** Bytes kept, never more than the limit all models share. */
   keptBytes = 0;
   /** Changesets and heads encoded so far, for tests and measurements. */
   encodedCount = 0;
 
-  constructor(private readonly limit = BYTES_KEPT_PER_MODEL) {}
+  constructor(private readonly shared = allModels) {}
 
-  private encoded(value: Changeset | ModelState): Buffer {
-    this.encodedCount += 1;
-    return Buffer.from(JSON.stringify(value));
-  }
-
-  private headBytes(head: ModelState): Buffer {
-    if (this.head?.of !== head) this.head = { of: head, bytes: this.encoded(head) };
-    return this.head.bytes;
-  }
-
-  private changesetBytes(changeset: Changeset): Buffer {
-    const kept = this.changesets.get(changeset);
+  private bytesOf(record: Changeset | ModelState): Buffer {
+    const kept = this.kept.get(record);
     if (kept) return kept;
-    const bytes = this.encoded(changeset);
-    if (this.keptBytes + bytes.length <= this.limit) {
-      this.changesets.set(changeset, bytes);
-      this.keptBytes += bytes.length;
+    this.encodedCount += 1;
+    return Buffer.from(JSON.stringify(record));
+  }
+
+  private keep(written: ReadonlyMap<Changeset | ModelState, Buffer>): void {
+    const kept = new Map<Changeset | ModelState, Buffer>();
+    let size = 0;
+    for (const [record, bytes] of written) {
+      if (size + bytes.length > this.shared.limit) continue;
+      kept.set(record, bytes);
+      size += bytes.length;
     }
-    return bytes;
+    this.kept = kept;
+    this.keptBytes = size;
+    this.shared.saved(this);
   }
 
-  private drop(): void {
-    this.changesets = new WeakMap();
-    this.head = null;
-    this.keptBytes = 0;
-  }
-
-  /** This model was saved just now: it keeps its bytes, and the one saved longest ago lets go of its own. */
-  private keep(): void {
-    keeping.delete(this);
-    keeping.add(this);
-    for (const oldest of keeping) {
-      if (keeping.size <= MODELS_KEPT) break;
-      keeping.delete(oldest);
-      oldest.drop();
-    }
-  }
-
-  /** The model is no longer served. */
+  /** Lets go of everything kept: the model is no longer served, or others need the room. */
   release(): void {
-    keeping.delete(this);
-    this.drop();
+    this.kept = new Map();
+    this.keptBytes = 0;
+    this.shared.forget(this);
   }
 
   /**
@@ -85,8 +97,13 @@ export class ModelFileBytes {
    * its history: this pauses for other work as it goes, and reads only what `host` and `rest` held when it was called.
    */
   async encode(format: string, host: InMemoryHostSnapshot, rest: Readonly<Record<string, unknown>>): Promise<readonly Buffer[]> {
-    this.keep();
     const parts: Buffer[] = [];
+    const written = new Map<Changeset | ModelState, Buffer>();
+    const add = (record: Changeset | ModelState) => {
+      const bytes = this.bytesOf(record);
+      written.set(record, bytes);
+      parts.push(bytes);
+    };
     const text = (words: string) => parts.push(Buffer.from(words));
     const registry = JSON.stringify(host.registry);
     const after = Object.entries(rest).flatMap(([name, value]) => value === undefined ? [] : [`,${JSON.stringify(name)}:${JSON.stringify(value)}`]);
@@ -95,7 +112,7 @@ export class ModelFileBytes {
       text("[");
       for (const [i, changeset] of history.entries()) {
         if (i > 0) parts.push(COMMA);
-        parts.push(this.changesetBytes(changeset));
+        add(changeset);
         if (performance.now() - since < PAUSE_AFTER_MS) continue;
         await new Promise<void>(resume => setImmediate(resume));
         since = performance.now();
@@ -103,7 +120,7 @@ export class ModelFileBytes {
       text("]");
     };
     text(`{"format":${JSON.stringify(format)},"host":{"main":{"head":`);
-    parts.push(this.headBytes(host.main.head));
+    add(host.main.head);
     text(`,"history":`);
     await list(host.main.history);
     text(`},"registry":${registry},"copies":{`);
@@ -112,6 +129,7 @@ export class ModelFileBytes {
       await list(own);
     }
     text(`}}${after.join("")}}`);
+    this.keep(written);
     return parts;
   }
 }
