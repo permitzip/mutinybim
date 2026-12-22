@@ -10,9 +10,9 @@ import { hostVoidsOf } from "./voids";
  */
 
 /** An upright's face width, mm. */
-export const FRAMED_UPRIGHT_MM = 55;
+const FRAMED_UPRIGHT_MM = 55;
 /** The bays' target width, mm. */
-export const FRAMED_BAY_MM = 1200;
+const FRAMED_BAY_MM = 1200;
 const TRACK_MM = 70;
 const RAIL_AT_MM = 2400;
 const RAIL_MM = 60;
