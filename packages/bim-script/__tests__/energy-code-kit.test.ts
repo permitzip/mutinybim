@@ -9,7 +9,7 @@ import { MECHANICAL_PACK } from "@permitzip/bim-pack-mechanical";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { PackSet, bindModelPacks } from "@permitzip/bim-pack";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { building, defineScript, documents, equipment, mechanical, parts, runScript, searchReference, sliceModel, units, type EnergyCodeData, type HvacRatings, type ScriptContext } from "../src";
+import { building, defineScript, documents, equipment, mechanical, parts, runScript, searchReference, sliceModel, units, type EnergyCodeData, type HvacRatings, type ProvisionSetInput, type ScriptContext } from "../src";
 
 const packs = PackSet.create([MECHANICAL_PACK]);
 
@@ -59,7 +59,7 @@ describe("PartBuilder.energyCodeData", () => {
     ["an unknown key", { econimizer: "air" }, /econimizer/],
     ["a choice it doesn't know", { economizer: "yes" }, /none, air, water/],
     ["a negative number", { fanMotorHp: -1 }, /fan_motor|horsepower|fanMotorHp/i],
-    ["an exception the code doesn't have", { exceptions: ["economizer:small_unit"] }, /economizer:under_20_hours/],
+    ["an exception that isn't written group:name", { exceptions: ["small unit"] }, /group:name/],
   ])("refuses %s", (_, bad, words) => {
     expect(() => unit(RATINGS, bad as EnergyCodeData)).toThrow(words);
   });
@@ -69,21 +69,21 @@ describe("mechanical.energyCodeCheck", () => {
   it("reports a placed unit, and what an added option or a smaller size changes", async () => {
     const r = await inScript((ctx) => {
       place(ctx);
-      const at = (given?: EnergyCodeData & Partial<HvacRatings>) => mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], climateZone: "4A", ...(given ? { given: { "RTU-X": given } } : {}) });
+      const at = (given?: EnergyCodeData & Partial<HvacRatings>) => mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], code: "iecc_2021", climateZone: "4A", ...(given ? { given: { "RTU-X": given } } : {}) });
       return [at(), at({ economizer: "air" }), at({ coolingBtuh: 53_900 })];
     });
     expect(r.error).toBeUndefined();
     const economizer = (r.value ?? []).map((x) => x.units[0]?.checks.find((c) => c.id === "economizer"));
     expect(economizer.map((c) => [c?.requirement, c?.provided])).toEqual([["required", "no"], ["required", "yes"], ["not_required", "no"]]);
     const [report] = r.value ?? [];
-    expect(report).toMatchObject({ ok: true, climateZone: "4A", occupancy: "all_other", occupancyAssumed: true });
+    expect(report).toMatchObject({ ok: true, code: { id: "iecc_2021", chosen: "named" }, climateZone: "4A", occupancy: "all_other", occupancyAssumed: true });
     expect(report?.openItems).toContainEqual(expect.objectContaining({ unit: "RTU-X", provision: "economizer", section: "C403.5" }));
   });
 
   it("gives tables that go straight to a sheet", async () => {
     const r = await inScript((ctx) => {
       place(ctx);
-      const { tables } = mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], climateZone: "4A" });
+      const { tables } = mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], code: "iecc_2021", climateZone: "4A" });
       if (!tables) throw new Error("no tables");
       return Object.values(tables).map((t) => documents.printedSize(ctx, documents.staticTable(ctx, t)).widthMm);
     });
@@ -93,11 +93,45 @@ describe("mechanical.energyCodeCheck", () => {
   });
 
   it("says why it can't run instead of returning a verdict", async () => {
-    const r = await inScript((ctx) => mechanical.energyCodeCheck(ctx, { units: ["RTU-404"] }));
+    const r = await inScript((ctx) => mechanical.energyCodeCheck(ctx, { code: "iecc_2021", units: ["RTU-404"] }));
     expect(r.value).toMatchObject({ ok: false, units: [], tables: null });
     expect(r.value?.issues[0]?.message).toContain("RTU-404");
     const typo = await inScript((ctx) => mechanical.energyCodeCheck(ctx, { units: [], given: { "RTU-X": { tonnage: 5 } as never } }));
     expect(typo.error).toMatch(/tonnage/);
+  });
+});
+
+describe("codes as data", () => {
+  const LIMIT = { change: "parameter", name: "economizer_from", value: 70_000, unit: "Btu/h", reason: "Test City raises the limit (made up)" } as const;
+  const CITY: ProvisionSetInput = { schema: 1, id: "test-city", label: "Test City (made up)", base: "iecc_2021", changes: [LIMIT] };
+
+  it("has no default edition: with no code recorded or named it says what to record", async () => {
+    const r = await inScript((ctx) => { place(ctx); return mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], climateZone: "4A" }); });
+    expect(r.value).toMatchObject({ ok: false, code: null, units: [], issues: [{ severity: "error", message: expect.stringContaining("code_of_record.energy") }] });
+  });
+
+  it("reads a code, saves an amendment to it, and checks under it in the same script", async () => {
+    const r = await inScript((ctx) => {
+      place(ctx);
+      const base = mechanical.energyCode(ctx, "iecc_2021");
+      const id = mechanical.saveEnergyCode(ctx, CITY);
+      const report = mechanical.energyCodeCheck(ctx, { units: ["RTU-X"], code: id, climateZone: "4A" });
+      return { base, codes: mechanical.energyCode(ctx, id).codes, report };
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.value?.base.code?.parameters).toContainEqual(expect.objectContaining({ name: "economizer_from", value: 54_000, unit: "Btu/h" }));
+    expect(r.value?.base.vocabulary).toContainEqual(expect.objectContaining({ name: "unit.cooling_capacity_btuh", unit: "Btu/h" }));
+    expect(r.value?.codes).toEqual(["iecc_2021", "test-city"]);
+    expect(r.value?.report).toMatchObject({ ok: true, code: { id: "test-city", amendments: ["Test City raises the limit (made up)"] } });
+    expect(r.value?.report.units[0]?.checks.find((c) => c.id === "economizer")).toMatchObject({ requirement: "not_required", amendments: ["Test City raises the limit (made up)"] });
+  });
+
+  it("refuses a code that can't run, and saves nothing", async () => {
+    const bad = (code: unknown) => inScript((ctx) => mechanical.saveEnergyCode(ctx, code as ProvisionSetInput));
+    expect((await bad({ ...CITY, base: "iecc_1999" })).error).toMatch(/based on iecc_1999, which isn't here/);
+    expect((await bad({ ...CITY, changes: [{ ...LIMIT, unit: "cfm" }] })).error).toMatch(/economizer/);
+    expect((await bad({ ...CITY, changes: [{ change: "parameter", name: "economizer_from", value: 1 }] })).error).toMatch(/reason/);
+    expect((await bad({ ...CITY, id: "iecc_2021" })).error).toMatch(/an add-on supplies|circle/);
   });
 });
 

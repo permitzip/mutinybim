@@ -5,7 +5,6 @@ import { convert } from "@permitzip/bim-units";
 import { DX_RATING_POINT, coolingCapacityAt, readCoolingCapacityTables, topCoolingStage } from "./epjson/cooling-capacity-table";
 import { HVAC_HEATING_TYPES, HVAC_RATING_PARAM_DEFS, HVAC_RATING_PARAMS, readHeatingType, type HvacHeatingType, type Sourced } from "./epjson/hvac-product-data";
 import { sectionEconomizer, unitSections } from "./epjson/unit-sections";
-import { HIGH_LIMIT_TYPES, HVAC_EQUIPMENT_CLASSES, type HighLimitType, type HvacEquipmentClass } from "./mechanical-code-limits";
 
 /**
  * What a mechanical energy-code check reads from a unit: the ratings the
@@ -48,6 +47,10 @@ export const ENERGY_CODE_PARAMS = {
 } as const;
 export type EnergyCodeKey = keyof typeof ENERGY_CODE_PARAMS;
 
+export const HVAC_EQUIPMENT_CLASSES = ["split_air_conditioner", "packaged_air_conditioner", "split_heat_pump", "packaged_heat_pump", "ptac", "pthp", "other"] as const;
+export type HvacEquipmentClass = (typeof HVAC_EQUIPMENT_CLASSES)[number];
+export const HIGH_LIMIT_TYPES = ["fixed_dry_bulb", "differential_dry_bulb", "fixed_enthalpy_fixed_dry_bulb", "differential_enthalpy_fixed_dry_bulb"] as const;
+export type HighLimitType = (typeof HIGH_LIMIT_TYPES)[number];
 export const SYSTEM_ZONINGS = ["single_zone", "multiple_zone"] as const;
 export const ECONOMIZER_TYPES = ["none", "air", "water"] as const;
 export const ECONOMIZER_RELIEFS = ["none", "barometric", "powered"] as const;
@@ -122,34 +125,8 @@ export function energyCodeValueIssue(def: EnergyCodeParamDef, v: unknown): strin
   }
 }
 
-/** Exceptions a designer can claim for a unit: `<check>:<id>`. The words are ours; the section holds the code's. */
-export const ENERGY_CODE_EXCEPTIONS = {
-  "economizer:process_humidity": "C403.5 exception 2: more than 25% of the supply air serves spaces humidified above 35 °F dew point for a process",
-  "economizer:under_20_hours": "C403.5 exception 3: the system is expected to run under 20 hours a week",
-  "economizer:open_refrigerated_cases": "C403.5 exception 4: supermarket area with open refrigerated casework",
-  "economizer:heat_recovery": "C403.5 exception 6: heat recovery to C403.10.5",
-  "economizer:vrf_with_doas": "C403.5 exception 7: VRF with a dedicated outdoor air system",
-  "demand_control_ventilation:no_zone_ddc": "C403.7.1 exception 2: multiple-zone system without zone DDC reporting to a central panel",
-  "demand_control_ventilation:makeup_air": "C403.7.1 exception 4: more than 75% of the space's outdoor air makes up exhaust",
-  "demand_control_ventilation:exempt_space_use": "C403.7.1 exception 5: a space use the section exempts",
-  "energy_recovery:prohibited_by_imc": "C403.7.4.2: energy recovery is prohibited by the mechanical code",
-  "energy_recovery:lab_fume_hoods": "C403.7.4.2: laboratory fume hood system meeting the exception",
-  "energy_recovery:heated_only_below_60": "C403.7.4.2: spaces not cooled and heated to under 60 °F",
-  "energy_recovery:recovered_or_solar_heat": "C403.7.4.2: more than 60% of outdoor air heating is site-recovered or solar",
-  "energy_recovery:small_exhaust": "C403.7.4.2: the largest exhaust outlet is under 75% of the design outdoor air",
-  "energy_recovery:under_20_hours": "C403.7.4.2: the system is expected to run under 20 hours a week",
-  "energy_recovery:hazardous_exhaust": "C403.7.4.2: toxic, flammable, paint or corrosive exhaust",
-  "energy_recovery:grease_hoods": "C403.7.4.2: commercial kitchen grease hood exhaust",
-  "energy_recovery:heating_ratio": "C403.7.4.2: heating energy recovery in climate zones 0, 1 and 2",
-  "energy_recovery:cooling_ratio": "C403.7.4.2: cooling energy recovery in climate zones 3C, 4C, 5B, 5C, 6B, 7 and 8",
-  "energy_recovery:dehumidification": "C403.7.4.2: dehumidification with energy recovery in series with the coil",
-  "fan_power:pressure_relationship": "C403.8.1 exception 1: hospital, vivarium or laboratory airflow control",
-  "off_hours:continuous": "C403.4.2 exception 1: the zones run continuously",
-  "off_hours:small_load": "C403.4.2 exception 2: 6,800 Btu/h or less with a manual shutoff in reach",
-} as const;
-export type EnergyCodeExceptionId = keyof typeof ENERGY_CODE_EXCEPTIONS;
-export const ENERGY_CODE_EXCEPTION_IDS = Object.keys(ENERGY_CODE_EXCEPTIONS) as readonly EnergyCodeExceptionId[];
-const isException = (id: string): id is EnergyCodeExceptionId => Object.hasOwn(ENERGY_CODE_EXCEPTIONS, id);
+/** An exception claimed for a unit: `<group>:<name>`. The project's code lists the ones it has; the check reports one it doesn't. */
+export const ENERGY_CODE_EXCEPTION_ID = /^[a-z][a-z0-9_]*:[a-z0-9][a-z0-9_]*$/;
 
 /** Rated cooling capacity, or why there is none. `grossBtuh` is a gross table reading: the net rating is lower by the fan's heat. */
 export type RatedCooling =
@@ -198,7 +175,7 @@ export interface EnergyCodeUnitData {
   readonly automaticStart?: Sourced<boolean>;
   readonly setbackControl?: Sourced<boolean>;
   readonly supplementalHeatLockout?: Sourced<boolean>;
-  readonly exceptions: readonly EnergyCodeExceptionId[];
+  readonly exceptions: readonly string[];
   /** Values that can't be read, in words. They count as not stated. */
   readonly issues: readonly string[];
 }
@@ -209,6 +186,19 @@ export interface EnergyCodeDataInput {
   readonly sections?: readonly PartSection[];
   /** Values given for this check by parameter name. They win over the product's. */
   readonly given?: Readonly<Record<string, ParamValue>>;
+}
+
+/** What a unit states under a parameter name: given for the check, on the part, on its type, or on a section. */
+export function statedUnitValue(input: EnergyCodeDataInput, name: string): Sourced<ParamValue> | undefined {
+  const given = input.given?.[name];
+  if (given !== undefined) return { value: given, from: `${name}, given for this check` };
+  const own = paramValue(input.def, input.values ?? {}, name);
+  if (own !== undefined) return { value: own, from: name };
+  for (const s of input.sections ?? []) {
+    const v = s.params?.[name];
+    if (v !== undefined) return { value: v as ParamValue, from: `${s.name || s.role} section ${name}` };
+  }
+  return undefined;
 }
 
 /** The unit's published net cooling capacity. Nominal tons are not a rating. */
@@ -240,17 +230,7 @@ function ratedCooling(input: EnergyCodeDataInput, numberOf: (name: string) => So
 export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUnitData {
   const issues: string[] = [];
   const values = input.values ?? {};
-  const raw = (name: string): Sourced<ParamValue> | undefined => {
-    const given = input.given?.[name];
-    if (given !== undefined) return { value: given, from: `${name}, given for this check` };
-    const own = paramValue(input.def, values, name);
-    if (own !== undefined) return { value: own, from: name };
-    for (const s of input.sections ?? []) {
-      const v = s.params?.[name];
-      if (v !== undefined) return { value: v as ParamValue, from: `${s.name || s.role} section ${name}` };
-    }
-    return undefined;
-  };
+  const raw = (name: string): Sourced<ParamValue> | undefined => statedUnitValue(input, name);
   const typed = <T extends ParamValue>(name: string): Sourced<T> | undefined => {
     const v = raw(name);
     const def = ENERGY_CODE_INPUT_DEFS.find((d) => d.name === name);
@@ -281,10 +261,10 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
     }
     return undefined;
   };
-  const exceptions: EnergyCodeExceptionId[] = [];
+  const exceptions: string[] = [];
   for (const id of (typed<string>(P.exceptions)?.value ?? "").split(/[\s,;]+/).filter(Boolean)) {
-    if (isException(id)) exceptions.push(id);
-    else issues.push(`"${id}" isn't an exception this check knows`);
+    if (ENERGY_CODE_EXCEPTION_ID.test(id)) exceptions.push(id);
+    else issues.push(`"${id}" isn't an exception. Write group:name, as the code lists it`);
   }
   // The heating type only when a value states it: a word in the type's name isn't product data.
   const givenHeating = input.given?.[HVAC_RATING_PARAMS.heatingType];

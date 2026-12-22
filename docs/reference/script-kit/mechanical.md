@@ -17,7 +17,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`mechanical.unitFlows`](#mechanicalunitflows): Each unit's connected terminal flow beside its scheduled flow: walks the runs joined to each unit's source connector (the engine's joins), sums design flows from terminals and load points (counting an attached point only once) and compares with `scheduled` (by part id or mark), else the unit connector's flow, else a part value.
 - [`mechanical.psychrometrics`](#mechanicalpsychrometrics): Evaluates ASHRAE Fundamentals Ch. 1 moist-air properties and HVAC processes (`state`, `siteCondition`, `mix`, `coil`, `erv`) using the model's site barometric pressure by default, including cold-climate ice branch (`-100 °C` to `200 °C`) and multi-design-day DOAS/RTU lookups.
 - [`mechanical.selectUnit`](#mechanicalselectunit): Screens a stated mixed-air scenario against published capacity (`PartBuilder.coolingCapacityTables`).
-- [`mechanical.energyCodeCheck`](#mechanicalenergycodecheck): Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat.
+- [`mechanical.energyCodeCheck`](#mechanicalenergycodecheck): Checks each fan cooling unit's published data against the project's energy code of record (`code_of_record.energy`), or the one named in `code`, such as `iecc_2021`.
+- [`mechanical.energyCode`](#mechanicalenergycode): An energy code as data, with its amendments applied: `code.parameters`, `tables`, `derived`, `exceptions` and `provisions`. `codes` lists the ids this model can use, and `vocabulary` every value a formula may read about a unit, its rooms and the project, with units.
+- [`mechanical.saveEnergyCode`](#mechanicalsaveenergycode): Saves an energy code in the project and returns its id: a whole edition (`provisions` and what they read), or a state's, city's or firm's amendments to one (`base` and `changes`).
 - [`mechanical.ventilationMultiZone`](#mechanicalventilationmultizone): Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts.
 - [`mechanical.ductAcoustics`](#mechanicalductacoustics): What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss.
 - [`mechanical.roomCrosstalk`](#mechanicalroomcrosstalk): How much sound passes from one room to another by a return opening, its duct and the ceiling plenum: the level difference per octave band and its mean over 500 to 4000 Hz.
@@ -699,7 +701,7 @@ export default defineScript({
 
 ## mechanical.energyCodeCheck
 
-Checks each fan cooling unit against IECC 2021 C403 from its published data: air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, outdoor and exhaust damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input` and `reason`. A missing input is `unknown` with the reason, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `building` the cooling without economizers against its limit, `notChecked` what the check leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. A placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. For review by a licensed professional against the locally adopted, amended code.
+Checks each fan cooling unit's published data against the project's energy code of record (`code_of_record.energy`), or the one named in `code`, such as `iecc_2021`. There is no default edition: with neither, `ok` is false and `issues` says what to record. IECC 2021 C403 is supplied; `mechanical.saveEnergyCode` adds another edition or a place's amendments. It covers air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input`, `reason` and the local `amendments` it rests on. A missing input is `unknown`, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `overall` the provisions over all units together (cooling without economizers), `notChecked` what the code data leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. Under a recorded code, a placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. For review by a licensed professional against the locally adopted, amended code.
 
 ```ts
 energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport
@@ -722,16 +724,18 @@ Search phrases: does this rooftop unit need an economizer, hvac energy code chec
  *
  * 1. `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData` put what the
  *    submittal states on each type. Leave out what it doesn't state.
- * 2. `mechanical.energyCodeCheck` compares each unit with IECC 2021 C403. Each
- *    answer is required, not required or unknown, with the section, the input
+ * 2. `mechanical.energyCodeCheck` compares each unit with a code. This example
+ *    names IECC 2021 C403; without `code` it uses the project's energy code of
+ *    record, and there is no default edition. See energy-code-local-amendment
+ *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
  *    and whether the product provides it. A missing input is never a pass.
  * 3. The report's tables go on a sheet: provisions by unit, the open items,
  *    and the values to type into COMcheck by hand.
  *
  * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
  * and demand control ventilation that the 4 ton one doesn't. The check rule
- * `energy-code-option-missing` warns about it too, once the site states its
- * climate zone.
+ * `energy-code-option-missing` warns about it too, once the project records its
+ * energy code and the site states its climate zone.
  *
  * Every number is synthetic. For review by a licensed professional against the
  * locally adopted, amended code.
@@ -787,12 +791,12 @@ export default defineScript({
       return size.mark;
     });
 
-    const report = mechanical.energyCodeCheck(ctx, { units: marks, climateZone: climate_zone, occupancy: "all_other", storiesAboveGrade: stories, ventilationHours: "under_8000" });
+    const report = mechanical.energyCodeCheck(ctx, { units: marks, code: "iecc_2021", climateZone: climate_zone, occupancy: "all_other", storiesAboveGrade: stories, ventilationHoursPerYear: 4_000 });
     if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
     ctx.report("Climate zone", report.climateZoneNote);
     ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
     ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
-    ctx.report("Cooling without economizers", report.building);
+    ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
     ctx.report("Not checked", report.notChecked);
 
     // The three tables, one under the other. View names are unique in a model, so a second check needs names of its own.
@@ -806,6 +810,151 @@ export default defineScript({
     }
     const open = report.openItems.filter((o) => o.requirement === "required").length;
     ctx.label(`${marks.length} units: ${open} required provisions not on the product data`);
+  },
+});
+```
+
+</details>
+
+## mechanical.energyCode
+
+An energy code as data, with its amendments applied: `code.parameters`, `tables`, `derived`, `exceptions` and `provisions`. `codes` lists the ids this model can use, and `vocabulary` every value a formula may read about a unit, its rooms and the project, with units. Without an id it gives the project's energy code of record, or `code: null` and the reason in `problem`. Read it before you write an amendment. Needs `determination` and `service_catalog` reads.
+
+```ts
+energyCode(ctx: ScriptContext, id?: string): EnergyCodeRecord
+```
+
+Topics: energy code, code edition, code as data, amendment, IECC, C403, threshold, limits, exceptions, vocabulary, facts, jurisdiction
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const { codes, code, vocabulary } = mechanical.energyCode(ctx, "iecc_2021");
+    ctx.report("Codes here", codes);
+    ctx.report("Limits", code?.parameters.map((p) => p.name + " = " + p.value + " " + (p.unit ?? "")));
+    ctx.report("A formula can read", vocabulary.map((v) => "{" + v.name + "}"));
+  },
+});
+```
+
+</details>
+
+## mechanical.saveEnergyCode
+
+Saves an energy code in the project and returns its id: a whole edition (`provisions` and what they read), or a state's, city's or firm's amendments to one (`base` and `changes`). Changes set a parameter, table rows, a table, an exception or a provision, or remove one. Each needs a `reason`, which prints beside every answer that rests on it. Conditions are formulas with units, such as `{unit.cooling_capacity_btuh} >= 36000 Btu/h`; the first case that is true answers and the last has no `when`. A provision can read a value MutinyBIM doesn't know: declare it in `facts` (or `change: "fact"`) and it is read from the unit's own parameter of that name. The set is checked first and refused with every problem in words. With `instrument`, `edition` and `jurisdiction` matching the project's record, `mechanical.energyCodeCheck` and the check rule use it before the plain edition. Only a model manager can apply it. Write numbers and your own words, never the code's text, and say where you read them in `source`.
+
+```ts
+saveEnergyCode(ctx: ScriptContext, code: ProvisionSetInput): string
+```
+
+Topics: energy code, local amendment, state amendment, code edition, jurisdiction, custom rule, custom provision, code as data, IECC, ASHRAE 90.1, Title 24, threshold, override limit, extend, configure
+
+Search phrases: add a state energy code amendment, different energy code edition, local code amendment, custom code rule, use ASHRAE 90.1 instead of IECC
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Add a place's amendments to an energy code, as data.
+ *
+ * MutinyBIM supplies IECC 2021 C403 as a set of numbers, tables and formulas.
+ * Another edition, a state's changes or a firm's own rule is another set like
+ * it, saved from a script. Nothing about it is built in.
+ *
+ * 1. `mechanical.energyCode` gives a code as data: read its parameter names,
+ *    tables, exceptions and what a formula may read before you change one.
+ * 2. `mechanical.saveEnergyCode` saves an amended code: the `base` it starts
+ *    from, and `changes`, each with its reason. This one lowers the economizer
+ *    limit and adds a provision that reads a value MutinyBIM has never heard
+ *    of (`refrigerant_leak_alarm`) from the unit's own parameter.
+ * 3. `mechanical.energyCodeCheck` runs the same unit under both. Each answer
+ *    that rests on a change names it.
+ *
+ * Without `code`, the check uses the project's energy code of record
+ * (`code_of_record.energy`, on Codes of Record), and an amended code whose
+ * `jurisdiction` is the project's is used before the plain edition. The check
+ * rule `energy-code-option-missing` follows the same record.
+ *
+ * The city, its amendments and the unit are made up. Transcribe real ones from
+ * the adopted text, say where you read them in `source`, and have a licensed
+ * professional review the result.
+ *
+ * Run it: `npm run example -- energy-code-local-amendment`.
+ */
+import { building, defineScript, documents, equipment, mechanical, parts, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Save a made-up city's energy code amendments and check one synthetic rooftop unit with and without them." },
+  reads: { all: true, calc: ["mech.energy_code_check"] },
+  parameters: {
+    limit_btuh: { type: "number", label: "Local economizer limit, Btu/h", default: 36_000, min: 1_000, max: 54_000 },
+  },
+  run(ctx, { limit_btuh }) {
+    // A 4 ton unit: under the edition's 54,000 Btu/h.
+    const rtu = parts.part("Packaged rooftop unit", { type: "4 ton, local code (synthetic)", category: "mechanical_equipment" });
+    rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
+    rtu.hvacRatings({ heating: "gas", coolingBtuh: 48_000, airflowCfm: 1_600, outdoorAirCfm: 150, seer2: 14 });
+    rtu.energyCodeData({ equipmentClass: "packaged_air_conditioner", zoning: "single_zone", economizer: "none" });
+    // The code below reads this one by its name.
+    rtu.param("refrigerant_leak_alarm", { kind: "boolean", label: "Refrigerant leak alarm", value: false });
+    ctx.edit({ type: "save_part_types", label: "RTU-L1 type", types: [{ typeId: "example.energy-code-local", definition: rtu.build() }] });
+    const level = building.level(ctx, { name: "Local code roof", elevation: ft(14) });
+    equipment.place(ctx, { level, type: "example.energy-code-local", at: { x: ft(2600), y: ft(1560) }, mark: "RTU-L1" });
+
+    const base = mechanical.energyCode(ctx, "iecc_2021");
+    const limit = base.code?.parameters.find((p) => p.name === "economizer_from");
+    ctx.report("The edition's limit", limit);
+
+    const local = mechanical.saveEnergyCode(ctx, {
+      schema: 1,
+      id: "example-city-2021",
+      label: "Example City energy code (made up)",
+      base: "iecc_2021",
+      jurisdiction: "Example City (made up)",
+      source: "Made up for this example",
+      changes: [
+        { change: "parameter", name: "economizer_from", value: limit_btuh, unit: "Btu/h", reason: "Example City lowers the economizer limit (made up)", section: "EC-1" },
+        { change: "fact", fact: { name: "refrigerant_leak_alarm", of: "item", label: "refrigerant leak alarm", type: "boolean" }, reason: "Read for EC-2" },
+        {
+          change: "provision",
+          reason: "Example City adds a leak alarm (made up)",
+          section: "EC-2",
+          provision: {
+            id: "leak_alarm", label: "Refrigerant leak alarm", section: "EC-2", warn: true,
+            cases: [
+              { when: `{unit.cooling_capacity_btuh} >= ${limit_btuh} Btu/h`, then: "required", reason: "Units at or above the local limit." },
+              { then: "not_required", reason: "Under the local limit." },
+            ],
+            provided: "{unit.refrigerant_leak_alarm}",
+          },
+        },
+      ],
+    });
+
+    const check = (code: string) => mechanical.energyCodeCheck(ctx, { units: ["RTU-L1"], code, climateZone: "4A", occupancy: "all_other", storiesAboveGrade: 1, ventilationHoursPerYear: 4_000 });
+    const [edition, amended] = [check("iecc_2021"), check(local)];
+    if (!edition.ok || !amended.ok || !amended.tables) throw new Error([...edition.issues, ...amended.issues].map((i) => i.message).join(" "));
+    const answers = (r: typeof edition) => new Map(r.units.flatMap((u) => u.checks.map((c) => [c.id, c] as const)));
+    const before = answers(edition);
+    const changed = [...answers(amended).values()].filter((c) => c.requirement !== before.get(c.id)?.requirement);
+    ctx.report("What the local code changes", changed.map((c) => ({ provision: c.label, was: before.get(c.id)?.requirement ?? "not in the edition", now: c.requirement, provided: c.provided, because: c.amendments })));
+
+    const sheet = documents.sheet(ctx, { number: "M-EC2", name: "LOCAL ENERGY CODE CHECK" });
+    const view = documents.staticTable(ctx, { ...amended.tables.requirements, name: "Local energy code check, RTU-L1" });
+    const size = documents.printedSize(ctx, view);
+    documents.place(ctx, sheet, view, { x: units.mm(40 + size.widthMm / 2), y: units.mm(30 + size.heightMm / 2) });
+    ctx.label(`${changed.length} answers change under ${amended.code?.label ?? local}`);
   },
 });
 ```

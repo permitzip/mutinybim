@@ -2,7 +2,8 @@
 /**
  * @jest-environment node
  *
- * M-312: four rooftop unit types against IECC 2021 C403. The types are in the
+ * M-312: four rooftop unit types against the energy code of record, and one
+ * again under a made-up city's saved amendments. The types are in the
  * model for a script to check; none is placed, so the campus's loads are not
  * changed.
  */
@@ -10,7 +11,7 @@ import { buildSheetSceneFor, elementsOfKind, sceneToSvg, sheetProof } from "@per
 import { energyCodeStatus } from "@permitzip/bim-pack-mechanical";
 import { readEnergyCodeUnitData } from "@permitzip/bim-pack-thermal";
 import { createShowcaseDemoModel } from "../src/seed";
-import { ENERGY_CODE_SHEET, ENERGY_CODE_TYPES, showcaseEnergyCode } from "../src/seed/showcase-energy-code";
+import { ENERGY_CODE_SHEET, ENERGY_CODE_TYPES, localChangesTable, showcaseEnergyCode } from "../src/seed/showcase-energy-code";
 
 describe("Showcase M-312 HVAC energy code check", () => {
   const model = createShowcaseDemoModel("showcase-energy-code");
@@ -38,6 +39,14 @@ describe("Showcase M-312 HVAC energy code check", () => {
 
   it("prints the results, the open items and the COMcheck values", () => {
     for (const text of ["HVAC ENERGY CODE CHECK, IECC 2021 C403", "REQUIRED: NOT PROVIDED", "HVAC ENERGY CODE OPEN ITEMS", "HVAC VALUES TO TYPE INTO COMCHECK", "NOT STATED", "MutinyBIM does not send them", "licensed professional", "climate zone 4A"]) expect(sheet.toLowerCase()).toContain(text.toLowerCase());
+  });
+
+  it("follows the recorded code, and shows what a saved local code changes", () => {
+    expect(detail.code).toMatchObject({ id: "iecc_2021", chosen: "code_of_record", notes: [expect.stringContaining("Virginia")] });
+    const rows = localChangesTable(model).rows;
+    expect(rows).toContainEqual({ provision: "Air economizer", record: "Not required", local: "Required", why: expect.stringContaining("Lower economizer limit") });
+    expect(rows).toContainEqual({ provision: "Refrigerant leak alarm", record: "Not in this code", local: "Required", why: expect.stringContaining("EC-2") });
+    for (const text of ["Same 4 ton unit, amended code", "Example City", "no amendments"]) expect(sheet.toLowerCase()).toContain(text.toLowerCase());
   });
 
   it("fits the sheet", () => {

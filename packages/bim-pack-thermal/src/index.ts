@@ -28,6 +28,5 @@ export * from "./writeback";
 export * from "./pack";
 export * from "./climate";
 export * from "./code-limits";
-export * from "./mechanical-code-limits";
 export * from "./energy-code-data";
 export * from "./epjson/glazed-wall";

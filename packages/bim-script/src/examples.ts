@@ -1208,6 +1208,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy code", "IECC 2021", "C403", "economizer", "54,000 Btu/h", "relief air", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "IEER", "SEER2", "fan power", "damper leakage", "optimum start", "setback", "COMcheck", "energyCodeData", "energyCodeCheck", "M-312"],
   },
   {
+    name: "energy-code-local-amendment",
+    title: "A place's amendments to the energy code",
+    builds: "Saves a made-up city's amendments to IECC 2021 C403 as data (mechanical.saveEnergyCode): a lower economizer limit, and a new provision that reads a parameter of its own from the unit. Checks one synthetic 4 ton rooftop unit under the edition and under the city's code, reports which answers change and why, and prints the amended check on a sheet with each local change noted.",
+    topics: ["energy code", "local amendment", "state amendment", "code edition", "jurisdiction", "custom rule", "custom provision", "energyCode", "saveEnergyCode", "energyCodeCheck", "IECC", "C403", "ASHRAE 90.1", "Title 24", "code as data", "economizer", "M-312"],
+  },
+  {
     name: "return-plenum",
     title: "A ceiling return plenum in the energy model",
     builds: "Two offices and a file room under one flat roof, with a ceiling return plenum over all three (thermal.returnPlenum) and a rooftop unit with diffusers. The offices' return air passes through the plenum on its way to the unit and the file room's returns in duct. Reports which rooms return through the plenum from thermal.compileEpJson, then queues an EnergyPlus run whose result gives the heat the return air picks up there. The unit's numbers are synthetic.",

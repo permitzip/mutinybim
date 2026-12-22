@@ -118,7 +118,9 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Block tables | 7 |
 | Built-in part types | 41 |
 | Calculations | 19 |
+| Catalog record types | 1 |
 | Clearance purposes | 1 |
+| Code provision sets | 1 |
 | Commands | 7 |
 | Connector end types | 7 |
 | Connector faces | 1 |
@@ -140,7 +142,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 6 |
+| Pack reads | 7 |
 | Parameter sets | 4 |
 | Pressure targets | 1 |
 | Route constraints | 3 |

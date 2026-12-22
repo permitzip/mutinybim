@@ -8,16 +8,18 @@
  *
  * 1. `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData` put what the
  *    submittal states on each type. Leave out what it doesn't state.
- * 2. `mechanical.energyCodeCheck` compares each unit with IECC 2021 C403. Each
- *    answer is required, not required or unknown, with the section, the input
+ * 2. `mechanical.energyCodeCheck` compares each unit with a code. This example
+ *    names IECC 2021 C403; without `code` it uses the project's energy code of
+ *    record, and there is no default edition. See energy-code-local-amendment
+ *    for another edition or a place's amendments. Each answer is required, not required or unknown, with the section, the input
  *    and whether the product provides it. A missing input is never a pass.
  * 3. The report's tables go on a sheet: provisions by unit, the open items,
  *    and the values to type into COMcheck by hand.
  *
  * The 5 ton unit passes 54,000 Btu/h, so it needs an economizer, relief air
  * and demand control ventilation that the 4 ton one doesn't. The check rule
- * `energy-code-option-missing` warns about it too, once the site states its
- * climate zone.
+ * `energy-code-option-missing` warns about it too, once the project records its
+ * energy code and the site states its climate zone.
  *
  * Every number is synthetic. For review by a licensed professional against the
  * locally adopted, amended code.
@@ -73,12 +75,12 @@ export default defineScript({
       return size.mark;
     });
 
-    const report = mechanical.energyCodeCheck(ctx, { units: marks, climateZone: climate_zone, occupancy: "all_other", storiesAboveGrade: stories, ventilationHours: "under_8000" });
+    const report = mechanical.energyCodeCheck(ctx, { units: marks, code: "iecc_2021", climateZone: climate_zone, occupancy: "all_other", storiesAboveGrade: stories, ventilationHoursPerYear: 4_000 });
     if (!report.ok || !report.tables) throw new Error(report.issues.map((i) => i.message).join(" "));
     ctx.report("Climate zone", report.climateZoneNote);
     ctx.report("Economizer by unit", report.units.map((u) => { const c = u.checks.find((x) => x.id === "economizer"); return { unit: u.label, requirement: c?.requirement, provided: c?.provided, section: c?.section, reason: c?.reason }; }));
     ctx.report("Open items", report.openItems.map((o) => `${o.unit}: ${o.provision}, ${o.requirement}`));
-    ctx.report("Cooling without economizers", report.building);
+    ctx.report("Over all units", report.overall.map((o) => `${o.label}: ${o.provided}. ${o.reason}`));
     ctx.report("Not checked", report.notChecked);
 
     // The three tables, one under the other. View names are unique in a model, so a second check needs names of its own.

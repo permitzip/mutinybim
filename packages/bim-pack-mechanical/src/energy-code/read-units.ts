@@ -2,16 +2,19 @@
 
 import { elementsOfKind, spaceLabel, spaceMeasure, spacesOfZone, zonesServedBy, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { spaceUseCatalog } from "@permitzip/bim-library";
-import { ieccClimateZone, readEnergyCodeUnitData, resolveSiteClimate, type IeccClimateZone, type VentilationHours } from "@permitzip/bim-pack-thermal";
+import { evaluateProvisions, type CompiledProvisionSet, type ProvisionReport, type ProvisionValue } from "@permitzip/bim-calc";
+import { readEnergyCodeUnitData, resolveSiteClimate, statedUnitValue, type EnergyCodeDataInput } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { VentilationEngine } from "../calc/ventilation/engine";
-import type { EnergyCodeProject, EnergyCodeUnitInput, ServedSpace } from "./evaluate";
+import { energyCodeProjectSubject, energyCodeSubject, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "./vocabulary";
 
 /** One unit or part type read for the check. */
 export interface EnergyCodeUnit extends EnergyCodeUnitInput {
   readonly id: ElementId;
   readonly label: string;
   readonly typeName: string;
+  /** Where its values are read, for what a code asks beyond the ones in `data`. */
+  readonly from: EnergyCodeDataInput;
 }
 
 let uses: VentilationEngine | undefined;
@@ -30,8 +33,18 @@ function servedSpaces(model: ModelState, unitId: ElementId): readonly ServedSpac
 }
 
 function readUnit(model: ModelState, id: ElementId, label: string, def: PartTypeDefinition, part: PartInstance | null, given?: Readonly<Record<string, ParamValue>>): EnergyCodeUnit {
-  const data = readEnergyCodeUnitData({ def, values: part?.values ?? {}, sections: def.sections ?? [], ...(given ? { given } : {}) });
-  return { id, label, typeName: def.typeName, data, spaces: part ? servedSpaces(model, part.id) : null };
+  const from: EnergyCodeDataInput = { def, values: part?.values ?? {}, sections: def.sections ?? [], ...(given ? { given } : {}) };
+  return { id, label, typeName: def.typeName, data: readEnergyCodeUnitData(from), spaces: part ? servedSpaces(model, part.id) : null, from };
+}
+
+/** The facts a code declares for itself, as its author named them. */
+export const declaredFacts = (set: CompiledProvisionSet, of: "item" | "project"): CompiledProvisionSet["set"]["facts"] => set.set.facts.filter((f) => f.of === of);
+
+/** The units against a code. A fact the code declares is read from the parameter of that name. */
+export function evaluateEnergyCode(set: CompiledProvisionSet, units: readonly EnergyCodeUnit[], project: EnergyCodeProject, opts: { readonly warnOnly?: boolean } = {}): ProvisionReport {
+  const names = declaredFacts(set, "item").map((f) => f.name);
+  const extra = (u: EnergyCodeUnit): Record<string, ProvisionValue> => Object.fromEntries(names.flatMap((name) => { const v = statedUnitValue(u.from, name); return v ? [[name, v]] : []; }));
+  return evaluateProvisions(set, units.map((u) => ({ label: u.label, subject: energyCodeSubject({ ...u, extra: extra(u) }) })), energyCodeProjectSubject(project), opts);
 }
 
 /** A unit by id or mark, or a part type by id. Words when there is none, or more than one. */
@@ -83,24 +96,18 @@ export function energyCodeUnits(model: ModelState): { readonly units: readonly E
   return { units: units.sort(byLabel), skipped: skipped.sort() };
 }
 
-export interface EnergyCodeProjectOptions {
+export interface EnergyCodeProjectOptions extends Partial<Omit<EnergyCodeProject, "climateZone" | "zoneNote">> {
   readonly climateZone?: string;
-  readonly groupR?: boolean;
-  readonly storiesAboveGrade?: number;
-  readonly ventilationHours?: VentilationHours;
 }
 
 /** The project's side of the check. Only a stated climate zone counts: an estimate from a weather station is named for the designer to confirm. */
-export function energyCodeProject(model: ModelState, opts: EnergyCodeProjectOptions = {}): EnergyCodeProject {
-  const site = resolveSiteClimate(model, opts.climateZone !== undefined ? { climateZone: opts.climateZone } : undefined);
-  const stated = site.source === "override" || site.source === "authored";
-  const zone: IeccClimateZone | null = stated ? ieccClimateZone(site.climateZone) : null;
+export function energyCodeProject(model: ModelState, { climateZone, ...given }: EnergyCodeProjectOptions = {}): EnergyCodeProject {
+  const site = resolveSiteClimate(model, climateZone !== undefined ? { climateZone } : undefined);
+  const zone = site.source === "override" || site.source === "authored" ? site.climateZone.trim().toUpperCase() || null : null;
   const zoneNote = zone
     ? `climate zone ${zone} (${site.source === "override" ? "given for this check" : "the site's"})`
-    : stated
-      ? `"${site.climateZone}" isn't a climate zone the C403 tables use`
-      : site.source === "assumed_default"
-        ? "the site's climate zone isn't stated (site.climate.climateZone)"
-        : `the site's climate zone isn't stated; a nearby weather station suggests ${site.climateZone}, so confirm it and set site.climate.climateZone`;
-  return { climateZone: zone, zoneNote, groupR: opts.groupR ?? false, ...(opts.storiesAboveGrade !== undefined ? { storiesAboveGrade: opts.storiesAboveGrade } : {}), ...(opts.ventilationHours ? { ventilationHours: opts.ventilationHours } : {}) };
+    : site.source === "assumed_default"
+      ? "the site's climate zone isn't stated (site.climate.climateZone)"
+      : `the site's climate zone isn't stated; a nearby weather station suggests ${site.climateZone}, so confirm it and set site.climate.climateZone`;
+  return { occupancy: "all_other", ...given, climateZone: zone, zoneNote };
 }

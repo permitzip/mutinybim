@@ -10,6 +10,7 @@ import { thermalDesignDayBasis } from "@permitzip/bim-pack-thermal";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { RUN_PERFORMANCE_READ_ROW } from "./routing/performance-read";
 import { DUCT_SIZE_READ_ROW } from "./routing/duct-size-read";
+import { ENERGY_CODE_READ } from "./energy-code/catalog";
 import { CONTROL_READS } from "./controls/reads";
 
 /** A read an agent tool runs (`kernel.pack_read` v1). A refusal is `{ refused: "<plain words>" }`. */
@@ -27,4 +28,4 @@ const THERMAL_DESIGN_DAY_BASIS: MechanicalPackRead = {
 
 export const MECHANICAL_AGENT_TOOLS: readonly AgentToolDescriptor[] = [];
 
-export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, ...CONTROL_READS];
+export const MECHANICAL_PACK_READS: readonly MechanicalPackRead[] = [RUN_PERFORMANCE_READ_ROW, DUCT_SIZE_READ_ROW, THERMAL_DESIGN_DAY_BASIS, ...CONTROL_READS, ENERGY_CODE_READ];

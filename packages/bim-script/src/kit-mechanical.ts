@@ -37,6 +37,7 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
+import type { ProvisionSet, ProvisionSetInput } from "@permitzip/bim-calc";
 import { DEFAULT_COOLING_SUPPLY_DELTA_T_C, DEFAULT_HEATING_SUPPLY_DELTA_T_C, thermalLoadBag, thermalLoadTargets } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -146,7 +147,7 @@ function isSelectionDetail(v: unknown): v is Omit<UnitSelectionReport, "ok"> {
 /** `mech.energy_code_check` returns null when it could not read the units. */
 function isEnergyCodeDetail(v: unknown): v is Omit<EnergyCodeReport, "ok" | "openItems" | "issues"> {
   const d = asRecord(v);
-  return d !== null && typeof d.climateZoneNote === "string" && Array.isArray(d.units) && asRecord(d.building) !== null && asRecord(d.tables) !== null;
+  return d !== null && typeof d.climateZoneNote === "string" && Array.isArray(d.units) && Array.isArray(d.overall) && asRecord(d.code) !== null && asRecord(d.tables) !== null;
 }
 
 // ------------------------------------------------------------------ types
@@ -604,24 +605,28 @@ export interface UnitSelectionReport {
 export interface EnergyCodeCheckSpec {
   /** Placed units by id or mark, or part type ids. Default: every placed fan cooling unit. */
   readonly units?: readonly string[];
-  readonly codeBasis?: "iecc_2021";
-  /** Such as "4A". Default: the site's stated zone; an estimated one is never used. */
+  /** A code by id: "iecc_2021", or one saved with `mechanical.saveEnergyCode`. Default: the project's energy code of record. With neither, the check doesn't run. */
+  readonly code?: string;
+  /** Such as "4A", as the code names it. Default: the site's stated zone; an estimated one is never used. */
   readonly climateZone?: string;
   /** Left out: checked as `all_other`, and the report says it was assumed. */
   readonly occupancy?: "all_other" | "group_r";
   readonly storiesAboveGrade?: number;
-  /** Hours a year the ventilation runs, for energy recovery. */
-  readonly ventilationHours?: "under_8000" | "8000_or_more";
+  readonly ventilationHoursPerYear?: number;
+  /** Values for the project facts the code declares itself (`facts` with `of: "project"`). */
+  readonly project?: Readonly<Record<string, number | string | boolean>>;
   /** Values for a unit the model doesn't hold yet, by the unit's id or mark. They win over the part's. */
-  readonly given?: Readonly<Record<string, EnergyCodeData & Partial<HvacRatings>>>;
+  readonly given?: Readonly<Record<string, EnergyCodeGiven>>;
 }
 
-export type EnergyCodeProvision =
-  | "minimum_cooling_efficiency" | "minimum_heating_efficiency" | "economizer" | "economizer_high_limit" | "economizer_relief" | "economizer_fault_detection"
-  | "demand_control_ventilation" | "energy_recovery" | "outdoor_damper" | "exhaust_damper" | "fan_power" | "fan_control" | "setback" | "automatic_start" | "electric_heat";
+export interface EnergyCodeGiven extends EnergyCodeData, Partial<HvacRatings> {
+  /** Values for the unit facts the code declares itself, by parameter name. */
+  readonly declared?: Readonly<Record<string, number | string | boolean>>;
+}
 
 export interface EnergyCodeProvisionResult {
-  readonly id: EnergyCodeProvision;
+  /** The provision's id in the code. */
+  readonly id: string;
   readonly label: string;
   readonly requirement: "required" | "not_required" | "unknown";
   /** Whether the selected product provides it; `unknown` when its data doesn't say. */
@@ -629,6 +634,20 @@ export interface EnergyCodeProvisionResult {
   readonly section: string;
   readonly input: string;
   readonly reason: string;
+  /** The local changes this answer rests on, each with its reason. */
+  readonly amendments: readonly string[];
+}
+
+/** `mechanical.energyCode`: a code as data, to read or to amend. */
+export interface EnergyCodeRecord {
+  /** Every code this model can use, by id. */
+  readonly codes: readonly string[];
+  /** The code with its amendments applied: parameters, tables, exceptions and provisions. Null when it can't be used. */
+  readonly code: ProvisionSet | null;
+  readonly amendments: readonly string[];
+  readonly problem: string | null;
+  /** What a formula in a code may read about a unit and the project. */
+  readonly vocabulary: readonly { readonly name: string; readonly label: string; readonly type: "quantity" | "text" | "boolean"; readonly unit?: string }[];
 }
 
 /** Columns and rows ready for `documents.staticTable(ctx, table)`. */
@@ -642,15 +661,17 @@ export interface EnergyCodeTable {
 export interface EnergyCodeReport {
   /** False when the check could not run (`issues` says why). It is not a verdict. */
   readonly ok: boolean;
+  /** The code used, why it was chosen, and every local change it holds. */
+  readonly code: { readonly id: string; readonly label: string; readonly jurisdiction: string | null; readonly source: string | null; readonly chosen: "named" | "code_of_record"; readonly notes: readonly string[]; readonly amendments: readonly string[] } | null;
   readonly climateZone: string | null;
   readonly climateZoneNote: string;
   readonly occupancy: "all_other" | "group_r";
   readonly occupancyAssumed: boolean;
   readonly units: readonly { readonly id: string; readonly label: string; readonly typeName: string; readonly checks: readonly EnergyCodeProvisionResult[] }[];
   /** Required and not provided, required and not stated, or unknown. */
-  readonly openItems: readonly { readonly unit: string; readonly provision: EnergyCodeProvision; readonly requirement: "required" | "unknown"; readonly provided: "no" | "unknown" | "yes"; readonly section: string; readonly reason: string }[];
-  /** The checked units' cooling without economizers against the building limit. */
-  readonly building: { readonly section: string; readonly within: "yes" | "no" | "unknown"; readonly withoutEconomizerBtuh: number; readonly totalBtuh: number; readonly limitBtuh: number; readonly reason: string } | null;
+  readonly openItems: readonly { readonly unit: string; readonly provision: string; readonly requirement: "required" | "unknown"; readonly provided: "no" | "unknown" | "yes"; readonly section: string; readonly reason: string }[];
+  /** Provisions over all the units together, such as the building's cooling without economizers. */
+  readonly overall: readonly EnergyCodeProvisionResult[];
   readonly skipped: readonly string[];
   readonly notChecked: readonly string[];
   /** `comcheck` holds the values to type into COMcheck by hand. Nothing is sent there. */
@@ -2059,35 +2080,62 @@ export const mechanical = {
   },
 
   /**
-   * Checks each fan cooling unit against IECC 2021 C403 from its published
-   * data (`PartBuilder.hvacRatings`, `coolingCapacityTables`,
-   * `energyCodeData`): required, not required or unknown, the section, the
-   * input used and whether the product provides it. A missing input is
-   * unknown, never a pass. Needs `mech.energy_code_check` in reads.calc and
-   * licensed review against the locally adopted, amended code.
+   * Checks each fan cooling unit against the project's energy code of record,
+   * or a code you name, from its published data (`PartBuilder.hvacRatings`,
+   * `coolingCapacityTables`, `energyCodeData`): required, not required or
+   * unknown, the section, the input used and whether the product provides it.
+   * There is no default edition: with no code recorded or named it doesn't
+   * run. A missing input is unknown, never a pass. Needs
+   * `mech.energy_code_check` in reads.calc and licensed review against the
+   * locally adopted, amended code.
    */
   energyCodeCheck(ctx: ScriptContext, spec: EnergyCodeCheckSpec = {}): EnergyCodeReport {
-    const given = Object.fromEntries(Object.entries(spec.given ?? {}).map(([unit, data]) => [unit, energyCodeValues(data, `energyCodeCheck given["${unit}"]`)]));
+    const given = Object.fromEntries(Object.entries(spec.given ?? {}).map(([unit, { declared, ...data }]) => [unit, { ...declared, ...energyCodeValues(data, `energyCodeCheck given["${unit}"]`) }]));
     const res = ctx.calc({
       calc: "mech.energy_code_check",
       inputs: {
         ...(spec.units ? { units: [...spec.units] } : {}),
-        ...(spec.codeBasis ? { code_basis: spec.codeBasis } : {}),
+        ...(spec.code !== undefined ? { code_basis: spec.code } : {}),
         ...(spec.climateZone !== undefined ? { climate_zone: spec.climateZone } : {}),
         ...(spec.occupancy ? { occupancy: spec.occupancy } : {}),
         ...(spec.storiesAboveGrade !== undefined ? { stories_above_grade: spec.storiesAboveGrade } : {}),
-        ...(spec.ventilationHours ? { ventilation_hours: spec.ventilationHours } : {}),
+        ...(spec.ventilationHoursPerYear !== undefined ? { ventilation_hours_per_year: spec.ventilationHoursPerYear } : {}),
+        ...(spec.project ? { project: { ...spec.project } } : {}),
         ...(spec.given ? { given } : {}),
       },
     });
     const issues = res.ok ? res.run.issues.map((i) => ({ severity: i.severity, message: i.message })) : [{ severity: "error", message: res.reason }];
     const detail = res.ok ? res.run.detail : null;
     if (!isEnergyCodeDetail(detail)) {
-      return { ok: false, climateZone: null, climateZoneNote: "", occupancy: spec.occupancy ?? "all_other", occupancyAssumed: !spec.occupancy, units: [], openItems: [], building: null, skipped: [], notChecked: [], tables: null, issues };
+      return { ok: false, code: null, climateZone: null, climateZoneNote: "", occupancy: spec.occupancy ?? "all_other", occupancyAssumed: !spec.occupancy, units: [], openItems: [], overall: [], skipped: [], notChecked: [], tables: null, issues };
     }
     const openItems = detail.units.flatMap((u) => u.checks.flatMap((c) =>
       c.requirement === "not_required" || (c.requirement === "required" && c.provided === "yes") ? [] : [{ unit: u.label, provision: c.id, requirement: c.requirement, provided: c.provided, section: c.section, reason: c.reason }]));
     return { ok: true, ...detail, openItems, issues };
+  },
+
+  /**
+   * An energy code as data: its parameters, tables, exceptions and provisions
+   * with any amendments applied, the ids of the codes this model can use, and
+   * what a formula may read. Default: the project's energy code of record.
+   */
+  energyCode(ctx: ScriptContext, id?: string): EnergyCodeRecord {
+    return ctx.read<EnergyCodeRecord>("mechanical.energy_code", id === undefined ? {} : { id });
+  },
+
+  /**
+   * Saves an energy code in the project: a whole edition, or a place's or
+   * firm's amendments to one (`base` and `changes`, each with its reason).
+   * It is checked first, formulas and units included, and refused with every
+   * problem in words. When its instrument, edition and jurisdiction match the
+   * project's code of record, the check and the check rule use it. A model
+   * manager's edit. Gives back the code's id.
+   */
+  saveEnergyCode(ctx: ScriptContext, code: ProvisionSetInput): string {
+    const { problem } = ctx.read<EnergyCodeRecord>("mechanical.energy_code", { check: code });
+    if (problem) throw new ScriptRunError(`mechanical.saveEnergyCode: ${problem}`);
+    ctx.edit({ type: "save_catalog_entry", entry: { type: "energy_code", name: code.id, set: code } });
+    return code.id;
   },
 
   /**

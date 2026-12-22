@@ -64,14 +64,13 @@ import {
   type CoolingCapacityTableSpec,
   type CoolingModeTableSpec,
   type HvacHeatingType,
-  ENERGY_CODE_EXCEPTION_IDS,
+  ENERGY_CODE_EXCEPTION_ID,
   ENERGY_CODE_INPUT_DEFS,
   ENERGY_CODE_PARAM_DEFS,
   ENERGY_CODE_PARAMS,
   energyCodeValueIssue,
   type ECONOMIZER_RELIEFS,
   type ECONOMIZER_TYPES,
-  type EnergyCodeExceptionId,
   type FAN_VOLUME_CONTROLS,
   type HighLimitType,
   type HvacEquipmentClass,
@@ -675,8 +674,12 @@ export interface EnergyCodeData {
   readonly automaticStart?: boolean;
   readonly setbackControl?: boolean;
   readonly supplementalHeatLockout?: boolean;
-  /** Exceptions claimed for the unit, each to be confirmed by the reviewer. */
-  readonly exceptions?: readonly EnergyCodeExceptionId[];
+  /**
+   * Exceptions claimed for the unit, as the code lists them
+   * (`mechanical.energyCode(ctx).code.exceptions`), such as
+   * `economizer:heat_recovery`. The check reports one the code doesn't have.
+   */
+  readonly exceptions?: readonly string[];
 }
 const ENERGY_CODE_DATA_OPTIONS = knownOptionKeys<EnergyCodeData>(Object.fromEntries(Object.keys(ENERGY_CODE_PARAMS).map((k) => [k, true])) as Record<keyof EnergyCodeData, true>);
 
@@ -692,8 +695,8 @@ export function energyCodeValues(data: EnergyCodeData & Partial<HvacRatings>, wh
     if (!name || !def) throw new PartBuildError(`${where}: ${key} isn't a value it takes. Use ${Object.keys(names).join(", ")}.`);
     if (key === "exceptions") {
       const list: readonly unknown[] | undefined = Array.isArray(v) ? v : undefined;
-      const bad = list ? list.find((id) => !(ENERGY_CODE_EXCEPTION_IDS as readonly unknown[]).includes(id)) : v;
-      if (!list || bad !== undefined) throw new PartBuildError(`${where}: exceptions is a list of ${ENERGY_CODE_EXCEPTION_IDS.join(", ")} (got ${describeInvalidValue(bad)}).`);
+      const bad = list ? list.find((id) => typeof id !== "string" || !ENERGY_CODE_EXCEPTION_ID.test(id)) : v;
+      if (!list || bad !== undefined) throw new PartBuildError(`${where}: exceptions is a list of ids written group:name, as the code lists them (mechanical.energyCode), such as "economizer:heat_recovery" (got ${describeInvalidValue(bad)}).`);
       out[name] = list.join(" ");
       continue;
     }
