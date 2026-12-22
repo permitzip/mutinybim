@@ -33,5 +33,14 @@ const S532_WEIGHT_WARNINGS = [
   ...[1, 2, 3, 4].map((n) => `MV-C${n}'s section "" isn't in the catalogue, so its own weight isn't counted`),
 ];
 
-/** Every weight the load path says it leaves out on the Showcase, sorted. */
-export const SHOWCASE_WEIGHT_WARNINGS: readonly string[] = [...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S532_WEIGHT_WARNINGS].sort();
+// S-522 intentionally ends both joists at the girder without specifying
+// support. Neither the crossing nor the editing demonstration transfers load.
+const S522_SUPPORT_WARNINGS = ["EN-J1", "EN-J2"].map(
+  (mark) => `${mark}'s end meets EN-G1, but a crossing alone is not support. Set struct.end_support to the girder id only if the connection is confirmed.`,
+);
+
+/** Every reported problem, so missing warnings and unexpected ones both fail. */
+export const SHOWCASE_LOAD_PATH_WARNINGS: readonly string[] = [
+  ...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS,
+  ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S522_SUPPORT_WARNINGS, ...S532_WEIGHT_WARNINGS,
+].sort();
