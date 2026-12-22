@@ -208,10 +208,22 @@ describe("the branch approval rule: unattended work only after owner opt-in", ()
     expect(await apply(await preview(rename, { branch: "Engineer B" }))).toMatchObject({ status: "saved" });
     expect(await apply(second)).toMatchObject({ status: "stale_preview", nothing_changed: true });
     expect((await models.head(onA))!.revision).toBe(targetBefore);
+    // A destination-only edit also invalidates the preview, even when the merge counts stay the same.
+    const third = await review();
+    expect(await apply(await preview(levels("target-only", 1, 43000), { branch: "Architect A" }))).toMatchObject({ status: "saved" });
+    const newHead = (await models.head(onA))!.revision;
+    const beforeRetry = proposals.length;
+    expect(await apply(third)).toMatchObject({ status: "stale_preview", nothing_changed: true });
+    expect(proposals).toHaveLength(beforeRetry);
+    expect((await models.head(onA))!.revision).toBe(newHead);
+    expect((await models.head(onA))!.elements["later-0"]).toBeUndefined();
+
     const merged = await applyCounting(await review());
     expect(merged).toMatchObject({ asked: false, result: { status: "saved", approved_by: "branch_rule" } });
     expect((await models.head(onA))!.elements["lvl-b-0"]).toBeDefined();
     expect((await models.head(onA))!.elements["later-0"]).toMatchObject({ name: "Changed" });
+
+    expect((await models.head(onA))!.elements["target-only-0"]).toBeDefined();
 
     const propose = await preview(script('branches.proposeMerge(ctx, { summary: "A to Main" });'), { branch: "Architect A" });
     expect(propose).not.toHaveProperty("lands_without_approval");
