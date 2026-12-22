@@ -706,6 +706,9 @@ export interface LoadReportRoom {
   readonly supplyCfm: number;
   readonly airflowGovernedBy: "cooling" | "heating" | "ventilation";
   readonly oaCfm: number;
+  /** Solar hours (0 to 24) of the room's coil peak, and of the peak without outdoor air that sizes its airflow. */
+  readonly peakCoolingHour: number | null;
+  readonly peakRoomSensibleHour: number | null;
   /** The loads saved on the room, or null when none are. */
   readonly savedCoolingBtuh: number | null;
   readonly savedHeatingBtuh: number | null;

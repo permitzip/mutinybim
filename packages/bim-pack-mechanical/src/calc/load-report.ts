@@ -16,6 +16,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import {
+  COOLING_SOLAR_HOURS,
   DEFAULT_SUPPLY_FAN,
   extractThermalEnvelopeAndAssumptions,
   type DesignDayBasisRow,
@@ -23,7 +24,7 @@ import {
   type SolverProvenanceSummary,
 } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
-import { pointsByRoom, readSpaceThermalLoads } from "../blocks/thermal-loads-table";
+import { hourText, pointsByRoom, readSpaceThermalLoads } from "../blocks/thermal-loads-table";
 import { runDesignDayLoads, type DesignDayLoadsDetail, type DesignDaySpaceLoadRow, type IncompleteUnitLoadRow, type UnitPeakLoadRow } from "./thermal-loads-plugin";
 import { unitsServingSpaces } from "./unit-cooling";
 
@@ -52,7 +53,7 @@ export interface LoadReportOptions {
 
 /** One thing the calculation assumed or could not do, in words, with the rooms or units it touches. */
 export interface LoadReportItem {
-  readonly topic: "site" | "weather" | "people" | "lighting" | "plug_loads" | "infiltration" | "outdoor_air" | "envelope" | "supply_air" | "fan" | "rooms" | "equipment" | "saved_loads" | "geometry";
+  readonly topic: "site" | "weather" | "people" | "lighting" | "plug_loads" | "infiltration" | "outdoor_air" | "envelope" | "supply_air" | "fan" | "peak_hour" | "rooms" | "equipment" | "saved_loads" | "geometry";
   readonly message: string;
   /** Room labels or unit marks. Empty when it is about the whole building. */
   readonly where: readonly string[];
@@ -126,7 +127,7 @@ export const LOAD_REPORT_ROWS_PER_PAGE = 40;
 const pagesFor = (rows: number): number => Math.max(1, Math.ceil(rows / LOAD_REPORT_ROWS_PER_PAGE));
 
 export const LOAD_REPORT_METHOD =
-  "Design-day reference calculation: each hour from 8 AM to 5 PM solar time on every cooling design day, and the coldest design day for heating with no credit for sun, people or lights. Heat gains count in the hour they occur, with no storage in the building, so a sunny or heavy building can peak lower and later than shown. EnergyPlus models storage: use it to confirm the loads before final equipment selection.";
+  `Design-day reference calculation: each hour from ${hourText(COOLING_SOLAR_HOURS.first)} to ${hourText(COOLING_SOLAR_HOURS.last)} solar time on every cooling design day, and the coldest design day for heating with no credit for sun, people or lights. Heat gains count in the hour they occur, with no storage in the building, so a sunny or heavy building can peak lower and later than shown. EnergyPlus models storage: use it to confirm the loads before final equipment selection.`;
 
 const INDOOR_COOLING_F = 75;
 const INDOOR_HEATING_F = 70;
@@ -300,6 +301,13 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   const byReason = new Map<string, string[]>();
   for (const u of detail.incompleteUnits) byReason.set(u.reason, [...(byReason.get(u.reason) ?? []), u.mark]);
   for (const [reason, marks] of byReason) add("equipment", `The unit's coil load can't be worked. ${reason}`, marks);
+  const { last } = COOLING_SOLAR_HOURS;
+  const atLast = [
+    ...detail.units.filter((u) => u.hour === last).map((u) => u.mark),
+    ...detail.incompleteUnits.filter((u) => u.roomPeak?.hour === last).map((u) => u.mark),
+    ...rooms.filter((r) => r.peakCoolingHour === last || r.peakRoomSensibleHour === last).map((r) => r.label),
+  ];
+  if (atLast.length > 0) add("peak_hour", `The cooling peak is at ${hourText(last)} solar time, the last hour worked, so a later peak would not show here. Glass facing northwest can do this. Check the evening hours in EnergyPlus before you size these.`, atLast);
   const unserved = rooms.filter((r) => r.unitMarks.length === 0).map((r) => r.label);
   if (unserved.length > 0) add("rooms", "No unit serves these rooms. Assign their zone to a unit.", unserved);
   if (unzoned.length > 0) add("rooms", "These rooms are in no thermal zone, so they are left out of every total.", unzoned.map(labelOf).sort(COLLATOR.compare));

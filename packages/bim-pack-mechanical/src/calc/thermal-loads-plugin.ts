@@ -9,6 +9,8 @@ import {
   DEFAULT_HEATING_SUPPLY_DELTA_T_C,
   evaluateAnalyticalDesignDaySpaces,
   extractThermalEnvelopeAndAssumptions,
+  unitCoolingPeak,
+  type AnalyticalSpaceLoadResult,
   type ThermalAirflowGovernor,
 } from "@permitzip/bim-pack-thermal";
 import { evaluateUnitCoolingLoad, unitsServingSpaces } from "./unit-cooling";
@@ -16,6 +18,14 @@ import { evaluateUnitCoolingLoad, unitsServingSpaces } from "./unit-cooling";
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
   return Object.is(r, -0) ? 0 : r;
+}
+
+/** The hours a room peaks at, on whichever design day is worst. A load that never changes keeps its first hour. */
+function peakHoursOf(room: AnalyticalSpaceLoadResult): Pick<DesignDaySpaceLoadRow, "peakCoolingHour" | "peakRoomSensibleHour"> {
+  const coil = unitCoolingPeak({ rooms: [room], outdoorAirM3PerS: room.outdoorAirM3PerS, fanHeatW: 0 });
+  let sensible: AnalyticalSpaceLoadResult["coolingHours"][number] | null = null;
+  for (const h of room.coolingHours) if (!sensible || h.roomSensibleW > sensible.roomSensibleW) sensible = h;
+  return { peakCoolingHour: coil?.hour ?? null, peakRoomSensibleHour: sensible?.hour ?? null };
 }
 
 export interface DesignDaySpaceLoadRow {
@@ -37,6 +47,9 @@ export interface DesignDaySpaceLoadRow {
   readonly airflowGovernedBy: ThermalAirflowGovernor;
   readonly oaCfm: number;
   readonly peakCoolingConditionId: string;
+  /** Solar hours (0 to 24) of the room's coil peak, with its outdoor air, and of the peak without it that sizes its airflow. */
+  readonly peakCoolingHour: number | null;
+  readonly peakRoomSensibleHour: number | null;
   readonly peakHeatingConditionId: string;
   readonly components: {
     readonly envelopeBtuh: number;
@@ -204,6 +217,7 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
       airflowGovernedBy: spRes.airflowBasis.governedBy,
       oaCfm: round2(convert(spRes.outdoorAirM3PerS, "m3/s", "cfm")),
       peakCoolingConditionId: spRes.peakCoolingConditionId,
+      ...peakHoursOf(spRes),
       peakHeatingConditionId: spRes.peakHeatingConditionId,
       components: {
         envelopeBtuh: toBtuh(spRes.components.envelopeW),

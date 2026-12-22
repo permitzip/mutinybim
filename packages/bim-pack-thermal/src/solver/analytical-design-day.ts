@@ -99,6 +99,9 @@ const DAILY_RANGE_FRACTION: Readonly<Record<number, number>> = {
   17: 0.1,
 };
 
+/** The solar hours worked on each cooling design day. A load still rising at `last` can peak later than shown. */
+export const COOLING_SOLAR_HOURS = { first: 8, last: 17 } as const;
+
 function round2(v: number): number {
   const r = Math.round(v * 100) / 100;
   return Object.is(r, -0) ? 0 : r;
@@ -313,7 +316,7 @@ function evaluateSpaceCooling(
   // The room's own sensible peak, which sizes its airflow. It can fall at another hour than the coil's.
   let roomPeakSensibleW = 0;
   const hours: RoomCoolingHour[] = [];
-  for (let hour = 8; hour <= 17; hour++) {
+  for (let hour = COOLING_SOLAR_HOURS.first; hour <= COOLING_SOLAR_HOURS.last; hour++) {
     const f = DAILY_RANGE_FRACTION[hour] ?? 0;
     const outdoorT = cond.dryBulbC - f * dailyRange;
     const rho = moistAirDensityKgPerM3(outdoorT, outdoorW, barometricPa);
