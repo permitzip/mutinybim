@@ -74,6 +74,7 @@ export { CONTROL_POINT_FIELD_PROVIDER } from "./controls/fields";
 export { controlPointRules } from "./controls/lint";
 export { CONTROL_POINTS_LIST } from "./schedules/control-points";
 // Sequence of operation: one record per step, read by sheets BA-102 and BA-103, the checks and the scripts.
+export { SEQUENCE_FIELD_PROVIDER } from "./sequence/fields";
 export * from "./sequence/steps";
 export { sequenceIndexOf, type ResolvedStep, type SequenceIndex, type SequenceProblem, type SequenceProblemKind } from "./sequence/resolve";
 export { sequenceProgramOf, type ProgramTest, type SequenceProgram, type TestStatus } from "./sequence/program";
