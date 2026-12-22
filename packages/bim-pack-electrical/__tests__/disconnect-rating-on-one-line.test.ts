@@ -7,7 +7,7 @@
  * fuse when it differs.
  */
 import { type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { electricalDiagramGraph } from "@permitzip/bim-pack-electrical";
+import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, distributionOf, electricalDiagramGraph } from "@permitzip/bim-pack-electrical";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const num = (name: string, label: string, unit: "a" | "v"): ParamDef => ({ name, label, kind: "number", unit, min: 0 });
@@ -52,6 +52,43 @@ function place(b: Building, id: string, type: PartTypeDefinition, name: string):
 }
 
 describe("a disconnect prints its rating on the one-line", () => {
+  it.each([
+    [300, "300A MCB", "300A MCB"],
+    [400, "300A MAIN BREAKER", "400A, 300A MCB"],
+  ] as const)("reports an enclosed breaker on a %i A disconnect", (bus, mains, line) => {
+    const b = new Building();
+    const base = disconnectType(false, bus, null);
+    place(b, "ds", {
+      ...base,
+      familyName: "Service disconnect - enclosed circuit breaker",
+      typeParams: [...base.typeParams, text("mains", "Mains")],
+      typeValues: { ...base.typeValues, mains },
+    }, "DS-1");
+    b.place("p", "panel480", { panel_name: "P" });
+    b.ok({ type: "create_service_link", linkId: "f", sourceId: "ds", members: [{ elementId: "p" }] });
+    const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+    expect(engine.report(b.head, "p")?.supplyFrom?.text).toBe("DS-1 via 300 A breaker");
+    const ds = b.el("ds");
+    expect(ds.kind === "part" && distributionOf(b.head.elements, ds)).toMatchObject({ ocpdRole: "integral_ocpd", fused: false, mainA: 300 });
+    expect(engine.report(b.head, "ds")?.capacity.limits.find((l) => l.kind === "main")?.description).toBe("its 300 A main breaker");
+    expect(linesOf(electricalDiagramGraph(b.head.elements), "ds")).toContain(line);
+  });
+
+  it("uses the breaker's trip rating for the overload and the nameplate warning", () => {
+    const b = new Building();
+    const base = disconnectType(false, 60, null);
+    place(b, "ds", {
+      ...base,
+      typeParams: [...base.typeParams, num("main_breaker", "Breaker", "a")],
+      typeValues: { ...base.typeValues, main_breaker: 30 },
+    }, "DS-1");
+    b.place("unit", "mech3", { voltage: 480, load_va: 36_000, mca: 45, mocp: 60 }, "UNIT");
+    b.ok({ type: "create_service_link", linkId: "c", sourceId: "ds", members: [{ elementId: "unit" }] });
+    const findings = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(b.head, "ds")?.findings ?? [];
+    expect(findings.find((f) => f.kind === "circuit_overloaded")?.message).toContain("30 A breaker");
+    expect(findings.find((f) => f.kind === "equipment_protection")?.message).toContain("breaker would trip");
+  });
+
   it("prints one fused line when the switch and the fuse are the same", () => {
     const b = new Building();
     place(b, "msd", disconnectType(true, 1200, 1200), "MSD-1");

@@ -829,6 +829,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
   },
   {
+    name: "disconnect-protection",
+    title: "Service disconnect with an enclosed breaker",
+    builds: "Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.",
+    topics: ["service disconnect", "enclosed breaker", "circuit breaker", "panel supply", "disconnect protection", "MCB", "fuses", "electrical.loads", "supplyFrom"],
+  },
+  {
     name: "feeder-schedule",
     title: "Feeder schedule",
     builds: "Lists the two feeders using F225 and updates their shared description on Showcase E-101. Add a remarks column in Edit template to see the change.",
