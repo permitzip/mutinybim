@@ -1,4 +1,5 @@
 /** @jest-environment node */
+// @mutinybim-bare-kernel — GitHub replays need no model or add-ons.
 "use strict";
 
 // Replays the CI runs recorded on main on 21 December 2026 (UTC evening): a lint failure
@@ -33,7 +34,11 @@ function fakeGitHub({ issues = [], jobs = recorded.jobs, annotations = recorded.
       return copy(Object.assign(issue, body));
     }
     if (url.startsWith("/actions/workflows/ci.yml/runs?branch=main&event=push")) return { workflow_runs: runs };
-    if (url.startsWith("/issues?")) return copy(issues);
+    if (url.startsWith("/issues?")) {
+      const query = new URLSearchParams(url.split("?")[1]);
+      const start = (Number(query.get("page")) - 1) * 100;
+      return copy(issues.filter((i) => i.state === query.get("state")).slice(start, start + 100));
+    }
     let m = url.match(/^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/);
     if (m) return { jobs: jobs[`${m[1]}/${m[2]}`] || jobs[m[1]] };
     m = url.match(/^\/check-runs\/(\d+)\/annotations/);
@@ -62,12 +67,13 @@ describe("the breakages on main on 21 December", () => {
     expect(body).toContain("among these 6 merges:");
     expect(body).toContain("(#1882)`");
     expect(body).toContain("(#1884)`");
-    expect(body).toContain("`ESLint and package license check failed (exit 2). Last line: There are suppressions left that do not occur anymore.");
+    expect(body).toContain("See the linked job for failure details.");
+    expect(body).not.toContain("There are suppressions left that do not occur anymore.");
 
     expect((await gh.finish(6764)).action).toBe("close");
     expect(gh.issues).toHaveLength(1);
     expect(gh.issues[0].state).toBe("closed");
-    expect(gh.writes.at(-2).body.body).toContain("CI passed on `main` again: [run 6764]");
+    expect(gh.writes.at(-1).body.body).toContain("CI passed on `main` again: [run 6764]");
   });
 
   it("reports both unit-test breakages once, and keeps the first range when the next run fails too", async () => {
@@ -79,7 +85,8 @@ describe("the breakages on main on 21 December", () => {
     expect(first).toContain("(#1907)`");
     expect(first).toContain("(#1908)`");
     expect(first).not.toContain("(#1893)");
-    expect(first).toContain("`packages/bim-mcp/__tests__/agent-branch-close.test.ts:278` `branches.close through the core MCP tools (#1244)");
+    expect(first).toContain("`packages/bim-mcp/__tests__/agent-branch-close.test.ts:278`");
+    expect(first).not.toContain("branches.close through the core MCP tools");
     expect(first).toContain("`packages/bim-editor/__tests__/hvac-heatmap.test.ts:71`");
 
     // room-labels-stay-clear moved from shard 1 to shard 2 here; it is still the same failure.
@@ -99,7 +106,8 @@ describe("the breakages on main on 21 December", () => {
     expect(body).toContain("Not failing on [d1d00be16]");
     expect(body).toContain("among these 3 merges:");
     expect(body).toContain("(#1930)`");
-    expect(body).toContain("`a fresh transport reads a pending branch creation and a branch edit without rerunning either`");
+    expect(body).toContain("`apps/mutinybim-web/__tests__/assistant-scripts.test.ts:1438`");
+    expect(body).not.toContain("a fresh transport reads a pending branch creation");
   });
 
   it("changes nothing for a cancelled run or a repeat", async () => {
@@ -136,7 +144,7 @@ describe("which issue it touches", () => {
     gh.issues[0].state = "closed";
     expect((await gh.finish(6866)).action).toBe("open");
     expect(gh.issues.map((i) => [i.number, i.state])).toEqual([[101, "open"], [100, "closed"]]);
-    expect(gh.issues[0].body).toContain("a fresh transport reads a pending branch creation");
+    expect(gh.issues[0].body).toContain("`apps/mutinybim-web/__tests__/assistant-scripts.test.ts:1438`");
     gh.issues[0].state = "closed";
     expect((await gh.finish(6866)).action).toBe("none");
   });
@@ -149,7 +157,7 @@ describe("which issue it touches", () => {
     await gh.finish(6809);
     gh.issues[0].state = "closed";
     expect((await gh.finish(6843)).action).toBe("open");
-    expect(gh.issues[0].body).toContain("`a new failure`");
+    expect(gh.issues[0].body).toContain("`new.test.ts:1`");
   });
 
   it("reports the same failure again when main passed since someone closed the issue", async () => {
@@ -171,7 +179,7 @@ describe("which issue it touches", () => {
     };
     expect((await main({ call, repo })).action).toBe("open");
     expect(gh.issues.map((i) => [i.number, i.state])).toEqual([[101, "open"], [100, "closed"]]);
-    expect(gh.issues[0].body).toContain("a fresh transport reads a pending branch creation");
+    expect(gh.issues[0].body).toContain("`apps/mutinybim-web/__tests__/assistant-scripts.test.ts:1438`");
     expect(gh.issues[1].body).toBe(seen);
   });
 
@@ -321,6 +329,43 @@ describe("which issue it touches", () => {
     expect(gh.issues.find((i) => i.number === 7)).toEqual(theirs);
   });
 
+  it("finds its report beyond page one and ignores PRs and other Actions issues", async () => {
+    const gh = fakeGitHub();
+    await gh.finish(6728);
+    const others = Array.from({ length: 100 }, (_, i) => ({
+      ...gh.issues[0], number: i + 500, body: "<!-- mutinybim:main-ci run=50925858476 keys= -->",
+    }));
+    others.push({ ...gh.issues[0], number: 700, pull_request: {} });
+    gh.issues.unshift(...copy(others));
+    expect((await gh.finish(6728)).action).toBe("none");
+    expect((await gh.finish(6764)).action).toBe("close");
+    expect(gh.issues.slice(0, -1)).toEqual(others);
+    expect(gh.issues.at(-1).state).toBe("closed");
+    expect(gh.writes.map((w) => w.url)).toEqual(["/issues", "/issues/100", "/issues/100/comments"]);
+  });
+
+  it("posts just one recovery comment after a failed close and retry", async () => {
+    const gh = fakeGitHub();
+    await gh.finish(6728);
+    gh.setRuns(recorded.runs.filter((r) => r.run_number <= 6764));
+    const call = (method, ...args) => {
+      if (method === "PATCH") throw new Error("GitHub unavailable");
+      return gh.call(method, ...args);
+    };
+    await expect(main({ call, repo })).rejects.toThrow("GitHub unavailable");
+    expect(gh.writes).toHaveLength(1);
+    expect((await gh.finish(6764)).action).toBe("close");
+    expect(gh.writes.filter((w) => w.url.endsWith("/comments"))).toHaveLength(1);
+  });
+
+  it("does not overwrite an edited report or post a duplicate", async () => {
+    const gh = fakeGitHub();
+    await gh.finish(6809);
+    gh.issues[0].body += "\nA maintainer's note";
+    await expect(gh.finish(6843)).rejects.toThrow("edited");
+    expect(gh.writes).toHaveLength(1);
+  });
+
   it("ignores a fork's branch that is also called main", async () => {
     const gh = fakeGitHub();
     const run = byNumber(6728);
@@ -426,6 +471,22 @@ describe("untrusted text", () => {
     expect(code("x".repeat(500))).toHaveLength(202);
   });
 
+  it("keeps diagnostics, test names, commit titles and local paths out of public issues", async () => {
+    const { annotations, commits } = copy(recorded);
+    for (const a of Object.values(annotations).flat()) {
+      if (!a.title) continue;
+      Object.assign(a, { title: "Jest: private value", message: "private value\nDetails", path: "/home/private/client.test.ts" });
+    }
+    for (const c of commits) c.commit.message = "private value (#999)";
+    const gh = fakeGitHub({ annotations, commits });
+    await gh.finish(6809);
+    const { title, body } = gh.issues[0];
+    expect(body + title).not.toMatch(/private|Details|client.test/);
+    expect(body).toContain("(#999)");
+    expect(body).toContain("/job/");
+    expect(body).toContain("first seen in run 6809");
+  });
+
   it("cannot mention, link or break out from a test name, a file name or a commit title", async () => {
     const evil = "`@keneek` closes #1 [x](https://evil.example) <!-- x -->";
     const { annotations, commits } = copy(recorded);
@@ -434,12 +495,12 @@ describe("untrusted text", () => {
     const gh = fakeGitHub({ annotations, commits });
     await gh.finish(6809);
     const outside = gh.issues[0].body.replace(/`[^`\n]*`/g, "");
-    expect(gh.issues[0].body).toContain("'@keneek' closes #1");
+    expect(gh.issues[0].body).not.toMatch(/@|evil|closes #1|<!-- x/);
     expect(outside).not.toMatch(/@|evil|closes #1|<!-- x/);
   });
 });
 
-it("run as a workflow, writes the issue and keeps the report out of the log", async () => {
+it("previews locally and writes only for the authorized workflow without logging diagnostics", async () => {
   // The runner obeys commands it finds in the log, such as "##[...]", even inside a commit title.
   const commits = copy(recorded.commits).map((c) => ({ ...c, commit: { message: "##[add-mask]main" } }));
   const gh = fakeGitHub({ commits });
@@ -452,18 +513,30 @@ it("run as a workflow, writes the issue and keeps the report out of the log", as
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "main-ci-"));
   try {
-    fs.writeFileSync(path.join(dir, "event.json"), JSON.stringify({ workflow_run: byNumber(6809) }));
-    const { stdout, stderr } = await promisify(execFile)(process.execPath, [path.join(__dirname, "../main-ci-report.cjs")], {
-      env: {
-        GITHUB_TOKEN: "t",
-        GITHUB_REPOSITORY: repo,
-        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
-        GITHUB_EVENT_PATH: path.join(dir, "event.json"),
-        GITHUB_STEP_SUMMARY: path.join(dir, "summary.md"),
-      },
+    const env = { GITHUB_TOKEN: "t", GITHUB_REPOSITORY: repo, GITHUB_API_URL: `http://127.0.0.1:${server.address().port}` };
+    const run = (...args) => promisify(execFile)(process.execPath, [path.join(__dirname, "../main-ci-report.cjs"), ...args], { env });
+    const denied = () => expect(run("--publish")).rejects.toMatchObject({ stderr: expect.stringContaining("--dry-run") });
+    expect((await run()).stdout).toContain("Issue action: open.");
+    await denied();
+    Object.assign(env, {
+      GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_run",
+      GITHUB_EVENT_PATH: path.join(dir, "event.json"), GITHUB_STEP_SUMMARY: path.join(dir, "summary.md"),
     });
+    const event = (overrides) => fs.writeFileSync(env.GITHUB_EVENT_PATH, JSON.stringify({
+      action: "completed", repository: { full_name: repo },
+      workflow_run: { ...byNumber(6809), path: ".github/workflows/ci.yml", name: "CI", ...overrides },
+    }));
+    for (const override of [{ status: "in_progress" }, { event: "pull_request" }, { head_repository: null }, { path: ".github/workflows/other.yml" }]) {
+      event(override);
+      await denied();
+    }
+    event({});
+    await run("--publish", "--dry-run");
+    expect(gh.writes).toHaveLength(0);
+    const { stdout, stderr } = await run("--publish");
+    expect(gh.writes).toHaveLength(1);
     expect(stdout + stderr).toBe("Issue action: open. \n");
-    expect(gh.issues[0].body).toContain("`##[add-mask]main`");
+    expect(gh.issues[0].body).not.toContain("##[add-mask]main");
     expect(fs.readFileSync(path.join(dir, "summary.md"), "utf8")).toContain(gh.issues[0].body);
   } finally {
     server.close();

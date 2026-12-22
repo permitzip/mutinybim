@@ -143,9 +143,9 @@ change that touches both the kernel and a proof pack's code lands the kernel
 change in its own pull request first.
 
 When CI fails on `main`, an issue titled "main is failing" lists the failing
-tests and the merges that may have caused them. It closes itself when CI on
-`main` passes. Check it first if a test you didn't touch fails on your pull
-request.
+jobs, file locations and possible merges. Open a job to read its errors.
+The issue closes when CI on `main` passes. Check it first if a test you
+didn't touch fails on your pull request.
 
 Model server tests that need Postgres run against a throwaway local database.
 See `services/bim-authority/README.md`.

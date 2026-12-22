@@ -8,8 +8,8 @@
 // It keeps no state: each time, it works the whole report out from the recent CI
 // runs on main, so a skipped or repeated run of this script changes nothing.
 //
-// Test names, error messages and commit titles are untrusted text. They only ever
-// reach the issue through code(), as inline code: no mentions, links or HTML.
+// Publish only job links, source locations and commit references. Test names,
+// diagnostic text and commit messages can include private data, even as inline code.
 // Node built-ins only.
 "use strict";
 
@@ -17,7 +17,7 @@ const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 
 // The first line of an issue: the newest run it reports on, and a hash of each failure it lists.
-const MARKER = /^<!-- mutinybim:main-ci run=(\d+) keys=([\w,]*) -->/;
+const MARKER = /^<!-- mutinybim:main-ci run=(\d+) keys=([\w,]*) report=([0-9a-f]{12}) -->\r?\n/;
 const BOT = "github-actions[bot]";
 // These jobs only repeat the results of the others.
 const ROLLUPS = new Set(["Unit tests", "CI summary"]);
@@ -146,6 +146,7 @@ async function assess(runs, load) {
 
 // ------------------------------------------------------------------ the issue
 
+const fingerprint = (id, title, body) => hash(`${id}\n${title}\n${body}`);
 const runLink = (r) => `[run ${r.run_number}](${r.html_url})`;
 
 function render(report, commitsOf, repoUrl) {
@@ -155,7 +156,6 @@ function render(report, commitsOf, repoUrl) {
   const keys = [...new Set(all.map((f) => hash(f.key)))].sort();
   const families = [...new Set(all.map((f) => f.family))];
   const md = [
-    `<!-- mutinybim:main-ci run=${report.run.id} keys=${keys.join(",")} -->`,
     all.length
       ? "**CI is failing on `main`.** If your pull request fails the same way, your change probably isn't the cause."
       : "**Everything reported here passes now, but CI on `main` hasn't fully passed yet.** The latest run stopped early.",
@@ -171,7 +171,10 @@ function render(report, commitsOf, repoUrl) {
     else {
       const passed = `Not failing on ${commitLink(g.good.head_sha)} (${runLink(g.good)}), failing on ${commitLink(g.first.head_sha)} (${runLink(g.first)}).`;
       md.push(`${passed} ${total === 1 ? "Unless a test is flaky, the likely cause is this merge:" : `Unless a test is flaky, the likely cause is among these ${total} merges:`}`, "");
-      for (const c of commits.slice(-MAX_COMMITS)) md.push(`- ${commitLink(c.sha)} ${code(c.commit.message)}`);
+      for (const c of commits.slice(-MAX_COMMITS)) {
+        const pr = c.commit.message.split(/\r?\n/, 1)[0].match(/\(#\d+\)$/);
+        md.push(`- ${commitLink(c.sha)}${pr ? ` ${code(pr[0])}` : ""}`);
+      }
       if (total > MAX_COMMITS) md.push(`- [and ${total - MAX_COMMITS} more](${repoUrl}/compare/${g.good.head_sha}...${g.first.head_sha})`);
     }
     const jobs = new Map();
@@ -180,7 +183,12 @@ function render(report, commitsOf, repoUrl) {
       if (left <= 0) break;
       md.push("", `**[${code(job)}](${list[0].url})**`, "");
       const sorted = [...list].sort((a, b) => String(a.file).localeCompare(String(b.file)) || a.line - b.line);
-      for (const f of sorted.slice(0, left)) md.push(`- ${f.file ? `${code(`${f.file}:${f.line}`)} ` : ""}${code(f.text)}`);
+      for (const f of sorted.slice(0, left)) {
+        // Do not repeat free-form error output, test names or absolute paths in public.
+        const file = f.file && f.file.length <= 180 && /^(?:[\w-][\w.-]*\/)*[\w-][\w.-]*\.[cm]?[jt]sx?$/.test(f.file);
+        const line = Number.isSafeInteger(f.line) && f.line > 0 ? `:${f.line}` : "";
+        md.push(file ? `- ${code(f.file + line)}` : "- See the linked job for failure details.");
+      }
       if (list.some((f) => f.capped)) md.push("- There may be more. GitHub keeps the first 10, and the job has the full list.");
       left -= sorted.length;
     }
@@ -195,7 +203,10 @@ function render(report, commitsOf, repoUrl) {
   // GitHub's limit is 65,536 characters. Every line stands alone, so cut at one.
   if (body.length > 60000) body = body.slice(0, 60000).replace(/\n[^\n]*$/, "");
   const title = all.length ? `main is failing: ${families.join(", ")}` : "main is waiting for a full CI pass";
-  return { title: title.slice(0, 200), body, keys };
+  const heading = title.slice(0, 200);
+  const id = `run=${report.run.id} keys=${keys.join(",")}`;
+  const marker = `<!-- mutinybim:main-ci ${id} report=${fingerprint(id, heading, body)} -->`;
+  return { title: heading, body: `${marker}\n${body}`, keys };
 }
 
 // ------------------------------------------------------------------ GitHub
@@ -209,16 +220,45 @@ function client({ token, repo, fetch = globalThis.fetch, apiUrl = "https://api.g
         body: body && JSON.stringify(body),
       });
       if (res.ok) return res.json();
-      if (method !== "GET" || res.status < 500 || attempt === 3) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
+      if (method !== "GET" || res.status < 500 || attempt === 3) throw new Error(`${method} ${path}: ${res.status}`);
       await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
     }
   };
 }
 
+// Other workflows share the Actions login. Match this report's entire generated
+// content, not just its prefix. This detects edits, it is not authentication.
+async function findReports(call, lastPass) {
+  const issues = [];
+  for (const state of ["open", "closed"]) {
+    const since = state === "closed" && lastPass?.created_at ? `&since=${encodeURIComponent(lastPass.created_at)}` : "";
+    for (let page = 1; ; page++) {
+      if (page > MAX_PAGES) throw new Error("Incomplete issue history. Leaving issues unchanged.");
+      const listed = await call("GET", `/issues?creator=${encodeURIComponent(BOT)}&state=${state}&page=${page}&per_page=100${since}`);
+      for (const item of listed) {
+        if (item.user?.login !== BOT || item.pull_request || item.state !== state) continue;
+        const match = MARKER.exec(item.body);
+        if (!match) continue;
+        const [, run, keys, digest] = match;
+        const content = item.body.slice(match[0].length).replace(/\r\n/g, "\n");
+        if (digest !== fingerprint(`run=${run} keys=${keys}`, item.title, content)) {
+          if (state === "open") throw new Error("A CI report was edited. Leaving issues unchanged.");
+          continue;
+        }
+        issues.push({ ...item, run: Number(run), keys: keys.split(",") });
+      }
+      if (listed.length < 100) break;
+    }
+  }
+  return issues;
+}
+
+const mainPush = (r, repo) => r?.event === "push" && r.head_branch === "main" && r.head_repository?.full_name === repo;
+
 /** Read the runs, then open, update or close the issue. Returns what it did. */
 async function main({ call, repo, serverUrl = "https://github.com", trigger, dryRun = false }) {
   const repoUrl = `${serverUrl}/${repo}`;
-  if (trigger && (trigger.event !== "push" || trigger.head_branch !== "main" || trigger.head_repository.full_name !== repo)) {
+  if (trigger && !mainPush(trigger, repo)) {
     return { action: "none", why: "Not a push to this repository's main." };
   }
   // Most runs are cancelled, so go back until one passed.
@@ -243,10 +283,7 @@ async function main({ call, repo, serverUrl = "https://github.com", trigger, dry
     }
     return readRun(run, jobs, notes);
   });
-  // Anyone can write the marker into an issue, so only the bot's own issues count.
-  const issues = (await call("GET", `/issues?creator=${encodeURIComponent(BOT)}&state=all&per_page=100`))
-    .filter((i) => i.user && i.user.login === BOT && !i.pull_request && MARKER.test(i.body))
-    .map((i) => ({ ...i, run: Number(i.body.match(MARKER)[1]), keys: i.body.match(MARKER)[2].split(",") }));
+  const issues = await findReports(call, report.lastPass);
   const write = async (method, path, body) => (dryRun ? {} : call(method, path, body));
 
   // An issue closes only when the newest run it reports on, or a later one, has passed. Changing
@@ -255,8 +292,9 @@ async function main({ call, repo, serverUrl = "https://github.com", trigger, dry
   const over = issues.filter((i) => i.state === "open" && lastPass && lastPass.id >= i.run);
   for (const issue of over) {
     const comment = `CI passed on \`main\` again: ${runLink(lastPass)} on [${short(lastPass.head_sha)}](${repoUrl}/commit/${lastPass.head_sha}).`;
-    await write("POST", `/issues/${issue.number}/comments`, { body: comment });
+    // If the close fails, a retry must not post a second success comment.
     await write("PATCH", `/issues/${issue.number}`, { state: "closed", state_reason: "completed", body: issue.body.replace("main-ci run=", "main-ci-passed run=") });
+    await write("POST", `/issues/${issue.number}/comments`, { body: comment });
   }
   // The issues main has not passed since. The closed ones were closed by a person.
   const current = issues.filter((i) => !(lastPass && lastPass.id >= i.run));
@@ -295,12 +333,21 @@ async function main({ call, repo, serverUrl = "https://github.com", trigger, dry
 
 if (require.main === module) {
   const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo = "permitzip/mutinybim", GITHUB_EVENT_PATH: event, GITHUB_STEP_SUMMARY: summary } = process.env;
-  const trigger = event ? JSON.parse(fs.readFileSync(event, "utf8")).workflow_run : undefined;
-  main({ call: client({ token, repo, apiUrl: process.env.GITHUB_API_URL }), repo, serverUrl: process.env.GITHUB_SERVER_URL, trigger, dryRun: process.argv.includes("--dry-run") })
+  const payload = event ? JSON.parse(fs.readFileSync(event, "utf8")) : {};
+  const trigger = payload.workflow_run;
+  const dryRun = !process.argv.includes("--publish") || process.argv.includes("--dry-run");
+  // A local token may belong to a maintainer. Only the designated workflow can opt in.
+  if (!dryRun && !(process.env.GITHUB_ACTIONS === "true" && process.env.GITHUB_EVENT_NAME === "workflow_run"
+    && process.env.GITHUB_REPOSITORY && payload.repository?.full_name === repo && payload.action === "completed"
+    && mainPush(trigger, repo) && trigger.name === "CI" && trigger.path === ".github/workflows/ci.yml" && isFinished(trigger))) {
+    console.error("Publishing requires a completed CI push to this repository's main. Use --dry-run locally.");
+    process.exit(1);
+  }
+  main({ call: client({ token, repo, apiUrl: process.env.GITHUB_API_URL }), repo, serverUrl: process.env.GITHUB_SERVER_URL, trigger, dryRun })
     .then((done) => {
       console.log(`Issue action: ${done.action}. ${done.why || ""}`);
       // Never print the report in Actions: the runner reads commands such as "##[...]" from the log.
-      if (process.argv.includes("--dry-run") && done.body) console.log(`\n${done.title}\n\n${done.body}`);
+      if (dryRun && !process.env.GITHUB_ACTIONS && done.body) console.log(`\n${done.title}\n\n${done.body}`);
       else if (summary) fs.appendFileSync(summary, `Issue action: ${done.action}. ${done.why || ""}\n\n${done.body || ""}\n`);
     })
     .catch((err) => {
