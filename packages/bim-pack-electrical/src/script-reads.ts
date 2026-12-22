@@ -624,7 +624,7 @@ function sourceSystemRead(model: ModelState, input: unknown) {
   if (!parsed.success) return issuesIn(parsed.error);
   const part = model.elements[parsed.data.sourceId];
   const info = part?.kind === "part" ? distributionOf(model.elements, part) : null;
-  return info?.system ?? { refused: `Cannot read the supply voltage of "${parsed.data.sourceId}". Include the source and its part type and check its voltage and phases.` };
+  return info ? { ...info.system, kind: info.kind, busA: info.busA } : { refused: `Cannot read the supply voltage of "${parsed.data.sourceId}". Include the source and its part type and check its voltage and phases.` };
 }
 
 export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [

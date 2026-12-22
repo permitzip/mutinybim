@@ -1,4 +1,4 @@
-import { isReadonlyArray, builtinPartType, elementsOfKind, type ModelState, type ParamValue, type PartInstance, type ServiceLink, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
+import { isReadonlyArray, builtinPartType, elementsOfKind, linkAdapterId, linkDesign, serviceHasMember, type ModelState, type ParamValue, type PartInstance, type ServiceLink, type ViewElement, type ViewProps } from "@permitzip/bim-kernel";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import { DEMAND_FACT_NAME, type RunResult } from "@permitzip/bim-calc";
 import { schoolLightingMinimum2020 } from "@permitzip/bim-library/bim-calc";
@@ -246,7 +246,7 @@ export interface InsertDisconnectSpec {
   readonly sourceId?: string;
   /** Optional breaker positions on `sourceId` when creating a new upstream link. */
   readonly positions?: readonly number[];
-  /** Optional circuit rating in amps (defaults to existing circuit rating or 30 A). */
+  /** Downstream circuit rating in amps (defaults to existing circuit rating or 30 A). The switch must also cover any retained upstream breaker. */
   readonly ratingA?: number;
   /** Optional downstream link ID (defaults to `ckt-<disconnectId>-to-<equipmentId>`). */
   readonly downstreamLinkId?: string;
@@ -258,6 +258,36 @@ export interface InsertDisconnectResult {
   readonly typeId: string;
   readonly upstreamLinkId: string | null;
   readonly downstreamLinkId: string;
+}
+
+/** One load can have other services. Never guess which of two power inputs to reroute. */
+function electricalFeed(links: readonly ServiceLink[], part: PartInstance) {
+  const feeds = links.filter((link) => linkAdapterId(link) === "electrical" && serviceHasMember(link, part.id));
+  const link = feeds[0];
+  if (!link) return undefined;
+  const ends = link.members.filter((member) => member.elementId === part.id);
+  const member = ends[0];
+  if (feeds.length !== 1 || ends.length !== 1 || !member) {
+    throw new ScriptRunError(`Equipment "${part.mark || part.id}" has multiple electrical inputs. Review its feeds before changing a disconnect.`);
+  }
+  return { link, member };
+}
+
+/** Use the pack's resolved role and switch rating, including custom safety switches. */
+function disconnectCapacity(ctx: ScriptContext, sourceId: string): number | null {
+  const info = ctx.read<{ kind: string; busA: number | null }>("electrical.source_system", { sourceId });
+  if (info.kind !== "disconnect") throw new ScriptRunError(`"${sourceId}" is not a disconnect switch. Choose a disconnect part type.`);
+  return info.busA;
+}
+
+function breakerRating(link: ServiceLink): number | undefined {
+  const design = linkDesign(link, "electrical");
+  if (design === undefined) return undefined;
+  if (design && typeof design === "object" && !Array.isArray(design)) {
+    if (!("ratingA" in design) || design.ratingA === undefined) return undefined;
+    if (typeof design.ratingA === "number" && Number.isFinite(design.ratingA) && design.ratingA > 0) return design.ratingA;
+  }
+  throw new ScriptRunError(`Check the breaker rating on ${link.id} before inserting a disconnect.`);
 }
 
 function asFt(value: Measure | number | undefined): number | undefined {
@@ -659,8 +689,13 @@ export const electrical = {
         parts.find((p) => p.mark.trim().toLowerCase() === refId.trim().toLowerCase());
       if (!part) throw new Error(`Equipment "${refId}" was not found in the model.`);
       const links = elementsOfKind(m.elements, "service_link");
-      const upstream: ServiceLink | undefined = links.find((l) => l.members.some((mem) => mem.elementId === part.id));
-      const ratingA = spec.ratingA ?? upstream?.electrical?.ratingA ?? 30;
+      const feed = electricalFeed(links, part);
+      const upstream = feed?.link;
+      const breakerA = upstream && breakerRating(upstream);
+      const ratingA = spec.ratingA ?? breakerA ?? 30;
+      if (!Number.isFinite(ratingA) || ratingA <= 0) throw new ScriptRunError("Specify a positive circuit rating in amps.");
+      // A downstream rating cannot lower the required switch size on an existing dedicated circuit.
+      const switchA = upstream?.members.length === 1 ? Math.max(ratingA, breakerA ?? 0) : ratingA;
       const sourceId = upstream?.source.elementId ?? spec.sourceId;
       let typeId = spec.typeId;
       if (typeId === undefined) {
@@ -671,13 +706,13 @@ export const electrical = {
         if (system && (system.phases !== 3 || (voltage !== 208 && voltage !== 480))) {
           throw new ScriptRunError(`No starter disconnect for ${voltage} V, ${system.phases}-phase. Specify a compatible typeId.`);
         }
-        const amps = spec.fused ? (ratingA > 60 ? 100 : 60) : (ratingA > 30 ? 60 : 30);
-        if (ratingA > amps) throw new ScriptRunError(`No starter disconnect rated for ${ratingA} A. Specify a compatible typeId.`);
+        const amps = spec.fused ? (switchA > 60 ? 100 : 60) : (switchA > 30 ? 60 : 30);
+        if (switchA > amps) throw new ScriptRunError(`No starter disconnect rated for ${switchA} A. Specify a compatible typeId.`);
         typeId = `builtin:disconnect-${spec.fused ? "fused" : "nf"}-${amps}-${voltage}@1`;
       }
-      const inModel = m.elements[typeId]?.kind === "part_type";
-      const libraryDef = inModel ? undefined : builtinPartType(typeId)?.definition;
-      return { part, upstream, ratingA, typeId, libraryDef };
+      const stored = m.elements[typeId];
+      const libraryDef = stored?.kind === "part_type" ? undefined : builtinPartType(typeId)?.definition;
+      return { part, upstream, member: feed?.member, ratingA, switchA, typeId, libraryDef };
     });
 
     const slug = (found.part.mark.trim() || found.part.id).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "eq";
@@ -698,27 +733,19 @@ export const electrical = {
       mark,
     });
 
+    const capacity = disconnectCapacity(ctx, disconnectId);
+    if (capacity === null || capacity < found.switchA) {
+      throw new ScriptRunError(`Choose a disconnect switch rated at least ${found.switchA} A. Check the selected type's switch rating.`);
+    }
+
     let upstreamLinkId: string | null = null;
     if (found.upstream) {
       if (found.upstream.members.length === 1) {
-        // Disconnect switches require their own dedicated feeder link (cannot share a circuit
-        // with the downstream load), so replace the single-member link with the same ID,
-        // source, breaker positions, and electrical rating pointing at the disconnect.
+        // Retain the link itself, including the active design, source port,
+        // breaker slots and conduit segments already assigned to it.
         upstreamLinkId = found.upstream.id;
-        ctx.edit({
-          type: "delete_elements",
-          ids: [found.upstream.id],
-          policy: "cascade",
-        });
-        ctx.edit({
-          type: "create_service_link",
-          linkId: upstreamLinkId,
-          sourceId: found.upstream.source.elementId,
-          ...(found.upstream.source.positions.length > 0 ? { positions: [...found.upstream.source.positions] } : {}),
-          members: [{ elementId: disconnectId }],
-          ...(found.upstream.description ? { description: found.upstream.description } : {}),
-          ...(found.upstream.electrical ? { electrical: found.upstream.electrical } : { electrical: { ratingA: found.ratingA } }),
-        });
+        ctx.edit({ type: "remove_link_members", linkId: upstreamLinkId, elementIds: [found.part.id] });
+        ctx.edit({ type: "add_link_members", linkId: upstreamLinkId, members: [{ elementId: disconnectId }], inferRoleWhenEmpty: true });
       } else {
         // Multi-member branch circuit: pull the equipment off the shared circuit and feed the
         // disconnect on a dedicated feeder from the same source.
@@ -756,7 +783,7 @@ export const electrical = {
       type: "create_service_link",
       linkId: downstreamLinkId,
       sourceId: disconnectId,
-      members: [{ elementId: found.part.id }],
+      members: [found.member ?? { elementId: found.part.id }],
       description: `${found.part.mark || found.part.id} local feed`,
       electrical: { ratingA: found.ratingA },
     });
@@ -783,34 +810,31 @@ export const electrical = {
         parts.find((p) => p.mark.trim().toLowerCase() === refId.trim().toLowerCase());
       if (!part) throw new Error(`Equipment "${refId}" was not found in the model.`);
       const links = elementsOfKind(m.elements, "service_link");
-      const downstream = links.find((l) => l.members.some((mem) => mem.elementId === part.id));
-      if (!downstream) throw new Error(`Equipment "${part.mark || part.id}" is not fed from a local disconnect.`);
+      const feed = electricalFeed(links, part);
+      if (!feed) throw new Error(`Equipment "${part.mark || part.id}" is not fed from a local disconnect.`);
+      const downstream = feed.link;
       const disc = m.elements[downstream.source.elementId];
-      const discType = disc?.kind === "part" ? m.elements[disc.typeId] : undefined;
-      if (disc?.kind !== "part" || discType?.kind !== "part_type" || !/disconnect/i.test(discType.definition.familyName)) {
-        throw new Error(`Equipment "${part.mark || part.id}" is fed directly, not through a local disconnect switch.`);
+      if (disc?.kind !== "part") throw new ScriptRunError("Include the upstream disconnect and its type in the script reads.");
+      disconnectCapacity(ctx, disc.id);
+      const upstream = electricalFeed(links, disc)?.link;
+      if (downstream.members.length !== 1 || (upstream && upstream.members.length !== 1)
+        || links.some((link) => (link.source.elementId === disc.id && link !== downstream)
+          || (link !== upstream && serviceHasMember(link, disc.id)))) {
+        throw new ScriptRunError("This switch serves other connections. Review them before removing the disconnect.");
       }
-      const upstream = links.find((l) => l.members.some((mem) => mem.elementId === disc.id)) ?? null;
-      return { part, disc, downstream, upstream };
+      return { disc, downstream, member: feed.member, upstream };
     });
 
-    ctx.edit({
-      type: "delete_elements",
-      ids: [found.downstream.id, found.disc.id, ...(found.upstream ? [found.upstream.id] : [])],
-      policy: "cascade",
-    });
-    let restoredLinkId: string | null = null;
-    if (found.upstream) {
-      restoredLinkId = ctx.id("ckt");
-      ctx.edit({
-        type: "create_service_link",
-        linkId: restoredLinkId,
-        sourceId: found.upstream.source.elementId,
-        ...(found.upstream.source.positions.length > 0 ? { positions: [...found.upstream.source.positions] } : {}),
-        members: [{ elementId: found.part.id }],
-        ...(found.upstream.description ? { description: found.upstream.description } : {}),
-        ...(found.upstream.electrical ? { electrical: found.upstream.electrical } : {}),
-      });
+    const restoredLinkId = found.upstream?.id ?? null;
+    if (restoredLinkId) ctx.edit({ type: "remove_link_members", linkId: restoredLinkId, elementIds: [found.disc.id] });
+    ctx.edit({ type: "delete_elements", ids: [found.downstream.id, found.disc.id], policy: "cascade" });
+    if (restoredLinkId) {
+      ctx.edit({ type: "add_link_members", linkId: restoredLinkId, members: [found.member], inferRoleWhenEmpty: true });
+      const runs = found.downstream.realizedBy;
+      if (runs?.length) {
+        const realizedBy = [...new Set([...(found.upstream?.realizedBy ?? []), ...runs])];
+        ctx.edit({ type: "edit_service_link", linkId: restoredLinkId, realizedBy });
+      }
     }
     return { removedDisconnectId: found.disc.id, restoredLinkId };
   },
