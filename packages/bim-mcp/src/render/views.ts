@@ -10,7 +10,7 @@ import type { RenderedSheetPdf, SheetDigest, SheetImageSource } from "@permitzip
 import type { ScriptRenderedImage } from "../host";
 import { PDF_STOPPED, printBackgrounds, type PdfPrintJob, type PdfPrinter, type PrintPdfsOptions } from "../scripts/print-pdf";
 import { renderBackgrounds, type RenderScriptRequestsOptions } from "../scripts/render-images";
-import { SETS_STOPPED, SHEET_PDF_STOPPED } from "./saved-drawings";
+import { SET_CHECK_STOPPED, SET_PRINT_STOPPED, SHEET_PRINT_STOPPED } from "./saved-drawings";
 import type { DrawOptions, DrawnImage, DrawnPdf, DrawnSet, DrawnSheetPdf, ImageDrawing, SavedDrawings, SetDrawing, SetDrawOptions, SheetDigestsDrawing, SheetPdfDrawing, ViewPdfDrawing } from "./saved-drawings";
 import { startRenderProcess } from "./thread";
 import type { RenderTask, ViewRenderAnswer, ViewRenderInput } from "./view-worker";
@@ -48,11 +48,11 @@ export const VIEW_RENDER_LIMITS = {
   printTimeoutMs: 120_000,
   /**
    * A drawing set printed or issued by the opt-in tools and the editor can be any size: past `printSheets`
-   * sheets each one adds `printSheetMs`, up to `printMaxMs`. All 171 Showcase sheets take 34 s to print with
-   * their digests, 24 s to issue, a renderer still to load included, and 1.4 GB at most: they get 259 s.
+   * sheets each one adds `printSheetMs`, up to `printMaxMs`. All 175 Showcase sheets take 34 to 67 s to print
+   * with their digests, depending on the machine, and 1.4 GB at most: they get 406 s.
    */
   printSheets: 32,
-  printSheetMs: 1_000,
+  printSheetMs: 2_000,
   printMaxMs: 600_000,
   /** JavaScript memory of one renderer. */
   heapMb: 1536,
@@ -123,23 +123,25 @@ const DRAWINGS: JobWords = {
   stopped: "The drawing was stopped: nobody was waiting for it any more.",
   nothing: "",
 };
-/** One sheet's PDF: a drawing, that also leaves a file behind. */
-const SHEET_PDF: JobWords = {
-  ...DRAWINGS,
-  smaller: "Nothing was written. Show less in the sheet's views: a tighter crop box, or fewer elements.",
-  stopped: SHEET_PDF_STOPPED,
-  nothing: " Nothing was written.",
+/** The print and issue tools', each named for what it was doing. `nothing`: what a stopped one left undone. */
+const printWords = (drawing: string, smaller: string, stopped: string, nothing: string): JobWords => {
+  const undone = nothing && ` ${nothing}`;
+  return {
+    drawing,
+    smaller: nothing ? `${nothing} ${smaller}` : smaller,
+    waited: (waitedMs, ms) => `${drawing} waited ${seconds(waitedMs)} of its ${seconds(ms)} for other drawings and was stopped.${undone} Try again in a minute.`,
+    busy: (ms) => `${drawing} waited ${seconds(ms)} for other drawings and never got its turn.${undone} Try again in a minute.`,
+    full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes.${undone} Try again in a minute.`,
+    stopped,
+    nothing: undone,
+  };
 };
-/** A whole set, printed, issued or compared with its last print. */
-const SETS: JobWords = {
-  drawing: "Drawing the sheets",
-  smaller: "Nothing was written. Choose fewer sheets, or give the 3D views on them a tighter crop box.",
-  waited: (waitedMs, ms) => `The sheets waited ${seconds(waitedMs)} of their ${seconds(ms)} for other drawings and were stopped. Nothing was written. Try again in a minute.`,
-  busy: (ms) => `The server was busy with other drawings for ${seconds(ms)}, so the sheets weren't drawn. Nothing was written. Try again in a minute.`,
-  full: (running, waiting) => `The server is making ${running} other drawings and ${waiting} more are waiting, as many as it takes. Nothing was written. Try again in a minute.`,
-  stopped: SETS_STOPPED,
-  nothing: " Nothing was written.",
-};
+const FEWER_SHEETS = "Choose fewer sheets at a time, or give the 3D views on them a tighter crop box.";
+const SHEET_PRINT = printWords("Printing the sheet", "Show less in the sheet's views: a tighter crop box, or fewer elements.", SHEET_PRINT_STOPPED, "Nothing was printed.");
+const SET_PRINT = printWords("Printing the set", FEWER_SHEETS, SET_PRINT_STOPPED, "Nothing was printed.");
+const SET_CHECK = printWords("Checking how the sheets draw now", FEWER_SHEETS, SET_CHECK_STOPPED, "");
+/** An issue isn't cancelled, so `stopped` is only for a host that asks for it. The tool adds "Not issued". */
+const SET_ISSUE = printWords("Drawing the set to issue", FEWER_SHEETS, "Drawing the set to issue was stopped. Nothing was written.", "Nothing was written.");
 
 interface Renderer {
   readonly child: ChildProcess;
@@ -272,7 +274,7 @@ export class ViewRenderers implements SavedDrawings {
 
   /** One sheet's PDF for the opt-in drawing tools, apart and within the picture limits. */
   async sheetPdf(model: ModelState, sheetPdf: SheetPdfDrawing, opts: Parameters<SavedDrawings["sheetPdf"]>[2]): Promise<DrawnSheetPdf> {
-    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: SHEET_PDF, signal: opts.signal }, async (turn) => {
+    return this.inTurn({ printing: false, timeoutMs: this.limits.timeoutMs, words: SHEET_PRINT, signal: opts.signal }, async (turn) => {
       const [drawn] = await this.drawAll<DrawnSheetPdf>(model, { sheetPdf, ...firmClassesOf(opts.categories) }, 1, turn, (answer) => "drawnSheet" in answer ? answer.drawnSheet : undefined, { images: opts.images });
       if (!drawn) throw new RenderJobError("The view renderer answered with no PDF. Try again.");
       return drawn;
@@ -282,20 +284,21 @@ export class ViewRenderers implements SavedDrawings {
   /** A whole set to print or issue, apart and within the limits for its number of sheets. */
   async drawingSet(model: ModelState, drawingSet: SetDrawing, opts: SetDrawOptions): Promise<DrawnSet> {
     const sheets = drawingSet.set.sheets.length;
-    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(sheets), words: SETS, signal: opts.signal, approved: opts.approved }, async (turn) => {
+    const words = drawingSet.purpose === "issue" ? SET_ISSUE : SET_PRINT;
+    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(sheets), words, signal: opts.signal, approved: opts.approved }, async (turn) => {
       const sheetPdfs: RenderedSheetPdf[] = [];
       const [drawn] = await this.drawAll<DrawnSet>(model, { drawingSet }, 1, turn, (answer) => {
         if ("sheetFile" in answer) sheetPdfs.push(answer.sheetFile);
         return "drawnSet" in answer ? answer.drawnSet : undefined;
       }, { images: opts.images });
-      if (!drawn || (drawingSet.purpose === "issue" && sheetPdfs.length !== sheets)) throw new RenderJobError("The view renderer left a sheet out. Nothing was written. Try again.");
+      if (!drawn || (drawingSet.purpose === "issue" && sheetPdfs.length !== sheets)) throw new RenderJobError(`The view renderer left a sheet out.${words.nothing} Try again.`);
       return { ...drawn, set: { ...drawn.set, sheetPdfs } };
     });
   }
 
   /** How sheets draw now, to compare with their last print: apart and within the same limits as printing them. */
   async sheetDigests(model: ModelState, digests: SheetDigestsDrawing, opts: Parameters<SavedDrawings["sheetDigests"]>[2]): Promise<readonly SheetDigest[]> {
-    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(digests.sheetIds.length), words: SETS, signal: opts.signal, approved: opts.approved }, async (turn) => {
+    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(digests.sheetIds.length), words: SET_CHECK, signal: opts.signal, approved: opts.approved }, async (turn) => {
       const [drawn] = await this.drawAll<readonly SheetDigest[]>(model, { digests }, 1, turn, (answer) => "digests" in answer ? answer.digests : undefined);
       if (!drawn) throw new RenderJobError("The view renderer answered with no digests. Try again.");
       return drawn;

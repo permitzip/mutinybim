@@ -17,9 +17,10 @@ import { highlightInView, highlightOnSheet, padBox, rasterizeSceneImage, unionBo
  * with the tools.
  */
 
-/** What a print that nobody is waiting for says, stopped while it draws or before it is stored. */
-export const SHEET_PDF_STOPPED = "The drawing was stopped: nobody was waiting for it any more. Nothing was written.";
-export const SETS_STOPPED = "The sheets were stopped: nobody was waiting for them any more. Nothing was written.";
+/** What a print or a check that nobody is waiting for says, stopped while it draws or before it is stored. */
+export const SHEET_PRINT_STOPPED = "Printing the sheet was stopped: nobody was waiting for it any more. Nothing was printed.";
+export const SET_PRINT_STOPPED = "Printing the set was stopped: nobody was waiting for it any more. Nothing was printed.";
+export const SET_CHECK_STOPPED = "Checking how the sheets draw now was stopped: nobody was waiting for it any more.";
 
 const FT = 304.8;
 

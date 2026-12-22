@@ -15,7 +15,7 @@ import {
   type SetPrintRecord,
   type SheetImageSource,
 } from "@permitzip/bim-sheets";
-import { RenderJobError, SETS_STOPPED, savedDrawingsHere, type SavedDrawings } from "@permitzip/bim-mcp";
+import { RenderJobError, SET_CHECK_STOPPED, SET_PRINT_STOPPED, savedDrawingsHere, type SavedDrawings } from "@permitzip/bim-mcp";
 import type { AgentSession } from "@permitzip/bim-sync";
 import { addRevisionCommand, nextRevisionNumber, sheetWithRevision } from "@permitzip/bim-editor/contracts/building-model/sheet-commands";
 import { issueSummarySchema, type IssueCheckResult, type IssueSetInput, type IssueSetResult, type IssueSummary, type PrintSetResult, type SetHistory } from "@permitzip/bim-editor/contracts/bim/drawing-set-results";
@@ -139,10 +139,10 @@ export async function printDrawingSet(ctx: DrawingSetContext, open: OpenSession,
     const { sheets, missing } = resolveSetSheets(model, input.sheets);
     if (missing.length > 0) return `No sheet ${missing.map((m) => `"${m}"`).join(", ")} in this model. List views and sheets first.`;
     if (sheets.length === 0) return "This model has no sheets to print yet.";
-    if (ctx.signal?.aborted) return SETS_STOPPED;
+    if (ctx.signal?.aborted) return SET_PRINT_STOPPED;
     const { opts, missing: backgroundsMissing } = await drawOptions(ctx, model, sheets);
     s.requireOpen();
-    if (ctx.signal?.aborted) return SETS_STOPPED;
+    if (ctx.signal?.aborted) return SET_PRINT_STOPPED;
     const snapshotSha256 = sha256(canonicalJson({ modelId: model.modelId, revision: model.revision }));
     const titleText = input.title ?? `${[ctx.title.projectNumber, ctx.title.projectName].filter(Boolean).join(" ") || ctx.modelId} drawing set`;
     const { set, digests } = await (ctx.drawings ?? savedDrawingsHere).drawingSet(model, {
@@ -155,7 +155,7 @@ export async function printDrawingSet(ctx: DrawingSetContext, open: OpenSession,
   if (typeof drawn === "string") return { status: "refused", message: drawn };
   if ("status" in drawn) return drawn;
   // Cancelled as the drawing finished: checked once, before the first write.
-  if (ctx.signal?.aborted) return { status: "refused", message: SETS_STOPPED };
+  if (ctx.signal?.aborted) return { status: "refused", message: SET_PRINT_STOPPED };
   const pdfSha = sha256(drawn.set.pdf.bytes);
   const printedAt = new Date().toISOString();
   const stem = `${paths(ctx).prints}/${printedAt.replace(/[:.]/g, "-")}-rev${drawn.model.revision}-${pdfSha.slice(0, 12)}`;
@@ -192,7 +192,7 @@ async function printCheck(ctx: DrawingSetContext, model: ModelState, sheets: rea
   // A standalone check can be cancelled, including between async reads.
   const wait = purpose === "issue" ? { approved: true } : { signal: ctx.signal };
   const check = () => {
-    if (wait.signal?.aborted) throw new RenderJobError(SETS_STOPPED);
+    if (wait.signal?.aborted) throw new RenderJobError(SET_CHECK_STOPPED);
     session.requireOpen?.();
   };
   check();
@@ -217,7 +217,7 @@ export async function checkDrawingSetIssue(ctx: DrawingSetContext, open: ReadSes
     const comparison = await printCheck(ctx, model, sheets, s, "check");
     const current = await s.model();
     s.requireOpen?.();
-    if (ctx.signal?.aborted) throw new RenderJobError(SETS_STOPPED);
+    if (ctx.signal?.aborted) throw new RenderJobError(SET_CHECK_STOPPED);
     if (current.modelId !== model.modelId || current.revision !== model.revision) return { status: "refused", message: "Someone saved changes while the sheets were being checked. Check the set again." };
     return {
       status: "ready",

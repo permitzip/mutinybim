@@ -66,7 +66,7 @@ import {
 } from "@permitzip/bim-pack-plumbing";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { RenderJobError, savedDrawingsHere, SHEET_PDF_STOPPED } from "@permitzip/bim-mcp";
+import { RenderJobError, savedDrawingsHere, SHEET_PRINT_STOPPED } from "@permitzip/bim-mcp";
 import { NOTE_FONTS_DIR as PACKAGE_NOTE_FONTS_DIR } from "@permitzip/bim-sheets";
 import type { LinkedModelIndex } from "@permitzip/bim-lint";
 import { isPlanView, planFitCrop } from "../support/linked-fit-crop";
@@ -854,7 +854,7 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
           const sheet = model.elements[sheetId];
           const number = sheet?.kind === "sheet" ? sheet.number : args.sheet;
           const graphics = await drawingCategoriesFor(extra, sheet?.kind === "sheet" ? sheetViewports(model, sheet).map((v) => v.view) : [], firmClasses);
-          if (extra.signal.aborted) throw new RenderJobError(SHEET_PDF_STOPPED);
+          if (extra.signal.aborted) throw new RenderJobError(SHEET_PRINT_STOPPED);
           s.requireOpen();
           const snapshotSha256 = createHash("sha256").update(canonicalJson({ modelId: model.modelId, revision: model.revision, sheetId })).digest("hex");
           const pdf = await drawings.sheetPdf(model, {
@@ -866,7 +866,7 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
         });
         if (!printed) return failure(`No sheet "${args.sheet}". List views and sheets first.`);
         // Cancelled as the drawing finished.
-        if (extra.signal.aborted) return failure(SHEET_PDF_STOPPED);
+        if (extra.signal.aborted) return failure(SHEET_PRINT_STOPPED);
         const sha256 = createHash("sha256").update(printed.bytes).digest("hex");
         const safe = printed.number.replace(/[^\w.-]/g, "_");
         const path = `projects/${args.project_id}/building-model/sheets/${safe}-rev${printed.revision}-${sha256.slice(0, 12)}.pdf`;

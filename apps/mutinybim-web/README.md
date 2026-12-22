@@ -1026,13 +1026,18 @@ memory.
   check. A print past a limit writes no file, and `export_note` says so in
   words. A run still printing after 35 s answers `pending`, as a render does.
 - **Whole sets** (`bim_print_set_pdf`, `bim_issue_set` and the print check in
-  `bim_set_issue_status`) have no sheet cap, so past 32 sheets each one adds
-  1 s, up to 10 minutes. All 171 Showcase sheets take 34 s to print and 1.4 GB,
-  and get 259 s. Past a limit nothing is stored or recorded and the tool says
-  so in words. An approved issue isn't refused because others are drawing, and
-  its wait for them doesn't count. Its revision row is saved before the sheets
-  that print it are drawn: if the drawing is then stopped, the answer says the
-  row is saved, and issuing again with the same details finishes it.
+  `bim_set_issue_status`) have no sheet cap, so past 32 sheets each one adds 2
+  s, up to 10 minutes. All 175 Showcase sheets take 34 to 67 s to print and 1.4
+  GB, and get 406 s. In the web process the print check alone held up every
+  request for 14 to 23 s. They are prints too: one draws at a time, so another
+  print can run out of time waiting for a long set, and says so. MCP clients
+  often give up after 60 s, and a print whose caller has gone stops: a long set
+  needs a client with more time, or fewer sheets at once. Past a limit nothing
+  is stored or recorded and the tool says so in words. An approved issue isn't
+  refused because others are drawing, and its wait for them doesn't count. Its
+  revision row is saved before the sheets that print it are drawn: if the
+  drawing is then stopped, the answer says the row is saved, and issuing again
+  with the same details finishes it.
 - **Pictures placed on sheets** are read here, as the caller, when the drawing
   meets them, and handed to its process.
 - **Access** is checked here, in the web process: before linked plans are

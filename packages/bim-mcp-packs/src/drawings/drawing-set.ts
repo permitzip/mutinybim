@@ -374,7 +374,7 @@ export function registerBimDrawingSetTools(server: McpServer, caller: ResolveBim
     {
       title: "Print the drawing set to one PDF",
       description:
-        "Draw sheets from the last saved revision to one vector PDF (a page per sheet, true scale, binding order G, A, M, P, E… then number, or the order given); returns each sheet's page, the revision, sha256 and a 5-minute link. Records the print for bim_issue_set; print_notes as bim_print_sheet_pdf. Does not issue.",
+        "Draw sheets from the last saved revision to one vector PDF (a page per sheet, true scale, binding order G, A, M, P, E… then number, or the order given); returns each sheet's page, the revision, sha256 and a 5-minute link. Records the print for bim_issue_set; print_notes as bim_print_sheet_pdf. A call that is cancelled or times out stops the print and records nothing: choose fewer sheets. Does not issue.",
       inputSchema: { ...target, sheets: z.array(sheetRef).max(300).optional().describe("Sheet numbers or ids in print order; absent: every sheet."), title: z.string().trim().min(1).max(160).optional() },
     },
     async (args, extra) => {

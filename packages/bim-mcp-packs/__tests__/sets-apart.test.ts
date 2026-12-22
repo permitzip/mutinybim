@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asRevision, buildCategoryRegistry, builtinRegistry, documentIndex, executeCommand, setOrder, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, buildCategoryRegistry, builtinRegistry, documentIndex, executeCommand, setOrder, type ModelState, type ViewBackgrounds } from "@permitzip/bim-kernel";
 import { savedDrawingsApart, savedDrawingsHere, ViewRenderers, type BimCaller, type SavedDrawings } from "@permitzip/bim-mcp";
 import { startInMemoryModelServer } from "@permitzip/bim-mcp/local";
 import { AgentSession } from "@permitzip/bim-sync";
@@ -34,6 +34,18 @@ const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAAC
 /** Out of binding order: a placed picture on M-101, live blocks on all three. */
 const SHEETS = ["M-301", "M-101", "P-101"];
 const ROW = { number: "1", date: "2026-12-21", description: "ISSUED FOR PERMIT" };
+/** A linked model's wall across the first-floor mechanical plan, which M-101 shows. */
+const LINKED: ViewBackgrounds = {
+  "view-mech-l1": [{
+    pen: "heavy", tone: "ink",
+    plan: {
+      id: "link", source: { file: "fixture.ifc", sha256: "abc" }, level: { name: "Level 1", elevationMm: 0 }, cutHeightMm: 1200,
+      bounds: { min: { x: 0, y: 0 }, max: { x: 20000, y: 15000 } },
+      layers: [{ id: "wall", discipline: "architecture", kind: "cut", category: "wall", segments: [0, 7500, 20000, 7500] }],
+      labels: [],
+    },
+  }],
+};
 type Handler = (args: Record<string, unknown>, extra: unknown) => Promise<{ isError?: boolean; content: { text: string }[] }>;
 
 const firmClasses = builtinRegistry().extend()
@@ -117,7 +129,7 @@ describe("printed sheets and sets, apart", () => {
       storeSheetPdf: async (_extra, _project, _path, bytes) => { sheetPdfs.push(Buffer.from(bytes)); return { downloadUrl: "file:///sheet.pdf", expiresInSeconds: 300 }; },
     });
     registerBimDrawingSetTools(server, async () => caller, {
-      ...localDrawingSetToolsHost(dir), drawings, sheetImages, setFiles: () => files, blockSnapshots: async () => blocks,
+      ...localDrawingSetToolsHost(dir), drawings, sheetImages, backgrounds: async () => ({ backgrounds: LINKED, missing: [] }), setFiles: () => files, blockSnapshots: async () => blocks,
       verify: async () => ({
         reserve: async ({ issueId, sheets }) => {
           const codes = Object.fromEntries(sheets.map((s) => [s.sheetId, `https://verify.test/${issueId.slice(0, 8)}/${s.sheetId}`]));
@@ -146,7 +158,7 @@ describe("printed sheets and sets, apart", () => {
     expect(localDrawingSetToolsHost(dir).drawings).toBe(savedDrawingsApart);
   });
 
-  it("prints, checks and issues the same, byte for byte, with pictures, firm classes, Verify codes and live blocks", async () => {
+  it("prints, checks and issues the same, byte for byte, with pictures, linked plans, firm classes, Verify codes and live blocks", async () => {
     // One clock for both, so the records they name by time compare too.
     jest.spyOn(Date.prototype, "toISOString").mockReturnValue("2026-12-21T12:00:00.000Z");
     const run = async (drawings: SavedDrawings) => {
@@ -178,6 +190,12 @@ describe("printed sheets and sets, apart", () => {
     expect(apartBytes).toHaveLength(hereBytes.length);
     for (const [i, bytes] of hereBytes.entries()) expect(apartBytes[i]!.equals(bytes)).toBe(true);
 
+    // The linked wall is part of the set: without it M-101 draws differently.
+    const sheetIds = ["sheet-m101"];
+    const linked = await renderers.sheetDigests(model, { sheetIds, sheet: { projectName: "", backgrounds: LINKED } }, {});
+    expect(linked).toEqual(await savedDrawingsHere.sheetDigests(model, { sheetIds, sheet: { projectName: "", backgrounds: LINKED } }, {}));
+    expect(await renderers.sheetDigests(model, { sheetIds, sheet: { projectName: "" } }, {})).not.toEqual(linked);
+
     // The firm's own class decided the single sheet: the built-in categories draw another one.
     const drawing = { sheetId: "sheet-m101", title: "M-101", sheet: { projectName: "" }, snapshotSha256: "x", renderer: "r", fontDir: join(__dirname, "../../bim-sheets/fonts") };
     const images = { load: async () => PNG };
@@ -200,15 +218,15 @@ describe("printed sheets and sets, apart", () => {
 
   it("writes and records nothing past a limit, and says so in plain words", async () => {
     const h = await host(quick);
-    expect(await h.call("bim_print_sheet_pdf", { sheet: "M-101" })).toEqual({ refused: expect.stringMatching(/^The drawing ran past 0 s and was stopped\. Nothing was written\. Show less in the sheet's views/) });
-    const sets = expect.stringMatching(/Drawing the sheets ran past 0 s and was stopped\. Nothing was written\. Choose fewer sheets, or give the 3D views on them a tighter crop box\.$/);
-    expect(await h.call("bim_print_set_pdf", { sheets: SHEETS })).toEqual({ refused: sets });
-    expect(await h.call("bim_set_issue_status", { sheets: SHEETS })).toEqual({ refused: sets });
+    expect(await h.call("bim_print_sheet_pdf", { sheet: "M-101" })).toEqual({ refused: expect.stringMatching(/^Printing the sheet ran past 0 s and was stopped\. Nothing was printed\. Show less in the sheet's views/) });
+    const smaller = "Choose fewer sheets at a time, or give the 3D views on them a tighter crop box.";
+    const check = `Checking how the sheets draw now ran past 0 s and was stopped. ${smaller}`;
+    expect(await h.call("bim_print_set_pdf", { sheets: SHEETS })).toEqual({ refused: `Printing the set ran past 0 s and was stopped. Nothing was printed. ${smaller}` });
+    expect(await h.call("bim_set_issue_status", { sheets: SHEETS })).toEqual({ refused: check });
     // Its print check comes first, so not even the revision row is saved.
     const { revision } = await h.head();
     const issued = await h.call("bim_issue_set", { name: "Permit", sheets: SHEETS, expected_revision: revision, add_revision: ROW, accept_changes_since_print: true });
-    expect(issued).toEqual({ refused: sets });
-    expect(String(issued.refused)).toMatch(/^Not issued: /);
+    expect(issued).toEqual({ refused: `Not issued: ${check}` });
     expect((await h.head()).revision).toBe(revision);
     expect(h.reserved).toEqual([]);
     expect(left(h)).toEqual(NOTHING);
@@ -264,13 +282,16 @@ describe("printed sheets and sets, apart", () => {
     });
     const { revision } = await h.head();
     const issue = () => h.call("bim_issue_set", { name: "Permit", sheets: SHEETS, expected_revision: revision, add_revision: ROW, accept_changes_since_print: true });
-    expect(await issue()).toEqual({ refused: `Not issued: Drawing the sheets ran past 0 s and was stopped. Nothing was written. Choose fewer sheets, or give the 3D views on them a tighter crop box. Revision 1 is already saved on the sheets at Rev ${revision + 1}. To finish, issue again with the same details; it won't be added twice.` });
+    expect(await issue()).toEqual({ refused: `Not issued: Drawing the set to issue ran past 0 s and was stopped. Nothing was written. Choose fewer sheets at a time, or give the 3D views on them a tighter crop box. Revision 1 is already saved on the sheets at Rev ${revision + 1}. To finish, issue again with the same details; it won't be added twice.` });
     expect(left(h)).toEqual(NOTHING);
     stop = false;
-    expect(await issue()).toMatchObject({ status: "issued", revision: revision + 1 });
+    const issued = await issue();
+    expect(issued).toMatchObject({ status: "issued", revision: revision + 1 });
     expect(h.reserved[1]).toEqual(h.reserved[0]);
     expect(h.recorded).toHaveLength(1);
     expect((await h.revisionsOf("sheet-m101")).filter((r) => r.number === ROW.number)).toEqual([ROW]);
+    expect(await issue()).toMatchObject({ status: "already_issued", issue_id: issued.issue_id, revision: revision + 1 });
+    expect(h.files.filed.size).toBe(1);
     await h.close();
   }, 120_000);
 
@@ -279,7 +300,7 @@ describe("printed sheets and sets, apart", () => {
     const gone = new AbortController();
     gone.abort();
     for (const [name, args] of [["bim_print_sheet_pdf", { sheet: "M-101" }], ["bim_print_set_pdf", { sheets: SHEETS }], ["bim_set_issue_status", { sheets: SHEETS }]] as const) {
-      expect(await h.call(name, args, gone.signal)).toEqual({ refused: expect.stringMatching(/nobody was waiting for (it|them) any more\. Nothing was written\.$/) });
+      expect(await h.call(name, args, gone.signal)).toEqual({ refused: expect.stringMatching(/ was stopped: nobody was waiting for it any more\./) });
     }
     expect(left(h)).toEqual(NOTHING);
     const { revision } = await h.head();
@@ -328,8 +349,8 @@ describe("printed sheets and sets, apart", () => {
     const gone = new AbortController();
     const cancelling = <A extends unknown[], R>(draw: (...args: A) => Promise<R>) => async (...args: A) => { const drawn = await draw(...args); gone.abort(); return drawn; };
     const h = await host({ ...savedDrawingsHere, sheetPdf: cancelling(savedDrawingsHere.sheetPdf), drawingSet: cancelling(savedDrawingsHere.drawingSet) });
-    expect(await h.call("bim_print_sheet_pdf", { sheet: "P-101" }, gone.signal)).toEqual({ refused: "The drawing was stopped: nobody was waiting for it any more. Nothing was written." });
-    expect(await h.call("bim_print_set_pdf", { sheets: ["P-101"] }, gone.signal)).toEqual({ refused: "The sheets were stopped: nobody was waiting for them any more. Nothing was written." });
+    expect(await h.call("bim_print_sheet_pdf", { sheet: "P-101" }, gone.signal)).toEqual({ refused: "Printing the sheet was stopped: nobody was waiting for it any more. Nothing was printed." });
+    expect(await h.call("bim_print_set_pdf", { sheets: ["P-101"] }, gone.signal)).toEqual({ refused: "Printing the set was stopped: nobody was waiting for it any more. Nothing was printed." });
     expect(left(h)).toEqual(NOTHING);
     await h.close();
   }, 60_000);
@@ -347,13 +368,14 @@ describe("printed sheets and sets, apart", () => {
     await h.close();
   }, 60_000);
 
-  it.each([true, false])("refuses stale issue while the sheets are being checked (adding row: %s)", async (addRow) => {
+  it.each([true, false])("refuses a check or an issue when someone saves while the sheets are being checked (adding row: %s)", async (addRow) => {
+    let saves = 0;
     const h = await host({
       ...savedDrawingsHere,
       sheetDigests: async (...args) => {
         const digests = await savedDrawingsHere.sheetDigests(...args);
         const other = await h.session("b");
-        const saved = await other.edit({ type: "set_sheet_properties", sheetId: "sheet-p102", name: "Changed meanwhile" }, { idempotencyKey: "00000000-0000-4000-8000-00000000000b", baseRevision: other.model().revision });
+        const saved = await other.edit({ type: "set_sheet_properties", sheetId: "sheet-p102", name: `Changed meanwhile ${++saves}` }, { idempotencyKey: `00000000-0000-4000-8000-00000000000${saves}`, baseRevision: other.model().revision });
         if (saved.status !== "saved") throw new Error(saved.message);
         other.close();
         // The save reaches every open session a moment later.
@@ -361,6 +383,7 @@ describe("printed sheets and sets, apart", () => {
         return digests;
       },
     });
+    expect(await h.call("bim_set_issue_status", { sheets: ["P-101"] })).toEqual({ refused: "Someone saved changes while the sheets were being checked. Check the set again." });
     const { revision } = await h.head();
     expect(await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, ...(addRow ? { add_revision: ROW } : {}), accept_changes_since_print: true }))
       .toEqual({ refused: `Not issued: someone saved changes while the sheets were being checked (now Rev ${revision + 1}, checked at Rev ${revision}). Review them, print again, then issue at the new revision.` });
