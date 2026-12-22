@@ -80,11 +80,11 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Drawn-source checks | 1 |
 | Field providers | 2 |
 | Field resolvers | 4 |
-| Fitting families | 60 |
+| Fitting families | 61 |
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 40 |
+| Lint rules | 41 |
 | Load sections | 3 |
 | Materials | 17 |
 | Measure rules | 1 |
@@ -98,6 +98,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Serves relationships | 1 |
 | Service inline codes | 12 |
 | Services | 22 |
+| Services that allow intentional open ends | 2 |
 | Services that branch off other services | 1 |
 | Sheet chart kinds | 2 |
 | Starter connection types | 91 |
@@ -113,33 +114,34 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 5 |
+| Add-on library rows | 6 |
 | Block tables | 7 |
 | Built-in part types | 41 |
 | Calculations | 18 |
 | Clearance purposes | 1 |
-| Commands | 6 |
-| Connector end types | 6 |
+| Commands | 7 |
+| Connector end types | 7 |
 | Connector faces | 1 |
 | Design limit defaults | 1 |
 | Detail assemblies | 6 |
 | Diagram graphs | 3 |
 | Diagram layouts | 3 |
 | Disciplines | 1 |
-| Element kinds | 5 |
-| Field providers | 2 |
+| Element classes | 1 |
+| Element kinds | 6 |
+| Field providers | 3 |
 | Fitting families | 20 |
 | Linked model categories in plans | 5 |
 | Linked model elements as reference geometry | 4 |
-| Lint rules | 8 |
+| Lint rules | 14 |
 | Load sections | 1 |
 | Materials | 7 |
 | Measure rules | 1 |
 | Network adapters | 1 |
 | Network couplings | 3 |
 | Outdoor-air readers | 1 |
-| Pack reads | 3 |
-| Parameter sets | 3 |
+| Pack reads | 6 |
+| Parameter sets | 4 |
 | Pressure targets | 1 |
 | Route constraints | 3 |
 | Schematic role glyphs | 32 |
