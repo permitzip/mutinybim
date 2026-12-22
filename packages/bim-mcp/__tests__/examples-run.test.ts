@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { withShowcaseFixture } from "../../bim-first-party/testing/showcase";
 import { danglingReferences, entityCounts, exportIfc, importIfc, readStep, type StepToken } from "@permitzip/bim-ifc";
 import { buildSheetSceneFor, buildViewScene, builtinPartType, dimensionLabels, elementsAabb, executeCommand, fieldText, landImport, lengthText, measureElement, partConnector, ringPoint, runNeighbours, sceneToSvg, segmentRings, sheetDrawingArea, withUpgradePolicy, type BimElement, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { renderLoadReportTable } from "@permitzip/bim-pack-mechanical";
 import { evaluateClashReport, KIT_EXAMPLES, KIT_EXAMPLE_SOURCES, referenceTopic, searchReference, sliceModel, units, type ClashReport } from "@permitzip/bim-script";
 import { OPT_IN_EXAMPLE_SOURCES } from "../../bim-script/src/examples.generated";
@@ -1678,6 +1679,18 @@ describe("examples: every showcase script runs through the core tools", () => {
     const { report, model } = await run("wood-trusses");
     expect(report?.find((r) => r.label === "T1")?.value).toMatchObject({ placed: 9, check: [], members: { W2: expect.stringMatching(/^2x6/) } });
     expect(ofKind(model, "part").map((p) => field<string>(p, "classId"))).toEqual(Array(10).fill("struct.wood_truss"));
+  }, 120_000);
+
+  it("wood-trusses runs on the Showcase as shipped, and its trusses stay out of the S-606 schedule", async () => {
+    const { model } = await runExample(KIT_EXAMPLE_SOURCES["wood-trusses"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const trusses = (name: string) => {
+      const view = ofKind(model, "view").find((v) => field<string>(v, "name") === name);
+      if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`No schedule named ${name}`);
+      const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId: view.id, revision: model.revision }).rows();
+      return rows.rowElementIds?.map((ids) => ids.length);
+    };
+    expect(trusses("Wood Truss Schedule")).toEqual([9, 1]);
+    expect(trusses("Example truss schedule")).toEqual([9, 1]);
   }, 120_000);
 
   it.each(["steel frame parts clash with the wall they stand in", "mark a part as structure"])("%s finds equipment.setClass or its example", (query) => {
