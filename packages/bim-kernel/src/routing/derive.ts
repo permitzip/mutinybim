@@ -3,7 +3,8 @@ import { sectionFlowConnectedConnectors } from "../part-model/sections";
 import type { BimElement, ElementId, PartInstance } from "../types";
 import { partConnectionTypeLoad } from "../load-points/model";
 import { runEndOf } from "../requirements/anchor";
-import { couplingRoleFor, endHasLoadPoint, isCouplerPart, loadPointLoads, loadPointNeighbours } from "../load-points/walk-loads";
+import { componentBeyond, couplingRoleFor, endHasLoadPoint, isCouplerPart, loadPointLoads, loadPointNeighbours } from "../load-points/walk-loads";
+import { adapterForService } from "../connections/model";
 import { loadPointLoad } from "../load-points/model";
 import { captureTree, flowForestOf, forestWith, setFlowForest, withOwn, type FlowTree } from "./flow-trees";
 import { linksOf, samePoint } from "./geometry";
@@ -345,7 +346,8 @@ export function runNeighbours(elements: Readonly<Elements>, node: Node, opts?: R
  * branch fittings follow their hosts, then each touched system's segments
  * carry the sum of the loads beyond them, counted away from the system's
  * source (a unit or panel). Without a source, use the outfall for gravity
- * systems. Otherwise prefer a run end over the first element in the run.
+ * systems or the feed of an inline source for pressure systems. Otherwise
+ * prefer a run end over the first element in the run.
  * Returns the ids it changed, sorted so every path reports the same order.
  */
 export function deriveRuns(elements: Elements, seeds: Iterable<ElementId>): ElementId[] {
@@ -493,6 +495,42 @@ export function isSourceNode(elements: Readonly<Elements>, node: Node): boolean 
   return part?.kind === "part" && isSourceConnector(elements, part, node.slice(hash + 1));
 }
 
+/** An inline source stays connected across both ports. Start upstream of it
+ * so the service feeding its inlet carries the same loads as its outlet. */
+function inlineSupplyRoot(elements: Readonly<Elements>, nodes: readonly Node[], kind: string): Node | undefined {
+  const service = serviceById(kind);
+  if (service?.regime !== "pressure" || !service.sourceRoles?.length) return;
+  const adapter = adapterForService(kind);
+  if (!adapter) return;
+  let inlet: { part: PartInstance; node: Node } | undefined;
+  for (const node of nodes) {
+    const hash = node.indexOf("#");
+    if (hash < 0) continue;
+    const part = elements[node.slice(0, hash)];
+    if (part?.kind !== "part") continue;
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type") continue;
+    const portId = node.slice(hash + 1);
+    const port = type.definition.connectors.find((c) => c.id === portId);
+    if (port?.systemKind !== kind || port.flowDirection !== "in") continue;
+    const through = inlineThrough(elements, part, port.id);
+    if (through.length !== 1) continue;
+    const out = type.definition.connectors.find((c) => c.id === through[0]);
+    if (out?.flowDirection !== "out") continue;
+    // The adapter identifies the source. Its link port may be either side of this pair.
+    const source = adapter.source(elements, part);
+    if (!source || (source.port !== port.id && source.port !== out.id)) continue;
+    if (connectorRoleOf(elements, part, port.id) !== "passthrough" || connectorRoleOf(elements, part, out.id) !== "passthrough") continue;
+    if (inlet) return; // More than one supply path is ambiguous.
+    inlet = { part, node };
+  }
+  if (!inlet) return;
+  const upstream = componentBeyond(elements, inlet.part.id, inlet.node, (n) => runNeighbours(elements, n));
+  const ends = upstream.filter((n) => isRunEnd(elements, n));
+  if (ends.length === 1) return ends[0];
+  return upstream.length === 1 ? inlet.node : undefined; // No service connected yet, or no unique end.
+}
+
 /** Prefer the lowest open end in project coordinates, then the lowest segment end. Sorted nodes break ties within 0.5 mm. */
 export function gravityOutfallNode(elements: Readonly<Elements>, nodes: readonly RunGraphNode[]): RunGraphNode | undefined {
   let best: { n: RunGraphNode; z: number; open: boolean } | undefined;
@@ -557,7 +595,8 @@ function flowComponent(elements: Elements, start: Node, visited: Set<Node>, capt
   // open stub must not take the outlet's load just because its id sorts first.
   const kind = sourceNode ? null : systemKindNear(elements, nodes);
   const outfall = kind && isGravity(kind) ? gravityOutfallNode(elements, nodes) : undefined;
-  const root = sourceNode ?? outfall ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
+  const supply = kind && !outfall ? inlineSupplyRoot(elements, nodes, kind) : undefined;
+  const root = sourceNode ?? outfall ?? supply ?? nodes.find((n) => isRunEnd(elements, n)) ?? nodes.find((n) => !n.includes("#")) ?? nodes[0];
   if (root === undefined) return [];
 
   const { order, parent, points } = runLoadTree(elements, root);
