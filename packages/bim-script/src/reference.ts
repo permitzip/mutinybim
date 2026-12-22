@@ -1729,6 +1729,28 @@ export interface EnergyCodeData {
   /** Exceptions claimed for the unit, as the code lists them (\`mechanical.energyCode(ctx).code.exceptions\`), such as "economizer:heat_recovery". */
   readonly exceptions?: readonly string[];
 }
+/** One published capacity point. Sensible may be zero or negative only in a reheat mode. */
+export interface CoolingCapacityRow {
+  readonly airflowCfm: number;
+  /** Entering wet bulb, entering dry bulb and outdoor dry bulb, °F. */
+  readonly ewbF: number; readonly edbF: number; readonly odbF: number;
+  readonly totalBtuh: number; readonly sensibleBtuh: number; readonly compressorKw?: number;
+}
+/** A reheat mode's table: evaporator and reheat coil together. \`indoorFanW\` as on the stage, for a net table. */
+export interface CoolingModeTableSpec { readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>> }
+export interface CoolingCapacityStageSpec extends CoolingModeTableSpec {
+  /** Supply airflow while this stage runs. */
+  readonly airflowCfm: number;
+  readonly subcooling?: CoolingModeTableSpec;
+  readonly hotGasReheat?: CoolingModeTableSpec;
+}
+export interface CoolingCapacityTableSpec {
+  readonly basis: "gross" | "net";
+  /** The submittal, table and date the numbers come from. */
+  readonly source: string;
+  /** Lowest stage first. */
+  readonly stages: readonly CoolingCapacityStageSpec[];
+}
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
