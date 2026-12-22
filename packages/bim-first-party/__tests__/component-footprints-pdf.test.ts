@@ -5,6 +5,7 @@
  */
 import { buildSheetSceneFor, commandSchema, DEFAULT_SETTINGS, executeCommand, sceneToSvg, withUpgradePolicy, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "../src";
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- test-only PDF verification of the printed plan
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 
 const META = { title: "A-1", modelRevision: 1, snapshotSha256: "0".repeat(64), renderer: "test" } as const;
