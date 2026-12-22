@@ -3,10 +3,10 @@ import { DOCUMENT_ZONE } from "../commands/views";
 import { resolveViewProps } from "../documents";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { levelOf } from "../fields/providers/level-room";
-import { forEachPartitionMember, partitionMembers } from "../partition";
+import { forEachPartitionMember, partitionMembers, partitionOf } from "../partition";
 import { displayContextOf, displayResolver, type DisplayResolver } from "../organization/model";
 import { elementValues, elementsOfKind, recordsOfKinds } from "../store";
-import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type ViewElement } from "../types";
+import { type BimElement, type Level, type ModelState, type ViewElement } from "../types";
 import { kindRowOf, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
@@ -52,18 +52,20 @@ export function visibleViewLevelElements(model: ModelState, rawView: ViewElement
   const shownAs = organizationDisplay(model, view);
   const isPlan = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
   const outsideRange = isPlan ? planViewRangeExcludes(model, view) : null;
-  const others = isPlan ? otherLevelElementsInRange(model, view) : [];
+  // Narrow a sparse query before collecting a floor. The complete model still
+  // resolves types, datums, phases and hosts for every selected record.
+  const selected = onlyIds && Array.from(onlyIds, id => model.elements[id]).filter((el): el is BimElement => !!el);
+  const others = isPlan ? otherLevelReach(model, view, selected).map(x => x.el) : [];
   const reached = others.length > 0 ? new Set(others.map((e) => e.id)) : null;
-  const own = levelElements(model, view);
+  const own = levelElements(model, view, selected);
   const candidates = others.length === 0 ? own : [...own, ...others];
   const seen = new Set<string>();
   const out: BimElement[] = [];
   for (const el of candidates) {
-    if (onlyIds && !onlyIds.has(el.id)) continue;
     if (seen.has(el.id)) continue;
     seen.add(el.id);
     if ("deleted" in el && el.deleted) continue;
-    if (leftOutOfDisciplineView(view, el)) continue;
+    if (isPlan && leftOutOfDisciplineView(view, el)) continue;
     if (!elementLook(model, view, el).visible) continue;
     if (!reached?.has(el.id) && outsideRange?.(el)) continue;
     if (!shownAs(el).visible) continue;
@@ -72,17 +74,17 @@ export function visibleViewLevelElements(model: ModelState, rawView: ViewElement
   return out;
 }
 
-export function levelElements(model: ModelState, view: ViewElement): BimElement[] {
+export function levelElements(model: ModelState, view: ViewElement, selected?: BimElement[]): BimElement[] {
   const names = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
-  if (!names) return elementValues(model.elements);
-  const own = partitionMembers(model, (p) => names.has(p.level));
+  if (!names) return selected ?? elementValues(model.elements);
+  const own = selected ? selected.filter(el => names.has(partitionOf(el).level)) : partitionMembers(model, (p) => names.has(p.level));
   // Structural grids are vertical 3D datum planes that appear on every floor plan and RCP;
   // floor plans also include level-spanning elements (`KindRow.spansLevels`) from the level below.
   if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
-    const grids = elementsOfKind(model.elements, "grid");
-    const columns = elementsOfKind(model.elements, "column");
+    const grids = selected ? selected.filter(el => el.kind === "grid") : elementsOfKind(model.elements, "grid");
+    const columns = selected ? selected.filter(el => el.kind === "column") : elementsOfKind(model.elements, "column");
     const spanningKinds = view.viewType === "floor_plan" ? elementKindTable().kinds.filter((k) => kindRowOf(k)?.spansLevels) : [];
-    const spanning = spanningKinds.length > 0 ? recordsOfKinds(model.elements, spanningKinds) : [];
+    const spanning = selected ? selected.filter(el => spanningKinds.includes(el.kind)) : recordsOfKinds(model.elements, spanningKinds);
     if (grids.length > 0 || spanning.length > 0 || columns.length > 0) {
       const seen = new Set(own.map((e) => e.id));
       for (const g of grids) {
@@ -307,7 +309,7 @@ function cachedMemberHeightRange(model: ModelState, el: BimElement): readonly [n
 }
 
 /** Each element with the floor of the level it stands on (legacy walls and columns are placed from it). */
-export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): Array<{ readonly el: BimElement; readonly floorMm: number }> {
+export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "viewType" | "props">, selected?: readonly BimElement[]): Array<{ readonly el: BimElement; readonly floorMm: number }> {
   const reach = planReachRange(model, view);
   if (!reach) return [];
   const own = viewLevelNames(model, view.props?.level, view.props?.levelElevationMm) ?? new Set<string>();
@@ -328,16 +330,18 @@ export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "view
   for (const l of others) if (l.elevationMm <= reach.highMm && l.elevationMm >= below) floors.set(l.name, l.elevationMm);
   if (floors.size === 0) return [];
   const out: Array<{ el: BimElement; floorMm: number }> = [];
-  forEachPartitionMember(
-    model,
-    (p) => p.zone !== DOCUMENT_ZONE && floors.has(p.level),
-    (el) => {
-      const floorMm = floors.get((el.partition ?? DEFAULT_PARTITION).level);
-      if (floorMm === undefined) return;
-      const z = cachedHeightRange(model, el, floorMm);
-      if (z !== null && z[1] > reach.lowMm + REACH_EPS_MM && z[0] < reach.highMm - REACH_EPS_MM) out.push({ el, floorMm });
-    },
-  );
+  const accepts = (p: ReturnType<typeof partitionOf>) => p.zone !== DOCUMENT_ZONE && floors.has(p.level);
+  const addIfReached = (el: BimElement) => {
+    const floorMm = floors.get(partitionOf(el).level);
+    if (floorMm === undefined) return;
+    const z = cachedHeightRange(model, el, floorMm);
+    if (z !== null && z[1] > reach.lowMm + REACH_EPS_MM && z[0] < reach.highMm - REACH_EPS_MM) out.push({ el, floorMm });
+  };
+  if (selected) {
+    for (const el of selected) if (accepts(partitionOf(el))) addIfReached(el);
+  } else {
+    forEachPartitionMember(model, accepts, addIfReached);
+  }
   return out;
 }
 

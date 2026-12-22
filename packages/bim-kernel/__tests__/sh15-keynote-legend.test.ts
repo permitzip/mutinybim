@@ -80,6 +80,10 @@ describe("sh15-keynote-legend", () => {
     m = run(m, { type: "create_view", viewId: "v2", name: "Detail", viewType: "floor_plan", props: { level: "L1" } });
     m = run(m, { type: "place_viewport", viewportId: "vp2", sheetId: "s1", viewId: "v2", center: { x: 600, y: 300 } });
     expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3", "10"]);
+    m = run(m, { type: "remove_viewport", viewportId: "vp2" });
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(["3"]);
+    m = run(m, { type: "remove_viewport", viewportId: "vp1" });
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual([]);
   });
 
   it("a key the table lacks is named, not dropped; a sheet with no plan lists nothing", () => {
@@ -114,6 +118,9 @@ describe("the printed keynote list follows a long duct through a viewport", () =
   it.each([
     ["floor_plan", plan, crop(1000, 0), true],
     ["floor_plan", plan, crop(15000, 0), false],
+    ["floor_plan", plan, crop(1000, 800), true], // Lower edge clips the 400 mm duct but not its axis.
+    ["floor_plan", plan, crop(1000, 920), false],
+    ["section", section(0), crop(1000, 1200), true],
     ["floor_plan", { ...plan, discipline: "plumbing" }, crop(5000, 0), false],
     ["section", section(-500), crop(1000, 1200), true],
     ["section", section(-5000), crop(1000, 1200), false],
@@ -137,5 +144,34 @@ describe("the printed keynote list follows a long duct through a viewport", () =
     m = run(m, { type: "add_field_block", itemId: "kn", sheetId: "s1", at: { x: 700, y: 40 },
       block: { template: "Keynotes", table: { kind: "keynotes", sheetId: "s1", table } } });
     expect(scene(m).some(p => p.noteId === "kn" && p.kind === "text" && p.text === "10")).toBe(visible);
+  });
+});
+
+describe("a keynote on a floor with a shaft opening", () => {
+  const rect = (x: number, y: number, w: number, h: number) =>
+    [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+  it.each([
+    ["section", 1000, true],
+    ["section", 4500, false],
+    ["floor_plan", 4500, false],
+  ] as const)("%s window at %i mm matches the drawn slab after removing the key", (viewType, x, expected) => {
+    const b = new K15Model();
+    b.ok({ type: "create_element", elementId: "floor", levelId: "lvl-1", kind: "slab", size: { thicknessMm: 200 },
+      placement: { kind: "area", outline: rect(0, -500, 10000, 1000), holes: [rect(4000, -300, 2000, 600)] } });
+    b.ok({ type: "set_element_values", elementIds: ["floor"], values: { keynote: "7" } });
+    b.ok({ type: "create_sheet", sheetId: "s1", number: "A-100", name: "Shaft" });
+    const props = viewType === "floor_plan" ? { level: "Level 1" }
+      : { section: { start: { x: 0, y: 0 }, end: { x: 10000, y: 0 }, direction: 1 as const, depthMm: 1000 } };
+    b.ok({ type: "create_view", viewId: "v1", name: "Shaft", viewType, props: { ...props, scale: 48 },
+      crop: { min: { x, y: -250 }, max: { x: x + 1000, y: 250 } } });
+    b.ok({ type: "place_viewport", viewportId: "vp1", sheetId: "s1", viewId: "v1", center: { x: 200, y: 200 } });
+    const state = b.head;
+    const count = (m: ModelState) => buildSheetSceneFor(m, "s1", { projectName: "Test" }).primitives.length;
+    const empty = run(state, { type: "delete_elements", ids: ["floor"], policy: "disconnect" });
+    expect(count(state) > count(empty)).toBe(expected);
+    expect(sheetKeynoteKeys(state, sheetOf(state))).toEqual(expected ? ["7"] : []);
+    b.ok({ type: "set_element_values", elementIds: ["floor"], values: { keynote: null } });
+    expect(sheetKeynoteKeys(b.head, sheetOf(b.head))).toEqual([]);
+    expect(sheetKeynoteKeys(state, sheetOf(state))).toEqual(expected ? ["7"] : []);
   });
 });

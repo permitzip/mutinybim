@@ -1,3 +1,5 @@
+import { ceilingSectionCuts, slabSectionCuts } from "./section-cuts";
+export { ceilingSectionCuts } from "./section-cuts";
 import { organizationDisplay, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -36,7 +38,7 @@ import {
   type Viewport,
   type VisualStyle,
 } from "../documents";
-import { add, length, perp, scale, segmentSpansInOutline, sub, tiltedZ, unit } from "../geometry";
+import { add, length, perp, scale, segmentSpansInOutline, sub, unit } from "../geometry";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { allUnderlays, spacesOnLevel } from "../spaces/space-index";
 import { outlineAreaMm2, spaceOutlines } from "../spaces/space-geometry";
@@ -105,7 +107,7 @@ import { draftingCategoryId } from "../categories/registry";
 import { DEFAULT_LOOK, categoryLook, hasCategoryOverrides, lookTone, resolveChain, type CategoryLook } from "../categories/resolve";
 import { SYSTEM_LINE_PATTERNS, SYSTEM_PATTERN_DASH } from "../routing/system-graphics";
 import { BUILDING_ROLE, elementSolid, hull2, kindHasBody, planPointsOf, viewSolid3d, type ElementSolid, type SolidRole } from "./solids";
-import { slabSlopeGradient, slabTop, slabTopRange } from "../placement/slab-top";
+import { slabSlopeGradient, slabTopRange } from "../placement/slab-top";
 import { readSlabEdgeThickenings } from "../placement/slab-edge-thickening";
 import { cameraProjector, projectSolidInBox } from "./view3d-drawing";
 import { boxAabb, boxKeepPlanes, boxOverRect, elementFloorMm, viewCropBox3d } from "../view3d";
@@ -2414,20 +2416,6 @@ function drawLinearDimension(p: Painter, a: Vec2, b: Vec2, offset: number, tone:
 
 // ── Sections ─────────────────────────────────────────────────────────────────
 
-/** A hosted cloud draws and picks only where the section crosses its interior, with no invented thickness. */
-export function ceilingSectionCuts(model: ModelState, view: ViewElement, el: Ceiling, look: Vec2 | null): { a: Vec2; b: Vec2 }[] {
-  const cut = view.props?.section;
-  if (view.viewType !== "section" || !cut || !look || !el.spaceId || el.form !== "cloud" ||
-      el.slope || el.holes?.length || el.outline.length !== 4) return [];
-  const host = model.elements[el.spaceId];
-  const level = model.elements[el.levelId];
-  if (host?.kind !== "space" || host.levelId !== el.levelId || level?.kind !== "level") return [];
-  const sides = el.outline.map((q) => (q.x - cut.start.x) * look.x + (q.y - cut.start.y) * look.y);
-  if (!sides.some((s) => s < -1e-6) || !sides.some((s) => s > 1e-6)) return [];
-  const y = level.elevationMm + el.heightMm;
-  return segmentSpansInOutline(el.outline, cut.start, cut.end).map(([s0, s1]) => ({ a: { x: s0, y }, b: { x: s1, y } }));
-}
-
 /**
  * A section: an orthographic view square to the cut line, kept from the cut
  * plane to the far clip depth. Frame: u = distance along the cut from its
@@ -2483,26 +2471,9 @@ function drawSection(model: ModelState, view: ViewElement, p: Painter, display: 
       continue;
     }
     if (el.kind === "slab") {
-      // A sloped floor (a ramp) cuts as a sloped band: its top is read from the one plane at each end of the cut.
-      const slabFloor = ownFloor(model, el, floor);
-      const plane = slabTop(el);
-      const topAt = (s: number): number => slabFloor + tiltedZ(plane.topMm, plane.tilt, add(cut.start, scale(axis, s)));
-      const holes = el.placement?.kind === "area" ? el.placement.holes : undefined;
       const into = resolveElementMaterial(model, el)?.pattern === "water" ? waterCuts : slabCuts;
-      for (const [s0, s1] of segmentSpansInOutline(el.outline, cut.start, cut.end, holes)) {
-        const t0 = topAt(s0);
-        const t1 = topAt(s1);
-        into.push({ poly: [{ x: s0, y: t0 - el.thickness }, { x: s1, y: t1 - el.thickness }, { x: s1, y: t1 }, { x: s0, y: t0 }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
-      }
-      // Its turned-down edges cut below its underside: where the line crosses a band, a plumb-deep block (a taper narrows toward its bottom).
-      for (const r of readSlabEdgeThickenings(el).resolved) {
-        const tops = segmentSpansInOutline(r.topPlan, cut.start, cut.end);
-        const bottoms = segmentSpansInOutline(r.bottomPlan, cut.start, cut.end);
-        tops.forEach(([s0, s1], k) => {
-          const [c0, c1] = bottoms.length === tops.length ? bottoms[k]! : [s0, s1];
-          const under = (s: number) => topAt(s) - el.thickness;
-          into.push({ poly: [{ x: s0, y: under(s0) }, { x: s1, y: under(s1) }, { x: c1, y: under(c1) - r.thickening.depthMm }, { x: c0, y: under(c0) - r.thickening.depthMm }], tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
-        });
+      for (const poly of slabSectionCuts(el, cut, ownFloor(model, el, floor))) {
+        into.push({ poly, tone: shown.halftone ? "halftone" : toneFor(model, view, el) });
       }
       continue;
     }

@@ -1,12 +1,15 @@
 import { clipSegmentToPolygon, pointInPolygon } from "../drawing/polygon-clip";
-import { projectSolid, sectionProjector, type ProjPoint } from "../drawing/projection";
+import { planProjector, projectSolidFaces, projectSolid, sectionProjector, type ProjPoint } from "../drawing/projection";
 import { elementSolid, planPointsOf } from "../drawing/solids";
 import { ownFloor, viewFloor, visibleViewLevelElements } from "../drawing/view-visibility";
+import { ceilingSectionCuts, slabSectionCuts } from "../drawing/section-cuts";
+import { perp, scale, sub, unit } from "../geometry";
+import { planRings } from "../placement/plan-rings";
 import { effectiveCrop } from "../crop";
 import { clipSegment } from "../reference";
 import { resolveViewElement } from "../documents";
 import { documentIndex, viewContentItems } from "../commands/views";
-import { elementValues, isLiveElement, recordsOfKinds } from "../store";
+import { readonlyElementValues, isLiveElement, recordsOfKinds } from "../store";
 import { asRevision, DEFAULT_SETTINGS, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import type { RenderedBlock } from "../blocks/types";
 import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
@@ -69,18 +72,34 @@ function carrierInCrop(model: ModelState, view: ViewElement): (el: BimElement) =
   if (vertical && !cut) return () => false;
   const projector = cut && sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
   const floor = viewFloor(model, view);
+  const plan = planProjector(view.viewType === "ceiling_plan");
+  const look = cut ? scale(perp(unit(sub(cut.end, cut.start))), cut.direction) : null;
   const { min, max } = effectiveCrop(model, view, viewContentItems(model, view));
   const polygon = view.props?.cropView !== false ? view.props?.cropPolygon : undefined;
   const segment = (a: Vec2, b: Vec2) => {
     const clipped = clipSegment(a, b, min, max);
     return !!clipped && (!polygon || clipSegmentToPolygon(clipped[0], clipped[1], polygon).length > 0);
   };
-  const outline = (points: readonly Vec2[]) => points.some((a, i) => segment(a, points[(i + 1) % points.length] ?? a))
-    || pointInPolygon(polygon?.[0] ?? min, points);
+  const edges = (points: readonly Vec2[]) => points.some((a, i) => segment(a, points[(i + 1) % points.length] ?? a));
+  const corner = polygon?.[0] ?? min;
+  const outline = (points: readonly Vec2[]) => edges(points) || pointInPolygon(corner, points);
   const xy = (p: ProjPoint) => ({ x: p.u, y: p.v });
   return (el) => {
-    if (!projector) return outline(planPointsOf(el));
-    const solid = elementSolid(model, el, ownFloor(model, el, floor));
+    const z = ownFloor(model, el, floor);
+    if (!projector || !cut) {
+      const rings = planRings(el);
+      if (rings) {
+        return edges(rings.outline) || rings.holes.some(edges)
+          || (pointInPolygon(corner, rings.outline) && !rings.holes.some(hole => pointInPolygon(corner, hole)));
+      }
+      if (outline(planPointsOf(el))) return true;
+      // A crop may cross the side of a duct or wall without its axis.
+      const body = elementSolid(model, el, z);
+      return !!body && projectSolidFaces(body, plan).some(face => outline(face.poly.map(xy)));
+    }
+    if (el.kind === "slab") return slabSectionCuts(el, cut, z).some(outline);
+    if (el.kind === "ceiling") return ceilingSectionCuts(model, view, el, look).some(({ a, b }) => segment(a, b));
+    const solid = elementSolid(model, el, z);
     if (!solid) return false;
     // Projection clips at the actual cut and far plane before the paper window.
     const projected = projectSolid(solid, projector);
@@ -99,7 +118,7 @@ function keynoteCarriers(elements: ModelState["elements"]): ReadonlySet<string> 
   const hit = carrierCache.get(elements);
   if (hit) return hit;
   const found = new Set<string>();
-  for (const el of elementValues(elements)) if (isLiveElement(el) && keynoteOf(el) !== null) found.add(el.id);
+  for (const el of readonlyElementValues(elements)) if (isLiveElement(el) && keynoteOf(el) !== null) found.add(el.id);
   carrierCache.set(elements, found);
   return found;
 }
