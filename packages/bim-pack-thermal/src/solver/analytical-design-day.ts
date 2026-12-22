@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
+import { designHumidity } from "../design-air";
 import {
   extractModelAnalyticalBoundaries,
   planAzimuthToTrueAzimuthDeg,
+  saturationVaporPressurePa as saturationPressure,
   siteBarometricPressurePa,
   siteOf,
   type AnalyticalSubSurface,
@@ -15,6 +17,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
 import { plenumGeometry } from "../epjson/return-plenum";
+import { coolingDayGainHours, roomGainSchedules, type RoomGainSchedule } from "../gain-schedules";
 import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
@@ -47,6 +50,8 @@ import { DEFAULT_COOLING_SUPPLY_DELTA_T_C, DEFAULT_HEATING_SUPPLY_DELTA_T_C, roo
 const DEG_TO_RAD = Math.PI / 180;
 const CP_AIR_J_PER_KG_K = 1006;
 const H_FG_J_PER_KG = 2_501_000;
+/** Invert the latent load convention used by the analytical room balance. */
+export const roomMoistureKgPerS = (latentW: number): number => latentW / H_FG_J_PER_KG;
 const H_EXTERIOR_W_PER_M2K = 22.7; // ASHRAE summer exterior film coefficient
 const SOLAR_ABSORPTANCE_OPAQUE = 0.7;
 const PEOPLE_SENSIBLE_W_EACH = 73; // ~250 Btu/h seated/light office work
@@ -88,6 +93,10 @@ const ASHRAE_SOLAR_MONTH: ReadonlyArray<readonly [number, number, number, number
 
 // ASHRAE daily-range temperature fraction f(hour): T(h) = T_max - f(h) * dailyRange
 const DAILY_RANGE_FRACTION: Readonly<Record<number, number>> = {
+  // Complete the legacy solar window with EnergyPlus 26.1 WeatherManager
+  // DefaultTempRangeMult (ASHRAE 2009 HOF ch. 14 table 6). Midnight is hour ending 24.
+  0: 0.82, 1: 0.88, 2: 0.92, 3: 0.95, 4: 0.98, 5: 1, 6: 0.98, 7: 0.91,
+  18: 0.24, 19: 0.39, 20: 0.50, 21: 0.59, 22: 0.68, 23: 0.75,
   8: 0.71,
   9: 0.55,
   10: 0.38,
@@ -133,32 +142,42 @@ function moistAirDensityKgPerM3(tempC: number, humidityRatio: number, barometric
 }
 
 /** Resolve design-day humidity ratio W [kg_w / kg_da] from any SiteDesignCondition basis. */
-function resolveDesignHumidityRatio(cond: SiteDesignCondition, barometricPa: number): number {
+export function resolveDesignHumidityRatio(cond: SiteDesignCondition, barometricPa: number, requireExplicit = false): number {
+  // A comparison of delivery states requires measured or declared moisture.
+  // Do not let the existing allowance calculation's fallback become evidence.
+  if (requireExplicit && (
+    (cond.wetBulbC !== undefined && cond.wetBulbC > cond.dryBulbC) ||
+    (cond.dewPointC !== undefined && cond.dewPointC > cond.dryBulbC) ||
+    (cond.relativeHumidity !== undefined && (cond.relativeHumidity < 0 || cond.relativeHumidity > 1))
+  )) throw new RangeError("Verify the outdoor moisture at the stated dry-bulb temperature.");
+  const ratio = (w: number): number => {
+    if (!requireExplicit) return Math.max(0.0005, Math.min(0.04, w));
+    if (!Number.isFinite(w) || w < 0) throw new RangeError("Verify the design day's humidity ratio.");
+    return w;
+  };
   const db = cond.dryBulbC;
-  if (cond.basis === "peak_enthalpy" && cond.enthalpyKJPerKg !== undefined) {
-    const w = (cond.enthalpyKJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
-    return Math.max(0.0005, Math.min(0.04, w));
+  const humidity = designHumidity(cond);
+  if (humidity?.kind === "enthalpy") {
+    const w = (humidity.kJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
+    if (requireExplicit && w > coolingHumidityRatioAtTemperature(w, db, barometricPa) + 1e-8) {
+      throw new RangeError("Outdoor air exceeds saturation at the stated dry-bulb temperature. Verify the design day.");
+    }
+    return ratio(w);
   }
-  if (cond.basis === "peak_dew_point" && cond.dewPointC !== undefined) {
-    return humidityRatioFromPw(saturationVaporPressurePa(cond.dewPointC), barometricPa);
+  if (humidity?.kind === "dew_point") {
+    return humidityRatioFromPw(saturationVaporPressurePa(humidity.tempC), barometricPa);
   }
-  if (cond.wetBulbC !== undefined) {
-    const wb = Math.min(cond.wetBulbC, db);
+  if (humidity?.kind === "wet_bulb") {
+    const wb = Math.min(humidity.tempC, db);
     const wsWb = humidityRatioFromPw(saturationVaporPressurePa(wb), barometricPa);
     const w = ((2501.0 - 2.326 * wb) * wsWb - 1.006 * (db - wb)) / (2501.0 + 1.86 * db - 4.186 * wb);
-    return Math.max(0.0005, Math.min(0.04, w));
+    return ratio(w);
   }
-  if (cond.dewPointC !== undefined) {
-    return humidityRatioFromPw(saturationVaporPressurePa(cond.dewPointC), barometricPa);
-  }
-  if (cond.enthalpyKJPerKg !== undefined) {
-    const w = (cond.enthalpyKJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
-    return Math.max(0.0005, Math.min(0.04, w));
-  }
-  if (cond.relativeHumidity !== undefined) {
-    const rh = Math.max(0.05, Math.min(1, cond.relativeHumidity));
+  if (humidity?.kind === "relative_humidity") {
+    const rh = requireExplicit ? humidity.fraction : Math.max(0.05, Math.min(1, humidity.fraction));
     return humidityRatioFromPw(rh * saturationVaporPressurePa(db), barometricPa);
   }
+  if (requireExplicit) throw new RangeError("Provide the design day humidity.");
   const winter = isWinter(cond);
   if (winter) {
     return humidityRatioFromPw(0.7 * saturationVaporPressurePa(db), barometricPa);
@@ -293,6 +312,18 @@ interface CoolingEval {
   readonly components: ThermalSpaceLoadComponents;
 }
 
+/** Hourly air temperature shared by the room heat balance and outdoor-air studies. */
+export function coolingDryBulbAtHour(cond: SiteDesignCondition, hour: number): number {
+  return cond.dryBulbC - (DAILY_RANGE_FRACTION[hour] ?? 0) * (cond.dailyRangeC ?? 10.5);
+}
+
+/** A design-day humidity ratio is constant until cooler air reaches saturation.
+ * EnergyPlus 26.1 WeatherManager, ConstantHumidityRatio. The specified design
+ * point must itself be valid before deriving cooler hours. */
+export function coolingHumidityRatioAtTemperature(designW: number, dryBulbC: number, pressurePa: number): number {
+  return Math.min(designW, humidityRatioFromPw(saturationPressure(dryBulbC), pressurePa));
+}
+
 function evaluateSpaceCooling(
   sp: SpaceAnalyticalBoundaries,
   loads: ReturnType<typeof resolveSpaceInternalLoads>,
@@ -304,22 +335,26 @@ function evaluateSpaceCooling(
   indoorW: number,
   infiltrationAch: number,
   shadingSurfaces: readonly AnalyticalSurface[],
+  gains: RoomGainSchedule | undefined,
+  fullDay: boolean,
+  signedMoistureBalance = false,
 ): { readonly coil: CoolingEval; readonly roomSensibleW: number; readonly hours: readonly RoomCoolingHour[] } {
   const month = cond.month ?? 7;
-  const dailyRange = cond.dailyRangeC ?? 10.5;
   const clearness = cond.skyClearness ?? 1.0;
-  const outdoorW = resolveDesignHumidityRatio(cond, barometricPa);
+  const designW = resolveDesignHumidityRatio(cond, barometricPa, signedMoistureBalance);
   const hasExteriorEnvelope = sp.surfaces.some((s) => s.adjacency.kind === "outside");
   const infilM3PerS = hasExteriorEnvelope ? (sp.volumeM3 * infiltrationAch) / 3600 : 0;
 
-  // Evaluate across sunlit daytime hours (08:00..17:00) to capture orientation-specific peak
+  // A night shift can peak outside the solar window. Keep all rooms on the same clock for unit loads.
+  const gainHours = coolingDayGainHours(gains, { month, day: cond.day ?? 21 });
+  const hoursToCheck = fullDay ? { first: 0, last: 23 } : COOLING_SOLAR_HOURS;
   let best: CoolingEval | null = null;
   // The room's own sensible peak, which sizes its airflow. It can fall at another hour than the coil's.
   let roomPeakSensibleW = 0;
   const hours: RoomCoolingHour[] = [];
-  for (let hour = COOLING_SOLAR_HOURS.first; hour <= COOLING_SOLAR_HOURS.last; hour++) {
-    const f = DAILY_RANGE_FRACTION[hour] ?? 0;
-    const outdoorT = cond.dryBulbC - f * dailyRange;
+  for (let hour = hoursToCheck.first; hour <= hoursToCheck.last; hour++) {
+    const outdoorT = coolingDryBulbAtHour(cond, hour);
+    const outdoorW = coolingHumidityRatioAtTemperature(designW, outdoorT, barometricPa);
     const rho = moistAirDensityKgPerM3(outdoorT, outdoorW, barometricPa);
 
     let envelopeW = 0;
@@ -351,18 +386,22 @@ function evaluateSpaceCooling(
       }
     }
 
-    const peopleSensibleW = loads.occupants * PEOPLE_SENSIBLE_W_EACH;
-    const peopleLatentW = loads.occupants * PEOPLE_LATENT_W_EACH;
-    const lightingW = loads.lightingW;
-    const equipmentW = loads.equipmentW;
+    const share = gainHours[hour] ?? 1;
+    const peopleSensibleW = share * loads.occupants * PEOPLE_SENSIBLE_W_EACH;
+    const peopleLatentW = share * loads.occupants * PEOPLE_LATENT_W_EACH;
+    const lightingW = share * loads.lightingW;
+    const equipmentW = share * loads.equipmentW;
 
     const outdoorAirSensibleJPerM3 = rho * CP_AIR_J_PER_KG_K * (outdoorT - indoorTempC);
-    const outdoorAirLatentJPerM3 = rho * H_FG_J_PER_KG * Math.max(0, outdoorW - indoorW);
+    // A signed stream study includes drying on a dry day. Preserve the
+    // nonnegative ventilation and infiltration allowances for sizing.
+    const moistureGain = signedMoistureBalance ? outdoorW - indoorW : Math.max(0, outdoorW - indoorW);
+    const outdoorAirLatentJPerM3 = rho * H_FG_J_PER_KG * moistureGain;
     const ventilationSensibleW = outdoorAirSensibleJPerM3 * loads.totalOutdoorAirM3PerS;
     const ventilationLatentW = outdoorAirLatentJPerM3 * loads.totalOutdoorAirM3PerS;
 
     const infilSensibleW = rho * CP_AIR_J_PER_KG_K * infilM3PerS * (outdoorT - indoorTempC);
-    const infilLatentW = rho * H_FG_J_PER_KG * infilM3PerS * Math.max(0, outdoorW - indoorW);
+    const infilLatentW = rho * H_FG_J_PER_KG * infilM3PerS * moistureGain;
 
     const roomSensibleW = envelopeW + glazingSolarW + glazingConductionW + peopleSensibleW + lightingW + equipmentW + infilSensibleW;
     roomPeakSensibleW = Math.max(roomPeakSensibleW, roomSensibleW);
@@ -450,6 +489,8 @@ function evaluateSpaceHeating(
 export interface EvaluateAnalyticalDesignDayOptions {
   readonly model: ModelState;
   readonly boundaries?: ModelAnalyticalBoundaries;
+  /** Use signed moisture gains including drying, requiring explicit cooling humidity. */
+  readonly signedMoistureBalance?: boolean;
   readonly designConditions?: readonly SiteDesignCondition[];
   readonly spaceToZoneName?: ReadonlyMap<ElementId, string>;
   readonly allowedSpaceIds?: ReadonlySet<string> | null;
@@ -524,6 +565,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
   const indoorW = humidityRatioFromPw(indoorRh * saturationVaporPressurePa(indoorCoolC), barometricPa);
   const rhoIndoor = moistAirDensityKgPerM3(indoorCoolC, indoorW, barometricPa);
 
+  const roomGains = roomGainSchedules(options.model).bySpace;
   const spacesOut: AnalyticalSpaceLoadResult[] = [];
 
   for (const sp of boundaries.spaces) {
@@ -569,6 +611,9 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
         spaceIndoorW,
         spaceInfiltrationAch,
         boundaries.shadingSurfaces,
+        roomGains.get(sp.spaceId),
+        roomGains.size > 0,
+        options.signedMoistureBalance,
       );
       roomCoolingSensibleW = Math.max(roomCoolingSensibleW, evaluated.roomSensibleW);
       coolingHours.push(...evaluated.hours);

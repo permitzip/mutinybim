@@ -111,6 +111,8 @@ export interface RuleDef {
   readonly coordinationGroup?: "junctions" | "structure" | "door_clearance";
   /** The rule reports solids that overlap, so a check for hard clashes (`types: ["hard"]`) runs it too. */
   readonly hardClash?: boolean;
+  /** A cheap element rule to run on touched parts during script preview, even without a requested clash report. */
+  readonly previewOnPlacement?: boolean;
   readonly severity: Severity;
   /** Plain words: what it flags. */
   readonly title: string;
@@ -170,6 +172,19 @@ export interface RuleDef {
   /** Null when it can run on this model; else why it can't yet (shown as "not available"). */
   available?(ctx: AvailabilityContext): string | null;
   run(ctx: RuleContext, el: BimElement): void;
+}
+
+/** A rule that inherits metadata from its subject's named type only needs
+ * that record. Untyped instances need none. Keep missing reads distinct
+ * from a missing type in a complete catalogue. */
+export function elementTypeReadIssue(rule: string, kind: LintElementKind): NonNullable<RuleDef["partialReadIssue"]> {
+  return (model, subject, scope) => {
+    if (subject.kind === kind && "typeId" in subject && typeof subject.typeId === "string"
+      && subject.typeId && !model.elements[subject.typeId] && !scope.holdsAll("element_type")) {
+      return `To run ${rule}, include ${kind} type "${subject.typeId}" in reads.ids or add element_type to reads.kinds.`;
+    }
+    return null;
+  };
 }
 
 /** Which packs each ruleset runs. */

@@ -34,6 +34,7 @@ From an add-on.
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
 | `architecture.stair_arrival` | warning | 1 | `default`, `coordination`, `issue` | none | Check the stair exit against its named upper slab |
+| `architecture.wall_rating_metadata` | warning | 1 | `default`, `coordination`, `issue` | none | Wall rating in name only |
 | `architecture.door_clearance` | warning | 2 | `default`, `coordination`, `issue` | [`code_basis`](#architecturedoor_clearance), [`landing_depth_in`](#architecturedoor_clearance), [`width_allowance_in`](#architecturedoor_clearance); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5) |
 | `architecture.exterior_door_landing` | error | 2 | `default`, `coordination`, `issue` | [`code_basis`](#architectureexterior_door_landing), [`landing_depth_in`](#architectureexterior_door_landing), [`width_allowance_in`](#architectureexterior_door_landing); limits: Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on architecture.door_clearance and architecture.exterior_door_landing (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id). | Beam, pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5) |
 | `architecture.stair_riser_tread` | error | 1 | `default`, `issue` | [`riser_min_in`](#architecturestair_riser_tread), [`riser_max_in`](#architecturestair_riser_tread), [`tread_min_in`](#architecturestair_riser_tread), [`uniformity_in`](#architecturestair_riser_tread); limits: Parameters default to IBC 2021 1011.5.2, 1011.5.4; a project sets its own with checks.configureRules. | Stair riser height, tread depth and their uniformity in a flight, the floor slabs included (IBC 2021 1011.5.2, 1011.5.4) |
@@ -78,7 +79,7 @@ From an add-on.
 | `civil.esc_perimeter_control_missing` | error | 1 | `default`, `issue` | none | Disturbed area (LOD) exceeds threshold with no perimeter sediment control |
 | `civil.landscape_compliance` | warning | 1 | `default`, `issue` | none | Site parking lot landscaping area or peripheral buffer tree count below ordinance minimum |
 | `civil.swept_path_conflict` | error | 1 | `default`, `issue` | none | Vehicle swept-path envelope clips curb, island, parking bay, or building footprint |
-| `civil.swept_path_terrain` | error | 1 | `default`, `issue` | none | Vehicle exceeds a terrain limit or lacks ground coverage |
+| `civil.swept_path_terrain` | error | 2 | `default`, `issue` | none | Vehicle exceeds a terrain limit or lacks ground coverage |
 
 ## clearance
 
@@ -148,7 +149,7 @@ From an add-on.
 | `phantom-utility` | error | 1 | `default`, `issue` | none | A one-line draws a utility above equipment that isn't fed |
 | `ocpd-ignitable-material` | error | 1 | `default`, `issue` | none | A panel or other overcurrent device in or next to a clothes closet or laundry (NEC 240.24(D)) |
 | `aic-below-available` | error | 1 | `default`, `issue` | none | A panel whose interrupting rating is below the fault current available at it (NEC 110.9) |
-| `equipment-missing-disconnect` | warning | 1 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
+| `equipment-missing-disconnect` | warning | 2 | `default`, `issue` | none | Remote HVAC / motor equipment fed without a local disconnect within sight (NEC 440.14 / 430.102) |
 | `electrical.demand_area_review` | warning | 1 | `default`, `issue` | none | Review the floor area used for demand before issue |
 | `electrical.load_evidence` | warning | 1 | `default`, `issue` | none | Verify missing device and feeder loads before issue |
 | `conduit-bend-radius` | error | 1 | `default`, `issue` | none | Conduit or SE cable bend radius below minimum or unverifiable |
@@ -167,10 +168,11 @@ Built in.
 
 | Rule | Severity | Version | Runs in | Parameters | What it flags |
 | --- | --- | --- | --- | --- | --- |
-| `outside-building` | error | 5 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
-| `floating-equipment` | warning | 3 | `default`, `coordination`, `issue` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
+| `outside-building` | error | 6 | `default`, `coordination`, `issue` | none | Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building |
+| `floating-equipment` | warning | 4 | `default`, `coordination`, `issue` | none | Standing equipment above the surface under it (or its stated host and curb), or with nothing under it |
 | `buried-equipment` | warning | 1 | `default`, `coordination`, `issue` | none | Standing equipment sunk into the surface under it |
 | `no-host` | warning | 1 | `default`, `coordination`, `issue` | none | A ceiling air terminal with no ceiling at its height |
+| `lighting-control-plan-symbol` | warning | 1 | `default`, `coordination`, `issue` | none | A lighting control with no plan symbol at any detail level |
 
 ## process
 
@@ -212,6 +214,7 @@ Built in.
 | `open-run-end` | info | 1 | `default`, `issue` | none | An open duct or pipe end that has no modeled terminal |
 | `orphaned-fitting` | warning | 1 | `default`, `issue` | none | A fitting left with no live run or a dead branch takeoff on a trunk |
 | `system-without-terminals` | warning | 1 | `default`, `issue` | none | A duct system with equipment but no terminals (its CFM and pressure aren't meaningful) |
+| `parallel-supply-flow` | warning | 1 | `default`, `issue` | none | Stored pipe flow counts from one source on a shared supply header |
 | `zero-flow-terminal` | warning | 2 | `default`, `issue` | none | An air terminal with no airflow |
 | `open-validation-issue` | warning | 1 | `default`, `issue` | none | An open validation issue near the edit (it can block later saves that touch it) |
 | `unit-sanity` | warning | 1 | `default`, `issue` | none | A value outside any plausible range for its kind (often a unit mix-up) |
@@ -265,12 +268,19 @@ Built in.
 | `duct-rated-crossing` | warning | 2 | `default`, `issue` | none | A duct crosses a rated wall or smoke barrier with no damper there |
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
+| `energy-code-option-missing` | warning | 1 | `default`, `issue` | limits: the project's energy code of record: mechanical.energyCode(ctx), changed with mechanical.saveEnergyCode | A unit is past an energy-code threshold without the option it requires |
 | `control-point-no-device` | error | 1 | `default`, `issue` | none | A control point whose device or equipment section is gone |
 | `control-point-no-controller` | error | 1 | `default`, `issue` | none | A control point with no controller |
 | `control-terminal-used-twice` | error | 1 | `default`, `issue` | none | Two control points on one controller terminal |
 | `control-object-used-twice` | warning | 1 | `default`, `issue` | none | Two control points on one network object |
 | `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
 | `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
+| `sequence-step-reference-gone` | error | 1 | `default`, `issue` | none | A sequence step whose unit, section, point or device is gone |
+| `sequence-step-no-value` | warning | 1 | `default`, `issue` | none | A sequence step with a live value that is missing |
+| `sequence-alarm-no-value` | warning | 1 | `default`, `issue` | none | An alarm with no limit or delay |
+| `sequence-energy-humidity` | warning | 1 | `default`, `issue` | none | Dehumidification setpoint that differs from the unit's EnergyPlus run |
+| `sequence-energy-economizer` | warning | 1 | `default`, `issue` | none | Economizer limit that differs from the unit's EnergyPlus run |
+| `sequence-exhaust-over-outdoor` | warning | 1 | `default`, `issue` | none | Exhaust above outdoor air in a unit's design balance |
 | `connector-touching-not-joined` | warning | 1 | `default`, `issue` | none | Two open ends that touch and face each other but aren't joined |
 | `connector-shape-size-mismatch` | warning | 1 | `default`, `issue` | none | Two joined parts whose openings differ in shape or size, with no transition |
 | `connector-end-type-mismatch` | warning | 1 | `default`, `issue` | none | Joined ends whose end types don't join, or join only with a fitting that isn't there |

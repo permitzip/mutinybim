@@ -22,6 +22,7 @@ import {
   type Space,
   type Vec3,
 } from "@permitzip/bim-kernel";
+import { designHumidity, type DesignHumidity, moistAirBtuPerLb } from "./design-air";
 import { convert } from "@permitzip/bim-units";
 import {
   DEFAULT_COOLING_SETPOINT_C,
@@ -59,6 +60,7 @@ import {
   type IeccWallClass,
 } from "./code-limits";
 import { glazedWallFenestration } from "./epjson/glazed-wall";
+import { roomGainHours, roomGainSchedules, type RoomGainHours } from "./gain-schedules";
 
 /**
  * ASHRAE 90.1 / 183 / 62.1 Building Envelope & HVAC Load Basis extractor,
@@ -308,6 +310,8 @@ export interface SpaceLoadAssumptionRow {
   readonly oaSource: LoadAssumptionSource;
   readonly coolingSetpointF: number;
   readonly heatingSetpointF: number;
+  /** When its people, lights and equipment run, and whether the room, its unit or nothing says so. */
+  readonly gainHours: RoomGainHours;
 }
 
 export interface SolverProvenanceSummary {
@@ -329,6 +333,8 @@ export interface DesignDayBasisRow {
   readonly wetBulbF?: number;
   readonly dailyRangeF?: number;
   readonly enthalpyBtuPerLb?: number;
+  /** Authored humidity input used by the calculation, including its original SI precision. */
+  readonly humidity?: DesignHumidity;
   readonly windMph: number;
 }
 
@@ -850,16 +856,18 @@ function zoneNameForSpace(model: ModelState, spaceId: ElementId): string {
 }
 
 function summarizeDesignDay(cond: SiteDesignCondition, reportValue: typeof roundN): DesignDayBasisRow {
+  const humidity = designHumidity(cond);
   const windMs = cond.windSpeedMPerS ?? (cond.season.toLowerCase() === "winter" ? 4.9 : 3.4);
   return {
     id: cond.id,
+    ...(humidity ? { humidity } : {}),
     label: cond.label ?? cond.id,
     season: cond.season,
     basis: cond.basis ?? (cond.season.toLowerCase() === "winter" ? "heating_dry_bulb" : "cooling_dry_bulb"),
     dryBulbF: reportValue(cToF(cond.dryBulbC), 1),
     ...(cond.wetBulbC !== undefined ? { wetBulbF: reportValue(cToF(cond.wetBulbC), 1) } : {}),
     ...(cond.dailyRangeC !== undefined ? { dailyRangeF: roundN((cond.dailyRangeC * 9) / 5, 1) } : {}),
-    ...(cond.enthalpyKJPerKg !== undefined ? { enthalpyBtuPerLb: reportValue(cond.enthalpyKJPerKg * 0.4299226, 1) } : {}),
+    ...(cond.enthalpyKJPerKg !== undefined ? { enthalpyBtuPerLb: reportValue(moistAirBtuPerLb(cond.enthalpyKJPerKg), 1) } : {}),
     windMph: roundN(windMs * 2.23693629, 1),
   };
 }
@@ -1083,6 +1091,9 @@ export function extractThermalEnvelopeAndAssumptions(
 
   const surfaceDetails: EnvelopeSurfaceDetailRow[] = [];
   const spaceAssumptions: SpaceLoadAssumptionRow[] = [];
+  const roomGains = roomGainSchedules(model);
+  const summer = compiled.designConditions.find((day) => day.season === "summer");
+  const coolingDay = { month: summer?.month ?? 7, day: summer?.day ?? 21 };
   const nonConvexSpaceNames: string[] = [];
 
   for (const sp of filteredSpaces) {
@@ -1285,6 +1296,7 @@ export function extractThermalEnvelopeAndAssumptions(
         oaSource: loads.sources.outdoorAir,
         coolingSetpointF: reportValue(cToF(loads.coolingSetpointC ?? defaultCoolingSetpointC), 1),
         heatingSetpointF: reportValue(cToF(loads.heatingSetpointC ?? defaultHeatingSetpointC), 1),
+        gainHours: roomGainHours(roomGains, sp.spaceId, coolingDay),
       });
     }
   }

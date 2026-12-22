@@ -36,7 +36,6 @@ const round = (inches: number) => ({ shape: "round" as const, diameter: inches *
 export function showcaseRiserDatumRuns(model: ModelState): readonly Command[] {
   const top = levelElevationOf(model.elements, "L2") + 4 * FT;
   const at = pt(X0, Y0);
-  const tapMm = levelElevationOf(model.elements, RISER_DATUM_LEVEL) + RISER_DATUM_TAP_ABOVE_MM;
   return [
     {
       type: "route_run", idPrefix: RISER_DATUM_PREFIX, levelId: "L1", domain: "duct", size: round(12), system: SA, elevationMm: 7 * FT, riseStyle: "vertical",
@@ -44,6 +43,7 @@ export function showcaseRiserDatumRuns(model: ModelState): readonly Command[] {
       insulation: null,
       points: [pt(X0 - 10 * FT, Y0), at, { ...at, elevationMm: top }, pt(X0 + 10 * FT, Y0)],
     },
+    // The open end belongs to the ceiling datum. The riser through it belongs to Level 1.
     // The branch passes through a low barrier based at the ceiling datum
     // and above a short wall on Level 1. Both intersect its plan line.
     ...[
@@ -56,8 +56,12 @@ export function showcaseRiserDatumRuns(model: ModelState): readonly Command[] {
     })),
     // The riser's first plumb piece runs from 7 ft up to Level 2, through the datum.
     {
-      type: "route_run", idPrefix: RISER_DATUM_BRANCH, levelId: "L1", domain: "duct", size: round(8), system: SA, elevationMm: tapMm, insulation: null,
-      from: { kind: "run_branch", segmentId: `${RISER_DATUM_PREFIX}-s2` }, points: [at, pt(X0, Y0 + 8 * FT)],
+      type: "route_run", idPrefix: RISER_DATUM_BRANCH, levelId: RISER_DATUM_LEVEL, domain: "duct", size: round(8), system: SA, elevationMm: RISER_DATUM_TAP_ABOVE_MM, insulation: null,
+      points: [pt(X0, Y0 + 4 * FT), pt(X0, Y0 + 8 * FT)],
+    },
+    {
+      type: "connect_into", idPrefix: "m204-tap", into: `${RISER_DATUM_PREFIX}-s2`,
+      from: [{ elementId: `${RISER_DATUM_BRANCH}-s1`, port: "start" }],
     },
   ];
 }
@@ -130,6 +134,7 @@ export function showcaseRiserDatumSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "A 12\" round supply riser on Level 1 rises from 7 ft through the L1 Ceiling datum and Level 2. A riser is cut only where it passes a building story, so it is one piece from 7 ft up to Level 2 and a second piece above, each filed under the floor it runs through." }] },
         { runs: [{ text: "The 8\" branch is tapped 6\" above the L1 Ceiling datum line. Before #1251 every level line cut the riser, and the takeoff end clearance (11 13/16\") kept branches about a foot clear of each datum. A branch still keeps that clearance from the cut at Level 2." }] },
         { runs: [{ text: "Run rated-wall-elevations. The branch crosses the barrier on L1 Ceiling and clears the 7 ft wall on Level 1. Only the barrier needs a crossing review." }] },
+        { runs: [{ text: "Preview wall-rating-metadata. The temporary shaft wall needs rating data. The barrier here has a rating field." }] },
         { runs: [{ text: "Datums read from their names (ceiling, roof, U.S./B.O./T.O., TOS, BOS, beam, joist, truss, bearing) or from building.setBuildingStory, which also marks a datum-named level a story. The riser-datum-taps script demonstrates both." }] },
       ],
     },

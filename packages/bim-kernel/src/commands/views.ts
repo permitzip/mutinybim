@@ -22,6 +22,7 @@ import { viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints 
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
 import { SCHEDULE_AUTO_COUNT_FEATURE } from "../schedules/definition";
 import { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, listFilterValues, singleFilterValue } from "../schedules/filter-list";
+import { SCHEDULE_FOOTER_NOTE_MAX_LENGTH, SCHEDULE_FOOTER_NOTES_MAX_ITEMS } from "../schedules/engine/steps";
 import {
   CUT_PATTERNS,
   DEFAULT_CUT_HEIGHT_MM,
@@ -334,7 +335,7 @@ export const scheduleV2ObjectSchema = z
     presentation: z.discriminatedUnion("kind", [z.object({ kind: z.literal("list") }).strict(), z.object({ kind: z.literal("form"), template: z.string().trim().min(1).max(80), form: formScheduleSchema.optional() }).strict()]),
     display: z.object({ profile: z.string().trim().min(1).max(80).optional(), textSizeMm: z.number().min(1.5).max(6), emptyText: z.string().trim().max(60), graphics: sheetTableGraphicsSchema.optional() }).strict(),
     pins: z.array(z.object({ id: z.string().min(1).max(120), type: z.string().min(1).max(40).optional(), revision: z.number().int().min(1), contentHash: z.string().min(1).max(100), body: z.unknown() }).strict()).max(100).readonly().optional(),
-    footerNotes: z.array(z.string().trim().min(1).max(300)).max(20).readonly().optional(),
+    footerNotes: z.array(z.string().trim().min(1).max(SCHEDULE_FOOTER_NOTE_MAX_LENGTH)).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS).readonly().optional(),
   })
   .strict();
 
@@ -922,6 +923,43 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, tagsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
+}
+
+/** Numbers and titles are case-insensitive. Element IDs remain exact. */
+export function sheetReferenceKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+// Build only for callers resolving names. A different working model has a
+// different document index, so staged creates and renumbers cannot go stale.
+const sheetLookups = new WeakMap<DocumentIndex, { numbers: Map<string, Sheet[]>; titles: Map<string, Sheet[]> }>();
+
+/** IDs can contain whitespace. Try the saved value before trimming pasted input. */
+export function liveSheetById(model: Pick<ModelState, "elements">, ref: string): Sheet | undefined {
+  const exact = model.elements[ref];
+  if (exact?.kind === "sheet" && !exact.deleted) return exact;
+  if (ref.trim() === ref) return undefined;
+  const trimmed = model.elements[ref.trim()];
+  return trimmed?.kind === "sheet" && !trimmed.deleted ? trimmed : undefined;
+}
+
+/** Live ID, then number, then (only when requested) title. Return all matches
+ * at the winning priority so callers can refuse ambiguous legacy data. */
+export function sheetReferenceMatches(model: Pick<ModelState, "elements" | "connections">, ref: string, allowTitle = false): readonly Sheet[] {
+  const direct = liveSheetById(model, ref);
+  if (direct) return [direct];
+  const index = documentIndex(model);
+  let lookup = sheetLookups.get(index);
+  if (!lookup) {
+    lookup = { numbers: new Map(), titles: new Map() };
+    for (const sheet of index.sheets) {
+      pushTo(lookup.numbers, sheetReferenceKey(sheet.number), sheet);
+      pushTo(lookup.titles, sheetReferenceKey(sheet.title), sheet);
+    }
+    sheetLookups.set(index, lookup);
+  }
+  const key = sheetReferenceKey(ref);
+  return lookup.numbers.get(key) ?? (allowTitle ? lookup.titles.get(key) : undefined) ?? [];
 }
 
 const PLAN_TYPES: ReadonlySet<ViewElement["viewType"]> = new Set(["floor_plan", "ceiling_plan"]);
@@ -2784,8 +2822,8 @@ function uniqueViewName(index: DocumentIndex, wanted: string, except: ElementId 
 }
 
 function uniqueSheetNumber(index: DocumentIndex, wanted: string, except: ElementId | null): void {
-  const key = wanted.trim().toLowerCase();
-  const clash = index.sheets.find((s) => s.id !== except && s.number.trim().toLowerCase() === key);
+  const key = sheetReferenceKey(wanted);
+  const clash = index.sheets.find((s) => s.id !== except && sheetReferenceKey(s.number) === key);
   if (clash) fail(`Sheet ${clash.number} already exists. Pick another number.`, [clash.id], "already_exists");
 }
 
