@@ -35,11 +35,11 @@ export function showcaseIndirectOpenEndRuns(): readonly Command[] {
 export function showcaseIndirectOpenEndSheet(): readonly Command[] {
   return [
     {
-      type: "create_text_note", itemId: "note-p001-indirect-open", ownerId: "sheet-p001", at: { x: 782, y: 214 }, width: 105,
+      type: "create_text_note", itemId: "note-p001-indirect-open", ownerId: "sheet-p001", at: { x: 626, y: 171 }, width: 152,
       paragraphs: [
         { runs: [{ text: "OPEN ON PURPOSE", bold: true }] },
-        { runs: [{ text: "The 1-1/2\" indirect waste drop at the lower left stops 600 mm above the floor. Its lower end is marked open as designed, so open-run-end skips it. The upper end has no appliance and is still listed. The mark is not a finding that the air gap is right: plumbing.reviewIndirectWaste measures that." }] },
-        { runs: [{ text: "The indirect-waste-open-end script does the same in a demo copy." }] },
+        { runs: [{ text: "The lower end of the 1-1/2-inch indirect waste drop stops 600 mm above the floor. The upper end still needs an appliance connection." }] },
+        { runs: [{ text: "Verify the receptor location and air gap separately with plumbing.reviewIndirectWaste. See the indirect-waste-open-end example." }] },
       ],
     },
   ];
