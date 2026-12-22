@@ -151,6 +151,16 @@ it("keeps the nameplate for reference and gives no verdict, in either unit syste
   expect(print(metric)).not.toMatch(/°F|Btu|CFM|cfm|ft²|\btons?\b/);
 });
 
+it("says placed equipment isn't counted where the room's use sets the equipment heat", () => {
+  const model = building();
+  const sp1 = asElementId("sp-1");
+  const space = model.elements[sp1];
+  if (space?.kind !== "space") throw new Error("sp-1");
+  const office = { ...model, elements: { ...model.elements, [sp1]: { ...space, use: { useId: "office_space" } as never } } };
+  expect(topics(report(office), "plug_loads").find((i) => i.message.includes("server racks"))?.where).toEqual(["101 Room 1"]);
+  expect(topics(report(model), "plug_loads").some((i) => i.message.includes("server racks"))).toBe(false);
+});
+
 it("says why a unit's coil load can't be worked, and still shows what its rooms need at one hour", () => {
   const model = building({ tons: 10, airPath: false });
   const r = report(model);

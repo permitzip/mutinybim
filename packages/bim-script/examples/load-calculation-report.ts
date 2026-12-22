@@ -27,7 +27,7 @@ export default defineScript({
   notes: { publicNote: "Added a load calculation report sheet: unit peaks, room loads and the inputs to confirm." },
   reads: { all: true, calc: ["mech.load_calculation_report"] },
   parameters: {
-    sheet_number: { type: "string", label: "Number of the new sheet", default: "M-390" },
+    sheet_number: { type: "text", label: "Number of the new sheet", default: "M-390" },
   },
   run(ctx, { sheet_number }) {
     ctx.label("Load calculation report");

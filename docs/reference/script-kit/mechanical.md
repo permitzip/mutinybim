@@ -833,7 +833,7 @@ One load calculation report as data: each unit's coil load at its own peak hour 
 loadCalculationReport(ctx: ScriptContext, spec?: LoadCalculationReportSpec): LoadCalculationReportResult
 ```
 
-Topics: mechanical, hvac, load calculation report, load report, loads, manual n, block load, room loads, cooling, heating, assumptions, load summary, equipment sizing, submittal, saved loads out of date
+Topics: mechanical, hvac, load calculation report, load report, loads, manual n, block load, room loads, cooling, heating, assumptions, load summary, equipment sizing, submittal, saved loads out of date, what the load calculation assumed, inputs to confirm
 
 <details><summary>Example script</summary>
 

@@ -279,6 +279,8 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   assumed("people", (r) => r.occupantSource, "No occupancy is given, so a general office density is assumed.");
   assumed("lighting", (r) => r.lightingSource, "No lighting power is given, so a general office value is assumed.");
   assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed.");
+  const typical = env.spaceAssumptions.filter((r) => r.equipmentSource === "space_use").map((r) => labelOf(r.spaceId));
+  if (typical.length > 0) add("plug_loads", "Equipment heat is the typical value for the room's use. Heat from equipment placed in the room, such as server racks or kitchen equipment, isn't counted. Add it to the room.", typical);
   assumed("outdoor_air", (r) => r.oaSource, `No outdoor air rate is given, so ${metric ? "2.4 L/s per person plus 0.3 L/s per m²" : "5 cfm per person plus 0.06 cfm per ft²"} is assumed.`);
   const leaky = env.spaceAssumptions.filter((r) => r.infiltrationSource === "ashrae_default" && r.infiltrationAch > 0);
   if (leaky[0]) add("infiltration", `No air leakage is given, so ${leaky[0].infiltrationAch} air changes per hour is assumed. No standard states this value: confirm it for the building.`, leaky.map((r) => labelOf(r.spaceId)));
