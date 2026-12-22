@@ -350,8 +350,8 @@ export class ApprovalBook {
    * was still waiting: applied, or not (with why). Without this the page would
    * say "applying it now" for good.
    */
-  async settle(userId: string, id: string, applied: boolean, outcome: string): Promise<void> {
-    if (this.applying.has(id)) await this.recordEnd(userId, id, { applied, words: outcome });
+  async settle(userId: string, id: string, applied: boolean, outcome: string, unconfirmed?: true): Promise<void> {
+    if (this.applying.has(id)) await this.recordEnd(userId, id, { applied, words: outcome, ...(unconfirmed ? { unconfirmed } : {}) });
   }
 
   /** A retry of a request the person already approved on the page: used once. */

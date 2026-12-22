@@ -341,7 +341,7 @@ test("every change asks first: the assistant's own box, or the approvals page; a
   await plain.close();
 }, 30_000);
 
-test("a change approved as the assistant's call stops waiting still lands, once, and its page says so", async () => {
+test.each([false, true])("a change approved as the call stops waiting respects the originating grant (revoked: %s)", async revoked => {
   const cookie = await signUp("sam@example.com", "Sam Example");
   const modelId = await makeModel(cookie, "Sample Warehouse");
   const { access } = await signInAssistant(cookie);
@@ -367,11 +367,38 @@ test("a change approved as the assistant's call stops waiting still lands, once,
   const approved = post(`/approvals/${id}`, { decision: "approve" }, cookie);
   await recorded.promise;
   expect(textOf(await call)).toContain("awaiting_approval");
+  if (revoked) {
+    await fetch(`${base}/oauth/revoke`, { method: "POST", body: new URLSearchParams({ token: access }) });
+    await signInAssistant(cookie); // A new connection under the same name cannot inherit the old request.
+  }
   answer.resolve();
-  expect(await (await approved).text()).toContain("Approved and applied");
-  expect(await (await fetch(`${base}/approvals/${id}`, { headers: { cookie } })).text()).toContain("Approved and applied");
-  expect(await levels()).toBe(2);
+  const words = revoked ? "disconnected" : "Approved and applied";
+  expect(await (await approved).text()).toContain(words);
+  expect(await (await fetch(`${base}/approvals/${id}`, { headers: { cookie } })).text()).toContain(words);
+  expect(await levels()).toBe(revoked ? 1 : 2);
   await plain.close();
+}, 30_000);
+
+test("a direct edit rechecks the assistant grant when the page answers a waiting call", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const { access } = await signInAssistant(cookie);
+  const user = await app!.db.userByEmail("sam@example.com");
+  const client = await connect(access, `/packs/${EDIT_FAMILY}/mcp`);
+  try {
+    const call = client.callTool({ name: "bim_create_level", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, name: "Level 2", elevation_ft: 12 } });
+    let id: string | undefined;
+    for (let i = 0; i < 40 && !id; i++) {
+      await new Promise(r => setTimeout(r, 50));
+      id = (await (await fetch(`${base}/approvals`, { headers: { cookie } })).text()).match(/ action="\/approvals\/([0-9a-f-]{36})"/)?.[1];
+    }
+    expect(id).toBeTruthy();
+    await app!.db.deleteAssistantGrantsOf(user!.id);
+    await post(`/approvals/${id}`, { decision: "approve" }, cookie);
+    const result = await call;
+    expect(textOf(result)).toContain("disconnected");
+    expect(Object.values((await app!.models.head(modelId)).elements).filter(e => e.kind === "level")).toHaveLength(1);
+  } finally { await client.close(); }
 }, 30_000);
 
 test("a waiting change shows on every signed-in page and to the editor, only to its person, and reads Applied once it landed", async () => {

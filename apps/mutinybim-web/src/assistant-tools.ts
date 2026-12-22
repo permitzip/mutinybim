@@ -40,7 +40,7 @@ import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { ElicitResultSchema, isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import { ElicitResultSchema, isInitializeRequest, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { canonicalJson, parseBranchModelId, type Command } from "@permitzip/bim-kernel";
 import { approvalIoFromRequest, branchRuleApplies, createActiveBranchStore, createApplyLedger, createBimToolServer, exportScriptRequests, familySlug, listSessionBranches, LOCAL_SCHEMAS, MERGE_REVIEWS_UNAVAILABLE_MESSAGE, PACK_CONTROL_TOOL, parseKeptScript, printPdfsApart, readKeptScript, renderViewsApart, sessionBranchActions, type ApprovalDecision, type BranchActions, type BranchProposalInfo, type ApprovalGate, type ApprovalIo, type CoreSchemas, type BimToolHost, type PinnedSheetAccess, type ResolveBimCaller, type ScriptAnalysisRunner, type ScriptPreviewStore, type ScriptRunnerHost, type ToolCallWrapper, type PresentationRenderer } from "@permitzip/bim-mcp";
 import { localCaller, localModelAccess, MemoryScriptLibrary, type LocalModelServer } from "@permitzip/bim-mcp/local";
@@ -131,6 +131,7 @@ const LINKED_GATED = new Set(["bim_apply_output", "bim_save_part_type"]);
 
 /** What lands when the person approves a linked change after its tool call returned. */
 interface ForwardLanding {
+  readonly grantId: string;
   readonly forward: { readonly alias: string; readonly tool: string; readonly args: Record<string, unknown> };
 }
 
@@ -284,10 +285,11 @@ function isPendingAnswer(result: unknown): boolean {
   }
 }
 
+const DISCONNECTED = "This assistant was disconnected while awaiting approval.";
 const NOT_APPLIED_STATUSES = new Set(["refused", "conflict", "not_approved", "stale_preview", "has_issues", "stopped", "not_saved_yet"]);
 
 /** Why a tool call's answer says nothing landed, or null when it landed. */
-function notApplied(result: unknown): { readonly reason: string; readonly unconfirmed?: true } | null {
+function notApplied(result: unknown, linked = false): { readonly reason: string; readonly unconfirmed?: true } | null {
   if (typeof result !== "object" || result === null) return null;
   const answer = result as { readonly content?: readonly { type: string; text?: string }[]; readonly isError?: boolean };
   const text = (answer.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(" ");
@@ -303,13 +305,22 @@ function notApplied(result: unknown): { readonly reason: string; readonly unconf
   const status = said?.status;
   const message = said?.message;
   const refused = answer.isError === true || said?.nothing_changed === true || (typeof status === "string" && NOT_APPLIED_STATUSES.has(status));
-  if (!refused) return null;
+  // These two linked write tools return a status. A dropped reply or an
+  // unfamiliar response cannot establish success, nor that a retry is safe.
+  if (linked) {
+    if (said?.code === "host_unavailable" || isPendingAnswer(result) || status === "partly_saved") {
+      return { reason: "The host did not confirm the full change.", unconfirmed: true };
+    }
+    if (!refused && status !== "failed") {
+      return status === "saved" || status === "ok" ? null : { reason: "No confirmation from the host.", unconfirmed: true };
+    }
+  } else if (!refused) return null;
   const why = typeof message === "string" ? message : text;
   return { reason: why.slice(0, 400) || "the model didn't take it", ...(status === "not_saved_yet" ? { unconfirmed: true } : {}) };
 }
 
 function editOutcome(result: AgentEditResult): LandingOutcome {
-  return { applied: result.status === "saved" || result.status === "not_saved_yet", words: editWords(result) };
+  return { applied: result.status === "saved", words: editWords(result), ...(result.status === "not_saved_yet" ? { unconfirmed: true } : {}) };
 }
 
 function editWords(result: AgentEditResult): string {
@@ -332,6 +343,7 @@ interface Session {
 
 /** What lands when the person approves an edit after its tool call returned. */
 interface Landing {
+  readonly grantId: string;
   readonly command: Command;
   readonly idempotencyKey: string;
   readonly baseRevision?: number;
@@ -570,6 +582,13 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     return { answer: "approved", item };
   }
 
+  /** This edit has its own receipt. Do not overwrite it with the outer tool's
+   * generic result if the database is still retrying the first write. */
+  async function settleEdit(userId: string, id: string, ended: LandingOutcome): Promise<void> {
+    approvedInCall.getStore()?.delete(id);
+    await approvals.settle(userId, id, ended.applied, ended.words, ended.unconfirmed);
+  }
+
   /** Scripts the assistant sent, kept in the account database: an id still works after a restart and in the person's other sessions. */
   function keptScriptsOf(person: UserRow): ScriptPreviewStore {
     return {
@@ -663,14 +682,15 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             const no = (code: string, message: string): AgentEditResult => ({ status: "refused", code, message: message.replace(/,? so nothing was changed/, "").replace(/\.$/, ""), elementIds: [], latestRevision: session.revision() });
             if (!now) return no("forbidden", NOT_YOURS);
             if (now.access === "view") return no("forbidden", viewOnlyWords(now.model.name));
-            const landing: Landing = { command, idempotencyKey: opts.idempotencyKey, ...(opts.baseRevision !== undefined ? { baseRevision: opts.baseRevision } : {}) };
+            const landing: Landing = { grantId: grant.grantId, command, idempotencyKey: opts.idempotencyKey, ...(opts.baseRevision !== undefined ? { baseRevision: opts.baseRevision } : {}) };
             const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: now.model.name, summary: commandSummary(command), details: commandDetails(command), kind: "edit", key: null, landing });
             if (asked.answer === "approved") {
+              const current = await accessTo(modelId);
+              if (!current) return no("forbidden", NOT_YOURS);
+              if (current.access === "view") return no("forbidden", viewOnlyWords(current.model.name));
+              if (!await db.assistantGrantExists(grant.grantId)) return no("forbidden", DISCONNECTED);
               const result = await send(command, opts);
-              if (asked.item) {
-                const ended = editOutcome(result);
-                await approvals.settle(person.id, asked.item.id, ended.applied, ended.words);
-              }
+              if (asked.item) await settleEdit(person.id, asked.item.id, editOutcome(result));
               return result;
             }
             if (asked.answer === "declined") return no("not_approved", `${person.display_name} declined it`);
@@ -1022,6 +1042,27 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     };
   }
 
+  /** Both the waiting call and the page recheck permission inside the same per-person queue. */
+  function forwardApproved(person: UserRow, landing: ForwardLanding, who: { agentName: string; runId: string }): Promise<CallToolResult> {
+    const { alias, tool, args } = landing.forward;
+    return inTurn(person.id, async () => {
+      const linked = options.linked;
+      const row = await linked?.byAlias(person.id, alias);
+      const refuse = (message: string): CallToolResult => ({
+        isError: true, content: [{ type: "text", text: JSON.stringify({ status: "refused", code: "forbidden", message, model_id: alias }) }],
+      });
+      if (!linked || !row?.can_edit) return refuse("You no longer have edit access to that linked model.");
+      if (!await db.assistantGrantExists(landing.grantId)) return refuse(DISCONNECTED);
+      return linked.call(person, row, tool, args, who).catch((err: unknown) => linkedRefusal(err, alias));
+    });
+  }
+
+  function linkedOutcome(result: CallToolResult, hostName: string): LandingOutcome {
+    const why = notApplied(result, true);
+    if (why?.unconfirmed) return { applied: false, unconfirmed: true, words: `Approved, but ${hostName} hasn't confirmed it yet. Check the model there before asking again.` };
+    return why ? { applied: false, words: `Approved, but ${hostName} didn't apply it: ${why.reason}` } : { applied: true, words: `Approved and applied in ${hostName}.` };
+  }
+
   /** Lands an edit the person approved on the page after its tool call returned (also after a restart). */
   approvals.setLander(async (item) => {
     const person = await db.userById(item.userId);
@@ -1029,18 +1070,19 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     if (!person) return no("That account is gone, so nothing changed.");
     const noteResult = await options.landNotePublication?.(item, person);
     if (noteResult) return noteResult;
+    // An older stored edit without a connection ID cannot prove that its sender still has permission.
+    if (!item.landing || typeof item.landing !== "object" || !("grantId" in item.landing) || typeof item.landing.grantId !== "string") {
+      return no("This request predates connection checks. Nothing changed. Ask your assistant for a new preview.");
+    }
     if (isForwardLanding(item.landing)) {
-      const { alias, tool, args } = item.landing.forward;
+      const { alias } = item.landing.forward;
       const row = options.linked ? await options.linked.byAlias(person.id, alias) : null;
       const provider = row ? options.linked?.provider(row.provider) : null;
       if (!row || !provider || !options.linked) return no("That linked model isn't available to you any more, so nothing changed.");
       const hostName = provider.label.replace(/^Log in with /i, "");
       if (!row.can_edit) return no(`You can only view “${row.label}” in ${hostName}, so nothing changed.`);
-      const linked = options.linked;
-      const result = await inTurn(person.id, () => linked.call(person, row, tool, args, { agentName: item.clientName, runId: `web-approved-${randomUUID().slice(0, 8)}` }).catch((err: unknown) => linkedRefusal(err, alias)));
-      const why = notApplied(result);
-      if (isPendingAnswer(result) || why?.unconfirmed) return { applied: false, unconfirmed: true, words: `Approved, but ${hostName} hasn't confirmed it yet. Check the model there before asking again.` };
-      return why ? no(`Approved, but ${hostName} didn't apply it: ${why.reason}`) : { applied: true, words: `Approved and applied in ${hostName}.` };
+      const result = await forwardApproved(person, item.landing, { agentName: item.clientName, runId: `web-approved-${randomUUID().slice(0, 8)}` });
+      return linkedOutcome(result, hostName);
     }
     if (!isLanding(item.landing)) throw new Error("the approved change wasn't kept in a form that can be applied");
     const found = await accessToCopy(person.id, item.modelId);
@@ -1051,7 +1093,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const who = await localCaller({ server: personModelServer(person, agentActorId(person.id, runId), ownModelIds), person: person.id, runId, agentName: item.clientName })({}, "", true);
     const session = await who.open(item.modelId, undefined);
     try {
-      const { command, idempotencyKey, baseRevision } = item.landing;
+      const { grantId, command, idempotencyKey, baseRevision } = item.landing;
+      if (!await db.assistantGrantExists(grantId)) return no(DISCONNECTED);
       return editOutcome(await session.edit(command, { idempotencyKey, ...(baseRevision !== undefined ? { baseRevision } : {}) }));
     } finally {
       session.close();
@@ -1070,7 +1113,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
   }
 
   /** Answers a core tool call that names a linked model; every other call goes on as it is. */
-  function linkedRouter(person: UserRow, grant: { readonly clientName: string }, runId: string, server: () => McpServer): ToolCallWrapper | undefined {
+  function linkedRouter(person: UserRow, grant: AssistantGrant, runId: string, server: () => McpServer): ToolCallWrapper | undefined {
     const linked = options.linked;
     if (!linked) return undefined;
     const refusedLinked = (code: string, message: string, modelId: string) => ({ content: [{ type: "text" as const, text: JSON.stringify({ status: "refused", code, message, element_ids: [], model_id: modelId }) }], isError: true });
@@ -1091,12 +1134,16 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const forward = () => linked.call(person, row, name, given, who).catch((err: unknown) => linkedRefusal(err, modelId));
         if (LINKED_FORWARDED.has(name)) return name === "bim_run_script" || name === "bim_check_output" ? inTurn(person.id, forward) : forward();
         if (!row.can_edit) return refusedLinked("forbidden", `You can only view “${row.label}” in ${hostName}, so nothing was changed. Ask a project lead there for edit access.`, modelId);
-        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: row.label, summary: linkedChangeSummary(name, given), details: linkedChangeDetails(given), kind: "edit", key: null, landing: { forward: { alias: row.alias_id, tool: name, args: given } } });
+        const landing: ForwardLanding = { grantId: grant.grantId, forward: { alias: row.alias_id, tool: name, args: given } };
+        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: row.label, summary: linkedChangeSummary(name, given), details: linkedChangeDetails(given), kind: "edit", key: null, landing });
         if (asked.answer === "declined") return refusedLinked("not_approved", `${person.display_name} declined it. Nothing changed.`, modelId);
         if (asked.answer === "waiting") {
           return refusedLinked("awaiting_approval", `Waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link: it lands the moment they press Approve (within 30 minutes), so don't send it again. Nothing changed yet.`, modelId);
         }
-        return inTurn(person.id, forward);
+        const result = await forwardApproved(person, landing, who);
+        // A remote pending answer has no local apply ledger to settle the page later.
+        if (asked.item) await settleEdit(person.id, asked.item.id, linkedOutcome(result, hostName));
+        return result;
       }) as never;
   }
 
