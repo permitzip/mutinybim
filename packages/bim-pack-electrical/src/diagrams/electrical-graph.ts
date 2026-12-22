@@ -1,7 +1,7 @@
 import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, type ServiceLink, formatFieldTemplate, resolveField, type OneLineTextLine, type BimElement, type ElementId, type PartInstance, type PartTypeElement, DEFAULT_DIAGRAM_LABELS, type DiagramHints, type DiagramLabelKind, type DiagramEdge, type DiagramGraph, type DiagramNode, type DiagramWarning } from "@permitzip/bim-kernel";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
-import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
+import { estimatedFeederLengthFt, faultCurrentAt, faultCurrentKA, type FeederLengthMode } from "../calc/fault-current";
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { feederEdgeLabels, voltageSystemText } from "../fields/electrical-resolver";
@@ -181,7 +181,7 @@ export function afcLine(elements: Elements, partId: string, lengthMode?: FeederL
   const node = faultCurrentAt(elements, partId, lengthMode ? { lengthMode } : undefined);
   if (!node) return null;
   if (node.availableA !== null) {
-    return `AFC ${Math.round(node.availableA) / 1000} kA`;
+    return `AFC ${faultCurrentKA(node.availableA)} kA`;
   }
   // No value anywhere upstream: the service needs the utility's figure; otherwise a step on the way is missing.
   return node.trail.length === 0 ? "AFC: utility value needed" : "AFC: not known (see Fault current)";

@@ -11,7 +11,7 @@
  * On round 11's code the one-line never printed fault current.
  */
 import { type ParamDef, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { electricalDiagramGraph, faultCurrentAt } from "@permitzip/bim-pack-electrical";
+import { electricalDiagramGraph, faultCurrentAt, faultCurrentSummary, oneLineSpecFromModel } from "@permitzip/bim-pack-electrical";
 import { Building, distributionType, referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const num = (name: string, label: string): ParamDef => ({ name, label, kind: "number", unit: "a", min: 0 });
@@ -60,6 +60,17 @@ describe("e12: available fault current on the one-line", () => {
     const { elements } = serviceWithUtilityValue(availableA, ratingA).head;
     expect(faultCurrentAt(elements, "mdp")).toMatchObject({ availableA, ratingA, passes });
     expect(linesOf(electricalDiagramGraph(elements, { faultCurrent: true }), "mdp")).toContain(text);
+  });
+
+  it.each([21_999, 21.999])("prints the same rating for %s without hiding a one-amp shortfall", (rating) => {
+    const model = serviceWithUtilityValue(22_000, rating).head;
+    const node = faultCurrentAt(model.elements, "mdp");
+    if (!node) throw new Error("missing fault current");
+    expect(node.passes).toBe(false);
+    expect(linesOf(electricalDiagramGraph(model.elements, { faultCurrent: true }), "mdp").join(" ")).toContain("21.999 KAIC");
+    expect(faultCurrentSummary(node)).toContain("21.999 kAIC");
+    const ratings = oneLineSpecFromModel(model).spec?.roots.flatMap((root) => root.ratings ?? []);
+    expect(ratings).toEqual(expect.arrayContaining([expect.stringContaining("21.999 kAIC")]));
   });
 
   it("never prints a blank: with no utility value it says what is needed", () => {
