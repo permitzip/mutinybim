@@ -68,6 +68,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "structural-load-criteria", title: "Read Structural project load criteria", fixture: "showcase",
     builds: "Reads the saved Structural Project gravity criteria by stable model level ID, including classification evidence, source, and explicit unset versus zero values. The records are not applied to model loads or analysis.",
     topics: ["structural", "structural load criteria", "gravity", "superimposed dead load", "floor live load", "roof live load", "snow load", "equipment allowance", "level id", "psf", "unset", "zero", "source", "ctx.read", "MCP"] },
+  { name: "equipment-curb", title: "Stand a water heater on a curb over a slab",
+    builds: "Two water heaters on a floor slab: DEMO-WH-1 on the slab, DEMO-WH-2 on an 18 in. stand (equipment.place with onSlab and curb), then equipment.setHost lowers the stand to 12 in. and takes DEMO-WH-1 off the slab. States how high a unit stands; not what holds it up.",
+    topics: ["curb", "stand", "equipment stand", "water heater", "raised equipment", "onSlab", "setHost", "set_part_host", "slab host", "seat on slab"] },
   { name: "structural-equipment-weight", title: "Check a rooftop unit weight with curb and net concrete fill", fixture: "showcase",
     builds: "Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.",
     topics: ["structural", "equipment weight", "RTU", "curb", "concrete fill", "gravity", "read only"] },
@@ -849,6 +852,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Fire-alarm panel, devices and circuits",
     builds: "Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.",
     topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
+  },
+  {
+    name: "fire-alarm-power",
+    title: "Fire-alarm loads, voltage drop and battery",
+    builds: "Checks a sample alarm panel battery and DC voltage drop, then adds an unrated detector. Missing current leaves the final panel load unknown. No listing or code check.",
+    topics: ["fire alarm", "fire-alarm power", "standby current", "alarm current", "voltage drop", "DC", "battery", "amp-hours", "NAC", "SLC", "fire_alarm.loads", "fire_alarm.voltage_drop", "fire_alarm.battery", "add-on read"],
   },
   {
     name: "standby-sources",
