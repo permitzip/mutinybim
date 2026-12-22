@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { lengthText, sectionProperties, type SectionPoint, type UnitSystem } from "@permitzip/bim-kernel";
+import { lengthText, sectionProperties, symmetricISectionOutline, type SectionPoint, type UnitSystem } from "@permitzip/bim-kernel";
 import { qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
 import { z } from "zod";
 import type { WideFlangeSection } from "./sections";
@@ -79,15 +79,13 @@ const storedDefinition = z.looseObject({
 
 /** An I section's corners from its plates, mm: centred across `x`, its top at `y = 0`. No root fillets. */
 export function wideFlangeOutline(sec: Pick<WideFlangeSection, "depth" | "flangeWidth" | "webThickness" | "flangeThickness">): readonly SectionPoint[] {
-  const b = to(sec.flangeWidth, "mm") / 2;
-  const w = to(sec.webThickness, "mm") / 2;
-  const d = to(sec.depth, "mm");
-  const t = to(sec.flangeThickness, "mm");
-  return [
-    { x: -b, y: 0 }, { x: -b, y: -t }, { x: -w, y: -t }, { x: -w, y: t - d },
-    { x: -b, y: t - d }, { x: -b, y: -d }, { x: b, y: -d }, { x: b, y: t - d },
-    { x: w, y: t - d }, { x: w, y: -t }, { x: b, y: -t }, { x: b, y: 0 },
-  ];
+  const depthMm = to(sec.depth, "mm");
+  const outline = symmetricISectionOutline({
+    widthMm: to(sec.flangeWidth, "mm"), depthMm, webMm: to(sec.webThickness, "mm"), flangeMm: to(sec.flangeThickness, "mm"),
+  });
+  // Both the catalogue and sectionDefinitionProblem validate the plate dimensions before use.
+  if (!outline) throw new RangeError("Invalid wide-flange dimensions");
+  return outline.map(({ x, y }) => ({ x, y: y - depthMm / 2 }));
 }
 
 const shown = (v: number): string => String(Number(v.toPrecision(3)));
