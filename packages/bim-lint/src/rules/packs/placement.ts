@@ -11,7 +11,7 @@ import type { RuleContext, RuleDef } from "../registry";
 /**
  * Where equipment sits against the building: inside it, on something, not
  * sunk into it (bug log #27). Surfaces are linked slabs, roofs and spaces
- * plus our own slabs, rooms and the roofs and decks add-ons draw (read through
+ * plus our own slabs, rooms, spaces and the roofs and decks add-ons draw (read through
  * their `kernel.surface_face` rows, as `surfacesAt` reads them). With no
  * surfaces near a part's height there is nothing to compare with, and these
  * rules stay quiet rather than guess.
@@ -164,7 +164,7 @@ function hostUnder(ctx: RuleContext, p: Placed): Surface | "lower" | null {
 export const placementRules: readonly RuleDef[] = [
   {
     id: "outside-building",
-    version: 5,
+    version: 6,
     pack: "placement",
     severity: "error",
     title: "Equipment outside the modeled footprint: over or under no slab, roof, space or room of the building",
@@ -220,12 +220,13 @@ export const placementRules: readonly RuleDef[] = [
   },
   {
     id: "floating-equipment",
-    version: 3,
+    version: 4,
     pack: "placement",
     severity: "warning",
     title: "Standing equipment above the surface under it (or its stated host and curb), or with nothing under it",
     scope: "element",
     kinds: ["part"],
+    reads: ["space"],
     run: (ctx, el) => {
       const hosted = hostFinding(ctx, el);
       if (hosted !== undefined) {
