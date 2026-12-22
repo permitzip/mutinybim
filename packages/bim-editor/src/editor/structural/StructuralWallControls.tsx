@@ -128,7 +128,7 @@ export function StructuralWallControls({ model, selectedIds, canEdit, onSubmit }
             const t = v.trim()
             if (t === '') return write({ [WALL_FC_KEY]: null }, "Clear f'c")
             const n = Number(t)
-            if (!Number.isFinite(n) || n <= 0) return setProblem(`Enter a positive strength in ${stressUnit} or leave it blank.`)
+            if (!Number.isFinite(n) || n <= 0) return setProblem(`Enter a strength in ${stressUnit} above zero or leave it blank.`)
             write({ [WALL_FC_KEY]: convert(n, stressUnit, 'psi') }, "Set f'c")
           }} />
         <ValueInput id="struct-wall-reinf" label="Reinforcement notes" placeholder="None" value={text(WALL_REINF_NOTES_KEY)} disabled={!canEdit} description="Typed by you, as the engineer states it. No bars or spacing are suggested." onApply={typed(WALL_REINF_NOTES_KEY, 'the reinforcement notes')} />
