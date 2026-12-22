@@ -7,7 +7,7 @@
  *
  * Fails on the code before it: the classes, their values, the footing's top face, the planners and the lint rule did not exist.
  */
-import { DEFAULT_SETTINGS, asElementId, executeCommand, measureElement, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asElementId, executeCommand, measureElement, surfaceFaceKinds, surfaceFaceRow, takeoffTotals, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { buildClassIndex, activeClassRegistry } from "@permitzip/bim-kernel/registry";
 import { installedFirstPartyPacks, PackSet, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import {
@@ -97,6 +97,10 @@ describe("a stem wall over a continuous footing", () => {
       const w = el("w1", m);
       if (w.kind !== "wall" || w.placement?.kind !== "line") throw new Error("not a wall");
       expect(w.classId).toBe("struct.stem_wall");
+      // A named support can carry this wall without turning every component into a building floor.
+      expect(surfaceFaceKinds()).not.toContain(el("cf1", m).kind);
+      expect(surfaceFaceRow(el("cf1", m).kind)).toBeNull();
+      expect(surfaceFaceKinds()).toContain("slab");
       expect(w.thickness).toBeCloseTo(10 * IN, 6);
       expect(w.thickness).toBeLessThan(24 * IN);
       expect(w.height).toBeCloseTo(3 * FT, 6);

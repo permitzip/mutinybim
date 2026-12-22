@@ -13,6 +13,7 @@ export const FOOTING_SURFACE_FACE_ROW: SurfaceFaceRow = {
   kind: "component",
   label: "Footing",
   role: "structure",
+  bindingOnly: true,
   footprint: (el) => (isWallFooting(el) ? footingPlanOutline(el) : null),
   faceAt(el, elements) {
     if (!isWallFooting(el)) return null;
