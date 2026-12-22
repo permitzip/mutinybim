@@ -123,7 +123,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(beams(landImport(emptyModel(), back.records).model)).toHaveLength(2);
   });
 
-  it("lands the campus and example beams on their original axes, including the edited ends on S-522", () => {
+  it("lands the campus and example beams on their original axes, including the edited ends on S-522 and copied bay on S-532", () => {
     const model = createShowcaseDemoModel("beam-body-showcase");
     // Sixteen precast beams keep their profiles as linked meshes (#1217), including the S-507 tee and S-601 pocket girder.
     // S-503's two RB24/16 tie beams are plain beams (a type that names the section) and go out as boxes.
@@ -139,7 +139,9 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     expect(example.map((beam) => beam.id).sort()).toEqual(["s509-g1", "s509-g2", "s509-g3", "s509-g4"]);
     const edited = level.filter((beam) => beam.id.startsWith("s522-"));
     expect(edited.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(level.length - example.length - edited.length).toBe(84);
+    const moved = level.filter((beam) => beam.id.startsWith("s532-"));
+    expect(moved.map((beam) => beam.id).sort()).toEqual(["s532-girder", "s532-girder2"]);
+    expect(level.length - example.length - edited.length - moved.length).toBe(84);
     const { back, of, out, file } = roundTrip(model);
     // Match by GlobalId. A tee that vanished or was replaced by a box must fail even if another mesh took its place.
     const meshes = beams(model).filter((b) => b.classId === "struct.beam_precast");
@@ -165,7 +167,7 @@ describe("exportIfc: a level beam's body runs along the beam (#258 item 11)", ()
     if (ratios?.kind !== "list" || ratios.items[1]?.kind !== "number") throw new Error("Missing fall direction");
     expect(ratios.items[1].value * sweepLength).toBeCloseTo(-305, 2);
     expect(of(edge)).toBeUndefined();
-    for (const beam of edited) {
+    for (const beam of [...edited, ...moved]) {
       const product = products.get(out.report.globalIds[beam.id] ?? "");
       if (!product) throw new Error(`${beam.id} was not written`);
       const solid = extrusionOf(file, product);
