@@ -1778,13 +1778,30 @@ export const MERGE_INTO_CONFLICTS_SHOWN = 25;
  */
 export function mergeConflictFields(all: readonly MergeConflict[]) {
   const conflicts = summarizeMergeConflicts(all.slice(0, MERGE_INTO_CONFLICTS_SHOWN));
-  return { conflicts, ...(all.length > conflicts.length ? { conflicts_count: all.length } : {}) };
+  if (all.length <= conflicts.length) return { conflicts };
+
+  // Multiple conflicts can name one element. A connection may need a model
+  // edit, so neither count is the number of resolution entries to submit.
+  const ids = new Set<string>();
+  const kinds = new Map<string, number>();
+  for (const conflict of all) {
+    ids.add(conflict.elementId);
+    const kind = conflict.kind ?? "unspecified";
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+  }
+  return {
+    conflicts, conflicts_count: all.length, conflict_element_id_count: ids.size,
+    conflicts_by_kind: Object.fromEntries(kinds),
+  };
 }
 
 export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_into" }>["result"]) {
   const cut = <T>(name: string, list: readonly T[], shown: number): Record<string, unknown> =>
     list.length <= shown ? { [name]: list } : { [name]: list.slice(0, shown), [`${name}_count`]: list.length };
   const conflicts = r.conflicts.slice(0, MERGE_INTO_CONFLICTS_SHOWN);
+  const hint = conflicts.length < r.conflicts.length
+    ? "Counts cover all conflicts. Review the records on both branches and preview again after resolving the conflicts shown."
+    : "Inspect the affected records on the source and target branches.";
   const truncated = r.creates.length > MERGE_INTO_IDS_SHOWN || r.edits.length > MERGE_INTO_IDS_SHOWN ||
     r.deletes.length > MERGE_INTO_IDS_SHOWN || r.autoMergedIds.length > MERGE_INTO_IDS_SHOWN || (r.resolutions?.length ?? 0) > MERGE_INTO_IDS_SHOWN ||
     conflicts.length < r.conflicts.length || conflicts.some((c) => (c.dependentIds?.length ?? 0) > MERGE_INTO_IDS_SHOWN);
@@ -1803,7 +1820,7 @@ export function mergeIntoFields(r: Extract<AgentBranchResult, { status: "merge_i
       ...mergeConflictFields(r.conflicts),
       // What each supplied resolution did: applied, not_applied (words say why) or unmatched (no such id in this merge).
       ...(r.resolutions && r.resolutions.length > 0 ? cut("resolutions", r.resolutions, MERGE_INTO_IDS_SHOWN) : {}),
-      ...(truncated ? { ids_truncated: true, ids_hint: `Showing up to ${MERGE_INTO_IDS_SHOWN} ids per list and ${MERGE_INTO_CONFLICTS_SHOWN} conflicts. See <list>_count or dependentIdCount for totals. Read the rest with a script (branches.list, ctx.model) on the branch.` } : {}),
+      ...(truncated ? { ids_truncated: true, ids_hint: `Showing up to ${MERGE_INTO_IDS_SHOWN} ids per list and ${MERGE_INTO_CONFLICTS_SHOWN} conflicts. See <list>_count or dependentIdCount for totals. ${hint}` } : {}),
       ...(r.revision !== undefined ? { revision: r.revision } : {}),
       ...(r.sourceClosed ? { source_closed: true } : {}),
     },
