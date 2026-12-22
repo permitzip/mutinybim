@@ -59,8 +59,8 @@ function rectPoly(c: Vec2, x0: number, x1: number, y0: number, y1: number, cos: 
 }
 
 /** Physical dimensions of the named section, independent of the minimum thickness used for display. */
-function steelProfile(name: string, valueOf: (field: string) => unknown, column = false): CatalogueProfile | null {
-  const sec = steelSectionNamed(name, valueOf(STRUCT_KEYS.sectionDefinition));
+function steelProfile(name: string, valueOf?: (field: string) => unknown, column = false): CatalogueProfile | null {
+  const sec = steelSectionNamed(name, valueOf?.(STRUCT_KEYS.sectionDefinition));
   if (!sec) return null;
   const outline = wideFlangeOutline(sec);
   const d = to(sec.depth, "mm");

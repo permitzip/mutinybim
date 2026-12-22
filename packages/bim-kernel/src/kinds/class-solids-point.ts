@@ -57,7 +57,7 @@ export interface ClassSolidsRow {
     /** Other parameters that say what the named section is (a section given with its own dimensions). Editing one redraws the member. */
     readonly detailFields?: readonly string[];
     /** `valueOf` reads the member's value of a detail field: its own, else its type's. */
-    readonly lookup: (name: string, valueOf: (field: string) => unknown) => CatalogueProfile | null;
+    readonly lookup: (name: string, valueOf?: (field: string) => unknown) => CatalogueProfile | null;
   };
 }
 

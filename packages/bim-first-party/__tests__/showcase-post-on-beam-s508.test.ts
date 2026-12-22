@@ -21,7 +21,7 @@ const options = { config: DEFAULT_LINT_CONFIG, onlyRules: ["struct.footing_unsup
 const [, , , , onBeam] = POST_ON_BEAM_IDS.upperPosts;
 const [beam] = POST_ON_BEAM_IDS.beams;
 
-it("reports the one post on a beam and preserves the six unsupported columns on S-506, S-507 and S-528", () => {
+it("reports the one post on a beam and preserves the six unsupported columns on S-506, S-507 and S-533", () => {
   withModelStatePacks(model, () => {
     const engine = new LintEngine();
     engine.build(model, []);

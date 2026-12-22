@@ -66,9 +66,15 @@ export const SECTION_PARAMETER_POINT = defineExtensionPoint<SectionParameterRow>
 export function sectionParameterRowProblems(rows: readonly SectionParameterRow[]): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
+  const names = new Set(rows.map((row) => row.key));
+  const details = new Set<string>();
   for (const row of rows) {
     if (seen.has(row.key)) out.push(`section parameter ${row.key} is declared twice`);
     seen.add(row.key);
+    for (const key of row.detailKeys ?? []) {
+      if (!key.trim() || names.has(key) || details.has(key)) out.push(`section parameter ${row.key}: detail "${key}" must have its own unique key`);
+      details.add(key);
+    }
     if (row.label.trim().length === 0) out.push(`section parameter ${row.key} has no label`);
     if (typeof row.resolve !== "function") out.push(`section parameter ${row.key}: resolve must be a function`);
   }
@@ -79,7 +85,13 @@ const tables = new WeakMap<PackSet, ReadonlyMap<string, SectionParameterRow>>();
 
 /** The row a parameter is a detail of, in the active pack set. */
 export function sectionParameterDetailedBy(key: string, set: PackSet = activePackSet()): SectionParameterRow | undefined {
-  return set.items(SECTION_PARAMETER_POINT).find((r) => r.detailKeys?.includes(key));
+  return set.memo("kernel.section_parameter#details", (active) => {
+    const index = new Map<string, SectionParameterRow>();
+    for (const row of active.items(SECTION_PARAMETER_POINT)) {
+      for (const detail of row.detailKeys ?? []) index.set(detail, row);
+    }
+    return index;
+  }).get(key);
 }
 
 /** The row for a parameter key in the active pack set, if a pack declares one. */

@@ -29,7 +29,7 @@ export const SECTION_NAME_MAX_LENGTH = 40;
 export const SECTION_SOURCE_MAX_LENGTH = 140;
 /** The largest depth or flange width taken, mm: well past any rolled shape, short of a value typed in the wrong unit. */
 const MAX_SIZE_MM = 2000;
-/** How far a published weight, area, Ix or Sx may be from the plates drawn. Fillets add up to about 5%. */
+/** Input sanity check against ideal plates, not a fabrication tolerance or design acceptance criterion. */
 const AGREES_WITHIN = 0.1;
 /** Structural steel, kg/m³. Only checks that a weight and its dimensions belong together. */
 const STEEL_DENSITY = 7850;

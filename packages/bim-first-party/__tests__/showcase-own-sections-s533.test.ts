@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase S-528: steel columns and a beam whose wide-flange sections the
+ * Showcase S-533: steel columns and a beam whose wide-flange sections the
  * catalogue lacks, given with their own dimensions (`struct.section_definition`,
  * what `building.column`, `building.beam` and `building.setSection` send). The
  * plan, the tags, the schedule and the steel weight read the one record.
@@ -13,11 +13,11 @@ import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { OWN_SECTION_IDS, OWN_SECTION_SCHEDULE, OWN_SECTION_SHEET } from "../src/seed/showcase-own-sections";
 
-const model = createShowcaseDemoModel("showcase-s528");
+const model = createShowcaseDemoModel("showcase-s533");
 const [c1, c2, b1] = [OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], OWN_SECTION_IDS["OS-B1"]];
 const LB = 0.45359237;
 
-describe("Showcase S-528: steel sections given with their own dimensions", () => {
+describe("Showcase S-533: steel sections given with their own dimensions", () => {
   it("sizes and weighs each member from its own section, the re-sectioned column included", () => {
     expect([c1, c2].map((id) => (model.elements[id] as Column).size)).toEqual([{ x: 254, y: 330.2 }, { x: 254, y: 330.2 }]);
     const beam = model.elements[b1] as Beam;
@@ -28,20 +28,20 @@ describe("Showcase S-528: steel sections given with their own dimensions", () =>
   });
 
   it("schedules the three members under their own section names", () => {
-    const rows = withModelStatePacks(model, () => buildRowSet(model, OWN_SECTION_SCHEDULE, { viewId: "s528", revision: model.revision, registry: fieldProviderRegistry() }));
+    const rows = withModelStatePacks(model, () => buildRowSet(model, OWN_SECTION_SCHEDULE, { viewId: "s533", revision: model.revision, registry: fieldProviderRegistry() }));
     expect(evaluateScheduleV2(rows, OWN_SECTION_SCHEDULE).elementIds.flat().sort()).toEqual([b1, c1, c2].sort());
   });
 
-  it("prints the plan, the section, the schedule and the note on S-528", () => {
+  it("prints the plan, the section, the schedule and the note on S-533", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, OWN_SECTION_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
-    for (const words of ["STEEL WITH ITS OWN SECTIONS", "MEMBERS WITH THEIR OWN SECTIONS", "DW13×58", "DW15×39", "BUILDING.SETSECTION"]) expect(svg).toContain(words);
+    for (const words of ["STEEL WITH ITS OWN SECTIONS", "MEMBERS WITH THEIR OWN SECTIONS", "DW13×58", "DW15×39", "BUILDING.SETSECTION", "UNVERIFIED EXAMPLE"]) expect(svg).toContain(words);
     expect(sheetProof(model, OWN_SECTION_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0 });
     const tag = (id: string): TagSpec => {
       const item = model.elements[id];
       if (item?.kind !== "drawing_item" || !item.tag) throw new Error(`${id} is not a tag`);
       return item.tag;
     };
-    expect(withModelStatePacks(model, () => [tagLines(model, tag("tag-s528-b1")), tagLines(model, tag("tag-s528-c2"))])).toEqual([["DW15X39"], ["OS-C2", "DW13X58"]]);
+    expect(withModelStatePacks(model, () => [tagLines(model, tag("tag-s533-b1")), tagLines(model, tag("tag-s533-c2"))])).toEqual([["DW15X39"], ["OS-C2", "DW13X58"]]);
   });
 
   it("leaves out the beam's deflection once it has an E, and names the Ix nobody gave", () => {

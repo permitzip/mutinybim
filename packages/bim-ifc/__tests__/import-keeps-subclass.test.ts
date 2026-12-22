@@ -152,7 +152,7 @@ describe("an imported element keeps the add-on class it came in as (#286)", () =
           continue;
         }
         if (cls === "struct.column_steel") {
-          // S-528's columns carry their own dimensions beside a section name the catalogue lacks.
+          // S-533's columns carry their own dimensions beside a section name the catalogue lacks.
           const section = steelSectionNamed(String(elementTypeValue(source.elements, el, "struct.section")), elementTypeValue(source.elements, el, "struct.section_definition"));
           const box = elementsAabb(after, [got.id]);
           const turn = got.kind === "column" && got.placement?.kind === "point" ? (got.placement.rotationDeg ?? 0) : 0;

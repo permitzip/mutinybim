@@ -138,6 +138,18 @@ describe("a member with a section of its own", () => {
     expect(values["qto.mass"]).toBeCloseTo(KG_PER_M(39) * 6.096, 6);
   });
 
+  it("flags a shared name with inconsistent properties without pooling member values", () => {
+    const m = frame();
+    const assign = (def: WideFlangeDefinition) =>
+      m.ok({ type: "set_element_values", elementIds: ["c1"], values: { "struct.section_definition": text(def) } });
+    assign({ ...DW13, source: "The same dimensions in another handbook" });
+    expect(structuralLoadPath(m.head).problems.join(" ")).not.toContain("different properties");
+    assign({ ...DW13, name: "dw13×58", flangeWidth: inch(10.2) });
+    expect(structuralLoadPath(m.head).problems).toContainEqual(expect.stringMatching(/different properties on b1 and c1/));
+    expect((element(m.head, "b1") as Beam).widthMm).toBe(254);
+    expect((element(m.head, "c1") as Column).size.x).toBeCloseTo(259.1, 6);
+  });
+
   it("follows a changed definition alone, and drops it for a catalogue section", () => {
     const m = frame();
     m.ok({ type: "set_element_values", elementIds: ["c1", "b1"], values: { "struct.section_definition": text({ ...DW13, flangeWidth: inch(10.2) }) } });

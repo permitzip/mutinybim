@@ -4,7 +4,7 @@ import { qty, to } from "@permitzip/bim-units";
 import { sectionDefinitionText, type WideFlangeDefinition } from "@permitzip/bim-pack-structural";
 
 /**
- * S-528: steel members with wide-flange sections the catalogue lacks.
+ * S-533: steel members with wide-flange sections the catalogue lacks.
  *
  * Two columns and a beam take made-up sections given by name with their own
  * depth, flange, web, weight and source, as `building.column`,
@@ -15,7 +15,7 @@ import { sectionDefinitionText, type WideFlangeDefinition } from "@permitzip/bim
  * is length times the weight given. Before, a name the catalogue lacks was
  * refused, so such a member could only be drawn as something it isn't.
  *
- * Synthetic, far outside the campus, in its own group shown only on S-528.
+ * Synthetic, far outside the campus, in its own group shown only on S-533.
  */
 
 const FT = 304.8;
@@ -24,15 +24,15 @@ const Y0 = 600_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 const inch = (n: number) => qty("length", n, "in");
 
-export const OWN_SECTION_GROUP = "group-s528-own-sections";
-export const OWN_SECTION_SHEET = "sheet-s528";
-export const OWN_SECTION_PLAN_VIEW = "view-s528-plan";
-export const OWN_SECTION_FRAMING_VIEW = "view-s528-framing";
-export const OWN_SECTION_ELEVATION_VIEW = "view-s528-section";
-export const OWN_SECTION_SCHEDULE_VIEW = "view-s528-schedule";
-export const OWN_SECTION_BEAM_TAG_STYLE = "ts-s528-beam";
-export const OWN_SECTION_COLUMN_TAG_STYLE = "ts-s528-column";
-export const OWN_SECTION_IDS = { "OS-C1": "s528-col-1", "OS-C2": "s528-col-2", "OS-B1": "s528-beam-1" } as const;
+export const OWN_SECTION_GROUP = "group-s533-own-sections";
+export const OWN_SECTION_SHEET = "sheet-s533";
+export const OWN_SECTION_PLAN_VIEW = "view-s533-plan";
+export const OWN_SECTION_FRAMING_VIEW = "view-s533-framing";
+export const OWN_SECTION_ELEVATION_VIEW = "view-s533-section";
+export const OWN_SECTION_SCHEDULE_VIEW = "view-s533-schedule";
+export const OWN_SECTION_BEAM_TAG_STYLE = "ts-s533-beam";
+export const OWN_SECTION_COLUMN_TAG_STYLE = "ts-s533-column";
+export const OWN_SECTION_IDS = { "OS-C1": "s533-col-1", "OS-C2": "s533-col-2", "OS-B1": "s533-beam-1" } as const;
 
 /** Made up for this sheet: no mill rolled either one. */
 export const OWN_SECTIONS = {
@@ -67,7 +67,7 @@ export const OWN_SECTION_SCHEDULE: ScheduleDefinitionV2 = {
     { id: "depth", kind: "field", path: "depth", heading: "DEPTH" },
     { id: "qto.mass", kind: "field", path: "qto.mass", heading: "STEEL", total: true },
   ],
-  filters: [{ path: "mark", op: "contains", value: "OS-" }],
+  filters: [{ path: "group_id", op: "equals", value: OWN_SECTION_GROUP }],
   sort: [{ path: "mark", direction: "asc" }],
   groups: [],
   grandTotals: true,
@@ -95,12 +95,12 @@ export function showcaseOwnSectionMembers(): readonly Command[] {
   ];
 }
 
-/** The two plans, the section, the schedule and sheet S-528. Run after `showcaseOwnSectionMembers`. */
+/** The two plans, the section, the schedule and sheet S-533. Run after `showcaseOwnSectionMembers`. */
 export function showcaseOwnSectionSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(OWN_SECTION_IDS).filter((id) => model.elements[id] !== undefined);
   const show = { [OWN_SECTION_GROUP]: "show" as const };
   return [
-    { type: "create_group", groupId: OWN_SECTION_GROUP, name: "S-528 Own sections", description: "Steel members with sections the catalogue lacks, shown only on S-528.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: OWN_SECTION_GROUP, name: "S-533 Own sections", description: "Steel members with sections the catalogue lacks, shown only on S-533.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: OWN_SECTION_GROUP },
     {
       type: "create_view",
@@ -132,19 +132,19 @@ export function showcaseOwnSectionSheet(model: ModelState): readonly Command[] {
         section: { start: at(-6, -3), end: at(26, -3), depthMm: 6 * FT, direction: 1, referencingViewId: OWN_SECTION_PLAN_VIEW, showInDisciplines: ["structure"] },
       },
     },
-    { type: "create_tag_style", styleId: OWN_SECTION_BEAM_TAG_STYLE, name: "S-528 beam size", lines: ["{struct.section}"], appliesTo: ["beam"], box: "none" },
-    { type: "create_tag_style", styleId: OWN_SECTION_COLUMN_TAG_STYLE, name: "S-528 column mark and size", lines: ["{mark}", "{struct.section}"], appliesTo: ["column"], box: "none" },
-    { type: "add_drawing_item", itemId: "tag-s528-b1", ownerId: OWN_SECTION_FRAMING_VIEW, shape: "tag", points: [at(10, 1.5)], tag: { elementId: OWN_SECTION_IDS["OS-B1"], template: "auto", leader: false, styleId: OWN_SECTION_BEAM_TAG_STYLE } },
-    { type: "add_drawing_item", itemId: "tag-s528-c2", ownerId: OWN_SECTION_PLAN_VIEW, shape: "tag", points: [at(20, 2.5)], tag: { elementId: OWN_SECTION_IDS["OS-C2"], template: "auto", leader: false, styleId: OWN_SECTION_COLUMN_TAG_STYLE } },
+    { type: "create_tag_style", styleId: OWN_SECTION_BEAM_TAG_STYLE, name: "S-533 beam size", lines: ["{struct.section}"], appliesTo: ["beam"], box: "none" },
+    { type: "create_tag_style", styleId: OWN_SECTION_COLUMN_TAG_STYLE, name: "S-533 column mark and size", lines: ["{mark}", "{struct.section}"], appliesTo: ["column"], box: "none" },
+    { type: "add_drawing_item", itemId: "tag-s533-b1", ownerId: OWN_SECTION_FRAMING_VIEW, shape: "tag", points: [at(10, 1.5)], tag: { elementId: OWN_SECTION_IDS["OS-B1"], template: "auto", leader: false, styleId: OWN_SECTION_BEAM_TAG_STYLE } },
+    { type: "add_drawing_item", itemId: "tag-s533-c2", ownerId: OWN_SECTION_PLAN_VIEW, shape: "tag", points: [at(20, 2.5)], tag: { elementId: OWN_SECTION_IDS["OS-C2"], template: "auto", leader: false, styleId: OWN_SECTION_COLUMN_TAG_STYLE } },
     { type: "create_view", viewId: OWN_SECTION_SCHEDULE_VIEW, name: "Members With Their Own Sections", viewType: "schedule", props: { discipline: "structure", scheduleV2: OWN_SECTION_SCHEDULE } },
-    { type: "create_sheet", sheetId: OWN_SECTION_SHEET, number: "S-528", name: "STEEL WITH ITS OWN SECTIONS", discipline: "structure", group: "Structural", sortOrder: 362.8 },
-    { type: "place_viewport", viewportId: "vp-s528-plan", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_PLAN_VIEW, center: { x: 220, y: 300 } },
-    { type: "place_viewport", viewportId: "vp-s528-framing", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_FRAMING_VIEW, center: { x: 220, y: 430 } },
-    { type: "place_viewport", viewportId: "vp-s528-section", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_ELEVATION_VIEW, center: { x: 220, y: 130 } },
-    { type: "place_viewport", viewportId: "vp-s528-schedule", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
+    { type: "create_sheet", sheetId: OWN_SECTION_SHEET, number: "S-533", name: "STEEL WITH ITS OWN SECTIONS", discipline: "structure", group: "Structural", sortOrder: 377 },
+    { type: "place_viewport", viewportId: "vp-s533-plan", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_PLAN_VIEW, center: { x: 220, y: 300 } },
+    { type: "place_viewport", viewportId: "vp-s533-framing", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_FRAMING_VIEW, center: { x: 220, y: 430 } },
+    { type: "place_viewport", viewportId: "vp-s533-section", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_ELEVATION_VIEW, center: { x: 220, y: 130 } },
+    { type: "place_viewport", viewportId: "vp-s533-schedule", sheetId: OWN_SECTION_SHEET, viewId: OWN_SECTION_SCHEDULE_VIEW, center: { x: 580, y: 300 } },
     {
       type: "create_text_note",
-      itemId: "note-s528-basis",
+      itemId: "note-s533-basis",
       ownerId: OWN_SECTION_SHEET,
       at: { x: 450, y: 440 },
       width: 250,
@@ -154,7 +154,7 @@ export function showcaseOwnSectionSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: "1. EACH SECTION WAS GIVEN TO BUILDING.COLUMN, BUILDING.BEAM OR BUILDING.SETSECTION BY NAME WITH ITS OWN DEPTH, FLANGE, WEB, WEIGHT AND SOURCE. OS-C2 WAS DRAWN W8X31 AND RE-SECTIONED." }] },
         { runs: [{ text: "2. THE SHAPE DRAWN, THE TAG, THE SCHEDULE, THE STEEL WEIGHT AND THE IFC FILE ALL READ THAT ONE RECORD." }] },
         { runs: [{ text: "3. NO MOMENT OF INERTIA WAS GIVEN FOR DW15X39. ONCE OS-B1 HAS AN ELASTIC MODULUS, THE LOAD PATH LEAVES ITS DEFLECTION OUT AND NAMES THE MISSING VALUE." }] },
-        { runs: [{ text: "4. DW13X58 AND DW15X39 ARE MADE UP, NOT ROLLED SHAPES. SYNTHETIC DEMONSTRATION MEMBERS, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "4. UNVERIFIED EXAMPLE. DW13X58 AND DW15X39 ARE MADE UP. DO NOT USE FOR DESIGN OR CONSTRUCTION." }] },
       ],
     },
   ];
