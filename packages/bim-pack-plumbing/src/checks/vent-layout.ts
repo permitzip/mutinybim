@@ -1144,9 +1144,12 @@ function ventDistances(net: Dwv, comp: VentComponent, from: string): Map<string,
 
 const LISTED_VENT_IN: readonly number[] = ipcTables.TABLE_906_1_VENT_IN;
 
-function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of: ReadonlyMap<string, VentComponent>, out: VentLayoutFinding[]): void {
+/** Return the valves actually flagged for an unverified outlet. Another outdoor
+ * path can satisfy a drain without verifying each individual roof terminal. */
+function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of: ReadonlyMap<string, VentComponent>, out: VentLayoutFinding[], roofAt: (point: P3) => number | null): ReadonlySet<PartInstance> {
+  const flagged = new Set<PartInstance>();
   const vr = net.rules.venting;
-  if (!comps.some((comp) => comp.aavs.length > 0)) return;
+  if (!comps.some((comp) => comp.aavs.length > 0)) return flagged;
   const drySide = new Map<number, Fixture[]>();
   for (const f of net.fixtures) {
     if (f.vent?.kind !== "dry" || !f.vent.ventStart) continue;
@@ -1179,7 +1182,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
     // This is a location check only, not a roof clearance calculation.
     if (vr.aavRequireOpenAirVent && comp.anchors.length > 0) {
       for (const { at, unverifiedPart } of comp.terminals) {
-        const top = highestRoofTopAt({ elements: net.els }, at);
+        const top = roofAt(at);
         if (top !== null && at.z <= top) continue;
         const target = top === null || unverifiedPart ? unverifiedDrains : openAirDrains;
         for (const c of drains) target.add(c);
@@ -1292,10 +1295,11 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
       }
     }
   }
-  if (!vr.aavRequireOpenAirVent) return;
+  if (!vr.aavRequireOpenAirVent) return flagged;
   for (const [drain, valves] of [...valveDrains].sort((a, b) => a[0] - b[0])) {
     if (openAirDrains.has(drain)) continue;
     const unverified = unverifiedDrains.has(drain);
+    if (unverified) for (const valve of valves) flagged.add(valve);
     const distinct = [...new Map(valves.map((v) => [v.id, v])).values()].sort((a, b) => (a.id < b.id ? -1 : 1));
     const first = distinct[0] as PartInstance;
     const comp = comps.find((c) => c.aavs.includes(first));
@@ -1316,6 +1320,7 @@ function checkAirAdmittanceValves(net: Dwv, comps: readonly VentComponent[], of:
         : "extend one stack vent or vent stack through the roof to the open air",
     });
   }
+  return flagged;
 }
 
 function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out: VentLayoutFinding[]): void {
@@ -1415,18 +1420,18 @@ function checkDryVentRise(net: Dwv, of: ReadonlyMap<string, VentComponent>, out:
  * `aavRequireOpenAirVent` is not asked twice. This is a location check only: it applies no height above
  * the roof and no distance from openings, which depend on the adopted code and the project.
  */
-function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: VentLayoutFinding[]): void {
+function checkVentRoofTerminals(net: Dwv, comps: readonly VentComponent[], out: VentLayoutFinding[], roofAt: (point: P3) => number | null, flagged: ReadonlySet<PartInstance>): void {
   const unverified = new Map<string | null, { readonly part: PartInstance; readonly at: P3 }[]>();
   for (const comp of comps) {
     const seen = new Set<string>();
     // A system whose valves already ask for review of the same outlets is not asked twice.
-    const askedByValves = comp.aavs.length > 0 && net.rules.venting.aavRequireOpenAirVent;
+    const askedByValves = comp.aavs.some((valve) => flagged.has(valve));
     for (const t of comp.terminals) {
       if (t.unverifiedPart !== false) continue;
       const part = net.els[idOfNode(t.node)];
       if (part?.kind !== "part" || seen.has(part.id)) continue;
       seen.add(part.id);
-      const top = highestRoofTopAt({ elements: net.els }, t.at);
+      const top = roofAt(t.at);
       if (top === null) {
         if (askedByValves) continue;
         const list = unverified.get(comp.systemId);
@@ -1881,8 +1886,17 @@ export function analyzeVentLayout(model: Pick<ModelState, "elements"> & { readon
   checkWetVents(net, findings);
   checkDryVentRise(net, of, findings);
   checkVentDrainBack(net, comps, findings);
-  checkAirAdmittanceValves(net, comps, of, findings);
-  checkVentRoofTerminals(net, comps, findings);
+  // Both checks visit the same terminal points. Read each roof once per model evaluation.
+  const roofTops = new Map<P3, number | null>();
+  const roofAt = (point: P3): number | null => {
+    const cached = roofTops.get(point);
+    if (cached !== undefined) return cached;
+    const top = highestRoofTopAt({ elements: net.els }, point);
+    roofTops.set(point, top);
+    return top;
+  };
+  const flagged = checkAirAdmittanceValves(net, comps, of, findings, roofAt);
+  checkVentRoofTerminals(net, comps, findings, roofAt, flagged);
   checkVentHeaders(net, comps, findings);
 
   const fixtures: FixtureVenting[] = net.fixtures.map((f) => {

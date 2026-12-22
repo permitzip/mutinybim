@@ -170,6 +170,14 @@ describe("with air admittance valves on the same vent", () => {
     expect(all(b.head, RULE)).toEqual([]);
   });
 
+  it("a proven outdoor path on the same drain cannot hide a separate outlet with no roof", () => {
+    const b = withValve();
+    lavWithVent(b, "lav-2", 15 * FT, "vtr");
+    roof(b, "low", 14 * FT, 16 * FT, 8 * FT - ROOF_THICKNESS);
+    expect(all(b.head, "air-admittance-valve-check")).not.toContain("aav_open_air_unverified");
+    expect(found(b.head)).toMatchObject([{ code: "vent_terminal_roof_unverified", elementIds: ["lav-1-out"] }]);
+  });
+
   it("a VTR below its roof is still reported by this rule beside the valve check", () => {
     const b = withValve();
     roof(b, "roof", 4 * FT, 6 * FT, 10 * FT - ROOF_THICKNESS);
