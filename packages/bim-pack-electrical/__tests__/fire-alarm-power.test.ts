@@ -98,6 +98,7 @@ describe("circuit and panel loads", () => {
     for (const elements of [
       withoutLink,
       { ...m.elements, facp: { ...panel, feeds: [] } },
+      { ...m.elements, "slc-1": { ...link, source: { ...link.source, port: "removed-terminal" } } },
       { ...m.elements, "slc-1": { ...link, members: link.members.slice(1) } },
     ]) {
       expect(fireAlarmPanelLoads(elements)[0]).toMatchObject({ complete: false, standbyA: null, alarmA: null });

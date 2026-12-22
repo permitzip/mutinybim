@@ -9,6 +9,7 @@ import {
   declaredNumber,
   fireAlarmCircuits,
   fireAlarmRoleOf,
+  panelOutputIssue,
   isFireAlarmCircuit,
   type FireAlarmCircuitType,
 } from "./model";
@@ -99,7 +100,9 @@ function readCircuit(elements: Elements, link: ServiceLink, unlisted: ReadonlySe
   const panel = elements[link.source.elementId];
   const issues: ValidationIssue[] = [];
   serviceIssues(elements, link, issues);
-  const valid = isFireAlarmCircuit(link) && design.circuitType !== null && panel?.kind === "part" && fireAlarmRoleOf(elements, panel) === "panel" &&
+  const outputIssue = panel?.kind === "part" && design.circuitType
+    ? panelOutputIssue(elements, panel, link.source.port, design.circuitType) : null;
+  const valid = outputIssue === null && isFireAlarmCircuit(link) && design.circuitType !== null && panel?.kind === "part" && fireAlarmRoleOf(elements, panel) === "panel" &&
     !unlisted.has(link.id) && issues.length === 0 && new Set(members.map((p) => p.id)).size === link.members.length &&
     members.every((p) => {
       const role = fireAlarmRoleOf(elements, p);
@@ -111,7 +114,7 @@ function readCircuit(elements: Elements, link: ServiceLink, unlisted: ReadonlySe
   const alarmA = hasDevices ? declaredTotal(alarm) : null;
   return {
     circuitId: link.id,
-    ...(!valid ? { connectionIssue: issues[0]?.message ?? "Verify the panel, circuit type and device membership." } : {}),
+    ...(!valid ? { connectionIssue: outputIssue ?? issues[0]?.message ?? "Verify the panel, circuit type and device membership." } : {}),
     name: design.name,
     circuitType: design.circuitType,
     panelId: link.source.elementId,
