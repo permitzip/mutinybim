@@ -84,7 +84,7 @@ Water, drainage, vent and fuel gas networks; fixture units; plumbing and gas siz
 | Form schedules | 3 |
 | Gravity outfalls | 1 |
 | Linked model categories in plans | 2 |
-| Lint rules | 40 |
+| Lint rules | 41 |
 | Load sections | 3 |
 | Materials | 17 |
 | Measure rules | 1 |
@@ -202,7 +202,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 
 | What it contributes | Items |
 | --- | --- |
-| Add-on library rows | 14 |
+| Add-on library rows | 15 |
 | Block dependencies | 1 |
 | Bodies by class | 10 |
 | Calculation sheets | 2 |

@@ -276,6 +276,7 @@ export * from "./diagrams/selection";
 // Contract 1.12.0 (round 14 wave 0): add-on library rows, the diagram layout row reader,
 // rated segments that don't bound rooms, tap offsets across a face and parts inserted on a run.
 export * from "./library/rows-point";
+export * from "./library/schedule-templates";
 export { layoutRowFor } from "./diagrams/evaluate";
 export * from "./routing/insert-part";
 export * from "./registry/class-plan-graphics-point";
@@ -350,6 +351,7 @@ export * from "./drawing/external-plot";
 // Unified Record Bedrock: typed cross-record links, party-scoped private notes, universal evidence, PE-issued deliverables & unified Storybook.
 export * from "./graph/record-bedrock";
 export * from "./graph/audience-projection";
+export * from "./model-change";
 export * from "./graph/model-diff";
 export * from "./drawing/sheet-impact";
 export * from "./graph/unified-storybook";
