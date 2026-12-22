@@ -114,6 +114,7 @@ interface ColumnPlan {
   readonly sharedBy?: (el: BimElement, elements: Elements) => string | null;
 }
 
+const EMPTY_CHILDREN: ReadonlyMap<ColumnId, RowSet> = new Map();
 const EMPTY_VARYING: ReadonlySet<ColumnId> = new Set();
 
 interface Row {
@@ -125,7 +126,7 @@ interface Row {
   readonly cells: CellValue[];
   readonly varying: ReadonlySet<ColumnId>;
   readonly reads: readonly string[];
-  readonly children: Map<ColumnId, RowSet>;
+  readonly children: ReadonlyMap<ColumnId, RowSet>;
   readonly highlights: Map<ColumnId, RowHighlight>;
   readonly sortKeys: readonly (number | string | null)[];
   readonly groupKeys: readonly string[];
@@ -685,6 +686,7 @@ class Session implements ScheduleSession {
 
   private readonly rowsByKey = new Map<RowKey, Row>();
   private order: Row[] = [];
+  // apply() already revisits each changed ID. Only index reads of other elements.
   private readonly readersOf = new Map<string, Set<RowKey>>();
   private out: readonly OutRow[] = [];
   private outByKey: ReadonlyMap<RowKey, OutRow> = new Map();
@@ -953,13 +955,14 @@ class Session implements ScheduleSession {
     const at = { el, classId };
     if (!this.passes(at, reads)) return null;
     const cells: CellValue[] = new Array<CellValue>(this.plans.length).fill(null);
-    const children = new Map<ColumnId, RowSet>();
+    let children: Map<ColumnId, RowSet> | undefined;
     for (let i = 0; i < this.plans.length; i++) {
       const plan = this.plans[i];
       if (!plan) continue;
       if (plan.path) {
         cells[i] = this.readCell(at, plan.path, reads, plan.def.kind === "parameter");
       } else if (plan.expand) {
+        children ??= new Map();
         children.set(plan.def.id, this.childRows(el, classId, plan, reads));
       }
     }
@@ -973,7 +976,7 @@ class Session implements ScheduleSession {
       return cellText(v, r.type.kind, this.profile);
     });
     const slot = elementOrder(this.elements).get(el.id) ?? Number.MAX_SAFE_INTEGER;
-    return { key: el.id, el, elementId: el.id, elementIds: [el.id], classId, cells, varying: EMPTY_VARYING, reads: [...new Set(reads)], children, highlights: new Map(), sortKeys, groupKeys, slot };
+    return { key: el.id, el, elementId: el.id, elementIds: [el.id], classId, cells, varying: EMPTY_VARYING, reads: [...new Set(reads)], children: children ?? EMPTY_CHILDREN, highlights: new Map(), sortKeys, groupKeys, slot };
   }
 
   private childRows(el: BimElement, classId: string | null, plan: ColumnPlan, reads: string[]): RowSet {
@@ -1061,6 +1064,7 @@ class Session implements ScheduleSession {
   private index(row: Row): void {
     this.rowsByKey.set(row.key, row);
     for (const id of row.reads) {
+      if (id === row.key) continue;
       let set = this.readersOf.get(id);
       if (!set) this.readersOf.set(id, (set = new Set()));
       set.add(row.key);
@@ -1070,6 +1074,7 @@ class Session implements ScheduleSession {
   private unindex(row: Row): void {
     this.rowsByKey.delete(row.key);
     for (const id of row.reads) {
+      if (id === row.key) continue;
       const set = this.readersOf.get(id);
       if (!set) continue;
       set.delete(row.key);
