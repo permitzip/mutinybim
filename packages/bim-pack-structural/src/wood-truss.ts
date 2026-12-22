@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { fineLengthText, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { clipConvexHalfPlane, convexIntersectionArea, fineLengthText, signedPolygonArea, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { z } from "zod";
 
 /**
@@ -137,7 +137,7 @@ const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 const unit = (a: Vec2): Vec2 => { const l = Math.hypot(a.x, a.y); return { x: a.x / l, y: a.y / l }; };
 const left = (d: Vec2): Vec2 => ({ x: -d.y, y: d.x });
 const side = (l: Line, p: Vec2): number => cross(l.d, sub(p, l.p));
-const areaOf = (ring: readonly Vec2[]): number => Math.abs(ring.reduce((s, p, i) => s + cross(p, ring[(i + 1) % ring.length] ?? p), 0)) / 2;
+const areaOf = (ring: readonly Vec2[]): number => Math.abs(signedPolygonArea(ring));
 
 function meet(a: Line, b: Line): Vec2 | null {
   const den = cross(a.d, b.d);
@@ -147,14 +147,7 @@ function meet(a: Line, b: Line): Vec2 | null {
 /** The part of a convex ring on the same side of the line as `keep`. */
 function cut(ring: readonly Vec2[], line: Line, keep: Vec2): Vec2[] {
   const sign = side(line, keep) >= 0 ? 1 : -1;
-  const out: Vec2[] = [];
-  ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length] ?? a;
-    const [da, db] = [side(line, a) * sign, side(line, b) * sign];
-    if (da >= 0) out.push(a);
-    if ((da > 0 && db < 0) || (da < 0 && db > 0)) out.push(add(a, sub(b, a), da / (da - db)));
-  });
-  return tidy(out);
+  return tidy(clipConvexHalfPlane(ring, (p) => side(line, p) * sign));
 }
 
 /** Corners closer than 0.01 mm are one, and a corner on a straight edge is none. */
@@ -166,20 +159,11 @@ function tidy(ring: readonly Vec2[]): Vec2[] {
   });
 }
 
-function overlapArea(a: readonly Vec2[], b: readonly Vec2[]): number {
-  let ring: Vec2[] = [...a];
-  const middle = b.reduce((s, p) => add(s, p, 1 / b.length), { x: 0, y: 0 });
-  for (let i = 0; i < b.length && ring.length > 2; i++) {
-    const p = b[i], q = b[(i + 1) % b.length];
-    if (p && q) ring = cut(ring, { p, d: sub(q, p) }, middle);
-  }
-  return ring.length > 2 ? areaOf(ring) : 0;
-}
-const overlapOf = (a: readonly (readonly Vec2[])[], b: readonly (readonly Vec2[])[]): number => a.reduce((s, x) => s + b.reduce((t, y) => t + overlapArea(x, y), 0), 0);
+const overlapOf = (a: readonly (readonly Vec2[])[], b: readonly (readonly Vec2[])[]): number => a.reduce((s, x) => s + b.reduce((t, y) => t + convexIntersectionArea(x, y), 0), 0);
 
 /** Two convex rings that share an edge, as one outline (a web cut to a chord that turns away from it). */
 function joined(a: readonly Vec2[], b: readonly Vec2[]): Vec2[] | null {
-  const ccw = (r: readonly Vec2[]) => (r.reduce((s, p, i) => s + cross(p, r[(i + 1) % r.length] ?? p), 0) < 0 ? [...r].reverse() : [...r]);
+  const ccw = (r: readonly Vec2[]) => (signedPolygonArea(r) < 0 ? [...r].reverse() : [...r]);
   const [A, B] = [ccw(a), ccw(b)];
   for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) {
     const [p, q, r, s] = [A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length]];
@@ -360,7 +344,7 @@ export function woodTrussShape(data: WoodTrussData, units: UnitSystem = "imperia
   }
   for (const c of chords) {
     if (c.data.kind !== "bottom") continue;
-    for (const t of chords) if (t.data.kind === "top" && overlapArea(c.ring, t.ring) > 0.01) c.ring = cut(c.ring, t.inner, add(t.inner.p, t.inward, 10));
+    for (const t of chords) if (t.data.kind === "top" && convexIntersectionArea(c.ring, t.ring) > 0.01) c.ring = cut(c.ring, t.inner, add(t.inner.p, t.inward, 10));
     if (c.ring.length < 3) problems.push(`Nothing is left of bottom chord ${c.data.id} under the top chord. Check the heel height against the top chord's depth.`);
   }
 

@@ -5,6 +5,7 @@
  * their schedule with the supplier's reactions, and one of each other named shape.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { buildSheetSceneFor, elementClass, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { readWoodTruss } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -14,6 +15,15 @@ const model = createShowcaseDemoModel("showcase-s606");
 
 describe("Showcase S-606: prefabricated wood trusses", () => {
   const svg = sceneToSvg(buildSheetSceneFor(model, WOOD_TRUSS_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
+
+  it("keeps both demo bearing walls out of the building inventory", () => {
+    const schedule = model.elements["view-sched-walls"];
+    if (schedule?.kind !== "view" || !schedule.props?.scheduleV2) throw new Error("A-103 wall schedule missing");
+    const rows = openScheduleWithFallback(model, schedule.props.scheduleV2, { viewId: schedule.id, revision: model.revision }).rows();
+    expect(rows.rowElementIds?.flat().length).toBeGreaterThan(0);
+    for (const id of WOOD_TRUSS_IDS.walls) expect(rows.rowElementIds?.flat()).not.toContain(id);
+    expect(sheetProof(model, "sheet-a103").counts.viewport_overhang).toBe(0);
+  });
 
   it("places nine T1 and one T2, each an editable truss that reads back, hidden outside its sheet", () => {
     withModelStatePacks(model, () => {
