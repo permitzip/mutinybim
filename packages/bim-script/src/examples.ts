@@ -130,6 +130,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "vertical-round-damper", title: "Volume damper in a round supply drop",
     builds: "Inserts an inline damper on a vertical round duct, with ports and body along the drop.",
     topics: ["vertical damper", "round damper", "volume damper", "duct drop", "riser damper", "mechanical.placeDamper"] },
+  { name: "parallel-supply-flow", title: "Check parallel sources on a shared supply header",
+    builds: "Flags an unresolved flow split between two chillers as a coil starts drawing from their shared pipe. On Showcase, checks the separate cooling loops on M-152 without editing.",
+    topics: ["parallel sources", "supply header", "flow split", "multiple sources", "chilled water", "parallel chillers", "source legs", "pipe flow", "checks.clashes"] },
   { name: "duct-tap-fit", title: "Check a duct tap for overhang",
     builds: "Find a conical tap rim wider than its host, change the fitting and check again.",
     topics: ["duct-tap-overhang", "duct tap fit", "tap rim", "branch too wide", "conical tap", "takeoff overhang", "tap overhang", "fitting clearance"] },
@@ -839,6 +842,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Precast framing piece-mark tags",
     builds: "A precast parking deck bay: columns on a grid, inverted-tee girders and double tees (each a flange slab and two stems sharing one piece mark). One documents.autoTag call tags every column, girder and double tee on the framing plan with its piece mark, the girders at midspan, and dedupeBy: \"mark\" prints one tag per piece.",
     topics: ["structural", "precast", "double tee", "inverted tee", "piece mark", "framing plan", "tag beams", "tag columns", "tag slabs", "autoTag", "dedupeBy", "one tag per mark", "midspan", "same_piece", "no_mark"],
+  },
+  {
+    name: "disconnect-protection",
+    title: "Service disconnect with an enclosed breaker",
+    builds: "Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.",
+    topics: ["service disconnect", "enclosed breaker", "circuit breaker", "panel supply", "disconnect protection", "MCB", "fuses", "electrical.loads", "supplyFrom"],
   },
   {
     name: "feeder-schedule",

@@ -2189,6 +2189,52 @@ export default defineScript({
 });
 ```
 
+## Check parallel sources on a shared supply header
+
+Flags an unresolved flow split between two chillers as a coil starts drawing from their shared pipe. On Showcase, checks the separate cooling loops on M-152 without editing.
+
+Run it: `npm run example -- parallel-supply-flow`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/parallel-supply-flow.ts`](../../packages/bim-script/examples/parallel-supply-flow.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check for an unresolved flow split before sizing a shared supply header. */
+import { building, checks, defineScript, equipment, parts, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] },
+  parameters: {},
+  run(ctx) {
+    const review = () => checks.clashes(ctx, { scope: "all", onlyRules: ["parallel-supply-flow"] });
+    // The two chillers on Showcase M-152 serve separate loops. Inspect them without editing.
+    if (ctx.model.find("show-hall-supply")) {
+      ctx.report("M-152 shared headers", review().filter(f => f.elementIds.includes("show-hall-supply")));
+      return;
+    }
+    ctx.note({ publicNote: "Synthetic chilled water header. Confirm how the sources share demand separately." });
+    const { ft, in: inch } = units;
+    const at = (x: number, y: number) => ({ x: ft(x), y: ft(y) });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const system = { id: "test-supply", kind: "chilled_water_supply", name: "Shared supply" };
+    const pipe = { level, domain: "pipe", system, size: routes.pipe(inch(4), "black_steel"), height: ft(10) } as const;
+    const port = (id: string, x: number, y: number, source: boolean) => {
+      const part = parts.part(source ? "Chiller" : "Coil", { type: id, category: "mechanical_equipment" });
+      part.box({ length: ft(2), width: ft(2), height: ft(2) });
+      part.connector(source ? "front" : "back", {
+        id: "water", label: "Water", domain: "pipe", systemKind: system.kind, shape: "round", diameter: inch(4),
+        ...(source ? { role: "source", flowDirection: "out" } : { role: "load", flowDirection: "in", flow: 150 }),
+      });
+      return equipment.place(ctx, { id, level, type: "example." + id, definition: part.build(), at: at(x, y), height: ft(9) }).connector("water");
+    };
+    const header = routes.along(ctx, { ...pipe, id: "header", from: port("north", 0, 20, true), to: port("south", 0, 0, true),
+      points: [at(10, 20), at(10, 0)] });
+    ctx.report("Unloaded header", review());
+    routes.branch(ctx, { ...pipe, id: "main", trunk: header.segment(2), points: [at(10, 10)], to: port("coil", 30, 10, false) });
+    ctx.report("Shared header serving 150 GPM", review());
+  },
+});
+```
+
 ## Check a duct tap for overhang
 
 Find a conical tap rim wider than its host, change the fitting and check again.
@@ -11744,6 +11790,44 @@ export default defineScript({
     documents.place(ctx, sheet, plan, { x: units.mm(300), y: units.mm(280) });
 
     ctx.label(`${done.tagged} piece marks on the Level 2 framing plan (${samePiece} elements share a tagged piece)`);
+  },
+});
+```
+
+## Service disconnect with an enclosed breaker
+
+Feeds a panel from a 300 A disconnect with a 225 A breaker and reads the protective device from electrical.loads.
+
+Run it: `npm run example -- disconnect-protection`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/disconnect-protection.ts`](../../packages/bim-script/examples/disconnect-protection.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Read the breaker feeding a panel. Run with npm run example -- disconnect-protection. */
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Show the protective device supplying a panel and compare it with the disconnect rating." });
+    const level = building.level(ctx, { name: "Service level", elevation: units.ft(0) });
+    const ds = parts.part("Service disconnect", { type: "Enclosed circuit breaker", category: "electrical_equipment" });
+    ds.box({ length: units.in(20), width: units.in(8), height: units.in(32) });
+    ds.param("voltage", { label: "Voltage", value: 480, unit: "v" });
+    ds.param("phases", { label: "Phases", value: 3 });
+    ds.param("bus_rating", { label: "Bus rating", value: 300, unit: "a" });
+    ds.param("mains", { label: "Mains", value: "225A MCB" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId: "example.enclosed-breaker", definition: ds.build() }] });
+    const source = equipment.place(ctx, { level, type: "example.enclosed-breaker", at: { x: units.ft(2), y: units.ft(4) }, mark: "DS-1" });
+    const panel = equipment.place(ctx, { level, type: "builtin:panelboard-225-480@3", at: { x: units.ft(6), y: units.ft(4) }, mark: "P-1" });
+    ctx.edit({ type: "create_service_link", linkId: "example.panel-feed", sourceId: source.id, members: [{ elementId: panel.id }] });
+    // An empty panel has incomplete loads. Give it a known lighting circuit.
+    const light = equipment.place(ctx, { level, type: "builtin:troffer-2x4-led-em@1", at: { x: units.ft(6), y: units.ft(10) }, height: units.ft(9), mark: "L-1" });
+    ctx.edit({ type: "create_service_link", linkId: "example.lighting", sourceId: panel.id, members: [{ elementId: light.id }], electrical: { ratingA: 20 } });
+    const loads = ctx.read<{ supplyFrom: { text: string } | null }>("electrical.loads", { panel: panel.id });
+    ctx.report("P-1 supply", loads.supplyFrom?.text ?? "No supply");
+    ctx.label("Feed P-1 from an enclosed breaker");
   },
 });
 ```

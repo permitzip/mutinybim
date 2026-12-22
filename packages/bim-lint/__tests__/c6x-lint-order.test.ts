@@ -146,7 +146,15 @@ const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
   "A note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a dimension that no longer reads true",
 ];
-const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => row[0] === "edited-operator-view" ? [row, LOST_ANCHOR] : [row]);
+const PARALLEL_SUPPLY: Row = [
+  "parallel-supply-flow", "warning", "systems", 1, undefined,
+  "Stored pipe flow counts from one source on a shared supply header",
+];
+const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
+  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR];
+  if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
+  return [row];
+});
 
 describe("c6x-lint-order", () => {
   it("preserves batch 5c order and metadata with the declared rule revisions", () => {
