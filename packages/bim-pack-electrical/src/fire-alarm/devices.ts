@@ -43,19 +43,19 @@ function device(
 export function fireAlarmStarterTypes(version: string): LibraryEntry[] {
   return [
     device(version, "builtin:fire-alarm-control-panel@1", "panel", "Fire alarm control panel", "electrical_equipment", [], {
-      geometry: [{ kind: "box", center: [0, 0, 1500], size: [600, 200, 750] }],
+      geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 200, 750] }],
       symbol: [{ kind: "rect", center: [0, 0], size: [600, 300] }],
     }),
     device(version, "builtin:fire-alarm-smoke-detector@1", "smoke_detector", "Smoke detector", "electrical_device", ["SLC", "IDC"], {
-      geometry: [{ kind: "cylinder", center: [0, 0, 25], radius: 75, height: 50, axis: "z" }],
+      geometry: [{ kind: "cylinder", center: [0, 0, 0], radius: 75, height: 50, axis: "z" }],
       symbol: [{ kind: "circle", center: [0, 0], radius: 150 }],
     }),
     device(version, "builtin:fire-alarm-pull-station@1", "pull_station", "Manual pull station", "electrical_device", ["SLC", "IDC"], {
-      geometry: [{ kind: "box", center: [0, 0, 1200], size: [120, 40, 120] }],
+      geometry: [{ kind: "box", center: [0, 0, 0], size: [120, 40, 120] }],
       symbol: [{ kind: "rect", center: [0, 0], size: [250, 250] }],
     }),
     device(version, "builtin:fire-alarm-horn-strobe@1", "horn_strobe", "Horn/strobe", "electrical_device", ["NAC", "SLC"], {
-      geometry: [{ kind: "box", center: [0, 0, 2000], size: [120, 40, 120] }],
+      geometry: [{ kind: "box", center: [0, 0, 0], size: [120, 40, 120] }],
       symbol: [{ kind: "rect", center: [0, 0], size: [300, 200] }],
     }),
   ];

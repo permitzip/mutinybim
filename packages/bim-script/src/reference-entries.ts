@@ -3236,7 +3236,7 @@ export default defineScript({
   },
   {
     name: "fireAlarm.addDevices",
-    summary: "Puts more placed devices on an existing fire-alarm circuit. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.",
+    summary: "Puts more placed devices on a fire-alarm circuit. Read service_link for existing circuits. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.",
     signature: "addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void",
     example: kitExampleSource("fire-alarm-circuits"),
     topics: ["fire alarm", "fire-alarm circuit", "add devices", "SLC", "NAC", "IDC"],

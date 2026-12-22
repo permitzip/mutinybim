@@ -1,4 +1,4 @@
-import { paramValue, type BimElement, type ElementId, type PartInstance, type PartTypeElement, type ServiceLink } from "@permitzip/bim-kernel";
+import { elementsOfKind, linkAdapterId, linkDesign, paramValue, type BimElement, type ElementId, type PartInstance, type PartTypeElement, type ServiceLink } from "@permitzip/bim-kernel";
 
 /**
  * Fire-alarm connectivity, read from what the kernel already stores.
@@ -60,11 +60,11 @@ export function acceptedCircuitTypes(elements: Elements, part: PartInstance): re
   return known.length === 0 ? null : known;
 }
 
-export const isFireAlarmCircuit = (el: BimElement | undefined): el is ServiceLink => el?.kind === "service_link" && el.adapter === FIRE_ALARM_ADAPTER;
+export const isFireAlarmCircuit = (el: BimElement | undefined): el is ServiceLink => el?.kind === "service_link" && linkAdapterId(el) === FIRE_ALARM_ADAPTER;
 
 /** A circuit's stored name and type; the type is null when it is missing or not one of SLC, NAC, IDC. */
 export function circuitDesign(link: ServiceLink): { readonly name: string; readonly circuitType: FireAlarmCircuitType | null } {
-  const d = link.design?.[FIRE_ALARM_ADAPTER];
+  const d = linkDesign(link, FIRE_ALARM_ADAPTER);
   const rec = typeof d === "object" && d !== null ? (d as Readonly<Record<string, unknown>>) : {};
   const name = typeof rec.name === "string" && rec.name.trim() !== "" ? rec.name.trim() : link.id;
   const type = typeof rec.circuitType === "string" ? rec.circuitType.toUpperCase() : undefined;
@@ -73,7 +73,7 @@ export function circuitDesign(link: ServiceLink): { readonly name: string; reado
 
 /** The fire-alarm circuit links in the model, in id order. */
 export function fireAlarmCircuits(elements: Elements): readonly ServiceLink[] {
-  return Object.values(elements).filter(isFireAlarmCircuit).sort((a, b) => (a.id < b.id ? -1 : 1));
+  return elementsOfKind(elements, "service_link").filter(isFireAlarmCircuit).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
 /** The element ids a part's served connectors name, whatever those elements are (a dangling id is returned as is). */
