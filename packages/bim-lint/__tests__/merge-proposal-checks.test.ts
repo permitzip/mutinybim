@@ -164,6 +164,32 @@ describe("mergeProposalChecks", () => {
     expect(mergeProposalChecks(before, ids).checks.clash.error).toBe(0);
   });
 
+  it("proofs the owning sheet once when only a viewport moves off the page", async () => {
+    const m = new Model();
+    for (const sheetId of ["first", "other"]) {
+      m.ok({ type: "create_sheet", sheetId, number: sheetId === "first" ? "M-101" : "M-102", name: "Plan" });
+    }
+    m.ok({ type: "create_view", viewId: "plan", name: "Floor", viewType: "floor_plan", props: { level: "Level 1", scale: 48 },
+      crop: { min: { x: 0, y: 0 }, max: { x: 4800, y: 4800 } } });
+    m.ok({ type: "place_viewport", sheetId: "first", viewportId: "vp", viewId: "plan", center: { x: 210, y: 210 } });
+    expect(mergeProposalChecks(m.head, ["first"]).checks.sheet.warning).toBe(0);
+    const ids = m.ok({ type: "move_viewport", viewportId: "vp", center: { x: 1, y: 1 } });
+    expect(ids).toEqual(["vp"]);
+    const checks = await mergeProposalChecksAsync(m.head, ids);
+    expect(checks.sheets).toEqual(["M-101"]);
+    expect(checks.top).toContainEqual(expect.objectContaining({ rule: "viewport_overhang", sheet: "M-101" }));
+    expect(changedSheets(m.head, ["vp", "first", "plan"])).toEqual(["first"]);
+    expect(mergeProposalChecks(m.head, ids, { maxSheets: 0 }).complete).toBe(false);
+    m.ok({ type: "move_viewport", viewportId: "vp", center: { x: 210, y: 210 } });
+    expect(mergeProposalChecks(m.head, ids).checks.sheet.warning).toBe(0);
+    for (const touched of [
+      m.ok({ type: "resize_viewport", viewportId: "vp", size: { x: 80, y: 90 } }),
+      m.ok({ type: "set_viewport_scale", viewportId: "vp", scale: 96 }),
+    ]) expect(changedSheets(m.head, touched)).toEqual(["first"]);
+    const removed = m.ok({ type: "remove_viewport", viewportId: "vp" });
+    expect(mergeProposalChecks(m.head, removed).sheets).toEqual(["M-101"]);
+  });
+
   it("distinguishes unchecked removals from an empty change", () => {
     const m = new Model();
     const checks = mergeProposalChecks(m.head, ["gone-1", "gone-2", "gone-1", MODEL_SETTINGS_MERGE_ID]);

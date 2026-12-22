@@ -298,6 +298,8 @@ export function changedSheets(model: ModelState, changedIds: readonly string[]):
   const owners = new Set<string>();
   for (const id of changedIds) {
     const el = live(model, id);
+    // Moving a viewport changes only the placement, whose owner is sheetId.
+    if (el?.kind === "viewport") owners.add(el.sheetId);
     const owner = el && "ownerId" in el ? (el as { readonly ownerId?: unknown }).ownerId : undefined;
     if (typeof owner === "string") owners.add(owner);
   }
