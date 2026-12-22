@@ -1,3 +1,4 @@
+import { STARTER_WALL_BOX_PARAMS } from "@permitzip/bim-kernel";
 import type { ClearanceZone, Dim, ParamDef, PartConnector, PartPrimitive, PartTypeDefinition, SymbolPrimitive, LibraryEntry } from "@permitzip/bim-kernel";
 import { ELECTRICAL_MATERIAL } from "../materials";
 import { dedicatedSpaceZone } from "../calc/working-space";
@@ -750,7 +751,8 @@ function deviceTypes(version: string): LibraryEntry[] {
       typeName,
       category: "electrical_device",
       hosting: opts?.hosting ?? (mounting === "Floor" ? "floor" : mounting === "Ceiling" ? "ceiling" : "wall_face"),
-      typeParams: [num("voltage", "Voltage", "v"), num("rating", "Rating", "a"), text("nema", "NEMA configuration"), text("mounting", "Mounting")],
+      typeParams: [num("voltage", "Voltage", "v"), num("rating", "Rating", "a"), text("nema", "NEMA configuration"), text("mounting", "Mounting"),
+        ...(mounting === "Floor" || mounting === "Ceiling" || opts?.geometry ? [] : STARTER_WALL_BOX_PARAMS)],
       typeValues: { voltage: 120, rating: 20, nema: "5-20R", mounting },
       instanceParams: [text("circuit", "Circuit"), text("switch_leg", "Switch leg"), num("load", "Load", "va", load), yesNo("gfci", "GFCI", gfci), CONNECTION_TYPE],
       connectors: [{ ...(mounting === "Floor" ? floorBoxPower(p("voltage"), 1, p("load")) : wallBoxPower(p("voltage"), 1, p("load"))), loadClass: "receptacle" }],

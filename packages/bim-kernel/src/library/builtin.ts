@@ -1,6 +1,6 @@
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
-import type { Dim, ParamDef, PartConnector, PartTypeDefinition } from "../parts";
+import { WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type Dim, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
 
 /**
  * The starter library shipped in git: generic, made-up types in every
@@ -42,6 +42,14 @@ function power(id: string, z: Dim, voltage: Dim, poles: number, load: Dim): Part
   return { id, label: "Power", domain: "electrical", systemKind: "power", flowDirection: "in", position: [0, 0, z], direction: [0, 0, 1], shape: "none", voltage, poles, flow: load };
 }
 
+/** Installation of the generic 55 × 95 × 20 mm box, centred at local Z = 60 mm. */
+export const STARTER_WALL_BOX_PARAMS = [
+  { ...WALL_RECESS_PARAMS[0], default: 55 },
+  { ...WALL_RECESS_PARAMS[1], default: 95 },
+  { ...WALL_RECESS_PARAMS[2], default: 20 },
+  { ...WALL_RECESS_OFFSET, default: 60 },
+] as const satisfies readonly ParamDef[];
+
 const DUPLEX: LibraryEntry = {
   id: "builtin:duplex-receptacle@1",
   definition: {
@@ -49,7 +57,7 @@ const DUPLEX: LibraryEntry = {
     typeName: "20A 125V NEMA 5-20R",
     category: "electrical_device",
     hosting: "wall_face",
-    typeParams: [num("voltage", "Voltage", "v", { min: 0 }), num("rating", "Rating", "a", { min: 0 }), text("nema", "NEMA configuration")],
+    typeParams: [num("voltage", "Voltage", "v", { min: 0 }), num("rating", "Rating", "a", { min: 0 }), text("nema", "NEMA configuration"), ...STARTER_WALL_BOX_PARAMS],
     typeValues: { voltage: 120, rating: 20, nema: "5-20R" },
     instanceParams: [text("circuit", "Circuit"), num("load", "Load", "va", { min: 0, default: 180 }), { name: "gfci", label: "GFCI", kind: "boolean", default: false }],
     connectors: [{ ...power("power", 60, p("voltage"), 1, p("load")), position: [0, -20, 60], direction: [0, -1, 0] }],
