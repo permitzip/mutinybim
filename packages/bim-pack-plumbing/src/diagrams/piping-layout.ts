@@ -221,8 +221,13 @@ export function fitRiserLayoutWidth(layout: PipingLayout, maxWidthMm: number): P
   return fitted;
 }
 
+/** The editor must offer fixture labels only when this is the layout the riser actually uses. */
+export function hasWaterRiserRoots(roots: readonly DiagramNode[]): boolean {
+  return roots.length > 0 && roots.every((r) => isDomesticWaterKind(r.service));
+}
+
 export function layoutPipingRiser(roots: readonly DiagramNode[], levels: readonly RiserLevel[], opts: PipingLayoutOptions = {}): PipingLayout {
-  if (roots.length > 0 && roots.every((r) => isDomesticWaterKind(r.service))) {
+  if (hasWaterRiserRoots(roots)) {
     return maybeFit(layoutWaterRiser(roots, levels, opts), opts.maxWidthMm);
   }
   if (roots.length > 0 && roots.every((r) => isFuelGasKind(r.service))) {
