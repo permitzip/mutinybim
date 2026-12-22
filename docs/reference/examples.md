@@ -426,6 +426,90 @@ export default defineScript({
 });
 ```
 
+## Foundation types, type-based schedules and concrete quantity summary
+
+Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
+
+Run it: `npm run example -- foundation-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-types.ts`](../../packages/bim-script/examples/foundation-types.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Foundation types: one schedule row per construction type, however many footings, pedestals or piers name it.
+// A type is an element type that names the class "struct.foundation_type". Its mark, dimensions and reinforcement
+// are the engineer's entries and are kept exactly as typed; nothing is designed or completed. A footing that names
+// the type prints the type's mark on the plan, and a mark change reaches all of them. Concrete quantities sum every
+// placed footing, so the Concrete Quantity Summary counts instances, not types.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+/** Kernel commands take plain millimetres. */
+const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
+const at = (xFt: number, yFt: number) => ({ x: mm((2600 + xFt) * 12), y: mm((1800 + yFt) * 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing and one pier." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-FND-L1", name: "Foundation types example", elevation: units.ft(0) });
+    // F5.0 and its alternate F5.0A share a plan size and differ in thickness and bottom bars: two types, so two rows.
+    const f5 = building.foundationType(ctx, { id: "EXAMPLE-FND-F5", family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: '#6 @ 12" OC EW', bottomReinf: '#6 @ 12" OC EW' });
+    const f5a = building.duplicateFoundationType(ctx, f5.id);
+    // The copy is a new type with the next alternate mark: change it, then assign it. The original is untouched.
+    ctx.edit({ type: "set_element_values", elementIds: [f5a.id], values: { "struct.footing_thickness_mm": mm(24), "struct.fnd_bottom_reinf": '#7 @ 12" OC EW' } });
+    const cf = building.foundationType(ctx, { id: "EXAMPLE-FND-CF", family: "continuous", width: units.ft(3), thickness: units.in(18), topReinf: '#6 @ 12" T&B EW', bottomReinf: '#6 @ 12" T&B EW' });
+    const p1 = building.foundationType(ctx, { id: "EXAMPLE-FND-P1", family: "pier", width: units.in(24), penetration: units.ft(3), height: units.in(36), vertReinf: "(6) #6", ties: '#3 AT 12" OC' });
+    const footing = (id: string, x: number, y: number, wIn: number, dIn: number, typeId: string, classId = "struct.footing_pad") =>
+      ctx.edit({ type: "create_element", elementId: id, kind: "component", category: "footing", classId, levelId: level, typeId, placement: { kind: "point", position: at(x, y) }, size: { widthMm: mm(wIn), depthMm: mm(dIn) } });
+    footing("EXAMPLE-FND-A", 0, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-B", 12, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-C", 24, 0, 60, 60, f5a.id);
+    footing("EXAMPLE-FND-S", 0, 14, 240, 36, cf.id, "struct.footing");
+    ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-PIER", kind: "component", category: "pedestal", classId: "struct.pedestal", levelId: level, typeId: p1.id, placement: { kind: "point", position: at(36, 0) }, size: { widthMm: mm(24), depthMm: mm(24) } });
+    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
+    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
+    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has two rows for three footings." });
+    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+  },
+});
+```
+
+## Automatic grid head jogging and hand-placed heads
+
+Draws four synthetic grids 18 inches apart on a plan at 1/8 inch scale. The plan jogs their overlapping bubbles apart in the drawing only, and documents.gridHeads places the K head by hand so automatic layout leaves it alone. Grid positions, names and ids never change.
+
+Run it: `npm run example -- grid-heads`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/grid-heads.ts`](../../packages/bim-script/examples/grid-heads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Grid heads: grids drawn close together get their bubbles jogged apart on the plan, automatically.
+// The grid lines never move. Only the drawing changes: a slanted leader runs from the end of each line
+// to its displaced bubble, and the same model at the same scale always prints the same jogs. A head can be
+// placed by hand (a sideways offset in paper millimetres, so it holds when the scale changes) and the
+// automatic layout then leaves it alone. Nothing here is a design value; the grids are synthetic.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["grid", "view"] },
+  parameters: {},
+  notes: { publicNote: "Draw four closely spaced synthetic grids on a plan, let the plan jog the overlapping bubbles, then place one head by hand." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-GRID-L1", name: "Grid heads example", elevation: units.ft(0) });
+    // Grids 18 inches apart: at 1/8" = 1'-0" their bubbles would sit on top of each other.
+    const names = ["I.3", "I.4", "J", "K"];
+    names.forEach((label, i) => {
+      building.grid(ctx, { level, label, from: { x: units.in(18 * i), y: units.ft(-6) }, to: { x: units.in(18 * i), y: units.ft(26) } });
+    });
+    const plan = documents.planView(ctx, { level, name: "Grid heads plan", scale: 96 });
+    // Move the K head further out by hand. The other three stay automatic and re-space around it.
+    documents.gridHeads(ctx, plan, { place: [{ grid: "K", end: "start", offset: units.mm(-18) }] });
+    ctx.report("Grid heads", { note: "I.3, I.4, J and K are 18 inches apart. The plan jogs their bubbles apart; K is placed by hand. The grid positions, names and dimensions are unchanged. Use documents.gridHeads with clear: 'all' to return every head to automatic jogging." });
+    ctx.label("Draw close grids, jog their heads and place one by hand");
+  },
+});
+```
+
 ## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
@@ -594,6 +678,53 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+## Check a rooftop unit weight with curb and net concrete fill
+
+Reads the Showcase RTU base weight. Reports a hold for unknown fill and a weight-only scenario with synthetic curb, accessories and uniform fill over net area.
+
+Run it: `npm run example -- structural-equipment-weight --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-equipment-weight.ts`](../../packages/bim-script/examples/structural-equipment-weight.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the Showcase rooftop unit's base mass in lb. Curb, accessories and
+ * net concrete fill below are synthetic alternatives for a what-if study.
+ * Run: npm run example -- structural-equipment-weight --showcase
+ */
+import { defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const part = ctx.model.find("rtu-1");
+    const type = part?.kind === "part" && typeof part.typeId === "string" ? ctx.model.find(part.typeId) : null;
+    if (type?.kind !== "part_type" || type.id !== "showcase:rtu-carrier-50fc06@1") {
+      ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
+      return;
+    }
+    // Use the same effective value as the structural frame. Verify which
+    // extras it includes before adding any masses on a real project.
+    const base = structural.equipmentMass(ctx, "rtu-1");
+    const lb = (v: number) => units.of("mass", v, "lb");
+    const masses = { base, curb: lb(100), accessories: lb(68) };
+    const pending = structural.equipmentWeight({ ...masses, fill: null });
+    ctx.report("Unconfirmed fill", pending);
+    const result = structural.equipmentWeight({
+      ...masses,
+      fill: { netArea: units.of("area", 12, "ft2"), depth: units.in(3), density: units.of("density", 144, "lb/ft3") },
+    });
+    ctx.report("Synthetic fill scenario only. No reactions or capacity check.", {
+      status: result.status, missing: result.missing,
+      baseLb: base && units.in_(base, "lb"), curbLb: units.in_(masses.curb, "lb"), accessoriesLb: units.in_(masses.accessories, "lb"),
+      fillLb: result.fillMass && units.in_(result.fillMass, "lb"),
+      totalLbf: result.gravityForce && units.in_(result.gravityForce, "lbf"),
+    });
   },
 });
 ```
@@ -2679,15 +2810,15 @@ export default defineScript({
 });
 ```
 
-## Door clearance for pipes and fixtures
+## Door clearance for beams, pipes and fixtures
 
-Draws an exterior entry door with a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
+Draws an exterior entry door with a low beam across one landing, a 2 in. drain stack 12 in. in front of it, a pipe above the door head and a sink beside the door, then runs the door clearance check (architecture.door_clearance: the leaf swing and a 36 in. IRC R311.3 / 44 in. IBC 1010.1.5 landing on each side) with checks.clashes types and onlyRules, a ruleParams IBC re-check, and linked IFC doors when a link is attached.
 
 Run it: `npm run example -- door-clearance-mep`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-clearance-mep.ts`](../../packages/bim-script/examples/door-clearance-mep.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-// Pipes and fixtures in front of a door: the door clearance check.
+// Beams, pipes and fixtures in front of a door: the door clearance check.
 //
 // A hard clash check passes when a drain stack stands 12 in. in front of a door, because the pipe never
 // touches the door panel. `architecture.door_clearance` checks the door's clear floor instead: the leaf
@@ -2712,7 +2843,7 @@ const RULES = ["architecture.door_clearance", "architecture.exterior_door_landin
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] },
+  reads: { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "beam", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] },
   parameters: { stackOffset: { type: "quantity", kind: "length", unit: "in", label: "Drain stack in front of the door's wall face", default: inch(12), min: inch(2), max: inch(120) } },
   run(ctx, { stackOffset }) {
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
@@ -2736,6 +2867,10 @@ export default defineScript({
     // A utility sink 4 ft along the wall from the door's edge: outside both landings, not flagged.
     const beside = equipment.place(ctx, { id: "door-clearance-sink", level, type: "builtin:plumbing-mop-sink@1", at: at(11, 18), mark: "DC-MS1" });
 
+    // A low beam in the opposite landing, without any overlap with the panel or its swing.
+    const girt = building.beam(ctx, { level, from: at(3, -21), to: at(9, -21), mark: "DC-B1",
+      width: inch(4), depth: inch(4), baseOffset: ft(3) });
+
     // The check on what this script drew, then the same check under the IBC landing depth.
     const found = checks.clashes(ctx, { types: ["door_clearance"], scope: "touched", maxFindings: 50 });
     // checks.doorClearance runs that rule alone; ruleParams on checks.clashes sets the same parameters by rule id.
@@ -2745,6 +2880,9 @@ export default defineScript({
     const onStack = found.filter((f) => f.elementIds.some((id) => stackIds.has(id)));
     if (onStack.length === 0 || !onStack.every((f) => f.elementIds.includes(door) && f.severity === "error")) {
       throw new Error(`Expected the stack in front of exterior door DC-1 to be an error; got ${JSON.stringify(found.map((f) => f.message))}`);
+    }
+    if (!found.some((f) => f.elementIds.includes(girt) && f.elementIds.includes(door) && f.severity === "error")) {
+      throw new Error("Expected the low beam across the exterior landing to be an error.");
     }
     if (found.some((f) => f.elementIds.includes(overhead.segment(1)) || f.elementIds.includes(beside.id))) {
       throw new Error("The pipe above the head and the sink beside the door clear the doorway.");
@@ -2764,8 +2902,8 @@ export default defineScript({
       linkedDoors: linkedDoors.length,
       linkedFindings: linked.map((f) => ({ severity: f.severity, door: f.linked?.[0]?.globalId, elements: f.elementIds, message: f.message })),
     });
-    ctx.note({ publicNote: "Check a drain stack, an overhead pipe and a sink against a door's swing and landing." });
-    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack; overhead pipe and sink clear`);
+    ctx.note({ publicNote: "Check a low beam, a drain stack, an overhead pipe and a sink against a door's swing and landing." });
+    ctx.label(`Door DC-1: ${onStack.length} clearance finding(s) on the drain stack and one on the low beam. Overhead pipe and sink clear`);
   },
 });
 ```
@@ -3312,6 +3450,94 @@ export default defineScript({
       verification: "Synthetic property-evidence fixture only; not engineering data.",
     });
     ctx.label("Explicit steel lookup-table example; fabricated data only");
+  },
+});
+```
+
+## Secondary beam reactions into a girder
+
+Draws an office deck, two secondary beams framing into a W-shape girder through explicit instance support ids, and columns on pad footings. Runs struct.gravity_load_path and reports each transferred dead/live reaction and the girder's end reactions. The gravity results are unfactored simple-span demands, not a design check.
+
+Run it: `npm run example -- secondary-beam-girder-load-path`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/secondary-beam-girder-load-path.ts`](../../packages/bim-script/examples/secondary-beam-girder-load-path.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A one-way office deck supported by two secondary beams that frame into a
+ * W-shape girder. The explicit end-support parameters make the mid-span
+ * girder connections unambiguous; the calc reads the existing Structural
+ * gravity network and reports reactions through the supporting columns.
+ *
+ * Run locally with `npm run example -- secondary-beam-girder-load-path`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft } = units;
+const ORIGIN_FT = 500;
+const at = (x: number, y: number) => ({ x: ft(ORIGIN_FT + x), y: ft(ORIGIN_FT + y) });
+
+interface BeamResult {
+  readonly id: string;
+  readonly startReaction: { readonly dead: number; readonly live: number };
+  readonly endReaction: { readonly dead: number; readonly live: number };
+  readonly pointLoads: readonly { readonly sourceMemberId?: string; readonly from: string; readonly loadCase: string; readonly at: number; readonly load: number }[];
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Show how two secondary beams transfer service loads through a girder to columns on a sample office deck." },
+  reads: { levels: true, kinds: ["beam", "column", "component", "slab"], calc: ["struct.gravity_load_path"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const top = ft(12);
+    const col = (mark: string, x: number, y: number) => {
+      building.footing(ctx, { level, at: at(x, y), width: ft(4), depth: ft(4), thickness: ft(1), mark: `F-${mark}` });
+      building.column(ctx, { level, at: at(x, y), width: ft(1), depth: ft(1), height: top, mark: `C-${mark}` });
+    };
+    col("G1", 0, 0);
+    col("G2", 30, 0);
+    col("B1", 10, 20);
+    col("B2", 20, 20);
+
+    const girder = building.beam(ctx, {
+      level, from: at(0, 0), to: at(30, 0), section: "W16X26", grade: "A992",
+      elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "G1",
+    });
+    const secondary = [
+      building.beam(ctx, { level, from: at(10, 0), to: at(10, 20), section: "W16X26", grade: "A992", elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "B1" }),
+      building.beam(ctx, { level, from: at(20, 0), to: at(20, 20), section: "W16X26", grade: "A992", elasticModulus: units.of("stress", 29_000, "ksi"), baseOffset: top, mark: "B2" }),
+    ];
+    for (const id of secondary) ctx.edit({ type: "set_element_values", elementIds: [id], values: { "struct.start_support": girder } });
+
+    building.floor(ctx, {
+      level,
+      points: [at(0, 0), at(30, 0), at(30, 20), at(0, 20)],
+      thickness: units.in(6),
+      classId: "struct.floor_deck",
+      spanDirectionDeg: 0,
+      occupancy: "office_space",
+      baseOffset: top,
+      mark: "D-1",
+    });
+
+    const answer = ctx.calc({ calc: "struct.gravity_load_path", inputs: {} });
+    if (!answer.ok) throw new Error(answer.reason);
+    const detail = answer.run.detail as { readonly beams: readonly BeamResult[] };
+    const beams = new Map(detail.beams.map((beam) => [beam.id, beam]));
+    const girderResult = beams.get(girder);
+    if (!girderResult) throw new Error("The Structural gravity load path did not analyze G1.");
+    const incoming = girderResult.pointLoads.filter((point) => point.sourceMemberId !== undefined && secondary.includes(point.sourceMemberId));
+    if (!secondary.every(id => ["dead", "live"].every(loadCase => incoming.some(p => p.sourceMemberId === id && p.loadCase === loadCase)))) throw new Error("The secondary reactions were not transferred to G1.");
+    ctx.report("Secondary beams framing into G1", {
+      basis: "Unfactored member self-weight and office live load. No deck or footing self-weight, load combinations or continuity.",
+      girder: {
+        startReactionN: girderResult.startReaction.dead + girderResult.startReaction.live,
+        endReactionN: girderResult.endReaction.dead + girderResult.endReaction.live,
+        incomingReactions: incoming.map((point) => ({ from: point.from, loadCase: point.loadCase, stationM: point.at, forceN: point.load })),
+      },
+    });
+    ctx.label(`G1 receives ${incoming.length} transferred reaction components from two secondary beams`);
   },
 });
 ```
@@ -9062,6 +9288,62 @@ export default defineScript({
       throw new Error("The review should allow one of four: one is locked, one is already there, and a level does not take a group.");
     }
     ctx.report("Group assignment, not applied", review);
+  },
+});
+```
+
+## Zone ceilings
+
+Sets up a saved three-room zone with authored hosted ceilings in two rooms. A second read contrasts modeled ceiling heights, native type and material references, and the room with no host assignment. An optional Showcase read compares Studio 104's separately authored floor finish, read through a supplied catalogue entry because no pack registers its layer set, with the slab's registered terrazzo layer set.
+
+Run it: `npm run example -- zone-ceiling-evidence`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/zone-ceiling-evidence.ts`](../../packages/bim-script/examples/zone-ceiling-evidence.ts).
+
+```ts
+/** Approve the synthetic setup once, then run with review=true. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+// Keep the synthetic zone clear of the Showcase building.
+const at = (x: number, y: number) => ({ x: units.m(x - 45), y: units.m(y - 48) });
+const rectangle = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    review: { type: "boolean", label: "Review the saved zone", default: false },
+    showcase: { type: "boolean", label: "Read the Studio 104 floor finish on Showcase A-101", default: false },
+  },
+  run(ctx, { review, showcase }) {
+    if (showcase) {
+      ctx.report("Studio 104 finish at the probe", building.roomAssemblyProvenance(ctx, {
+        spaceId: "sp-104", at: { x: units.ft(44), y: units.ft(12) }, floorSlabId: "slab-l1-main",
+        ceilingId: "clg-l1-studio", floorFinishId: "studio-finish-sample",
+        finishLayerCatalogue: { source: "Showcase sample finishes, revision 1", entry: { id: "showcase:studio-vinyl", layers: [
+          { materialId: "architecture.sheet_vinyl", thicknessMm: 3, function: "finish" },
+          { materialId: "showcase:levelling-screed", thicknessMm: 25, function: "substrate" },
+        ] } },
+      }));
+      return;
+    }
+    if (review) {
+      ctx.report("Zone ceiling evidence", building.zoneCeilingAssembly(ctx, { zoneId: "sample-ceiling-zone" }));
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.m(0) });
+    const wall = { level, thickness: units.mm(200), height: units.m(3.2) };
+    building.walls(ctx, { ...wall, closed: true, points: rectangle(0, 0, 12, 4) });
+    for (const x of [4, 8]) building.wall(ctx, { ...wall, from: at(x, 0), to: at(x, 4) });
+    const rooms = ["zone-alpha", "zone-beta", "zone-gamma"];
+    for (const [i, id] of rooms.entries()) building.spaceInWalls(ctx, { id, level, number: `Z-${1 + i}`, name: `Example room ${i + 1}`, inside: at(4 * i + 2, 2) });
+    building.editSpace(ctx, rooms[0]!, { ceilingHeight: units.m(2.6) });
+    ctx.edit({ type: "create_element_type", typeId: "example-ceiling-type", name: "Example tile type", forKinds: ["ceiling"],
+      values: { "material.id": "architecture.act_ceiling", "material.layer_set": "firm:example-tile-layers" } });
+    building.ceiling(ctx, { id: "alpha-ceiling", level, space: rooms[0], typeId: "example-ceiling-type", outline: rectangle(0.5, 0.5, 3.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "beta-ceiling", level, space: rooms[1], typeId: "example-ceiling-type", outline: rectangle(4.5, 0.5, 7.5, 3.5), height: units.m(2.7) });
+    building.ceiling(ctx, { id: "unassigned-ceiling", level, outline: rectangle(8.5, 0.5, 11.5, 3.5), height: units.m(2.9) });
+    ctx.edit({ type: "create_zone", zoneId: "sample-ceiling-zone", purpose: "thermal", name: "Example zone", spaceIds: rooms });
+    ctx.note({ publicNote: "Create three sample rooms with two hosted ceilings and one detached ceiling for zone review." });
+    ctx.label("Draw three synthetic rooms and author a native ceiling zone");
   },
 });
 ```
@@ -15711,6 +15993,83 @@ export default defineScript({
 });
 ```
 
+## Load calculation report on a sheet
+
+Works the building's heating and cooling loads with mechanical.loadCalculationReport and reports each unit's coil load at its own peak hour or why it can't be worked, whether the saved loads still agree, and every assumed input to confirm. Then puts the same report on a new sheet with mechanical.placeLoadReport: a summary, the rooms and what to confirm, as live tables. Showcase has it on sheet M-310.
+
+Run it: `npm run example -- load-calculation-report --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/load-calculation-report.ts`](../../packages/bim-script/examples/load-calculation-report.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A load calculation report of the building, on a sheet, with what to confirm.
+ *
+ * `mechanical.loadCalculationReport` works every conditioned room on the
+ * site's design days and returns one report: each unit's coil load at its own
+ * peak hour, every room, what makes up the load, whether the loads saved in
+ * the model still agree, and `toConfirm`: every input that was assumed and
+ * every room or unit that was left out. A unit's coil load needs a known
+ * outdoor air path. Without one the unit is in `incompleteUnits` with the
+ * reason and what its rooms need at one hour. Show `toConfirm` with the
+ * numbers. The engineer of record confirms it.
+ *
+ * `mechanical.placeLoadReport` puts the same report on a sheet as live tables.
+ * They follow the model until the sheet is issued. A list longer than 40 rows
+ * goes on in the next page, so the script places as many as the report needs.
+ *
+ * The loads are a design-day reference calculation, not an EnergyPlus run.
+ * Confirm them with EnergyPlus before the final equipment selection.
+ * Showcase has this report on sheet M-310.
+ * Run it: `npm run example -- load-calculation-report --showcase`.
+ */
+import { defineScript, documents, mechanical, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Added a load calculation report sheet: unit peaks, room loads and the inputs to confirm." },
+  reads: { all: true, calc: ["mech.load_calculation_report"] },
+  parameters: {
+    sheet_number: { type: "text", label: "Number of the new sheet", default: "M-390" },
+  },
+  run(ctx, { sheet_number }) {
+    ctx.label("Load calculation report");
+    const report = mechanical.loadCalculationReport(ctx);
+    if (!report.ok || !report.building) {
+      ctx.report("No report", { problem: report.problem });
+      return;
+    }
+
+    ctx.report("Building", {
+      rooms: report.building.roomCount,
+      heatingBtuh: Math.round(report.building.heatingBtuh),
+      roomPeaksAddedUpBtuh: report.building.roomOnly.coolingBtuh,
+      peaksWithRawOutdoorAirBtuh: Math.round(report.building.sumOfRoomPeaksBtuh),
+      note: "Reference totals include untreated outdoor air at each room’s peak. Use roomCoolingPeak and roomHeatingBtuh for room loads. Each unit has its own peak hour.",
+    });
+    ctx.report(
+      "Units at their own peak hour",
+      [
+        ...report.units.map((u) => ({ unit: u.mark, hour: u.hour, coilLoadBtuh: Math.round(u.totalBtuh), note: "Check the capacity at these conditions in the product data." })),
+        ...report.incompleteUnits.map((u) => ({ unit: u.mark, hour: u.roomPeak?.hour ?? null, roomsBtuh: u.roomPeak ? Math.round(u.roomPeak.totalBtuh) : null, note: u.reason })),
+      ],
+    );
+    ctx.report("Saved loads", { status: report.savedLoads?.status, message: report.savedLoads?.message });
+    ctx.report("Confirm before use", report.toConfirm.map((item) => ({ message: item.message, where: item.where.join(", ") })));
+
+    const sheet = documents.sheet(ctx, { number: sheet_number, name: "Load Calculation Report" });
+    mechanical.placeLoadReport(ctx, sheet, { section: "summary", at: { x: units.mm(45), y: units.mm(45) } });
+    mechanical.placeLoadReport(ctx, sheet, { section: "rooms", at: { x: units.mm(422), y: units.mm(45) } });
+    mechanical.placeLoadReport(ctx, sheet, { section: "assumptions", at: { x: units.mm(422), y: units.mm(230) } });
+
+    // A large building's room list goes on, one sheet to a page.
+    for (let page = 2; page <= report.pages.rooms; page++) {
+      const next = documents.sheet(ctx, { number: `${sheet_number}.${page}`, name: `Load Calculation Report, Rooms ${page}` });
+      mechanical.placeLoadReport(ctx, next, { section: "rooms", page, at: { x: units.mm(45), y: units.mm(45) } });
+    }
+  },
+});
+```
+
 ## EnergyPlus loads with outdoor air
 
 Changes nothing. Reads each zone's design outdoor air in the EnergyPlus model (the governing ventilation result, Voz, with its source), checks it against the design-day calculation, reports what a native run returns (summary.nativeLoadBasis: coil loads with outdoor air and a solved latent load, or the room's own load with the latent load unknown) and queues a design-day run. On Showcase it lists the rooms of sheet M-305.
@@ -15796,6 +16155,181 @@ export default defineScript({
 
     // Runs on a host with an EnergyPlus worker. The result's summary carries loadBasis, unavailable and writebackSkipped.
     thermal.runEnergyPlus(ctx, { label: "Design-day coil loads with outdoor air", hvacMode: "ideal_loads", writeback: false });
+  },
+});
+```
+
+## A rooftop unit checked against its published capacity
+
+Two classrooms on a 5 ton two-stage rooftop unit with a reheat coil, its type carrying synthetic capacity tables by airflow, entering wet bulb, entering dry bulb and outdoor temperature, for normal cooling, subcooling and hot gas reheat. Checks the unit against the room loads at the coil's real entering air (mechanical.selectUnit): total, sensible, latent and heating with the margin or shortfall, the share of the hour each reheat mode runs at a stated humidity setpoint, and the room humidity or temperature drift that is left. Then compiles the same tables to an EnergyPlus Coil:Cooling:DX and reports the fit error and what EnergyPlus's reheat coil leaves out.
+
+Run it: `npm run example -- rtu-real-performance`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/rtu-real-performance.ts`](../../packages/bim-script/examples/rtu-real-performance.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Check a packaged rooftop unit against its real published performance.
+ *
+ * A two-stage 5 ton unit with a reheat coil serves two classrooms. Its part
+ * type carries the expanded capacity tables a submittal prints: gross total
+ * and sensible Btu/h by airflow, entering wet bulb, entering dry bulb and
+ * outdoor temperature, for each stage, in normal cooling, subcooling and hot
+ * gas reheat (`PartBuilder.coolingCapacityTables`).
+ *
+ * 1. `mechanical.designDayLoads` gives the room loads; the outdoor-air part is
+ *    taken off, because the selection solves it from the mixed air.
+ * 2. `mechanical.selectUnit` works through outdoor, return, mixed, coil and
+ *    supply air, reads the table at those conditions, and passes or fails the
+ *    unit. When normal cooling leaves the room too humid it solves how long
+ *    subcooling and hot gas reheat run, and what is left over: the humidity
+ *    the room settles at, or the drift in its temperature.
+ * 3. `thermal.compileEpJson` runs the same tables as an EnergyPlus DX coil. The
+ *    fit's error against every published point is in the summary, with what
+ *    EnergyPlus's reheat coil leaves out.
+ *
+ * The humidity targets are parameters: change them and run again.
+ *
+ * Every number for the unit is synthetic. Use the submitted unit's own tables,
+ * at its own altitude and airflow. Needs licensed review.
+ *
+ * Run it: `npm run example -- rtu-real-performance`.
+ */
+import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const degF = (v: number) => units.of("temperature", v, "degF");
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1400 + y) });
+
+const ENTERING_DRY_BULB = [75, 80, 85];
+const OUTDOOR = [85, 95, 105];
+/** Synthetic gross capacity, MBH: airflow, entering wet bulb, total by outdoor temperature, sensible by entering dry bulb then outdoor temperature. */
+type Row = readonly [cfm: number, wetBulb: number, total: readonly number[], sensible: readonly (readonly number[])[]];
+const STAGES: readonly { readonly airflowCfm: number; readonly table: readonly Row[] }[] = [
+  {
+    airflowCfm: 1400,
+    table: [
+      [1200, 62, [34.3, 32.1, 30.0], [[29.2, 28.3, 27.4], [34.3, 32.1, 30.0], [34.3, 32.1, 30.0]]],
+      [1200, 67, [37.6, 35.5, 33.3], [[22.9, 22.1, 21.3], [29.1, 28.3, 27.4], [35.3, 34.5, 33.3]]],
+      [1200, 72, [41.3, 39.2, 37.0], [[16.5, 15.8, 15.1], [22.7, 22.0, 21.3], [28.9, 28.2, 27.5]]],
+      [1400, 62, [35.3, 33.1, 30.9], [[31.7, 30.8, 29.9], [35.3, 33.1, 30.9], [35.3, 33.1, 30.9]]],
+      [1400, 67, [38.7, 36.5, 34.3], [[24.5, 23.7, 22.9], [31.6, 30.7, 29.9], [38.6, 36.5, 34.3]]],
+      [1400, 72, [42.5, 40.3, 38.1], [[17.3, 16.5, 15.8], [24.4, 23.6, 22.9], [31.4, 30.7, 30.0]]],
+      [1600, 62, [36.3, 34.0, 31.8], [[34.0, 33.1, 31.8], [36.3, 34.0, 31.8], [36.3, 34.0, 31.8]]],
+      [1600, 67, [39.8, 37.5, 35.3], [[26.0, 25.2, 24.4], [33.9, 33.1, 32.3], [39.8, 37.5, 35.3]]],
+      [1600, 72, [43.8, 41.5, 39.2], [[18.0, 17.3, 16.5], [25.9, 25.2, 24.4], [33.8, 33.0, 32.3]]],
+    ],
+  },
+  {
+    airflowCfm: 2000,
+    table: [
+      [1750, 62, [57.5, 53.9, 50.3], [[45.4, 43.8, 42.3], [54.2, 52.6, 50.3], [57.5, 53.9, 50.3]]],
+      [1750, 67, [63.1, 59.5, 55.9], [[36.4, 35.0, 33.6], [45.2, 43.8, 42.4], [54.1, 52.7, 51.3]]],
+      [1750, 72, [69.3, 65.7, 62.1], [[27.2, 25.9, 24.7], [36.1, 34.8, 33.6], [45.0, 43.7, 42.5]]],
+      [2000, 62, [58.9, 55.3, 51.6], [[48.3, 46.8, 45.2], [58.1, 55.3, 51.6], [58.9, 55.3, 51.6]]],
+      [2000, 67, [64.7, 61.0, 57.3], [[38.3, 36.9, 35.5], [48.2, 46.7, 45.3], [58.0, 56.6, 55.2]]],
+      [2000, 72, [71.1, 67.4, 63.7], [[28.2, 26.9, 25.6], [38.1, 36.8, 35.5], [48.0, 46.7, 45.4]]],
+      [2250, 62, [60.4, 56.6, 52.9], [[51.1, 49.5, 48.0], [60.4, 56.6, 52.9], [60.4, 56.6, 52.9]]],
+      [2250, 67, [66.3, 62.5, 58.8], [[40.2, 38.7, 37.3], [51.0, 49.5, 48.1], [61.7, 60.3, 58.8]]],
+      [2250, 72, [72.9, 69.1, 65.3], [[29.1, 27.8, 26.5], [39.9, 38.6, 37.3], [50.7, 49.4, 48.2]]],
+    ],
+  },
+];
+
+/**
+ * One published table as rows. A real submittal prints the reheat modes as
+ * tables of their own: type those in. Here they are made from the cooling
+ * table: the evaporator does 4% more, and the reheat coil puts back a share of it.
+ */
+const rowsOf = (table: readonly Row[], reheatShare = 0) =>
+  table.flatMap(([airflowCfm, ewbF, total, sensible]) =>
+    ENTERING_DRY_BULB.flatMap((edbF, d) =>
+      OUTDOOR.map((odbF, o) => {
+        const reheat = reheatShare * total[o]!;
+        const evaporator = reheatShare > 0 ? 1.04 * total[o]! : total[o]!;
+        return { airflowCfm, ewbF, edbF, odbF, totalBtuh: Math.round((evaporator - reheat) * 1000), sensibleBtuh: Math.round((sensible[d]![o]! - reheat) * 1000) };
+      }),
+    ),
+  );
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Check a two-stage rooftop unit with hot gas reheat against its published capacity tables, then compile the same tables to EnergyPlus." },
+  reads: { all: true, calc: ["mech.thermal_design_day_loads", "mech.unit_selection"] },
+  parameters: {
+    design_rh: { type: "number", label: "Room design humidity, %", default: 50 },
+    accepted_rh: { type: "number", label: "Highest accepted room humidity, %", default: 60 },
+    reheat_setpoint: { type: "number", label: "Humidity that calls for reheat, %", default: 55 },
+  },
+  run(ctx, { design_rh, accepted_rh, reheat_setpoint }) {
+    // A model with no weather yet gets a synthetic site; one with its own keeps it.
+    if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
+      building.setSiteLocation(ctx, {
+        location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Synthetic site" },
+        climate: { climateZone: "4A" },
+        designConditions: [
+          { id: "summer", label: "Summer", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(95), wetBulb: degF(76), dailyRange: units.of("temperature_delta", 20, "delta_degF"), month: 7, day: 21 },
+          { id: "winter", label: "Winter", season: "winter", basis: "heating_dry_bulb", dryBulb: degF(18), month: 1, day: 21 },
+        ],
+      });
+    }
+    const level = building.level(ctx, { name: "Classroom level", elevation: ft(0) });
+
+    // 1. Two 28 x 24 ft classrooms under one flat roof.
+    const outline = [at(0, 0), at(56, 0), at(56, 24), at(0, 24)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.wall(ctx, { level, from: at(28, 0), to: at(28, 24), thickness: inch(5), height: ft(12) });
+    const rooms = [at(14, 12), at(42, 12)].map((inside, i) => building.spaceInWalls(ctx, { level, inside, number: `10${i + 1}`, name: "Classroom", use: "classroom_9_plus" }));
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+
+    // 2. The unit, with its published tables on the type.
+    const rtu = parts.part("Packaged rooftop unit", { type: "5 ton two-stage with reheat (synthetic)", category: "mechanical_equipment" });
+    rtu.box({ length: inch(84), width: inch(48), height: inch(42) });
+    rtu.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+    rtu.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+    rtu.hvacRatings({ heating: "electric_resistance", coolingBtuh: 59000, heatingBtuh: 51200, airflowCfm: 2000, outdoorAirCfm: 250, seer2: 14.3, eer2: 11 });
+    rtu.coolingCapacityTables({
+      basis: "gross",
+      source: "Synthetic table SYN-RTU-5, not a manufacturer's data",
+      stages: STAGES.map((st) => ({ airflowCfm: st.airflowCfm, rows: rowsOf(st.table), subcooling: { rows: rowsOf(st.table, 0.25) }, hotGasReheat: { rows: rowsOf(st.table, 0.62) } })),
+    });
+    ctx.edit({ type: "save_part_types", label: "RTU with published capacity", types: [{ typeId: "example.rtu-two-stage-reheat", definition: rtu.build() }] });
+    const unit = equipment.place(ctx, { level, type: "example.rtu-two-stage-reheat", at: at(5, 9), height: ft(13), mark: "RTU-C1", values: { dehumidification_setpoint_rh_pct: reheat_setpoint } });
+    const diffusers = [8, 20, 36, 48].map((x, i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SD-${i + 1}`, values: { airflow: 500 } }));
+    const main = routes.along(ctx, { id: "rtu1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtu1-supply", kind: "supply_air", name: "RTU-C1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(52, 9)] });
+    mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
+
+    // 3. The room loads, without their outdoor air. Named, because a model that has zones loads only its zoned rooms.
+    const loads = mechanical.designDayLoads(ctx, { spaceIds: rooms.map(String) });
+    const own = loads.spaces;
+    if (own.length !== rooms.length) throw new Error(`Loads came back for ${own.length} of ${rooms.length} rooms.`);
+    const part = (s: Record<string, unknown>, key: string) => Number((s.components as Record<string, number>)[key]);
+    const sensible = own.reduce((sum, s) => sum + Number(s.coolingSensibleBtuh) - part(s, "ventilationSensibleBtuh"), 0);
+    const latent = own.reduce((sum, s) => sum + Number(s.coolingLatentBtuh) - part(s, "ventilationLatentBtuh"), 0);
+
+    // 4. The selection, at the site's design conditions. It passes only when the published tables cover the coil's real entering air.
+    const selection = mechanical.selectUnit(ctx, {
+      unit: unit.id,
+      room: { dryBulb: degF(75), relativeHumidityPct: design_rh, maxRelativeHumidityPct: accepted_rh, humiditySetpointPct: reheat_setpoint },
+      outdoorAir: 250,
+      roomLoad: { sensible, latent },
+      fan: { watts: 900, position: "blow_through" },
+      heating: { roomDryBulb: degF(70), roomLoss: 18000, capacity: 51200 },
+    });
+    if (!selection.ok) throw new Error(selection.summary);
+    ctx.report("Selection", { verdict: selection.verdict, summary: selection.summary, checks: selection.checks, issues: selection.issues });
+    ctx.report("Air states", selection.states.map((s) => ({ point: s.label, cfm: s.airflowCfm, db: `${s.dryBulbF.toFixed(1)} °F`, wb: `${s.wetBulbF.toFixed(1)} °F`, rh: `${s.relativeHumidityPct.toFixed(0)}%` })));
+    ctx.report("Dehumidification", selection.dehumidification);
+
+    // 5. The same tables in EnergyPlus.
+    const { summary, warnings } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
+    const row = summary.hvacTopology?.equipment.find((e) => e.equipmentId === unit.id);
+    if (!row?.coolingTable) throw new Error(`RTU-C1 did not compile from its capacity tables: ${JSON.stringify(row ?? warnings)}`);
+    ctx.report("EnergyPlus coil", { stages: row.coolingTable.stages.map((s) => ({ stage: s.stage, mode: s.mode, residual: s.residual })), dehumidification: row.coolingTable.dehumidification });
+    // Runs on a host with an EnergyPlus worker. The result's hvacSystems holds coil loads, states, mode hours and unmet hours.
+    thermal.runEnergyPlus(ctx, { label: "RTU-C1 on its design days", hvacMode: "auto", writeback: false });
+    ctx.label(`RTU-C1: ${selection.verdict.replace("_", " ")}`);
   },
 });
 ```
@@ -16664,6 +17198,44 @@ export default defineScript({
 });
 ```
 
+## Export the model as IFC 4.3
+
+Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.
+
+Run it: `npm run example -- export-ifc`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/export-ifc.ts`](../../packages/bim-script/examples/export-ifc.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Write the saved model as one IFC 4.3 file for Revit, Navisworks and
+ * contractors: levels, spaces, zones, systems, circuits and every building
+ * element with its parameters.
+ *
+ * The answer's `exported_files[0].metadata` says what is in the file
+ * (`counts`, `summary`) and what is not: `skipped` lists each kind of record
+ * left out (views, sheets, types, decisions...), how many and why, and
+ * `warnings` names elements written as generic proxies. The editor's Export IFC
+ * (Sheets rail › Issue) shows the same list before the download.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- export-ifc --showcase`.
+ */
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    if (ctx.model.ofKind("level").length === 0) {
+      ctx.report("IFC export", "Save at least one level to try this example.");
+      return;
+    }
+    documents.exportModel(ctx, { format: "ifc", fileName: "model.ifc" });
+  },
+});
+```
+
 ## Export 3D object
 
 Air handler in a room with fine GLB/OBJ exports (isolated unit + room).
@@ -17455,7 +18027,9 @@ Run it: `npm run example -- ifc-layers --showcase`, or paste it to an assistant 
  * An IFC import brings in a wall's, slab's or roof's layer build-up when the
  * file places it (IfcMaterialLayerSetUsage) and it fits the element: each
  * layer's material, thickness and order, and for a wall the face its first
- * layer is on. Layers that would contradict the element are left off, with a
+ * layer is on. A material it makes has the surface colour and transparency the
+ * file states, or neutral grey (#a6a6a6) when the file states no one colour;
+ * a material this model already has keeps its own. Layers that would contradict the element are left off, with a
  * note in the import report. `building.layers` reads them back, exterior (or
  * top) layer first, and says whether they add up to the element's thickness
  * (`fits`), the same check the import and the IFC export make.
@@ -17480,6 +18054,7 @@ export default defineScript({
         layerSet: layers.name ?? layers.layerSet,
         firstLayerOn: layers.exteriorSide ?? (el.kind === "wall" ? "not set" : "top"),
         layers: layers.layers.map((l) => `${l.material ?? l.materialId} ${l.thicknessMm} mm${l.function ? ` (${l.function})` : ""}`),
+        colors: layers.layers.map((l) => `${l.color ?? "unknown"}${l.opacity !== null && l.opacity < 1 ? ` at ${Math.round(l.opacity * 100)} % opaque` : ""}`),
         totalMm: layers.totalMm,
         thicknessMm: layers.thicknessMm,
         fits: layers.fits,
@@ -18375,6 +18950,60 @@ export default defineScript({
 });
 ```
 
+## Next step
+
+Probes two refused edits on the synthetic Showcase and reports the next step each names (repair_hint.next). Saves no edits.
+
+Run it: `npm run example -- follow-next-step --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/follow-next-step.ts`](../../packages/bim-script/examples/follow-next-step.ts).
+
+```ts
+/**
+ * Read the `next` step a refused edit names, on a synthetic Showcase.
+ *
+ * Errors and refusals from the kit and the core tools carry `next`: the one
+ * kit call, argument or `bim_script_reference` lookup that fixes them, the
+ * same every time. Inside a script, `scriptRefusalOf(err, { repairHint: true })`
+ * gives it as `repair_hint.next`. This script probes two refusals (a level ID
+ * already in use and a level that isn't there) and reports each one's next
+ * step. It follows the first (`ctx.id`) only to show the fresh ID; it saves
+ * no edits.
+ *
+ * Run it: `npm run example -- follow-next-step`, or paste it to an assistant
+ * connected to the MutinyBIM tool server on the Showcase.
+ */
+import { defineScript, scriptRefusalOf } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  notes: { publicNote: "Report the next step two refused edits name on the synthetic Showcase. No edits are saved." },
+  run(ctx) {
+    const level = ctx.model.levels()[0];
+    if (!level) {
+      ctx.report("Next steps", { note: "Open the synthetic Showcase: it has a level to probe." });
+      return;
+    }
+    const steps: { refused: string; kernel_code: string; next: string | null }[] = [];
+    const probe = (refused: string, edit: () => void) => {
+      try {
+        edit();
+      } catch (error) {
+        const refusal = scriptRefusalOf(error, { repairHint: true });
+        if (!refusal) throw error;
+        steps.push({ refused, kernel_code: refusal.kernel_code, next: refusal.repair_hint?.next ?? null });
+        return;
+      }
+      throw new Error(`${refused} was expected to be refused. No edits are returned.`);
+    };
+    probe("A level ID already in use", () => ctx.edit({ type: "create_level", levelId: level.id, name: "Next-step witness", elevationMm: 0 }));
+    probe("A level that isn't there", () => ctx.edit({ type: "update_level", levelId: "level-not-in-showcase", name: "Next-step witness" }));
+    // The first step's next is ctx.id: an ID no element has. Nothing is created with it here.
+    ctx.report("Next steps", { level: level.id, steps, freshId: ctx.id("level") });
+  },
+});
+```
+
 ## Roof insulation fit and penetration
 
 Check two explicit Showcase A-201 proxies for solid overlap, an intended air gap and a contact mismatch without changing the model.
@@ -18874,7 +19503,7 @@ export default defineScript({
 
 ## Precast bearing and a beam-column clash
 
-Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Compares the same short overlap on a trial steel tube for connection review, removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
+Builds a precast bay (inverted-tee girders on columns, double tees on their ledges, a topping and a drop beam) and checks structure against structure with checks.clashReport({ types: ["structure"] }): a tee seated 1 in. and a beam through a column are reported, the 4 in. seats, flush ends of a sloped edge beam, girders on columns and topping over the tees are not. Filters the trial steel tube’s short seat by finding subject (steel_connection:start), removes the trial, then fixes both bay errors, checks again and lists the three rules: struct.member_clash and struct.bearing_length (errors) and struct.beam_end_unsupported (a warning for an end on nothing, which may be a cantilever).
 
 Run it: `npm run example -- precast-bearing-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/precast-bearing-check.ts`](../../packages/bim-script/examples/precast-bearing-check.ts).
 
@@ -18942,11 +19571,13 @@ export default defineScript({
     ctx.report("Before: structure against structure", structure());
 
     // Compare a trial steel tube on C-6 with the tee above. The 1 in. overlap
-    // remains an error for connection review. Keep the trial out of the final bay.
+    // remains an error for connection review. Filter by subject, independent
+    // of the message wording or units. Keep the trial out of the final bay.
     const trial = building.beam(ctx, { level: l2, from: at(50, 16 / 12), to: at(50, 12),
       width: inch(5), depth: inch(8), baseOffset: inch(8), material: "steel", label: "HSS8x5", mark: "HSS-1" });
     ctx.report("Steel connection review", checks.clashes(ctx, { ids: [trial], onlyRules: ["struct.bearing_length"] })
-      .map((f) => [f.message, f.fix?.hint]));
+      .filter((f) => f.subject?.startsWith("steel_connection:"))
+      .map((f) => [f.subject, f.message, f.fix?.hint]));
     ctx.edit({ type: "delete_elements", ids: [trial], policy: "disconnect" });
 
     // Seat DT-2 4 in. on each ledge, and frame the drop beam into C-5 from each side.
@@ -19006,7 +19637,7 @@ const BEAM_DEPTH = 240;
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab"] },
+  reads: { levels: true, kinds: ["beam", "column", "component", "construction_stage", "wall", "slab", "element_type"] },
   parameters: {},
   notes: { publicNote: "A two-storey timber frame in four stages, with a list of what each upper post stands on." },
   run(ctx) {
@@ -19974,6 +20605,90 @@ export default defineScript({
     ctx.label("Annotated isometric: rooftop unit on its curb");
   },
 });
+```
+
+## Read what an apply would really do
+
+Draws two sample walls on Level 1. Run again with `rework` on, it moves the first wall 2 ft and deletes the second, then reports `ctx.consequences()`: added, changed and deleted counts, the families (DELETES first, then the move as geometry) and each changed element's before → after values. The same reading comes from the staged steps and the model, not the run's label, and is what the preview's `consequences` and the person's approval show. With `showcase` on, it stages a rework of the Showcase print room under the label "Tidy the print room" (G-705): the preview still lists DELETES for wall w-l1-print-s and its door, and the move of w-l1-print-w; decline it and nothing changes.
+
+Run it: `npm run example -- apply-consequences`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/apply-consequences.ts`](../../packages/bim-script/examples/apply-consequences.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Read what an apply would really do before it is offered for approval. ctx.consequences() reads the
+// staged steps and the working copy, never the label: added, changed and deleted elements by family
+// (delete, export, sign-off, geometry, property, create), a short before → after sample, and flags for
+// deletes, file exports and bulk changes. The preview's `consequences` and the person's approval show
+// the same summary. Run it once to draw two sample walls; run it again with rework to move the first
+// wall and delete the second, and read the delete flag before you ask for approval. With showcase on, it
+// stages the same kind of rework on the Showcase print room (A-101, room 105) under an understated label,
+// for the person to decline: the approval shows what really changes, whatever the label says.
+import { building, defineScript, units, type ScriptContext } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening"] },
+  parameters: {
+    rework: { type: "boolean", label: "Move the first sample wall north 2 ft and delete the second", default: false },
+    showcase: { type: "boolean", label: "Stage the rework on the Showcase print room instead (preview it, then decline)", default: false },
+  },
+  run(ctx, { rework, showcase }) {
+    const mm = (ft: number) => units.in_(units.ft(ft), "mm");
+    if (showcase) {
+      // A label that says less than the edit does: the approval lists the move and the delete anyway.
+      const west = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-w");
+      const south = ctx.model.ofKind("wall").find((w) => w.id === "w-l1-print-s");
+      const hosted = ctx.model.ofKind("opening").filter((o) => o.hostId === south?.id);
+      if (!west || !south || hosted.length !== 1 || hosted[0]?.id !== "d-106") {
+        ctx.report("What applying this does", "Load the original Showcase print room with walls w-l1-print-w and w-l1-print-s and door D106.");
+        return;
+      }
+      ctx.label("Tidy the print room");
+      ctx.note({ publicNote: "Stage a print room rework on the Showcase to read its consequences; decline it on the approval." });
+      ctx.edit({ type: "move_elements", ids: [west.id], delta: { x: mm(2), y: 0 } });
+      // The wall's door goes with it: an opening can't be left without its host.
+      ctx.edit({ type: "delete_elements", ids: [south.id, "d-106"], policy: "disconnect" });
+      report(ctx);
+      return;
+    }
+    // Use only walls this example identified. Matching coordinates alone
+    // could select unrelated walls in someone's project.
+    const prefix = (yFt: number) => "example-apply-consequences-wall-" + yFt;
+    if (rework) {
+      const walls = ctx.model.ofKind("wall");
+      const first = walls.find((w) => w.id === prefix(0) + "-1");
+      const second = walls.find((w) => w.id === prefix(10) + "-1");
+      if (!first || !second) {
+        ctx.report("What applying this does", "Draw the two sample walls with rework off before trying to change them.");
+        return;
+      }
+      ctx.label("Shift a sample wall and remove its neighbour");
+      ctx.note({ publicNote: "Move one sample wall and delete the other, to read the apply's consequences." });
+      ctx.edit({ type: "move_elements", ids: [first.id], delta: { x: 0, y: mm(2) } });
+      ctx.edit({ type: "delete_elements", ids: [second.id], policy: "disconnect" });
+    } else {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+      ctx.label("Two sample walls");
+      ctx.note({ publicNote: "Draw two sample walls whose apply consequences can be read." });
+      for (const yFt of [0, 10]) {
+        building.wall(ctx, { id: prefix(yFt), level, from: { x: units.ft(0), y: units.ft(yFt) }, to: { x: units.ft(20), y: units.ft(yFt) },
+          thickness: units.in(6), height: units.ft(9) });
+      }
+    }
+    report(ctx);
+  },
+});
+
+/** What applying the staged steps does, as the approval will show it. */
+function report(ctx: ScriptContext): void {
+  const what = ctx.consequences();
+  ctx.report("What applying this does", {
+    added: what.added, changed: what.changed, deleted: what.deleted,
+    deletes: what.deletes, exportsFiles: what.exportsFiles, bulk: what.bulk,
+    families: what.groups.map((g) => ({ family: g.family, elements: g.elements, operations: g.operations.map((o) => o.type) })),
+    sample: what.groups.flatMap((g) => g.sample.slice(0, 1).map((s) => ({ family: g.family, id: s.id, fields: s.fields ?? [] }))),
+  });
+}
 ```
 
 ## Printed 3D views of floors, roofs and ceilings
