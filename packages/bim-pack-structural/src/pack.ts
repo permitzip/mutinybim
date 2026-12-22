@@ -69,7 +69,7 @@ import { COLUMN_ON_BEAM_RULE_ID, COLUMN_ON_BEAM_SEVERITY, FOOTING_UNSUPPORTED_RU
 import { LIVE_LOAD_RATE_TARGET, STRUCT_RATE_VALUES, STRUCT_SPACE_USES } from "./live-loads";
 import { LOAD_PATH_ADAPTER } from "./load-path";
 import { STRUCTURAL_READS } from "./reads";
-import { BEARING_LENGTH_RULE_ID, beamEndUnsupportedRule, bearingLengthRule, memberClashRule } from "./member-checks";
+import { BEARING_LENGTH_RULE_ID, beamEndUnsupportedRule, bearingLengthRule, memberClashRule, steelConnectivityRule } from "./member-checks";
 import { STRUCTURAL_MEASURE_RULES } from "./measure";
 import { STRUCTURAL_MATERIALS } from "./materials";
 import { STRUCTURAL_SCHEDULE_TEMPLATES } from "./schedules";
@@ -206,6 +206,9 @@ export const BEARING_LENGTH_RULE: RuleDef = bearingLengthRule(STRUCT_PACK_ID);
 /** A beam end bearing on nothing: a warning under its own id, since it may be a cantilever (#1226). */
 export const BEAM_END_UNSUPPORTED_RULE: RuleDef = beamEndUnsupportedRule(STRUCT_PACK_ID);
 
+/** A steel beam end against its support on analytical centerlines, not as a seat. */
+export const STEEL_CONNECTIVITY_RULE: RuleDef = steelConnectivityRule(STRUCT_PACK_ID);
+
 /** Base plate and anchor rod assemblies: geometry that cannot be built (errors). */
 export const ANCHOR_GEOMETRY_RULE: RuleDef = anchorGeometryRule(STRUCT_PACK_ID);
 /** The same assemblies' reviewable states, such as a plate wider than its pedestal (warnings, under their own id). */
@@ -236,7 +239,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(ELEMENT_KIND_POINT, [COLUMN_HEAD_CONTACT_ROW]),
   contribute(COMMAND_POINT, [COLUMN_HEAD_CONTACT_COMMAND]),
   contribute(SECTION_PARAMETER_POINT, [STRUCT_SECTION_PARAMETER]),
-  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, COLUMN_ON_BEAM_RULE, COLUMN_HEAD_CONTACT_RULE, PILE_LENGTH_RULE, ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE, FOOTING_OUTLINE_RULE, FOOTING_BUTT_INACTIVE_RULE]),
+  contribute(LINT_RULE_POINT, [FOOTING_UNSUPPORTED_RULE, MEMBER_CLASH_RULE, BEARING_LENGTH_RULE, BEAM_END_UNSUPPORTED_RULE, STEEL_CONNECTIVITY_RULE, COLUMN_ON_BEAM_RULE, COLUMN_HEAD_CONTACT_RULE, PILE_LENGTH_RULE, ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE, FOOTING_OUTLINE_RULE, FOOTING_BUTT_INACTIVE_RULE]),
   contribute(CALC_POINT, [SIMPLE_BEAM_CALC, GRAVITY_LOAD_PATH_CALC, PRESTRESSED_MEMBER_CALC, SPREAD_FOOTING_CALC, WALL_FOOTING_CALC, RC_COLUMN_CALC]),
   contribute(CALC_SHEET_POINT, [PRESTRESSED_MEMBER_SHEET, SPREAD_FOOTING_SHEET]),
   contribute(BLOCK_DEPENDENCY_POINT, [FOOTING_BLOCK_DEPENDENCY]),

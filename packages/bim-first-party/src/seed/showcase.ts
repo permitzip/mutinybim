@@ -195,6 +195,7 @@ import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
+import { SHOWCASE_STEEL_GROUP, showcaseSteelConnectivity } from "./showcase-steel-connectivity";
 import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { EXCLUDE_SECONDARY_GIRDER, showcaseSecondaryGirder } from "./showcase-secondary-girder";
@@ -3872,6 +3873,7 @@ function buildShowcase(modelId: string): ModelState {
             ...FOOTING_SCHEDULE.filters,
             { path: "group_id", op: "not_equals", value: SHOWCASE_PRECAST_GROUP },
             EXCLUDE_FOOTING_BODIES,
+            { path: "group_id", op: "not_equals", value: SHOWCASE_STEEL_GROUP },
             { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
             EXCLUDE_STRUCTURAL_ANNOTATION,
             { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
@@ -8143,6 +8145,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWallTops());
   m = runCmds(m, showcasePrecastBearing());
   m = runCmds(m, showcaseSecondaryGirder());
+  // S-602: conceptual steel connected on its centerlines.
+  m = runCmds(m, showcaseSteelConnectivity());
   // S-603: jet fans in double tee troughs, clash-tested by the tees' section.
   m = runCmds(m, showcaseDoubleTeeTroughs());
   // S-604: a frame drawn as parts, classed as structure: clear in its walls, a duct through a brace rod still a clash.
