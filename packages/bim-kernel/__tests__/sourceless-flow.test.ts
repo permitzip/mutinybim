@@ -120,6 +120,25 @@ describe("airflow on a run no unit feeds yet", () => {
     expect(upstreamRunSegments(broken, [neck]).has(neck)).toBe(false);
   });
 
+  it("does not treat absent nodes as complete runs with no segment", () => {
+    const { elements } = routedFromDiffuser().head;
+    expect(upstreamRunSegments(elements, ["missing", partNode("missing", "neck"), partNode("sd", "absent")]).size).toBe(0);
+  });
+
+  it.each(["loop", "wrong port", "missing type", "missing system"])("withholds a %s on both cold and cached runs", (fault) => {
+    const m = routedFromDiffuser();
+    const broken = { ...m.head.elements };
+    const last = m.seg("run-s3");
+    if (fault === "loop") broken[last.id] = { ...last, links: { ...last.links, end: { elementId: last.id, port: "end" } } };
+    if (fault === "wrong port") broken[last.id] = { ...last, links: { ...last.links, start: { ...last.links.start!, port: "absent" } } };
+    if (fault === "missing type") delete broken[DIFFUSER.id];
+    if (fault === "missing system") delete broken[last.systemId];
+    const neck = partNode("sd", "neck");
+    expect(upstreamRunSegments(broken, [neck]).has(neck)).toBe(false);
+    deriveRunsAfter({}, broken, [last.id], [last.id]);
+    expect(upstreamRunSegments(broken, [neck]).has(neck)).toBe(false);
+  });
+
   it("visits only the requested paths on a cached tree, including separate legs at a root fitting", () => {
     const m = routedFromDiffuser();
     const left = m.seg("run-s1");

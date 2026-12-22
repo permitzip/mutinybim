@@ -65,7 +65,7 @@ export interface FlowTree {
   readonly peaks?: ReadonlyMap<Node, number>;
   /** A coupling or multiple sources require more than a single path refold. */
   readonly coupled: boolean;
-  /** Some linked nodes were missing from this snapshot, so reads can withhold partial paths. */
+  /** The walk could not prove a complete, unambiguous path for a read. */
   readonly incomplete: boolean;
 }
 
