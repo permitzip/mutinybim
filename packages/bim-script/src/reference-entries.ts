@@ -1407,10 +1407,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.check",
-    summary: "`build` plus the kernel's connector placement warnings (a part with warnings still saves) and the part's headroom (see PartBuilder.headroom).",
+    summary: "`build` plus the kernel's connector placement warnings (a part with warnings still saves) and the part's headroom (see PartBuilder.headroom). Without a mesh, it can verify an outward connector at the centre of an exposed flat cap on a fully revolved solid. See angled-connectors.",
     signature: "check(): { definition: PartTypeDefinition; warnings: readonly string[]; headroom: PartHeadroom }",
     example: part(`${BOX}\n    const checked = b.check();\n    ctx.parts.define("acme.box.24", checked.definition);`),
-    topics: ["check", "warnings"],
+    topics: ["check", "warnings", "connector warnings", "revolved end cap"],
   },
   {
     name: "PartBuilder.headroom",
@@ -1566,6 +1566,13 @@ export default defineScript({
     signature: "coolingCapacityTables(spec: CoolingCapacityTableSpec): PartBuilder",
     example: kitExampleSource("rtu-real-performance"),
     topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve"],
+  },
+  {
+    name: "PartBuilder.energyCodeData",
+    summary: "Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them. Capacity, airflows, heating type, SEER2, EER, HSPF2 and COP47 come from `hvacRatings`. The economizer and its high limits can be in both, with the same answer. A high limit on the outdoor air damper section wins over the unit's own. Give only what the submittal states: a value left out is reported as not stated. Fan horsepower is the total of every fan in the system. `energyRecoveryRatioPct: 0` or `exhaustAirCfm: 0` says the unit has none.",
+    signature: "energyCodeData(data: EnergyCodeData): PartBuilder",
+    example: kitExampleSource("hvac-energy-code-check"),
+    topics: ["energy code", "product data", "submittal", "economizer", "high limit", "relief", "demand control ventilation", "DCV", "energy recovery", "ERV", "IEER", "damper leakage", "fan horsepower", "brake horsepower", "optimum start", "setback", "equipment class", "IECC", "C403", "exception"],
   },
   {
     name: "PartBuilder.airPressureDrop",
@@ -2619,10 +2626,10 @@ export default defineScript({
   },
   {
     name: "equipment.hostOnWall",
-    summary: "Re-hosts existing placed parts flush onto a wall finish face (`wall_face` host), moving and orienting each part onto the finish face (`\"nearest\"` snaps each part to its closest wall) so wall-anchored symbols clear the wall thickness and follow future wall edits. A flush back box needs a wall_face type with positive length type parameters wall_recess_width, wall_recess_height and wall_recess_depth centred at the insertion point. The pocket must fit on one face, clear of openings. See example wall-recess.",
+    summary: "Re-hosts existing placed parts flush onto a wall finish face (`wall_face` host), moving and orienting each part onto the finish face (`\"nearest\"` snaps each part to its closest wall) so wall-anchored symbols clear the wall thickness and follow future wall edits. A flush back box needs a wall_face type with positive length type parameters wall_recess_width, wall_recess_height and wall_recess_depth. Optional signed length wall_recess_offset shifts the recess centre vertically from the insertion point (default 0, positive up). The pocket must fit on one face, clear of openings. See example wall-recess.",
     signature: "hostOnWall(ctx: ScriptContext, partIds: string | readonly string[], onWall?: WallMountSpec | \"nearest\", opts?: { maxDistance?: Measure }): readonly { partId: string; wallId: string; side: 1 | -1; stationMm: number }[]",
     example: layout(`    const w = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });\n    const r = equipment.place(ctx, { level: "L1", type: "builtin:duplex-receptacle@1", at: { x: units.ft(6), y: units.ft(0.5) }, height: units.in(18), mark: "R-1" });\n    equipment.hostOnWall(ctx, r.id, { wall: w, toward: { x: units.ft(6), y: units.ft(4) } });`),
-    topics: ["wall host", "wall face", "rehost", "hostOnWall", "receptacle", "switch", "flush on wall", "mount on wall", "wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_depth"],
+    topics: ["wall host", "wall face", "rehost", "hostOnWall", "receptacle", "switch", "flush on wall", "mount on wall", "wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "wall_recess_offset", "wall_recess_depth"],
   },
   {
     name: "equipment.hostOnLinkedWall",
@@ -5169,6 +5176,29 @@ export default defineScript({
     signature: "selectUnit(ctx: ScriptContext, spec: UnitSelectionSpec): UnitSelectionReport",
     example: kitExampleSource("rtu-real-performance"),
     topics: ["equipment selection", "unit selection", "RTU", "capacity check", "undersized unit", "shortfall", "psychrometrics", "mixed air", "coil leaving air", "supply air temperature", "latent load", "sensible heat ratio", "humidity setpoint", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "room humidity", "heating rise"],
+  },
+  {
+    name: "mechanical.energyCodeCheck",
+    summary: "Checks each fan cooling unit's published data against the project's energy code of record (`code_of_record.energy`), or the one named in `code`, such as `iecc_2021`. There is no default edition: with neither, `ok` is false and `issues` says what to record. IECC 2021 C403 is supplied; `mechanical.saveEnergyCode` adds another edition or a place's amendments. It covers air economizer and exceptions, high limit, relief, fault detection, demand control ventilation, energy recovery, minimum efficiency, damper leakage, fan power and speed control, setback, automatic (optimum) start and electric heat. Each of `units[].checks` has `requirement` (`required`, `not_required`, `unknown`), `provided` (`yes`, `no`, `unknown`), `section`, `input`, `reason` and the local `amendments` it rests on. A missing input is `unknown`, never a pass; nominal tons and an estimated climate zone don't count. `openItems` lists what still needs an answer, `overall` the provisions over all units together (cooling without economizers), `notChecked` what the code data leaves out. `given` tries values the model doesn't hold (one size up, an added option). `tables.requirements`, `tables.openItems` and `tables.comcheck` go straight to `documents.staticTable` (view names are unique: give a second check `{ ...table, name }`); the last holds the values to type into COMcheck by hand, and nothing is sent there. Put product data on the type with `PartBuilder.hvacRatings` and `PartBuilder.energyCodeData`. Under a recorded code, a placed unit past a threshold without its option also gets a warning: `checks.clashes(ctx, { onlyRules: ['energy-code-option-missing'] })`. For review by a licensed professional against the locally adopted, amended code.",
+    signature: "energyCodeCheck(ctx: ScriptContext, spec?: EnergyCodeCheckSpec): EnergyCodeReport",
+    example: kitExampleSource("hvac-energy-code-check"),
+    searchPhrases: ["does this rooftop unit need an economizer", "hvac energy code check", "comcheck mechanical", "is demand control ventilation required", "equipment efficiency meets code"],
+    topics: ["energy code", "IECC", "IECC 2021", "C403", "economizer", "economizer required", "54,000 Btu/h", "relief air", "high limit", "demand control ventilation", "DCV", "energy recovery", "ERV", "minimum efficiency", "SEER2", "IEER", "EER", "fan power", "fan horsepower", "damper leakage", "optimum start", "automatic start", "setback", "electric resistance heat", "COMcheck", "compliance", "climate zone"],
+  },
+  {
+    name: "mechanical.energyCode",
+    summary: "An energy code as data, with its amendments applied: `code.parameters`, `tables`, `derived`, `exceptions` and `provisions`. `codes` lists the ids this model can use, and `vocabulary` every value a formula may read about a unit, its rooms and the project, with units. Without an id it gives the project's energy code of record, or `code: null` and the reason in `problem`. Read it before you write an amendment. Needs `determination` and `service_catalog` reads.",
+    signature: "energyCode(ctx: ScriptContext, id?: string): EnergyCodeRecord",
+    example: layout(`    const { codes, code, vocabulary } = mechanical.energyCode(ctx, "iecc_2021");\n    ctx.report("Codes here", codes);\n    ctx.report("Limits", code?.parameters.map((p) => p.name + " = " + p.value + " " + (p.unit ?? "")));\n    ctx.report("A formula can read", vocabulary.map((v) => "{" + v.name + "}"));`, "{ all: true }"),
+    topics: ["energy code", "code edition", "code as data", "amendment", "IECC", "C403", "threshold", "limits", "exceptions", "vocabulary", "facts", "jurisdiction"],
+  },
+  {
+    name: "mechanical.saveEnergyCode",
+    summary: "Saves an energy code in the project and returns its id: a whole edition (`provisions` and what they read), or a state's, city's or firm's amendments to one (`base` and `changes`). Changes set a parameter, table rows, a table, an exception or a provision, or remove one. Each needs a `reason`, which prints beside every answer that rests on it. Conditions are formulas with units, such as `{unit.cooling_capacity_btuh} >= 36000 Btu/h`; the first case that is true answers and the last has no `when`. A provision can read a value MutinyBIM doesn't know: declare it in `facts` (or `change: \"fact\"`) and it is read from the unit's own parameter of that name. The set is checked first and refused with every problem in words. With `instrument`, `edition` and `jurisdiction` matching the project's record, `mechanical.energyCodeCheck` and the check rule use it before the plain edition. Only a model manager can apply it. Write numbers and your own words, never the code's text, and say where you read them in `source`.",
+    signature: "saveEnergyCode(ctx: ScriptContext, code: ProvisionSetInput): string",
+    example: kitExampleSource("energy-code-local-amendment"),
+    searchPhrases: ["add a state energy code amendment", "different energy code edition", "local code amendment", "custom code rule", "use ASHRAE 90.1 instead of IECC"],
+    topics: ["energy code", "local amendment", "state amendment", "code edition", "jurisdiction", "custom rule", "custom provision", "code as data", "IECC", "ASHRAE 90.1", "Title 24", "threshold", "override limit", "extend", "configure"],
   },
   {
     name: "mechanical.ventilationMultiZone",

@@ -3,7 +3,7 @@ import { SEQUENCE_GROUP, SEQUENCE_PART_IDS, SEQUENCE_STAGES } from "./showcase-s
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore, WALL_RECESS_PARAMS } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -230,6 +230,7 @@ import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
+import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
 import { showcaseUnitSchematicSheet, showcaseUnitSchematicView, UNIT_SCHEMATIC_UNIT } from "./showcase-unit-schematic";
 import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
@@ -2209,6 +2210,22 @@ function buildShowcase(modelId: string): ModelState {
       decidedBy: "Showcase Seed",
       confidence: "high",
     },
+    {
+      type: "record_determination",
+      determinationId: "det-code-energy",
+      subject: { kind: "model" },
+      key: "code_of_record.energy",
+      value: "IECC 2021",
+      edition: "2021",
+      inputs: [
+        { key: "instrument", value: "IECC" },
+        { key: "edition", value: "2021" },
+        { key: "jurisdiction", value: "US-VA" },
+      ],
+      reasoning: "Demonstration record: the model edition, without Virginia's amendments. It picks the energy code data the HVAC check uses (M-313).",
+      decidedBy: "Showcase Seed",
+      confidence: "medium",
+    },
     // Pipe thermal expansion tank ET-1 cleanly onto the cold-water water-heater inlet (IPC 607.3 — zero clash, connected on 3D & Water Riser!)
     {
       type: "route_run",
@@ -2960,8 +2977,7 @@ function buildShowcase(modelId: string): ModelState {
     { type: "move_line_end", elementId: "w-l1-studio-div", end: "start", to: pt(W_MAIN, 0), disjoin: true },
     { type: "place_part", partId: "rec-105", typeId: "showcase-recessed-duplex", partType: {
       ...rec.definition, typeName: "Recessed duplex, 50 mm box", source: { kind: "script" },
-      typeParams: [...rec.definition.typeParams, ...WALL_RECESS_PARAMS],
-      typeValues: { ...rec.definition.typeValues, wall_recess_width: 60, wall_recess_height: 100, wall_recess_depth: 50 },
+      typeValues: { ...rec.definition.typeValues, wall_recess_width: 60, wall_recess_height: 100, wall_recess_depth: 50, wall_recess_offset: 0 },
       geometry: [
         { kind: "box", center: [0, -25, 0], size: [55, 50, 95] },
         { kind: "box", center: [0, 3, 0], size: [70, 6, 115] },
@@ -4107,6 +4123,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "ASSEMBLY BOUNDARIES: separately named equipment groups pass only when their exact native path is joined." }] },
         { runs: [{ text: "MECHANICAL ROOM: the same contract checks the air-handler-to-supply-terminal route." }] },
         { runs: [{ text: "Run native-equipment-interface for mounted ports across two levels. Verified geometry and reciprocal joins are reported separately." }] },
+        { runs: [{ text: "Run angled-connectors. The outward pipe connector at the centre of the diagonal end cap should report no placement warnings." }] },
         { runs: [{ text: "Aligned references are not connections. This review does not select, size or approve equipment." }] },
       ],
     },
@@ -4771,7 +4788,7 @@ function buildShowcase(modelId: string): ModelState {
       paragraphs: [
         { runs: [{ text: "R-17 / DEDICATED BRANCH REMAP", bold: true }] },
         { runs: [{ text: "Run storey-wall-face-part-copy with showcase=true to review LP-1 position 17 to 19. Only the receptacle and its branch copy to Level 2." }] },
-        { runs: [{ text: "R-01 / WALL RECESS", bold: true }] },
+        { runs: [{ text: "WALL RECESSES / R-01 50 mm, R-02 AND GFCI-M1 20 mm", bold: true }] },
         { runs: [{ text: "Preview wall-recess with showcase=true and the Studio IFC. Check the linked wall in section even when the box fits its native recess." }] },
       ] },
     // The wall-symbol-under-run example reuses R-01 from this plan for
@@ -9176,6 +9193,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitSchematicSheet(m));
   // M-310: the building's load calculation report as live tables (mechanical.placeLoadReport).
   m = runCmds(m, showcaseLoadReportSheet());
+  // M-313: four rooftop unit types checked against IECC 2021 C403, one of them a size over the economizer limit. The types are saved, not placed.
+  m = runCmds(m, showcaseEnergyCodeEdits());
+  m = runCmds(m, showcaseEnergyCodeSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",
