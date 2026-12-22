@@ -52,6 +52,7 @@ it.each(["vertical", "horizontal"] as const)("draws two separate wireway leads a
 
 it("keeps an explicit switchboard symbol and its bus", () => {
   const model = service("Wireway", "switchboard").head;
+  expect(oneLineSpecFromModel(model).kindsFromNames).toContainEqual({ name: "WW", kind: "switchboard" });
   const board = electricalDiagramGraph(model.elements).roots[0]?.children[0];
   expect(board).toMatchObject({ kind: "switchboard", labelKind: "bus" });
   const drawing = evaluateDiagram(model.elements, { id: asElementId("control"), props: { diagram: { kind: "one_line" } } }, "imperial");

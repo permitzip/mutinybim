@@ -2,6 +2,7 @@ import { elementsOfKind, pushTo, type ModelState, type PartInstance, type PartTy
 import { secondaryBond } from "./transformer";
 import { equipmentRole } from "../connections/equipment-role";
 import { distributionOf, ratingKva } from "../connections/systems";
+import { explicitOneLineKind } from "./one-line-layout";
 import type { ElectricalOneLineNode, ElectricalOneLineSpec, OneLineEquipmentKind } from "./one-line-layout";
 
 /**
@@ -61,7 +62,8 @@ export function oneLineSpecFromModel(model: ModelState): OneLineFromModel {
     const panelName = value(el, type, "panel_name");
     const name = (typeof panelName === "string" && panelName.trim()) || el.mark || type.definition.typeName;
     const words = `${type.definition.familyName} ${type.definition.typeName}`;
-    const kind = equipmentRole(el, type) ?? KIND_WORDS.find(([re]) => re.test(words))?.[1] ?? "equipment";
+    const role = equipmentRole(el, type);
+    const kind = explicitOneLineKind(model.elements, el, role) ?? role ?? KIND_WORDS.find(([re]) => re.test(words))?.[1] ?? "equipment";
     kindsFromNames.push({ name, kind });
     const fed = value(el, type, "fed_from");
     entries.push({ part: el, type, name, kind, fedFrom: typeof fed === "string" ? fed.trim() : "" });

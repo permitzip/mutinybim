@@ -2,7 +2,7 @@ import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, t
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
 import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
-import { ONE_LINE_KINDS, type OneLineEquipmentKind as OneLineKind, type OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
+import { explicitOneLineKind, type OneLineEquipmentKind as OneLineKind, type OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { feederEdgeLabels, voltageSystemText } from "../fields/electrical-resolver";
 import { equipmentRole } from "../connections/equipment-role";
@@ -29,15 +29,8 @@ function typeOf(elements: Elements, part: PartInstance): PartTypeElement | null 
 
 /** How a piece of electrical equipment draws on a one-line: an explicit `one_line_kind` value, its type's name, else what it distributes. */
 export function oneLineKindOf(elements: Elements, part: PartInstance, info: DistributionInfo | null): OneLineKind {
-  const explicit = resolveField(elements, part.id, "param.one_line_kind").value;
-  if (typeof explicit === "string") {
-    const k = explicit.trim().toLowerCase().replace(/[\s-]+/g, "_");
-    if (k === "meter_stack" || k === "meter_center") return "switchboard";
-    // A generic equipment box cannot carry children. Keep the tap role so its leads stay connected.
-    if (k === "wireway" || (k === "equipment" && info?.kind === "tap_box")) return "tap_box";
-    const hit = ONE_LINE_KINDS.find((x) => x === k);
-    if (hit) return hit;
-  }
+  const explicit = explicitOneLineKind(elements, part, info?.kind);
+  if (explicit) return explicit;
   const type = typeOf(elements, part);
   const role = type && equipmentRole(part, type, info);
   if (role) return role;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   appendDiagramTitleAndNotes,
+  resolveField, type BimElement, type PartInstance,
   detailComponent,
   diagramContinuationText,
   diagramSheetCount,
@@ -61,6 +62,17 @@ export const ONE_LINE_KINDS = [
   "equipment",
 ] as const;
 export type OneLineEquipmentKind = (typeof ONE_LINE_KINDS)[number];
+
+/** Keep symbol overrides consistent in live trees and diagrams built from names. */
+export function explicitOneLineKind(elements: Readonly<Record<string, BimElement>>, part: PartInstance, role?: string): OneLineEquipmentKind | undefined {
+  const explicit = resolveField(elements, part.id, "param.one_line_kind").value;
+  if (typeof explicit !== "string") return;
+  const k = explicit.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (k === "meter_stack" || k === "meter_center") return "switchboard";
+  // A generic equipment box cannot carry children. Keep the tap role so its leads stay connected.
+  if (k === "wireway" || (k === "equipment" && role === "tap_box")) return "tap_box";
+  return ONE_LINE_KINDS.find(x => x === k);
+}
 
 export const ONE_LINE_DEVICES = ["breaker", "drawout_breaker", "fuse", "fused_switch", "switch", "none"] as const;
 export type OneLineProtectiveDevice = (typeof ONE_LINE_DEVICES)[number];
