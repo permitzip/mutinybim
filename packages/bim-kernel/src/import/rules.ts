@@ -1199,7 +1199,6 @@ function measuredFill(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
     q => -(q.x - host.start.x) * uy + (q.y - host.start.y) * ux);
   if (!box) return null;
   const across = round((box.min[1] + box.max[1]) / 2);
-  if (!across) return null;
   const { offset, width } = openingExtent(p, { from: box.min[0], to: box.max[0] });
   const hole = holeInFile(p, ctx, host, offset);
   if (!hole || hole.from < -CUT_MATCH_MM || hole.to > length + CUT_MATCH_MM) return null;

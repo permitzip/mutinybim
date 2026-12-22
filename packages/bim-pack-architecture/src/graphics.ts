@@ -407,9 +407,9 @@ export const WINDOW_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     if (!f) return null;
     const jamb = Math.min(JAMB_MM, f.width * 0.12);
     // Keep the mask and reveal on the wall. Only the sash and its frame stand off.
-    const across = el.kind === "opening" ? openingFillOffsetMm(el) : 0;
-    const back = mul({ x: f.u.y, y: -f.u.x }, across);
-    const depth = across ? valueOf(el, ctx.elements, FRAME_DEPTH_KEY) : undefined;
+    const across = el.kind === "opening" ? openingFillOffsetMm(el) : null;
+    const back = mul({ x: f.u.y, y: -f.u.x }, across ?? 0);
+    const depth = across !== null ? valueOf(el, ctx.elements, FRAME_DEPTH_KEY) : undefined;
     const frameHalf = typeof depth === "number" && depth > 0 ? depth / 2 : Math.min(f.face * 0.72, 48);
     const glassHalf = Math.min(GLAZING_HALF_MM, frameHalf * 0.45);
     const innerA = add(f.a, mul(f.u, jamb));

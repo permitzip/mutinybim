@@ -170,10 +170,10 @@ const addOnAnchorOf = kindAnchorOf;
 /** The fill can stand away from its wall's axis. The void always cuts the wall. */
 export const OPENING_FILL_OFFSET_KEY = "opening.fill_offset_mm";
 
-/** Signed distance to the left of the host axis, independent of handing and wall thickness. */
-export function openingFillOffsetMm(el: Pick<Opening, "values">): number {
+/** Signed distance to the left of the host axis. A measured zero is distinct from an unspecified fill. */
+export function openingFillOffsetMm(el: Pick<Opening, "values">): number | null {
   const across = el.values?.[OPENING_FILL_OFFSET_KEY];
-  return typeof across === "number" && Number.isFinite(across) ? across : 0;
+  return typeof across === "number" && Number.isFinite(across) ? across : null;
 }
 
 /** Without a fill this returns the point on the wall axis, as used for the cut. */

@@ -715,7 +715,7 @@ describe("a measured fill can stand off the axis of an explicitly cut wall", () 
     expect(result.linked).toContainEqual(expect.objectContaining({ reason: expect.stringContaining("matching rectangular through-cut") }));
   });
 
-  it.each([[0, -230], [0, 230], [25, 230], [180, -230]])("keeps the cut on the wall and the frame at its own depth (%i degrees, %i mm)", (degrees, across) => {
+  it.each([[0, 0], [0, -230], [0, 230], [25, 230], [180, -230]])("keeps the cut on the wall and the frame at its own depth (%i degrees, %i mm)", (degrees, across) => {
     const a = degrees * Math.PI / 180;
     const normal = (p: { x: number; y: number }) => -p.x * Math.sin(a) + p.y * Math.cos(a);
     const check = (model: ModelState, station: number) => {
