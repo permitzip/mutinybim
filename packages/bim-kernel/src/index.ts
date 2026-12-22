@@ -61,6 +61,7 @@ export * from "./commands/views";
 export * from "./commands/batch";
 export * from "./schedules/schedule";
 export * from "./schedules/definition";
+export { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter } from "./schedules/filter-list";
 // The schedule engine is on `@permitzip/bim-kernel/schedules` (round 13): schedules open on demand, so the first download leaves it out.
 export * from "./schedules/paper";
 export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidth, scheduleViewColumns, type ScheduleViewColumn } from "./schedules/view";
@@ -292,6 +293,7 @@ export { openingBottomOffsetMm, hostVoidsOf, voidAreaM2, hostSolidBlocks, planGa
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
 export { hostedIds } from "./qto/hosted";
+export { describedRecordWords, recordsDescribing } from "./kinds/describes";
 export { OPENING_KEEP_OUT_RULE, openingKeepOutZones } from "./opening-keep-out";
 // Contract 1.13.0 (round 15, A15): bodies by class (`kernel.class_solids`), with a see-through `glazing` look.
 export * from "./kinds/class-solids-point";

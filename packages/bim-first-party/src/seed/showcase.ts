@@ -69,7 +69,7 @@ import { sourceIntakeShowcaseCommands } from "./source-intake-showcase";
 import { showcaseDeliverableMatrix } from "./showcase-deliverable-matrix";
 import { showcaseSweptTerrain } from "./showcase-swept-terrain";
 import { showcaseCivilTypes } from "./showcase-civil-parts";
-import { EXCLUDE_WALL_DEVICE_TRIAL, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
+import { EXCLUDE_FRAMING_STUDIES, EXCLUDE_WALL_DEVICE_TRIAL, isShowcaseStudyGroup, showcaseTakeoffSchedule, WALL_DEVICE_TRIAL_GROUP } from "./showcase-takeoff";
 import { sectionalDoorCommands, DOOR_SCHEDULE, encodeGlazingDividers, GLAZING_DIVIDERS_KEY, WALL_TYPES_SCHEDULE, WINDOW_SCHEDULE, evaluateExitWidth, sprinkleredDecision, sprinkleredEvidence } from "@permitzip/bim-pack-architecture";
 import {
   BUILD_GRADING_SURFACE,
@@ -195,10 +195,10 @@ import { showcaseOpeningSills } from "./showcase-opening-sills";
 import { showcaseDoorHoles } from "./showcase-door-holes";
 import { showcaseWallTops } from "./showcase-wall-tops";
 import { SHOWCASE_PRECAST_GROUP, showcasePrecastBearing } from "./showcase-precast-bearing";
-import { SHOWCASE_STEEL_GROUP, showcaseSteelConnectivity } from "./showcase-steel-connectivity";
+import { showcaseSteelConnectivity } from "./showcase-steel-connectivity";
 import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-double-tee-trough";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
-import { EXCLUDE_SECONDARY_GIRDER, showcaseSecondaryGirder } from "./showcase-secondary-girder";
+import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -267,7 +267,7 @@ import { showcasePlanSymbolSlab, showcasePlanSymbols } from "./showcase-plan-sym
 import { showcaseColumnResection, showcaseColumnResectionMembers, showcaseColumnResectionSheet } from "./showcase-column-resection";
 import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam";
 import { EXCLUDE_ANCHORAGE, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
-import { EXCLUDE_STRUCTURAL_ANNOTATION, showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
+import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -279,6 +279,7 @@ import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet,
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_MATERIAL_SYSTEM, DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
+import { showcaseIndirectOpenEndRuns, showcaseIndirectOpenEndSheet } from "./showcase-indirect-open-end";
 import { AAV_SYSTEMS, showcaseAavTrapArmRuns, showcaseAavTrapArmSheet } from "./showcase-aav-trap-arm";
 import { DOUBLE_FITTINGS_SYSTEM, showcaseDoubleFittingRuns, showcaseDoubleFittingSheet } from "./showcase-double-fittings";
 import { CLOSET_BEND_SYSTEM, CLOSET_BEND_VENT_SYSTEM, showcaseClosetBendRuns, showcaseClosetBendSheet, showcaseClosetBendVents } from "./showcase-closet-bend";
@@ -293,6 +294,7 @@ import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-t
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
 import { showcasePrinted3dFloors, showcasePrinted3dFloorsSheet } from "./showcase-printed-3d-floors";
+import { CONTROL_POINTS_GROUP, CONTROL_POINTS_PART_IDS, showcaseControlPointEquipment, showcaseControlPoints, showcaseControlPointSheet, showcaseControlPointViews } from "./showcase-control-points";
 import { showcaseSchematicFitSheet, showcaseSchematicFitViews } from "./showcase-schematic-fit";
 import { VENT_HEADER_DRAIN_SYSTEM, VENT_HEADER_GROUP, VENT_HEADER_SYSTEM, showcaseVentHeaderDrains, showcaseVentHeaderFixtures, showcaseVentHeaderHeader, showcaseVentHeaderNames, showcaseVentHeaderSheet, showcaseVentHeaderSize, showcaseVentHeaderSizing, showcaseVentHeaderStackVents } from "./showcase-vent-header";
 import { VENT_HEADER_SLOPE_DRAIN_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, showcaseVentHeaderRegrade, showcaseVentHeaderRuns, showcaseVentHeaderSheet as showcaseVentHeaderSlopeSheet } from "./showcase-vent-header-slope";
@@ -334,6 +336,7 @@ const dbArea = conduitInternalAreas(pvc4).find((row) => row.type === "pvc40");
 // Keep both wings of the level-change study off the building's mechanical
 // schedules, even when a demonstration unit uses a building mark or type.
 const EXCLUDE_PART_LEVEL_STUDY = { path: "group_id", op: "not_equals", value: PART_LEVEL_GROUP } as const;
+const EXCLUDE_CONTROLS_STUDY = { path: "group_id", op: "not_equals", value: CONTROL_POINTS_GROUP } as const;
 
 const OVERHEAD_DOOR_SUPPLY_SYSTEM = "showcase-ohdoor-supply";
 
@@ -366,6 +369,8 @@ const STANDALONE_AIR_SYSTEMS = [
   ...STRUCTURAL_FRAME_PARTS_SYSTEMS,
   // M-403's ERV and terminals, most of them unrouted: hidden by id, as the schematics would otherwise draw them.
   ...SMALL_AIR_TERMINALS_PART_IDS,
+  // M-701's controls demo, on no duct system: hidden by id.
+  ...CONTROL_POINTS_PART_IDS,
 ];
 
 const EXT_T = Math.round(10 * IN);
@@ -3871,23 +3876,27 @@ function buildShowcase(modelId: string): ModelState {
           ...FOOTING_SCHEDULE,
           filters: [
             ...FOOTING_SCHEDULE.filters,
-            { path: "group_id", op: "not_equals", value: SHOWCASE_PRECAST_GROUP },
-            EXCLUDE_FOOTING_BODIES,
-            { path: "group_id", op: "not_equals", value: SHOWCASE_STEEL_GROUP },
-            { path: "group_id", op: "not_equals", value: POST_ON_BEAM_GROUP },
-            EXCLUDE_STRUCTURAL_ANNOTATION,
-            { path: "group_id", op: "not_equals", value: DOUBLE_TEE_TROUGH_GROUP },
-            EXCLUDE_FOUNDATION_ANCHORS,
-            EXCLUDE_ANCHORAGE,
-            EXCLUDE_SECONDARY_GIRDER,
-            { path: "group_id", op: "not_equals", value: FOUNDATION_TYPES_GROUP },
-            { path: "group_id", op: "not_equals", value: MEMBER_MOVE_GROUP },
+            {
+              path: "group_id",
+              op: "not_in",
+              value: [
+                SHOWCASE_PRECAST_GROUP,
+                EXCLUDE_FOOTING_BODIES.value,
+                POST_ON_BEAM_GROUP,
+                ...EXCLUDE_FRAMING_STUDIES.value,
+                DOUBLE_TEE_TROUGH_GROUP,
+                EXCLUDE_FOUNDATION_ANCHORS.value,
+                EXCLUDE_ANCHORAGE.value,
+                FOUNDATION_TYPES_GROUP,
+                MEMBER_MOVE_GROUP,
+              ],
+            },
           ],
         },
       },
     },
     // Catalogue columns only (steel and S-501's precast): S-601's bearing-bay columns (#1226) are drawn as plain concrete envelopes with no section.
-    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, { path: "section", op: "present" }] } } },
+    { type: "create_view", viewId: "view-sched-columns", name: "Structural Column Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...COLUMN_SCHEDULE, filters: [...(COLUMN_SCHEDULE.filters ?? []), EXCLUDE_FRAMING_STUDIES, { path: "section", op: "present" }] } } },
     // Piece schedule by section (itemize off, grouped): QTY counts each section's pieces and TOTAL LENGTH,
     // a total column, shows the sum of their lengths on the grouped row; HEIGHT has no total, so it reads <varies>
     // where the pieces differ.
@@ -3906,7 +3915,7 @@ function buildShowcase(modelId: string): ModelState {
           groups: [{ path: "section", header: false, footer: false, totals: false }],
           sort: [{ path: "section", direction: "asc" }],
           // Steel only: a steel section has a grade (A992); the S-501 precast columns (PC24X24) have a section but none.
-          filters: [{ path: "section", op: "present" }, EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, { path: "grade", op: "present" }],
+          filters: [{ path: "section", op: "present" }, EXCLUDE_FRAMING_STUDIES, { path: "grade", op: "present" }],
           columns: [
             { id: "section", kind: "field", path: "section", heading: "SECTION" },
             { id: "grade", kind: "field", path: "grade", heading: "GRADE" },
@@ -3918,7 +3927,7 @@ function buildShowcase(modelId: string): ModelState {
       },
     },
     // The steel framing schedule: precast members (ramp, precast bay) carry no steel grade and print on their own sheets.
-    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), EXCLUDE_STRUCTURAL_ANNOTATION, EXCLUDE_SECONDARY_GIRDER, { path: "grade", op: "present" }] } } },
+    { type: "create_view", viewId: "view-sched-beams", name: "Structural Beam Framing Schedule", viewType: "schedule", props: { discipline: "structure", scheduleV2: { ...BEAM_SCHEDULE, filters: [...(BEAM_SCHEDULE.filters ?? []), EXCLUDE_FRAMING_STUDIES, { path: "grade", op: "present" }] } } },
 
     { type: "create_sheet", sheetId: "sheet-s101", number: "S-101", name: "FOUNDATION & LEVEL 1 COLUMN PLAN", discipline: "structure", group: "Structural", sortOrder: 351 },
     { type: "place_viewport", viewportId: "vp-struct-fnd", sheetId: "sheet-s101", viewId: "view-struct-fnd", center: { x: 275, y: 300 } },
@@ -4105,18 +4114,24 @@ function buildShowcase(modelId: string): ModelState {
           // terminal may use the same product or mark as one on a detail sheet.
           filters: [
             ...AIR_DEVICE_SCHEDULE.filters,
-            { path: "group_id", op: "not_equals", value: TYPICAL_FLOOR_GROUP },
-            { path: "group_id", op: "not_equals", value: REJOIN_GROUP },
-            { path: "group_id", op: "not_equals", value: CHANGE_HEIGHT_GROUP },
-            { path: "group_id", op: "not_equals", value: AIR_SCHEMATIC_FIT_GROUP },
-            { path: "group_id", op: "not_equals", value: AIRFLOW_GROUP },
-            { path: "group_id", op: "not_equals", value: DUCT_PRESSURE_GROUP },
-            { path: "group_id", op: "not_equals", value: LINED_RETURN_GROUP },
-            { path: "group_id", op: "not_equals", value: NECK_SWAP_GROUP },
-            { path: "group_id", op: "not_equals", value: REGISTER_DETAIL_GROUP },
-            { path: "group_id", op: "not_equals", value: SMALL_AIR_TERMINALS_GROUP },
-            { path: "group_id", op: "not_equals", value: FAN_OVER_SHAFT_GROUP },
-            EXCLUDE_PART_LEVEL_STUDY,
+            {
+              path: "group_id",
+              op: "not_in",
+              value: [
+                TYPICAL_FLOOR_GROUP,
+                REJOIN_GROUP,
+                CHANGE_HEIGHT_GROUP,
+                AIR_SCHEMATIC_FIT_GROUP,
+                AIRFLOW_GROUP,
+                DUCT_PRESSURE_GROUP,
+                LINED_RETURN_GROUP,
+                NECK_SWAP_GROUP,
+                REGISTER_DETAIL_GROUP,
+                SMALL_AIR_TERMINALS_GROUP,
+                FAN_OVER_SHAFT_GROUP,
+                PART_LEVEL_GROUP,
+              ],
+            },
           ],
           itemize: false,
           groups: [],
@@ -4155,7 +4170,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "ROOFTOP UNIT SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
+          filters: [{ path: "mark", op: "contains", value: "RTU" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_CONTROLS_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           // Compare the actual joined diffusers with each unit's declared supply outlet.
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter((c) => c.id !== "own.exhaust_cfm").flatMap((c) =>
             c.id === "own.cfm" ? [c, { kind: "field" as const, id: "supply.terminal_flow", path: "supply.terminal_flow", heading: "JOINED SUPPLY" }] : [c]),
@@ -4183,7 +4198,7 @@ function buildShowcase(modelId: string): ModelState {
         scheduleV2: {
           ...MECHANICAL_EQUIPMENT_SCHEDULE,
           name: "EXHAUST FAN SCHEDULE",
-          filters: [{ path: "mark", op: "contains", value: "EF" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
+          filters: [{ path: "mark", op: "contains", value: "EF" }, EXCLUDE_PART_LEVEL_STUDY, EXCLUDE_CONTROLS_STUDY, EXCLUDE_GENERIC_IMPORT_STUDY],
           columns: MECHANICAL_EQUIPMENT_SCHEDULE.columns.filter(
             (c) => c.id !== "own.cooling_capacity" && c.id !== "own.heating_capacity" && c.id !== "own.cfm" && c.id !== "own.outdoor_cfm" && c.id !== "vendor.curb_size",
           ),
@@ -7893,7 +7908,7 @@ function buildShowcase(modelId: string): ModelState {
       props: {
         discipline: "mechanical",
         // The M-215 demo's heat pumps feed their air handlers through mechanical line sets; they stay off the building's schematic.
-        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN] } },
+        diagram: { kind: "hydronic_schematic", hints: { showInternalSections: true, showControls: true, hidden: [...PART_LEVEL_SCHEMATIC_HIDDEN, ...CONTROL_POINTS_PART_IDS] } },
       },
     },
     { type: "create_sheet", sheetId: "sheet-m202", number: "M-202", name: "HVAC SYSTEM & CHILLED WATER SCHEMATICS", discipline: "mechanical", group: "Mechanical", sortOrder: 403 },
@@ -8301,6 +8316,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseSmallAirTerminalsTags(m));
   m = runCmds(m, showcaseDwvFittingRuleRuns());
   m = runCmds(m, showcaseDwvFittingRuleSheet(m));
+  m = runCmds(m, showcaseIndirectOpenEndRuns());
+  m = runCmds(m, showcaseIndirectOpenEndSheet());
   m = runCmds(m, showcaseAavTrapArmRuns());
   m = runCmds(m, showcaseAavTrapArmSheet(m, ["sys-vent", VENT_DEAD_LEG_SYSTEM, CLOSET_BEND_VENT_SYSTEM, VENT_HEADER_SLOPE_SYSTEM, VENT_HEADER_SYSTEM, CLEANOUT_VENT_SYSTEM]));
   m = runCmds(m, showcaseDoubleFittingRuns());
@@ -9009,8 +9026,6 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-305 and M-309 energy snapshots.
   m = runCmds(m, showcaseReturnPlenum());
-  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
-  m = runCmds(m, showcaseHvacZonesSheet(m));
 
   m = addPresentationFlythrough(m);
   m = runCmds(m, showcaseStructural3dDisciplineCommands());
@@ -9099,7 +9114,17 @@ function buildShowcase(modelId: string): ModelState {
 
   // Build M-404 last so its SF-1 schematic can exclude every other duct system,
   // including standalone coordination studies such as A-109.
-  return runCmds(m, showcaseDuctPressureSheet(m));
+  m = runCmds(m, showcaseDuctPressureSheet(m));
+
+  // M-701: control points tagged on the schematic and listed beside it, from the same records. Last, so its
+  // equipment joins none of the building's calculations above.
+  m = runCmds(m, showcaseControlPointEquipment(m));
+  m = runCmds(m, showcaseControlPoints(m));
+  m = runCmds(m, showcaseControlPointViews());
+  m = runCmds(m, showcaseControlPointSheet(m));
+  // M-305: the zone each HVAC unit goes to in the energy export, and every unit it can't map, from the finished model.
+  m = runCmds(m, showcaseHvacZonesSheet(m));
+  return m;
 }
 
 /** The Showcase presentation flythrough: shots framed by the saved realistic views, captions, title cards and a soundtrack. */

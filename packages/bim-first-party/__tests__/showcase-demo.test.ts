@@ -338,6 +338,8 @@ describe("createShowcaseDemoModel", () => {
     expect(proof.findings.filter((f) => f.kind === "collision")).toEqual([]);
     const svg = sceneToSvg(buildSheetSceneFor(model, "sheet-p001", { projectName: "MutinyBIM Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("SHOWCASE: SANITARY FITTING RULES");
+    expect(svg).toContain("OPEN ON PURPOSE");
+    expect(proof.findings.filter(f => f.kind === "note_overhang")).toEqual([]);
     expect(svg).toContain("Drop 62.5 mm over 3000 mm horizontal");
     expect(svg).toContain("Model against design");
     expect(svg).toContain("Exercise criterion B");
@@ -1241,6 +1243,7 @@ describe("createShowcaseDemoModel", () => {
       "M-404",
       "M-405",
       "M-501",
+      "M-701",
       "P-001",
       "P-101",
       "P-102",
@@ -2005,7 +2008,7 @@ describe("createShowcaseDemoModel", () => {
   });
 
   it("keeps isolated studies out of campus quantities, handoff and the linked plan", () => {
-    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s509-annotation", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder"];
+    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s509-annotation", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s602-steel-bay", "group-s605-secondary-girder"];
     const members = new Set<string>();
     for (const group of studies) {
       const ids = Object.values(model.elements).filter(el => el.groupId === group).map(el => el.id);
@@ -2073,6 +2076,7 @@ describe("createShowcaseDemoModel", () => {
 
   it.each([
     ["S-601", SHOWCASE_PRECAST_BAY_IDS.footings[0], "PF-1"],
+    ["S-602", SHOWCASE_STEEL_BAY_IDS.footings[0], "SF-1"],
     ["S-508", POST_ON_BEAM_IDS.footings[0], "TF-1"],
     ["S-603", DOUBLE_TEE_TROUGH_IDS.footing, "F-5"],
     ["S-527", FOUNDATION_TYPES_ELEMENTS.pads[0], "F5.0"],
