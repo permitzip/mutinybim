@@ -5342,6 +5342,14 @@ export type IndirectWasteReview = {
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
 
+export interface MarkOpenEndSpec {
+  readonly segment: string; readonly end: "start" | "end";
+  /** Why it stays open. At most 200 characters. */
+  readonly reason?: string;
+  /** Take the mark off again. */
+  readonly clear?: boolean;
+}
+
 export interface ProposeCleanoutsSpec {
   readonly segments?: readonly string[]; readonly system?: string; readonly spacing?: Measure | number;
   readonly apply?: boolean; readonly idPrefix?: string;

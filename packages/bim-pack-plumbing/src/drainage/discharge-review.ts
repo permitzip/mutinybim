@@ -47,7 +47,7 @@ export function reviewIndirectWaste(model: ModelState, input: unknown, scope?: P
     return { refused: "Select an indirect waste or condensate pipe segment and include its system in the read." };
   const level = elements[pipe.levelId];
   if (level?.kind !== "level") return { refused: "Read the pipe level to locate the outlet." };
-  const outlet = runOpenEnds(elements, pipe).find(p => p.port === end);
+  const outlet = runOpenEnds(elements, pipe, { includeIntentional: true }).find(p => p.port === end);
   if (!outlet) return { refused: "Select an open end. For indirect waste, check solid connections with indirect-waste-no-air-gap." };
   const selection = { segment, end, receptor: receptor ?? null };
   const part = receptor ? elements[receptor] : undefined;

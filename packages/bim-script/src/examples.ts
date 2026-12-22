@@ -1088,6 +1088,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "indirect waste", "condensate", "air gap", "receptor", "floor sink", "discharge"],
   },
   {
+    name: "indirect-waste-open-end",
+    title: "Mark an indirect discharge end open on purpose",
+    builds: "An ice machine's indirect waste line stops above a floor sink. One end is marked open as designed with its reason, so the open-run-end check lists only the end left open by accident; the review still measures the air gap.",
+    topics: ["plumbing", "indirect waste", "condensate", "open end", "open as designed", "air gap", "open-run-end", "intentional"],
+  },
+  {
     name: "commercial-kitchen-dwv-grease",
     title: "Kitchen DWV, grease & indirect waste",
     builds: "A commercial kitchen and restroom core with segregated sanitary waste, dedicated grease waste through an inline 100 gpm grease interceptor, separate clear-water/indirect waste, named soil stack, IPC 708 cleanout spacing, under-slab DWV plan (negative viewBottom, non-negative viewDepth), live riser diagram, and fixture schedule on sheet P-101.",

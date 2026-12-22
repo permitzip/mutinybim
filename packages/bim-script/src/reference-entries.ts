@@ -4839,6 +4839,13 @@ export default defineScript({
     topics: ["plumbing", "accessory", "gas regulator", "regulator", "shutoff valve", "ball valve", "check valve", "balancing valve", "drip leg", "cleanout", "backflow", "rpz", "dcva", "pvb"],
   },
   {
+    name: "plumbing.markOpenEnd",
+    summary: "Marks one end of an indirect waste or condensate pipe as open on purpose (an air gap over a floor sink or a condensate receptor), with an optional reason, so the `open-run-end` check and `checks.openEnds` stop listing it with the ends left open by accident (`clear: true` takes the mark off). Only a pipe segment on an indirect waste or condensate system takes the mark, and only an end that joins nothing; anything else is refused with the reason. The mark is not a finding that the discharge is right: `plumbing.reviewIndirectWaste` and the `indirect-waste-no-air-gap` check still judge the air gap, receptor, opening and direction, and `checks.openEnds({ includeIntentional: true })` lists the marked ends with their reasons.",
+    signature: "markOpenEnd(ctx: ScriptContext, spec: MarkOpenEndSpec): { segment: string; end: \"start\" | \"end\"; marked: boolean }",
+    topics: ["indirect waste", "condensate", "open end", "open as designed", "intentional", "air gap", "open-run-end", "discharge", "unconnected", "dispositions", "mark open", "receptor"],
+    example: kitExampleSource("indirect-waste-open-end"),
+  },
+  {
     name: "plumbing.reviewIndirectWaste",
     summary: "Compare an open indirect waste or condensate pipe end with the clear rectangular opening centred on a selected receptor. Width and depth follow local axes. Supply rimOffset above the part insertion point. Reports the bare outlet’s lowest edge above the rim and projected edge margin (negative outside), both as lengths. Optional minimumGap and maximumGap are project limits. Missing receptor or dimensions are unverified. For unlisted pipe, supply the bare outlet outsideDiameter as a positive length for this review only. Otherwise a downward vertical outlet gives only the elevation gap, without a margin or limit check. Omit outsideDiameter for listed sizes. A full projection reports outsideDiameter and diameterSource (catalog or supplied). Check angled discharge, capture, splashing and applicable rules separately. Include levels, run_segment, mep_system, part, part_type and all load_point rows. See indirect-waste-review.",
     signature: "reviewIndirectWaste(ctx: ScriptContext, spec: IndirectWasteReviewSpec): IndirectWasteReview",
