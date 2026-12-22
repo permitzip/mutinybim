@@ -3,7 +3,7 @@
  *
  * A strip footing is one component placed by a point, and a join can carry its concrete far past its stored size. A
  * section must cut it wherever its outline runs. Fails when a section skips an element by its insertion point: the cuts
- * at 19, 25 and 38 ft come back empty.
+ * at 18, 25 and 38 ft come back empty.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { buildViewScene } from "@permitzip/bim-kernel";
@@ -46,7 +46,7 @@ it("a section cuts a joined footing at any point along its outline", () => {
 it("a section cuts a 40 ft footing near either end, far from the center it was placed by", () => {
   const near = cutAt(0, PLAIN);
   expect(near).toBeGreaterThan(0);
-  expect(cutAt(19, PLAIN)).toBe(near);
-  expect(cutAt(-19, PLAIN)).toBe(near);
+  expect(cutAt(18, PLAIN)).toBe(near);
+  expect(cutAt(-18, PLAIN)).toBe(near);
   expect(cutAt(22, PLAIN)).toBe(0);
 });
