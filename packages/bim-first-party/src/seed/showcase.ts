@@ -1903,7 +1903,8 @@ function buildShowcase(modelId: string): ModelState {
     { type: "place_part", partId: "mh-1", typeId: manhole.id, levelId: "L1", position: pt(-10.0 * FT, Y_SAN), offsetMm: -940, rotationDeg: 180, mark: "MH-1", values: { room: "Public Sewer", sewer_invert: Math.round(-4.5 * FT), sewer_rim: Math.round(-1.0 * FT), elevation_confidence: "verified" } },
     // Exterior Grade Cleanout flush with proposed grading surface (-251 mm at x = -3', y = 20') with riser reaching sloped 4" sanitary lateral!
     { type: "place_part", partId: "fco-1", typeId: floorCo.id, levelId: "L1", position: pt(-3.0 * FT, Y_SAN), offsetMm: -251, mark: "GCO-1", values: { room: "Exterior West", riser_height: 687 } },
-    { type: "place_part", partId: "vtr-1", typeId: vtr.id, levelId: "ROOF", position: pt(9.5 * FT, Y_VENT), offsetMm: Math.round(3.5 * FT), mark: "VTR-1", values: { room: "Upper Roof" } },
+    // The vent outlet stands above the sloped upper roof over it (roof top 4'-9" over the ROOF level here), which the vent-roof-terminal rule checks.
+    { type: "place_part", partId: "vtr-1", typeId: vtr.id, levelId: "ROOF", position: pt(9.5 * FT, Y_VENT), offsetMm: Math.round(5.5 * FT), mark: "VTR-1", values: { room: "Upper Roof" } },
     // Primary 4" Cast-Iron Roof Drain on Upper West Roof routed via clean vertical storm leader out to buried exterior storm outfall
     { type: "place_part", partId: "rd-1", typeId: roofDrain.id, levelId: "ROOF", position: pt(1.6 * FT, 17.5 * FT), offsetMm: -156, mark: "RD-1", values: { room: "Upper Roof", roof_area_sqft: 952 } },
     // Exterior Utility Gas Service Regulator GR-SVC (25 PSI -> 2 PSI) inline on buried-to-riser inlet + 2 PSI Commercial Gas Meter GM-1 + Interior Line Regulator GR-1 (2 PSI -> 7" w.c.) + Condensing Tankless WH-2 w/ CN-1
