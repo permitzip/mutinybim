@@ -2948,13 +2948,13 @@ export default defineScript({
 
 ## building.curtainWall
 
-A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id.
+A glazed architectural storefront / curtain wall from `from` to `to` with automatic 3D/plan mullions and optional `mullionMaterial`; returns its id. Host doors and windows in it: mullions land at each jamb, a bar at each head and raised sill, and no mullion, track or glass crosses them.
 
 ```ts
 curtainWall(ctx: ScriptContext, spec: WallSpec & { readonly mullionMaterial?: string }): string
 ```
 
-Topics: curtain wall, storefront, glazing, facade, mullion, architecture
+Topics: curtain wall, storefront, storefront door, glazing, facade, mullion, architecture
 
 <details><summary>Example script</summary>
 
