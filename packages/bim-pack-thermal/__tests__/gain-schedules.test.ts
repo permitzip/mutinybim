@@ -2,7 +2,7 @@
 
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { asElementId, organizationOf, withZoneSpaceIds, type ModelState } from "@permitzip/bim-kernel";
-import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON, compileModelToEpJson, coolingDayGainFraction, evaluateAnalyticalDesignDaySpaces, gainScheduleData, roomGainSchedules, type RoomGainSchedule } from "@permitzip/bim-pack-thermal";
+import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON, compileModelToEpJson, coolingDayGainFraction, coolingDayGainHours, evaluateAnalyticalDesignDaySpaces, gainScheduleData, roomGainSchedules, type RoomGainSchedule } from "@permitzip/bim-pack-thermal";
 
 const JULY = { month: 7, day: 21 };
 const room = (over: Partial<RoomGainSchedule["schedule"]> = {}): RoomGainSchedule => ({
@@ -39,6 +39,7 @@ describe("people, lights and equipment on a cooling design day", () => {
       "For: SummerDesignDay", "Until: 07:30", 0, "Until: 18:00", 1, "Until: 24:00", 0.25,
       "For: AllOtherDays", "Until: 24:00", 1,
     ]);
+    expect(coolingDayGainHours(room(), JULY).slice(6, 9)).toEqual([0, 0.5, 1]);
     const seasons = gainScheduleData(room({ rules: [
       { throughMonth: 5, throughDay: 31, dayTypes: ["all_days"], periods: [{ untilHour: 24, value: 0.5 }] },
       { dayTypes: ["all_days"], periods: [{ untilHour: 24, value: 1 }] },
@@ -80,6 +81,35 @@ describe("people, lights and equipment on a cooling design day", () => {
     const compiled = compileModelToEpJson(withHours("sp-104", "night_shift"), {});
     expect((compiled.epJson as unknown as Objects).People!["People_Zone_104_sp-104"]!.number_of_people_schedule_name).toBe("InternalGains_DesignDay");
     expect(compiled.warnings.filter((w) => w.includes('"night_shift" is not an operating schedule'))).toHaveLength(1);
+  });
+
+  it("uses the nearest suite's hours, regardless of creation order", () => {
+    const suite = model.elements[asElementId("sp-219")]!;
+    const office = model.elements[asElementId("sp-219a")]!;
+    if (suite.kind !== "space" || office.kind !== "space") throw new Error("expected rooms");
+    const desk = { ...office, id: asElementId("desk"), parentId: office.id, values: {} };
+    const gains = roomGainSchedules({ ...model, elements: {
+      ...model.elements,
+      [suite.id]: { ...suite, values: { [GAIN_SCHEDULE_PARAM]: "occ_showcase_office" } },
+      [office.id]: { ...office, values: { [GAIN_SCHEDULE_PARAM]: GAINS_ALWAYS_ON } },
+      [desk.id]: desk,
+    } } as ModelState);
+    expect(gains.stated.has(desk.id)).toBe(true);
+    expect(gains.bySpace.has(desk.id)).toBe(false);
+    expect(gains.watchedElementIds).toEqual(expect.arrayContaining([suite.id, office.id]));
+  });
+
+  it("includes the night shift in every room's coincident load profile", () => {
+    const { id, entry } = organizationOf(model).operatingScheduleByKey.get("occ_showcase_office")!;
+    const el = model.elements[id]!;
+    const hours = Array.from({ length: 24 }, (_, h) => h === 20 || h === 21 ? 1 : 0);
+    const night = JSON.parse(JSON.stringify(el).replaceAll(JSON.stringify(entry.schedule.rules), JSON.stringify([{ dayTypes: ["all_days"], hourly: hours }]))) as typeof el;
+    const shifted = { ...model, elements: { ...model.elements, [id]: night } } as ModelState;
+    const { spaces } = evaluateAnalyticalDesignDaySpaces({ model: shifted, infiltrationAch: 0 });
+    const profile = spaces.find((s) => s.spaceId === "sp-104")!.coolingHours;
+    expect(spaces.every((s) => s.coolingHours.some((h) => h.hour === 20))).toBe(true);
+    expect(profile.filter((h) => h.roomLatentW > 0).map((h) => h.hour)).toEqual([20, 21]);
+    expect(gainScheduleData(roomGainSchedules(shifted).bySpace.get(asElementId("sp-104"))).map((v) => v.field)).toContain("Until: 22:00");
   });
 
   it("change the built-in calculation by the same rule", () => {

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import {
+  ancestorsOf,
   asElementId,
   elementsOfKind,
   evaluateOperatingSchedule,
+  hourlyScheduleMeans,
   leafSpaceIndex,
+  leafSpaces,
+  operatingSchedulePeriods,
   organizationOf,
   spaceLabel,
   zoneSpaceIds,
@@ -54,15 +58,21 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
     return key && isShare(schedule) ? { key, schedule } : null;
   };
 
-  const own = new Map<ElementId, RoomGainSchedule | null>();
+  const declared = new Map<ElementId, RoomGainSchedule | null>();
   for (const space of elementsOfKind(model.elements, "space")) {
     const value = space.values?.[GAIN_SCHEDULE_PARAM];
     const key = typeof value === "string" ? value.trim() : "";
     if (!key) continue;
     const schedule = key === GAINS_ALWAYS_ON ? null : named(key);
     if (!schedule && key !== GAINS_ALWAYS_ON) warnings.push(`${spaceLabel(space)}: "${key}" is not an operating schedule of shares from 0 to 1 in this model, so its people, lights and equipment run all day. Name one, or enter ${GAINS_ALWAYS_ON}.`);
-    // A split room speaks for its sub-rooms unless one states its own hours.
-    for (const id of leavesOf(space.id)) if (id === space.id || !own.has(id)) own.set(id, schedule);
+    watched.add(space.id);
+    declared.set(space.id, schedule);
+  }
+  // The closest declaration wins, even if a suite was created before its sub-rooms.
+  const own = new Map<ElementId, RoomGainSchedule | null>();
+  if (declared.size) for (const space of leafSpaces(model.elements)) {
+    const source = declared.has(space.id) ? space : ancestorsOf(model.elements, space).find((p) => declared.has(p.id));
+    if (source) own.set(space.id, declared.get(source.id) ?? null);
   }
 
   const units = new Map<ElementId, RoomGainSchedule | null>();
@@ -92,6 +102,12 @@ export function coolingDayGainFraction(room: RoomGainSchedule | undefined, hourO
   return value === null ? 1 : Math.min(1, Math.max(0, value));
 }
 
+/** Time-weighted gains for the hourly solver. No applicable rule means full gains. */
+export function coolingDayGainHours(room: RoomGainSchedule | undefined, monthDay: { readonly month: number; readonly day: number }): readonly number[] {
+  if (!room) return [];
+  return hourlyScheduleMeans(operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay)).map((value) => Math.min(1, Math.max(0, value)));
+}
+
 /** The room gains as `Schedule:Compact` data: none on a heating design day, the unit's hours on a cooling one, full on every other day. */
 export function gainScheduleData(room?: RoomGainSchedule): readonly { readonly field: string | number }[] {
   const ends = room ? [...new Set(room.schedule.rules.map((r) => (r.throughMonth ?? 12) * 100 + (r.throughDay ?? 31)))].sort((a, b) => a - b) : [];
@@ -99,12 +115,14 @@ export function gainScheduleData(room?: RoomGainSchedule): readonly { readonly f
   const two = (n: number): string => String(n).padStart(2, "0");
   return ends.flatMap((end) => {
     const [month, day] = [Math.floor(end / 100), end % 100];
-    /** The share over the minute that starts here; its middle, so no rounding moves an edge. */
-    const at = (minute: number): number => Math.round(coolingDayGainFraction(room, (minute + 0.5) / 60, { month, day }) * 1e6) / 1e6;
+    const periods = room ? operatingSchedulePeriods(room.schedule, "summer_design_day", { month, day }) : [];
     const summer: { field: string | number }[] = [];
-    for (let minute = 1; minute <= 1440; minute += 1) {
-      if (minute === 1440 || at(minute) !== at(minute - 1)) summer.push({ field: `Until: ${two(Math.floor(minute / 60))}:${two(minute % 60)}` }, { field: at(minute - 1) });
+    for (const [i, period] of periods.entries()) {
+      if (period.value === periods[i + 1]?.value) continue;
+      const until = i === periods.length - 1 ? "24:00" : `${two(period.untilHour)}:${two(period.untilMinute ?? 0)}`;
+      summer.push({ field: `Until: ${until}` }, { field: Math.min(1, Math.max(0, period.value)) });
     }
+    if (!summer.length) summer.push({ field: "Until: 24:00" }, { field: 1 });
     return [
       { field: `Through: ${two(month)}/${two(day)}` },
       { field: "For: WinterDesignDay" }, { field: "Until: 24:00" }, { field: 0 },

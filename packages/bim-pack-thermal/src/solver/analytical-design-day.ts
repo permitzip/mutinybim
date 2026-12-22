@@ -16,7 +16,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { DEFAULT_DESIGN_CONDITIONS, compileModelToEpJson, resolveSpaceInternalLoads } from "../epjson/compiler";
 import { plenumGeometry } from "../epjson/return-plenum";
-import { coolingDayGainFraction, roomGainSchedules, type RoomGainSchedule } from "../gain-schedules";
+import { coolingDayGainHours, roomGainSchedules, type RoomGainSchedule } from "../gain-schedules";
 import { resolveSpaceDesignOutdoorAir } from "../internal-loads";
 import { validateEpJsonDocument } from "../epjson/schema-check";
 import {
@@ -92,6 +92,10 @@ const ASHRAE_SOLAR_MONTH: ReadonlyArray<readonly [number, number, number, number
 
 // ASHRAE daily-range temperature fraction f(hour): T(h) = T_max - f(h) * dailyRange
 const DAILY_RANGE_FRACTION: Readonly<Record<number, number>> = {
+  // Complete the legacy solar window with EnergyPlus 26.1 WeatherManager
+  // DefaultTempRangeMult (ASHRAE 2009 HOF ch. 14 table 6). Midnight is hour ending 24.
+  0: 0.82, 1: 0.88, 2: 0.92, 3: 0.95, 4: 0.98, 5: 1, 6: 0.98, 7: 0.91,
+  18: 0.24, 19: 0.39, 20: 0.50, 21: 0.59, 22: 0.68, 23: 0.75,
   8: 0.71,
   9: 0.55,
   10: 0.38,
@@ -321,6 +325,7 @@ function evaluateSpaceCooling(
   infiltrationAch: number,
   shadingSurfaces: readonly AnalyticalSurface[],
   gains: RoomGainSchedule | undefined,
+  fullDay: boolean,
   signedMoistureBalance = false,
 ): { readonly coil: CoolingEval; readonly roomSensibleW: number; readonly hours: readonly RoomCoolingHour[] } {
   const month = cond.month ?? 7;
@@ -329,12 +334,14 @@ function evaluateSpaceCooling(
   const hasExteriorEnvelope = sp.surfaces.some((s) => s.adjacency.kind === "outside");
   const infilM3PerS = hasExteriorEnvelope ? (sp.volumeM3 * infiltrationAch) / 3600 : 0;
 
-  // Evaluate across sunlit daytime hours (08:00..17:00) to capture orientation-specific peak
+  // A night shift can peak outside the solar window. Keep all rooms on the same clock for unit loads.
+  const gainHours = coolingDayGainHours(gains, { month, day: cond.day ?? 21 });
+  const hoursToCheck = fullDay ? { first: 0, last: 23 } : COOLING_SOLAR_HOURS;
   let best: CoolingEval | null = null;
   // The room's own sensible peak, which sizes its airflow. It can fall at another hour than the coil's.
   let roomPeakSensibleW = 0;
   const hours: RoomCoolingHour[] = [];
-  for (let hour = COOLING_SOLAR_HOURS.first; hour <= COOLING_SOLAR_HOURS.last; hour++) {
+  for (let hour = hoursToCheck.first; hour <= hoursToCheck.last; hour++) {
     const outdoorT = coolingDryBulbAtHour(cond, hour);
     const rho = moistAirDensityKgPerM3(outdoorT, outdoorW, barometricPa);
 
@@ -367,7 +374,7 @@ function evaluateSpaceCooling(
       }
     }
 
-    const share = coolingDayGainFraction(gains, hour, { month, day: cond.day ?? 21 });
+    const share = gainHours[hour] ?? 1;
     const peopleSensibleW = share * loads.occupants * PEOPLE_SENSIBLE_W_EACH;
     const peopleLatentW = share * loads.occupants * PEOPLE_LATENT_W_EACH;
     const lightingW = share * loads.lightingW;
@@ -593,6 +600,7 @@ export function evaluateAnalyticalDesignDaySpaces(options: EvaluateAnalyticalDes
         spaceInfiltrationAch,
         boundaries.shadingSurfaces,
         roomGains.get(sp.spaceId),
+        roomGains.size > 0,
         options.signedMoistureBalance,
       );
       roomCoolingSensibleW = Math.max(roomCoolingSensibleW, evaluated.roomSensibleW);
