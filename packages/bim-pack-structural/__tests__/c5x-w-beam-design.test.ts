@@ -133,7 +133,7 @@ function beamSection(model: ModelState, beamId: string): string | null {
 
 describe("struct.w_beam_design and explicit section application", () => {
   it("registers a model-linked design calculation", () => {
-    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.3.1" });
+    expect(W_BEAM_DESIGN_CALC.info).toMatchObject({ id: "struct.w_beam_design", domain: "struct", needsModel: true, version: "1.3.2" });
     expect(W_BEAM_DESIGN_CALC.info.inputSchema).toHaveProperty("oneOf");
   });
 
@@ -359,11 +359,31 @@ describe("struct.w_beam_design and explicit section application", () => {
     }
   });
 
+  it("cannot use a deeper calculation row to assign a shallower model profile with the same label", () => withUpgradePolicy(() => true, () => {
+    const model = unassignedModel();
+    const designation = "W12X26";
+    const design = input({
+      catalogue: makeCatalogue([{ designation, properties: BASE_PROPERTIES }]),
+      candidate_designations: [designation], live_limit_denominator: 300,
+    });
+    const attempt = withPackSet(SET, () => executeCommand(model, {
+      type: SET_W_BEAM_SECTION_COMMAND, beam_id: "B2", designation, mode: "initial",
+      run_key: "profile-conflict", catalogue_publication: SOURCE.publication, catalogue_release: SOURCE.release,
+      reason: "Synthetic profile discrepancy", design_input: design,
+    }));
+    expect(attempt).toMatchObject({ ok: false });
+    expect(runWBeamDesign(design, model).detail).toMatchObject({
+      status: "incomplete", selected_designation: null,
+      candidates: [{ diagnostics: [expect.stringMatching(/drawing profile.*depth/)] }],
+    });
+    expect(beamSection(model, "B2")).toBeNull();
+  }));
+
   it("rechecks sizing proposals, preserves engineer overrides, and rejects forged or stale edits", () => withUpgradePolicy(() => true, () => {
     const model = unassignedModel();
     const table = makeCatalogue([
-      { designation: "W16X26", properties: BASE_PROPERTIES },
-      { designation: "W21X44", properties: { ...BASE_PROPERTIES, W: 40, Ix: 800, Zx: 80, Sx: 75, d: 21.3 } },
+      { designation: "W16X26", properties: { ...BASE_PROPERTIES, d: 15.7, Sx: 38.4 } },
+      { designation: "W21X44", properties: { ...BASE_PROPERTIES, W: 44, Ix: 843, Zx: 90, Sx: 81.6, d: 20.7, tw: 0.35 } },
     ]);
     const design = input({ catalogue: table, candidate_designations: ["W16X26", "W21X44"], live_limit_denominator: 300 });
     const proposal = runWBeamDesign(design, model).detail as { status: string; selected_designation: string | null };

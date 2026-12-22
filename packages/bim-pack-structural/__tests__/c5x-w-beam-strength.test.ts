@@ -36,9 +36,9 @@ function metricSourceValue(key: SteelPropertyKey, value: number): string {
   return printed(convert(value, "plf", "N/m") / 9.80665);
 }
 
-function table(properties: Properties, options: { family?: SteelFamily; verified?: readonly SteelPropertyKey[] } = {}) {
+function table(properties: Properties, options: { name?: string; family?: SteelFamily; verified?: readonly SteelPropertyKey[] } = {}) {
   const family = options.family ?? "W";
-  const designation = family === "W" ? "W-SYNTH" : "M-SYNTH";
+  const designation = options.name ?? (family === "W" ? "W-SYNTH" : "M-SYNTH");
   const values = Object.fromEntries(Object.entries(properties).map(([key, value]) => [key, String(value)]));
   // Paired values are numerically consistent at printed precision; these
   // fabricated fixtures are deliberately not AISC data.
@@ -414,7 +414,7 @@ function runModelStrength(section: string | null, overrides: Record<string, unkn
 
 describe("struct.w_beam_strength_model", () => {
   it("registers a model-linked calc that resolves the assigned section and delegates to the strength engine", () => {
-    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "level", "element_type"], version: "1.1.1" });
+    expect(W_BEAM_STRENGTH_MODEL_CALC.info).toMatchObject({ id: "struct.w_beam_strength_model", domain: "struct", needsModel: true, modelKinds: ["beam", "level", "element_type"], version: "1.1.2" });
     expect(W_BEAM_STRENGTH_MODEL_CALC.info.inputSchema).toHaveProperty("oneOf");
     const { designation: _designation, ...inputs } = lrfd(SHORT_W);
     expect(wBeamStrengthModelInputSchema.safeParse({ ...inputs, beam_id: "B2" }).success).toBe(true);
@@ -497,6 +497,15 @@ describe("struct.w_beam_strength_model", () => {
     const result = runModelStrength(null);
     expect(result.detail).toMatchObject({ status: "incomplete", outcome: "incomplete", beam_id: "B2" });
     expect((result.detail as { diagnostics: string[] }).diagnostics.join(" ")).toMatch(/no assigned struct\.section/);
+  });
+
+  it("checks the actual model profile before using same-name catalogue evidence", () => {
+    const designation = "W12X26";
+    const catalogue = table(SHORT_W, { name: designation });
+    expect(detailOf(run(lrfd(SHORT_W, { catalogue, designation }))).outcome).toBe("pass");
+    expect(runModelStrength(designation, { catalogue }).detail).toMatchObject({
+      outcome: "incomplete", flexure: null, shear: null, diagnostics: [expect.stringMatching(/drawing profile.*depth/)],
+    });
   });
 
   it("resolves the effective struct.section inherited from the beam type", () => {

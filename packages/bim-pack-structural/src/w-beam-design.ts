@@ -63,7 +63,7 @@ export const wBeamDesignInputSchema = z.discriminatedUnion("design_basis", [
 export type WBeamDesignInput = z.output<typeof wBeamDesignInputSchema>;
 
 export const W_BEAM_DESIGN_CALC_ID = "struct.w_beam_design";
-export const W_BEAM_DESIGN_CALC_VERSION = "1.3.1";
+export const W_BEAM_DESIGN_CALC_VERSION = "1.3.2";
 
 function syntheticDesignCatalogue() {
   const designation = "W-SYNTH-DESIGN";
@@ -224,7 +224,7 @@ function evaluateCandidate(input: WBeamDesignInput, designation: string, catalog
   }
   const strength = strengthInput(input, found.shape.id, input.catalogue, spanFt, weightPlf);
   if (!strength) return blank("incomplete", [`${found.shape.id}: candidate self-weight produced a nonfinite required strength.`], weightPlf);
-  const strengthOutput = evaluateWBeamStrength(strength, catalogue);
+  const strengthOutput = evaluateWBeamStrength(strength, catalogue, "model");
   const strengthResult = strengthOutput.detail as WBeamStrengthResult;
   if (strengthResult.status !== "complete") return blank(strengthResult.status === "unsupported" ? "unsupported" : "incomplete", strengthResult.diagnostics, weightPlf);
 

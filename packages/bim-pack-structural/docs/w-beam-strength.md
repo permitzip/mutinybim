@@ -143,6 +143,14 @@ A recognized steel profile governs over stored drawing dimensions. Explicit
 member or type dimensions without a resolved profile prevent automatic
 assignment, as does a non-line placement with stale flat endpoints.
 
+For names in the Structural drawing catalogue, both model-linked checks
+compare verified depth, web thickness, flange width and thickness, and
+weight per length with the profile the model would use. A disagreement
+beyond printed precision makes that candidate incomplete. Resolve the
+discrepancy before sizing or assigning it. The drawing catalogue supplies
+no missing engineering evidence. Standalone calculations still use the
+explicit catalogue alone.
+
 The modeled length is the distance between the beam axis endpoints. Supply
 that distance in feet as `member_length_ft`. A mismatch beyond floating-point
 roundoff withholds the result. The check never infers a clear span between

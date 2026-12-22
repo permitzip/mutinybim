@@ -2,7 +2,8 @@ import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import type { ModelState } from "@permitzip/bim-kernel";
 import { wBeamMember } from "./w-beam-member";
 import { elementTypeValue } from "@permitzip/bim-kernel/elements";
-import { convert } from "@permitzip/bim-units";
+import { convert, to } from "@permitzip/bim-units";
+import { sectionById } from "./sections";
 import { z } from "zod";
 import { lookupTableSchema } from "@permitzip/bim-kernel/policy";
 import { steelCatalogueFromLookupTable } from "./steel-catalogue/lookup-table";
@@ -51,7 +52,7 @@ export type WBeamStrengthModelInput = z.output<typeof wBeamStrengthModelInputSch
 export const W_BEAM_STRENGTH_CALC_ID = "struct.w_beam_strength";
 export const W_BEAM_STRENGTH_CALC_VERSION = "1.2.1";
 export const W_BEAM_STRENGTH_MODEL_CALC_ID = "struct.w_beam_strength_model";
-export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.1.1";
+export const W_BEAM_STRENGTH_MODEL_CALC_VERSION = "1.1.2";
 
 export type WBeamStrengthStatus = "complete" | "incomplete" | "unsupported";
 export type WBeamStrengthOutcome = "pass" | "fail" | "incomplete" | "unsupported";
@@ -222,12 +223,12 @@ function f4Ltb(E: number, Fy: number, Sxc: number, Myc: number, Rpc: number, FL:
 
 /** Evaluate the explicitly supplied, property-verified design case; no loads, bracing, or material grades are inferred. */
 export function runWBeamStrength(input: WBeamStrengthInput): Output {
-  return evaluateWBeamStrength(input, null);
+  return evaluateWBeamStrength(input, null, "standalone");
 }
 
 /** The design loop passes its validated catalogue once per run. Never cache
  * mutable caller tables or share verification evidence between runs. */
-export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: SteelCatalogue | null): Output {
+export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: SteelCatalogue | null, scope: "standalone" | "model"): Output {
   if (input.unbraced_length_ft > input.member_length_ft) return incomplete(input, "The stated unbraced length exceeds the member length.");
   const scopeProblems = refusalForScope(input);
   if (scopeProblems.length) return unsupported(input, scopeProblems);
@@ -287,6 +288,27 @@ export function evaluateWBeamStrength(input: WBeamStrengthInput, prepared: Steel
     if (!preliminary.ok) return incomplete(input, preliminary.message);
     const d = lengthValue(catalogue, shape, "d");
     const tw = lengthValue(catalogue, shape, "tw");
+    // The drawing catalogue is not engineering evidence. It does determine
+    // which body and self-weight will be modeled under this designation.
+    const profile = scope === "model" ? sectionById(input.designation) : null;
+    if (profile) {
+      const dimensions = [
+        ["d", "depth", to(profile.depth, "in")],
+        ["tw", "web thickness", to(profile.webThickness, "in")],
+        ["bf", "flange width", to(profile.flangeWidth, "in")],
+        ["tf", "flange thickness", to(profile.flangeThickness, "in")],
+        ["W", "weight", to(profile.weight, "plf")],
+      ] as const;
+      for (const [key, label, modeled] of dimensions) {
+        if (!catalogue.value(shape, key)?.verified) continue;
+        required.add(key);
+        const value = key === "W" ? catalogue.valueIn(shape, key, "plf") : lengthValue(catalogue, shape, key);
+        if (value === null || !agreesWithDimensions(value, modeled - halfSourceStep(modeled), modeled + halfSourceStep(modeled))) {
+          const unit = key === "W" ? "plf" : "in";
+          return incomplete(input, `${profile.id} drawing profile has a ${label} of ${modeled} ${unit}. The supplied row gives ${value} ${unit}. Reconcile the section and the catalogue before applying this result.`);
+        }
+      }
+    }
     // A typed ratio alone can select the wrong flange buckling equation.
     // Sparse F2/F3 tables need no extra properties, but corroborating
     // evidence on the same row must agree within printed precision.
@@ -534,7 +556,7 @@ export function runWBeamStrengthOnModel(input: WBeamStrengthModelInput, model: M
   if (Math.abs(input.member_length_ft - spanFt) > 8 * Number.EPSILON * Math.max(spanFt, input.member_length_ft)) {
     return modelRefusal(input, "incomplete", `${input.beam_id} has a ${spanFt} ft modeled axis. The stated member length is ${input.member_length_ft} ft. Review the span or use struct.w_beam_strength for a separate analytical member.`, designation);
   }
-  const evaluated = runWBeamStrength({ ...input, designation });
+  const evaluated = evaluateWBeamStrength({ ...input, designation }, null, "model");
   const detail: WBeamStrengthResult = { ...evaluated.detail, beam_id: input.beam_id };
   return {
     ...evaluated,
