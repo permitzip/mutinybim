@@ -137,7 +137,7 @@ export function runOpenEnds(elements: Elements, el: RunSegment | RunFitting, opt
   const out: OpenEnd[] = [];
   for (const p of ports) {
     if (p.link || endHasLoadPoint(elements, el.id, p.id)) continue;
-    const marked = el.kind === "run_segment" && (p.id === "start" || p.id === "end") ? endMarkedOpen(el.values, p.id) : null;
+    const marked = el.kind === "run_segment" && (p.id === "start" || p.id === "end") ? endMarkedOpen(el.values, p.id, systemKind, el.domain) : null;
     if (marked && options.includeIntentional !== true) continue;
     out.push({
       kind: "run_end",

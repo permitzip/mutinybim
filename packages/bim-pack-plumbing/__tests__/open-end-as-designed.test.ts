@@ -107,14 +107,12 @@ describe("an indirect discharge end marked open as designed", () => {
   });
 
   it("an accidental disconnection on a sanitary run can't be marked, and says why", () => {
-    const base = line();
     const sanitary = line("sanitary");
-    expect(refusal(sanitary, mark(["iw-s1"], "end"))).toMatch(/is on a sanitary system\. Only an indirect waste or condensate line ends open on purpose/);
+    expect(refusal(sanitary, mark(["iw-s1"], "end"))).toMatch(/is on a sanitary system\. This service doesn't allow open ends by design/);
     expect(openRunEnds(sanitary)).toHaveLength(1);
   });
 
   it("a condensate line can carry it", () => {
-    const base = line();
     const condensate = line("condensate");
     expect(openRunEnds(apply(condensate, markBoth()))).toEqual([]);
   });
@@ -145,6 +143,27 @@ describe("an indirect discharge end marked open as designed", () => {
     const split = apply(marked, { type: "split_run", idPrefix: "cut", segmentId: "iw-s1", atMm: 200 });
     expect(openEndsOf(split.elements, { kinds: ["run_end"] }).map((e) => `${e.elementId}:${e.port}`)).toEqual([]);
     expect(openEndsOf(split.elements, { kinds: ["run_end"], includeIntentional: true })).toHaveLength(2);
+  });
+
+  it("does not leave marks on new cut faces when split ends are disconnected", () => {
+    const marked = apply(line(), markBoth("Intent"));
+    const split = apply(marked, { type: "split_run", idPrefix: "cut", segmentId: "iw-s1", atMm: 200 });
+    const head = split.elements["iw-s1"], tail = split.elements["cut-s1"];
+    if (head?.kind !== "run_segment" || tail?.kind !== "run_segment") throw new Error("Missing split");
+    expect(head.values?.["kernel.open_end_end"]).toBeUndefined();
+    expect(tail.values?.["kernel.open_end_start_reason"]).toBeUndefined();
+    const detached = { ...split.elements, [head.id]: { ...head, links: {} }, [tail.id]: { ...tail, links: {} } };
+    expect(openEndsOf(detached, { kinds: ["run_end"] }).map(e => `${e.elementId}:${e.port}`).sort()).toEqual(["cut-s1:start", "iw-s1:end"]);
+  });
+
+  it("keeps an invalid saved mark visible and removable after changing service", () => {
+    const marked = apply(line(), markBoth());
+    const system = marked.elements["sys-iw"];
+    if (system?.kind !== "mep_system") throw new Error("Missing system");
+    const changed: ModelState = { ...marked, elements: { ...marked.elements, [system.id]: { ...system, systemKind: "sanitary" } } };
+    expect(openEndsOf(changed.elements, { kinds: ["run_end"] })).toHaveLength(2);
+    expect(openRunEnds(changed)).toHaveLength(1);
+    expect(openRunEnds(apply(changed, unmark("end")))).toHaveLength(1);
   });
 
   it("moves with the pipe", () => {

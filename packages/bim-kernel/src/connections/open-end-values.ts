@@ -1,31 +1,35 @@
 import type { BimElement, ParamValue } from "../types";
 import { runLabel } from "../routing/run-label";
+import { defineExtensionPoint } from "../packs/contract";
+import { activePackSet } from "../packs/scope";
+import { serviceById } from "../services/registry";
+import { endHasLoadPoint } from "../load-points/walk-loads";
+import { openEndKey, openEndReasonKey } from "./open-end-keys";
 
-/**
- * A run end left open on purpose: an indirect waste or condensate line that
- * stops above its receptor with an air gap. The mark sits on the pipe segment
- * as two ordinary element values per end, so it saves, syncs, copies and
- * moves with the pipe and needs no new stored field:
- *
- *   `kernel.open_end_start` / `kernel.open_end_end`  `"open_as_designed"`
- *   `kernel.open_end_start_reason` / `..._end_reason`  free text, optional
- *
- * The mark says only that the end is meant to stay open. It is not a finding
- * that the discharge is right: the air gap, the receptor, the opening and the
- * direction are still reviewed (`plumbing.reviewIndirectWaste`,
- * `indirect-waste-no-air-gap`). Only a pipe on one of these systems can carry it.
- */
+/** A service that permits intentional terminations. No service opts in by default. */
+export interface ServiceOpenEndDef {
+  readonly id: string;
+  readonly serviceId: string;
+}
+
+export const SERVICE_OPEN_END_POINT = defineExtensionPoint<ServiceOpenEndDef>({
+  id: "kernel.service_open_end",
+  version: 1,
+  label: "Services that allow intentional open ends",
+  idOf: (row) => row.id,
+});
+
+function allowsOpenEnd(kind: string | null, domain: string): boolean {
+  if (!kind || serviceById(kind)?.connector !== domain) return false;
+  const set = activePackSet();
+  return set.memo("kernel.service_open_end#ids", (packs) => new Set(packs.items(SERVICE_OPEN_END_POINT).map(r => r.serviceId))).has(kind);
+}
 
 export const OPEN_END_STATUS = "open_as_designed";
 export const OPEN_END_REASON_MAX = 200;
 const ENDS = ["start", "end"] as const;
 type End = (typeof ENDS)[number];
 
-/** The system kinds whose lines may end open on purpose: they discharge through an air gap. */
-const DISCHARGE_KINDS: ReadonlySet<string> = new Set(["indirect_waste", "condensate"]);
-
-export const openEndKey = (end: End): string => `kernel.open_end_${end}`;
-export const openEndReasonKey = (end: End): string => `${openEndKey(end)}_reason`;
 const OWN_KEYS: ReadonlySet<string> = new Set(ENDS.flatMap((e) => [openEndKey(e), openEndReasonKey(e)]));
 
 export function isOpenEndKey(key: string): boolean {
@@ -33,9 +37,10 @@ export function isOpenEndKey(key: string): boolean {
 }
 
 /** What a segment's own values say about one end: null when it is not marked. */
-export function endMarkedOpen(values: Readonly<Record<string, ParamValue>> | undefined, end: End): { readonly status: typeof OPEN_END_STATUS; readonly reason?: string } | null {
-  if (values?.[openEndKey(end)] !== OPEN_END_STATUS) return null;
+export function endMarkedOpen(values: Readonly<Record<string, ParamValue>> | undefined, end: End, kind: string | null, domain: string): { readonly status: typeof OPEN_END_STATUS; readonly reason?: string } | null {
+  if (values?.[openEndKey(end)] !== OPEN_END_STATUS || !allowsOpenEnd(kind, domain)) return null;
   const reason = values[openEndReasonKey(end)];
+  if (reason !== undefined && (typeof reason !== "string" || reason.length > OPEN_END_REASON_MAX)) return null;
   return typeof reason === "string" && reason.trim() !== "" ? { status: OPEN_END_STATUS, reason } : { status: OPEN_END_STATUS };
 }
 
@@ -45,11 +50,13 @@ export function openEndValueRefusal(el: BimElement, incoming: Readonly<Record<st
   if (keys.length === 0) return null;
   const unknown = keys.find((k) => !OWN_KEYS.has(k));
   if (unknown) return `${unknown} isn't an open-end value. They are ${[...OWN_KEYS].join(", ")}`;
-  if (el.kind !== "run_segment" || el.domain !== "pipe") return "Only a pipe segment's end can be marked open as designed";
+  if (el.kind !== "run_segment") return "Only a run segment's end can be marked open as designed";
+  // A missing add-on or reassigned service must not prevent removing a stale mark.
+  if (keys.every(key => incoming[key] === null)) return null;
   const system = elements[el.systemId];
   const kind = system?.kind === "mep_system" ? system.systemKind : null;
-  if (kind === null || !DISCHARGE_KINDS.has(kind)) {
-    return `${runLabel(elements, el)} is on ${kind ? `a ${kind.replace(/_/g, " ")}` : "no"} system. Only an indirect waste or condensate line ends open on purpose; leave any other open end to be connected or capped`;
+  if (!allowsOpenEnd(kind, el.domain)) {
+    return `${runLabel(elements, el)} is on ${kind ? `a ${kind.replace(/_/g, " ")}` : "no"} system. This service doesn't allow open ends by design. Connect or cap the end`;
   }
   const values = incoming;
   for (const end of ENDS) {
@@ -57,7 +64,7 @@ export function openEndValueRefusal(el: BimElement, incoming: Readonly<Record<st
     const reason = values[openEndReasonKey(end)];
     if (status !== undefined && status !== null) {
       if (status !== OPEN_END_STATUS) return `${openEndKey(end)} is "${OPEN_END_STATUS}", or null to clear it`;
-      if (el.links[end]) return `${runLabel(elements, el)}'s ${end} is joined to something, so it isn't an open end. Disconnect it first`;
+      if (el.links[end] || endHasLoadPoint(elements, el.id, end)) return `${runLabel(elements, el)}'s ${end} is joined to something, so it isn't an open end. Disconnect it first`;
     }
     if (reason !== undefined && reason !== null) {
       if (typeof reason !== "string") return `${openEndReasonKey(end)} is text`;
