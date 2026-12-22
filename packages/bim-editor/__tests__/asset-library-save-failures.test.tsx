@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { PackSet } from '@permitzip/bim-kernel/packs'
 import type { EditorHost } from '@permitzip/bim-editor-host'
 import { AssetLibraryPanel, type AssetLibraryPanelProps } from '../src/editor/architecture/AssetLibraryPanel'
 import { EditorHostProvider } from '../src/host/context'
@@ -14,6 +15,8 @@ import { createLocalEditorHost } from '../src/host/local'
 type Reply = { readonly status: number; readonly body: unknown } | 'drop'
 interface Sent { readonly route: string; readonly headers: Readonly<Record<string, string>>; readonly body: unknown }
 
+// Exercise the library rows in isolation instead of rendering every installed pack on each retry.
+const packs = PackSet.create([])
 const HASH = 'a'.repeat(64)
 const FILE_URL = `/api/library/blobs/${HASH}.glb`
 
@@ -77,7 +80,7 @@ afterEach(() => {
 async function open(tab: 'materials' | 'assets', props: Partial<AssetLibraryPanelProps> = {}) {
   let view!: ReturnType<typeof render>
   await act(async () => {
-    view = render(<EditorHostProvider host={host}><AssetLibraryPanel activeTab={tab} {...props} /></EditorHostProvider>)
+    view = render(<EditorHostProvider host={host}><AssetLibraryPanel packSet={packs} activeTab={tab} {...props} /></EditorHostProvider>)
   })
   return view
 }
@@ -111,11 +114,15 @@ const failures = [
   ['a material the server never confirms', 'materials', 'materials', { status: 200, body: {} }, /didn't confirm it/],
   ['an asset on a dropped connection', 'assets', 'blobs', 'drop', /Couldn't reach the app to upload/],
   ['an asset whose upload the server fails on', 'assets', 'blobs', OUT_OF_SPACE, /out of disk space/],
+  ['a material missing its color', 'materials', 'materials', { status: 201, body: { material: { id: 'x', name: 'Reclaimed Oak' } } }, /didn't confirm it/],
+  ['an asset whose upload has no hash', 'assets', 'blobs', { status: 201, body: { url: FILE_URL } }, /didn't confirm it/],
+  ['an asset whose upload has conflicting hashes', 'assets', 'blobs', { status: 201, body: { url: FILE_URL, sha256: HASH, blob: { sha256: '9'.repeat(64) } } }, /didn't confirm it/],
+  ['an asset with a different file', 'assets', 'assets', { status: 201, body: { asset: { id: 'x', name: 'Drafting Stool', uri: FILE_URL + '.other.glb' } } }, /didn't confirm it/],
   ['an asset whose upload reply has no address', 'assets', 'blobs', { status: 201, body: { ok: true } }, /upload the \.glb file: the server's answer didn't confirm it/],
-  ['an asset whose upload reply has an unsafe address', 'assets', 'blobs', { status: 201, body: { url: 'javascript:alert(1)' } }, /didn't confirm it/],
+  ['an asset whose upload reply has an unsafe address', 'assets', 'blobs', { status: 201, body: { url: 'javascript:alert(1)', sha256: HASH } }, /didn't confirm it/],
   ['an asset whose upload reply has an unusable hash', 'assets', 'blobs', { status: 201, body: { url: FILE_URL, sha256: 'bad' } }, /didn't confirm it/],
   ['an asset the server uploads but fails to register', 'assets', 'assets', { status: 500, body: {} }, /Couldn't save the asset to the library \(error 500\)/],
-  ['an asset the server registers under another name', 'assets', 'assets', { status: 201, body: { asset: { id: 'x', name: 'Other' } } }, /didn't confirm it/],
+  ['an asset the server registers under another name', 'assets', 'assets', { status: 201, body: { asset: { id: 'x', name: 'Other', uri: FILE_URL } } }, /didn't confirm it/],
 ] as const satisfies readonly (readonly [string, 'materials' | 'assets', string, Reply, RegExp])[]
 
 describe('Library saves that fail', () => {
@@ -193,7 +200,7 @@ describe('Library saves that fail', () => {
     view.unmount()
     await open('materials') // Reads the server's list before the save lands.
     expect(screen.getByRole('button', { name: 'Saving Reclaimed Oak' })).toBeDisabled()
-    await act(async () => finish({ status: 201, body: { material: { id: 'custom.reclaimed_oak', name: 'Reclaimed Oak' } } }))
+    await act(async () => finish({ status: 201, body: { material: { id: 'custom.reclaimed_oak', name: 'Reclaimed Oak', color: '#998866' } } }))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByTestId('material-card-custom.reclaimed_oak')).toBeInTheDocument()
   })
@@ -212,16 +219,28 @@ describe('Library saves that fail', () => {
 
   it('keeps items with their own server when a panel without a host changes servers', async () => {
     server.next.set('materials', 'drop')
-    const panel = (base: string | null) => <AssetLibraryPanel activeTab="materials" libraryApiBase={base} />
+    const panel = (base: string | null) => <AssetLibraryPanel packSet={packs} activeTab="materials" libraryApiBase={base} />
     let view!: ReturnType<typeof render>
     await act(async () => { view = render(panel('/api/library')) })
     await addMaterial()
     for (const base of ['/api/library/other', null]) {
       await act(async () => { view.rerender(panel(base)) })
-      expect(screen.queryByRole('alert')).toBeNull()
+      expect(screen.queryByTestId('asset-library-unsaved')).toBeNull()
+      expect(screen.queryByTestId('material-card-custom.reclaimed_oak')).toBeNull()
+      if (base) expect(screen.getByRole('alert')).toHaveTextContent(/Couldn't reach the app to load/)
+      else expect(screen.queryByRole('alert')).toBeNull()
     }
     await act(async () => { view.rerender(panel('/api/library')) })
     expect(screen.getByRole('alert')).toBeInTheDocument()
+  })
+
+  it('shows a readable list when the other list contains an invalid definition', async () => {
+    server.rows.assets.set('bad', { id: 'bad', name: 'Invalid', uri: 'javascript:alert(1)' })
+    server.rows.materials.set('oak', { id: 'oak', name: 'Oak', color: '#998866' })
+    await open('materials')
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load visual assets")
+    expect(screen.getByTestId('material-card-oak')).toHaveTextContent('Oak')
+    expect(screen.queryByTestId('asset-library-unsaved')).toBeNull()
   })
 
   it('takes an unsaved item off the list on Remove', async () => {
@@ -264,11 +283,12 @@ describe('Library saves the server refuses', () => {
       ? ['material-author-error', 'material-author-name', 'material-card-custom.reclaimed_oak', 'material-author-submit']
       : ['glb-upload-error', 'glb-upload-name', 'asset-card-custom.drafting_stool', 'glb-upload-submit']
 
-    expect(screen.getByTestId(error)).toHaveTextContent('Shared library publishing is unavailable. Correct it here and save again.')
+    expect(screen.getByTestId(error)).toHaveTextContent('Shared library publishing is unavailable.')
     expect(screen.getByTestId(field)).toHaveValue(tab === 'materials' ? 'Reclaimed Oak' : 'Drafting Stool')
     expect(screen.getByTestId('asset-library-unsaved')).toHaveTextContent('Shared library publishing is unavailable.')
     expect(screen.queryByText('Try again')).toBeNull()
-    expect(screen.getByTestId(card)).toBeInTheDocument()
+    expect(screen.queryByTestId(card)).toBeNull()
+    expect(screen.getByTestId('asset-library-unsaved')).not.toHaveTextContent('You can use')
 
     await click(screen.getByTestId(submit))
     expect(screen.queryByTestId('asset-library-unsaved')).toBeNull()
@@ -287,12 +307,12 @@ describe('Library saves the server refuses', () => {
   })
 
   it.each(['hiding the upload', 'changing tabs'])('keep the refused item when %s threw its form away', async (how) => {
-    server.next.set('blobs', refusal)
+    server.next.set('blobs', { status: 400, body: { error: 'Pick a shorter file name.' } })
     const view = await open('assets')
     await addAsset()
     if (how === 'hiding the upload') await click(screen.getByTestId('asset-library-upload-glb-toggle'))
     else {
-      const show = (tab: 'materials' | 'assets') => act(async () => { view.rerender(<EditorHostProvider host={host}><AssetLibraryPanel activeTab={tab} /></EditorHostProvider>) })
+      const show = (tab: 'materials' | 'assets') => act(async () => { view.rerender(<EditorHostProvider host={host}><AssetLibraryPanel packSet={packs} activeTab={tab} /></EditorHostProvider>) })
       await show('materials')
       await show('assets')
       await click(screen.getByTestId('asset-library-upload-glb-toggle'))
@@ -378,6 +398,7 @@ describe('Library saves that need no warning', () => {
     server.next.set(tab, { status: 201, body: { [kind]: row } })
     const view = await open(tab)
     await (tab === 'materials' ? addMaterial() : addAsset())
+    if (tab === 'materials') expect(screen.getByTestId('material-card-server-7')).toHaveTextContent(row.color.toUpperCase())
     server.rows[tab].set(row.id, row)
     view.unmount()
     await open(tab)

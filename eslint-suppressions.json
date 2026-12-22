@@ -302,11 +302,6 @@
       "count": 3
     }
   },
-  "packages/bim-editor/src/editor/architecture/AssetLibraryPanel.tsx": {
-    "permitzip-mutinybim-data/no-unchecked-json": {
-      "count": 2
-    }
-  },
   "packages/bim-editor/src/editor/architecture/MaterialFinishPanel.tsx": {
     "permitzip-mutinybim-data/no-unchecked-json": {
       "count": 1

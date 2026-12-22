@@ -15,12 +15,13 @@ export interface UnsavedLibraryAlertProps {
 /** Says which materials and 3D assets the library server doesn't have. */
 export function UnsavedLibraryAlert({ items, saving, onRetry, onRemove }: UnsavedLibraryAlertProps): ReactNode {
   if (items.size === 0) return null
+  const available = [...items.values()].filter((item) => !item.forbidden).length
   return (
     <Alert variant="destructive" data-testid="asset-library-unsaved" className="shrink-0">
       <CircleAlert />
       <AlertTitle>Not saved to the library</AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
-        <span>You can use {items.size === 1 ? 'it' : 'them'} here until you reload or close this page.</span>
+        {available === items.size ? <span>You can use {items.size === 1 ? 'it' : 'them'} here until you reload or close this page.</span> : null}
         <ul className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
           {[...items].map(([key, item]) => {
             const name = libraryItemName(item)
@@ -29,6 +30,7 @@ export function UnsavedLibraryAlert({ items, saving, onRetry, onRemove }: Unsave
               <li key={key} data-testid={`asset-library-unsaved-${key}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0 break-words">
                   <strong className="font-medium">{name}:</strong> {item.reason}
+                  {available !== items.size && !item.forbidden ? ' You can use it here until you reload or close this page.' : null}
                 </span>
                 <span className="flex shrink-0 gap-1.5 text-foreground">
                   {item.refused ? null : (

@@ -28,7 +28,7 @@ import {
   type LibrarySubmission,
   type UnsavedLibraryItem,
 } from './added-library-items'
-import { LibrarySaveError, saveLibraryAsset, saveLibraryMaterial, uploadLibraryFile } from '../../contracts/bim/library/definitions-client'
+import { LibrarySaveError, loadLibraryAssets, loadLibraryMaterials, saveLibraryAsset, saveLibraryMaterial, uploadLibraryFile } from '../../contracts/bim/library/definitions-client'
 import { useOptionalEditorHost } from '../../host/context'
 import { Badge } from '../../ui/badge'
 import { Button } from '../../ui/button'
@@ -389,63 +389,62 @@ export function AssetLibraryPanel({
     refusedInForm.current = {}
   }, [currentTab, showGlbUpload, server])
 
+  const [loadError, setLoadError] = useState<string | null>(null)
   useEffect(() => {
-    if (!libraryApiBase || typeof fetch !== 'function') return
-    let cancelled = false
-    const before = added.store.get()
-    void (async () => {
-      try {
-        const [assetsRes, matsRes] = await Promise.all([
-          fetch(`${libraryApiBase}/assets`).catch(() => null),
-          fetch(`${libraryApiBase}/materials`).catch(() => null),
-        ])
-        if (cancelled) return
-        if (assetsRes?.ok) {
-          const body = (await assetsRes.json()) as { assets?: readonly VisualAssetDef[] }
-          if (Array.isArray(body.assets)) {
-            setHostedAssets(body.assets)
-            added.store.listed('assets', body.assets, before)
-          }
-        }
-        if (matsRes?.ok) {
-          const body = (await matsRes.json()) as { materials?: readonly MaterialDef[] }
-          if (Array.isArray(body.materials)) {
-            setHostedMaterials(body.materials)
-            added.store.listed('materials', body.materials, before)
-          }
-        }
-      } catch {
-        // Offline or non-hosted environment; fall back cleanly to built-in + prop catalogs.
-      }
-    })()
-    return () => {
-      cancelled = true
+    setHostedAssets([])
+    setHostedMaterials([])
+    setLoadError(null)
+    if (!server) return
+    const controller = new AbortController()
+    const { signal } = controller
+    const failed = (err: unknown) => {
+      if (!signal.aborted) setLoadError(err instanceof Error ? err.message : "Couldn't load the library. Reopen it to try again.")
     }
-  }, [libraryApiBase, added.store])
+    // A late list must not replace a newer save. A failed list must not hide the other kind.
+    const before = added.store.get()
+    void loadLibraryAssets(server, signal)
+      .then(({ assets }) => {
+        if (signal.aborted) return
+        setHostedAssets((saved) => mergeById(assets, saved))
+        added.store.listed('assets', assets, before)
+      })
+      .catch(failed)
+    void loadLibraryMaterials(server, signal)
+      .then(({ materials }) => {
+        if (signal.aborted) return
+        setHostedMaterials((saved) => mergeById(materials, saved))
+        added.store.listed('materials', materials, before)
+      })
+      .catch(failed)
+    return () => controller.abort()
+  }, [server, added.store])
 
   /** Null once the library server has it. Otherwise the item stays in the list, marked as not saved. */
   const saveToLibrary = (base: string, item: LibrarySubmission): Promise<UnsavedLibraryItem | null> =>
     added.store.save(libraryItemKey(item), async () => {
       let sent = item
-      let savedId: string
+      const key = libraryItemKey(item)
       try {
         if (sent.kind === 'material') {
-          savedId = await saveLibraryMaterial(base, sent.submission.scope, sent.submission.material)
+          const { material, license, tags, scope } = sent.submission
+          const saved = await saveLibraryMaterial(base, scope, { ...material, license, tags })
+          added.store.saved(key, { kind: 'material', submission: { ...sent.submission, material: saved } })
         } else {
           const { scope, bytes, filename } = sent.submission
           const file = await uploadLibraryFile(base, bytes, filename)
           const asset = { ...sent.submission.asset, uri: file.url }
           // Show the uploaded file even if the next step fails, so a model never holds the whole file in the address.
           sent = { kind: 'asset', submission: { ...sent.submission, asset } }
-          savedId = await saveLibraryAsset(base, scope, asset, file.sha256)
+          const saved = await saveLibraryAsset(base, scope, asset, file.sha256)
+          added.store.saved(key, { kind: 'asset', submission: { ...sent.submission, asset: saved } })
         }
-        added.store.saved(sent, savedId)
         return null
       } catch (err) {
         const failed: UnsavedLibraryItem = {
           ...sent,
           reason: err instanceof Error ? err.message : "The library didn't save it.",
           refused: err instanceof LibrarySaveError && err.refused,
+          forbidden: err instanceof LibrarySaveError && err.forbidden,
         }
         added.store.failed(failed)
         return failed
@@ -460,6 +459,7 @@ export function AssetLibraryPanel({
     const replaced = form[item.kind]
     if (replaced && replaced !== key) added.store.remove(replaced)
     form[item.kind] = failed?.refused ? key : undefined
+    if (failed?.forbidden) throw new Error(failed.reason)
     if (failed?.refused) throw new Error(`${failed.reason} Correct it here and save again. Until then it's only available on this page.`)
   }
 
@@ -723,6 +723,7 @@ export function AssetLibraryPanel({
 
       <Separator />
 
+      {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       <UnsavedLibraryAlert
         items={added.unsaved}
         saving={added.saving}

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { visualAssetRowProblems, type MaterialDef, type VisualAssetDef } from "@permitzip/bim-kernel"
+import { materialRowProblems, visualAssetRowProblems, type MaterialDef, type VisualAssetDef } from "@permitzip/bim-kernel"
 import { readAnswer } from "../../read-answer"
 
 /**
@@ -14,6 +14,7 @@ export class LibrarySaveError extends Error {
     message: string,
     /** The server read the request and said no, so sending the same thing again won't help. */
     readonly refused: boolean,
+    readonly forbidden: boolean,
   ) {
     super(message)
     this.name = "LibrarySaveError"
@@ -22,7 +23,7 @@ export class LibrarySaveError extends Error {
 
 export interface UploadedLibraryFile {
   readonly url: string
-  readonly sha256?: string
+  readonly sha256: string
 }
 
 const fileHash = z.string().regex(/^[0-9a-f]{64}$/i)
@@ -35,10 +36,32 @@ const uploadSchema = z
     sha256: fileHash.optional(),
     blob: z.looseObject({ sha256: fileHash }).optional(),
   })
-  .transform(({ url, sha256, blob }): UploadedLibraryFile => ({ url, sha256: sha256 ?? blob?.sha256 }))
+  .refine(({ sha256, blob }) => !blob || !sha256 || blob.sha256.toLowerCase() === sha256.toLowerCase())
+  .transform(({ url, sha256, blob }) => ({ url, sha256: sha256 ?? blob?.sha256 }))
+  .pipe(z.object({ url: z.string(), sha256: fileHash.toLowerCase() }))
 
-/** The saved row, matched by name because its ID may be new. */
-const savedRow = (name: string) => z.looseObject({ id: z.string().regex(/\S/), name: z.literal(name) })
+// The local and hosted endpoints share these definition envelopes. Keep extension
+// fields and have the same kernel checks guard saved replies and later list reads.
+const label = z.string().trim().min(1)
+const materialRow: z.ZodType<MaterialDef> = z.looseObject({
+  id: label, name: label, category: z.string().optional(), color: label,
+  textures: z.looseObject({}).optional(),
+}).refine((row) => materialRowProblems([row]).length === 0)
+const assetRow: z.ZodType<VisualAssetDef> = z.looseObject({
+  id: label, name: label, uri: label, category: z.string().optional(), domain: z.string().optional(),
+  tags: z.array(z.string()).optional(), description: z.string().optional(), materialIds: z.array(z.string()).optional(),
+  boundsMm: z.looseObject({ widthMm: z.number(), depthMm: z.number(), heightMm: z.number() }).optional(),
+}).refine((row) => visualAssetRowProblems([row]).length === 0)
+const materialsReply = z.looseObject({ materials: z.array(materialRow) })
+const assetsReply = z.looseObject({ assets: z.array(assetRow) })
+
+export function loadLibraryMaterials(base: string, signal: AbortSignal) {
+  return readAnswer(fetch(`${base}/materials`, { signal }), materialsReply, "load materials")
+}
+
+export function loadLibraryAssets(base: string, signal: AbortSignal) {
+  return readAnswer(fetch(`${base}/assets`, { signal }), assetsReply, "load visual assets")
+}
 
 /** Refusals that pass on their own or once the person signs in again. Every other 4xx is about the item itself. */
 const TRY_LATER: ReadonlySet<number> = new Set([401, 408, 429])
@@ -63,16 +86,16 @@ async function post<T>(
     // `readAnswer` says to reload after an unreadable answer. Here that would lose the item, and sending it again is safe.
     const words = status >= 200 && status < 300 ? `Couldn't ${what}: the server's answer didn't confirm it.`
       : err instanceof Error ? err.message : `Couldn't ${what}.`
-    throw new LibrarySaveError(words, status >= 400 && status < 500 && !tryLater.has(status))
+    throw new LibrarySaveError(words, status >= 400 && status < 500 && !tryLater.has(status), status === 403)
   }
 }
 
 const postJson = <T>(url: string, body: object, schema: z.ZodType<T>, what: string) =>
   post(url, { body: JSON.stringify(body), headers: { "content-type": "application/json" } }, schema, what)
 
-export async function saveLibraryMaterial(base: string, scope: string, material: MaterialDef): Promise<string> {
-  const saved = await postJson(`${base}/materials`, { scope, material }, z.looseObject({ material: savedRow(material.name) }), "save the material to the library")
-  return saved.material.id
+export async function saveLibraryMaterial(base: string, scope: string, material: MaterialDef & { readonly license?: string; readonly tags?: readonly string[] }): Promise<MaterialDef> {
+  const saved = await postJson(`${base}/materials`, { scope, material }, z.looseObject({ material: materialRow.refine((row) => row.name === material.name) }), "save the material to the library")
+  return saved.material
 }
 
 /** Files are stored by their hash, so sending the same one again adds nothing. */
@@ -82,7 +105,7 @@ export function uploadLibraryFile(base: string, bytes: Uint8Array, filename: str
   return post(`${base}/blobs`, { body: new Uint8Array(bytes), headers }, uploadSchema, "upload the .glb file", TRY_UPLOAD_LATER)
 }
 
-export async function saveLibraryAsset(base: string, scope: string, asset: VisualAssetDef, blobSha256: string | undefined): Promise<string> {
-  const saved = await postJson(`${base}/assets`, { scope, blobSha256, asset }, z.looseObject({ asset: savedRow(asset.name) }), "save the asset to the library")
-  return saved.asset.id
+export async function saveLibraryAsset(base: string, scope: string, asset: VisualAssetDef, blobSha256: string): Promise<VisualAssetDef> {
+  const saved = await postJson(`${base}/assets`, { scope, blobSha256, asset }, z.looseObject({ asset: assetRow.refine((row) => row.name === asset.name && row.uri === asset.uri) }), "save the asset to the library")
+  return saved.asset
 }

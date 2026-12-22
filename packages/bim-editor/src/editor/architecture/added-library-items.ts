@@ -19,6 +19,7 @@ export type UnsavedLibraryItem = LibrarySubmission & {
   readonly reason: string
   /** The server said no, so only a corrected item can be saved. */
   readonly refused: boolean
+  readonly forbidden: boolean
 }
 
 interface AddedItems {
@@ -30,7 +31,7 @@ interface AddedItems {
 }
 
 export const libraryItemKey = ({ kind, submission }: LibrarySubmission): string =>
-  `${kind}:${kind === 'material' ? submission.material.id : submission.asset.id}`
+  JSON.stringify([kind, submission.scope, kind === 'material' ? submission.material.id : submission.asset.id])
 
 export const libraryItemName = ({ kind, submission }: LibrarySubmission): string =>
   kind === 'material' ? submission.material.name : submission.asset.name
@@ -52,9 +53,9 @@ export class AddedLibraryItems {
   }
   readonly get = (): AddedItems => this.state
 
-  /** `id` is the server's, so the item and the server's own row are one card. */
-  saved(item: LibrarySubmission, id: string): void {
-    this.show(item, id, undefined)
+  /** Keep the draft key for retries, but display the confirmed definition and ID. */
+  saved(key: string, item: LibrarySubmission): void {
+    this.show(key, item, undefined)
   }
 
   /** The server listed `rows`, asked for at `before`: what was saved by then is in its own list now, perhaps changed since. */
@@ -67,7 +68,7 @@ export class AddedLibraryItems {
   }
 
   failed(item: UnsavedLibraryItem): void {
-    this.show(item, item.kind === 'material' ? item.submission.material.id : item.submission.asset.id, item)
+    this.show(libraryItemKey(item), item, item)
   }
 
   remove(key: string): void {
@@ -90,12 +91,12 @@ export class AddedLibraryItems {
     }
   }
 
-  private show(item: LibrarySubmission, id: string, unsaved: UnsavedLibraryItem | undefined): void {
-    const key = libraryItemKey(item)
+  private show(key: string, item: LibrarySubmission, unsaved: UnsavedLibraryItem | undefined): void {
+    // Never expose a card when the server denies permission to add it.
     this.update({
       ...(item.kind === 'material'
-        ? { materials: put(this.state.materials, key, { ...item.submission.material, id }) }
-        : { assets: put(this.state.assets, key, { ...item.submission.asset, id }) }),
+        ? { materials: put(this.state.materials, key, unsaved?.forbidden ? undefined : item.submission.material) }
+        : { assets: put(this.state.assets, key, unsaved?.forbidden ? undefined : item.submission.asset) }),
       unsaved: put(this.state.unsaved, key, unsaved),
     })
   }
