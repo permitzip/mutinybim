@@ -207,9 +207,14 @@ export class Sequencer {
     if (this.broken) throw this.broken;
   }
 
+  /** Every edit sent so far is decided and durable (or the pipeline is broken and this throws). Reads nothing. */
+  async settled(): Promise<void> {
+    if (this.group) await this.queue.then(() => this.drain());
+  }
+
   /** Complete model-linked state at the current durable head, captured atomically. */
   async exportSnapshot(): Promise<ExportSnapshot> {
-    if (this.group) await this.queue.then(() => this.drain());
+    await this.settled();
     const model = await this.store.head();
     return { revision: model.revision, model, canonical: canonicalJson(model) };
   }

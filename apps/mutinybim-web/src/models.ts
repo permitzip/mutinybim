@@ -15,10 +15,11 @@
  * editor at a model server with a Postgres commit store instead.
  */
 import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, stat, unlink, writeFile, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type MergeRecords } from "./hosted-merges";
+import { ModelFileBytes, writeParts } from "./model-file-bytes";
 import { canonicalJson, DEFAULT_SETTINGS, executeCommand, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
 import { lineageChain, lineageModelId, lineageRole, mergeTarget, type Lineage } from "@permitzip/bim-kernel/lineages";
 import { FIRST_PARTY_ADDONS } from "@permitzip/bim-first-party";
@@ -171,16 +172,24 @@ export function summarize(model: ModelState): ModelSummary {
 }
 
 /** Writes a model's file so that a reader has the old file or the new one, never part of one. */
-export type ModelFileWriter = (target: string, data: string) => Promise<void>;
+export type ModelFileWriter = (target: string, data: readonly Buffer[]) => Promise<void>;
 
 function tempPath(target: string): string {
   return `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 }
 
-async function writeThenRename(target: string, data: string): Promise<void> {
+async function writeTemp(temp: string, data: readonly Buffer[], finish?: (handle: FileHandle) => Promise<void>): Promise<void> {
+  const handle = await open(temp, "w");
+  try {
+    await writeParts(handle, data);
+    await finish?.(handle);
+  } finally { await handle.close(); }
+}
+
+async function writeThenRename(target: string, data: readonly Buffer[]): Promise<void> {
   const temp = tempPath(target);
   try {
-    await writeFile(temp, data);
+    await writeTemp(temp, data);
     await rename(temp, target);
   } catch (err) {
     await unlink(temp).catch(() => {});
@@ -265,6 +274,14 @@ class Saver {
   }
 }
 
+/** The file the last write left, and the Main revision it holds. */
+interface WrittenFile {
+  readonly revision: number;
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
+}
+
 interface Open {
   readonly host: InMemoryBranchHost;
   readonly saver: Saver;
@@ -273,6 +290,8 @@ interface Open {
   records: MergeRecords;
   readonly merges: HostedMerges | null;
   saving: Promise<void>;
+  readonly bytes: ModelFileBytes;
+  written: WrittenFile | null;
 }
 
 export class ModelStore {
@@ -315,20 +334,19 @@ export class ModelStore {
       host = await opened.host.snapshot();
     } while (records !== opened.records);
     records = nextRecords ?? records;
-    const file: ModelFile = { format: FILE_FORMAT, host,
-      ...(records.reviews.length || records.protection ? { mergeRecords: records } : {}),
-      ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) };
-    if (requiredRevision !== undefined && file.host.main.head.revision !== requiredRevision) return false;
+    const revision = host.main.head.revision;
+    if (requiredRevision !== undefined && revision !== requiredRevision) return false;
     const target = this.file(modelId);
-    const body = JSON.stringify(file);
+    const body = await opened.bytes.encode(FILE_FORMAT, host, {
+      ...(records.reviews.length || records.protection ? { mergeRecords: records } : {}),
+      ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) } satisfies Omit<ModelFile, "format" | "host">);
+    opened.written = null;
     if (requiredRevision === undefined) {
       await this.writeFileSafely(target, body);
     } else {
       const temp = tempPath(target);
       try {
-        const handle = await open(temp, "w");
-        try { await handle.writeFile(body); await handle.sync(); }
-        finally { await handle.close(); }
+        await writeTemp(temp, body, handle => handle.sync());
         if ((await main.head()).revision !== requiredRevision) {
           await unlink(temp).catch(() => {});
           return false;
@@ -339,6 +357,7 @@ export class ModelStore {
         throw err;
       }
     }
+    opened.written = await stat(target).then(({ ino, size, mtimeMs }) => ({ revision, ino, size, mtimeMs }), () => null);
     if (recordActivity) this.onSaved(modelId);
     return requiredRevision === undefined || (await main.head()).revision === requiredRevision;
   }
@@ -354,8 +373,32 @@ export class ModelStore {
   async confirmSavedRevision(modelId: string, revision: number): Promise<boolean> {
     const opened = await this.served(modelId);
     // Drain the sequencer BEFORE entering the shared disk write queue so Saver's pending write can finish without deadlock.
-    await opened.host.main.sequencer.exportSnapshot();
-    return this.queueSave(modelId, opened, revision);
+    await opened.host.main.sequencer.settled();
+    const pending = opened.saving.then(async () => await this.syncWritten(modelId, opened, revision) ||
+      this.persist(modelId, opened, opened.copyShares, true, revision));
+    opened.saving = pending.then(() => undefined, () => undefined);
+    return pending;
+  }
+
+  /**
+   * The edit's own save usually wrote this revision a moment ago. Then the file only needs to reach the disk itself,
+   * not to be written a second time. False when the file is not the one that write left, or either revision moved on.
+   */
+  private async syncWritten(modelId: string, opened: Open, revision: number): Promise<boolean> {
+    const { written, host } = opened;
+    const main = host.main.sequencer;
+    if (written?.revision !== revision || (await main.head()).revision !== revision) return false;
+    let handle;
+    try {
+      handle = await open(this.file(modelId), "r+");
+      const now = await handle.stat();
+      if (now.ino !== written.ino || now.size !== written.size || now.mtimeMs !== written.mtimeMs) return false;
+      await handle.sync();
+    } catch {
+      // Not readable as the file we wrote: write it again, which reports what is wrong.
+      return false;
+    } finally { await handle?.close(); }
+    return (await main.head()).revision === revision;
   }
 
   private async openModel(modelId: string): Promise<Open> {
@@ -381,7 +424,7 @@ export class ModelStore {
     const stopSaving = host.onChange((what) => {
       if (what === "records") void saver.save().catch(() => {});
     });
-    const opened: Open = { host, saver, stopSaving, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve() };
+    const opened: Open = { host, saver, stopSaving, merges, records: saved.records ?? { sequence: 0, reviews: [] }, copyShares: saved.copyShares, saving: Promise.resolve(), bytes: new ModelFileBytes(), written: null };
     started.opened = opened;
     if (this.stopping) saver.stop("stopping");
     return opened;
@@ -548,6 +591,7 @@ export class ModelStore {
       opened.saver.stop("deleted");
       await opened.saver.idle();
       await opened.saving;
+      opened.bytes.release();
     }
     await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
   }
