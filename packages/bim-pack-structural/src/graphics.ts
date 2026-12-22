@@ -1,3 +1,4 @@
+import { rectangularTube } from "./hss-designation";
 import { componentPlanOutline, columnSectionHolePlan, columnSectionPlan, lengthText, paperTextWidth, memberSectionOutline, sectionOutlineBox, type BimElement, type ClassPlanGraphicsRow, type PlanGraphic, type PlanGraphicsContext, type Vec2 } from "@permitzip/bim-kernel";
 import { to } from "@permitzip/bim-units";
 import { sectionNameOf, steelSectionOf, STRUCT_KEYS } from "./frame";
@@ -87,8 +88,9 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
     const sin = Math.sin(rad);
     const secName = sectionNameOf(ctx.elements, el);
     const sec = steelSectionOf(ctx.elements, el);
-    const dMm = sec ? to(sec.depth, "mm") : el.size.y;
-    const bfMm = sec ? to(sec.flangeWidth, "mm") : el.size.x;
+    const tube = rectangularTube(secName);
+    const dMm = sec ? to(sec.depth, "mm") : tube?.depthMm ?? el.size.y;
+    const bfMm = sec ? to(sec.flangeWidth, "mm") : tube?.widthMm ?? el.size.x;
     // Keep thin flanges legible at 1/8" and 3/16" framing scales while staying inside the column footprint.
     const tfMm = Math.min(dMm * 0.24, Math.max(sec ? to(sec.flangeThickness, "mm") : 18, 22));
     const twMm = Math.min(bfMm * 0.22, Math.max(sec ? to(sec.webThickness, "mm") : 14, 18));
@@ -105,7 +107,10 @@ export const STEEL_COLUMN_PLAN_GRAPHICS: ClassPlanGraphicsRow = {
         // A hollow column's void is the sheet showing through, outlined as the cut is.
         ...(hole ? [{ form: "polyline" as const, points: hole, closed: true, pen: "cut" as const, fill: "#ffffff" }] : []),
       ]
-      : [
+      : tube ? [
+        { form: "polyline", points: rectPoly(c, -hx, hx, -hy, hy, cos, sin), closed: true, pen: "cut", fill: "#222222" },
+        { form: "polyline", points: rectPoly(c, -hx + tube.wallMm, hx - tube.wallMm, -hy + tube.wallMm, hy - tube.wallMm, cos, sin), closed: true, pen: "cut", fill: "#ffffff" },
+      ] : [
         // White background mask under the column section so grid lines break cleanly behind the steel profile.
         { form: "polyline", points: rectPoly(c, -hx - 12, hx + 12, -hy - 12, hy + 12, cos, sin), closed: true, pen: "none", fill: "#ffffff" },
         // Wide-flange I-section: top flange, web, bottom flange filled solid dark steel.
