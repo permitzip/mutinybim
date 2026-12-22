@@ -9,6 +9,7 @@ import type { Beam, ModelState } from "@permitzip/bim-kernel";
 import { placeCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import { asElementId } from "@permitzip/bim-kernel/types";
 import { PackSet, installedFirstPartyPacks, runPackCalc, withPackSet } from "@permitzip/bim-pack";
+import { STRUCT_KEYS } from "../src/frame";
 import { BEAM_TYPE_BLOCK_DEPENDENCY } from "../src/wood-beam-sheet";
 import { twoBayFrame } from "./two-bay-frame";
 
@@ -244,6 +245,15 @@ describe("the calculation block", () => {
     expect(words(place(beam({}, { rollDeg: 90 })))).toMatch(/H-1 is turned/);
     expect(words(place(beam(), { depth_in: 11.25 }))).toMatch(/Leave out depth_in/);
     expect(words(place(beam(), { fb_psi: undefined }))).toMatch(/State Fb/);
+  });
+
+  it("refuses a steel shape instead of checking its outer size as solid wood", () => {
+    const words = (p: ReturnType<typeof place>) => ("refused" in p ? p.refused : "placed");
+    // A W12x26 is about 6 1/2 x 12 1/4 in. overall, and most of that box is air.
+    const size = { widthMm: 165, depthMm: 310 };
+    expect(words(place(beam({ ...size, classId: "struct.beam_steel", values: { mark: "B-1", [STRUCT_KEYS.section]: "W12X26" } })))).toMatch(/B-1 is a steel or precast member/);
+    expect(words(place(beam({ ...size, classId: "struct.beam", values: { mark: "B-2", [STRUCT_KEYS.section]: "W12X26" } })))).toMatch(/B-2 is a steel or precast member/);
+    expect(words(place(beam({ ...size, classId: "struct.beam" })))).toBe("placed");
   });
 
   it("re-runs when the beam's type changes, since the type can hold the size", () => {
