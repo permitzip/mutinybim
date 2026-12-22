@@ -167,9 +167,10 @@ export interface ScheduleSession {
   /** `count` rows from `offset` at the current revision (a scroll fetch); cost is the window, not the schedule. Groups and totals stay whole. */
   window(offset: number, count: number): RowSet;
   /**
-   * True when this change stores a kind of value a column can't show (text under
-   * a name that held only numbers). A patch can't retype a column, so the host
-   * opens the schedule again instead of applying it. Costs the changed elements.
+   * True when this change stores another kind of value than a column was typed
+   * for (text under a name that held only numbers, or the reverse). A patch
+   * can't retype or lock a column, so the host opens the schedule again instead
+   * of applying it. Costs the changed elements.
    */
   needsReopen?(change: ScheduleChange): boolean;
   apply(change: ScheduleChange): RowPatch;

@@ -137,6 +137,19 @@ describe("schedule columns for values elements store that nothing declares", () 
     expect(session.needsReopen?.(scheduleChangeFromChangeset(wall, m.head))).toBe(false);
   });
 
+  it("asks to be opened again when a number joins a text column, so typing can't turn it into text", () => {
+    const m = three();
+    const def = schedule(["demo.source"]);
+    const session = open(m.head, def);
+    const change = scheduleChangeFromChangeset(m.ok({ type: "set_element_values", elementIds: ["b3"], values: { "demo.source": 5 } }), m.head);
+    expect(session.needsReopen?.(change)).toBe(true);
+    const again = open(m.head, def);
+    expect(again.planEdit({ rowKey: "b3", columnId: "demo.source", value: "6" })).toMatchObject({ ok: false, reason: expect.stringContaining("different kinds of value") });
+    // Already mixed: another kind of value changes nothing about the column.
+    const more = scheduleChangeFromChangeset(m.ok({ type: "set_element_values", elementIds: ["b2"], values: { "demo.source": true } }), m.head);
+    expect(again.needsReopen?.(more)).toBe(false);
+  });
+
   it("lists them for a field picker, without the fields the registry already names", () => {
     const m = three();
     m.ok({ type: "set_element_values", elementIds: ["b1"], values: { mark: "B-1" } });

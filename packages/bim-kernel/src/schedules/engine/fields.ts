@@ -54,8 +54,8 @@ export interface PathReader {
   readonly deps?: FieldDef["deps"];
   /** The value can reach many elements (needs an aggregate or expand column). */
   readonly many: boolean;
-  /** Reads a value elements store that no field declares: its type comes from the values themselves (`FieldReaders.stored`). */
-  readonly stored?: boolean;
+  /** Reads a value elements store that no field declares: the kind of value they held when it was typed (`FieldReaders.stored`). */
+  readonly stored?: StoredShape;
   /** Depends on model state no read set captures (v1 live electrical fields): every change re-reads it. */
   readonly coarse: boolean;
   /** The registry field's own rule for adding values across rows (`FieldDef.aggregation`); absent: the kind's. */
@@ -377,7 +377,8 @@ export function legacyReader(path: string, elements: Elements, categories?: Read
 
 // ---------------------------------------------------------------- values nothing declares
 
-type StoredShape = "text" | "number" | "boolean" | "mixed";
+/** The kind of value elements store under one name; `mixed` when they disagree. */
+export type StoredShape = "text" | "number" | "boolean" | "mixed";
 
 function shapeOf(v: unknown): StoredShape | null {
   return typeof v === "string" ? "text" : typeof v === "boolean" ? "boolean" : typeof v === "number" ? "number" : null;
@@ -462,14 +463,14 @@ function storedReader(key: string, shape: StoredShape, record: boolean): PathRea
     if (type.valueType === "text") return typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
     return is === shape ? (v as number | boolean) : null;
   };
-  return { type, steps: [], many: false, coarse: false, stored: true, deps: { elementKinds: ["element_type"] }, read, readAt: read };
+  return { type, steps: [], many: false, coarse: false, stored: shape, deps: { elementKinds: ["element_type"] }, read, readAt: read };
 }
 
-/** False when an element now stores a kind of value a stored column can't show; the schedule then has to be opened again. */
+/** False when an element now stores another kind of value than a stored column was typed for, so it has to be opened again to show it, or to lock. */
 export function storedValueFits(reader: PathReader, key: string, el: BimElement, elements: Elements): boolean {
-  if (!reader.stored || reader.type.valueType === "text") return true;
+  if (!reader.stored || reader.stored === "mixed") return true;
   const shape = shapeOf(storedOrTypeValue(el, key, elements));
-  return shape === null || shape === (reader.type.valueType === "quantity" ? "number" : "boolean");
+  return shape === null || shape === reader.stored;
 }
 
 // ---------------------------------------------------------------- one reader per (class, path)
