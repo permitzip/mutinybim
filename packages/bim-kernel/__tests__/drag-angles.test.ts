@@ -267,14 +267,14 @@ describe("elbow limits", () => {
 });
 
 describe("vertical jog at a duct takeoff", () => {
-  function branch(reverse: boolean): Model {
+  function branch(reverse: boolean, diameter = 6 * IN): Model {
     const m = new Model();
     m.route("trunk", 10 * FT, [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }]);
     const points = [{ x: 10 * FT, y: 0 }, { x: 10 * FT, y: 12 * FT }];
     const tap = { kind: "run_branch" as const, segmentId: "trunk-s1" };
     m.ok({
       type: "route_run", idPrefix: "take", levelId: "lvl-1", domain: "duct", system: SA,
-      size: { shape: "round", diameter: 6 * IN }, elevationMm: 10 * FT,
+      size: { shape: "round", diameter }, elevationMm: 10 * FT,
       fittings: { branch_round: { family: "duct.tap.conical" } },
       ...(reverse ? { points: points.reverse(), to: tap } : { points, from: tap }),
     });
@@ -302,6 +302,19 @@ describe("vertical jog at a duct takeoff", () => {
     const m = branch(false);
     m.ok({ type: "drag_run", elementId: "take-s1", grip: "end", delta: { x: 0, y: -10 * FT, z: 0 } });
     expect(m.refused({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } })).toMatch(/leave more room|shortest straight piece/i);
+  });
+
+  it.each([false, true])("keeps the flared side opening off the bend (reversed: %s)", (reverse) => {
+    const m = branch(reverse, 8 * IN);
+    // The 4-inch neck fits, but the 6-inch rim would overlap the bend by 11 mm.
+    const y = TRUNK.width / 2 + 4 * IN + 12 * IN + m.head.settings.minStraightMm + 370;
+    m.ok({
+      type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "duct", system: SA,
+      size: { shape: "round", diameter: 4 * IN }, from: { kind: "run_branch", segmentId: "take-s1" },
+      fittings: { branch_round: { family: "duct.tap.conical" } },
+      points: [{ x: 10 * FT, y }, { x: 14 * FT, y }],
+    });
+    expect(m.refused({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -3 * FT } })).toMatch(/slide the branch/i);
   });
 
   it("keeps another tap at its original plan point after shortening the start", () => {

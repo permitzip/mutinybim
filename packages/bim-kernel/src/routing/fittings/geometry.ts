@@ -1044,6 +1044,17 @@ export function takeoffRimFit(elements: Elements, f: RunFitting): { hostMm: numb
   return { hostMm: 2 * halfHost, rimMm: 2 * halfRim, marginMm: halfHost - halfRim - offset };
 }
 
+/** Stations occupied by the actual opening, including asymmetric and flared rims. */
+export function takeoffRimSpan(elements: Elements, host: RunSegment, f: RunFitting): { start: number; end: number } | null {
+  if (!isBranchTakeoff(f) || f.host?.segmentId !== host.id) return null;
+  const rim = fittingBody(elements, f).tubes[0]?.rings[0];
+  if (!rim) return null;
+  const axis = segmentAxis(host);
+  const center = dot3(sub3(rim.center, host.start), axis);
+  const half = ringReach(rim, axis);
+  return { start: center - half, end: center + half };
+}
+
 /** How far the fitting at the other end of `port`'s link reaches into `seg` there (0 when nothing is linked). */
 export function segmentCutback(elements: Elements, seg: RunSegment, port: "start" | "end"): number {
   const link = seg.links[port];

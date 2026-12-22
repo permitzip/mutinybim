@@ -10,7 +10,7 @@ import { partTypeFor, retypeParts } from "../part-retype";
 import { chooseFitting, roomForFittings } from "./commands";
 import { refitForSize } from "./fitting-follow";
 import { familyMismatch, fittingFamily, paramIssue, resolveParams } from "./fittings/library";
-import { fittingBody, segmentCutback, straightPiece } from "./fittings/geometry";
+import { fittingBody, segmentCutback, straightPiece, takeoffRimSpan } from "./fittings/geometry";
 import { isBranchTakeoff } from "./topology";
 import { add3, angleBetween, connectorRunFit, dot3, len3, partConnector, p3, round3, scale3, segmentAxis, sub3, withLink } from "./geometry";
 import { shortestStraightMm } from "./pipe/geometry";
@@ -962,12 +962,18 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
 
   const remaining = dot3(sub3(movedEnd, movedStart), u);
   if (remaining <= 0) refuse("min_straight_length", "Leave more room between the takeoff and the next fitting before adding an offset", [seg.id]);
+  const moved = { ...seg, start: movedStart, end: movedEnd, links: nextLinks };
+  // Measure the new straight limits in the original station frame.
+  const first = seg.branches.length && blockedEnds.includes("start") ? startTrim + segmentCutback(ctx.working, moved, "start") : -Infinity;
+  const last = seg.branches.length && blockedEnds.includes("end") ? startTrim + remaining - segmentCutback(ctx.working, moved, "end") : Infinity;
   // Move hosted branches along with `seg` and push `d` into their downstream legs.
   for (const bid of seg.branches) {
     const b = current(ctx, bid);
     if (b.kind !== "run_fitting") continue;
     const station = b.host ? Math.round((b.host.s - startTrim) * 1000) / 1000 : 0;
-    if (b.host && (station <= 0 || station >= remaining)) {
+    const rim = b.fittingType === TAP_FITTING_TYPE ? takeoffRimSpan(model.elements, seg, b) : null;
+    const overlapsBend = rim && (rim.start < first - 0.001 || rim.end > last + 0.001);
+    if (b.host && (station <= 0 || station >= remaining || overlapsBend)) {
       refuse("outside_host", "Slide the branch clear of the offset first", [b.id, seg.id]);
     }
     put(ctx, {
@@ -979,7 +985,7 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
     for (const p of b.ports) if (p.link) prop.translateInto(p.link, d);
   }
 
-  put(ctx, { ...seg, start: movedStart, end: movedEnd, links: nextLinks });
+  put(ctx, moved);
 
   for (const id of ctx.touched) {
     const piece = ctx.working[id];
