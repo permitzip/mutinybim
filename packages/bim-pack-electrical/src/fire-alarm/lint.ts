@@ -1,5 +1,5 @@
 import { clip, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
-import type { BimElement, PartInstance, ServiceLink } from "@permitzip/bim-kernel";
+import { isPlaced, serviceHasMember, serviceIssues, type BimElement, type PartInstance, type ServiceLink, type ValidationIssue } from "@permitzip/bim-kernel";
 import { atOf } from "../lint/electrical";
 import {
   FIRE_ALARM_CIRCUIT_TYPES,
@@ -7,7 +7,6 @@ import {
   circuitDesign,
   fireAlarmRoleOf,
   isFireAlarmCircuit,
-  servedBy,
 } from "./model";
 
 /**
@@ -30,16 +29,39 @@ function emit(ctx: RuleContext, subject: string, severity: "error" | "warning", 
 function checkDevice(ctx: RuleContext, part: PartInstance): void {
   const els = ctx.model.elements;
   const role = fireAlarmRoleOf(els, part);
-  // A panel is a source; a part with no fire-alarm role is not ours.
-  if (role === null || role === "panel") return;
-  const targets = servedBy(part).map((id) => ({ id, el: els[id] }));
-  const circuits = targets.flatMap((t) => (isFireAlarmCircuit(t.el) ? [t.el] : []));
-  const dangling = targets.filter((t) => t.el === undefined);
-  for (const t of dangling) {
-    emit(ctx, `unknown_circuit:${t.id}`, "error", [part.id], part.id, `${name(part)} refers to circuit ${t.id}, which is not in the model`, "assign it to an existing circuit, or restore the circuit");
+  if (role === null) return;
+  if (role === "panel") {
+    // A panel can also receive power. Only inspect its outgoing links here.
+    let assigned = false;
+    for (const id of part.feeds ?? []) {
+      const link = els[id];
+      if (!link || isFireAlarmCircuit(link)) assigned = true;
+      if (!link || (isFireAlarmCircuit(link) && link.source.elementId !== part.id)) {
+        emit(ctx, `invalid_feed:${id}`, "error", [part.id], part.id, `${name(part)} lists a missing or incorrectly assigned circuit ${id}`, "restore the circuit or correct its source");
+      }
+    }
+    if (!assigned && isPlaced(part)) {
+      emit(ctx, "no_outgoing_circuit", "warning", [part.id], part.id, `${name(part)} has no fire-alarm circuits yet`, "add a circuit with fireAlarm.addCircuit or verify this panel is a spare");
+    }
+    return;
   }
-  if (circuits.length === 0 && dangling.length === 0) {
-    emit(ctx, "no_circuit", "warning", [part.id], part.id, `${name(part)} is not on a fire-alarm circuit`, "add it to a circuit with fireAlarm.assignDevices");
+  const circuits: ServiceLink[] = [];
+  let broken = false;
+  for (const [connector, id] of Object.entries(part.served ?? {})) {
+    const link = els[id];
+    if (!link) {
+      broken = true;
+      emit(ctx, `unknown_circuit:${id}`, "error", [part.id], part.id, `${name(part)} refers to circuit ${id}, which is not in the model`, "assign it to an existing circuit, or restore the circuit");
+    } else if (isFireAlarmCircuit(link)) {
+      if (serviceHasMember(link, part.id, connector)) circuits.push(link);
+      else {
+        broken = true;
+        emit(ctx, `unlisted_device:${id}`, "error", [part.id, id], part.id, `${name(part)} refers to circuit ${circuitDesign(link).name} but that circuit does not list this device on ${connector}`, "restore the circuit membership or correct the device assignment");
+      }
+    }
+  }
+  if (circuits.length === 0 && !broken && isPlaced(part)) {
+    emit(ctx, "no_circuit", "warning", [part.id], part.id, `${name(part)} is not on a fire-alarm circuit`, "add it to a circuit with fireAlarm.addDevices");
     return;
   }
   const accepted = acceptedCircuitTypes(els, part);
@@ -67,6 +89,31 @@ function checkCircuit(ctx: RuleContext, link: ServiceLink): void {
     emit(ctx, "unknown_panel", "error", [link.id], at, `Circuit ${circuitName} refers to panel ${link.source.elementId}, which is not in the model`, "assign the circuit to an existing fire-alarm panel");
   } else if (panel.kind !== "part" || fireAlarmRoleOf(els, panel) !== "panel") {
     emit(ctx, "not_a_panel", "error", [link.id, panel.id], at, `Circuit ${circuitName} is assigned to ${name(panel)}, which is not a fire-alarm panel`, "assign the circuit to a fire-alarm control panel");
+  } else {
+    if (!isPlaced(panel)) {
+      emit(ctx, "unplaced_panel", "warning", [link.id, panel.id], at, `Circuit ${circuitName} is assigned to a panel that has not been placed`, "place the panel or select an existing panel");
+    }
+    if (link.members.length === 0) {
+      emit(ctx, "empty_circuit", "warning", [link.id, panel.id], at, `Circuit ${circuitName} has no devices yet`, "add devices with fireAlarm.addDevices or verify this is a spare circuit");
+    }
+    // Use the same structural checks as the editor, including the reverse
+    // pointers from both the panel and every device on the loop.
+    const issues: ValidationIssue[] = [];
+    serviceIssues(els, link, issues);
+    for (const issue of issues) {
+      emit(ctx, `circuit_integrity:${link.id}:${issue.code}`, "error", issue.elementIds, at, `${circuitName}: ${issue.message}`, "restore both ends of the circuit or correct its membership");
+    }
+    for (const end of link.members) {
+      const device = els[end.elementId];
+      if (device?.kind !== "part") continue;
+      const role = fireAlarmRoleOf(els, device);
+      if (role === null || role === "panel") {
+        emit(ctx, `check_role:${link.id}`, "warning", [device.id, link.id], at, `${name(device)} on ${circuitName} has no declared fire-alarm device role`, "verify this circuit member and the role in its part type");
+      }
+      if (!isPlaced(device) || !ctx.coexists(panel.id, device.id)) {
+        emit(ctx, `check_placement:${link.id}`, "warning", [device.id, link.id], at, `${name(device)} and panel ${name(panel)} are not placed together in any phase`, "check placement and construction phases before relying on this circuit");
+      }
+    }
   }
 }
 
@@ -76,10 +123,10 @@ export const fireAlarmRules: readonly RuleDef[] = [
     version: 1,
     pack: "electrical",
     severity: "warning",
-    title: "A fire-alarm device with no circuit, a circuit with no valid panel or type, or a device on a circuit type it does not accept. Model integrity only: no spacing, capacity or code check",
+    title: "A fire-alarm device with no circuit, an empty or broken circuit, a missing panel or type, or a device on a circuit type it does not accept. Model integrity only: no spacing, capacity or code check",
     scope: "element",
     kinds: ["part", "service_link"],
-    reads: ["service_link", "part"],
+    reads: ["service_link", "part", "part_type"],
     run: (ctx, el) => {
       if (el.kind === "part") checkDevice(ctx, el);
       else if (isFireAlarmCircuit(el)) checkCircuit(ctx, el);

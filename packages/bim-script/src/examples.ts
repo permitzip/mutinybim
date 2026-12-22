@@ -835,8 +835,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "fire-alarm-circuits",
     title: "Fire-alarm panel, devices and circuits",
-    builds: "A fire alarm control panel, two smoke detectors, a pull station and a horn/strobe, an SLC and an NAC from the panel with fireAlarm.addCircuit, and one detector left off every circuit for the fire-alarm-connectivity check to report. Connectivity only: no spacing, capacity, coverage or code check.",
-    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit"],
+    builds: "Places a panel and devices, connects two logical circuits and leaves detector SD-3 for review. No capacity, coverage or code checks.",
+    topics: ["fire alarm", "fire-alarm circuit", "SLC", "NAC", "IDC", "control panel", "FACP", "smoke detector", "pull station", "horn strobe", "connectivity", "fireAlarm.addCircuit", "fireAlarm.addDevices"],
   },
   {
     name: "fire-alarm-power",

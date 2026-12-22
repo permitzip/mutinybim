@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { FIRE_ALARM_ADAPTER as ADAPTER, FIRE_ALARM_CIRCUIT_TYPES, isFireAlarmCircuit } from "@permitzip/bim-pack-electrical";
 import type { ScriptContext } from "./context";
 import { ScriptBuildError } from "./working";
 
@@ -14,11 +15,8 @@ import { ScriptBuildError } from "./working";
  * does not accept.
  */
 
-export const FIRE_ALARM_CIRCUIT_TYPE_IDS = ["SLC", "NAC", "IDC"] as const;
+export const FIRE_ALARM_CIRCUIT_TYPE_IDS = FIRE_ALARM_CIRCUIT_TYPES;
 export type FireAlarmCircuitTypeId = (typeof FIRE_ALARM_CIRCUIT_TYPE_IDS)[number];
-
-/** The adapter id a fire-alarm circuit link carries: the Electrical add-on's `FIRE_ALARM_ADAPTER`. */
-const ADAPTER = "fire_alarm";
 
 export interface FireAlarmCircuitSpec {
   /** SLC (signaling line), NAC (notification appliance) or IDC (initiating device). Distinct circuits: none implies another's wiring or limits. */
@@ -60,6 +58,10 @@ export const fireAlarm = {
   /** Puts more placed devices on an existing fire-alarm circuit. */
   addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void {
     if (devices.length === 0) throw new ScriptBuildError("fireAlarm.addDevices: give at least one device.");
+    const link = ctx.model.get(circuitId);
+    if (!isFireAlarmCircuit(link)) {
+      throw new ScriptBuildError(`fireAlarm.addDevices: ${circuitId} is not a fire-alarm circuit.`);
+    }
     ctx.edit({ type: "add_link_members", linkId: circuitId, members: devices.map((elementId) => ({ elementId })) });
   },
 };

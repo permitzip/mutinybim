@@ -7,7 +7,7 @@ Fire-alarm circuits between a placed control panel and its devices (SLC, NAC, ID
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`fireAlarm.addCircuit`](#firealarmaddcircuit): Adds a fire-alarm circuit from a placed control panel to placed devices, and returns its id. type is SLC, NAC or IDC, which are distinct circuits: none implies another's wiring or limits.
-- [`fireAlarm.addDevices`](#firealarmadddevices): Puts more placed devices on an existing fire-alarm circuit.
+- [`fireAlarm.addDevices`](#firealarmadddevices): Puts more placed devices on a fire-alarm circuit.
 
 ## fireAlarm.addCircuit
 
@@ -51,8 +51,10 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
+  notes: { publicNote: "Placed generic fire-alarm devices and two logical circuits. SD-3 remains unassigned for review." },
   run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    ctx.label("Add two sample alarm circuits and leave SD-3 unassigned for review");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
 
     const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1" });
     const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1" });
@@ -63,7 +65,8 @@ export default defineScript({
     equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
 
     // Circuit types are distinct: an SLC for the initiating devices here, an NAC for the notification appliance.
-    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id, ps1.id], name: "SLC-1" });
+    const slc = fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    fireAlarm.addDevices(ctx, slc, [ps1.id]);
     fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
   },
 });
@@ -73,7 +76,7 @@ export default defineScript({
 
 ## fireAlarm.addDevices
 
-Puts more placed devices on an existing fire-alarm circuit. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.
+Puts more placed devices on a fire-alarm circuit. Read service_link for existing circuits. Whether a device accepts the circuit's type is reported by the fire-alarm-connectivity check, not refused here.
 
 ```ts
 addDevices(ctx: ScriptContext, circuitId: string, devices: readonly string[]): void
@@ -113,8 +116,10 @@ export default defineScript({
   kind: "layout",
   reads: { levels: true },
   parameters: {},
+  notes: { publicNote: "Placed generic fire-alarm devices and two logical circuits. SD-3 remains unassigned for review." },
   run(ctx) {
-    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    ctx.label("Add two sample alarm circuits and leave SD-3 unassigned for review");
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
 
     const panel = equipment.place(ctx, { level, type: "builtin:fire-alarm-control-panel@1", at: at(2, 2), height: units.ft(4), mark: "FACP-1" });
     const sd1 = equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(10, 4), height: units.ft(9), mark: "SD-1" });
@@ -125,7 +130,8 @@ export default defineScript({
     equipment.place(ctx, { level, type: "builtin:fire-alarm-smoke-detector@1", at: at(30, 4), height: units.ft(9), mark: "SD-3" });
 
     // Circuit types are distinct: an SLC for the initiating devices here, an NAC for the notification appliance.
-    fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id, ps1.id], name: "SLC-1" });
+    const slc = fireAlarm.addCircuit(ctx, { type: "SLC", panel: panel.id, devices: [sd1.id, sd2.id], name: "SLC-1" });
+    fireAlarm.addDevices(ctx, slc, [ps1.id]);
     fireAlarm.addCircuit(ctx, { type: "NAC", panel: panel.id, devices: [hs1.id], name: "NAC-1" });
   },
 });
