@@ -14,10 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { buildCategoryRegistry, builtinRegistry, documentIndex, executeCommand, setOrder, type ModelState } from "@permitzip/bim-kernel";
+import { asRevision, buildCategoryRegistry, builtinRegistry, documentIndex, executeCommand, setOrder, type ModelState } from "@permitzip/bim-kernel";
 import { savedDrawingsApart, savedDrawingsHere, ViewRenderers, type BimCaller, type SavedDrawings } from "@permitzip/bim-mcp";
 import { startInMemoryModelServer } from "@permitzip/bim-mcp/local";
 import { AgentSession } from "@permitzip/bim-sync";
+import { checkDrawingSetIssue } from "../src/drawings/set-printing";
 import { memoryBlockSnapshotStore } from "../src/drawings/block-snapshots";
 import type { RecordSheetsInput } from "../src/drawings/capabilities";
 import { registerBimDrawingSetTools } from "../src/drawings/drawing-set";
@@ -70,6 +71,21 @@ describe("printed sheets and sets, apart", () => {
     rmSync(dir, { recursive: true, force: true });
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it("checks the committed head again after rendering through an asynchronous host", async () => {
+    const files = memoryDrawingSetFiles();
+    const { backgrounds, sheetImages } = localDrawingSetToolsHost(dir);
+    const current = { ...model, revision: asRevision(model.revision + 1) };
+    const head = jest.fn(async () => current).mockResolvedValueOnce(model);
+    const check = () => checkDrawingSetIssue({
+      projectId: PROJECT, modelId: MODEL, extra: {}, byName: "Test", who: { userId: "u", runId: "r" },
+      files, backgrounds, images: sheetImages({}, PROJECT), renderer: "test", noteFontsDir: dir,
+      title: { projectName: "Test", projectNumber: "", firmName: "" },
+    }, (read) => read({ model: head }), { sheets: ["P-101"] });
+    expect(await check()).toMatchObject({ status: "refused", message: expect.stringContaining("saved changes") });
+    expect(await check()).toMatchObject({ status: "ready", revision: current.revision });
+    expect(files.files.size).toBe(0);
+  });
 
   /** A host of its own, drawing with `drawings`, and what reached its storage. */
   async function host(drawings: SavedDrawings, images: (fileId: string) => Promise<Uint8Array> = async () => PNG) {

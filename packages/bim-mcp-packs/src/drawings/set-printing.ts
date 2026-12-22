@@ -73,7 +73,7 @@ export type { IssueCheckResult, IssueSetInput, IssueSetResult, IssueSheetSummary
 
 export type OpenSession = <T>(work: (session: AgentSession) => Promise<T>) => Promise<T>;
 /** A preflight needs only the committed model. In-process hosts can supply their own head. */
-type ReadSession = <T>(work: (session: Pick<AgentSession, "model"> & Partial<Pick<AgentSession, "requireOpen">>) => Promise<T>) => Promise<T>;
+type ReadSession = <T>(work: (session: { model(): ModelState | Promise<ModelState> } & Partial<Pick<AgentSession, "requireOpen">>) => Promise<T>) => Promise<T>;
 
 ensureBimChartKinds();
 
@@ -208,14 +208,17 @@ async function printCheck(ctx: DrawingSetContext, model: ModelState, sheets: rea
 /** What issuing these sheets now would find, without issuing: the print check, the revision, the next revision number. */
 export async function checkDrawingSetIssue(ctx: DrawingSetContext, open: ReadSession, input: { readonly sheets?: readonly string[] }): Promise<IssueCheckResult> {
   return open(async (s): Promise<IssueCheckResult> => {
-    const model = s.model();
+    const model = await s.model();
     const { sheets, missing } = resolveSetSheets(model, input.sheets);
     if (missing.length > 0) return { status: "refused", message: `No sheet ${missing.map((m) => `"${m}"`).join(", ")}. List views and sheets first.` };
     if (sheets.length === 0) return { status: "refused", message: "This model has no sheets to issue yet." };
     const held = issueHoldsForSheets(model, sheets.map((sh) => sh.id));
     if (held.message) return { status: "refused", message: held.message };
     const comparison = await printCheck(ctx, model, sheets, s, "check");
-    if (s.model().revision !== model.revision) return { status: "refused", message: "Someone saved changes while the sheets were being checked. Check the set again." };
+    const current = await s.model();
+    s.requireOpen?.();
+    if (ctx.signal?.aborted) throw new RenderJobError(SETS_STOPPED);
+    if (current.modelId !== model.modelId || current.revision !== model.revision) return { status: "refused", message: "Someone saved changes while the sheets were being checked. Check the set again." };
     return {
       status: "ready",
       message: describePrintComparison(comparison),
