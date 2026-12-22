@@ -69,7 +69,7 @@ import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-p
 import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
-import { onCompleteWorking, onWorking, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { unitFlows, type UnitFlowsOptions, type UnitFlowsReport } from "./kit-unit-flow";
@@ -1938,7 +1938,7 @@ export const mechanical = {
   /**
    * Connects air terminals (supply diffusers, return/exhaust grilles) into a duct trunk
    * segment (or `"nearest"`) via `connect_into`. Optionally sets each terminal's design
-   * airflow (`cfm`) before connecting so flow propagates cleanly upstream to the trunk:
+   * airflow (`cfm`) only on the connections made by this call:
    * into the part type's `airflow` instance parameter when it has one, else into
    * `mechanical.airflow` (the Mechanical add-on's air terminal parameter, which a duct
    * connector with no flow of its own carries up the run).
@@ -1967,31 +1967,41 @@ export const mechanical = {
 
     const helper = "mechanical.connectDiffusers";
     const slice = sliceOf(ctx);
-    const cfmEdits = onWorking(ctx, helper, (m) => {
-      const edits: EditStep[] = [];
-      for (const { elementId, port, cfm } of terminals) {
-        if (m.elements[elementId]?.kind === "terminal") {
+    const planned = onWorking(ctx, helper, (m) => {
+      const seen = new Set<string>();
+      return terminals.map(({ elementId, port, cfm }) => {
+        const part = m.elements[elementId];
+        if (part?.kind === "terminal") {
           throw new ScriptRunError(`${helper} connects library parts. ${elementId} is a Mechanical terminal; use mechanical.setTerminalAirflow to change its airflow.`);
         }
-        if (cfm !== undefined) edits.push(terminalAirflowEdit(m, elementId, port, cfm, helper, slice));
-      }
-      return edits;
+        const key = partNode(elementId, port);
+        if (seen.has(key)) throw new ScriptRunError(`${helper}: give ${elementId}'s ${port} connector only once.`);
+        seen.add(key);
+        return {
+          elementId, port,
+          wasOpen: part?.kind === "part" && !part.links?.[port],
+          edit: cfm === undefined ? undefined : terminalAirflowEdit(m, elementId, port, cfm, helper, slice),
+        };
+      });
     });
-    for (const edit of cfmEdits) ctx.edit(edit);
-
     const idPrefix = spec.id ?? ctx.id("diff");
-    ctx.edit({
-      type: "connect_into",
-      from: terminals.map((t) => ({ elementId: t.elementId, port: t.port })),
-      into: spec.into,
-      idPrefix,
-    });
-
-    return {
-      idPrefix,
-      connectedCount: terminals.length,
-      terminals,
+    const connect = () => {
+      ctx.edit({
+        type: "connect_into",
+        from: terminals.map((t) => ({ elementId: t.elementId, port: t.port })),
+        into: spec.into,
+        idPrefix,
+      });
+      // connect_into intentionally accepts partial success. A skipped connector
+      // must neither count as connected nor change its existing design airflow.
+      const joined = onWorking(ctx, helper, (m) => planned.filter(({ elementId, port, wasOpen }) => {
+        const part = m.elements[elementId];
+        return wasOpen && part?.kind === "part" && part.links?.[port];
+      }));
+      for (const { edit } of joined) if (edit) ctx.edit(edit);
+      return { idPrefix, connectedCount: joined.length, terminals };
     };
+    return planned.some(({ edit }) => edit) ? withWorkingEdits(ctx, helper, connect) : connect();
   },
 
   /** Change design airflow in place. Read run flows only after the entire batch has been applied. */
@@ -2035,7 +2045,7 @@ export const mechanical = {
           if (!slice?.complete) throw new ScriptReadError(`${helper}: use reads: { all: true } on the full model to include the terminal's complete duct tree.`);
           if (el.service && el.service !== "air") throw new ScriptRunError(`${helper}: ${id} does not carry air.`);
           const path = upstreamPath(m, el.id);
-          if (!path) throw new ScriptRunError(`${helper}: the duct tree above ${id} contains a cycle. Repair the connections first.`);
+          if (!path) throw new ScriptRunError(`${helper}: the duct tree above ${id} contains a cycle, a broken connection or multiple parents. Repair the connections first.`);
           const top = m.elements[path.at(-1) ?? el.id];
           if (top && "hostId" in top && typeof top.hostId === "string" && top.hostId && !m.elements[top.hostId]) {
             throw new ScriptReadError(`${helper}: incomplete duct tree above ${id}. Missing host ${top.hostId}.`);
@@ -2054,18 +2064,21 @@ export const mechanical = {
       }
       return { edits: planned, routedTrunks: runs };
     });
-    for (const edit of edits) ctx.edit(edit);
-    return onWorking(ctx, helper, (m) => {
-      const terminals = spec.terminals.map(({ id, cfm }) => {
-        const node = nodes.get(id);
-        const segmentId = node ? routedTrunks.get(node) : nativeTrunks.get(id);
-        const segment = segmentId ? m.elements[segmentId] : undefined;
-        if (segmentId && !segment) throw new ScriptReadError(`${helper}: incomplete duct run at ${id}. Check the linked elements before reporting flow.`);
-        const flow = segment?.kind === "run_segment" ? segment.flow : segment && kindValue(segment, "mechanical.airflow");
-        return { id, cfm, upstream: segment && flow != null ? { segmentId: segment.id, cfm: flow } : null };
+    const apply = () => {
+      for (const edit of edits) ctx.edit(edit);
+      return onWorking(ctx, helper, (m) => {
+        const terminals = spec.terminals.map(({ id, cfm }) => {
+          const node = nodes.get(id);
+          const segmentId = node ? routedTrunks.get(node) : nativeTrunks.get(id);
+          const segment = segmentId ? m.elements[segmentId] : undefined;
+          if (segmentId && !segment) throw new ScriptReadError(`${helper}: incomplete duct run at ${id}. Check the linked elements before reporting flow.`);
+          const flow = segment?.kind === "run_segment" ? segment.flow : segment && kindValue(segment, "mechanical.airflow");
+          return { id, cfm, upstream: segment && flow != null ? { segmentId: segment.id, cfm: flow } : null };
+        });
+        return { terminals };
       });
-      return { terminals };
-    });
+    };
+    return edits.length > 1 ? withWorkingEdits(ctx, helper, apply) : apply();
   },
 
   /**

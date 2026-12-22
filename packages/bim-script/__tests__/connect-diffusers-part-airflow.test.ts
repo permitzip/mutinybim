@@ -300,7 +300,8 @@ describe("setTerminalAirflow on already routed terminals (#1340)", () => {
     const point = edit(m, { type: "create_load_point", points: [{ hostId: trunk.id, port: "end", values: { cfm: 30 } }] });
     const attached = edit(point, { type: "attach_part_to_load_point", loadPointId: loadPointId(trunk.id, "end"), partId: first! });
     await expect(revise(attached, [{ id: first!, cfm: 90 }])).rejects.toThrow(/load point.*lp:/i);
-    const { rows } = await revise(attached, [{ id: second!, cfm: 90 }]);
+    const reads = { ids: [second!], levels: true, kinds: ["part", "part_type", "run_segment", "run_fitting", "mep_system", "load_point", "service_catalog"] };
+    const { rows } = await revise(attached, [{ id: second!, cfm: 90 }], reads, true);
     expect(rows).toMatchObject([{ upstream: { cfm: 120 } }]);
   });
 
@@ -420,6 +421,55 @@ describe("setTerminalAirflow on already routed terminals (#1340)", () => {
     if (res.kind !== "edits") throw new Error("Expected mixed connectDiffusers refusal to return an empty edit output");
     expect(res.batches).toEqual([]);
     expect(String(res.report?.[0]?.value)).toMatch(/Mechanical terminal.*setTerminalAirflow/);
+  });
+
+  it("counts and retunes only new connections when a source was already connected", async () => {
+    const { output, model: m } = await run(50);
+    const first = grilleIds(output)[0]!;
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        const third = equipment.place(ctx, { level: "L1", type: GRILLE, at: { x: units.ft(4), y: units.ft(4) }, height: units.ft(9), mark: "E3" });
+        const result = mechanical.connectDiffusers(ctx, { from: [{ elementId: first, cfm: 88 }, { part: third, cfm: 60 }], into: "nearest", id: "extra" });
+        ctx.report("new", result.connectedCount);
+      },
+    });
+    const res = await runScript(script, { slice: sliceModel(m, { all: true }, [], SERVER_FEATURES), values: {}, scriptHash: `sha256:${"4".repeat(64)}` });
+    expect(res.report?.find(r => r.label === "new")?.value).toBe(1);
+    expect(res.report?.find(r => /not all connected/.test(r.label))?.value).toMatch(/already connected/);
+    expect(Math.max(...ductFlows(apply(m, res)))).toBe(160);
+  });
+
+  it.each(["connect", "retune"])("rolls back a caught %s refusal without consuming the caller's trial", async (operation) => {
+    const { output, model: before } = await run(50, BOUND);
+    const [first, second] = grilleIds(output);
+    const type = before.elements[BOUND];
+    if (type?.kind !== "part_type") throw new Error("Missing type");
+    const instanceParams = type.definition.instanceParams.map((p) => p.name === "airflow" ? { ...p, max: 100 } : p);
+    const m = { ...before, elements: { ...before.elements, [BOUND]: { ...type, definition: { ...type.definition, instanceParams } } } };
+    const script = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        ctx.history.begin();
+        try {
+          if (operation === "connect") {
+            mechanical.connectDiffusers(ctx, { from: [{ elementId: first!, cfm: 88 }], into: "missing-branch" });
+          } else {
+            mechanical.setTerminalAirflow(ctx, { terminals: [{ id: first!, cfm: 88 }, { id: second!, cfm: 101 }] });
+          }
+        } catch (err) {
+          ctx.report("caught", err instanceof Error ? err.message : String(err));
+        }
+        ctx.report("retry", mechanical.setTerminalAirflow(ctx, { terminals: [{ id: second!, cfm: 60 }] }).terminals);
+        ctx.history.commit();
+      },
+    });
+    const res = await runScript(script, { slice: sliceModel(m, { all: true }, [], SERVER_FEATURES), values: {}, scriptHash: `sha256:${"7".repeat(64)}` });
+    if (res.kind !== "edits") throw new Error("Expected retry");
+    expect(String(res.report?.[0]?.value)).toMatch(operation === "connect" ? /missing-branch|connect_into/ : /100|set_parameters/);
+    expect(res.report?.[1]?.value).toMatchObject([{ upstream: { cfm: 110 } }]);
+    expect(res.batches.flatMap((b) => b.commands)).toHaveLength(1);
+    expect(Math.max(...ductFlows(apply(m, res)))).toBe(110);
   });
 
   it("identifies an unresolved formula and rejects a scaled neck even at zero", async () => {
