@@ -3,7 +3,7 @@
 import { elementsOfKind, spaceLabel, spaceMeasure, spacesOfZone, zonesServedBy, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { spaceUseCatalog } from "@permitzip/bim-library";
 import { evaluateProvisions, type CompiledProvisionSet, type ProvisionReport, type ProvisionValue } from "@permitzip/bim-calc";
-import { readEnergyCodeUnitData, resolveSiteClimate, statedUnitValue, type EnergyCodeDataInput } from "@permitzip/bim-pack-thermal";
+import { ENERGY_CODE_PARAMS, readEnergyCodeUnitData, resolveSiteClimate, statedUnitValue, type EnergyCodeDataInput } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { VentilationEngine } from "../calc/ventilation/engine";
 import { energyCodeProjectSubject, energyCodeSubject, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "./vocabulary";
@@ -47,20 +47,65 @@ export function evaluateEnergyCode(set: CompiledProvisionSet, units: readonly En
   return evaluateProvisions(set, units.map((u) => ({ label: u.label, subject: energyCodeSubject({ ...u, extra: extra(u) }) })), energyCodeProjectSubject(project), opts);
 }
 
-/** A unit by id or mark, or a part type by id. Words when there is none, or more than one. */
-export function findEnergyCodeUnit(model: ModelState, ref: string, given?: Readonly<Record<string, ParamValue>>): EnergyCodeUnit | string {
-  const own = model.elements[ref];
-  if (own?.kind === "part_type") return readUnit(model, own.id, own.definition.typeName, own.definition, null, given);
-  const marked = own?.kind === "part" ? [own] : elementsOfKind(model.elements, "part").filter((p) => p.mark === ref);
-  const [part] = marked;
-  if (!part) return `No unit or part type "${ref}" in the model.`;
-  if (marked.length > 1) return `${marked.length} parts are marked "${ref}". Give the unit's id.`;
-  const type = model.elements[part.typeId];
-  if (type?.kind !== "part_type") return `"${ref}" has no part type in the model.`;
-  return readUnit(model, part.id, part.mark || part.id, type.definition, part, given);
+/** Resolve marks once, then key both the selection and its evidence by stable id.
+ * A product type can be studied on its own, but does not stand in for a building. */
+export function selectEnergyCodeUnits(model: ModelState, found: ReturnType<typeof energyCodeUnits>, refs?: readonly string[], given?: Readonly<Record<string, Readonly<Record<string, ParamValue>>>>):
+  { readonly units: readonly EnergyCodeUnit[]; readonly complete: boolean } | string {
+  if (!refs && !given) return { units: found.units, complete: found.skipped.length === 0 };
+  const marks = new Map<string, PartInstance | null>();
+  for (const part of elementsOfKind(model.elements, "part")) {
+    if (part.mark && !part.phaseDemolished) marks.set(part.mark, marks.has(part.mark) ? null : part);
+  }
+  const resolve = (ref: string) => {
+    const own = model.elements[ref];
+    return own?.kind === "part_type" || own?.kind === "part" ? own : marks.get(ref);
+  };
+  const selected = new Set<ElementId>();
+  const ambiguous = (ref: string) => `Multiple parts are marked "${ref}". Give the unit's id.`;
+  if (refs) {
+    for (const ref of refs) {
+      const item = resolve(ref);
+      if (item === null) return ambiguous(ref);
+      if (!item) return `No unit or part type "${ref}" in the model.`;
+      if (selected.has(item.id)) return `"${ref}" selects the same unit twice.`;
+      selected.add(item.id);
+    }
+  } else {
+    for (const unit of found.units) selected.add(unit.id);
+  }
+  const overrides = new Map<ElementId, Readonly<Record<string, ParamValue>>>();
+  for (const [ref, values] of Object.entries(given ?? {})) {
+    const item = resolve(ref);
+    if (item === null) return ambiguous(ref);
+    if (!item || !selected.has(item.id)) return `Values are given for "${ref}", which isn't one of the units checked.`;
+    if (overrides.has(item.id)) return `Values are given twice for "${ref}". Use one id or mark.`;
+    overrides.set(item.id, values);
+  }
+  const placed = new Map(found.units.map((u) => [u.id, u]));
+  const units: EnergyCodeUnit[] = [];
+  for (const id of selected) {
+    const original = placed.get(id);
+    const values = overrides.get(id);
+    if (original) {
+      const from = values ? { ...original.from, given: values } : original.from;
+      units.push(values ? { ...original, from, data: readEnergyCodeUnitData(from) } : original);
+      continue;
+    }
+    const item = model.elements[id];
+    const part = item?.kind === "part" ? item : null;
+    const type = part ? model.elements[part.typeId] : item;
+    if (type?.kind !== "part_type") return `"${id}" has no part type in the model.`;
+    if (part?.phaseDemolished) return `"${id}" is demolished.`;
+    if (chilledWater(type.definition)) return `"${id}" is a chilled-water unit. Check the plant's own rules.`;
+    const unit = readUnit(model, id, part ? part.mark || id : type.definition.typeName, type.definition, part, values);
+    if (!unit.data.supplyCfm && !unit.data.equipmentClass && !hasCoolingTables(type.definition)) return `"${id}" states neither supply airflow nor a fan cooling equipment class.`;
+    units.push(unit);
+  }
+  return { units, complete: found.skipped.length === 0 && selected.size === placed.size && found.units.every((u) => selected.has(u.id)) };
 }
 
 const COOLING_PARAMS = ["cooling_capacity_btuh", "cooling_btuh", "cooling_mbh", "cooling_kw", "cooling_tons", "rated_cooling_tons"] as const;
+const hasCoolingTables = (def: PartTypeDefinition): boolean => Object.keys(def.curves ?? {}).some((k) => k.startsWith("cooling_total_capacity_stage_"));
 const chilledWater = (def: PartTypeDefinition): boolean => def.connectors.some((c) => /chilled_water/.test(String(c.systemKind ?? "")));
 
 /**
@@ -74,8 +119,8 @@ export function energyCodeUnitOf(model: ModelState, part: PartInstance): EnergyC
   if (type?.kind !== "part_type" || part.phaseDemolished) return null;
   const def = type.definition;
   const states = (name: string): boolean => part.values[name] !== undefined || def.typeValues[name] !== undefined || (def.sections ?? []).some((s) => s.params?.[name] !== undefined);
-  const tables = Object.keys(def.curves ?? {}).some((k) => k.startsWith("cooling_total_capacity_stage_"));
-  if (!tables && !COOLING_PARAMS.some(states)) return null;
+  const tables = hasCoolingTables(def);
+  if (!tables && !COOLING_PARAMS.some(states) && !states(ENERGY_CODE_PARAMS.equipmentClass)) return null;
   const label = part.mark || part.id;
   if (chilledWater(def)) return { skipped: `${label}: a chilled-water unit. C403.5 item 1 and the plant's own rules aren't read here` };
   const unit = readUnit(model, part.id, label, def, part);

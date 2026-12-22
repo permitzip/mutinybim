@@ -207,7 +207,7 @@ export function statedUnitValue(input: EnergyCodeDataInput, name: string): Sourc
 function ratedCooling(input: EnergyCodeDataInput, numberOf: (name: string) => Sourced<number> | undefined): RatedCooling {
   for (const [name, factor] of [[HVAC_RATING_PARAMS.coolingCapacityBtuh, 1], ["cooling_btuh", 1], ["cooling_mbh", 1000], ["cooling_kw", convert(1, "kW", "Btu/h")]] as const) {
     const v = numberOf(name);
-    if (v && v.value > 0) return { kind: "rated", btuh: Math.round(v.value * factor * 10) / 10, from: v.from };
+    if (v && v.value > 0) return { kind: "rated", btuh: v.value * factor, from: v.from };
   }
   const { tables, issues } = readCoolingCapacityTables({ def: input.def, values: input.values ?? {} });
   if (tables) {
@@ -221,7 +221,7 @@ function ratedCooling(input: EnergyCodeDataInput, numberOf: (name: string) => So
     const fanW = top.fan ? evaluatePerformanceCurve(top.fan, top.airflowCfm) : null;
     if (fanW === null) return { kind: "unknown", reason: "the capacity table has no fan power at its rated airflow. State the rated net capacity (cooling_capacity_btuh)" };
     const fanBtuh = convert(fanW, "W", "Btu/h");
-    return { kind: "rated", btuh: Math.round((reading.grossTotalBtuh - fanBtuh) * 10) / 10, from };
+    return { kind: "rated", btuh: reading.grossTotalBtuh - fanBtuh, from };
   }
   if (issues[0]) return { kind: "unknown", reason: `the capacity table can't be read: ${issues[0]}` };
   const tons = numberOf("cooling_tons") ?? numberOf("rated_cooling_tons");
@@ -245,7 +245,7 @@ export function readEnergyCodeUnitData(input: EnergyCodeDataInput): EnergyCodeUn
   const economizer = (): Sourced<(typeof ECONOMIZER_TYPES)[number]> | undefined => {
     const v = raw(P.economizer);
     const stated = typeof v?.value === "boolean" ? { value: v.value ? "air" as const : "none" as const, from: v.from } : typed<(typeof ECONOMIZER_TYPES)[number]>(P.economizer);
-    if (input.given?.[P.economizer] !== undefined) return stated;
+    if (input.given?.[P.economizer] !== undefined || (v && v.value !== "" && !stated)) return stated;
     const shown = sectionEconomizer(unitSections(input.def));
     if (shown === undefined) return stated;
     if (!stated) return { value: shown ? "air" : "none", from: "outdoor air section" };

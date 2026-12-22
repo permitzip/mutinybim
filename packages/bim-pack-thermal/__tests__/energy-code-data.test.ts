@@ -61,6 +61,7 @@ describe("reading a unit's data", () => {
     expect(withSections({ control: "modulating" })).toEqual([undefined, 0]);
     expect(withSections({ control: "fixed" }, { economizer: "water" })).toEqual(["water", 0]);
     // The type and its sections disagree: not stated, with the reason, until someone settles it.
+    expect(withSections({ control: "modulating", economizer: true }, { economizer: "unsure" })).toEqual([undefined, 1]);
     expect(withSections({ control: "fixed" }, { economizer: "air" })).toEqual([undefined, 1]);
     expect(withSections({ control: "modulating", economizer: true }, { economizer: "none" })).toEqual([undefined, 1]);
     expect(withSections({ control: "fixed" }, {}, { economizer: "air" })).toEqual(["air", 0]);

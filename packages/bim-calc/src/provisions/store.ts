@@ -173,6 +173,14 @@ export function recordedProvisionSet(model: Model, scope: ProvisionScope): Recor
   if (!code) return { ok: false, recorded: false, problem: `The project doesn't record its ${scope.codeDomain} code (${slot}).` };
   if (!recordedModelCode(model, scope.codeDomain)) return { ok: false, recorded: true, problem: `The project records more than one ${scope.codeDomain} code (${slot}), or one without a name. Keep one.` };
   const name = `${code.instrument ?? code.codeName} ${code.edition}`;
+  // readActiveCodeAdoptions exposes the first place for display. Never choose
+  // amendments on the basis of iteration order when records disagree.
+  for (const { determination: det } of elementsOfKind(model.elements, "determination")) {
+    if (det?.key !== "jurisdiction" || det.status !== "recorded" || det.subject?.kind !== "model") continue;
+    if (typeof det.value === "string" && det.value.trim() && det.value.trim() !== adoptions.jurisdiction) {
+      return { ok: false, recorded: true, problem: "The project records multiple jurisdictions. Resolve them or name the provision set to use." };
+    }
+  }
   const place = parseJurisdiction(adoptions.jurisdiction);
   const saved = savedSets(model, scope);
   const inherited = (s: StoredProvisionSet, depth = 0): { readonly instrument?: string | undefined; readonly edition?: string | undefined; readonly jurisdiction?: string | undefined } => {
@@ -185,7 +193,8 @@ export function recordedProvisionSet(model: Model, scope: ProvisionScope): Recor
     const { instrument = "", edition = "" } = inherited(s);
     const [i, e] = [bare(instrument), bare(edition)];
     if (!i || bare(code.edition) !== e && ![i + e, e + i].includes(bare(code.edition))) return false;
-    return [code.instrument ?? code.codeName, code.codeName].some((n) => [i, i + e, e + i].includes(bare(n)));
+    // The title can supply an omitted instrument. It cannot override an explicit one.
+    return [i, i + e, e + i].includes(bare(code.instrument ?? code.codeName));
   };
   const rank = (s: StoredProvisionSet): number => {
     const at = inherited(s).jurisdiction;
@@ -204,7 +213,7 @@ export function recordedProvisionSet(model: Model, scope: ProvisionScope): Recor
   const load = compileStored(model, scope, one.set);
   if (!load.ok) return { ok: false, recorded: true, problem: load.problem };
   const notes = [
-    ...(best < 2 && adoptions.jurisdiction ? [`The project is in ${place ? jurisdictionWords(place) : adoptions.jurisdiction}, and no amendments for it are saved: this is ${load.set.set.label} as it stands.`] : []),
+    ...(best === 0 && adoptions.jurisdiction ? [`The project is in ${place ? jurisdictionWords(place) : adoptions.jurisdiction}, and no amendments for it are saved: this is ${load.set.set.label} as it stands.`] : []),
     ...(elsewhere.length > 0 && !adoptions.jurisdiction ? [`${elsewhere.join(", ")} wasn't used: the project records no jurisdiction.`] : []),
   ];
   return { ok: true, set: load.set, notes };

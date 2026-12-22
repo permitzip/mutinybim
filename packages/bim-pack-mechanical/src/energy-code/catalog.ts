@@ -54,7 +54,7 @@ export const ENERGY_CODE_READ: MechanicalPackRead = {
   id: "mechanical.energy_code",
   label: "Energy code",
   run: (model: ModelState, raw: unknown, scope?: PackReadScope): EnergyCodeRead | { readonly refused: string } => {
-    const missing = scope ? (["determination", "service_catalog"] as const).filter((k) => !scope.holdsAll(k)) : [];
+    const missing = (["determination", "service_catalog"] as const).filter((k) => !scope?.holdsAll(k));
     if (missing.length > 0) return { refused: `include ${missing.map((k) => `"${k}"`).join(" and ")} in reads.kinds, or set reads.all to true, so a saved code isn't read as missing` };
     const args = input.safeParse(raw ?? {});
     if (!args.success) return { refused: args.error.issues.map((i) => i.message).join("; ") };

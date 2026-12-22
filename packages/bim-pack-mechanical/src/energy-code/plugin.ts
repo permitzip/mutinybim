@@ -4,7 +4,7 @@ import { defineCalc, loadProvisionSet, recordedProvisionSet, type CalcIssue, typ
 import type { ModelState } from "@permitzip/bim-kernel";
 import { ENERGY_CODE_INPUT_DEFS, energyCodeValueIssue } from "@permitzip/bim-pack-thermal";
 import { z } from "zod";
-import { declaredFacts, energyCodeProject, energyCodeUnits, evaluateEnergyCode, findEnergyCodeUnit, type EnergyCodeUnit } from "./read-units";
+import { declaredFacts, energyCodeProject, energyCodeUnits, evaluateEnergyCode, selectEnergyCodeUnits } from "./read-units";
 import { comcheckTable, ENERGY_CODE_REVIEW_NOTE, energyCodeStatus, energyCodeStatusText, openItemsTable, overallStatusText, requirementsTable, type CheckedUnit, type EnergyCodeTable } from "./tables";
 import { ENERGY_CODE_SCOPE } from "./vocabulary";
 
@@ -92,25 +92,9 @@ export const energyCodeCheckCalc = defineCalc({
       if (issue) return refuse(`project: ${issue}.`);
     }
     const found = energyCodeUnits(model);
-    const refs = args.units ?? found.units.map((u) => u.label);
-    const givenRefs = Object.keys(args.given ?? {});
-    const units: EnergyCodeUnit[] = [];
-    if (args.units) {
-      for (const ref of args.units) {
-        const unit = findEnergyCodeUnit(model, ref, args.given?.[ref]);
-        if (typeof unit === "string") return refuse(unit);
-        units.push(unit);
-      }
-    } else {
-      for (const unit of found.units) {
-        const given = args.given?.[unit.label] ?? args.given?.[unit.id];
-        const read = given ? findEnergyCodeUnit(model, unit.id, given) : unit;
-        if (typeof read === "string") return refuse(read);
-        units.push(read);
-      }
-    }
-    const stray = givenRefs.find((r) => !refs.includes(r) && !units.some((u) => u.id === r));
-    if (stray) return refuse(`Values are given for "${stray}", which isn't one of the units checked.`);
+    const selection = selectEnergyCodeUnits(model, found, args.units, args.given);
+    if (typeof selection === "string") return refuse(selection);
+    const { units } = selection;
     if (units.length === 0) return refuse(`No fan cooling unit to check: a part that states cooling and supply airflow.${found.skipped.length > 0 ? ` Left out: ${found.skipped.slice(0, 5).join("; ")}.` : ""}`);
 
     const project = energyCodeProject(model, {
@@ -121,6 +105,12 @@ export const energyCodeCheckCalc = defineCalc({
       ...(args.project ? { extra: args.project } : {}),
     });
     const report = evaluateEnergyCode(set, units, project);
+    // A selected subtotal can be useful, but omitted units can change both
+    // sides of a building-wide comparison, including its percentage limit.
+    const overall: readonly ProvisionResult[] = selection.complete ? report.overall : report.overall.map((c) => ({
+      ...c, requirement: "unknown", provided: "unknown",
+      reason: `Building total unverified. Check all placed fan cooling units and resolve exclusions. Selected units only: ${c.reason}`,
+    }));
     const checked: CheckedUnit[] = units.map((u, i) => ({ id: u.id, label: u.label, typeName: u.typeName, data: u.data, checks: report.items[i]?.results ?? [] }));
     const all = checked.flatMap((u) => u.checks.map((c) => ({ u, c, status: energyCodeStatus(c) })));
     const count = (status: ReturnType<typeof energyCodeStatus>): number => all.filter((r) => r.status === status).length;
@@ -131,7 +121,7 @@ export const energyCodeCheckCalc = defineCalc({
       ...(project.climateZone ? [] : [{ severity: "warning" as const, message: `${sentence(project.zoneNote)} Answers that depend on it are unknown.`, cite: [] }]),
       ...(args.occupancy ? [] : [{ severity: "info" as const, message: "Occupancy not given: checked as other than Group R.", cite: [] }]),
       ...all.filter((r) => r.status === "missing" || r.status === "not_confirmed").map(({ u, c }) => ({ severity: "warning" as const, message: short(u.label, c), cite: cite(c.section), elementIds: [u.id] })),
-      ...report.overall.filter((c) => energyCodeStatus(c) === "missing").map((c) => ({ severity: "warning" as const, message: `${c.label}: not met (${c.section}). ${c.reason}`, cite: cite(c.section) })),
+      ...overall.filter((c) => energyCodeStatus(c) === "missing").map((c) => ({ severity: "warning" as const, message: `${c.label}: not met (${c.section}). ${c.reason}`, cite: cite(c.section) })),
       ...units.flatMap((u, i) => [
         ...u.data.issues.map((m) => `${u.label}: ${m}. It counts as not stated.`),
         ...(report.items[i]?.strayClaims ?? []).map((id) => `${u.label}: claims the exception ${id}, which ${label} doesn't have. It isn't used.${set.set.exceptions.length > 0 ? ` It has ${set.set.exceptions.map((e) => e.id).join(", ")}.` : ""}`),
@@ -146,10 +136,10 @@ export const energyCodeCheckCalc = defineCalc({
       occupancy: project.occupancy,
       occupancyAssumed: args.occupancy === undefined,
       units: checked.map(({ data: _data, ...u }) => u),
-      overall: report.overall,
+      overall,
       skipped: args.units ? [] : found.skipped,
       notChecked: set.set.not_checked,
-      tables: { requirements: requirementsTable(checked, printed), openItems: openItemsTable(checked, report.overall, printed), comcheck: comcheckTable(checked) },
+      tables: { requirements: requirementsTable(checked, printed), openItems: openItemsTable(checked, overall, printed), comcheck: comcheckTable(checked) },
     };
     return {
       values: [
@@ -162,7 +152,7 @@ export const energyCodeCheckCalc = defineCalc({
       steps: [
         { label: "Code", detail: `${label}, ${code.chosen === "named" ? "named for this check" : "the project's energy code of record"}.${set.set.source ? ` Read from: ${set.set.source}.` : ""}${set.amendments.map((a) => ` Local change: ${a.text}.`).join("")}`, cite: [] },
         ...all.map(({ u, c }) => ({ label: `${u.label}: ${c.label}`, detail: `${energyCodeStatusText(c)}. ${c.reason} Input: ${c.input}.${c.amendments.map((a) => ` Local change: ${a}.`).join("")}`, cite: cite(c.section) })),
-        ...report.overall.map((c) => ({ label: c.label, detail: `${overallStatusText(c)}. ${c.reason}`, cite: cite(c.section) })),
+        ...overall.map((c) => ({ label: c.label, detail: `${overallStatusText(c)}. ${c.reason}`, cite: cite(c.section) })),
         ...(set.set.not_checked.length > 0 ? [{ label: "Not checked", detail: `${set.set.not_checked.join("; ")}.`, cite: [] }] : []),
         { label: "Review", detail: ENERGY_CODE_REVIEW_NOTE, cite: [] },
       ],

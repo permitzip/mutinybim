@@ -7,13 +7,15 @@
  * licensed review: a licensed engineer has not reviewed this method.
  */
 import { CalcRegistry, evaluateProvisions, loadProvisionSet, parseProvisionSet, PROVISION_SET_POINT, type ProvisionSetInput, type ProvisionSetRow } from "@permitzip/bim-calc";
-import { asElementId, asRevision, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamValue } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamValue, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { contribute, definePack, PackSet, withPackSet } from "@permitzip/bim-kernel/packs";
 import { SPACE_USE_LIBRARY_ID } from "@permitzip/bim-library";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { runPackConformance } from "@permitzip/bim-pack";
 import type { EnergyCodeUnitData, RatedCooling } from "@permitzip/bim-pack-thermal";
 import { ENERGY_CODE_CALCS, ENERGY_CODE_CATALOG_ROW, ENERGY_CODE_SCOPE, energyCodeOptionRule, energyCodeProjectSubject, energyCodeStatus, energyCodeSubject, HVAC_UNIT_VOCABULARY, IECC_2021, MECHANICAL_PACK, type EnergyCodeCheckDetail, type EnergyCodeProject, type EnergyCodeUnitInput, type ServedSpace } from "../src";
+
+import { ENERGY_CODE_READ } from "../src/energy-code/catalog";
 
 type Facts = { readonly [K in Exclude<keyof EnergyCodeUnitData, "cooling" | "exceptions" | "issues">]?: EnergyCodeUnitData[K] extends { readonly value: infer V } | undefined ? V : never };
 const rated = (btuh: number): RatedCooling => ({ kind: "rated", btuh, from: "test" });
@@ -459,6 +461,7 @@ interface BuildingOptions {
   readonly climateZone?: string;
   readonly units?: typeof UNITS;
   /** The energy code of record, as [instrument, edition]. Null: none. */
+  readonly instrument?: string;
   readonly code?: readonly [string, string] | null;
   readonly jurisdiction?: string;
   readonly saved?: readonly ProvisionSetInput[];
@@ -470,7 +473,7 @@ function building(opts: BuildingOptions = {}): ModelState {
     if (!d.ok) throw new Error(d.error.message);
     m = d.model;
   };
-  const record = (key: string, value: string, edition?: string): void => add({ type: "record_determination", determinationId: `det-${key}`, subject: { kind: "model" }, key, value, ...(edition ? { edition, inputs: [{ key: "instrument", value: value.replace(` ${edition}`, "") }] } : {}), reasoning: "Synthetic project", decidedBy: "Test", confidence: "high" } as Command);
+  const record = (key: string, value: string, edition?: string): void => add({ type: "record_determination", determinationId: `det-${key}`, subject: { kind: "model" }, key, value, ...(edition ? { edition, inputs: [{ key: "instrument", value: opts.instrument ?? value.replace(` ${edition}`, "") }] } : {}), reasoning: "Synthetic project", decidedBy: "Test", confidence: "high" } as Command);
   if (opts.code !== null) { const [instrument, edition] = opts.code ?? ["IECC", "2021"]; record("code_of_record.energy", `${instrument} ${edition}`, edition); }
   if (opts.jurisdiction) record("jurisdiction", opts.jurisdiction);
   for (const set of opts.saved ?? []) add({ type: "save_catalog_entry", entry: ENERGY_CODE_CATALOG_ROW.schema.parse({ type: "energy_code", name: set.id, set }) } as Command);
@@ -537,6 +540,73 @@ describe("mech.energy_code_check on four units in zone 4A", () => {
     expect(given({ tonnage: 5 })).toMatchObject({ detail: null, issues: [expect.stringContaining("isn't a value this check reads")] });
     expect(check(building(), { given: { "RTU-9": { ieer: 12 } } }).issues[0]).toContain('"RTU-9", which isn\'t one of the units');
     expect(check(building(), { units: ["RTU-9"] }).detail).toBeNull();
+  });
+
+  it("matches a given by either unique mark or id and refuses duplicate or ambiguous evidence", () => {
+    const m = building({ climateZone: "4A" });
+    const values = { cooling_capacity_btuh: 60_000 };
+    for (const [ref, other] of [["RTU-1", "rtu-1"], ["rtu-1", "RTU-1"]] as const) {
+      expect(statusOf(check(m, { units: [ref], given: { [other]: values } }).detail!, "RTU-1").economizer).toBe("missing");
+    }
+    expect(check(m, { units: ["RTU-1", "rtu-1"] }).detail).toBeNull();
+    expect(check(m, { given: { "RTU-1": values, "rtu-1": values } }).detail).toBeNull();
+    const part = m.elements["rtu-2"];
+    if (part?.kind !== "part") throw new Error("missing RTU-2");
+    const duplicate = { ...m, elements: { ...m.elements, [part.id]: { ...part, mark: "RTU-1" } } };
+    expect(check(duplicate, { given: { "RTU-1": values } }).detail).toBeNull();
+  });
+
+  it("keeps a partial selection or an unrated cooling product from passing a building provision", () => {
+    const units = Object.fromEntries(Array.from({ length: 7 }, (_, i) => ["AC-" + i, UNITS["RTU-1"]!]));
+    const m = building({ climateZone: "4A", units });
+    expect(check(m).detail?.overall[0]?.provided).toBe("no");
+    expect(check(m, { units: ["AC-0"] }).detail?.overall[0]?.provided).toBe("unknown");
+    const partial = building({ climateZone: "4A", units: { "RTU-1": UNITS["RTU-1"]!, "RTU-2": RTU } });
+    expect(check(partial).detail?.overall[0]?.provided).toBe("unknown");
+  });
+
+  it("does not round a rated product across the code threshold", () => {
+    const m = building({ climateZone: "4A", units: { AC: { ...RTU, cooling_capacity_btuh: 53_999.99 } } });
+    expect(statusOf(check(m).detail!, "AC").economizer).toBe("not_required");
+  });
+
+  it("does not allow a matching display name to override a different recorded instrument", () => {
+    expect(check(building({ climateZone: "4A", instrument: "ASHRAE 90.1" })).detail).toBeNull();
+  });
+
+  it("refuses a code read with no evidence of complete catalogue and determination access", () => {
+    const m = building();
+    expect(ENERGY_CODE_READ.run(m, {})).toHaveProperty("refused");
+    expect(ENERGY_CODE_READ.run(m, {}, { holdsAll: (kind) => kind === "determination" })).toHaveProperty("refused");
+    expect(ENERGY_CODE_READ.run(m, {}, { holdsAll: () => true })).toHaveProperty("codes");
+  });
+
+  it("uses the same exclusions for named parts and product types as it does for placed units", () => {
+    const m = building({ climateZone: "4A" });
+    const type = m.elements["test:rtu-1@1"];
+    const part = m.elements["rtu-1"];
+    if (type?.kind !== "part_type" || part?.kind !== "part") throw new Error("missing RTU-1");
+    const definition: PartTypeDefinition = { ...type.definition, connectors: [
+      { id: "chw_in", label: "CWS", domain: "pipe", systemKind: "chilled_water_supply", position: [0, 700, 300], direction: [0, 1, 0], shape: "round", diameter: 76.2, flowDirection: "in" },
+    ] };
+    const water = { ...m, elements: { ...m.elements, [type.id]: { ...type, definition } } };
+    for (const ref of [type.id, part.id, part.mark]) {
+      expect(check(water, { units: [ref] }).issues[0]).toContain("chilled-water");
+    }
+    const removed = { ...m, elements: { ...m.elements, [part.id]: { ...part, phaseDemolished: asElementId("past") } } };
+    expect(check(removed, { units: [part.id] }).detail).toBeNull();
+    const plant = building({ units: { CH: { cooling_capacity_btuh: 99_000 } } });
+    expect(check(plant, { units: ["CH"] }).detail).toBeNull();
+  });
+
+  it("refuses competing jurisdictions instead of selecting amendments by insertion order", () => {
+    const m = building({ climateZone: "4A", jurisdiction: CITY, saved: [CITY_CODE] });
+    const det = m.elements["det-jurisdiction"];
+    if (det?.kind !== "determination") throw new Error("missing place");
+    const second = { ...det, id: asElementId("other-place"), determination: { ...det.determination, value: "Otherville" } };
+    const both = { ...m, elements: { ...m.elements, [second.id]: second } };
+    expect(check(both).issues[0]).toContain("multiple jurisdictions");
+    expect(check(both, { code_basis: CITY_CODE.id }).detail?.code.id).toBe(CITY_CODE.id);
   });
 
   it("checks a part type by its id", () => {
