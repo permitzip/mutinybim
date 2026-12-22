@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { sectionProperties, type SectionPoint } from "@permitzip/bim-kernel";
-import { qty, to, type Quantity } from "@permitzip/bim-units";
+import { qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
 import { z } from "zod";
 import type { WideFlangeSection } from "./sections";
 import { sectionKey } from "./sections-precast";
@@ -33,7 +33,6 @@ const MAX_SIZE_MM = 2000;
 const AGREES_WITHIN = 0.1;
 /** Structural steel, kg/m³. Only checks that a weight and its dimensions belong together. */
 const STEEL_DENSITY = 7850;
-const G = 9.80665;
 
 /** A wide-flange section as its author gives it. */
 export interface WideFlangeDefinition {
@@ -110,10 +109,10 @@ export function sectionDefinitionProblem(def: WideFlangeDefinition): string | nu
   if (def.webThickness >= def.flangeWidth) return `"${name}"'s web is as thick as its flange is wide; check webThickness and flangeWidth`;
   // A number typed in the wrong unit or column shows up as one that doesn't belong to the plates drawn.
   const plates = sectionProperties(wideFlangeOutline(def));
-  const plf = (kgPerM: number) => to(qty("line_load", kgPerM * G, "N/m"), "plf");
+  const plf = (kgPerM: number) => to(qty("line_load", kgPerM * STANDARD_GRAVITY, "N/m"), "plf");
   const kgPerM = (plates.areaMm2 / 1e6) * STEEL_DENSITY;
   const off = (value: number, plate: number) => Math.abs(value - plate) > plate * AGREES_WITHIN;
-  const weight = to(def.weight, "N/m") / G;
+  const weight = to(def.weight, "N/m") / STANDARD_GRAVITY;
   if (off(weight, kgPerM)) return `"${name}"'s dimensions make about ${shown(plf(kgPerM))} lb/ft (${shown(kgPerM)} kg/m) of steel, not the ${shown(plf(weight))} lb/ft (${shown(weight)} kg/m) given; check the dimensions, the weight and their units`;
   const checks = [
     ["area", def.area === undefined ? undefined : to(def.area, "mm2"), plates.areaMm2, "mm²"],
