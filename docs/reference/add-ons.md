@@ -50,7 +50,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Service inline codes | 1 |
 | Services | 8 |
 | Source supplies | 1 |
-| Symbols | 35 |
+| Symbols | 36 |
 | Tag style presets | 1 |
 | View graphics | 2 |
 

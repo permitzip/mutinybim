@@ -4604,10 +4604,10 @@ export default defineScript({
   },
   {
     name: "documents.oneLine",
-    summary: "Creates a static (`diagram`) or live (`live`) one-line/riser diagram view; live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.",
+    summary: "Creates a static (`diagram`) or live (`live`) one-line/riser diagram view. On a one-line, a fused disconnect ends at the fuse unless a downstream branch is drawn. Live mode forwards `compact`, `maxWidthMm`, `sheetIndex`, `sheetCount`, and `sheetNumbers` hints. Returns the view id.",
     signature: "oneLine(ctx: ScriptContext, spec: { name: string; diagram: { title?: string; roots: readonly OneLineNode[]; notes?: readonly string[] }; id?: string } | ({ name: string; live: string; hints?: DiagramHints; id?: string } & DiagramPaginationHints)): string",
-    example: layout(`    const diagram = documents.oneLine(ctx, { name: "E-601 One-line", diagram: { roots: [{ id: "utility", kind: "utility", name: "Utility", children: [{ id: "msb", kind: "switchboard", name: "MSB", ratings: ["800A", "208Y/120V"], children: [{ id: "lp1", kind: "panelboard", name: "LP-1" }] }] }] } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "One-line diagram" });\n    documents.place(ctx, sheet, diagram, { x: units.mm(300), y: units.mm(300) }, 1);`),
-    topics: ["one-line", "single line", "riser diagram", "electrical diagram", "distribution diagram", "controls diagram", "multi-sheet"],
+    example: layout(`    const diagram = documents.oneLine(ctx, { name: "E-601 One-line", diagram: { roots: [{ id: "utility", kind: "utility", name: "Utility", children: [{ id: "msb", kind: "switchboard", name: "MSB", ratings: ["800A", "208Y/120V"], children: [{ id: "ds1", kind: "fused_disconnect", name: "DS-1", children: [{ id: "lp1", kind: "panelboard", name: "LP-1" }] }, { id: "ds2", kind: "fused_disconnect", name: "DS-2" }] }] }] } });\n    const sheet = documents.sheet(ctx, { number: "E-601", name: "One-line diagram" });\n    documents.place(ctx, sheet, diagram, { x: units.mm(300), y: units.mm(300) }, 1);`),
+    topics: ["one-line", "single line", "fused disconnect", "riser diagram", "electrical diagram", "distribution diagram", "controls diagram", "multi-sheet"],
   },
   {
     name: "documents.detailLibrary",
