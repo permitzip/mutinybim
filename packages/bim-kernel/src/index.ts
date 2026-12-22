@@ -363,7 +363,7 @@ export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
-export { hasMergeResolutionValue, mergeResolutionInputSchema } from "./branches/merge-types";
+export { hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, mergeResolutionInputSchema, mergeResolutionsInputSchema } from "./branches/merge-types";
 export { threeWayMerge, resolveThreeWayMerge, landMergePart, mergeParts, partDeltaDigest } from "./branches/merge";
 export type {
   ConnectionChanges,
