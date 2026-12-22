@@ -15,7 +15,7 @@ export function partOf(elements: Elements, id: string): PartInstance | null {
 }
 
 // Kernel edits replace the immutable members array. Reuse its exact endpoint
-// index for large circuits instead of scanning all devices for each device.
+// index for large service links instead of scanning every member for each lookup.
 const memberIndex = new WeakMap<ServiceLink["members"], Map<string, Set<string>>>();
 
 /** Does the service link list the part, optionally at this exact connector? */
