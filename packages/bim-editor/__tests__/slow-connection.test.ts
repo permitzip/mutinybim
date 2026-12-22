@@ -3,6 +3,7 @@
  * for an answer. Giving up starts it over from its first byte, so with one
  * fixed wait the model never opened: the page connected again without end.
  */
+import { connectionProblem, modelArriving, statusBadge } from '../src/editor/operator-messages'
 import { ModelSession, STALE_CONNECTION_MS, STALE_CONNECTION_MAX_MS } from '../src/editor/model-session'
 
 const LIVENESS_CHECK_MS = 5000
@@ -112,4 +113,15 @@ it('keeps a progressing welcome alive and reconnects when the last part never co
   await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 3 * LIVENESS_CHECK_MS)
   expect(sockets).toHaveLength(2)
   stop()
+})
+
+it('shows download progress and the connected wait without hiding pending edits', () => {
+  const save = { pending: 0, retrying: 0, message: null }
+  for (const status of ['connecting', 'catching_up'] as const) {
+    expect(statusBadge(status, save, modelArriving(0.42))).toEqual({ label: 'Loading the model: 42%', tone: 'busy' })
+    expect(statusBadge(status, save, connectionProblem('waiting'))).toEqual({ label: 'Still waiting for the model', tone: 'busy' })
+    expect(statusBadge(status, { ...save, unconfirmed: true, message: 'Keep this tab open' }, modelArriving(0.42))).toEqual({ label: 'Keep this tab open', tone: 'warn' })
+  }
+  expect(statusBadge('catching_up', { ...save, pending: 1 }, modelArriving(0.42)).label).toContain('kept on this computer')
+  expect(statusBadge('offline', save, modelArriving(0.42)).label).toContain('Reconnecting')
 })

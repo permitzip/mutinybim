@@ -117,6 +117,11 @@ export function statusBadge(
   if (status === 'read_only') return { label: 'View only — live editing not connected', tone: 'muted' }
   if (problem?.kind === 'no_model') return { label: "View only — live editing isn't set up yet", tone: 'muted' }
   if (status === 'denied' || (problem?.kind === 'no_access' && status !== 'live')) return { label: 'No access to edit this model', tone: 'warn' }
+  // An open socket may still be receiving its first snapshot. Keep any unsaved-edit warning first.
+  if ((status === 'connecting' || status === 'catching_up') && (problem?.kind === 'loading' || problem?.kind === 'waiting')) {
+    if (save.unconfirmed && save.message) return { label: save.message, tone: 'warn' }
+    return { label: save.pending > 0 ? `${problem.title} · ${edits(save.pending)} kept on this computer` : problem.title, tone: 'busy' }
+  }
   // Had the model and lost the line (offline), or got the line back and is replaying (catching_up).
   const lostLine = status === 'offline' || (status === 'catching_up' && problem !== null)
   if (lostLine) {
@@ -127,7 +132,6 @@ export function statusBadge(
   }
   if (problem?.kind === 'device_offline') return { label: offlineLabel(save.pending), tone: 'warn' }
   if (problem?.kind === 'quiet') return { label: 'Checking the connection…', tone: 'busy' }
-  if (problem?.kind === 'loading') return { label: problem.title, tone: 'busy' }
   if (problem && status !== 'live') return { label: 'Not connected', tone: 'warn' }
   if (problem) return { label: problem.title, tone: 'warn' }
   if (editPaused === MODEL_VIEW_ONLY) return { label: save.pending ? 'View only · checking earlier changes' : MODEL_VIEW_ONLY, tone: 'muted' }
