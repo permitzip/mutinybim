@@ -15,7 +15,7 @@ import { leaderPrimitives, leaderPrims } from "./annotations";
  */
 export interface TextBlock {
   readonly itemId: string;
-  /** Authored notes print literally. Older calculation scenes omit this marker. */
+  /** Distinguish authored notes from field tables. Older scenes omit this marker. */
   readonly sourceShape?: "text" | "field_block";
   /** Box top-left, paper mm. */
   readonly origin: Vec2;
