@@ -1,4 +1,4 @@
-import { lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { portInfo, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
@@ -146,14 +146,22 @@ function rooftopPortContact(ctx: RuleContext, run: BimElement, pair: PairResult)
   const point = run[end];
   const z = levelElevation(elements, run.levelId) + point.z;
   const next = elements[link.elementId];
-  const atPort = (part: BimElement | undefined) => part?.kind === "part" && !part.planned &&
-    ctx.body(part.id)?.kind === "equipment" &&
-    Math.abs(levelElevation(elements, part.levelId) + part.offsetMm - z) <= SERVICE_OVERLAP_EPS_MM;
+  // An equipment base can be at this height even after someone moved or
+  // rotated the unit away from the riser. Check the actual connected face.
+  const atPort = (ref: PortRef, fromId: string, fromPort: string): boolean => {
+    const part = elements[ref.elementId];
+    if (part?.kind !== "part" || part.planned || ctx.body(part.id)?.kind !== "equipment" ||
+        !ctx.coexists(run.id, part.id)) return false;
+    const port = portInfo(elements, ref);
+    return !!port && port.link?.elementId === fromId && port.link.port === fromPort &&
+      port.direction.z < -0.999 && Math.hypot(port.position.x - point.x, port.position.y - point.y,
+        levelElevation(elements, part.levelId) + port.position.z - z) <= SERVICE_OVERLAP_EPS_MM;
+  };
   const connected = next?.kind === "run_fitting" && next.fittingType === "transition"
-    ? next.ports.some(p => p.link && atPort(elements[p.link.elementId]) &&
+    ? next.ports.some(p => p.link && atPort(p.link, next.id, p.id) &&
         Math.hypot(p.position.x - point.x, p.position.y - point.y,
           levelElevation(elements, next.levelId) + p.position.z - z) <= SERVICE_OVERLAP_EPS_MM)
-    : atPort(next);
+    : atPort(link, run.id, end);
   return connected && ctx.surfacesAt(point.x, point.y).some(s =>
     s.elementId === pair.other.elementId && Math.abs(s.bottom - z) <= SERVICE_OVERLAP_EPS_MM);
 }

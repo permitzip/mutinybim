@@ -54,7 +54,7 @@ describe("routed services at a native roof", () => {
   });
 
   it("allows a riser to end at a rooftop unit but still checks a gap or a penetration", () => {
-    const atUnit = (offsetMm: number) => {
+    const atUnit = (offsetMm: number, moved = false) => {
       const m = roofWing();
       m.placeRtu("rtu", { x: 20 * FT, y: 20 * FT }, offsetMm);
       withUpgradePolicy(() => true, () => m.ok({
@@ -63,10 +63,15 @@ describe("routed services at a native roof", () => {
         from: { kind: "part", partId: "rtu", connectorId: "supply" },
         points: [{ x: 20 * FT - 400, y: 20 * FT }, { x: 30 * FT, y: 20 * FT }],
       }));
+      // A stale link after moving equipment does not make a hole in the roof.
+      const unit = m.head.elements.rtu;
+      if (unit?.kind !== "part") throw new Error("Missing rooftop unit");
+      if (moved) m.put({ ...unit, position: { ...unit.position, x: unit.position.x + 2 * FT } });
       return engineFor(m.head).check({ config: config(), onlyRules: ["clash-hard", "clash-soft"] })
         .filter(f => f.elementIds.includes("roof-wing")).map(f => f.rule);
     };
     expect(atUnit(0)).toEqual([]);
+    expect(atUnit(0, true)).toEqual(["clash-soft"]);
     expect(atUnit(-IN)).toEqual(["clash-soft"]);
     expect(atUnit(4 * IN)).toEqual(["clash-hard"]);
   });
