@@ -186,7 +186,7 @@ function readSpaceThermalLoads(
       cfmSum += cfmVal;
       hasCfm = true;
       if (savedAirflowIsOutOfDate(lp)) supplyOutOfDate = true;
-      const basis = savedAirflowBasis(lp.values);
+      const basis = savedAirflowBasis(lp);
       if (basis) airflowBases.push(basis);
     }
   }

@@ -13,6 +13,7 @@ import {
   asElementId,
   asRevision,
   commandSchema,
+  executeCommand,
   setBagChannel,
   type BimElement,
   type Command,
@@ -28,8 +29,8 @@ import {
   type Wall,
   type Zone,
 } from '@permitzip/bim-kernel'
-import { THERMAL_LOAD_CHANNELS, mechanicalStarterTypes } from '@permitzip/bim-pack-mechanical'
-import { savedAirflowBasis } from '@permitzip/bim-pack-thermal'
+import { THERMAL_LOAD_CHANNELS, mechanicalStarterTypes, renderHvacLoadsTable } from '@permitzip/bim-pack-mechanical'
+import { savedAirflowBasis, thermalLoadBag } from '@permitzip/bim-pack-thermal'
 import {
   ThermalLoadsPanel,
   buildThermalLoadCommands,
@@ -215,13 +216,32 @@ describe('room supply airflow', () => {
     const [command] = buildThermalLoadCommands(model, snapshot)
     if (command?.type !== 'create_load') throw new Error('expected create_load')
     expect(command.loads[0]!.source).toEqual({ kind: 'calc', ref: 'thermal-loads:summer-0.4-rtu' })
-    expect(savedAirflowBasis(command.loads[0]!.values)?.coolingSupplyDeltaTC).toBeCloseTo(11.1, 6)
+    expect(savedAirflowBasis(command.loads[0]!)?.coolingSupplyDeltaTC).toBeCloseTo(11.1, 6)
 
     const row = snapshot.spaces[0]!
     const { airflowBasis: _, ...solved } = row.preview
     const [native] = buildThermalLoadCommands(model, { ...snapshot, spaces: [{ ...row, preview: { ...solved, engine: 'energyplus_native' } }] })
     if (native?.type !== 'create_load') throw new Error('expected create_load')
     expect(native.loads[0]!.source).toEqual({ kind: 'calc', ref: 'thermal:energyplus_native:summer-0.4-rtu' })
+  })
+
+  it('replaces the loads and airflow another tool saved for the room, so every reader sees the new ones', () => {
+    const native = thermalLoadBag({ coolingSensibleW: 9000, coolingLatentW: 1000, coolingTotalW: 10_000, heatingTotalW: 8000, supplyAirflowM3PerS: 0.9 })
+    const saved: LoadPointElement = {
+      ...rec('lp-native'), kind: 'load_point', connectionType: '', anchor: { kind: 'space', id: asElementId('sp-101') },
+      basis: 'calc', source: { kind: 'calc', ref: 'thermal:energyplus_native:abc' }, values: native,
+    }
+    const model = modelWith(LEVEL_1, RICHMOND_SITE, room(), saved)
+    const snapshot = computeThermalPanelSnapshot(model, 'summer-0.4-rtu')
+    const [edit] = buildThermalLoadCommands(model, snapshot)
+    if (!edit) throw new Error('expected an edit')
+    const result = executeCommand(model, edit)
+    if (!result.ok) throw new Error(result.error.message)
+    const preview = snapshot.spaces[0]!.preview
+    const reread = computeThermalPanelSnapshot(result.model, 'summer-0.4-rtu').spaces[0]!.persisted
+    expect(reread).toMatchObject({ coolingTotalBtuh: preview.coolingTotalBtuh, heatingTotalBtuh: preview.heatingTotalBtuh, supplyCfm: preview.supplyCfm })
+    const printed = renderHvacLoadsTable(result.model, { kind: 'model' }).text
+    expect(printed).toContain(` | ${new Intl.NumberFormat('en-US').format(preview.supplyCfm)} | `)
   })
 
   it('shows an old saved airflow as out of date until the loads are saved again', () => {

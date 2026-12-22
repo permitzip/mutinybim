@@ -14,7 +14,7 @@ import {
   Wind,
   X,
 } from 'lucide-react'
-import { convert, measure, measureIn } from '@permitzip/bim-units'
+import { convert, measureIn } from '@permitzip/bim-units'
 import {
   asElementId,
   bagChannel,
@@ -25,8 +25,6 @@ import {
   extractModelAnalyticalBoundaries,
   loadAnchorOf,
   resolveBlockTableScheduleView,
-  setBagChannel,
-  setBagMeasure,
   siteBarometricPressurePa,
   siteElevationMm,
   siteOf,
@@ -39,7 +37,6 @@ import {
   type SiteDesignCondition,
   type Space,
   type SpaceAnalyticalBoundaries,
-  type TypedCustomChannel,
 } from '@permitzip/bim-kernel'
 import {
   THERMAL_LOAD_CHANNELS,
@@ -56,7 +53,7 @@ import {
   outOfDateAirflowMessage,
   roomSupplyAirflow,
   savedAirflowIsOutOfDate,
-  setAirflowBasis,
+  thermalLoadBag,
   type ThermalAirflowBasis,
 } from '@permitzip/bim-pack-thermal'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
@@ -145,8 +142,6 @@ export const DEFAULT_THERMAL_DESIGN_CONDITIONS: readonly SiteDesignCondition[] =
 const FALLBACK_SUMMER_CONDITION: SiteDesignCondition = DEFAULT_THERMAL_DESIGN_CONDITIONS[0]!
 const FALLBACK_WINTER_CONDITION: SiteDesignCondition = DEFAULT_THERMAL_DESIGN_CONDITIONS[2]!
 
-/** Maximum numeric value accepted by kernel `customQuantitySchema`. */
-const MAX_CUSTOM_QUANTITY_VALUE = 1_000_000
 
 /** Baseline ASHRAE 90.1 / Fundamentals fallback assumptions for deterministic design-day preview. */
 const DEFAULT_EXTERIOR_WALL_U_SI = 0.45 // W/(m²·K) (~R-13)
@@ -1047,21 +1042,16 @@ export function computeThermalPanelSnapshot(
   }
 }
 
-function setThermalChannelSafe(bag: QuantityBag | undefined, channel: TypedCustomChannel, btuh: number): QuantityBag {
-  const m = measure('thermal_power', Math.max(0, btuh), 'Btu/h')
-  if (Math.abs(btuh) <= MAX_CUSTOM_QUANTITY_VALUE) {
-    return setBagChannel(bag, channel, m)
-  }
-  return setBagMeasure(bag, channel.name, m, 'MBH', channel.add)
-}
-
 function buildThermalBag(loads: SpaceThermalLoads): QuantityBag {
-  let bag: QuantityBag = loads.supplyCfm > 0 ? { cfm: loads.supplyCfm } : {}
-  bag = setThermalChannelSafe(bag, THERMAL_LOAD_CHANNELS.coolingSensible, loads.coolingSensibleBtuh)
-  bag = setThermalChannelSafe(bag, THERMAL_LOAD_CHANNELS.coolingLatent, loads.coolingLatentBtuh)
-  bag = setThermalChannelSafe(bag, THERMAL_LOAD_CHANNELS.coolingTotal, loads.coolingTotalBtuh)
-  bag = setThermalChannelSafe(bag, THERMAL_LOAD_CHANNELS.heatingTotal, loads.heatingTotalBtuh)
-  return loads.airflowBasis ? setAirflowBasis(bag, loads.airflowBasis) : bag
+  const watts = (btuh: number): number => convert(Math.max(0, btuh), 'Btu/h', 'W')
+  return thermalLoadBag({
+    coolingSensibleW: watts(loads.coolingSensibleBtuh),
+    coolingLatentW: watts(loads.coolingLatentBtuh),
+    coolingTotalW: watts(loads.coolingTotalBtuh),
+    heatingTotalW: watts(loads.heatingTotalBtuh),
+    supplyAirflowM3PerS: convert(loads.supplyCfm, 'cfm', 'm3/s'),
+    ...(loads.airflowBasis ? { airflowBasis: loads.airflowBasis } : {}),
+  })
 }
 
 /**

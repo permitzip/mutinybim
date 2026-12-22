@@ -2,7 +2,6 @@
 
 import { bagChannel, setBagChannel, type LoadPointElement, type QuantityBag, type TypedCustomChannel } from "@permitzip/bim-kernel";
 import { measure, measureIn } from "@permitzip/bim-units";
-import type { ThermalAirflowBasis } from "./solver/types";
 
 /**
  * How a room's saved load record says where its supply airflow came from.
@@ -32,7 +31,7 @@ export interface SavedAirflowBasis {
 const roundTo = (v: number, step: number): number => Math.round(v * step) / step;
 
 /** Adds how the airflow was sized to a room's load record. */
-export function setAirflowBasis(bag: QuantityBag, basis: SavedAirflowBasis | ThermalAirflowBasis): QuantityBag {
+export function setAirflowBasis(bag: QuantityBag, basis: SavedAirflowBasis): QuantityBag {
   const watts = (w: number) => measure("thermal_power", Math.max(0, Math.min(1_000_000, roundTo(w, 100))), "W");
   const kelvin = (k: number) => measure("temperature_delta", roundTo(k, 10_000), "K");
   let out = setBagChannel(bag, THERMAL_AIRFLOW_CHANNELS.roomCoolingSensible, watts(basis.roomCoolingSensibleW));
@@ -41,8 +40,30 @@ export function setAirflowBasis(bag: QuantityBag, basis: SavedAirflowBasis | The
   return setBagChannel(out, THERMAL_AIRFLOW_CHANNELS.heatingSupplyDeltaT, kelvin(basis.heatingSupplyDeltaTC));
 }
 
-/** How a saved airflow was sized, or `null` when the record does not say. */
-export function savedAirflowBasis(bag: QuantityBag | undefined): SavedAirflowBasis | null {
+/**
+ * Sources whose airflow comes from the room load rule and is saved with how it
+ * was sized: the reference engine and the loads panel. Their airflow could
+ * count the outdoor air's load before the rule changed. EnergyPlus zone sizing
+ * never did, so its records stay current, and a typed airflow is the author's
+ * own.
+ */
+const ROOM_LOAD_SOURCES = ["thermal:ashrae_design_day_reference:", "thermal:ashrae-design-day:", "thermal-loads:"] as const;
+
+type SavedLoad = Partial<Pick<LoadPointElement, "basis" | "source" | "values">>;
+
+const fromRoomLoad = (load: SavedLoad): boolean => {
+  const source = load.basis === "calc" ? load.source : undefined;
+  return source?.kind === "calc" && ROOM_LOAD_SOURCES.some((prefix) => source.ref.startsWith(prefix));
+};
+
+/**
+ * How a saved airflow was sized, or `null` when the record does not say. An
+ * edit merges values, so a record EnergyPlus wrote over a reference result
+ * still holds the old channels: they are not the basis of its airflow.
+ */
+export function savedAirflowBasis(load: SavedLoad): SavedAirflowBasis | null {
+  if (!fromRoomLoad(load)) return null;
+  const bag = load.values;
   const cooling = bagChannel(bag, THERMAL_AIRFLOW_CHANNELS.roomCoolingSensible);
   const heating = bagChannel(bag, THERMAL_AIRFLOW_CHANNELS.roomHeating);
   const coolingDelta = bagChannel(bag, THERMAL_AIRFLOW_CHANNELS.coolingSupplyDeltaT);
@@ -56,19 +77,9 @@ export function savedAirflowBasis(bag: QuantityBag | undefined): SavedAirflowBas
   };
 }
 
-/**
- * Sources whose airflow could count the outdoor air's load: the reference
- * engine and the loads panel before room airflow left it out. EnergyPlus zone
- * sizing never did, so its records stay current, and a typed airflow is the
- * author's own.
- */
-const OLD_AIRFLOW_SOURCES = ["thermal:ashrae_design_day_reference:", "thermal:ashrae-design-day:", "thermal-loads:"] as const;
-
 /** True when a saved room airflow could count the outdoor air's load, so it must be calculated again. */
-export function savedAirflowIsOutOfDate(load: Pick<LoadPointElement, "basis" | "source" | "values">): boolean {
-  if (load.basis !== "calc" || load.source?.kind !== "calc") return false;
-  const ref = load.source.ref;
-  return OLD_AIRFLOW_SOURCES.some((prefix) => ref.startsWith(prefix)) && savedAirflowBasis(load.values) === null;
+export function savedAirflowIsOutOfDate(load: SavedLoad): boolean {
+  return fromRoomLoad(load) && savedAirflowBasis(load) === null;
 }
 
 /** "2 of 7 room airflows are out of date. …": what to tell a person, and what to do next. */

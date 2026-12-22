@@ -5,7 +5,7 @@
  * A saved room load says how its airflow was sized, so an airflow saved while
  * room airflow could still count the outdoor air's load is told apart.
  */
-import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type LoadPointElement, type ModelState } from "@permitzip/bim-kernel";
+import { asElementId, asRevision, channelValueIn, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type LoadPointElement, type ModelState } from "@permitzip/bim-kernel";
 import {
   AnalyticalDesignDaySolver,
   buildThermalLoadWritebackCommands,
@@ -13,7 +13,10 @@ import {
   outOfDateAirflowMessage,
   savedAirflowBasis,
   savedAirflowIsOutOfDate,
+  thermalLoadBag,
+  THERMAL_WRITEBACK_CHANNELS,
   type EpJsonCompileOptions,
+  type ThermalSolveResult,
 } from "../src";
 
 const ROOM = asElementId("sp-1");
@@ -45,12 +48,29 @@ describe("saved room airflow", () => {
     const model = oneRoom();
     const solved = await new AnalyticalDesignDaySolver().solve({ model, supplyAirDeltaTC: 8, supplyAirHeatingDeltaTC: 15 });
     const saved = loadPoint(apply(model, buildThermalLoadWritebackCommands(model, solved)));
-    const basis = savedAirflowBasis(saved.values);
+    const basis = savedAirflowBasis(saved);
     expect(basis).toMatchObject({ coolingSupplyDeltaTC: 8, heatingSupplyDeltaTC: 15 });
     // The saved coil load holds the outdoor air; the room's own load does not.
     expect(basis?.roomCoolingSensibleW).toBeGreaterThan(0);
     expect(basis?.roomCoolingSensibleW).toBeLessThan(solved.spaces[0]?.coolingSensibleW ?? 0);
     expect(savedAirflowIsOutOfDate(saved)).toBe(false);
+  });
+
+  it("is not described by channels a reference result left behind when EnergyPlus writes over it, and the second save is no change", async () => {
+    const model = oneRoom();
+    const solved = await new AnalyticalDesignDaySolver().solve({ model });
+    const first = apply(model, buildThermalLoadWritebackCommands(model, solved));
+    const native: ThermalSolveResult = { ...solved, engine: "energyplus_native", spaces: solved.spaces.map(({ airflowBasis: _, ...s }) => ({ ...s, supplyAirflowM3PerS: 0.5 })) };
+    const second = apply(first, buildThermalLoadWritebackCommands(first, native));
+    expect(channelValueIn(loadPoint(second).values, THERMAL_WRITEBACK_CHANNELS.supplyAirflow)).toBe(0.5);
+    expect(savedAirflowBasis(loadPoint(second))).toBeNull();
+    expect(savedAirflowIsOutOfDate(loadPoint(second))).toBe(false);
+    expect(buildThermalLoadWritebackCommands(second, native)).toEqual([]);
+  });
+
+  it("holds a load over 1 MW whole", () => {
+    const bag = thermalLoadBag({ coolingSensibleW: 1_500_000, coolingLatentW: 0, coolingTotalW: 1_500_000, heatingTotalW: 0, supplyAirflowM3PerS: 100 });
+    expect(channelValueIn(bag, THERMAL_WRITEBACK_CHANNELS.coolingTotal)).toBe(1_500_000);
   });
 
   it("is out of date when the calculation or the loads panel saved it without them", () => {

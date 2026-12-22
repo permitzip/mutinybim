@@ -28,7 +28,7 @@ describe("Showcase M-301: design-day loads worked from the model", () => {
       if (!lp) throw new Error(`no saved load for ${room.spaceId}`);
       expect(lp.values.cfm).toBeCloseTo(convert(room.supplyAirflowM3PerS, "m3/s", "cfm"), 1);
       expect(savedAirflowIsOutOfDate(lp)).toBe(false);
-      expect(savedAirflowBasis(lp.values)?.coolingSupplyDeltaTC).toBeCloseTo(11.1, 5);
+      expect(savedAirflowBasis(lp)?.coolingSupplyDeltaTC).toBeCloseTo(11.1, 5);
     }
   });
 

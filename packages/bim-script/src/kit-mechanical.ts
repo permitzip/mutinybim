@@ -35,7 +35,7 @@ import {
   type SystemKind,
   type UnitSystem,
 } from "@permitzip/bim-kernel";
-import { setAirflowBasis } from "@permitzip/bim-pack-thermal";
+import { thermalLoadBag } from "@permitzip/bim-pack-thermal";
 import { convert, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues } from "./output";
@@ -1816,28 +1816,22 @@ export const mechanical = {
         const spaceId = typeof row.spaceId === "string" ? row.spaceId : null;
         if (!spaceId) continue;
         const num = typeof row.number === "string" && row.number ? row.number : spaceId;
-        const coolS = typeof row.coolingSensibleBtuh === "number" ? row.coolingSensibleBtuh : 0;
-        const coolL = typeof row.coolingLatentBtuh === "number" ? row.coolingLatentBtuh : 0;
         const coolT = typeof row.coolingTotalBtuh === "number" ? row.coolingTotalBtuh : 0;
         const heatT = typeof row.heatingTotalBtuh === "number" ? row.heatingTotalBtuh : 0;
-        const cfm = typeof row.supplyCfm === "number" ? row.supplyCfm : 0;
-        const roomCool = typeof row.roomCoolingSensibleBtuh === "number" ? row.roomCoolingSensibleBtuh : 0;
-        const roomHeat = typeof row.roomHeatingBtuh === "number" ? row.roomHeatingBtuh : 0;
-        const loads: QuantityBag = {
-          ...(cfm > 0 ? { cfm } : {}),
-          custom: [
-            { name: "hvac.cooling_sensible", unit: "W", value: Math.round(coolS * 0.29307107 * 100) / 100, add: "sum" },
-            { name: "hvac.cooling_latent", unit: "W", value: Math.round(coolL * 0.29307107 * 100) / 100, add: "sum" },
-            { name: "hvac.cooling_total", unit: "W", value: Math.round(coolT * 0.29307107 * 100) / 100, add: "sum" },
-            { name: "hvac.heating_total", unit: "W", value: Math.round(heatT * 0.29307107 * 100) / 100, add: "sum" },
-          ],
-        };
+        const watts = (key: string): number => (typeof row[key] === "number" ? convert(row[key], "Btu/h", "W") : 0);
         // The room's own loads and the assumed supply air say how the airflow was sized, so a reader knows it is current.
-        const values = setAirflowBasis(loads, {
-          roomCoolingSensibleW: roomCool * 0.29307107,
-          roomHeatingW: roomHeat * 0.29307107,
-          coolingSupplyDeltaTC: (val("supply_delta_t_f") * 5) / 9,
-          heatingSupplyDeltaTC: (val("heating_supply_delta_t_f") * 5) / 9,
+        const values = thermalLoadBag({
+          coolingSensibleW: watts("coolingSensibleBtuh"),
+          coolingLatentW: watts("coolingLatentBtuh"),
+          coolingTotalW: watts("coolingTotalBtuh"),
+          heatingTotalW: watts("heatingTotalBtuh"),
+          supplyAirflowM3PerS: typeof row.supplyCfm === "number" ? convert(row.supplyCfm, "cfm", "m3/s") : 0,
+          airflowBasis: {
+            roomCoolingSensibleW: watts("roomCoolingSensibleBtuh"),
+            roomHeatingW: watts("roomHeatingBtuh"),
+            coolingSupplyDeltaTC: (val("supply_delta_t_f") * 5) / 9,
+            heatingSupplyDeltaTC: (val("heating_supply_delta_t_f") * 5) / 9,
+          },
         });
         const source = { kind: "calc" as const, ref: "thermal:ashrae_design_day_reference:script" };
         const note = `Design-day HVAC loads (${String(row.peakCoolingConditionId ?? "summer")}): ${Math.round(coolT)} Btu/h cool / ${Math.round(heatT)} Btu/h heat`.slice(0, 200);

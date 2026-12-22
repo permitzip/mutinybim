@@ -4,7 +4,9 @@ import {
   asElementId,
   canonicalJson,
   isKnownLoadService,
+  mergeBags,
   setBagChannel,
+  setBagMeasure,
   type Command,
   type ElementId,
   type LoadPointElement,
@@ -21,7 +23,7 @@ import {
   type ThermalSolveResult,
   type ThermalSpaceLoadResult,
 } from "./solver/types";
-import { setAirflowBasis } from "./load-record";
+import { setAirflowBasis, type SavedAirflowBasis } from "./load-record";
 
 /**
  * Deterministic `load_point` writeback for calculated thermal loads
@@ -69,22 +71,32 @@ function round2(v: number): number {
   return Object.is(r, -0) ? 0 : r;
 }
 
-function clampCustomValue(v: number): number {
-  if (!Number.isFinite(v)) return 0;
-  return Math.max(-1_000_000, Math.min(1_000_000, v));
-}
+/** What a room's load record holds: its coil loads, its airflow and, when known, how the airflow was sized. */
+export type RoomLoadRecord = Pick<SolvedThermalSpaceLoadResult, "coolingSensibleW" | "coolingLatentW" | "coolingTotalW" | "heatingTotalW" | "supplyAirflowM3PerS"> & {
+  readonly airflowBasis?: SavedAirflowBasis;
+};
 
-function buildThermalQuantityBag(space: SolvedThermalSpaceLoadResult): QuantityBag {
-  let bag: QuantityBag = {};
-  const cfm = round2(Math.max(0, convert(space.supplyAirflowM3PerS, "m3/s", "cfm")));
-  if (cfm > 0) bag = { ...bag, cfm: Math.min(1_000_000, cfm) };
+/** A saved value holds at most this many of its unit, so a larger load is saved in kW. */
+const MAX_SAVED_VALUE = 1_000_000;
 
-  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.coolingSensible, measure("thermal_power", clampCustomValue(space.coolingSensibleW), "W"));
-  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.coolingLatent, measure("thermal_power", clampCustomValue(space.coolingLatentW), "W"));
-  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.coolingTotal, measure("thermal_power", clampCustomValue(space.coolingTotalW), "W"));
-  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.heatingTotal, measure("thermal_power", clampCustomValue(space.heatingTotalW), "W"));
-  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.supplyAirflow, measure("flow_air", Math.max(0, space.supplyAirflowM3PerS), "m3/s"));
-  return space.airflowBasis ? setAirflowBasis(bag, space.airflowBasis) : bag;
+/**
+ * The values of a room's calculated load record. Every tool that saves room
+ * loads writes these same channels: an edit merges by name, so a tool with its
+ * own names would leave the last tool's loads in place for every reader.
+ */
+export function thermalLoadBag(room: RoomLoadRecord): QuantityBag {
+  const airflow = Math.max(0, room.supplyAirflowM3PerS);
+  let bag: QuantityBag = { cfm: Math.min(MAX_SAVED_VALUE, round2(convert(airflow, "m3/s", "cfm"))) };
+  const load = (channel: TypedCustomChannel, watts: number): void => {
+    const value = measure("thermal_power", Number.isFinite(watts) ? watts : 0, "W");
+    bag = Math.abs(watts) <= MAX_SAVED_VALUE ? setBagChannel(bag, channel, value) : setBagMeasure(bag, channel.name, value, "kW", channel.add);
+  };
+  load(THERMAL_WRITEBACK_CHANNELS.coolingSensible, room.coolingSensibleW);
+  load(THERMAL_WRITEBACK_CHANNELS.coolingLatent, room.coolingLatentW);
+  load(THERMAL_WRITEBACK_CHANNELS.coolingTotal, room.coolingTotalW);
+  load(THERMAL_WRITEBACK_CHANNELS.heatingTotal, room.heatingTotalW);
+  bag = setBagChannel(bag, THERMAL_WRITEBACK_CHANNELS.supplyAirflow, measure("flow_air", airflow, "m3/s"));
+  return room.airflowBasis ? setAirflowBasis(bag, room.airflowBasis) : bag;
 }
 
 function buildThermalSource(result: ThermalSolveResult): LoadSource {
@@ -154,7 +166,8 @@ function sameWritebackState(
   if (existing.note !== nextNote) return false;
   if (nextService !== undefined && existing.service !== nextService) return false;
   if (existing.source?.kind !== nextSource.kind || existing.source?.ref !== nextSource.ref) return false;
-  return canonicalJson(existing.values) === canonicalJson(nextValues);
+  // An edit merges onto the saved values, so channels another tool left there are no difference.
+  return canonicalJson(mergeBags(existing.values, nextValues)) === canonicalJson(existing.values);
 }
 
 /**
@@ -197,7 +210,7 @@ export function planThermalLoadWriteback(
     }
 
     const loadId = thermalLoadPointId(space.spaceId, idPrefix);
-    const values = buildThermalQuantityBag(space);
+    const values = thermalLoadBag(space);
     const mark = buildSpaceMark(model, space.spaceId);
     const note = buildSpaceNote(space);
     const existing = model.elements[loadId];
