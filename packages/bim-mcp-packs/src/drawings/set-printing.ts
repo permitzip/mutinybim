@@ -21,6 +21,7 @@ import { addRevisionCommand, nextRevisionNumber, sheetWithRevision } from "@perm
 import { issueSummarySchema, type IssueCheckResult, type IssueSetInput, type IssueSetResult, type IssueSummary, type PrintSetResult, type SetHistory } from "@permitzip/bim-editor/contracts/bim/drawing-set-results";
 import { issueHoldsForSheets } from "@permitzip/bim-kernel/questions";
 import { editIdempotencyKey, type BimCaller, type Extra } from "../runtime";
+import { sessionImages } from "../views/capabilities";
 import type { AgentSheetTitle } from "../views/sheet-title";
 import type { BlockSnapshotStore } from "./block-snapshots";
 import type { DrawingSetFiles, IssuedSheetRecorder, LinkedBackgroundsFor } from "./capabilities";
@@ -138,13 +139,16 @@ export async function printDrawingSet(ctx: DrawingSetContext, open: OpenSession,
     const { sheets, missing } = resolveSetSheets(model, input.sheets);
     if (missing.length > 0) return `No sheet ${missing.map((m) => `"${m}"`).join(", ")} in this model. List views and sheets first.`;
     if (sheets.length === 0) return "This model has no sheets to print yet.";
+    if (ctx.signal?.aborted) return SETS_STOPPED;
     const { opts, missing: backgroundsMissing } = await drawOptions(ctx, model, sheets);
+    s.requireOpen();
+    if (ctx.signal?.aborted) return SETS_STOPPED;
     const snapshotSha256 = sha256(canonicalJson({ modelId: model.modelId, revision: model.revision }));
     const titleText = input.title ?? `${[ctx.title.projectNumber, ctx.title.projectName].filter(Boolean).join(" ") || ctx.modelId} drawing set`;
     const { set, digests } = await (ctx.drawings ?? savedDrawingsHere).drawingSet(model, {
       purpose: "print", fontDir: ctx.noteFontsDir,
       set: { ...opts, sheets: sheets.map((sh) => sh.id), title: titleText, renderer: ctx.renderer, snapshotSha256 },
-    }, { images: ctx.images, ...(ctx.signal ? { signal: ctx.signal } : {}) });
+    }, { images: sessionImages(ctx.images, s, ctx.signal), ...(ctx.signal ? { signal: ctx.signal } : {}) });
     s.requireOpen();
     return { set, model, digests, backgroundsMissing };
   }).catch(refusedDrawing);
@@ -183,10 +187,22 @@ export async function printDrawingSet(ctx: DrawingSetContext, open: OpenSession,
 }
 
 /** The sheets as they draw now against the last set print. */
-async function printCheck(ctx: DrawingSetContext, model: ModelState, sheets: readonly Sheet[], signal?: AbortSignal): Promise<PrintComparison> {
+async function printCheck(ctx: DrawingSetContext, model: ModelState, sheets: readonly Sheet[], session: Partial<Pick<AgentSession, "requireOpen">>, purpose: "check" | "issue"): Promise<PrintComparison> {
+  // An issue keeps its turn through both the digest and the final drawing.
+  // A standalone check can be cancelled, including between async reads.
+  const wait = purpose === "issue" ? { approved: true } : { signal: ctx.signal };
+  const check = () => {
+    if (wait.signal?.aborted) throw new RenderJobError(SETS_STOPPED);
+    session.requireOpen?.();
+  };
+  check();
   const { opts } = await drawOptions(ctx, model, sheets);
-  const now = await (ctx.drawings ?? savedDrawingsHere).sheetDigests(model, { sheetIds: sheets.map((sh) => sh.id), sheet: setDrawOptions(opts) }, signal ? { signal } : {});
-  return compareWithPrint(now, await latestSetPrint(ctx));
+  check();
+  const now = await (ctx.drawings ?? savedDrawingsHere).sheetDigests(model, { sheetIds: sheets.map((sh) => sh.id), sheet: setDrawOptions(opts) }, wait);
+  check();
+  const last = await latestSetPrint(ctx);
+  check();
+  return compareWithPrint(now, last);
 }
 
 /** What issuing these sheets now would find, without issuing: the print check, the revision, the next revision number. */
@@ -198,8 +214,8 @@ export async function checkDrawingSetIssue(ctx: DrawingSetContext, open: ReadSes
     if (sheets.length === 0) return { status: "refused", message: "This model has no sheets to issue yet." };
     const held = issueHoldsForSheets(model, sheets.map((sh) => sh.id));
     if (held.message) return { status: "refused", message: held.message };
-    const comparison = await printCheck(ctx, model, sheets, ctx.signal);
-    s.requireOpen?.();
+    const comparison = await printCheck(ctx, model, sheets, s, "check");
+    if (s.model().revision !== model.revision) return { status: "refused", message: "Someone saved changes while the sheets were being checked. Check the set again." };
     return {
       status: "ready",
       message: describePrintComparison(comparison),
@@ -257,16 +273,16 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
       if (clash) return { status: "refused", message: `Not issued: sheet ${clash.number} already has revision ${row.number}. Use the next revision number (${nextRevisionNumber(sheets)}).` };
     }
 
-    const comparison = await printCheck(ctx, model, sheets);
-    s.requireOpen();
+    const comparison = await printCheck(ctx, model, sheets, s, "issue");
+    // The check may have waited in the queue. Every issue must still match
+    // the reviewed model, including an issue without a new revision row.
+    if (s.model().revision !== model.revision) {
+      return { status: "refused", message: `Not issued: someone saved changes while the sheets were being checked (now Rev ${s.model().revision}, checked at Rev ${model.revision}). Review them, print again, then issue at the new revision.` };
+    }
+
     const accepted = comparison.status !== "matches_print" && input.acceptChangesSincePrint === true;
     if (comparison.status !== "matches_print" && !accepted && !rowsAlreadyAdded) {
       return { status: "needs_print", message: `Not issued: ${describePrintComparison(comparison)} To issue anyway, confirm you've checked these sheets.`, revision: model.revision, comparison };
-    }
-
-    // The check can take a while: refuse before the row is saved, not after, when someone saved meanwhile.
-    if (row && !rowsAlreadyAdded && s.model().revision !== model.revision) {
-      return { status: "refused", message: `Not issued: someone saved changes while the sheets were being checked (now Rev ${s.model().revision}, checked at Rev ${model.revision}). Review them, print again, then issue at the new revision.` };
     }
 
     if (row) {
@@ -289,6 +305,7 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
     const captured: ModelState = JSON.parse(snapshotText);
     const issuedSheets = resolveSetSheets(captured, sheets.map((sh) => sh.id)).sheets;
     const { opts: issueOpts } = await drawOptions(ctx, captured, issuedSheets);
+    s.requireOpen();
     const capturedAt = new Date().toISOString();
     // V10: reserve each sheet's Verify code before drawing; a retry of this issue gets the same codes.
     const sheetCodes = ctx.verify
@@ -312,7 +329,7 @@ export async function issueDrawingSetFor(ctx: DrawingSetContext, open: OpenSessi
       issuedBy: ctx.who.userId,
       capturedAt,
       noteFonts: nodeNoteFonts(ctx.noteFontsDir),
-      images: ctx.images,
+      images: sessionImages(ctx.images, s),
       ...(sheetCodes ? { sheetCodes } : {}),
     }, async (shared, { noteFonts: _fonts, images, resolveDocumentUrl: _resolver, sheets: _all, ...set }) => {
       const drawn = await (ctx.drawings ?? savedDrawingsHere).drawingSet(shared, {

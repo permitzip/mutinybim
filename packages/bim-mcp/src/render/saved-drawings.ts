@@ -129,7 +129,7 @@ interface ImageOptions {
   readonly images?: SheetImageSource;
 }
 
-export interface SetDrawOptions extends WaitOptions, ImageOptions {
+interface SetWaitOptions extends WaitOptions {
   /**
    * An issue a person approved, whose revision row may already be saved: it is
    * never refused because others are drawing, and only its own drawing counts
@@ -138,13 +138,15 @@ export interface SetDrawOptions extends WaitOptions, ImageOptions {
   readonly approved?: boolean;
 }
 
+export type SetDrawOptions = SetWaitOptions & ImageOptions;
+
 /** Who draws for the opt-in drawing tools. */
 export interface SavedDrawings {
   image(model: ModelState, drawing: ImageDrawing, opts: DrawOptions): Promise<DrawnImage>;
   viewPdf(model: ModelState, drawing: ViewPdfDrawing, opts: DrawOptions): Promise<DrawnPdf>;
   sheetPdf(model: ModelState, drawing: SheetPdfDrawing, opts: DrawOptions & ImageOptions): Promise<DrawnSheetPdf>;
   drawingSet(model: ModelState, drawing: SetDrawing, opts: SetDrawOptions): Promise<DrawnSet>;
-  sheetDigests(model: ModelState, drawing: SheetDigestsDrawing, opts: WaitOptions): Promise<readonly SheetDigest[]>;
+  sheetDigests(model: ModelState, drawing: SheetDigestsDrawing, opts: SetWaitOptions): Promise<readonly SheetDigest[]>;
 }
 
 /** Grow a box about its centre to at least `mm` each way, so a zoom keeps some context. */

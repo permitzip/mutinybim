@@ -309,7 +309,9 @@ describe("whole sets, with a stand-in for the renderer", () => {
       const child = spawn(process.execPath, ["-e", `
         let title;
         process.on("message", (m) => {
-          if (m.job) title = m.job.task.drawingSet.set.title;
+          if (m.job) title = m.job.task.drawingSet?.set.title ?? "digests";
+          if (m.draw && title === "crash") process.exit(7);
+          if (m.draw && title === "digests") process.send({ digests: [], index: 0 }, () => process.send({ done: true }));
           if (m.draw && title === "quick") process.send({ drawnSet: { set: { pdf: { bytes: new Uint8Array([37]), pages: [] }, sheets: [], references: [], printNotes: [], sheetPdfs: [] }, digests: [] }, index: 0 }, () => process.send({ done: true }));
         });
         process.on("disconnect", () => process.exit(0));
@@ -349,6 +351,18 @@ describe("whole sets, with a stand-in for the renderer", () => {
     // Two seconds after it was asked for, past its own one.
     expect(await first).toContain("ran past 1 s");
     expect((await second).set.pdf.bytes).toHaveLength(1);
+    expect(renderers.stats()).toMatchObject({ running: 0, waiting: 0 });
+  });
+
+  it("keeps approved issue checks queued across a crashed worker and lets the next job run", async () => {
+    const renderers = pool({ maxQueued: 0 });
+    const failed = renderers.drawingSet(model, set("crash", ["a"]), {});
+    const check = { sheetIds: ["a"], sheet: { projectName: "" } };
+    const approved = renderers.sheetDigests(model, check, { approved: true });
+    await expect(renderers.sheetDigests(model, check, {})).rejects.toThrow("as many as it takes");
+    await expect(failed).rejects.toThrow("stopped early (exit 7)");
+    await expect(approved).resolves.toEqual([]);
+    expect((await renderers.drawingSet(model, set("quick", ["a"]), {})).set.pdf.bytes).toHaveLength(1);
     expect(renderers.stats()).toMatchObject({ running: 0, waiting: 0 });
   });
 

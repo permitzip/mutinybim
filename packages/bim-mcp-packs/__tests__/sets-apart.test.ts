@@ -227,6 +227,43 @@ describe("printed sheets and sets, apart", () => {
     await h.close();
   }, 60_000);
 
+  it("checks cancellation before reading print history and keeps an issue approved through its check", async () => {
+    const gone = new AbortController();
+    const approved: boolean[] = [];
+    const h = await host({
+      ...savedDrawingsHere,
+      sheetDigests: async (...args) => {
+        approved.push(Boolean(args[2].approved));
+        gone.abort();
+        return savedDrawingsHere.sheetDigests(...args);
+      },
+    });
+    try {
+      const list = jest.spyOn(h.files, "list");
+      expect(await h.call("bim_set_issue_status", { sheets: ["P-101"] }, gone.signal)).toEqual({ refused: expect.stringContaining("was waiting") });
+      expect(list).not.toHaveBeenCalled();
+      const { revision } = await h.head();
+      expect(await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, accept_changes_since_print: true }, gone.signal)).toMatchObject({ status: "issued" });
+      expect(approved).toEqual([false, true]);
+    } finally { await h.close(); }
+  }, 60_000);
+
+  it("does not fetch pictures when the session ended while the renderer waited", async () => {
+    const h = await host({
+      ...savedDrawingsHere,
+      drawingSet: async (...args) => {
+        h.drop();
+        await args[2].images?.load("f-logo");
+        return savedDrawingsHere.drawingSet(...args);
+      },
+    });
+    try {
+      expect(await h.call("bim_print_set_pdf", { sheets: ["M-101"] })).toEqual({ refused: expect.stringContaining("access removed") });
+      expect(h.pictures).toEqual([]);
+      expect(left(h)).toEqual(NOTHING);
+    } finally { await h.close(); }
+  }, 60_000);
+
   it("stores nothing when a print is cancelled as its drawing finishes", async () => {
     const gone = new AbortController();
     const cancelling = <A extends unknown[], R>(draw: (...args: A) => Promise<R>) => async (...args: A) => { const drawn = await draw(...args); gone.abort(); return drawn; };
@@ -250,7 +287,7 @@ describe("printed sheets and sets, apart", () => {
     await h.close();
   }, 60_000);
 
-  it("saves no revision row when someone else saved while the sheets were being checked", async () => {
+  it.each([true, false])("refuses stale issue while the sheets are being checked (adding row: %s)", async (addRow) => {
     const h = await host({
       ...savedDrawingsHere,
       sheetDigests: async (...args) => {
@@ -265,7 +302,7 @@ describe("printed sheets and sets, apart", () => {
       },
     });
     const { revision } = await h.head();
-    expect(await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, add_revision: ROW, accept_changes_since_print: true }))
+    expect(await h.call("bim_issue_set", { name: "Permit", sheets: ["P-101"], expected_revision: revision, ...(addRow ? { add_revision: ROW } : {}), accept_changes_since_print: true }))
       .toEqual({ refused: `Not issued: someone saved changes while the sheets were being checked (now Rev ${revision + 1}, checked at Rev ${revision}). Review them, print again, then issue at the new revision.` });
     expect((await h.revisionsOf("sheet-p101")).filter((r) => r.number === ROW.number)).toEqual([]);
     expect(left(h)).toEqual(NOTHING);

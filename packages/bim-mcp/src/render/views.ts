@@ -295,7 +295,7 @@ export class ViewRenderers implements SavedDrawings {
 
   /** How sheets draw now, to compare with their last print: apart and within the same limits as printing them. */
   async sheetDigests(model: ModelState, digests: SheetDigestsDrawing, opts: Parameters<SavedDrawings["sheetDigests"]>[2]): Promise<readonly SheetDigest[]> {
-    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(digests.sheetIds.length), words: SETS, signal: opts.signal }, async (turn) => {
+    return this.inTurn({ printing: true, timeoutMs: this.setTimeoutMs(digests.sheetIds.length), words: SETS, signal: opts.signal, approved: opts.approved }, async (turn) => {
       const [drawn] = await this.drawAll<readonly SheetDigest[]>(model, { digests }, 1, turn, (answer) => "digests" in answer ? answer.digests : undefined);
       if (!drawn) throw new RenderJobError("The view renderer answered with no digests. Try again.");
       return drawn;

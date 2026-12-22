@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { ensureBimChartKinds } from "@permitzip/bim-editor/contracts/bim/chart-kinds";
 import { agentSheetTitle } from "./sheet-title";
-import type { FirmClassesSource, ViewToolsHost } from "./capabilities";
+import { sessionImages, type FirmClassesSource, type ViewToolsHost } from "./capabilities";
 import { validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -858,7 +858,7 @@ export function registerBimViewTools(server: McpServer, caller: ResolveBimCaller
           const pdf = await drawings.sheetPdf(model, {
             sheetId, title: number, snapshotSha256, renderer: "mutinybim-mcp", fontDir: NOTE_FONTS_DIR,
             sheet: { projectName: titleBlock.projectName, projectNumber: titleBlock.projectNumber, firmName: titleBlock.firmName },
-          }, { categories: graphics.categories, images: sheetImages(extra, args.project_id), signal: extra.signal });
+          }, { categories: graphics.categories, images: sessionImages(sheetImages(extra, args.project_id), s, extra.signal), signal: extra.signal });
           s.requireOpen();
           return { number, revision: model.revision, bytes: pdf.bytes, notes: pdf.notes, graphicsNote: graphics.note };
         });
