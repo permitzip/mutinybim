@@ -20332,7 +20332,7 @@ export default defineScript({
 
 ## Roof insulation fit and penetration
 
-Check contact and an air gap on the uncut data hall roof. See why the east roof with RTU openings needs separate review.
+Check contact and an air gap on the data hall roof. Test the east deck around the duct and gas openings.
 
 Run it: `npm run example -- insulation-fit --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/insulation-fit.ts`](../../packages/bim-script/examples/insulation-fit.ts).
 
@@ -20361,7 +20361,7 @@ export default defineScript({
     ctx.report("Solid overlap", checks.insulationPenetration(ctx, { insulationId, counterpartId: liningId }));
     ctx.report("Contact required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(0) }));
     ctx.report("Air gap required", checks.insulationFit(ctx, { ...pair, expectedGap: mm(102) }));
-    // The RTU duct and gas penetrations preclude a convex, uncut solid check on the east roof.
+    // Check the remaining material around the east deck’s duct and gas openings.
     ctx.report("East deck with openings", checks.insulationPenetration(ctx, {
       insulationId: "roof-east-flat", counterpartId: "deck-roof-east",
     }));
