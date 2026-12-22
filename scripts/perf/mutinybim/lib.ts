@@ -251,6 +251,7 @@ export const SIZE_SUITES: readonly string[] = ["synthetic", "lint"];
 
 /** How a run is taken: how many suites side by side, and how many rounds (fresh processes) of each. */
 export interface RunShape {
+  readonly requiredRounds: number;
   readonly atOnce: number;
   readonly roundsOf: (suite: string) => number;
 }
@@ -263,9 +264,19 @@ export function runShape(budgets: Budgets, mode: { readonly ci: boolean; readonl
   const rounds = requested === null ? (mode.ci ? budgets.ci.runs : budgets.regression.minRuns) : Number(requested);
   if (!Number.isInteger(rounds) || rounds < 1) throw new Error(`--runs=${requested} must be a whole number, 1 or more: a gate that measures nothing would pass`);
   if ((mode.ci || mode.quick) && rounds < budgets.ci.runs) throw new Error(`--runs=${requested} is too few: the gate judges what blocks over ${budgets.ci.runs} rounds or more`);
-  if (!mode.quick) return { atOnce: 1, roundsOf: () => rounds };
+  if (!mode.quick) return { requiredRounds: rounds, atOnce: 1, roundsOf: () => rounds };
   if (!mode.relative) throw new Error("--quick needs MUTINYBIM_PERF_BUDGETS=relative: absolute budgets block on timings, which it doesn't steady");
-  return { atOnce: 2, roundsOf: (suite) => (SIZE_SUITES.includes(suite) ? rounds : 1) };
+  return { requiredRounds: rounds, atOnce: 2, roundsOf: (suite) => (SIZE_SUITES.includes(suite) ? rounds : 1) };
+}
+
+export function timingUnit(unit: Unit): boolean {
+  return unit === "ms" || unit === "frameMs" || unit === "us" || unit === "ns";
+}
+
+/** Zero rounds means the suite ran without its metric. An unselected or unavailable suite owes no measurement. */
+export function quickRoundFailure(metric: string, budget: Pick<MetricBudget, "unit" | "status">, measured: number | undefined, required: number): string | null {
+  if (measured === undefined || measured >= required || budget.status === "pending" || timingUnit(budget.unit)) return null;
+  return `${metric}: this quick run measured ${measured} of ${required} required rounds. Check the suite emits this metric every round and is in SIZE_SUITES in lib.ts.`;
 }
 
 export function loadBudgets(file = BUDGETS_FILE): Budgets {

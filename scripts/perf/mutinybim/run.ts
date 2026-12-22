@@ -31,10 +31,12 @@ import {
   hardware,
   loadBudgets,
   metricsWithoutTolerance,
+  quickRoundFailure,
   regressionVerdict,
   round,
   runShape,
   summarize,
+  timingUnit,
   toleranceFor,
   type Budgets,
   type Counts,
@@ -311,7 +313,7 @@ async function main(): Promise<void> {
   if (budgetMode !== "absolute" && budgetMode !== "relative") throw new Error(`MUTINYBIM_PERF_BUDGETS=${budgetMode} is not "absolute" or "relative"`);
   const relative = budgetMode === "relative";
   const quick = flag("quick");
-  const { atOnce, roundsOf } = runShape(budgets, { ci, relative, quick }, args.some((a) => a.startsWith("--runs=")) ? arg("runs", "") : null);
+  const { requiredRounds, atOnce, roundsOf } = runShape(budgets, { ci, relative, quick }, args.some((a) => a.startsWith("--runs=")) ? arg("runs", "") : null);
   const runs = Math.max(...suites.map(roundsOf));
   const fixtureDir = arg("fixture-dir", process.env.MUTINYBIM_FIXTURE_DIR ?? defaultReferenceFixtureDir());
   const referenceRuns = Number(arg("reference-runs", "3"));
@@ -422,6 +424,8 @@ async function main(): Promise<void> {
   const known = new Set(flag("checkpoint") ? [] : (budgets.knownBudgetFailures?.[tier] ?? []));
   const results: MetricResult[] = [];
   const knownNowPassing: string[] = [];
+  const selected = new Set<string>(suites);
+  const coverageFailures: string[] = [];
   for (const [metric, b] of Object.entries(budgets.metrics)) {
     // Sizes and same-run ratios do not depend on the runner's speed.
     const hardwareIndependent = b.unit === "MB" || b.unit === "KB" || b.unit === "ratio";
@@ -430,6 +434,12 @@ async function main(): Promise<void> {
     const matching = [...rows.values()].filter((r) => r.metric === metric);
     if (matching.length === 0) {
       const suite = metric.startsWith("3d.reference.convert") || metric.startsWith("3d.reference.tessellate") ? "reference" : metric.startsWith("3d.") || metric.startsWith("memory.browser") || metric === "markup.draw.frame" ? "browser" : metric.startsWith("markup.") ? "sheets" : metric.startsWith("remote.") ? "remote" : metric.startsWith("revit.parameters.") ? "parameters" : metric.startsWith("part.") || metric.startsWith("geometry.") ? "parts" : metric.startsWith("calc.") ? "calc" : metric.startsWith("electrical.") || metric.startsWith("diagram.") ? "electrical" : metric.startsWith("plumbing.") ? "plumbing" : metric.startsWith("lint.") ? "lint" : SCHEDULE_SUITE_METRIC.test(metric) ? "schedules" : metric.startsWith("grid.") ? "grid" : metric.startsWith("planned.") || metric.startsWith("spaces.") || metric.startsWith("requirements.") || metric.startsWith("struct.") || metric.startsWith("kernel.packs.") || metric.startsWith("kernel.discipline.") || metric.startsWith("library.install.verify.") || metric.startsWith("linked.reference.") || metric.startsWith("viewer.opening.body.") ? "batch" : metric.startsWith("linked.") ? "linked" : metric.startsWith("stress.") ? "stress" : "synthetic";
+      const absent = hostChildrenAbsent.find((c) => c.rows.test(metric));
+      const expected = selected.has(suite) && !notRun[suite] && !absent;
+      const reason = absent ? `measures ${absent.what}, which this checkout does not have (${absent.script})`
+        : expected ? `suite "${suite}" did not report this metric` : `suite "${suite}" not selected`;
+      const failure = quick && quickRoundFailure(metric, b, expected ? 0 : undefined, requiredRounds);
+      if (failure) coverageFailures.push(failure);
       results.push({
         metric,
         label: b.label,
@@ -441,18 +451,13 @@ async function main(): Promise<void> {
         verdict: b.status === "pending" ? "PENDING" : "NOT-RUN",
         regression: "NO-BASELINE",
         baseline: null,
-        note:
-          b.status === "pending"
-            ? b.measures
-            : (notRun[suite] ??
-              (() => {
-                const absent = hostChildrenAbsent.find((c) => c.rows.test(metric));
-                return absent ? `measures ${absent.what}, which this checkout does not have (${absent.script})` : `suite "${suite}" not selected`;
-              })()),
+        note: b.status === "pending" ? b.measures : (notRun[suite] ?? reason),
       });
       continue;
     }
     for (const row of matching) {
+      const failure = quick && quickRoundFailure(row.key, b, row.rounds, requiredRounds);
+      if (failure) coverageFailures.push(failure);
       const current = combineRuns(row.perRun);
       if (!current) continue;
       // Remote rows describe shared test infrastructure (other people's commits, redeploys): absolute budgets only.
@@ -500,13 +505,11 @@ async function main(): Promise<void> {
   });
 
   // Relative budgets: a timing says nothing on a runner of unknown speed, so only sizes and same-run ratios block.
-  const timingRow = (r: MetricResult): boolean => r.unit === "ms" || r.unit === "frameMs" || r.unit === "us" || r.unit === "ns";
-  const blocks = (r: MetricResult): boolean => !relative || !timingRow(r);
+  const blocks = (r: MetricResult): boolean => !relative || !timingUnit(r.unit);
   const blocking = [
     ...results.filter((r) => r.verdict === "FAIL" && !known.has(r.metric) && blocks(r)).map((r) => `${r.metric}: over absolute budget`),
     ...results.filter((r) => r.regression === "REGRESSED" && blocks(r)).map((r) => `${r.metric}: regressed vs baseline${hw.noisy ? " (noisy run: re-run before acting)" : ""}`),
-    // A quick run may only cut rounds of what can't block: a new size or ratio needs its suite in SIZE_SUITES.
-    ...results.filter((r) => quick && blocks(r) && (rows.get(r.metric)?.rounds ?? runs) < runs).map((r) => `${r.metric}: blocks, but this quick run measured it fewer than ${runs} times (add its suite to SIZE_SUITES in lib.ts)`),
+    ...coverageFailures,
     ...invariants.filter((i) => i.status === "FAIL").map((i) => `invariant ${i.id} = ${i.value} > ${i.max}`),
     ...(relative ? [] : knownNowPassing.map((k) => `${k} now passes: delete it from knownBudgetFailures["${tier}"]`)),
   ];
