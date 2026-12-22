@@ -7,6 +7,7 @@ Read project-level Structural Load Criteria by stable model level ID through the
 Every example below is a complete script that passes the kit's checks; the kit's tests run each one.
 
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
+- [`structural.equipmentWeight`](#structuralequipmentweight): Unfactored rooftop equipment gravity load.
 - [`structural.simpleBeamFromCriteria`](#structuralsimplebeamfromcriteria): After an explicit user/agent request, read one saved level criterion and a supported horizontal model beam, convert psf to plf using the required explicit tributary width, require an explicit simply-supported assertion, and call the existing `struct.simple_beam` calc.
 
 ## structural.loadCriteria
@@ -30,6 +31,59 @@ export default defineScript({
   run(ctx) {
     const criteria = structural.loadCriteria(ctx);
     ctx.report("Structural load criteria and recorded loading standard", criteria);
+  },
+});
+```
+
+</details>
+
+## structural.equipmentWeight
+
+Unfactored rooftop equipment gravity load. Supply distinct operating base, curb and accessory masses, plus net concrete fill area after voids, depth and density. Explicit zero masses for absent extras and 'none' for no fill. Use null for unknowns to hold the total. No reactions, capacity checks or model changes.
+
+```ts
+equipmentWeight(input: EquipmentWeightInput): EquipmentWeightResult
+```
+
+Topics: structural, equipment weight, rooftop unit, RTU load, curb weight, net concrete fill, accessories, gravity load, dead weight
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the Showcase rooftop unit's base mass in lb. Curb, accessories and
+ * net concrete fill below are synthetic alternatives for a what-if study.
+ * Run: npm run example -- structural-equipment-weight --showcase
+ */
+import { defineScript, structural, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    const part = ctx.model.find("rtu-1");
+    const type = part?.kind === "part" ? ctx.model.find(part.typeId) : null;
+    if (type?.kind !== "part_type" || type.id !== "showcase:rtu-carrier-50fc06@1") {
+      ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
+      return;
+    }
+    const raw = type.definition.typeValues.operating_weight;
+    const lb = (v: number) => units.of("mass", v, "lb");
+    const masses = { base: typeof raw === "number" ? lb(raw) : null, curb: lb(100), accessories: lb(68) };
+    const pending = structural.equipmentWeight({ ...masses, fill: null });
+    ctx.report("Unconfirmed fill", pending);
+    const result = structural.equipmentWeight({
+      ...masses,
+      fill: { netArea: units.of("area", 12, "ft2"), depth: units.in(3), density: units.of("density", 144, "lb/ft3") },
+    });
+    ctx.report("Synthetic fill scenario only. No reactions or capacity check.", {
+      status: result.status, missing: result.missing,
+      baseLb: raw, curbLb: units.in_(masses.curb, "lb"), accessoriesLb: units.in_(masses.accessories, "lb"),
+      fillLb: result.fillMass && units.in_(result.fillMass, "lb"),
+      totalLbf: result.gravityForce && units.in_(result.gravityForce, "lbf"),
+    });
   },
 });
 ```
