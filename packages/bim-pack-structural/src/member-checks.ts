@@ -294,7 +294,7 @@ function isRolledSteel(el: Extract<BimElement, { kind: "beam" }>): boolean {
   return el.classId === "struct.beam_steel" || sectionById(section) !== null;
 }
 
-/** Advice only. A material is no evidence of a framed end. Keep measuring
+/** Review basis for a short seat. A material is no evidence of a framed end. Keep measuring
  * generic steel shapes, and never let a finish override a precast section. */
 function seatReview(ctx: RuleContext, el: Extract<BimElement, { kind: "beam" }>): "steel" | "type" | null {
   if (el.classId === "struct.beam_precast") return null;
@@ -475,6 +475,10 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
     if (support.kind === "seat") {
       if (support.lengthMm >= required - EPS_MM) continue;
       const review = seatReview(ctx, el);
+      // The subject is part of the acceptance key. A seat decision must not
+      // suppress a steel connection review on the same pair, nor can a partial
+      // read that lacked the type stand in for either decision.
+      const subject = review === "steel" ? `steel_connection:${end}` : review === "type" ? `beam_type:${end}` : end;
       const supportName = nameOf(ctx, support.supportId);
       // Bound the names, keeping the measured contact and next action visible.
       const contact = `${review ? clip(name, 24) : name} bears ${depthText(support.lengthMm, units)} on ${review ? clip(supportName, 24) : supportName} at its ${end}`;
@@ -482,7 +486,7 @@ function runBearingLength(ctx: RuleContext, el: BimElement): void {
       const short = lengthText(required - support.lengthMm, units, { round: "up" });
       const basis = ratio > 0 ? ` (clear span/${ratio}, at least ${depthText(minMm, units)})` : "";
       ctx.emit({
-        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject: end,
+        rule: BEARING_LENGTH_RULE_ID, severity: "error", elementIds: [el.id, support.supportId], at, subject,
         message: clip(review
           ? `${contact}. Below screening threshold ${threshold}. ${review === "steel" ? "Review the steel connection." : "Verify the beam type."}`
           : `${contact}; it needs ${threshold}${basis}`),
@@ -632,11 +636,11 @@ export function bearingLengthRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "error",
-    title: "Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it",
+    title: "Short beam seat (ACI 318-19 16.2.6.2 for precast), steel connection to review, or beam stopping short of its column",
     scope: "element",
     kinds: ["beam"],
     params: BEARING_PARAMS,
-    limits: "The ACI criterion is for precast seats. A short overlap on a steel member calls for connection review. The threshold does not establish steel connection capacity.",
+    limits: "For precast beams and stemmed members the default minimum is the larger of clear span/180 and 3 in. For steel this only flags short overlaps for connection review. No steel connection capacity is checked.",
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };

@@ -83,7 +83,7 @@ describe("#1226 structure against structure: the precast bay example", () => {
     const seat = before.findings?.find((f: Finding) => f.message.includes("IT-1"));
     expect(seat).toMatchObject({ severity: "error", at: { level: "PC Level 2", x_ft: 622, y_ft: 0.9 } });
     expect(report<string[][]>(output, "Steel connection review")).toEqual([
-      [expect.stringContaining('HSS-1 bears 1" on C-6'), expect.stringContaining("Verify the steel connection")],
+      ["steel_connection:start", expect.stringContaining('HSS-1 bears 1" on C-6'), expect.stringContaining("Verify the steel connection")],
     ]);
     expect(report<ClashReport>(output, "After: structure against structure").total).toBe(0);
     const rules = report<{ id: string; severity: string; parameters: string[]; limits?: string }[]>(output, "The rules and their settings");
@@ -350,6 +350,30 @@ describe("#1226 struct.bearing_length", () => {
     }
   });
 
+  it("keeps connection reviews distinct from seat sizing at the same two supports", async () => {
+    // Both 34 in. columns extend 17 in. past their centre. Each end engages 1 in.
+    const bay = (material: string) => check((ctx, l) => {
+      for (const x of [0, 12]) {
+        building.column(ctx, { id: `column-${x}`, level: l.l1, topLevel: l.l2, at: { x: ft(x), y: ft(0) },
+          width: inch(34), depth: inch(34), columnMaterial: "concrete" });
+      }
+      building.beam(ctx, { id: "beam", level: l.l2, from: { x: inch(16), y: ft(0) }, to: { x: inch(128), y: ft(0) },
+        width: inch(5), depth: inch(8), baseOffset: inch(8), material });
+    }, { compact: { onlyRules: ["struct.bearing_length"], detail: "compact" } });
+    const steel = await bay("steel");
+    const concrete = await bay("concrete");
+    for (const detail of ["structure", "compact"]) {
+      expect(steel(detail).by_severity.error).toBe(2);
+      expect(steel(detail).findings?.map(f => f.subject).sort()).toEqual(["steel_connection:end", "steel_connection:start"]);
+    }
+    const ids = (r: ClashReport) => r.findings?.map(f => "id" in f ? f.id : "");
+    expect(ids(steel())).toEqual([
+      expect.stringContaining("subject:steel_connection:"),
+      expect.stringContaining("subject:steel_connection:"),
+    ]);
+    for (const id of ids(concrete())!) expect(ids(steel())).not.toContain(id);
+  });
+
   it("reads a steel type, respects instance overrides and withholds extension advice if the beam type is missing", async () => {
     const frame = async (type: Record<string, string>, values?: Record<string, string>) => {
       const script = defineScript({ kind: "layout", parameters: {}, reads: { all: true }, run(ctx) {
@@ -371,7 +395,7 @@ describe("#1226 struct.bearing_length", () => {
     const type = { "material.id": "struct.steel_a992" };
     const beam = await frame(type);
     expect(await findings(beam)).toMatchObject([{ severity: "error", message: expect.stringMatching(/bears 1" on C-1 at its start.*Review the steel connection\.$/) }]);
-    expect(await findings(beam, false)).toMatchObject([{ severity: "error", fix: { hint: expect.stringContaining("element_type") } }]);
+    expect(await findings(beam, false)).toMatchObject([{ severity: "error", subject: "beam_type:start", fix: { hint: expect.stringContaining("element_type") } }]);
     for (const model of [
       await frame(type, { "material.id": "concrete" }),
       await frame(type, { material_id: "unregistered_paint" }),
