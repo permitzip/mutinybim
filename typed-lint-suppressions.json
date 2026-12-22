@@ -78,14 +78,6 @@
       "count": 1
     }
   },
-  "packages/bim-calc/src/demand/profile.ts": {
-    "@typescript-eslint/no-unsafe-argument": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 15
-    }
-  },
   "packages/bim-cli/src/cli.ts": {
     "@typescript-eslint/no-unsafe-argument": {
       "count": 1
