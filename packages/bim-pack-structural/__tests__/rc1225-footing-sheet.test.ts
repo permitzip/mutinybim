@@ -36,7 +36,9 @@ describe("rc1225 spread footing calculation block", () => {
       expect(r.text).toContain("Footing size, x | 5 | ft | F2A plan size (model)");
       expect(r.text).toContain(`Service soil pressure | ${Math.round(expected.bearingPressurePsf).toLocaleString("en-US")} | psf`);
       expect(r.text).toContain("Section: ACI 318-19 checks");
-      expect(r.text).toMatch(/Two-way \(punching\) shear \| Vu [\d.]+ kip vs phi Vc [\d.,]+ kip \| [\d.]+ \| OK \| 22\.6\.5\.2, 22\.6\.4\.1/);
+      // The numbers are the calc's; the status is not a pass: the thickness is the default and no plate is established.
+      expect(r.text).toMatch(/Two-way \(punching\) shear \| Vu [\d.]+ kip vs phi Vc [\d.,]+ kip \| [\d.]+ \| INCOMPLETE \| 22\.6\.5\.2, 22\.6\.4\.1/);
+      expect(r.text).not.toMatch(/ \| OK \| /);
       expect(r.text).not.toContain("φ");
       expect(r.text).toMatch(/Reference: Not checked, .*A licensed engineer must review this check\./);
       // The whole frame: the beam that delivers the load, and the RTU on another beam.
