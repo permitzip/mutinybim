@@ -964,7 +964,8 @@ const column: ImportRuleDef = {
       },
     };
     if (p.catalogueProfile && (!own || !matchesCatalogueOutline(record, own.outline, own.holes))) return fail(CATALOGUE_MISMATCH);
-    if (!p.catalogueProfile && !own && catalogueSectionOf(record)?.holes?.length) return fail(CATALOGUE_MISMATCH);
+    // A polygon proves the shape alone. A named hollow catalogue entry also needs its source marker.
+    if (!p.catalogueProfile && catalogueSectionOf(record)?.holes?.length) return fail(CATALOGUE_MISMATCH);
     return { ok: true, records: [withNamedSectionChecked(record)] };
   },
 };
