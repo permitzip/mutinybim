@@ -7,6 +7,7 @@ import {
   circuitDesign,
   fireAlarmRoleOf,
   isFireAlarmCircuit,
+  panelOutputIssue,
 } from "./model";
 
 /**
@@ -90,6 +91,8 @@ function checkCircuit(ctx: RuleContext, link: ServiceLink): void {
   } else if (panel.kind !== "part" || fireAlarmRoleOf(els, panel) !== "panel") {
     emit(ctx, "not_a_panel", "error", [link.id, panel.id], at, `Circuit ${circuitName} is assigned to ${name(panel)}, which is not a fire-alarm panel`, "assign the circuit to a fire-alarm control panel");
   } else {
+    const outputIssue = circuitType && panelOutputIssue(els, panel, link.source.port, circuitType);
+    if (outputIssue) emit(ctx, "panel_output", "error", [link.id, panel.id], at, `${circuitName}: ${outputIssue}`, "select a compatible panel connector");
     if (!isPlaced(panel)) {
       emit(ctx, "unplaced_panel", "warning", [link.id, panel.id], at, `Circuit ${circuitName} is assigned to a panel that has not been placed`, "place the panel or select an existing panel");
     }
