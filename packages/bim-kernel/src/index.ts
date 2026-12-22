@@ -19,6 +19,7 @@ export * from "./part-model/travel-contact";
 export * from "./services";
 export * from "./ids";
 export * from "./derived-id";
+export { isReadonlyArray } from "./is-readonly-array";
 export { editDistance } from "./edit-distance";
 export * from "./part-commands";
 export { planWallFacePartCopy, wallFacePartCopyInputSchema, type WallFacePartCopyBasis, type WallFacePartCopyInput, type WallFacePartCopyOptions, type WallFacePartCopyPlan } from "./part-model/storey-wall-face-copy";
@@ -362,6 +363,7 @@ export * from "./coordination/technical-room-fit";
 export * from "./coordination/element-removals";
 export * from "./coordination/register-crosswalk";
 // Field-level 3-way merge, conflict resolution & command/proposal rebase primitives.
+export { hasMergeResolutionValue, mergeResolutionInputSchema } from "./branches/merge-types";
 export { threeWayMerge, resolveThreeWayMerge, landMergePart, mergeParts, partDeltaDigest } from "./branches/merge";
 export type {
   ConnectionChanges,

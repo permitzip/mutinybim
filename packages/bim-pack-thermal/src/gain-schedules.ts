@@ -15,10 +15,11 @@ import {
   type ElementId,
   type ModelState,
   type OperatingSchedule,
+  type ScheduleDayType,
 } from "@permitzip/bim-kernel";
 import { GAIN_SCHEDULE_PARAM, GAINS_ALWAYS_ON } from "./internal-loads";
 
-/** When a room's people, lights and equipment run on a cooling design day. */
+/** When a room's people, lights and equipment run. */
 export interface RoomGainSchedule {
   readonly key: string;
   readonly schedule: OperatingSchedule;
@@ -37,10 +38,10 @@ export interface RoomGainSchedules {
 const isShare = (schedule: OperatingSchedule | undefined): schedule is OperatingSchedule => schedule?.valueType === "fraction" || schedule?.valueType === "on_off";
 
 /**
- * On a cooling design day, a room's people, lights and equipment follow the
- * schedule the room states (`GAIN_SCHEDULE_PARAM`), else the operating schedule
- * of the unit that serves it. Every load calculation and the EnergyPlus export
- * read this one rule. Gains at full all night, in a room whose unit is off,
+ * On a cooling design day and in a weather file's year, a room's people, lights
+ * and equipment follow the schedule the room states (`GAIN_SCHEDULE_PARAM`),
+ * else the operating schedule of the unit that serves it. Every load
+ * calculation and the EnergyPlus export read this one rule. Gains at full all night, in a room whose unit is off,
  * would build up heat and moisture no real room has.
  *
  * A room stays at full all day when it states `always_on`, no thermal or
@@ -108,26 +109,41 @@ export function coolingDayGainHours(room: RoomGainSchedule | undefined, monthDay
   return hourlyScheduleMeans(operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay)).map((value) => Math.min(1, Math.max(0, value)));
 }
 
-/** The room gains as `Schedule:Compact` data: none on a heating design day, the unit's hours on a cooling one, full on every other day. */
+/** EnergyPlus day types a room's schedule answers for. Custom days fall to `AllOtherDays`. */
+const GAIN_DAYS: readonly (readonly [ScheduleDayType, string])[] = [
+  ["summer_design_day", "SummerDesignDay"],
+  ["weekday", "Weekdays"],
+  ["saturday", "Saturday"],
+  ["sunday", "Sunday"],
+  ["holiday", "Holidays"],
+  ["all_other_days", "AllOtherDays"],
+];
+
+/**
+ * The room gains as `Schedule:Compact` data: none on a heating design day, and
+ * the room's hours on every other day, in a weather file's year too. Full on a
+ * day the schedule has no rule for, and every day without a room schedule.
+ */
 export function gainScheduleData(room?: RoomGainSchedule): readonly { readonly field: string | number }[] {
   const ends = room ? [...new Set(room.schedule.rules.map((r) => (r.throughMonth ?? 12) * 100 + (r.throughDay ?? 31)))].sort((a, b) => a - b) : [];
   if (ends.at(-1) !== 1231) ends.push(1231);
   const two = (n: number): string => String(n).padStart(2, "0");
   return ends.flatMap((end) => {
     const [month, day] = [Math.floor(end / 100), end % 100];
-    const periods = room ? operatingSchedulePeriods(room.schedule, "summer_design_day", { month, day }) : [];
-    const summer: { field: string | number }[] = [];
-    for (const [i, period] of periods.entries()) {
-      if (period.value === periods[i + 1]?.value) continue;
-      const until = i === periods.length - 1 ? "24:00" : `${two(period.untilHour)}:${two(period.untilMinute ?? 0)}`;
-      summer.push({ field: `Until: ${until}` }, { field: Math.min(1, Math.max(0, period.value)) });
-    }
-    if (!summer.length) summer.push({ field: "Until: 24:00" }, { field: 1 });
+    const hours = (dayType: ScheduleDayType): { field: string | number }[] => {
+      const periods = room ? operatingSchedulePeriods(room.schedule, dayType, { month, day }) : [];
+      const fields: { field: string | number }[] = [];
+      for (const [i, period] of periods.entries()) {
+        if (period.value === periods[i + 1]?.value) continue;
+        const until = i === periods.length - 1 ? "24:00" : `${two(period.untilHour)}:${two(period.untilMinute ?? 0)}`;
+        fields.push({ field: `Until: ${until}` }, { field: Math.min(1, Math.max(0, period.value)) });
+      }
+      return fields.length ? fields : [{ field: "Until: 24:00" }, { field: 1 }];
+    };
     return [
       { field: `Through: ${two(month)}/${two(day)}` },
       { field: "For: WinterDesignDay" }, { field: "Until: 24:00" }, { field: 0 },
-      ...(room ? [{ field: "For: SummerDesignDay" }, ...summer] : []),
-      { field: "For: AllOtherDays" }, { field: "Until: 24:00" }, { field: 1 },
+      ...(room ? GAIN_DAYS : GAIN_DAYS.slice(-1)).flatMap(([dayType, name]) => [{ field: `For: ${name}` }, ...hours(dayType)]),
     ];
   });
 }
