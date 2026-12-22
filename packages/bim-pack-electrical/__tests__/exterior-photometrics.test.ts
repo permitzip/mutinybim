@@ -202,6 +202,22 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
     expect(mixed.pass).toBe(false);
   });
 
+  test("a missing or crossed outline cannot borrow a pass from the other zone or the modeled parcel", () => {
+    const model = exteriorLightingModel(80, 30);
+    const lit = { id: "lit", name: "Under pole", outline: [pt(75, 25), pt(85, 25), pt(85, 35), pt(75, 35)] };
+    const options = { zonesOnly: true, maxPropertyLineFc: 10, zones: [lit] };
+    expect(evaluateExteriorSitePhotometrics(model, options).status).toBe("pass");
+    for (const outline of [[], [pt(75, 25), pt(85, 25)], [pt(75, 25), pt(85, 35), pt(75, 35), pt(85, 25)]]) {
+      const result = evaluateExteriorSitePhotometrics(model, { ...options, zones: [lit, { id: "missing", name: "Other", outline }] });
+      expect(result.status).toBe("not_checked");
+      expect(result.zones[1]).toMatchObject({ zoneId: "missing", pass: false, gridPoints: [] });
+      expect(evaluateExteriorSitePhotometrics(model, { ...options, propertyLine: outline })).toMatchObject({
+        status: "not_checked", passZones: true, passSpillLight: false, propertyLinePoints: [],
+      });
+    }
+    expect(evaluateExteriorSitePhotometrics(model, options).status).toBe("pass");
+  });
+
   test("a perimeter check alone cannot certify a whole site or hide a measured violation", () => {
     const model = exteriorLightingModel(80, 2);
     // A cached full-site read must not supply zones that this request excludes.
