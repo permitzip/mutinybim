@@ -348,6 +348,7 @@ interface AirPressureSummary {
   readonly criticalElementIds: ReadonlySet<string>;
   readonly criticalEndIds: ReadonlySet<string>;
   readonly endLossInWcByElementId: ReadonlyMap<string, number>;
+  readonly unitsToVerify: ReadonlySet<string>;
   readonly unitEspInWcByUnitId: ReadonlyMap<string, number>;
   readonly partLossInWcByElementId: ReadonlyMap<string, number>;
 }
@@ -357,6 +358,7 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
   const criticalElementIds = new Set<string>();
   const criticalEndIds = new Set<string>();
   const endLossInWcByElementId = new Map<string, number>();
+  const unitsToVerify = new Set<string>();
   const unitEspInWcByUnitId = new Map<string, number>();
   const partLossInWcByElementId = new Map<string, number>();
 
@@ -367,7 +369,10 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
     } catch {
       report = null;
     }
-    if (!report || !report.calculable || report.requiredEspPa <= 0) continue;
+    // Missing data on either side of one fan can change its governing path.
+    // Keep the known losses, but don't give the unit a pass on a partial sum.
+    if (report?.hasFan && report.rootId && (!report.calculable || report.warnings.length)) unitsToVerify.add(report.rootId);
+    if (!report || !report.calculable || report.totalPa <= 0) continue;
 
     for (const step of report.criticalPath) {
       criticalElementIds.add(step.elementId);
@@ -382,13 +387,13 @@ function computeAirPressureSummary(elements: Elements, systems: readonly MepSyst
     }
     // The engine names the end its critical path runs to (a terminal, never a cap): the drawing rings that one.
     if (report.criticalEndId && report.totalPa > 0) criticalEndIds.add(report.criticalEndId);
-    if (report.rootId) {
+    if (report.requiredEspInWc !== null && report.rootId) {
       const prev = unitEspInWcByUnitId.get(report.rootId) ?? 0;
       unitEspInWcByUnitId.set(report.rootId, prev + report.totalPa / PA_PER_IN_WC);
     }
   }
 
-  return { criticalElementIds, criticalEndIds, endLossInWcByElementId, unitEspInWcByUnitId, partLossInWcByElementId };
+  return { criticalElementIds, criticalEndIds, endLossInWcByElementId, unitEspInWcByUnitId, unitsToVerify, partLossInWcByElementId };
 }
 
 /** The air schematic's graph: one tree per unit (combining Supply + Return trunks or Exhaust Intake + Roof Discharge off the same unit), or per duct system when no unit is attached yet. */
@@ -465,10 +470,13 @@ export function airSchematicGraph(elements: Elements, hints: DiagramHints = {}, 
     const reqEsp = pressureSummary.unitEspInWcByUnitId.get(r.elementId);
     if (reqEsp === undefined || reqEsp <= 0) continue;
     const rated = unitRatedEspInWc(elements, r.elementId);
+    const verify = pressureSummary.unitsToVerify.has(r.elementId);
+    // Compare before rounding for display, including both supply and return.
+    const status = rated !== null && reqEsp > rated ? "OVER" : verify ? "VERIFY" : "OK";
     const espText =
       rated !== null
-        ? `ESP ${airPressureText(reqEsp, context.units, rated)}${reqEsp <= rated ? " OK" : " OVER"}`
-        : `REQ ESP ${airPressureText(reqEsp, context.units)}`;
+        ? `ESP ${airPressureText(reqEsp, context.units, rated)} ${status}`
+        : `${verify ? "EST" : "REQ"} ESP ${airPressureText(reqEsp, context.units)}`;
     roots[i] = {
       ...r,
       lines: [...r.lines, { text: espText, bold: true }],

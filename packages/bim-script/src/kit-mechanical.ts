@@ -274,7 +274,7 @@ export interface AirBalanceResult {
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
   readonly pressure?: {
     readonly systemId: string;
-    /** External static pressure the fan needs: duct friction, routed fittings, and every inline part and terminal that has a pressure drop entered. */
+    /** External static pressure for a connected fan. Without a fan this is null. Read totalPa and issues for the provisional path loss. */
     readonly requiredEspInWc: number | null;
     readonly totalPa: number | null;
     readonly criticalEnd: string | null;
@@ -378,7 +378,7 @@ export interface PlaceDamperSpec {
   readonly fromEnd?: Measure | number;
   /** Fractional position along segment in `(0, 1)` when `at` and `fromEnd` are omitted (default `0.5`). */
   readonly fraction?: number;
-  /** Optional explicit damper `part_type` id (otherwise auto-creates/reuses an inline damper matching the duct size). */
+  /** Optional explicit damper `part_type` id (otherwise auto-creates/reuses an inline damper matching the duct size and air service). */
   readonly typeId?: string;
   /** Optional damper mark (e.g. `"FD-1"`, `"VD-3"`). */
   readonly mark?: string;
@@ -1728,20 +1728,26 @@ export const mechanical = {
           }
         : buildInlineDamperDefinition(kind, seg, systemKind, spec.flip === true);
 
-      const pinned = m.elements[built.typeId]?.kind === "part_type";
+      // Legacy level damper IDs encode size alone. Keep compatible pins and
+      // explicit choices intact, but never retag a damper serving another duct.
+      const existing = m.elements[built.typeId];
+      const otherService = !spec.typeId && existing?.kind === "part_type" &&
+        existing.definition.connectors.some((c) => c.domain === "duct" && c.systemKind && c.systemKind !== systemKind);
+      const typeId = otherService ? `${built.typeId}.${systemKind}` : built.typeId;
+      const pinned = m.elements[typeId]?.kind === "part_type";
       const idPrefix = spec.id ?? ctx.id("dmp");
       const meta = DAMPER_LABELS[kind];
       const plan = insertPartOnRun(m, {
         runId: seg.id,
         atMm,
-        partDefinitionId: built.typeId,
+        partDefinitionId: typeId,
         ...(!pinned && built.definition ? { partType: built.definition } : {}),
         idPrefix,
         ...(spec.flip ? { flip: true } : {}),
         mark: spec.mark ?? `${meta.code}-${idPrefix.slice(-4).toUpperCase()}`,
       });
       if ("refused" in plan) throw new ScriptRunError(`mechanical.placeDamper: ${plan.refused}`);
-      return { id: `${idPrefix}-part`, segmentId: seg.id, atMm, typeId: built.typeId, commands: plan };
+      return { id: `${idPrefix}-part`, segmentId: seg.id, atMm, typeId, commands: plan };
     });
 
     for (const cmd of resolved.commands) ctx.editSteps(cmd);
