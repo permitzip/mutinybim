@@ -1171,6 +1171,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "concrete", "ACI 318", "spread footing", "isolated footing", "pad footing", "footing design", "wall footing", "strip footing", "continuous footing", "punching shear", "two-way shear", "one-way shear", "soil bearing", "allowable bearing pressure", "rebar", "minimum steel", "development length", "concrete column", "tied column", "interaction diagram", "P-M", "strain compatibility", "slenderness", "precast", "parking garage", "foundation"],
   },
   {
+    name: "wood-header-check",
+    title: "Wood header size check (NDS 2018)",
+    builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.",
+    topics: ["structural", "wood", "timber", "lumber", "header", "joist", "beam", "built-up", "plies", "LVL", "NDS", "allowable stress design", "bending", "shear", "bearing", "deflection", "size a beam", "calculation block", "struct.wood_beam"],
+  },
+  {
     name: "civil-site",
     title: "Civil site grading, CRS & storm profile",
     builds: "Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1\" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1\" = 50' H, 1\" = 5' V).",

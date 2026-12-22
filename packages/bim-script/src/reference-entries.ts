@@ -2467,7 +2467,7 @@ export default defineScript({
   },
   {
     name: "ctx.calcs",
-    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19). Each has an id, a title and whether it reads the model.",
+    summary: "The engineering calculations a script can run: code calcs (NEC, plumbing, fuel gas), duct friction and system pressure, pipe system reports, service size, steel beams, prestressed precast members, concrete spread and wall footings and tied columns (ACI 318-19), wood beams (NDS 2018). Each has an id, a title and whether it reads the model.",
     signature: "calcs(): readonly { id: string; title: string; domain: string; summary: string; readsModel: boolean }[]",
     example: layout(`    const duct = ctx.calcs().find((c) => c.id === "mech.duct_friction");\n    if (!duct) throw new Error("No duct friction calc here.");\n    ctx.label(duct.title);\n    building.level(ctx, { name: "Roof", elevation: units.ft(30) });`),
     topics: ["calculation", "calcs", "list calculations", "engineering calc", "code calc"],
@@ -6720,6 +6720,21 @@ const authoredRecipes = defineRecipes([
     uses: ["ctx.calc", "building.beam", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
     topics: ["prestressed", "pretensioned", "precast", "double tee", "inverted tee", "12DT34", "parking garage", "strand", "camber", "transfer stress", "service stress", "ACI 318", "PCI", "flexural strength", "phi Mn", "cracking moment", "shear", "deflection", "struct.prestressed_member", "beam check", "concrete beam"],
     example: kitExampleSource("prestressed-double-tee"),
+  },
+  {
+    name: "Wood beam, header or joist check (NDS 2018)",
+    task: "wood beam",
+    summary:
+      "Check a simply supported wood header, joist, beam or girder with `struct.wood_beam`: sawn lumber (one or more plies) or structural composite lumber (LVL, PSL, LSL), by allowable stress design to the 2018 NDS. Bending with beam stability, shear, bearing, live and total deflection. There are no built-in species, grade or product values: state Fb, Fv, Fc-perp, E and Emin and their source. An aid for a licensed engineer, not a code compliance finding.",
+    steps: [
+      "ctx.calc({ calc: \"struct.wood_beam\", inputs }) with the actual (dressed) size of one ply (thickness_in, depth_in), plies, span_ft, dead_plf (own weight included), live_plf, point_loads [{ dead_lbf, live_lbf, at_ft }], the design values (fb_psi, fv_psi, fc_perp_psi, e_psi, emin_psi, design_value_source), compression_edge (continuously_braced or unbraced), bearing_length_in, live_deflection_limit and total_deflection_limit (360 for L/360).",
+      "Factors: size_factor (CF, lumber under 5 in. nominal) or volume_factor (CV, composite lumber) is needed; load_duration_factor (default 1.0; dead load alone is always checked too, at 0.9), repetitive_member, incised, wet_service with its cm_ values, and sustained_temperature_f when they apply. Several plies buckle one at a time unless plies_buckle_as_one is true.",
+      "Read run.values by key (passes, governing, max_utilisation, utilisation_<check>) and run.issues: every check over its limit is an error. Not covered: load combinations, uplift, posts, notches, holes, connections, ply fastening, and sloped, continuous or overhanging members.",
+      "On a sheet: documents.placeCalcBlock(ctx, sheet, \"struct.wood_beam\", at, { subjectId: beamId, options }) reads span, size and mark from the beam. Options are flat, so write one point load as point_dead_lbf, point_live_lbf, point_at_ft and point_label.",
+    ],
+    uses: ["ctx.calc", "building.beam", "documents.sheet", "documents.placeCalcBlock", "ctx.report"],
+    topics: ["wood", "wood beam", "wood header", "header", "joist", "floor joist", "girder", "timber beam", "lumber", "sawn lumber", "dimension lumber", "built-up header", "plies", "LVL", "PSL", "LSL", "structural composite lumber", "NDS", "allowable stress design", "ASD", "bending", "shear", "bearing perpendicular to grain", "deflection", "beam stability", "size a header", "struct.wood_beam"],
+    example: kitExampleSource("wood-header-check"),
   },
   {
     name: "Receptacles by code spacing",
