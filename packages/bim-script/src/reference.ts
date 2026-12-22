@@ -3683,6 +3683,10 @@ export interface DaylightSpec {
   enabled?: boolean; skyModel?: DaylightSkyModel; outdoorHorizontalFc?: number;
   sunAzimuthDeg?: number; sunElevationDeg?: number; directSunNormalFc?: number; includeElectric?: boolean;
 }
+export type FireAlarmCircuitTypeId = "SLC" | "NAC" | "IDC";
+export interface FireAlarmCircuitSpec {
+  readonly type: FireAlarmCircuitTypeId; readonly panel: string; readonly devices?: readonly string[]; readonly name?: string;
+}
 export type DemandProfileData = { readonly id: string; readonly inventoryOnly?: boolean } & Readonly<Record<string, unknown>>;
 export interface DemandProfileSaveSpec {
   readonly profile: DemandProfileData; readonly edition: string; readonly description?: string;

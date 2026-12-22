@@ -20,7 +20,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Agent tools | 17 |
 | Block dependencies | 1 |
 | Block hops | 1 |
-| Built-in part types | 109 |
+| Built-in part types | 113 |
 | Calculations | 11 |
 | Catalog record types | 5 |
 | Commands | 2 |
@@ -37,7 +37,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Fitting families | 5 |
 | Form schedules | 10 |
 | Link-type catalogs | 1 |
-| Lint rules | 17 |
+| Lint rules | 18 |
 | Load sections | 1 |
 | Materials | 9 |
 | Measure rules | 1 |

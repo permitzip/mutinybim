@@ -1,0 +1,39 @@
+/**
+ * @jest-environment node
+ *
+ * The Showcase carries a small fire-alarm set (a panel, devices, an SLC and an
+ * NAC) so the connectivity check can be seen working on the demo model. This
+ * is model integrity only; it implies no spacing, capacity, coverage or code
+ * check.
+ */
+import { circuitDesign, fireAlarmCircuits, fireAlarmRules } from "@permitzip/bim-pack-electrical";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import type { ModelState } from "@permitzip/bim-kernel";
+import { createShowcaseDemoModel } from "../src/seed";
+
+const findings = (model: ModelState) => {
+  const e = new LintEngine(fireAlarmRules);
+  e.build(model, []);
+  return e.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } }).map((f) => `${f.subject}|${f.elementIds.join(",")}`);
+};
+
+describe("Showcase fire-alarm connectivity", () => {
+  const model = createShowcaseDemoModel("showcase-fire-alarm");
+
+  it("has an SLC and an NAC from one panel, and the connectivity check finds them whole", () => {
+    const circuits = fireAlarmCircuits(model.elements);
+    expect(circuits.map((c) => [circuitDesign(c).name, circuitDesign(c).circuitType, c.source.elementId, c.members.length])).toEqual([
+      ["NAC-1", "NAC", "facp-1", 1],
+      ["SLC-1", "SLC", "facp-1", 3],
+    ]);
+    expect(findings(model)).toEqual([]);
+  });
+
+  it("reports a detector taken off its circuit", () => {
+    const sd = model.elements["fa-sd-1"];
+    if (sd?.kind !== "part") throw new Error("the Showcase detector is missing");
+    const { served: _served, ...unassigned } = sd;
+    const broken = { ...model, elements: { ...model.elements, "fa-sd-1": unassigned } } as ModelState;
+    expect(findings(broken)).toEqual(["no_circuit|fa-sd-1"]);
+  });
+});
