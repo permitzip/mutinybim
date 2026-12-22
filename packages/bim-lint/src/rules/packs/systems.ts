@@ -1,4 +1,4 @@
-import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, pipeComponent, pipeNodeId, quantityText, routingIssues, runNeighbours, runOpenEnds, serviceById, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
+import { declaredConnectorDemand, isSourceNode, isSupplyDeliveryKind, lengthText, levelElevationOf, orphanedFittingReason, partOpenConnectors, parallelSupplyBalance, pipeComponent, pipeNodeId, quantityText, routingIssues, runLoadTree, runNeighbours, runOpenEnds, serviceById, unitSystemOf, type BimElement, type RunIssue } from "@permitzip/bim-kernel";
 import { partPrimitives } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
@@ -168,7 +168,16 @@ export const systemRules: readonly RuleDef[] = [
         const nodes = pipeComponent(elements, id);
         for (const node of nodes) seen.add(node);
         const sources = nodes.filter(node => isSourceNode(elements, node));
-        if (sources.length < 2) continue;
+        const first = sources[0];
+        if (sources.length < 2 || !first) continue;
+        const { demand, complete, peaks } = parallelSupplyBalance(elements, runLoadTree(elements, first));
+        if (peaks && [...peaks].every(([node, peak]) => {
+          const run = elements[node];
+          return run?.kind === "run_segment" && run.flow === Math.round(Math.abs(peak) * 1000) / 1000;
+        })) continue;
+        const unit = serviceById(el.systemKind)?.flowUnit;
+        const total = unit === "GPM" && Number.isFinite(demand)
+          ? `${complete ? "" : "Known loads: "}${quantityText(ctx.model, "flow_liquid", demand, "gpm")} connected. ` : "";
         const legs = sources.flatMap(node => runNeighbours(elements, node)).filter(node => {
           const leg = elements[node];
           return leg?.kind === "run_segment" || leg?.kind === "run_fitting";
@@ -178,7 +187,9 @@ export const systemRules: readonly RuleDef[] = [
           severity: "warning",
           elementIds: [el.id, ...sources.map(pipeNodeId), ...legs],
           at: atOf(ctx, elements[legs[0] ?? ""] ?? segment),
-          message: "Multiple outlets feed this pipe network. Stored flows count from one source chosen by ID. Verify the flow split before sizing the supply legs.",
+          message: peaks
+            ? `${total}Stored flows differ from the source designs. Recalculate the run before sizing.`
+            : `${total}Stored flows count from one source by ID. Verify the split before sizing the supply legs.`,
         });
       }
     },
