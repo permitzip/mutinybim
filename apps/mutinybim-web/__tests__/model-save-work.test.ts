@@ -96,6 +96,22 @@ test("all models together keep at most one limit, and what is not kept is still 
   expect(shared.total).toBe(0);
 });
 
+test("the shared limit counts the backing stores retained by small records", async () => {
+  const host = await project(new ModelStore(dir), 2, 6);
+  const snapshot = await host.snapshot();
+  const shared = new KeptBytes();
+  const bytes = new ModelFileBytes(shared);
+  const first = new Set(await bytes.encode("f", snapshot, {}));
+  const second = await bytes.encode("f", snapshot, {});
+  // A buffer reused by identity is cached. Omit the shared comma separator.
+  const retained = second.filter(part => part.length > 1 && first.has(part));
+  const stores = new Set(retained.map(part => part.buffer));
+  expect(shared.total).toBeGreaterThan(0);
+  expect([...stores].reduce((sum, store) => sum + store.byteLength, 0)).toBe(shared.total);
+  bytes.release();
+  expect(shared.total).toBe(0);
+});
+
 test("records that left the history are not kept", async () => {
   const host = await project(new ModelStore(dir), 2, 6);
   const snapshot = await host.snapshot();

@@ -16,29 +16,29 @@ export const BYTES_KEPT = 256 * 1024 * 1024;
 /** One limit for every model: the one saved longest ago gives up its bytes first, and encodes everything on its next save. */
 export class KeptBytes {
   /** The model saved longest ago first. */
-  private readonly models = new Set<ModelFileBytes>();
+  private readonly models = new Map<ModelFileBytes, number>();
+  private retained = 0;
 
   constructor(readonly limit = BYTES_KEPT) {}
 
-  get total(): number {
-    let total = 0;
-    for (const model of this.models) total += model.keptBytes;
-    return total;
-  }
+  get total(): number { return this.retained; }
 
-  /** `model` was saved just now, and keeps no more than the limit itself. */
+  /** Charge the new snapshot once. A model that kept nothing needs no slot. */
   saved(model: ModelFileBytes): void {
-    this.models.delete(model);
-    this.models.add(model);
-    let total = this.total;
-    for (const oldest of this.models) {
-      if (total <= this.limit) break;
-      total -= oldest.keptBytes;
+    this.forget(model);
+    if (model.keptBytes === 0) return;
+    this.models.set(model, model.keptBytes);
+    this.retained += model.keptBytes;
+    for (const oldest of this.models.keys()) {
+      if (this.retained <= this.limit) break;
       oldest.release();
     }
   }
 
-  forget(model: ModelFileBytes): void { this.models.delete(model); }
+  forget(model: ModelFileBytes): void {
+    this.retained -= this.models.get(model) ?? 0;
+    this.models.delete(model);
+  }
 }
 
 const allModels = new KeptBytes();
@@ -69,7 +69,12 @@ export class ModelFileBytes {
     const kept = this.kept.get(record);
     if (kept) return kept;
     this.encodedCount += 1;
-    return Buffer.from(JSON.stringify(record));
+    // A short Buffer.from(string) can pin a whole slab for one small edit.
+    // Keep exactly the bytes charged to the shared limit, including UTF-8.
+    const text = JSON.stringify(record);
+    const bytes = Buffer.alloc(Buffer.byteLength(text));
+    bytes.write(text);
+    return bytes;
   }
 
   private keep(written: ReadonlyMap<Changeset | ModelState, Buffer>): void {
