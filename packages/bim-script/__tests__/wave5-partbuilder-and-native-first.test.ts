@@ -372,10 +372,10 @@ export default defineScript({
       type: "add_drawing_item" as const, itemId: `stripe-${i}`, ownerId: "site", shape: "line" as const,
       points: [{ x: 2400 * i, y: 0 }, { x: 2400 * i, y: 5000 }],
     }));
-    const warnings = (columns: number) => {
+    const warnings = (columns: number, spacing = 500) => {
       const labels = lines.map((_, i) => ({
         type: "add_drawing_item" as const, itemId: `label-${i}`, ownerId: "site", shape: "text" as const,
-        points: [{ x: 2400 * (i % columns), y: 500 * Math.floor(i / columns) }], text: `P-${i}`,
+        points: [{ x: 2400 * (i % columns), y: spacing * Math.floor(i / columns) }], text: `P-${i}`,
       }));
       return nativeFirstOutputWarnings({
         kind: "edits", label: "Site", steps: lines.length + labels.length,
@@ -383,6 +383,8 @@ export default defineScript({
       });
     };
     expect(warnings(6)).toEqual([]);
+    // Two nearly coincident annotations at each stall still form only one row.
+    expect(warnings(3, 0.5)).toEqual([]);
     expect(warnings(1)).toEqual([]);
     expect(warnings(2)).toContainEqual(expect.objectContaining({ code: "hand_drawn_schedule_or_table" }));
     expect(nativeFirstSourceWarnings('const title = "legend"; points.forEach(p => drafting.line(ctx, p));')).toEqual([]);

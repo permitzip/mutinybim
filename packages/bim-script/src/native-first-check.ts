@@ -145,21 +145,38 @@ function countAlignedTextCells(positions: readonly Point2[]): number {
   const span = Math.max(maxX - minX, maxY - minY, 1);
   const tol = Math.max(2, Math.min(25, span * 0.005));
 
-  let aligned = 0;
-  for (let i = 0; i < positions.length; i += 1) {
-    const p = positions[i];
-    if (!p) continue;
-    let sameCol = 0;
-    let sameRow = 0;
-    for (let j = 0; j < positions.length; j += 1) {
-      if (i === j) continue;
-      const q = positions[j];
-      if (!q) continue;
-      if (Math.abs(p.x - q.x) <= tol) sameCol += 1;
-      if (Math.abs(p.y - q.y) <= tol) sameRow += 1;
+  if (maxX - minX <= tol || maxY - minY <= tol) return 0;
+  // Search a sliding band on each axis. A neighbour in a row must lie
+  // in a different column, so duplicate labels cannot supply both peers.
+  const peers = (axis: keyof Point2, other: keyof Point2) => {
+    const sorted = [...positions].sort((a, b) => a[axis] - b[axis]);
+    const found = new Set<Point2>();
+    // Track the two extremes on the other axis without scanning every pair.
+    for (const sign of [1, -1]) {
+      const queue: Point2[] = [];
+      let start = 0, end = 0;
+      for (const p of sorted) {
+        let next = sorted[end];
+        while (next && next[axis] - p[axis] <= tol) {
+          let last = queue.at(-1);
+          while (queue.length > start && last && sign * (next[other] - last[other]) >= 0) {
+            queue.pop();
+            last = queue.at(-1);
+          }
+          queue.push(next);
+          next = sorted[++end];
+        }
+        let far = queue[start];
+        while (far && p[axis] - far[axis] > tol) far = queue[++start];
+        if (far && Math.abs(far[other] - p[other]) > tol) found.add(p);
+      }
     }
-    if (sameCol >= 1 && sameRow >= 1) aligned += 1;
-  }
+    return found;
+  };
+  const columns = peers("x", "y");
+  const rows = peers("y", "x");
+  let aligned = 0;
+  for (const point of columns) if (rows.has(point)) aligned++;
   return aligned;
 }
 

@@ -163,7 +163,7 @@ function lintModelEdit(engine: LintEngine, input: LintEditInput, t0: number): Li
     truncated: false,
     reason,
   });
-  const overBudget = () => deferred(`Over the ${budget} ms lint budget. Run checks.clashes(ctx, { ruleset: "${config.ruleset}" }) for this area.`);
+  const overBudget = () => deferred(`Over the ${budget} ms lint budget. Run checks.clashes(ctx, { ruleset: "${config.ruleset}" }) with reads: { all: true }. Add ids for a local check.`);
   let beforeFindings: Finding[];
   try {
     beforeFindings = engine.run(scope, { ...options, deadline, previous: null, editedByAgent: false });

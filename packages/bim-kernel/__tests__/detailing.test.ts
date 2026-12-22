@@ -60,6 +60,18 @@ describe("detailing shapes", () => {
     expect(commandSchema.safeParse({ ...line, lineStyle: { color: "grey" } }).success).toBe(false);
   });
 
+  it.each(["repeat", "batt"] as const)("prints every %s stroke in the requested tone", shape => {
+    const before = detail();
+    const m = run(before, {
+      type: "add_drawing_item", itemId: "backdrop", ownerId: "det", shape,
+      points: [{ x: 0, y: 0 }, { x: 914.4, y: 0 }], lineStyle: { tone: "screened" },
+      ...(shape === "repeat" ? { component: { symbolId: "gate_valve", spacingMm: 152.4 } } : { batt: { thicknessMm: 76.2 } }),
+    });
+    const lines = prims(m).filter(p => p.kind === "line");
+    expect(lines.length).toBeGreaterThan(5);
+    expect(lines.every(p => p.tone === "screened")).toBe(true);
+  });
+
   it("draw as vector linework, styled", () => {
     let m = detail();
     const before = prims(m).length;
