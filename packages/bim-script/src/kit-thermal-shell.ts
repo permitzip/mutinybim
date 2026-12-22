@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  isReadonlyArray,
   ANALYTICAL_SHELL_DEFAULTS,
   ANALYTICAL_STAND_IN_KEY,
   OPENING_SILL_KEY,
@@ -224,12 +225,12 @@ function isPoint(p: unknown): boolean {
 }
 
 function given(linked: ThermalShellLinkedInput, fallbackId: string | undefined): Gathered {
-  if (typeof linked !== "object" || linked === null || !Array.isArray(linked.walls)) throw new ScriptRunError(`${HELPER}: linked is { walls, openings?, spaces? }, the arrays ctx.model.linkedWalls({ levelId }), linkedOpenings and linkedSpaces return.`);
+  if (typeof linked !== "object" || linked === null || !isReadonlyArray(linked.walls)) throw new ScriptRunError(`${HELPER}: linked is { walls, openings?, spaces? }, the arrays ctx.model.linkedWalls({ levelId }), linkedOpenings and linkedSpaces return.`);
   linked.walls.forEach((w, i) => {
     if (typeof w?.globalId !== "string" || w.globalId === "" || !isPoint(w.start) || !isPoint(w.end)) throw new ScriptRunError(`${HELPER}: linked.walls[${i}] needs globalId, start { x, y }, end { x, y }, thicknessMm, baseMm and topMm (model mm), as ctx.model.linkedWalls() returns them.`);
   });
   for (const [name, list] of [["openings", linked.openings], ["spaces", linked.spaces]] as const) {
-    if (list !== undefined && !Array.isArray(list)) throw new ScriptRunError(`${HELPER}: linked.${name} is an array.`);
+    if (list !== undefined && !isReadonlyArray(list)) throw new ScriptRunError(`${HELPER}: linked.${name} is an array.`);
     (list ?? []).forEach((o, i) => {
       if (typeof o?.globalId !== "string" || o.globalId === "") throw new ScriptRunError(`${HELPER}: linked.${name}[${i}] needs its globalId.`);
     });
