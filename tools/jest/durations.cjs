@@ -23,7 +23,7 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 
 const ROOT = path.resolve(__dirname, "../..");
 const FILE = path.join(__dirname, "durations.json");
@@ -63,6 +63,9 @@ const gh = (route, ...flags) => execFileSync("gh", ["api", route, ...flags], { e
 
 /** One Map per "Unit tests" job of the last `runs` green CI runs on pull requests. */
 function fromCi(runs) {
+  // Older gh releases already return the raw log and reject this newer flag.
+  const flag = "--allow-escape-sequences";
+  const logFlags = spawnSync("gh", ["api", flag, "--help"], { stdio: "ignore" }).status === 0 ? [flag] : [];
   const logs = [];
   let found = 0;
   for (let page = 1; found < runs && page <= 10; page++) {
@@ -78,7 +81,7 @@ function fromCi(runs) {
       found++;
       for (const job of unit) {
         process.stderr.write(`run ${run.id} ${run.head_sha.slice(0, 9)}: ${job.name}\n`);
-        logs.push(parseLog(gh(`repos/${REPO}/actions/jobs/${job.id}/logs`, "--allow-escape-sequences")));
+        logs.push(parseLog(gh(`repos/${REPO}/actions/jobs/${job.id}/logs`, ...logFlags)));
       }
     }
   }
@@ -90,7 +93,7 @@ function main(argv) {
   const durations = JSON.parse(fs.readFileSync(FILE, "utf8"));
   const runsAt = argv.indexOf("--runs");
   const ci = argv.includes("--from-ci");
-  const files = argv.filter((arg, i) => !arg.startsWith("--") && i !== runsAt + 1);
+  const files = argv.filter((arg, i) => !arg.startsWith("--") && (runsAt < 0 || i !== runsAt + 1));
   if (!ci && files.length === 0) {
     console.error("usage: node tools/jest/durations.cjs --from-ci [--runs N] | <jest --json results or job log> [...]");
     process.exit(2);
