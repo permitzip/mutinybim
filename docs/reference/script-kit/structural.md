@@ -60,12 +60,12 @@ Topics: structural, equipment, operating mass, base weight, RTU, instance
 import { defineScript, structural, units } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "check",
+  kind: "layout",
   reads: { kinds: ["part", "part_type"] },
   parameters: {},
   run(ctx) {
     const part = ctx.model.find("rtu-1");
-    const type = part?.kind === "part" ? ctx.model.find(part.typeId) : null;
+    const type = part?.kind === "part" && typeof part.typeId === "string" ? ctx.model.find(part.typeId) : null;
     if (type?.kind !== "part_type" || type.id !== "showcase:rtu-carrier-50fc06@1") {
       ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
       return;
@@ -115,12 +115,12 @@ Topics: structural, equipment weight, rooftop unit, RTU load, curb weight, net c
 import { defineScript, structural, units } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "check",
+  kind: "layout",
   reads: { kinds: ["part", "part_type"] },
   parameters: {},
   run(ctx) {
     const part = ctx.model.find("rtu-1");
-    const type = part?.kind === "part" ? ctx.model.find(part.typeId) : null;
+    const type = part?.kind === "part" && typeof part.typeId === "string" ? ctx.model.find(part.typeId) : null;
     if (type?.kind !== "part_type" || type.id !== "showcase:rtu-carrier-50fc06@1") {
       ctx.report("Equipment weight", "Open Showcase to read its synthetic RTU-1 base weight.");
       return;
