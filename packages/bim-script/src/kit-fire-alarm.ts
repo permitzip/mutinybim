@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { FIRE_ALARM_ADAPTER as ADAPTER, FIRE_ALARM_CIRCUIT_TYPES, isFireAlarmCircuit } from "@permitzip/bim-pack-electrical";
+import { FIRE_ALARM_ADAPTER as ADAPTER, FIRE_ALARM_CIRCUIT_TYPES, isFireAlarmCircuit, panelOutputIssue } from "@permitzip/bim-pack-electrical";
 import type { ScriptContext } from "./context";
-import { ScriptBuildError } from "./working";
+import { onWorking, ScriptBuildError } from "./working";
 
 /**
  * `fireAlarm`: fire-alarm circuits as the kernel's own logical service links.
@@ -23,6 +23,8 @@ export interface FireAlarmCircuitSpec {
   readonly type: FireAlarmCircuitTypeId;
   /** The placed fire-alarm control panel the circuit belongs to. */
   readonly panel: string;
+  /** Named fire-alarm output on the placed panel. Omit for a logical circuit without a selected terminal. */
+  readonly sourcePort?: string;
   /** The placed devices on the circuit, in order. May be empty and added later with `addDevices`. */
   readonly devices?: readonly string[];
   /** The name printed for the circuit (`SLC-1`). Default: the circuit's id. */
@@ -43,11 +45,21 @@ export const fireAlarm = {
    */
   addCircuit(ctx: ScriptContext, spec: FireAlarmCircuitSpec): string {
     const type = checkType("fireAlarm.addCircuit", spec.type);
+    const port = spec.sourcePort;
+    if (port !== undefined) {
+      onWorking(ctx, "fireAlarm.addCircuit", ({ elements }) => {
+        const panel = elements[spec.panel];
+        if (panel?.kind !== "part") throw new ScriptBuildError("fireAlarm.addCircuit: select a placed panel.");
+        const issue = panelOutputIssue(elements, panel, port, type);
+        if (issue) throw new ScriptBuildError("fireAlarm.addCircuit: " + issue);
+      });
+    }
     const id = ctx.id("fa-circuit");
     ctx.edit({
       type: "create_service_link",
       linkId: id,
       sourceId: spec.panel,
+      ...(port !== undefined ? { sourcePort: port } : {}),
       adapter: ADAPTER,
       members: (spec.devices ?? []).map((elementId) => ({ elementId })),
       ...(spec.name ? { description: spec.name } : {}),

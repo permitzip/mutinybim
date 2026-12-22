@@ -7,7 +7,7 @@
  * read as a circuit.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { canonicalJson, serviceHasMember, withUpgradePolicy, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { PARTS_CONNECTOR_VALUES_FEATURE, SERVICES_REGISTRY_FEATURE, builtinPartTypes, canonicalJson, serviceHasMember, withUpgradePolicy, type BimElement, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
 import {
   ELECTRICAL_LINT_RULES,
@@ -248,6 +248,28 @@ describe("the fire-alarm script kit", () => {
     const circuits = fireAlarmCircuits(model.elements);
     expect(circuits.map((c) => [circuitDesign(c).name, circuitDesign(c).circuitType, c.members.length]).sort()).toEqual([["NAC-1", "NAC", 1], ["SLC-1", "SLC", 3]]);
     expect(lint(model).map((f) => `${f.subject}|${f.elementIds.map((id) => (model.elements[id] as { mark?: string }).mark ?? id).join(",")}`)).toEqual(["no_circuit|SD-3"]);
+  });
+
+  it("binds the selected panel terminal and the device connector in the saved circuit", async () => {
+    const b = new Building();
+    for (const [partId, model] of [["panel", "AFC-50"], ["horn", "PE-HSR"]] as const) {
+      const product = builtinPartTypes().find(row => row.definition.typeValues.model_number === model)!;
+      withUpgradePolicy(f => f === PARTS_CONNECTOR_VALUES_FEATURE || f === SERVICES_REGISTRY_FEATURE, () =>
+        b.ok({ type: "place_part", partId, typeId: product.id, partType: product.definition, levelId: "lvl-1", position: { x: 0, y: 0 }, mark: partId, values: {} }));
+    }
+    const add = (sourcePort: string) => defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) { fireAlarm.addCircuit(ctx, { type: "NAC", panel: "panel", sourcePort, devices: ["horn"] }); },
+    });
+    const result = await apply(add("nac2"), b.head);
+    const [link] = fireAlarmCircuits(result.elements);
+    expect(link?.source.port).toBe("nac2");
+    expect(link?.members).toMatchObject([{ elementId: "horn", connector: "in" }]);
+    expect(lint(result)).toEqual([]);
+    await expect(apply(add("slc"), b.head)).rejects.toThrow(/incompatible with NAC/);
+    const wrong = edit(result, link!.id, el => el.kind === "service_link" ? { ...el, source: { ...el.source, port: "slc" } } : el);
+    expect(lint(wrong).map(f => f.subject)).toContain("panel_output");
+    await expect(apply(add("absent"), b.head)).rejects.toThrow(/no connector/);
   });
 
   it("addDevices puts a device on the circuit, and an unknown circuit type is refused", async () => {
