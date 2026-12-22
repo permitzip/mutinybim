@@ -143,7 +143,7 @@ export function showcaseEnergyCodeSheet(model: ModelState): readonly Command[] {
     { type: "place_viewport", viewportId: `vp-m313-${key}`, sheetId: ENERGY_CODE_SHEET, viewId: `view-m313-${key}`, center },
   ];
   return [
-    { type: "create_sheet", sheetId: ENERGY_CODE_SHEET, number: "M-313", name: "HVAC ENERGY CODE CHECK", discipline: "mechanical", group: "Mechanical", sortOrder: 413 },
+    { type: "create_sheet", sheetId: ENERGY_CODE_SHEET, number: "M-313", name: "HVAC ENERGY CODE CHECK", discipline: "mechanical", group: "Mechanical", sortOrder: 423 },
     ...table("requirements", detail.tables.requirements, { x: 216, y: 92 }),
     ...table("open", detail.tables.openItems, { x: 246, y: 299.5 }),
     ...table("local", localChangesTable(model), { x: 632, y: 200 }),

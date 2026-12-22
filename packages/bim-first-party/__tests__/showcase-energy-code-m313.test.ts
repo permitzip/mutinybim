@@ -18,6 +18,15 @@ describe("Showcase M-313 HVAC energy code check", () => {
   const detail = showcaseEnergyCode(model);
   const sheet = sceneToSvg(buildSheetSceneFor(model, ENERGY_CODE_SHEET, { projectName: "Showcase" })).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/[\u00a0\s]+/g, " ");
 
+  it("keeps the study in its own mechanical sheet slot", () => {
+    const study = model.elements[ENERGY_CODE_SHEET];
+    if (study?.kind !== "sheet") throw new Error("Missing energy study");
+    expect(study.number).toBe("M-313");
+    const sameSlot = elementsOfKind(model.elements, "sheet").filter(s =>
+      s.number === study.number || (s.props?.discipline === "mechanical" && s.props.sortOrder === study.props?.sortOrder));
+    expect(sameSlot.map(s => s.id)).toEqual([ENERGY_CODE_SHEET]);
+  });
+
   it("saves the types with values the check reads, and places none", () => {
     for (const id of ENERGY_CODE_TYPES) {
       const type = model.elements[id];
