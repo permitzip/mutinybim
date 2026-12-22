@@ -281,6 +281,22 @@ describe("sequence of operation", () => {
     expect(m.head.elements[asElementId("r1")]).toBeDefined();
   });
 
+  it("checks the humidity target against the modeled unit and reports missing alarm limits", () => {
+    const m = new Plant();
+    const unit = type("t-rh", [...(HEAT_PUMP_LIKE.definition.sections ?? [])], {
+      supply_cfm: 1600, outdoor_cfm: 500, dehumidification_setpoint_rh_pct: 55,
+    });
+    m.unit("u1", unit, 0, "RTU-1");
+    m.starter("u1", { rhsp: "60", rhrel: "50" });
+    const warnings = findings(m.head);
+    expect(warnings).toContain("sequence-energy-humidity: RTU-1 dehumidifies at 60% RH in its sequence and at 55% RH in its EnergyPlus run");
+    expect(warnings).toContainEqual(expect.stringMatching(/^sequence-alarm-no-value: RTU-1 alarm on .*MISSING/));
+    const point = program(m.head).names.rhsp?.point;
+    if (!point) throw new Error("Missing humidity setpoint");
+    m.ok(set(point.id, { [POINT.setpoint]: "55" }));
+    expect(findings(m.head).some(s => s.startsWith("sequence-energy-humidity:"))).toBe(false);
+  });
+
   it("alarms name a point the unit has, by id", () => {
     const m = new Plant();
     m.unit("u1", HEAT_PUMP_LIKE, 0, "RTU-1");

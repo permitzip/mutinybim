@@ -209,6 +209,8 @@
     "duct-opposed-takeoffs"
   ],
   "packages/bim-pack-mechanical/__tests__/sequence-of-operation.test.ts": [
+    "sequence-alarm-no-value",
+    "sequence-energy-humidity",
     "sequence-energy-economizer",
     "sequence-exhaust-over-outdoor",
     "sequence-step-no-value",
