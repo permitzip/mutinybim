@@ -45,7 +45,7 @@ function panelKey(elements: ModelState["elements"], key: string): string | null 
   return hit?.id ?? null;
 }
 
-const NOTIFICATION_INPUT = z.object({ space: z.string().min(1).max(200).optional().describe("One space (id, number or name); absent: every space.") }).strict();
+const NOTIFICATION_INPUT = z.object({ space: z.string().trim().min(1).max(200).optional().describe("One space (id, number or name); absent: every space.") }).strict();
 
 export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
   {
@@ -101,11 +101,17 @@ export const FIRE_ALARM_READS: readonly ElectricalPackRead[] = [
       const missing = scope ? NOTIFICATION_KINDS.filter((k) => !scope.holdsAll(k)) : [];
       if (missing.length > 0) return { refused: `Where an appliance stands follows every level, space and part, and this script's reads don't bring every ${missing.join(", ")}. Add them to reads.kinds, or read the whole model.` };
       const inventory = notificationInventory(model.elements);
-      const key = parsed.data.space?.trim().toLowerCase();
+      const key = parsed.data.space;
       if (key === undefined) return inventory;
-      const spaces = inventory.spaces.filter((s) => s.spaceId === parsed.data.space || [s.space, s.number, s.name].some((v) => v.trim().toLowerCase() === key));
-      if (spaces.length === 0) return { refused: `No space "${parsed.data.space}".` };
-      return { ...inventory, spaces, outsideAnySpace: [], withoutRatings: inventory.withoutRatings.filter((m) => spaces.some((s) => s.appliances.some((a) => a.mark === m))) };
+      const exact = inventory.spaces.find((s) => s.spaceId === key);
+      const label = key.toLowerCase();
+      const spaces = exact ? [exact] : inventory.spaces.filter((s) => [s.space, s.number, s.name].some((v) => v.trim().toLowerCase() === label));
+      const space = spaces[0];
+      if (!space) return { refused: `No space "${key}".` };
+      if (spaces.length > 1) return { refused: `More than one space matches "${key}". Specify the space id.` };
+      // Marks are display labels. A device in another space may have the same mark.
+      const withoutRatings = space.appliances.filter((a) => a.visualCd === null && a.audibleDba === null).map((a) => a.mark);
+      return { ...inventory, spaces, outsideAnySpace: [], planned: [], withoutRatings };
     },
   },
 ];

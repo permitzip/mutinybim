@@ -73,6 +73,16 @@ describe("notification inventory", () => {
     expect(inv.outsideAnySpace[0]).toMatchObject({ visualCd: null, audibleDba: null });
   });
 
+  it("keeps planned devices out of placed counts even with a space hint", () => {
+    const b = building();
+    b.ok({ type: "plan_part", partId: "hs-plan", typeId: "type-fa-horn-strobe", spaceHint: "sp-a", mark: "HS-P" });
+    const inv = notificationInventory(b.head.elements);
+    expect(inv.planned.map((a) => a.id)).toEqual(["hs-plan"]);
+    expect(inv.spaces[0]?.appliances.map((a) => a.id)).toEqual(["hs-a"]);
+    expect(inv.outsideAnySpace.map((a) => a.id)).toEqual(["hs-out"]);
+    expect(inv.withoutRatings).toContain("HS-P");
+  });
+
   it("a part is an appliance as a horn/strobe, or by declaring an output; a smoke detector is not", () => {
     const b = building();
     // A project's own product type that states a sounder output (the starter smoke detector declares none).
@@ -107,10 +117,10 @@ describe("notification inventory", () => {
 });
 
 describe("fire_alarm.notification", () => {
-  async function read(input: unknown, reads: { all: true } | { kinds: string[] } = { all: true }) {
+  async function read(input: unknown, reads: { all: true } | { kinds: string[] } = { all: true }, b = building()) {
     let out: unknown;
     const script = defineScript({ kind: "layout", reads, parameters: {}, run(ctx) { out = ctx.read("fire_alarm.notification", input); ctx.report("fire_alarm", out); } });
-    const head: ModelState = { ...building().head, revision: 0 as Revision, settings: DEFAULT_SETTINGS };
+    const head: ModelState = { ...b.head, revision: 0 as Revision, settings: DEFAULT_SETTINGS };
     await runScript(script, { slice: sliceModel(head, script.manifest.reads, [], []), values: {}, scriptHash: "fa-notification" });
     return out;
   }
@@ -119,6 +129,16 @@ describe("fire_alarm.notification", () => {
     expect(await read({})).toMatchObject({ spaces: [{ space: "101 Office" }, { space: "102 Corridor" }], outsideAnySpace: [{ mark: "HS-OUT" }] });
     expect(await read({ space: "Corridor" })).toMatchObject({ spaces: [{ space: "102 Corridor" }] });
     expect(await read({ space: "102" })).toMatchObject({ spaces: [{ space: "102 Corridor" }] });
+  });
+
+  it("does not transfer another space's missing ratings by mark or assume a unique name", async () => {
+    const b = building();
+    space(b, "sp-c", "103", "Office", 20000, 30000);
+    b.ok({ type: "place_part", partId: "hs-c", typeId: "type-fa-horn-strobe", position: { x: 25000, y: 2000 }, levelId: "lvl-1", mark: "HS-A" });
+    await expect(read({ space: "Office" }, { all: true }, b)).rejects.toThrow(/More than one space/);
+    await expect(read({ space: "   " }, { all: true }, b)).rejects.toThrow();
+    expect(await read({ space: "sp-a" }, { all: true }, b)).toMatchObject({ spaces: [{ spaceId: "sp-a" }], withoutRatings: [] });
+    expect(await read({ space: "103 Office" }, { all: true }, b)).toMatchObject({ spaces: [{ spaceId: "sp-c" }], withoutRatings: ["HS-A"] });
   });
 
   it("refuses an unknown space, input it does not take, and a slice that cannot place the appliances", async () => {
