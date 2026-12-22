@@ -112,13 +112,13 @@ export function showcaseMemberMoveCopySheet(): readonly Command[] {
     { type: "create_view", viewId: MEMBER_MOVE_SCHEDULE_VIEW, name: "Girders After Move And Copy", viewType: "schedule", props: { discipline: "structure", scheduleV2: SCHEDULE } },
     { type: "create_sheet", sheetId: MEMBER_MOVE_SHEET, number: "S-527", name: "MEMBERS MOVED AND COPIED", discipline: "structure", group: "Structural", sortOrder: 366.7 },
     { type: "place_viewport", viewportId: "vp-s527-plan", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_PLAN_VIEW, center: { x: 245, y: 290 } },
-    { type: "place_viewport", viewportId: "vp-s527-footings", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_FOOTING_VIEW, center: { x: 615, y: 470 } },
-    { type: "place_viewport", viewportId: "vp-s527-schedule", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_SCHEDULE_VIEW, center: { x: 615, y: 200 } },
+    { type: "place_viewport", viewportId: "vp-s527-footings", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_FOOTING_VIEW, center: { x: 615, y: 335 } },
+    { type: "place_viewport", viewportId: "vp-s527-schedule", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_SCHEDULE_VIEW, center: { x: 615, y: 130 } },
     {
       type: "create_text_note",
       itemId: "note-s527-basis",
       ownerId: MEMBER_MOVE_SHEET,
-      at: { x: 495, y: 345 },
+      at: { x: 380, y: 40 },
       width: 250,
       textSize: 3,
       paragraphs: [
