@@ -1,9 +1,13 @@
-import { elementLook } from "../categories/element";
+import { clipSegmentToPolygon, pointInPolygon } from "../drawing/polygon-clip";
+import { projectSolid, sectionProjector, type ProjPoint } from "../drawing/projection";
+import { elementSolid, planPointsOf } from "../drawing/solids";
+import { ownFloor, viewFloor, visibleViewLevelElements } from "../drawing/view-visibility";
+import { effectiveCrop } from "../crop";
+import { clipSegment } from "../reference";
 import { resolveViewElement } from "../documents";
-import { documentIndex } from "../commands/views";
-import { viewLevelNames } from "../levels";
-import { isLiveElement, recordsOfKinds } from "../store";
-import { DEFAULT_PARTITION, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2 } from "../types";
+import { documentIndex, viewContentItems } from "../commands/views";
+import { elementValues, isLiveElement, recordsOfKinds } from "../store";
+import { asRevision, DEFAULT_SETTINGS, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import type { RenderedBlock } from "../blocks/types";
 import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
 
@@ -58,19 +62,44 @@ export function keynoteOf(el: BimElement): string | null {
   return null;
 }
 
-function anchorOf(el: BimElement): Vec2 | null {
-  if ("position" in el && el.position && typeof el.position === "object" && "x" in el.position) return { x: el.position.x, y: el.position.y };
-  if ("start" in el && "end" in el && el.start && el.end && typeof el.start === "object" && typeof el.end === "object" && "x" in el.start && "x" in el.end) return { x: (el.start.x + el.end.x) / 2, y: (el.start.y + el.end.y) / 2 };
-  return null;
+/** Clip the carrier itself. A short visible stretch can be far from a run's midpoint. */
+function carrierInCrop(model: ModelState, view: ViewElement): (el: BimElement) => boolean {
+  const vertical = view.viewType === "section" || view.viewType === "elevation";
+  const cut = vertical ? view.props?.section : undefined;
+  if (vertical && !cut) return () => false;
+  const projector = cut && sectionProjector(cut.start, cut.end, cut.direction, cut.depthMm);
+  const floor = viewFloor(model, view);
+  const { min, max } = effectiveCrop(model, view, viewContentItems(model, view));
+  const polygon = view.props?.cropView !== false ? view.props?.cropPolygon : undefined;
+  const segment = (a: Vec2, b: Vec2) => {
+    const clipped = clipSegment(a, b, min, max);
+    return !!clipped && (!polygon || clipSegmentToPolygon(clipped[0], clipped[1], polygon).length > 0);
+  };
+  const outline = (points: readonly Vec2[]) => points.some((a, i) => segment(a, points[(i + 1) % points.length] ?? a))
+    || pointInPolygon(polygon?.[0] ?? min, points);
+  const xy = (p: ProjPoint) => ({ x: p.u, y: p.v });
+  return (el) => {
+    if (!projector) return outline(planPointsOf(el));
+    const solid = elementSolid(model, el, ownFloor(model, el, floor));
+    if (!solid) return false;
+    // Projection clips at the actual cut and far plane before the paper window.
+    const projected = projectSolid(solid, projector);
+    return projected.edges.some(e => segment(xy(e.a), xy(e.b)))
+      || projected.centerline.some(e => segment(xy(e.a), xy(e.b)))
+      || projected.cuts.some(poly => outline(poly.map(xy)))
+      || projected.cutFills.some(poly => outline(poly.map(xy)))
+      || projected.faces.some(face => outline(face.poly.map(xy)));
+  };
 }
 
 /** Per model revision (the elements record): the elements that carry a keynote, found once and shared by every sheet's list. */
-const carrierCache = new WeakMap<object, readonly BimElement[]>();
+const carrierCache = new WeakMap<object, ReadonlySet<string>>();
 
-function keynoteCarriers(elements: ModelState["elements"]): readonly BimElement[] {
+function keynoteCarriers(elements: ModelState["elements"]): ReadonlySet<string> {
   const hit = carrierCache.get(elements);
   if (hit) return hit;
-  const found = Object.values(elements).filter((el) => isLiveElement(el) && keynoteOf(el) !== null);
+  const found = new Set<string>();
+  for (const el of elementValues(elements)) if (isLiveElement(el) && keynoteOf(el) !== null) found.add(el.id);
   carrierCache.set(elements, found);
   return found;
 }
@@ -85,24 +114,22 @@ export function compareKeynoteKeys(a: string, b: string): number {
  * sections show (level, crop and per-view visibility). One per key, in natural
  * order.
  */
-export function sheetKeynoteKeys(model: Pick<ModelState, "elements">, sheet: Sheet): string[] {
+export function sheetKeynoteKeys(model: Pick<ModelState, "elements"> & Partial<ModelState>, sheet: Sheet): string[] {
   const keys = new Set<string>();
-  const views = (documentIndex({ elements: model.elements, connections: [] }).viewportsBySheet.get(sheet.id) ?? []).flatMap((vp) => {
-    const view = model.elements[vp.viewId];
-    return view?.kind === "view" && !view.deleted && (view.viewType === "floor_plan" || view.viewType === "ceiling_plan" || view.viewType === "section" || view.viewType === "elevation") ? [resolveViewElement(model.elements, view)] : [];
-  });
-  if (views.length === 0) return [];
   const carriers = keynoteCarriers(model.elements);
-  for (const view of views) {
-    const isVert = view.viewType === "section" || view.viewType === "elevation";
-    const levels = isVert ? null : viewLevelNames(model, view.props?.level, view.props?.levelElevationMm);
-    for (const el of carriers) {
-      if (levels && !levels.has((("partition" in el ? el.partition : undefined) ?? DEFAULT_PARTITION).level)) continue;
-      const at = anchorOf(el);
-      if (!isVert && at && (at.x < view.cropMin.x || at.x > view.cropMax.x || at.y < view.cropMin.y || at.y > view.cropMax.y)) continue;
-      if (!elementLook(model, view, el).visible) continue;
+  if (!carriers.size) return [];
+  const state: ModelState = { modelId: "", revision: asRevision(0), connections: [], settings: DEFAULT_SETTINGS, ...model };
+  for (const vp of documentIndex(state).viewportsBySheet.get(sheet.id) ?? []) {
+    const raw = state.elements[vp.viewId];
+    if (raw?.kind !== "view" || raw.deleted) continue;
+    if (!["floor_plan", "ceiling_plan", "section", "elevation"].includes(raw.viewType)) continue;
+    const view = resolveViewElement(state.elements, raw);
+    const visible = visibleViewLevelElements(state, view, carriers);
+    if (!visible.length) continue;
+    const inCrop = carrierInCrop(state, view);
+    for (const el of visible) {
       const key = keynoteOf(el);
-      if (key) keys.add(key);
+      if (key && !keys.has(key) && inCrop(el)) keys.add(key);
     }
   }
   return [...keys].sort(compareKeynoteKeys);

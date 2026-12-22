@@ -8,6 +8,7 @@
  * round 14: no keynote list kind, and a tag field read no element value.
  */
 import { buildSheetSceneFor, commandSchema, executeCommand, renderKeynotesTable, sheetKeynoteKeys, tagLines, keynoteOf, withUpgradePolicy, type ModelState, type Sheet } from "../src";
+import { K15Model, SA } from "./k15-fixtures";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 
 function run(model: ModelState, command: Record<string, unknown> & { type: string }): ModelState {
@@ -101,5 +102,40 @@ describe("sh15-keynote-legend", () => {
     const m = model();
     const keyed = Object.values(m.elements).find((e) => e.kind === "duct_segment" && "values" in e && (e.values as Record<string, unknown> | undefined)?.keynote === "10");
     expect(tagLines(m, { elementId: keyed!.id, template: "fields", fields: ["keynote"], leader: true })).toEqual(["10"]);
+  });
+});
+
+describe("the printed keynote list follows a long duct through a viewport", () => {
+  const plan = { level: "Level 1", discipline: "mechanical" };
+  const section = (y: number, direction = 1, depthMm = 1000) => ({
+    section: { start: { x: 0, y }, end: { x: 10000, y }, direction, depthMm },
+  });
+  const crop = (x: number, y: number) => ({ min: { x: x - 900, y: y - 700 }, max: { x: x + 900, y: y + 700 } });
+  it.each([
+    ["floor_plan", plan, crop(1000, 0), true],
+    ["floor_plan", plan, crop(15000, 0), false],
+    ["floor_plan", { ...plan, discipline: "plumbing" }, crop(5000, 0), false],
+    ["section", section(-500), crop(1000, 1200), true],
+    ["section", section(-5000), crop(1000, 1200), false],
+    ["section", section(-500), crop(1000, 5000), false],
+    ["elevation", section(500, -1), crop(1000, 1200), true],
+    ["elevation", section(500), crop(1000, 1200), false],
+  ] as const)("%s %j in %j shows duct and key together", (viewType, props, window, visible) => {
+    const b = new K15Model();
+    b.ok({ type: "route_run", idPrefix: "air", levelId: "lvl-1", domain: "duct", size: { shape: "rect", width: 400, height: 300 },
+      elevationMm: 1200, system: SA, points: [{ x: 0, y: 0 }, { x: 10000, y: 0 }] });
+    const duct = b.head.elements["air-s1"];
+    if (duct?.kind !== "run_segment") throw new Error("missing duct");
+    let m: ModelState = { ...b.head, elements: { ...b.head.elements, [duct.id]: { ...duct, values: { keynote: "10" } } } };
+    m = run(m, { type: "create_sheet", sheetId: "s1", number: "M-101", name: "Duct" });
+    m = run(m, { type: "create_view", viewId: "v1", name: "Window", viewType, props: { ...props, scale: 48 }, crop: window });
+    m = run(m, { type: "place_viewport", viewportId: "vp1", sheetId: "s1", viewId: "v1", center: { x: 200, y: 200 } });
+    const scene = (state: ModelState) => buildSheetSceneFor(state, "s1", { projectName: "Test" }).primitives;
+    const empty = run(m, { type: "delete_elements", ids: [duct.id], policy: "disconnect" });
+    expect(scene(m).length > scene(empty).length).toBe(visible);
+    expect(sheetKeynoteKeys(m, sheetOf(m))).toEqual(visible ? ["10"] : []);
+    m = run(m, { type: "add_field_block", itemId: "kn", sheetId: "s1", at: { x: 700, y: 40 },
+      block: { template: "Keynotes", table: { kind: "keynotes", sheetId: "s1", table } } });
+    expect(scene(m).some(p => p.noteId === "kn" && p.kind === "text" && p.text === "10")).toBe(visible);
   });
 });
