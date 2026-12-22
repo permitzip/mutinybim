@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Actor, Command } from "@permitzip/bim-kernel";
@@ -73,6 +73,10 @@ test("the bytes kept between saves stay within their limits, and what is not kep
   expect(models.filter(model => model.keptBytes > 0)).toHaveLength(8);
   for (const model of models) model.release();
   expect(models.every(model => model.keptBytes === 0)).toBe(true);
+  // All twelve encoders start before any resumes to encode its branches.
+  expect(await Promise.all(models.map(text))).toEqual(models.map(() => whole));
+  expect(models.filter(model => model.keptBytes > 0)).toHaveLength(8);
+  for (const model of models) model.release();
 });
 
 test("a write the system takes only part of is finished, in order", async () => {
@@ -110,19 +114,16 @@ test("a save encodes what changed, whatever the number of branches and revisions
 });
 
 test("confirming a saved revision does not write the file a second time, unless the file is not the one that was written", async () => {
-  let writes = 0;
   const target = path.join(dir, `${modelId}.json`);
-  const store = new ModelStore(dir, () => {}, async (file, data) => {
-    writes += 1;
-    await writeFile(`${file}.tmp`, data);
-    await rename(`${file}.tmp`, file);
-  });
+  const store = new ModelStore(dir);
   const host = await project(store, 1, 1);
   const revision = await edit(host, modelId, raise(9900));
   const written = await readFile(target, "utf8");
-  const before = writes;
+  // Confirmations bypass the injected writer. Check the real atomic rename instead.
+  const before = await stat(target, { bigint: true });
   expect(await store.confirmSavedRevision(modelId, revision)).toBe(true);
-  expect(writes).toBe(before);
+  const after = await stat(target, { bigint: true });
+  expect([after.ino, after.ctimeNs]).toEqual([before.ino, before.ctimeNs]);
   expect(await readFile(target, "utf8")).toBe(written);
   // Another revision is not vouched for, and the file is left as it is.
   expect(await store.confirmSavedRevision(modelId, revision - 1)).toBe(false);
@@ -134,5 +135,40 @@ test("confirming a saved revision does not write the file a second time, unless 
   await rm(target);
   expect(await store.confirmSavedRevision(modelId, revision)).toBe(true);
   expect(await readFile(target, "utf8")).toBe(written);
+  await store.flush();
+});
+
+test("a replacement before the writer returns cannot be mistaken for the file it wrote", async () => {
+  const store = new ModelStore(dir, () => {}, async (target, data) => {
+    await writeFile(target, data);
+    await writeFile(`${target}.other`, "{}");
+    await rename(`${target}.other`, target);
+  });
+  const host = await project(store, 0, 0);
+  const revision = (await host.main.sequencer.head()).revision;
+  expect(await store.confirmSavedRevision(modelId, revision)).toBe(true);
+  expect(await new ModelStore(dir).head(modelId)).toEqual(await host.main.sequencer.head());
+  await store.flush();
+});
+
+test("a delayed confirmation cannot bring back an archived model or overwrite its replacement", async () => {
+  const store = new ModelStore(dir);
+  const host = await project(store, 0, 0);
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  jest.spyOn(host.main.sequencer, "settled").mockImplementationOnce(() => {
+    entered.resolve();
+    return gate.promise;
+  });
+  const pending = store.confirmSavedRevision(modelId, (await host.main.sequencer.head()).revision);
+  await entered.promise;
+  const removal = store.remove(modelId);
+  await expect(store.host(modelId)).rejects.toThrow("no longer available");
+  await removal;
+  await store.create(modelId, "blank");
+  await store.host(modelId);
+  gate.resolve();
+  expect(await pending).toBe(false);
+  expect((await new ModelStore(dir).head(modelId)).revision).toBe(0);
   await store.flush();
 });

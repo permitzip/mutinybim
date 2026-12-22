@@ -15,7 +15,8 @@
  * editor at a model server with a Postgres commit store instead.
  */
 import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rename, stat, unlink, writeFile, type FileHandle } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Db } from "./db";
 import { HostedMerges, type MergeRecords } from "./hosted-merges";
@@ -178,23 +179,34 @@ function tempPath(target: string): string {
   return `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
 }
 
-async function writeTemp(temp: string, data: readonly Buffer[], finish?: (handle: FileHandle) => Promise<void>): Promise<void> {
-  const handle = await open(temp, "w");
+/** The stamp comes from the handle we wrote, never from a replacement at the same path. */
+async function writeThenRename(
+  target: string,
+  data: readonly Buffer[],
+  stillCurrent?: () => Promise<boolean>,
+): Promise<BigIntStats | null | false> {
+  const temp = tempPath(target);
+  const handle = await open(temp, "wx");
+  let installed = false;
   try {
-    await writeParts(handle, data);
-    await finish?.(handle);
-  } finally { await handle.close(); }
+    try {
+      await writeParts(handle, data);
+      if (stillCurrent) {
+        await handle.sync();
+        if (!(await stillCurrent())) return false;
+      }
+      await rename(temp, target);
+      installed = true;
+      return await handle.stat({ bigint: true }).catch(() => null);
+    } finally { await handle.close(); }
+  } finally {
+    if (!installed) await unlink(temp).catch(() => {});
+  }
 }
 
-async function writeThenRename(target: string, data: readonly Buffer[]): Promise<void> {
-  const temp = tempPath(target);
-  try {
-    await writeTemp(temp, data);
-    await rename(temp, target);
-  } catch (err) {
-    await unlink(temp).catch(() => {});
-    throw err;
-  }
+function sameFile(a: BigIntStats, b: BigIntStats): boolean {
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
 }
 
 /** A failed write is tried again after this long, doubling up to the cap. */
@@ -277,9 +289,7 @@ class Saver {
 /** The file the last write left, and the Main revision it holds. */
 interface WrittenFile {
   readonly revision: number;
-  readonly ino: number;
-  readonly size: number;
-  readonly mtimeMs: number;
+  readonly stamp: BigIntStats;
 }
 
 interface Open {
@@ -296,12 +306,13 @@ interface Open {
 
 export class ModelStore {
   private readonly open = new Map<string, Promise<Open>>();
+  private readonly removing = new Set<string>();
   private stopping = false;
 
   constructor(
     private readonly dir: string,
     private readonly onSaved: (modelId: string) => void = () => {},
-    private readonly writeFileSafely: ModelFileWriter = writeThenRename,
+    private readonly writeFileSafely?: ModelFileWriter,
     private readonly db?: Db,
   ) {}
 
@@ -341,23 +352,16 @@ export class ModelStore {
       ...(records.reviews.length || records.protection ? { mergeRecords: records } : {}),
       ...(copyShares.length > 0 ? { privateCopyShares: copyShares } : {}) } satisfies Omit<ModelFile, "format" | "host">);
     opened.written = null;
-    if (requiredRevision === undefined) {
+    if (requiredRevision === undefined && this.writeFileSafely) {
+      // A custom writer does not provide a handle to prove which file it wrote.
       await this.writeFileSafely(target, body);
     } else {
-      const temp = tempPath(target);
-      try {
-        await writeTemp(temp, body, handle => handle.sync());
-        if ((await main.head()).revision !== requiredRevision) {
-          await unlink(temp).catch(() => {});
-          return false;
-        }
-        await rename(temp, target);
-      } catch (err) {
-        await unlink(temp).catch(() => {});
-        throw err;
-      }
+      const stamp = await writeThenRename(target, body, requiredRevision === undefined ? undefined :
+        async () => (await main.head()).revision === requiredRevision);
+      if (stamp === false) return false;
+      if (requiredRevision !== undefined && (!stamp || !sameFile(stamp, await stat(target, { bigint: true })))) return false;
+      if (stamp) opened.written = { revision, stamp };
     }
-    opened.written = await stat(target).then(({ ino, size, mtimeMs }) => ({ revision, ino, size, mtimeMs }), () => null);
     if (recordActivity) this.onSaved(modelId);
     return requiredRevision === undefined || (await main.head()).revision === requiredRevision;
   }
@@ -371,9 +375,13 @@ export class ModelStore {
 
   /** Prove this exact Main revision reached the saved model file, or give no receipt. */
   async confirmSavedRevision(modelId: string, revision: number): Promise<boolean> {
-    const opened = await this.served(modelId);
+    const opening = this.served(modelId);
+    const opened = await opening;
     // Drain the sequencer BEFORE entering the shared disk write queue so Saver's pending write can finish without deadlock.
     await opened.host.main.sequencer.settled();
+    // Removal waits for the queue, but this request has not joined it yet.
+    // Do not recreate the archived file or overwrite a replacement model.
+    if (this.open.get(modelId) !== opening) return false;
     const pending = opened.saving.then(async () => await this.syncWritten(modelId, opened, revision) ||
       this.persist(modelId, opened, opened.copyShares, true, revision));
     opened.saving = pending.then(() => undefined, () => undefined);
@@ -390,10 +398,12 @@ export class ModelStore {
     if (written?.revision !== revision || (await main.head()).revision !== revision) return false;
     let handle;
     try {
-      handle = await open(this.file(modelId), "r+");
-      const now = await handle.stat();
-      if (now.ino !== written.ino || now.size !== written.size || now.mtimeMs !== written.mtimeMs) return false;
+      const target = this.file(modelId);
+      handle = await open(target, "r+");
+      if (!sameFile(written.stamp, await handle.stat({ bigint: true }))) return false;
       await handle.sync();
+      // Syncing an unlinked file does not make a new file at this path durable.
+      if (!sameFile(written.stamp, await stat(target, { bigint: true }))) return false;
     } catch {
       // Not readable as the file we wrote: write it again, which reports what is wrong.
       return false;
@@ -435,6 +445,7 @@ export class ModelStore {
   }
 
   private served(modelId: string): Promise<Open> {
+    if (this.removing.has(modelId)) return Promise.reject(new Error("This model is no longer available."));
     let opened = this.open.get(modelId);
     if (!opened) {
       opened = this.openModel(modelId);
@@ -582,18 +593,24 @@ export class ModelStore {
 
   /** Stops serving a deleted model and sets its file aside (renamed, not erased, so a mistake can be undone by hand). */
   async remove(modelId: string): Promise<void> {
-    const pending = this.open.get(modelId);
-    this.open.delete(modelId);
-    if (pending) {
-      const opened = await pending;
-      opened.stopSaving();
-      // A page still connected can no longer save: its edits are refused as not saved, and the file is not written again.
-      opened.saver.stop("deleted");
-      await opened.saver.idle();
-      await opened.saving;
-      opened.bytes.release();
+    if (this.removing.has(modelId)) throw new Error("This model is no longer available.");
+    this.removing.add(modelId);
+    try {
+      const pending = this.open.get(modelId);
+      this.open.delete(modelId);
+      if (pending) {
+        const opened = await pending;
+        opened.stopSaving();
+        // A page still connected can no longer save: its edits are refused as not saved, and the file is not written again.
+        opened.saver.stop("deleted");
+        await opened.saver.idle();
+        await opened.saving;
+        opened.bytes.release();
+      }
+      await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
+    } finally {
+      this.removing.delete(modelId);
     }
-    await rename(this.file(modelId), `${this.file(modelId)}.deleted-${Date.now()}`);
   }
 
   /** Persist an explicit release before telling the person it was saved. */

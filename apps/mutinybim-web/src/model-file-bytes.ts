@@ -50,7 +50,8 @@ export class ModelFileBytes {
     const kept = this.changesets.get(changeset);
     if (kept) return kept;
     const bytes = this.encoded(changeset);
-    if (this.keptBytes + bytes.length <= this.limit) {
+    // Another save can have evicted this model while its encoder was paused.
+    if (keeping.has(this) && this.keptBytes + bytes.length <= this.limit) {
       this.changesets.set(changeset, bytes);
       this.keptBytes += bytes.length;
     }
@@ -127,11 +128,20 @@ export async function writeParts(handle: Pick<FileHandle, "write" | "writev">, p
     const { bytesWritten } = await handle.writev(group);
     if (bytesWritten === size) continue;
     // The system may take only part of a write.
-    const rest = Buffer.concat(group).subarray(bytesWritten);
-    for (let at = 0; at < rest.length;) {
-      const more = await handle.write(rest, at, rest.length - at);
-      if (more.bytesWritten === 0) throw new Error("[mutinybim-web] the model file could not be written in full");
-      at += more.bytesWritten;
+    // Continue in the original buffers. Concatenating the group could double
+    // the memory needed for a large model just when the filesystem is full.
+    let skip = bytesWritten;
+    for (const part of group) {
+      if (skip >= part.length) {
+        skip -= part.length;
+        continue;
+      }
+      for (let at = skip; at < part.length;) {
+        const more = await handle.write(part, at, part.length - at);
+        if (more.bytesWritten === 0) throw new Error("[mutinybim-web] the model file could not be written in full");
+        at += more.bytesWritten;
+      }
+      skip = 0;
     }
   }
 }
