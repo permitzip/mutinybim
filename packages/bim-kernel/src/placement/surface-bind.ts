@@ -1,5 +1,5 @@
 import { lineJoinRow } from "../joins/contract";
-import { surfaceFaceRow } from "../surfaces/faces";
+import { bindingFaceRow } from "../surfaces/faces";
 import { surfacesAt, type SurfaceAt, type SurfaceOrigin } from "../surfaces/surfaces-at";
 import type { BimElement, ElementId, ModelState, Vec2, WallBodyPoint } from "../types";
 import type { LinePlacement, SurfaceBinding } from "./geometric";
@@ -109,7 +109,7 @@ function faceHit(model: ModelState, levelId: ElementId, b: SurfaceBinding, p: Ve
   }
   if (b.elementId !== undefined) {
     const el = model.elements[b.elementId];
-    const row = el ? surfaceFaceRow(el.kind) : null;
+    const row = el ? bindingFaceRow(el.kind) : null;
     const pair = el && row ? row.faceAt(el, model.elements, p) : null;
     if (!pair) return null;
     const face = b.face ?? (b.to === "floor" ? "top" : "underside");
