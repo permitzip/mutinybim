@@ -78,7 +78,9 @@ export function nativeFirstSourceWarnings(source: string): NativeFirstWarning[] 
     });
   }
 
-  if (!NATIVE_SCHEDULE_SOURCE_RE.test(codeOnly) && TABLE_KEYWORD_RE.test(codeOnly)) {
+  // An incidental legend/schedule reference alongside repeated linework is insufficient.
+  const hasLabels = /\b(?:drafting\.(?:text|note)|documents\.note)\s*\(|type\s*:\s*["']create_text_note["']|shape\s*:\s*["']text["']/.test(codeOnly);
+  if (hasLabels && !NATIVE_SCHEDULE_SOURCE_RE.test(codeOnly) && TABLE_KEYWORD_RE.test(codeOnly)) {
     const primitiveMatches = codeOnly.match(
       /\bdrafting\.(?:line|rect|polyline|chain|text|note)\s*\(|\bdocuments\.note\s*\(|type\s*:\s*["'](?:add_drawing_item|create_text_note)["']/g,
     );
@@ -253,9 +255,12 @@ export function nativeFirstOutputWarnings(output: ScriptOutput): NativeFirstWarn
     }
 
     if (!warnedTable && !hasNativeScheduleOrBlock) {
-      const hasGridTable = stats.gridLineOrRectCount >= 6 && stats.textPositions.length >= 6;
-      const hasAlignedCells = countAlignedTextCells(stats.textPositions) >= 12;
-      if (hasGridTable || hasAlignedCells) {
+      // Parallel lines with a single row of labels also occur in parking and equipment plans.
+      // A named schedule can have just one column. Otherwise look for both rows and columns.
+      const cells = countAlignedTextCells(stats.textPositions);
+      const namedTable = TABLE_KEYWORD_RE.test(detailViewNames.get(ownerId) ?? "");
+      const hasGridTable = stats.gridLineOrRectCount >= 6 && stats.textPositions.length >= 6 && (namedTable || cells >= 4);
+      if (hasGridTable || cells >= 12) {
         warnedTable = true;
         out.push({
           line: 0,
