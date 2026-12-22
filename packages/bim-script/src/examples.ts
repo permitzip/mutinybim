@@ -1567,8 +1567,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "steel-connectivity-check",
     title: "Steel analytical connectivity",
-    builds: "Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, never a precast bearing length; the script runs the filler to the girder and checks again.",
-    topics: ["structural", "steel", "steel connectivity", "analytical centerline", "analytical model", "beam to column", "beam to girder", "shear tab", "setback", "connection", "unsupported beam end", "cantilever", "seated connection", "bearing length", "building separation", "struct.steel_connectivity", "struct.bearing_length", "struct.beam_end_unsupported"],
+    builds: "Builds a conceptual steel bay (material steel, no catalogue section) whose beams stop short of their supports for their connections, with a filler beam 9 in. short of its girder and a cantilever said to be free. The structure check reports only struct.steel_connectivity on the short end, even when a nominated post touches the underside. Review the candidate separately. The script removes the post and runs the filler to the girder.",
+    topics: ["structural", "steel", "steel connectivity", "candidate_part_ids", "candidate part", "analytical centerline", "analytical model", "beam to column", "beam to girder", "shear tab", "setback", "connection", "unsupported beam end", "cantilever", "seated connection", "bearing length", "building separation", "struct.steel_connectivity", "struct.bearing_length", "struct.beam_end_unsupported"],
   },
   {
     name: "beam-pocket-check",
