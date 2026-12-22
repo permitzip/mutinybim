@@ -1,3 +1,4 @@
+import type { UnitSystem } from "@permitzip/bim-kernel";
 import { qty, type Quantity } from "@permitzip/bim-units";
 import { precastFamiliesText, precastSectionById, sectionKey, type PrecastSection } from "./sections-precast";
 import { encodeSectionDefinition, readSectionDefinition, SECTION_DEFINITION_MAX_LENGTH, sectionDefinitionProblem, statedSectionNamed, type StatedWideFlangeSection, type WideFlangeDefinition } from "./sections-stated";
@@ -108,8 +109,8 @@ export function memberSectionNamed(name: string, definition: unknown): MemberSec
 }
 
 /** A definition as stored, or why it can't be: a shape that isn't one, or a name the catalogues already have. */
-export function sectionDefinitionText(def: WideFlangeDefinition): { readonly text: string } | { readonly problem: string } {
-  const problem = sectionDefinitionProblem(def);
+export function sectionDefinitionText(def: WideFlangeDefinition, units?: UnitSystem): { readonly text: string } | { readonly problem: string } {
+  const problem = sectionDefinitionProblem(def, units);
   if (problem) return { problem };
   const row = memberSectionById(def.name);
   if (row) return { problem: takenName(row.id) };

@@ -346,7 +346,7 @@ const WIDE_FLANGE_OPTIONS = knownOptionKeys<WideFlangeSpec>({
 });
 
 /** A section given with its own dimensions, checked, and the text stored beside its name; refused in words. */
-function ownWideFlange(fn: string, spec: WideFlangeSpec): { readonly section: MemberSection; readonly definition: string } {
+function ownWideFlange(ctx: ScriptContext, fn: string, spec: WideFlangeSpec): { readonly section: MemberSection; readonly definition: string } {
   assertKnownOptions(spec, WIDE_FLANGE_OPTIONS, `${fn} section`);
   if (typeof spec.name !== "string" || typeof spec.source !== "string") throw new ScriptRunError(`building.${fn}: a section given with its own dimensions needs its name and its source in words.`);
   const read = <K extends "length" | "line_load" | "area" | "second_moment_of_area" | "section_modulus">(key: keyof WideFlangeSpec, kind: K, unit: UnitFor<K>, example: string) => {
@@ -367,7 +367,7 @@ function ownWideFlange(fn: string, spec: WideFlangeSpec): { readonly section: Me
     ...(spec.sx === undefined ? {} : { sx: read("sx", "section_modulus", "mm3", 'units.of("section_modulus", …, "in3")') }),
     source: spec.source,
   };
-  const stored = sectionDefinitionText(def);
+  const stored = sectionDefinitionText(def, onWorkingIfAny(ctx, unitSystemOf));
   if ("problem" in stored) throw new ScriptRunError(`building.${fn}: ${stored.problem}.`);
   const section = statedSectionNamed(spec.name, stored.text);
   if (!section) throw new ScriptRunError(`building.${fn}: "${spec.name}"'s dimensions can't be stored as a section.`);
@@ -375,10 +375,10 @@ function ownWideFlange(fn: string, spec: WideFlangeSpec): { readonly section: Me
 }
 
 /** The section a member's `section` gives: a catalogue row by name, or a wide flange with its own dimensions; refused in words that list the families when neither catalogue has the name. */
-function memberSection(section: string | WideFlangeSpec, member: "beam" | "column", spec: { readonly width?: Measure; readonly depth?: Measure; readonly outline?: unknown; readonly classId?: string; readonly values?: Readonly<Record<string, unknown>> }): { readonly section: MemberSection; readonly definition?: string } {
+function memberSection(ctx: ScriptContext, section: string | WideFlangeSpec, member: "beam" | "column", spec: { readonly width?: Measure; readonly depth?: Measure; readonly outline?: unknown; readonly classId?: string; readonly values?: Readonly<Record<string, unknown>> }): { readonly section: MemberSection; readonly definition?: string } {
   if (spec.values?.[SECTION_DEFINITION_KEY] !== undefined) throw new ScriptRunError(`building.${member}: give a section's own dimensions as section, an object with its name, so they can be checked.`);
   if (typeof section === "object" && section !== null) {
-    const own = ownWideFlange(member, section);
+    const own = ownWideFlange(ctx, member, section);
     if (spec.width !== undefined || spec.depth !== undefined || spec.outline !== undefined) throw new ScriptRunError(`building.${member}: ${own.section.id}'s own dimensions set its shape; leave width, depth and outline out.`);
     if (spec.classId !== undefined && spec.classId !== `struct.${member}_steel`) throw new ScriptRunError(`building.${member}: ${own.section.id} is a steel wide flange and needs class struct.${member}_steel.`);
     return own;
@@ -2515,7 +2515,7 @@ export const building = {
       readonly id?: string;
     },
   ): string {
-    const given = spec.section !== undefined ? memberSection(spec.section, "column", spec) : null;
+    const given = spec.section !== undefined ? memberSection(ctx, spec.section, "column", spec) : null;
     const sec = given?.section ?? null;
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.column: an outline sets the column's width and depth; leave width and depth out.");
     checkPrecastSize(ctx, sec, spec);
@@ -2610,7 +2610,7 @@ export const building = {
     if (spec.outline && (spec.width !== undefined || spec.depth !== undefined)) throw new ScriptRunError("building.beam: an outline sets the beam's width and depth; leave width and depth out.");
     if (spec.values?.["struct.flange_width"] !== undefined) throw new ScriptRunError("building.beam: set a double tee's flange width with width and section so its dimensions can be checked.");
     if (spec.values?.[BLOCKOUTS_KEY] !== undefined) throw new ScriptRunError("building.beam: give a precast beam's blockouts as blockouts so they can be checked against it.");
-    const given = spec.section !== undefined ? memberSection(spec.section, "beam", spec) : null;
+    const given = spec.section !== undefined ? memberSection(ctx, spec.section, "beam", spec) : null;
     const sec = given?.section ?? null;
     const precast = checkPrecastSize(ctx, sec, spec);
     // A double tee at other than its nominal width keeps the width as its flange width.
@@ -2778,7 +2778,7 @@ export const building = {
   setSection(ctx: ScriptContext, memberIds: string | readonly string[], section: string | WideFlangeSpec, opts: { readonly width?: Measure } = {}): void {
     const ids = typeof memberIds === "string" ? [memberIds] : [...memberIds];
     if (ids.length === 0) throw new ScriptRunError("building.setSection: name the columns or beams to re-section.");
-    const own = typeof section === "object" && section !== null ? ownWideFlange("setSection", section) : null;
+    const own = typeof section === "object" && section !== null ? ownWideFlange(ctx, "setSection", section) : null;
     const sec = own ? own.section : typeof section === "string" ? memberSectionById(section) : null;
     for (const id of ids) {
       const el = ctx.model.find(id);

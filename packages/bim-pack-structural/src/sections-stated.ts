@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { sectionProperties, type SectionPoint } from "@permitzip/bim-kernel";
+import { lengthText, sectionProperties, type SectionPoint, type UnitSystem } from "@permitzip/bim-kernel";
 import { qty, STANDARD_GRAVITY, to, type Quantity } from "@permitzip/bim-units";
 import { z } from "zod";
 import type { WideFlangeSection } from "./sections";
@@ -93,7 +93,7 @@ export function wideFlangeOutline(sec: Pick<WideFlangeSection, "depth" | "flange
 const shown = (v: number): string => String(Number(v.toPrecision(3)));
 
 /** Why a definition can't be a wide-flange section, in words; null when it can. */
-export function sectionDefinitionProblem(def: WideFlangeDefinition): string | null {
+export function sectionDefinitionProblem(def: WideFlangeDefinition, units?: UnitSystem): string | null {
   const name = def.name.trim();
   if (!name) return "a section given with its own dimensions needs the name its drawing or table uses";
   if (name.length > SECTION_NAME_MAX_LENGTH) return `a section name can have at most ${SECTION_NAME_MAX_LENGTH} characters`;
@@ -104,7 +104,7 @@ export function sectionDefinitionProblem(def: WideFlangeDefinition): string | nu
   for (const [key, value] of given) if (value !== undefined && !(Number.isFinite(value) && value > 0)) return `"${name}"'s ${key} must be greater than zero`;
   const d = to(def.depth, "mm");
   const b = to(def.flangeWidth, "mm");
-  if (d > MAX_SIZE_MM || b > MAX_SIZE_MM) return `"${name}" would be ${shown(d)} mm deep and ${shown(b)} mm wide, more than ${MAX_SIZE_MM} mm; check the units`;
+  if (d > MAX_SIZE_MM || b > MAX_SIZE_MM) return `"${name}" would be ${lengthText(d, units)} deep and ${lengthText(b, units)} wide. The largest accepted dimension is ${lengthText(MAX_SIZE_MM, units, { round: "down" })}. Please check the units.`;
   if (2 * def.flangeThickness >= def.depth) return `"${name}"'s two flanges are thicker than its depth; check flangeThickness and depth`;
   if (def.webThickness >= def.flangeWidth) return `"${name}"'s web is as thick as its flange is wide; check webThickness and flangeWidth`;
   // A number typed in the wrong unit or column shows up as one that doesn't belong to the plates drawn.

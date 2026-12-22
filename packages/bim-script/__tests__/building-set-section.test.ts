@@ -151,6 +151,15 @@ describe("a wide flange given with its own dimensions", () => {
     expect((back.elements["s1"] as Column).values).toEqual({ "struct.section": "W10X33", mark: "S1" });
   });
 
+  it.each(["metric", "imperial"] as const)("reports oversized sections in the project's %s units for creation and changes", async (unitSystem) => {
+    const model = await frame();
+    const start = { ...model, settings: { ...model.settings, unitSystem } };
+    const oversized = { ...OWN, depth: units.ft(13) };
+    const message = unitSystem === "metric" ? /mm deep and .*mm wide.*mm/ : /13'-0" deep and .*" wide.*"/;
+    expect(await refusal((ctx) => building.setSection(ctx, "s1", oversized), start)).toMatch(message);
+    expect(await refusal((ctx) => { building.column(ctx, { level: "L1", at: { x: units.ft(60), y: units.ft(0) }, section: oversized }); }, start)).toMatch(message);
+  });
+
   it("is refused in words when it can't be the member's section", async () => {
     const start = await frame();
     const column = (section: WideFlangeSpec, more: object = {}) => (ctx: ScriptContext) => void building.column(ctx, { level: "L1", at: { x: units.ft(60), y: units.ft(0) }, topLevel: "L2", section, ...more });
