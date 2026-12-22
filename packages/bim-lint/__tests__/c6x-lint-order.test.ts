@@ -14,8 +14,8 @@ const ADDED_AFTER_5C = ["connector-touching-not-joined", "connector-shape-size-m
 /** Add-on rules added in round 14: Mechanical's two route checks (run in its systems group, after its makeup air check) and Structural's footing checks (Structural became first-party, so it runs in every model, last). */
 const ADDED_ROUND_14 = ["duct-rated-crossing", "duct-ceiling-clearance", "struct.stem_wall_support", "struct.footing_unsupported", "struct.column_head_contact", "struct.pile_length_required", "struct.footing_outline_invalid", "struct.footing_butt_inactive"];
 const BEAM_SECTION = "struct.beam_section_unresolved";
-/** #1247: Mechanical's opposed-takeoff advice on a level duct, after its route checks (the kernel no longer refuses opposed takeoffs). */
-const ADDED_OPPOSED_TAKEOFFS = ["duct-opposed-takeoffs", "duct-tap-overhang"];
+/** #1247: Mechanical's opposed-takeoff advice on a level duct, after its route checks (the kernel no longer refuses opposed takeoffs), then its energy code option check. */
+const ADDED_OPPOSED_TAKEOFFS = ["duct-opposed-takeoffs", "duct-tap-overhang", "energy-code-option-missing"];
 
 /** Structural's structure-against-structure checks (#1226), its steel connectivity and its column on a beam (#1513): unranked, so they run after its footing check, in the order the add-on gives them. */
 const ADDED_STRUCTURE_1226 = ["struct.member_clash", "struct.bearing_length", "struct.beam_end_unsupported", "struct.steel_connectivity", "struct.column_on_beam"];
@@ -146,7 +146,15 @@ const LOST_ANCHOR: Row = [
   "annotation-lost-anchor", "warning", "documents", 1, undefined,
   "A note, tag or dimension on a 3D view whose element was deleted or is not drawn there, or a dimension that no longer reads true",
 ];
-const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => row[0] === "edited-operator-view" ? [row, LOST_ANCHOR] : [row]);
+const PARALLEL_SUPPLY: Row = [
+  "parallel-supply-flow", "warning", "systems", 1, undefined,
+  "Stored pipe flow counts from one source on a shared supply header",
+];
+const WITH_LOST_ANCHOR = BATCH_5C.flatMap((row) => {
+  if (row[0] === "edited-operator-view") return [row, LOST_ANCHOR];
+  if (row[0] === "system-without-terminals") return [row, PARALLEL_SUPPLY];
+  return [row];
+});
 
 describe("c6x-lint-order", () => {
   it("preserves batch 5c order and metadata with the declared rule revisions", () => {
