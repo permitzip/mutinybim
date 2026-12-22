@@ -156,7 +156,9 @@ const AIRFLOW_ORDER: readonly SystemKind[] = ["supply_air", "exhaust_air", "retu
 /** Prefer legacy services. For add-on ports use the first service with the same registered quantity. */
 function serviceOrder(preferred: readonly SystemKind[], ports: readonly { systemKind: SystemKind }[]): readonly SystemKind[] {
   if (ports.every((p) => preferred.includes(p.systemKind))) return preferred;
-  const quantity = serviceById(preferred[0]!)?.quantities[0];
+  const first = preferred[0];
+  if (first === undefined) return preferred;
+  const quantity = serviceById(first)?.quantities[0];
   if (!quantity) return preferred;
   const order = new Set(preferred);
   for (const { systemKind } of ports) {
