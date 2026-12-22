@@ -1,3 +1,4 @@
+import { keynoteTagFilter } from "../annotation/keynotes";
 import { ceilingSectionCuts, slabSectionCuts } from "./section-cuts";
 export { ceilingSectionCuts } from "./section-cuts";
 import { organizationDisplay, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
@@ -3192,11 +3193,13 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const lo = p.toPaper({ x: p.min.x, y: p.max.y });
   const hi = p.toPaper({ x: p.max.x, y: p.min.y });
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
+  const showKeynote = keynoteTagFilter(model, view);
   for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
+    if (item.shape === "tag" && item.tag && !showKeynote(item.tag)) continue;
     // A tag on a beam, column or component that this plan doesn't draw stays off it. Other hosts (rooms, spaces, runs) and tags with no element keep their old drawing.
     if (hostsDrawn && item.shape === "tag" && item.tag) {
       const tagged = model.elements[item.tag.elementId];

@@ -11,6 +11,7 @@ import { resolveViewElement } from "../documents";
 import { documentIndex, viewContentItems } from "../commands/views";
 import { readonlyElementValues, isLiveElement, recordsOfKinds } from "../store";
 import { asRevision, DEFAULT_SETTINGS, type BimElement, type ElementId, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
+import type { TagSpec } from "./annotations";
 import type { RenderedBlock } from "../blocks/types";
 import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
 
@@ -128,6 +129,23 @@ export function compareKeynoteKeys(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 }
 
+/** Carrier visibility is per placed view, even when another view keeps a duplicate key on the sheet. */
+function visibleCarriers(model: ModelState, view: ViewElement, ids: ReadonlySet<string>): BimElement[] {
+  const candidates = visibleViewLevelElements(model, view, ids);
+  return candidates.length ? candidates.filter(carrierInCrop(model, view)) : [];
+}
+
+/** Only a dedicated keynote marker follows the list. Independent labels and
+ * multi-field tags retain their own visibility, including missing-host warnings. */
+export function keynoteTagFilter(model: ModelState, view: ViewElement): (tag: TagSpec) => boolean {
+  let visible: Set<string> | undefined;
+  return tag => {
+    if (tag.styleId || tag.template !== "fields" || tag.fields?.length !== 1 || tag.fields[0] !== KEYNOTE_FIELD) return true;
+    if (!visible) visible = new Set(visibleCarriers(model, view, keynoteCarriers(model.elements)).map(el => el.id));
+    return visible.has(tag.elementId);
+  };
+}
+
 /**
  * The keys that appear on a sheet: carried by elements its placed plans and
  * sections show (level, crop and per-view visibility). One per key, in natural
@@ -143,12 +161,9 @@ export function sheetKeynoteKeys(model: Pick<ModelState, "elements"> & Partial<M
     if (raw?.kind !== "view" || raw.deleted) continue;
     if (!["floor_plan", "ceiling_plan", "section", "elevation"].includes(raw.viewType)) continue;
     const view = resolveViewElement(state.elements, raw);
-    const visible = visibleViewLevelElements(state, view, carriers);
-    if (!visible.length) continue;
-    const inCrop = carrierInCrop(state, view);
-    for (const el of visible) {
+    for (const el of visibleCarriers(state, view, carriers)) {
       const key = keynoteOf(el);
-      if (key && !keys.has(key) && inCrop(el)) keys.add(key);
+      if (key) keys.add(key);
     }
   }
   return [...keys].sort(compareKeynoteKeys);

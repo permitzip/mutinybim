@@ -1,12 +1,18 @@
 /** @jest-environment node */
-import { buildSheetSceneFor, commandSchema, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, explainPlanVisibility, commandSchema, executeCommand, withUpgradePolicy, type ModelState } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "../src";
 import { createShowcaseDemoModel } from "../src/seed";
 
 function notes(model: ModelState): string[] {
-  return buildSheetSceneFor(model, "sheet-m101", { projectName: "Showcase" }).primitives.flatMap((p) =>
-    p.noteId === "keynotes-m101" && p.kind === "text" && /^M\d+$/.test(p.text) ? [p.text] : [],
-  );
+  const scene = buildSheetSceneFor(model, "sheet-m101", { projectName: "Showcase" });
+  const keys = scene.primitives.filter(p => p.kind === "text" && /^M\d+$/.test(p.text));
+  const list = keys.flatMap(p => p.kind === "text" && p.noteId === "keynotes-m101" ? [p.text] : []);
+  const markers = keys.flatMap(p => p.kind === "text" && p.noteId !== "keynotes-m101" ? [p.text] : []);
+  expect(markers.sort()).toEqual(list);
+  const report = explainPlanVisibility(model, "view-mech-l1");
+  expect(report?.tags.filter(t => t.itemId.startsWith("ktag-m") && t.drawn).map(t => t.itemId).sort())
+    .toEqual(list.map(key => "ktag-" + key.toLowerCase()));
+  return list;
 }
 
 it("keeps printed M-101 keynotes in step with terminal visibility", () => {
