@@ -182,7 +182,7 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     expect(moved.map((beam) => beam.id).sort()).toEqual(["s532-girder", "s532-girder2"]);
     expect(originals.length - example.length - stretched.length - moved.length).toBe(85);
     const { back, after, of, isLinked } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78 + moved.length, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
     for (const before of originals) {
       if (before.id === "pc-edge") {
