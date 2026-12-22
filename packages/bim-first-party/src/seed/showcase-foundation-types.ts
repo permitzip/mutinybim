@@ -3,6 +3,7 @@ import type { Command, ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 import {
   CONCRETE_QUANTITY_SUMMARY,
   CONTINUOUS_FOOTING_SCHEDULE,
+  FND_BARS,
   FND_HEIGHT_KEY,
   FND_KEYS as K,
   FND_THICKNESS_KEY,
@@ -20,7 +21,7 @@ import {
  *   so two types and two rows. Renaming a type renames every tag that reads it.
  * - CF3.0-1.5 is a 20 ft strip footing. Its run length comes from the model and has no schedule column.
  * - PD1 is a square pedestal and P1 a round pier (two of them).
- * - Reinforcement is exactly what the engineer typed. The pier notes are the engineer's too; these are synthetic.
+ * - Bar designations and placement notes are literal. The spacing follows the sheet units. The pier notes are the engineer's too; these are synthetic.
  * Synthetic, in its own group, shown only on S-527.
  */
 const FT = 304.8;
@@ -35,6 +36,11 @@ export const FOUNDATION_TYPES_PLAN_VIEW = "view-s527-plan";
 export const FOUNDATION_TYPES_TAG_STYLE = "ts-s527-foundation-mark";
 export const FOUNDATION_TYPES_ELEMENTS = { pads: ["s527-f1", "s527-f2", "s527-f3"], alternate: "s527-f4", strip: "s527-cf1", piers: ["s527-p1", "s527-p2"], pedestal: "s527-pd1" } as const;
 export const FOUNDATION_TYPE_IDS = { f5: "type-s527-f5", f5a: "type-s527-f5a", cf: "type-s527-cf", p1: "type-s527-p1", pd1: "type-s527-pd1" } as const;
+
+const bars = (row: keyof typeof FND_BARS, designation: string, layout: string) => {
+  const keys = FND_BARS[row];
+  return { [keys.bar]: designation, [keys.spacing]: 12 * IN, [keys.layout]: layout };
+};
 
 const type = (typeId: string, family: string, mark: string, values: Record<string, string | number>): Command =>
   ({ type: "create_element_type", typeId, name: mark, classId: FOUNDATION_TYPE_CLASS, forKinds: ["component"], values: { [K.family]: family, [K.mark]: mark, [K.source]: "manual", ...values } }) as Command;
@@ -64,11 +70,11 @@ export function showcaseFoundationTypes(): readonly Command[] {
   const show = { [FOUNDATION_TYPES_GROUP]: "show" as const };
   const pier: ScheduleDefinitionV2 = { ...PIER_SCHEDULE, footerNotes: [...FOUNDATION_TYPES_PIER_NOTES] };
   return [
-    type(FOUNDATION_TYPE_IDS.f5, "pad", "F5.0", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 18 * IN, [K.topReinf]: '#6 @ 12" OC EW', [K.bottomReinf]: '#6 @ 12" OC EW' }),
-    type(FOUNDATION_TYPE_IDS.f5a, "pad", "F5.0A", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 24 * IN, [K.topReinf]: '#6 @ 12" OC EW', [K.bottomReinf]: '#7 @ 12" OC EW' }),
-    type(FOUNDATION_TYPE_IDS.cf, "continuous", "CF3.0-1.5", { [K.widthMm]: 3 * FT, [FND_THICKNESS_KEY]: 1.5 * FT, [K.topReinf]: '#6 @ 12" T&B EW', [K.bottomReinf]: '#6 @ 12" T&B EW' }),
-    type(FOUNDATION_TYPE_IDS.pd1, "pedestal", "PD1", { [K.widthMm]: 24 * IN, [K.depthMm]: 24 * IN, [FND_HEIGHT_KEY]: 30 * IN, [K.vertReinf]: "(4) #6", [K.ties]: '#3 AT 12" OC' }),
-    type(FOUNDATION_TYPE_IDS.p1, "pier", "P1", { [K.widthMm]: 24 * IN, [K.penetrationMm]: 3 * FT, [K.vertReinf]: "(6) #6", [K.ties]: '#3 AT 12" OC', [FND_HEIGHT_KEY]: 36 * IN, "struct.pedestal_shape": "round" }),
+    type(FOUNDATION_TYPE_IDS.f5, "pad", "F5.0", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 18 * IN, ...bars("top", "#6", "OC EW"), ...bars("bottom", "#6", "OC EW") }),
+    type(FOUNDATION_TYPE_IDS.f5a, "pad", "F5.0A", { [K.widthMm]: 5 * FT, [K.depthMm]: 5 * FT, [FND_THICKNESS_KEY]: 24 * IN, ...bars("top", "#6", "OC EW"), ...bars("bottom", "#7", "OC EW") }),
+    type(FOUNDATION_TYPE_IDS.cf, "continuous", "CF3.0-1.5", { [K.widthMm]: 3 * FT, [FND_THICKNESS_KEY]: 1.5 * FT, ...bars("top", "#6", "T&B EW"), ...bars("bottom", "#6", "T&B EW") }),
+    type(FOUNDATION_TYPE_IDS.pd1, "pedestal", "PD1", { [K.widthMm]: 24 * IN, [K.depthMm]: 24 * IN, [FND_HEIGHT_KEY]: 30 * IN, [K.vertReinf]: "(4) #6", ...bars("ties", "#3", "OC") }),
+    type(FOUNDATION_TYPE_IDS.p1, "pier", "P1", { [K.widthMm]: 24 * IN, [K.penetrationMm]: 3 * FT, [K.vertReinf]: "(6) #6", ...bars("ties", "#3", "OC"), [FND_HEIGHT_KEY]: 36 * IN, "struct.pedestal_shape": "round" }),
     ...placed,
     { type: "create_group", groupId: FOUNDATION_TYPES_GROUP, name: "S-527 Foundation types", description: "Footings, a pedestal and piers of five types, shown only on S-527.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: FOUNDATION_TYPES_GROUP },

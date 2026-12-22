@@ -1,4 +1,4 @@
-import { canonicalJson, elementsOfKind, elementValueSource, instancesOfType, MAX_ELEMENT_IDS_PER_EDIT, measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
+import { canonicalJson, elementsOfKind, elementValueSource, fineLengthText, instancesOfType, MAX_ELEMENT_IDS_PER_EDIT, measureElement, type Command, paperLengthText, type BimElement, type ElementId, type FieldProvider, type ScheduleColumnDef, type ScheduleDefinitionV2, type UnitSystem } from "@permitzip/bim-kernel";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 import { concreteMaterial } from "./slab-types";
 import { footingThicknessMm } from "./bodies";
@@ -48,6 +48,14 @@ export const FND_KEYS = {
   source: "struct.fnd_source",
   /** On a slab or its type: the engineer says this is slab on grade, so the quantity summary counts it there. */
   slabOnGrade: "struct.fnd_slab_on_grade",
+} as const;
+
+/** Optional structured entries. Only the spacing carries a unit. A literal
+ * reinforcement cell always takes precedence and is never parsed or rewritten. */
+export const FND_BARS = {
+  top: { bar: "struct.fnd_top_bar", spacing: "struct.fnd_top_spacing_mm", layout: "struct.fnd_top_layout" },
+  bottom: { bar: "struct.fnd_bottom_bar", spacing: "struct.fnd_bottom_spacing_mm", layout: "struct.fnd_bottom_layout" },
+  ties: { bar: "struct.fnd_tie_bar", spacing: "struct.fnd_tie_spacing_mm", layout: "struct.fnd_tie_layout" },
 } as const;
 
 export const FND_THICKNESS_KEY = "struct.footing_thickness_mm";
@@ -154,6 +162,7 @@ export interface ReinforcementParts {
   readonly count?: number;
   readonly bar: string;
   readonly spacingMm?: number;
+  readonly at?: "@" | "AT";
   readonly layer?: string;
   readonly direction?: string;
   /** Pad footings read `#6 @ 12" OC EW`; a continuous footing reads `#6 @ 12" T&B EW`, where T&B stands in for OC. Set it for the second. Never chosen for you. */
@@ -163,7 +172,9 @@ export function formatReinforcement(parts: ReinforcementParts, units: UnitSystem
   const bar = parts.bar.trim();
   if (bar === "") return "";
   const head = [parts.count !== undefined && parts.count > 0 ? `(${parts.count})` : null, bar].filter(Boolean).join(" ");
-  const at = parts.spacingMm !== undefined && parts.spacingMm > 0 ? `@ ${paperLengthText(parts.spacingMm, units)}${parts.omitOC ? "" : " OC"}` : null;
+  // Preserve a 12 inch spacing as 304.8 mm when switching the drawing units.
+  const length = units === "metric" ? fineLengthText : paperLengthText;
+  const at = parts.spacingMm !== undefined && parts.spacingMm > 0 ? `${parts.at ?? "@"} ${length(parts.spacingMm, units)}${parts.omitOC ? "" : " OC"}` : null;
   return [head, at, parts.layer?.trim() || null, parts.direction?.trim() || null].filter(Boolean).join(" ");
 }
 
@@ -275,6 +286,17 @@ const typeField = (path: string, label: string, key: string | null, read: (t: Bi
 const lengthCell = (key: string) => (t: BimElement, _e: Elements, u: UnitSystem) => lengthOrNull(own(t, key), u);
 const textCell = (key: string) => (t: BimElement) => typeText(t, key);
 
+const reinforcementCell = (key: string, row: keyof typeof FND_BARS) => (type: BimElement, _e: Elements, units: UnitSystem) => {
+  const literal = typeText(type, key);
+  if (literal !== null) return literal;
+  const fields = FND_BARS[row];
+  const bar = typeText(type, fields.bar);
+  const spacingMm = num(own(type, fields.spacing));
+  if (!bar || !spacingMm) return null;
+  const layout = typeText(type, fields.layout);
+  return formatReinforcement({ bar, spacingMm, at: row === "ties" ? "AT" : "@", omitOC: true, ...(layout ? { layer: layout } : {}) }, units);
+};
+
 export const FOUNDATION_TYPE_FIELDS: readonly Field[] = [
   typeField("fnd.mark", "Mark", FND_KEYS.mark, textCell(FND_KEYS.mark)),
   typeField("fnd.family", "Family", FND_KEYS.family, (t) => foundationFamilyOf(t)),
@@ -284,10 +306,10 @@ export const FOUNDATION_TYPE_FIELDS: readonly Field[] = [
   typeField("fnd.thickness", "Thickness", null, lengthCell(FND_THICKNESS_KEY)),
   typeField("fnd.height", "Height", null, lengthCell(FND_HEIGHT_KEY)),
   typeField("fnd.penetration", "Penetration", null, lengthCell(FND_KEYS.penetrationMm)),
-  typeField("fnd.top_reinf", "Top reinforcement", FND_KEYS.topReinf, textCell(FND_KEYS.topReinf)),
-  typeField("fnd.bottom_reinf", "Bottom reinforcement", FND_KEYS.bottomReinf, textCell(FND_KEYS.bottomReinf)),
+  typeField("fnd.top_reinf", "Top reinforcement", FND_KEYS.topReinf, reinforcementCell(FND_KEYS.topReinf, "top")),
+  typeField("fnd.bottom_reinf", "Bottom reinforcement", FND_KEYS.bottomReinf, reinforcementCell(FND_KEYS.bottomReinf, "bottom")),
   typeField("fnd.vert_reinf", "Vertical reinforcement", FND_KEYS.vertReinf, textCell(FND_KEYS.vertReinf)),
-  typeField("fnd.ties", "Ties / hoops", FND_KEYS.ties, textCell(FND_KEYS.ties)),
+  typeField("fnd.ties", "Ties / hoops", FND_KEYS.ties, reinforcementCell(FND_KEYS.ties, "ties")),
   typeField("fnd.notes", "Notes", FND_KEYS.notes, textCell(FND_KEYS.notes)),
   typeField("fnd.count", "Instances", null, (t, e) => instanceCount(e, t.id), { quantity: true }),
   typeField("fnd.status", "Check", null, (t, e, u) => {

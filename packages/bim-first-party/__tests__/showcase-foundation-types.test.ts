@@ -74,10 +74,8 @@ describe("Showcase S-527", () => {
     if (!metric.ok) throw new Error(metric.error.message);
     const svg = sceneToSvg(buildSheetSceneFor(metric.model, FOUNDATION_TYPES_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("mm");
-    // Dimensions convert. Reinforcement is the engineer's typed text and prints as typed, so the only findings are those strings.
-    const findings = sheetProof(metric.model, FOUNDATION_TYPES_SHEET, { projectName: "Showcase" }).findings;
-    expect(findings.filter((f) => f.kind !== "unit_leak")).toEqual([]);
-    for (const f of findings) expect(f.message).toMatch(/#\d/);
+    for (const row of ["#6 @ 304.8 mm OC EW", "#7 @ 304.8 mm OC EW", "#6 @ 304.8 mm T&amp;B EW", "#3 AT 304.8 mm OC"]) expect(svg).toContain(row);
+    expect(sheetProof(metric.model, FOUNDATION_TYPES_SHEET, { projectName: "Showcase" }).findings).toEqual([]);
   });
 });
 

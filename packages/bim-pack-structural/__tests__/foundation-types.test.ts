@@ -19,6 +19,7 @@ import { Log, twoLevels } from "../../bim-kernel/__tests__/a13a-fixtures";
 import {
   CONCRETE_QUANTITY_SUMMARY,
   CONTINUOUS_FOOTING_SCHEDULE,
+  FND_BARS,
   FND_HEIGHT_KEY,
   FND_KEYS as K,
   FND_THICKNESS_KEY,
@@ -172,6 +173,18 @@ describe("reinforcement is kept as typed", () => {
     expect(formatReinforcement({ bar: "#5", spacingMm: 12 * IN, direction: "EW" })).toBe('#5 @ 12" OC EW');
     expect(formatReinforcement({ bar: "#6", spacingMm: 12 * IN, layer: "T&B", direction: "EW", omitOC: true })).toBe('#6 @ 12" T&B EW');
     expect(formatReinforcement({ bar: " " })).toBe("");
+  });
+
+  it("keeps a literal override even in metric and converts only explicitly structured spacing", () => {
+    const m = fixture();
+    const top = FND_BARS.top;
+    const structured = { [top.bar]: "#7", [top.spacing]: 12 * IN, [top.layout]: "T&B EW" };
+    m.ok({ type: "set_element_values", elementIds: ["t-f5", "t-f6"], values: structured });
+    m.ok({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" });
+    const r = rows(m, PAD_FOOTING_SCHEDULE);
+    expect(cells(r, "top").replace(/\u00a0/g, " ")).toContain("#7 @ 304.8 mm T&B EW");
+    expect(cells(r, "top")).toContain("(2) #5 T&B EW");
+    expect(r.set.values.get("bottom")?.values).toContain('#6 @ 12" OC EW');
   });
 
   it("an edit made in the schedule changes the type, not the footings that name it", () => {
