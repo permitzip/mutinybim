@@ -8,6 +8,8 @@ import {
   DEFAULT_COOLING_SUPPLY_DELTA_T_C,
   DEFAULT_HEATING_SUPPLY_DELTA_T_C,
   evaluateAnalyticalDesignDaySpaces,
+  unitCoolingPeak,
+  type UnitCoolingPeak,
   extractThermalEnvelopeAndAssumptions,
   type ThermalAirflowGovernor,
 } from "@permitzip/bim-pack-thermal";
@@ -24,10 +26,13 @@ export interface DesignDaySpaceLoadRow {
   readonly name: string;
   readonly floorAreaFt2: number;
   readonly isConvex: boolean;
+  readonly underReturnPlenum: boolean;
   readonly coolingSensibleBtuh: number;
   readonly coolingLatentBtuh: number;
   readonly coolingTotalBtuh: number;
   readonly heatingTotalBtuh: number;
+  /** Highest simultaneous room sensible plus latent load before ventilation or fan heat. */
+  readonly roomCoolingPeak: IncompleteUnitLoadRow["roomPeak"];
   /** The room's peak sensible cooling load without outdoor air: what sizes its cooling airflow. */
   readonly roomCoolingSensibleBtuh: number;
   /** The room's peak heat loss without outdoor air: what sizes its heating airflow. */
@@ -183,6 +188,14 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
   const boundariesBySpace = new Map(evaluated.boundaries.spaces.map((s) => [s.spaceId, s]));
   const toBtuh = (w: number) => round2(convert(w, "W", "Btu/h"));
 
+  const peakRow = (peak: UnitCoolingPeak | null): IncompleteUnitLoadRow["roomPeak"] => peak ? {
+    conditionId: peak.conditionId,
+    hour: peak.hour,
+    sensibleBtuh: toBtuh(peak.sensibleW),
+    latentBtuh: toBtuh(peak.latentW),
+    totalBtuh: toBtuh(peak.totalW),
+  } : null;
+
   const rows: DesignDaySpaceLoadRow[] = evaluated.spaces.map((spRes) => {
     const spaceEl = model.elements[spRes.spaceId];
     const spBounds = boundariesBySpace.get(spRes.spaceId);
@@ -194,10 +207,14 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
       name,
       floorAreaFt2: round2(convert(spBounds?.floorAreaM2 ?? 0, "m2", "ft2")),
       isConvex: spBounds?.isConvex ?? true,
+      underReturnPlenum: spBounds?.surfaces.some((s) => s.category === "ceiling" && s.adjacency.kind === "surface" && boundariesBySpace.get(s.adjacency.adjacentSpaceId)?.spaceRole === "plenum") ?? false,
       coolingSensibleBtuh: toBtuh(spRes.coolingSensibleW),
       coolingLatentBtuh: toBtuh(spRes.coolingLatentW),
       coolingTotalBtuh: toBtuh(spRes.coolingTotalW),
       heatingTotalBtuh: toBtuh(spRes.heatingTotalW),
+      // The peak with design outdoor air can occur on a different day.
+      // Reuse the hourly block calculation rather than subtracting ventilation at that peak.
+      roomCoolingPeak: peakRow(unitCoolingPeak({ rooms: [spRes], outdoorAirM3PerS: 0, fanHeatW: 0 })),
       roomCoolingSensibleBtuh: toBtuh(spRes.airflowBasis.roomCoolingSensibleW),
       roomHeatingBtuh: toBtuh(spRes.airflowBasis.roomHeatingW),
       supplyCfm: round2(convert(spRes.supplyAirflowM3PerS, "m3/s", "cfm")),
@@ -238,13 +255,7 @@ export function runDesignDayLoads(model: ModelState, args: z.output<typeof input
         mark: served.unit.mark || served.unit.id,
         spaceIds: served.spaceIds,
         reason: check.reason,
-        roomPeak: roomPeak ? {
-          conditionId: roomPeak.conditionId,
-          hour: roomPeak.hour,
-          sensibleBtuh: toBtuh(roomPeak.sensibleW),
-          latentBtuh: toBtuh(roomPeak.latentW),
-          totalBtuh: toBtuh(roomPeak.totalW),
-        } : null,
+        roomPeak: peakRow(roomPeak),
       });
       return [];
     }

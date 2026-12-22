@@ -5,7 +5,7 @@
  * calculation and the sheet, and a list of everything that was assumed.
  */
 import {
-  asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy,
+  asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, SPACE_ROLE_KEY, withUpgradePolicy,
   type Command, type ModelState, type PartConnector, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
@@ -128,12 +128,12 @@ it("prints the same numbers on the sheet and in the calculation", () => {
   const rooms = renderLoadReportTable(model, { section: "rooms" }).text;
   const n = (v: number) => Math.round(v).toLocaleString("en-US");
   expect(summary).toContain(`Heating | ${n(r.building.heatingBtuh)} | Btu/h`);
-  expect(summary).toContain(`Cooling, room peaks added up | ${n(r.building.sumOfRoomPeaksBtuh)} | Btu/h`);
+  expect(summary).toContain(`Cooling + raw outdoor air | ${n(r.building.sumOfRoomPeaksBtuh)} | Btu/h`);
   const [unit] = r.units;
   if (!unit) throw new Error("RTU-1 has a coil load");
   expect(unit.totalBtuh).toBeGreaterThan(unit.roomSensibleBtuh + unit.roomLatentBtuh);
   expect(summary).toContain(` | ${n(unit.totalBtuh)} | ${convert(unit.totalBtuh, "Btu/h", "ton_r").toFixed(2)} | 10.00`);
-  for (const room of r.rooms) expect(rooms).toMatch(new RegExp(`^${room.label} \\| .*\\| ${n(room.coolingTotalBtuh)} \\| ${n(room.heatingTotalBtuh)} \\| `, "m"));
+  for (const room of r.rooms) expect(rooms).toMatch(new RegExp(`^${room.label} \\| .*\\| ${n(room.roomCoolingPeak?.totalBtuh ?? -1)} \\| ${n(room.roomHeatingBtuh)} \\| `, "m"));
   const calc = builtinCalcRegistry().run({ calc: "mech.load_calculation_report", inputs: {}, model });
   expect(calc.ok ? calc.run.detail : calc).toEqual(r);
 });
@@ -244,4 +244,48 @@ it("explains itself when there is nothing to report", () => {
   const gone = renderLoadReportTable(building(), { section: "summary", scope: { kind: "level", levelId: asElementId("L9") } });
   expect(gone.text).toContain("no longer exists");
   expect(gone.unresolved).toEqual(["load_report"]);
+});
+
+it("keeps raw ventilation apart from room-only demand and adds the connected intake once at the coil", () => {
+  const model = building({ rooms: 1, inZone: 1, outdoorCfm: 400 });
+  const r = report(model);
+  const space = r.rooms[0];
+  const unit = r.units[0];
+  if (!space?.roomCoolingPeak || !unit) throw new Error("One served room");
+  expect(space.coolingTotalBtuh).toBeGreaterThan(space.roomCoolingPeak.totalBtuh);
+  expect(space.heatingTotalBtuh).toBeGreaterThan(space.roomHeatingBtuh);
+  expect(r.building.roomOnly.coolingBtuh).toBe(Math.round(space.roomCoolingPeak.totalBtuh));
+  expect(r.building.roomOnly.heatingBtuh).toBe(Math.round(space.roomHeatingBtuh));
+  const more = report(building({ rooms: 1, inZone: 1, outdoorCfm: 800 }));
+  expect(more.rooms[0]?.roomCoolingPeak).toEqual(space.roomCoolingPeak);
+  expect(more.units[0]?.totalBtuh).toBeGreaterThan(unit.totalBtuh);
+  expect(unit.totalBtuh).toBeCloseTo(unit.roomSensibleBtuh + unit.roomLatentBtuh + unit.outdoorAirSensibleBtuh + unit.outdoorAirLatentBtuh + unit.fanHeatBtuh, 1);
+  const plain = report(building({ rooms: 1, inZone: 1, airPath: false }));
+  expect(plain.units).toHaveLength(0);
+  expect(plain.incompleteUnits[0]?.roomPeak).toEqual(space.roomCoolingPeak);
+  expect(renderLoadReportTable(model, { section: "rooms" }).text).toContain("exclude outdoor air");
+});
+
+it("does not expand an explicit empty selection into the whole building", () => {
+  const result = builtinCalcRegistry().run({ calc: "mech.load_calculation_report", inputs: { space_ids: [] }, model: building() });
+  expect(result.ok && result.run.detail).toBeNull();
+});
+
+it("a room with only one saved season cannot agree with both design loads", () => {
+  const model = building({ rooms: 1, inZone: 1 });
+  const room = report(model).rooms[0];
+  if (!room) throw new Error("one room");
+  const saved = apply(model, [{ type: "create_load", loads: [{
+    id: asElementId("lp"), anchor: { kind: "space", id: asElementId("sp-1") }, basis: "calc", source: { kind: "calc", ref: "thermal:ashrae_design_day_reference:t" },
+    values: { custom: [{ name: "hvac.cooling_total", value: convert(room.coolingTotalBtuh, "Btu/h", "W"), unit: "W", add: "sum" }] },
+  }] }]);
+  expect(report(saved).savedLoads.status).toBe("incomplete");
+});
+
+it("keeps an unzoned return plenum out of the room and missing-room lists", () => {
+  const model = apply(building(), [{ type: "set_element_values", elementIds: [asElementId("sp-3")], values: { [SPACE_ROLE_KEY]: "plenum" } }]);
+  const r = report(model);
+  expect(r.rooms.map((space) => space.spaceId)).toEqual(["sp-1", "sp-2"]);
+  expect(topics(r, "rooms")).toEqual([]);
+  expect(topics(r, "supply_air").some((i) => i.message.includes("return plenum"))).toBe(true);
 });

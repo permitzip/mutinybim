@@ -96,8 +96,10 @@ function summaryLines(model: BlockTableModel, report: LoadCalculationReport): st
   const lines = [
     `${report.scopeLabel} | Value | Unit | Basis`,
     `Rooms | ${building.roomCount} | — | ${area.text(building.floorAreaFt2)} ${area.symbol} of floor`,
-    `Cooling, room peaks added up | ${load.text(building.sumOfRoomPeaksBtuh)} | ${load.symbol} | ${load.text(building.sensibleBtuh)} sensible + ${load.text(building.latentBtuh)} latent. Rooms peak at different hours, so this is not a unit's load`,
-    `Heating | ${load.text(building.heatingBtuh)} | ${load.symbol} | No credit for sun, people or lights`,
+    `Cooling, room peaks added up | ${load.text(building.roomOnly.coolingBtuh)} | ${load.symbol} | Excludes outdoor air and fan heat. Rooms can peak at different times`,
+    `Heating, rooms only | ${load.text(building.roomOnly.heatingBtuh)} | ${load.symbol} | Excludes outdoor air`,
+    `Cooling + raw outdoor air | ${load.text(building.sumOfRoomPeaksBtuh)} | ${load.symbol} | ${load.text(building.sensibleBtuh)} sensible + ${load.text(building.latentBtuh)} latent. Reference sum at different hours`,
+    `Heating | ${load.text(building.heatingBtuh)} | ${load.symbol} | Includes raw outdoor air. No sun, people or lighting credit`,
     `Supply air | ${air.text(building.supplyCfm)} | ${air.symbol} | Room airflows added up`,
     `Outdoor air | ${air.text(building.outdoorAirCfm)} | ${air.symbol} | Rooms' own, before any system correction`,
     `Cooling per floor area | ${density(building.coolingBtuhPerFt2)} | ${densityUnit} | ${metric || building.ft2PerTon === null ? "Room peaks, with outdoor air" : `${fixed(building.ft2PerTon, 0)} ft² per ton of room peaks, with outdoor air`}`,
@@ -126,7 +128,7 @@ function summaryLines(model: BlockTableModel, report: LoadCalculationReport): st
     ].sort((a, b) => a.mark.localeCompare(b.mark, "en-US", { numeric: true }));
     for (const row of rows) lines.push([cell(row.mark), ...row.cells].join(" | "));
   }
-  lines.push("Section: WHAT MAKES UP THE ROOM PEAKS", `Part | Cooling (${load.symbol}) | Cooling share | Heating (${load.symbol}) | Heating share`);
+  lines.push("Section: REFERENCE PEAKS WITH UNTREATED OUTDOOR AIR", `Part | Cooling (${load.symbol}) | Cooling share | Heating (${load.symbol}) | Heating share`);
   for (const p of report.parts) {
     lines.push(
       [
@@ -143,6 +145,7 @@ function summaryLines(model: BlockTableModel, report: LoadCalculationReport): st
   if (report.savedLoads.status !== "agree") lines.push(`CAN'T CHECK: ${report.savedLoads.message}`);
   lines.push(
     ...(report.units.some((u) => u.ratedBtuh !== null) ? ["Nameplate figures are for reference. Check total and sensible capacity at these conditions in the product data."] : []),
+    "Reference peaks include untreated outdoor air. Unit rows use the modeled path at one hour. Never add the two.",
     `Confirm before use: ${report.toConfirm.length} ${report.toConfirm.length === 1 ? "item" : "items"}, listed in the third part of this report.`,
     `Site: ${basis.site}, climate zone ${basis.climateZone}. Indoor ${temp(basis.indoorCoolingF)} at ${basis.indoorRhPct}% RH in cooling and ${temp(basis.indoorHeatingF)} in heating, unless a room sets its own.`,
     `Design days: ${basis.designDays.map((d) => `${d.label} ${metric ? `${fixed(convert(d.dryBulbF, "degF", "degC"), 1)} °C` : `${fixed(d.dryBulbF, 1)} °F`}${d.wetBulbF !== undefined ? ` / ${metric ? `${fixed(convert(d.wetBulbF, "degF", "degC"), 1)} °C` : `${fixed(d.wetBulbF, 1)} °F`} wet bulb` : ""}`).join("; ")}.`,
@@ -157,7 +160,7 @@ function roomLines(model: BlockTableModel, report: LoadCalculationReport, page: 
   const from = (page - 1) * LOAD_REPORT_ROWS_PER_PAGE;
   const shown = report.rooms.slice(from, from + LOAD_REPORT_ROWS_PER_PAGE);
   const pages = report.pages.rooms;
-  const lines = [`Room | Zone | Unit | Area (${area.symbol}) | Sensible (${load.symbol}) | Latent (${load.symbol}) | Cooling (${load.symbol}) | Heating (${load.symbol}) | Supply (${air.symbol}) | Set by | Outdoor air (${air.symbol})`];
+  const lines = [`Room only | Zone | Unit | Area (${area.symbol}) | Sensible (${load.symbol}) | Latent (${load.symbol}) | Cooling (${load.symbol}) | Heating (${load.symbol}) | Supply (${air.symbol}) | Set by | Outdoor air (${air.symbol})`];
   for (const r of shown) {
     lines.push(
       [
@@ -165,10 +168,10 @@ function roomLines(model: BlockTableModel, report: LoadCalculationReport, page: 
         cell(r.zoneName ?? "—"),
         cell(r.unitMarks.join(", ") || "—"),
         area.text(r.floorAreaFt2),
-        load.text(r.coolingSensibleBtuh),
-        load.text(r.coolingLatentBtuh),
-        load.text(r.coolingTotalBtuh),
-        load.text(r.heatingTotalBtuh),
+        load.text(r.roomCoolingPeak?.sensibleBtuh ?? null),
+        load.text(r.roomCoolingPeak?.latentBtuh ?? null),
+        load.text(r.roomCoolingPeak?.totalBtuh ?? null),
+        load.text(r.roomHeatingBtuh),
         air.text(r.supplyCfm),
         GOVERNED[r.airflowGovernedBy] ?? r.airflowGovernedBy,
         air.text(r.oaCfm),
@@ -177,11 +180,11 @@ function roomLines(model: BlockTableModel, report: LoadCalculationReport, page: 
   }
   if (page === pages) {
     const b = report.building;
-    lines.push(["ROOM PEAKS ADDED UP", "", "", area.text(b.floorAreaFt2), load.text(b.sensibleBtuh), load.text(b.latentBtuh), load.text(b.sumOfRoomPeaksBtuh), load.text(b.heatingBtuh), air.text(b.supplyCfm), "", air.text(b.outdoorAirCfm)].join(" | "));
+    lines.push(["ROOM PEAKS ADDED UP", "", "", area.text(b.floorAreaFt2), load.text(b.roomOnly.sensibleBtuh), load.text(b.roomOnly.latentBtuh), load.text(b.roomOnly.coolingBtuh), load.text(b.roomOnly.heatingBtuh), air.text(b.supplyCfm), "", air.text(b.outdoorAirCfm)].join(" | "));
   }
   lines.push(
     pageLine(from + 1, from + shown.length, report.rooms.length, "rooms", page, pages),
-    "Each room at its own peak hour. Cooling and heating include the room's outdoor air. Supply air comes from the room's own load without it, and is never less than the outdoor air.",
+    "Room loads exclude outdoor air and fan heat. Each room peaks independently. Check direct air delivery separately. The last column gives the minimum outdoor airflow.",
   );
   return lines;
 }
