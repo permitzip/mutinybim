@@ -240,10 +240,13 @@ test("a deleted model's file is not written again by a page that is still connec
   const logged = jest.spyOn(console, "error").mockImplementation(() => {});
   try {
     a.client.submit(level("level-2", 3000));
-    for (let i = 0; i < 20; i++) await settle();
+    await a.drain();
     expect(a.outcomes).toEqual([]);
     await expect(new ModelStore(dir).head("m-durable-5")).rejects.toThrow();
   } finally {
+    // A deleted file never comes back. Stop this page retrying its unsaved
+    // edit while later durability tests run in the same worker.
+    a.client.dispose();
     logged.mockRestore();
   }
 });
