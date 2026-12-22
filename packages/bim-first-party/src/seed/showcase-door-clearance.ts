@@ -18,7 +18,6 @@ export const DOOR_CLEARANCE_ENTRY = "p109-entry-door";
 export const DOOR_CLEARANCE_INTERIOR = "p109-interior-door";
 /** What the check reports, and what it leaves alone, by element id. */
 export const DOOR_CLEARANCE_IDS = {
-  beam: "p109-beam",
   stack: "p109-stack-s1",
   overhead: "p109-overhead-s1",
   sinkBeside: "p109-sink-beside",
@@ -64,14 +63,6 @@ export function showcaseDoorClearance(model: ModelState): readonly Command[] {
       size: { heightMm: Math.round(9 * FT), thicknessMm: Math.round(6 * IN) }, values: { "architecture.is_external": true } },
     { type: "create_hosted", elementId: DOOR_CLEARANCE_ENTRY, kind: "opening", openingType: "door", hostId: entryWall, s: Math.round(7 * FT), side: 1,
       mark: "P109-1", size: { widthMm: Math.round(36 * IN), heightMm: Math.round(80 * IN) }, values: { "architecture.is_external": true } },
-    // A low rail across the opposite landing on two posts, 18 in. out from the wall face.
-    ...[4, 10].map((x): Command => ({
-      type: "create_element", elementId: "p109-post-" + x, levelId: "L1", kind: "column",
-      placement: { kind: "point", position: at(x, -1.75) }, size: { widthMm: 204, depthMm: 102, heightMm: 812 },
-    })),
-    { type: "create_element", elementId: DOOR_CLEARANCE_IDS.beam, levelId: "L1", kind: "beam", classId: "struct.beam",
-      placement: { kind: "line", start: at(4, -1.75), end: at(10, -1.75) }, baseOffsetMm: 914,
-      size: { widthMm: 102, depthMm: 102 }, values: { mark: "P109-B1" } },
     // The live-job case: a 2 in. drain stack 12 in. in front of the wall face, floor to 8 ft 6 in.
     { type: "route_run", domain: "pipe", system: SYSTEM, idPrefix: "p109-stack", levelId: "L1", size: pipe2, elevationMm: 0,
       points: [{ ...pt(at(7, 0).x + Math.round(4 * IN), at(0, 0).y + Math.round(15 * IN)) }, { ...pt(at(7, 0).x + Math.round(4 * IN), at(0, 0).y + Math.round(15 * IN)), elevationMm: Math.round(8.5 * FT) }] },
@@ -123,13 +114,13 @@ export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[
       at: { x: 45, y: 55 },
       width: 520,
       paragraphs: [
-        { runs: [{ text: "SHOWCASE | BEAMS, PIPES AND FIXTURES AT DOORS", bold: true }] },
+        { runs: [{ text: "SHOWCASE: PIPES AND FIXTURES IN FRONT OF DOORS (PLAN BELOW)", bold: true }] },
         { runs: [{ text: "A pipe can block a door without touching it. This coordination check screens the native leaf swing to the head and landings on both sides to the lower of the head or 80 in. The example uses a 36 in. depth and 3 in. beyond each jamb. Linked doors use an estimated landing frame only. Verify the adopted code, occupancy and accessibility requirements separately." }] },
         { runs: [{ text: "READ IT ON THE PLAN", bold: true }] },
-        { runs: [{ text: "1. P109-1 has two errors. The drain stack blocks the swing and landing. On the opposite side, the beam crosses the landing without touching the door. Its top is 3 ft above the floor." }] },
+        { runs: [{ text: "1. P109-1, an exterior entry door: the 2\" drain stack 12\" in front of it is an ERROR (in its leaf swing and in the landing of an exterior door)." }] },
         { runs: [{ text: "2. The 2\" pipe at 8'-6\" crossing in front of P109-1 is above the 6'-8\" head, and the cabinet P109-C1 is 4 ft along the wall from the door: neither is reported." }] },
         { runs: [{ text: "3. P109-2, an interior door: its leaf swings into the laundry sink cabinet P109-C2, a WARNING (in its leaf swing and landing)." }] },
-        { runs: [{ text: "Run it: checks.doorClearance(ctx), or checks.clashes(ctx, { types: [\"door_clearance\"] }); the door-clearance-mep script draws the same case. The Coordination panel lists the findings." }] },
+        { runs: [{ text: "Run it: checks.doorClearance(ctx), or checks.clashes(ctx, { types: [\"door_clearance\"] }); preview the door-clearance-mep script to check a low beam across the opposite landing too. The Coordination panel lists the findings." }] },
         { runs: [{ text: "Errors alone: checks.clashes(ctx, { types: [\"door_clearance\"], minSeverity: \"error\" }) keeps P109-1 and drops the P109-2 warning. minSeverity (min_severity in bim_run_script's clashes option) is \"error\", \"warning\" or \"info\". \"hard\" is a clash type, not a severity: it is refused with the values minSeverity takes." }] },
       ],
     },
