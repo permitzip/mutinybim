@@ -1978,7 +1978,7 @@ export class ModelViewer3D {
     for (const entry of this.materials.values()) dimMat(entry.material);
     for (const entry of this.toneMaterials.values()) dimMat(entry.material);
     this.referenceRoot.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!isMesh(o)) return;
       for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
         if (mat) dimMat(mat);
       }
@@ -2540,12 +2540,12 @@ export class ModelViewer3D {
     if (!csm || !csm.isActive()) return;
     for (const entry of this.materials.values()) csm.setupMaterial(entry.material);
     this.visualAssetRoot.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
+      if (!isMesh(obj)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
     this.siteContextRenderer?.group.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
+      if (!isMesh(obj)) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
@@ -2713,7 +2713,7 @@ export class ModelViewer3D {
   private styleReferences(root: THREE.Object3D) {
     const wire = this.visualStyle === "wireframe";
     root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
+      if (!isMesh(o)) return;
       for (const mat of Array.isArray(o.material) ? o.material : [o.material]) {
         if ("wireframe" in mat && typeof mat.wireframe === "boolean" && mat.wireframe !== wire) {
           mat.wireframe = wire;
@@ -2834,7 +2834,7 @@ export class ModelViewer3D {
 
   /** The element a native hit belongs to: an instance's, a batch triangle's owner, or the mesh's own. */
   private hitElementId(h: THREE.Intersection): string | null {
-    if (h.object instanceof THREE.InstancedMesh) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
+    if (isInstancedMesh(h.object)) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
     if (h.object.userData.positionPreview === true) {
       const previewId: unknown = h.object.userData.elementId;
       return typeof previewId === "string" ? previewId : null;
@@ -2983,7 +2983,7 @@ export class ModelViewer3D {
   private drawPlanSymbols() {
     for (const child of [...this.planSymbolRoot.children]) {
       this.planSymbolRoot.remove(child);
-      if (child instanceof THREE.LineSegments) child.geometry.dispose();
+      if (isLineSegments(child)) child.geometry.dispose();
       // The text textures stay in `planTextTextures` (the same tags come back on the next redraw).
       if (child instanceof THREE.Sprite) child.material.dispose();
     }
@@ -5057,9 +5057,23 @@ function placeSolid(object: THREE.Object3D, s: Solid) {
   object.rotation.set(rx, ry, rz, "YXZ");
 }
 
+// Three generic constructors narrow to untyped materials and buffers with a
+// bare instanceof check. Keep the library's default types at traversal boundaries.
+function isMesh(object: THREE.Object3D): object is THREE.Mesh {
+  return object instanceof THREE.Mesh;
+}
+
+function isInstancedMesh(object: THREE.Object3D): object is THREE.InstancedMesh {
+  return object instanceof THREE.InstancedMesh;
+}
+
+function isLineSegments(object: THREE.Object3D): object is THREE.LineSegments {
+  return object instanceof THREE.LineSegments;
+}
+
 function disposeObject(object: THREE.Object3D, disposed?: Set<THREE.BufferGeometry>) {
   object.traverse((child) => {
-    if (!(child instanceof THREE.Mesh || child instanceof THREE.LineSegments) || disposed?.has(child.geometry)) return;
+    if ((!isMesh(child) && !isLineSegments(child)) || disposed?.has(child.geometry)) return;
     disposed?.add(child.geometry);
     child.geometry.dispose();
   });
