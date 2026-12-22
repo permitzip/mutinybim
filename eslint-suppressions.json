@@ -1669,11 +1669,6 @@
       "count": 4
     }
   },
-  "packages/bim-kernel/src/part-model/travel-obstacles.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
   "packages/bim-kernel/src/part-model/unit-gate.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
