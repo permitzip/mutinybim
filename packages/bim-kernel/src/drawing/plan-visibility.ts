@@ -1,3 +1,5 @@
+import { cropIsOn } from "../crop";
+import { elementInCrop } from "./element-in-crop";
 import { keynoteTagFilter } from "../annotation/keynotes";
 import { elementLook } from "../categories/element";
 import { elementMarkText } from "../annotation/annotations";
@@ -21,6 +23,7 @@ export type PlanVisibilityReason =
   | "another discipline's run, left out of this discipline's plan"
   | "its category is hidden in this view"
   | "outside the view range"
+  | "outside the view crop"
   | "hidden by a group, phase or hidden-element setting";
 
 export interface PlanVisibilityElement {
@@ -40,7 +43,7 @@ export interface PlanVisibilityTag {
   readonly itemId: string;
   readonly hostId: string;
   readonly hostDrawn: boolean;
-  /** A tag on an element the plan doesn't draw is left off the plan too. */
+  /** Tag eligibility follows host range and keynote rules. Annotation can extend past the model crop. */
   readonly drawn: boolean;
 }
 
@@ -69,7 +72,9 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   if (raw?.kind !== "view" || (raw.viewType !== "floor_plan" && raw.viewType !== "ceiling_plan")) return null;
   const view: ViewElement = resolveViewElement(model.elements, raw);
   const props = view.props ?? {};
-  const drawn = new Set<string>(visibleViewLevelElements(model, view).map((e) => e.id));
+  const eligible = new Set<string>(visibleViewLevelElements(model, view).map((e) => e.id));
+  const inCrop = cropIsOn(view) ? elementInCrop(model, view) : null;
+  const drawn = new Set<string>();
   const outside = planViewRangeExcludes(model, view);
   const reach = planReachRange(model, view);
   const candidates = planElements(model, view);
@@ -81,7 +86,9 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   for (const el of candidates) {
     if (el.kind === "view" || el.kind === "drawing_item") continue;
     const discipline = (el.partition ?? DEFAULT_PARTITION).discipline;
-    const isDrawn = drawn.has(el.id);
+    const passesFilters = eligible.has(el.id);
+    const isDrawn = passesFilters && inCrop?.(el) !== false;
+    if (isDrawn) drawn.add(el.id);
     const fromOtherLevel = !standsOnLevel(el);
     elements.push({
       id: el.id,
@@ -91,7 +98,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       drawn: isDrawn,
       tone: isDrawn ? tone(el) : null,
       fromOtherLevel,
-      reason: isDrawn ? "drawn" : hiddenReason(model, view, el, outside, fromOtherLevel),
+      reason: isDrawn ? "drawn" : passesFilters ? "outside the view crop" : hiddenReason(model, view, el, outside, fromOtherLevel),
     });
   }
 
@@ -101,7 +108,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     if (!item.tag || item.deleted) continue;
     const host = model.elements[item.tag.elementId];
     const hostDrawn = drawn.has(item.tag.elementId);
-    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: planTagDrawn(host, drawn) && showKeynote(item.tag) });
+    tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: planTagDrawn(host, eligible) && showKeynote(item.tag) });
   }
 
   const range = planHeightRange(view, 0, model);
@@ -114,7 +121,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     findings.push({
       code: "view_range_unset",
       severity: "setting",
-      message: `This plan sets no view range. It draws everything filed on its level, whatever height it stands at${reach ? ` and reaches other levels' work up to ${length(reach.highMm)} (${planAutoTopDescription(model, view) ?? "automatic top"})` : ""}.`,
+      message: `This plan sets no view range. It accepts every height on its level${reach ? ` and reaches other levels' work up to ${length(reach.highMm)} (${planAutoTopDescription(model, view) ?? "automatic top"})` : ""}.`,
       fix: `Set cutHeightMm, viewBottomMm and viewTopMm. A foundation plan might use a ${length(600)} cut, a bottom of ${length(-1500)} and a top of ${length(1200)}.`,
     });
   }
