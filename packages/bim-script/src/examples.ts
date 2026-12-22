@@ -1418,7 +1418,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "move-copy-frame",
     title: "Move a structural bay and copy it to the next grid line",
-    builds: "Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the unchanged girder lengths and the copies' new ids.",
+    builds: "Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the moved members' ids and the copies' new ids.",
     topics: ["structural", "move beam", "move column", "copy beam", "copy column", "copy and paste", "repeat bay", "footing anchor", "move_elements", "copy_elements"],
   },
   {

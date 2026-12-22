@@ -18832,7 +18832,7 @@ export default defineScript({
 
 ## Move a structural bay and copy it to the next grid line
 
-Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the unchanged girder lengths and the copies' new ids.
+Builds two columns, a girder and anchored footings, moves the bay with building.moveMembers, copies it with building.copyMembers and reports the moved members' ids and the copies' new ids.
 
 Run it: `npm run example -- move-copy-frame`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/move-copy-frame.ts`](../../packages/bim-script/examples/move-copy-frame.ts).
 
@@ -18847,6 +18847,7 @@ const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
 export default defineScript({
   kind: "layout",
   reads: { levels: true, kinds: ["beam", "column", "component"] },
+  notes: { publicNote: "Moved a synthetic bay and copied it to the next grid line." },
   run(ctx) {
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: mm(0) });
     const columns = [0, 6000].map((x) =>
