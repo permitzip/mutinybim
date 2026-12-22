@@ -6320,18 +6320,24 @@ export interface UnitPeakLoad {
   readonly hour: number;
   readonly roomSensibleBtuh: number;
   readonly roomLatentBtuh: number;
+  /** The unit's outdoor air at the coil, after any energy recovery. */
   readonly outdoorAirSensibleBtuh: number;
   readonly outdoorAirLatentBtuh: number;
   readonly fanHeatBtuh: number;
   readonly sensibleBtuh: number;
   readonly latentBtuh: number;
-  /** Estimated gross coil load, including supply fan heat. */
+  /** Estimated gross coil load including fan heat. Check design-condition capacity separately. */
   readonly totalBtuh: number;
-  /** Sum of each room’s individual peak. These may occur at different hours. */
+  /** Sum of individual room peaks. These may occur at different hours. */
   readonly sumOfRoomPeaksBtuh: number;
   readonly supplyCfm: number;
   readonly outdoorAirCfm: number;
-  /** Published net or nominal rating for reference. Verify capacity at actual design conditions. */
+  /** Air entering the unit before relief. Only the remainder reaches the mixer. */
+  readonly returnAirCfm: number;
+  readonly reliefAirCfm: number;
+  /** An open return assumes room conditions and omits plenum heat pickup. */
+  readonly openReturn: boolean;
+  /** Nameplate net rating or nominal tons, for reference only. */
   readonly ratedBtuh: number | null;
   readonly ratedFrom: "net_rating" | "nominal_tons" | null;
   /** True when at least one fan input uses a default (600 Pa or 62% efficiency). */
