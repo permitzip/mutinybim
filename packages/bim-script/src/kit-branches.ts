@@ -1,7 +1,7 @@
 import { isReadonlyArray } from "./is-readonly-array";
 import type { ScriptContext } from "./context";
 import type { ScriptBranchRebaseResolution } from "./output";
-import { branchApprovalsOf, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
+import { branchApprovalsOf, hasMergeResolutionValue, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
@@ -154,6 +154,7 @@ function validateResolutions(raw: readonly BranchRebaseResolution[] | undefined)
     if (entry.choose !== "ours" && entry.choose !== "theirs" && entry.choose !== "custom") {
       throw new ScriptBuildError(`resolutions[${idx}].choose must be "ours", "theirs", or "custom".`);
     }
+    if (!hasMergeResolutionValue(entry)) throw new ScriptBuildError(`resolutions[${idx}].value is required for a custom resolution.`);
     return { elementId, ...(field !== undefined ? { field } : {}), choose: entry.choose, ...(entry.value !== undefined ? { value: entry.value } : {}) };
   });
 }

@@ -71,6 +71,19 @@ describe("branches kit: branch to branch (#1339)", () => {
       await expect(run(ctx => rebase(ctx, {
         resolutions: [{ elementId: " ", choose: "ours" }],
       }))).rejects.toThrow("resolutions[0].elementId must not be empty");
+      await expect(run(ctx => rebase(ctx, {
+        resolutions: [{ elementId: "lvl-1", choose: "custom" }],
+      }))).rejects.toThrow("resolutions[0].value is required");
+    }
+  });
+
+  it("requires an explicit custom value even in raw branch actions", () => {
+    for (const action of [{ action: "rebase" }, { action: "rebase_from_main" }, { action: "merge_into", target: "Facade" }]) {
+      const parse = (fields: Record<string, unknown>) => parseScriptOutput({
+        kind: "branch_action", label: "Review", branchAction: { ...action, resolutions: [{ elementId: "lvl-1", choose: "custom", ...fields }] },
+      });
+      expect(() => parse({})).toThrow(/explicit value/);
+      expect(() => parse({ value: null })).not.toThrow();
     }
   });
 
