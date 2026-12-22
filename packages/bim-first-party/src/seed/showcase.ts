@@ -3783,7 +3783,7 @@ function buildShowcase(modelId: string): ModelState {
       viewType: "floor_plan",
       crop: { min: pt(-8 * FT, -10 * FT), max: pt(W_ALL + 8 * FT, D_ALL + 8 * FT) },
       // The architectural CAD reference labels these same grid lines A-D. Print only the structural grids here.
-      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE, hiddenElementIds: ["cad-arch-plan-l1"] },
+      props: { level: "Level 1", scale: 48, discipline: "structure", categoryOverrides: STRUCT_FND_HIDE, hiddenElementIds: ["cad-arch-plan-l1"], gridHeadOffsetsMm: { "grid-b": 14 } },
     },
     {
       type: "create_view",

@@ -770,6 +770,8 @@ export function viewTitleBubbleCenter(
 export const GRID_BUBBLE_RADIUS_MM = 4.2;
 
 export interface GridBubbleGeometry {
+  /** Optional paper elbows. pA and pB stay on the datum for dimensions and grips. */
+  readonly jog?: { readonly a: Vec2; readonly b: Vec2 };
   readonly pA: Vec2;
   readonly pB: Vec2;
   readonly bubbleA: Vec2;
@@ -785,6 +787,7 @@ export function gridBubbleEndpoints(
   boundsMin: Vec2,
   boundsMax: Vec2,
   toPaper: (p: Vec2) => Vec2,
+  offsetMm = 0,
 ): GridBubbleGeometry | null {
   const gdx = end.x - start.x;
   const gdy = end.y - start.y;
@@ -809,12 +812,22 @@ export function gridBubbleEndpoints(
   const pax = pdx / plen;
   const pay = pdy / plen;
   const r = GRID_BUBBLE_RADIUS_MM;
+  const hasBubbleB = plen > 65;
+  const shift = Number.isFinite(offsetMm) ? offsetMm : 0;
+  // The jog stays in the last 5 paper mm of the 7 mm extension.
+  const inset = Math.min(5, plen / 3);
+  const dx = -pay * shift;
+  const dy = pax * shift;
   return {
     pA,
     pB,
-    bubbleA: { x: pA.x - pax * r, y: pA.y - pay * r },
-    bubbleB: { x: pB.x + pax * r, y: pB.y + pay * r },
-    hasBubbleB: plen > 65,
+    ...(shift ? { jog: {
+      a: { x: pA.x + pax * inset, y: pA.y + pay * inset },
+      b: hasBubbleB ? { x: pB.x - pax * inset, y: pB.y - pay * inset } : pB,
+    } } : {}),
+    bubbleA: { x: pA.x - pax * r + dx, y: pA.y - pay * r + dy },
+    bubbleB: { x: pB.x + pax * r + (hasBubbleB ? dx : 0), y: pB.y + pay * r + (hasBubbleB ? dy : 0) },
+    hasBubbleB,
     radius: r,
   };
 }

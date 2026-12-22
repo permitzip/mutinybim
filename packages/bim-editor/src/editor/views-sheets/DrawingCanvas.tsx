@@ -5259,7 +5259,7 @@ function SectionMarkerLinks({
       const bMax = { x: frame.modelCenter.x + halfW, y: frame.modelCenter.y + halfH }
       for (const g of allGrids) {
         if (!isSelectableUnderLocks(g, selectionLocks, model) || isElementLockedInModel(model, g)) continue
-        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt))
+        const geo = gridBubbleEndpoints(g.start, g.end, frame.scale, bMin, bMax, (pt) => modelToPaper(frame, pt), view.props?.gridHeadOffsetsMm?.[g.id])
         if (!geo) continue
         const levelId = g.placement?.kind === 'line' ? g.placement.levelId : firstLevel
         out.push({
