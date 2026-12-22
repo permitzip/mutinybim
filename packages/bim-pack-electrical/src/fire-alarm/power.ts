@@ -1,4 +1,4 @@
-import { elementsOfKind, serviceHasMember, serviceIssues, type BimElement, type PartInstance, type ServiceLink, type ValidationIssue } from "@permitzip/bim-kernel";
+import { completeSum, elementsOfKind, serviceHasMember, serviceIssues, type BimElement, type PartInstance, type ServiceLink, type ValidationIssue } from "@permitzip/bim-kernel";
 import {
   FIRE_ALARM_ALARM_A_PARAM,
   FIRE_ALARM_BATTERY_AH_PARAM,
@@ -66,13 +66,9 @@ export interface PanelLoad {
   readonly complete: boolean;
 }
 
-function sumOrNull(values: readonly (number | null)[]): number | null {
-  let total = 0;
-  for (const v of values) {
-    if (v === null) return null;
-    total += v;
-  }
-  return Number.isFinite(total) ? shown(total) : null;
+function declaredTotal(values: readonly (number | null)[]): number | null {
+  const total = completeSum(values);
+  return total === null ? null : shown(total);
 }
 
 /** One circuit's declared load. A circuit with no devices has no load to total: it is incomplete, not zero. */
@@ -111,8 +107,8 @@ function readCircuit(elements: Elements, link: ServiceLink, unlisted: ReadonlySe
       return role !== null && role !== "panel" && (types === null || (design.circuitType !== null && types.includes(design.circuitType)));
     });
   const hasDevices = valid && members.length > 0;
-  const standbyA = hasDevices ? sumOrNull(standby) : null;
-  const alarmA = hasDevices ? sumOrNull(alarm) : null;
+  const standbyA = hasDevices ? declaredTotal(standby) : null;
+  const alarmA = hasDevices ? declaredTotal(alarm) : null;
   return {
     circuitId: link.id,
     ...(!valid ? { connectionIssue: issues[0]?.message ?? "Verify the panel, circuit type and device membership." } : {}),
@@ -149,8 +145,8 @@ export function fireAlarmPanelLoads(elements: Elements): readonly PanelLoad[] {
     });
     const ownStandbyA = declaredNumber(elements, panel, FIRE_ALARM_STANDBY_A_PARAM);
     const ownAlarmA = declaredNumber(elements, panel, FIRE_ALARM_ALARM_A_PARAM);
-    const standbyA = linked ? sumOrNull([ownStandbyA, ...circuits.map((c) => c.standbyA)]) : null;
-    const alarmA = linked ? sumOrNull([ownAlarmA, ...circuits.map((c) => c.alarmA)]) : null;
+    const standbyA = linked ? declaredTotal([ownStandbyA, ...circuits.map((c) => c.standbyA)]) : null;
+    const alarmA = linked ? declaredTotal([ownAlarmA, ...circuits.map((c) => c.alarmA)]) : null;
     return { panelId: panel.id, mark: markOf(panel, panel.id), circuits, ownStandbyA, ownAlarmA, standbyA, alarmA, complete: standbyA !== null && alarmA !== null };
   });
 }
