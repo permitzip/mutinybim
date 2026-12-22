@@ -117,6 +117,57 @@ describe("egress lighting: designated exits (idea 68)", () => {
     }
   });
 
+  // A slab below the door overlaps only a corner of the pad or crosses the outside probe.
+  function underDoor(model: ModelState, projection: number, offset: number, x = 2800) {
+    const outline = [{ x, y: -projection - 950 }, { x: 4200, y: -projection - 950 }, { x: 4200, y: 500 }, { x, y: 500 }];
+    return runCmds(model, [{
+      type: "create_element", kind: "slab", elementId: "pad-base", levelId: "L1",
+      size: { thicknessMm: 400 }, baseOffsetMm: offset, placement: { kind: "area", outline },
+    }]);
+  }
+
+  it.each([0, 750])("keeps the exterior pad above a buried slab at a %i mm projection", (projection) => {
+    for (const x of [2800, 2000]) {
+      const model = underDoor(projected(projection), projection, -500, x);
+      const r = evaluateEgressPhotometrics(model, { gridSpacingFt: 2, exitDoorIds: ["d1"] });
+      expect(r.coverage.exitDoors.sampled).toEqual(["d1"]);
+      const pad = r.paths.find((p) => p.kind === "exit_discharge");
+      expect(pad?.gridPoints).toHaveLength(9);
+      if (!pad) throw new Error("Missing pad");
+      for (const point of pad.gridPoints) {
+        expect(point.yMm).toBeLessThan(-projection - 75);
+        expect(point.zMm).toBe(0);
+      }
+      expect(pad?.evidence.status).toBe("not_checked");
+    }
+  });
+
+  it("uses the highest face, including slopes and bottom-justified slabs", () => {
+    const model = underDoor(projected(), 750, -500);
+    const base = model.elements["pad-base"];
+    if (base?.kind !== "slab" || base.placement?.kind !== "area") throw new Error("Missing slab");
+    for (const placement of [
+      { ...base.placement, vertical: "bottom" as const }, // -500 + 400 = -100 mm, above the floor underside
+      { ...base.placement, slope: { directionDeg: 0, rise: 0.3 } }, // -500 + 1400 x 0.3 = -80 mm
+      { ...base.placement, slope: { directionDeg: NaN, rise: 0.3 } },
+    ]) {
+      const m = { ...model, elements: { ...model.elements, [base.id]: { ...base, placement } } };
+      expect(evaluateEgressPhotometrics(m, { exitDoorIds: ["d1"] }).coverage.exitDoors.sampled).toEqual([]);
+    }
+  });
+
+  it("keeps ambiguous, touching, shallow and at-grade overlaps unchecked", () => {
+    const noFloor = runCmds(floor(), [{ type: "set_element_values", elementIds: ["d1", "w-s"], values: { "architecture.is_external": true } }]);
+    for (const model of [
+      underDoor(noFloor, 0, -500),
+      underDoor(projected(0, ["w-s"]), 0, -500),
+      ...[-150, -50, 0].map((offset) => underDoor(projected(0), 0, offset)),
+    ]) {
+      const r = evaluateEgressPhotometrics(model, { exitDoorIds: ["d1"] });
+      expect(r.coverage.uncheckedRoutes).toEqual([{ pathId: "egress_discharge:d1", reason: "exit_door_not_exterior" }]);
+    }
+  });
+
   it("keeps isolated, ambiguous, interior and incompletely marked entrances unchecked", () => {
     const conflict = runCmds(projected(), [{
       type: "create_element", kind: "slab", elementId: "opposite", levelId: "L1", size: { thicknessMm: 150 },

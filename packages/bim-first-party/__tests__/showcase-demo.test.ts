@@ -141,7 +141,7 @@ describe("createShowcaseDemoModel", () => {
     const pad = selected.paths.find((path) => path.kind === "exit_discharge");
     expect(selected.coverage.exitDoors.sampled).toEqual(["d-101"]);
     expect(pad?.gridPoints).toHaveLength(9);
-    expect(printed).toContain("projecting exit");
+    expect(printed).toContain("projecting exit over a buried slab");
     expect(printed).toContain("5 exterior door pads. Selecting D101 alone samples 1.");
     expect(printed).toContain(`${pad?.minFc} fc initially and ${pad?.minFc90Min} fc after 90 minutes.`);
     const proof = sheetProof(model, "sheet-e203", { labelsOnly: true });
