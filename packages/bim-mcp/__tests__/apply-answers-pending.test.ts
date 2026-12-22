@@ -112,6 +112,21 @@ describe("an apply that ended before anyone was told it was pending", () => {
     expect(await ledger.answer(callWith(work))).toEqual(branchAction("rebase_from_main", 2));
   });
 
+  it.each(["saved", "refused"])("retains a pending action ending as %s until a waiting caller can read it", async (ending) => {
+    const ledger = createApplyLedger({ answerMs: 5 });
+    const first = Promise.withResolvers<ToolResult>();
+    const work = jest.fn(async () => branchAction("pull_comment", 2)).mockImplementationOnce(() => first.promise);
+    expect(status(await ledger.answer(callWith(work)))).toBe("pending");
+    const waiting = ledger.answer(callWith(work, async () => { throw new Error("Offline"); }));
+    first.resolve(ending === "saved" ? branchAction("pull_comment", 1) : result("refused"));
+    expect(status(await waiting)).toBe("refused");
+    expect(status(await ledger.answer(callWith(work, async () => false)))).toBe("refused");
+    expect(status(await ledger.answer(callWith(work)))).toBe(ending);
+    expect(work).toHaveBeenCalledTimes(1);
+    expect(await ledger.answer(callWith(work))).toEqual(branchAction("pull_comment", 2));
+    expect(work).toHaveBeenCalledTimes(2);
+  });
+
   it("does not repeat the files of a saved edit", async () => {
     const ledger = createApplyLedger();
     const work = jest.fn(async (): Promise<ToolResult> => ({ content: [{ type: "text", text: JSON.stringify({ status: "saved", revision: 1, exported_files: [] }) }] }));

@@ -294,6 +294,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
   };
 
   async function shown(call: ApplyCall, access: ApplyAccess | undefined, result: ToolResult, applyId?: string, budgetMs = APPLY_ANSWER_MS): Promise<ToolResult> {
+    const kept = ended.get(call.key);
     let allowed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -309,6 +310,10 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       if (timer) clearTimeout(timer);
     }
     if (!allowed) return refusedReplay(statusOf(result) === "pending" ? "pending" : "ended");
+    // A waiting poll and a later retry must both pass the read check before
+    // consuming a one-shot result, even when the action itself ended refused.
+    // A second reader may already have consumed it and started new work.
+    if (kept?.result === result && !onlyARetry(result) && ended.get(call.key) === kept) ended.delete(call.key);
     return applyId ? withCallId(result, words.idField, applyId) : result;
   }
 
@@ -326,12 +331,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
     }
     try {
       const first = await Promise.race([entry.done, late]);
-      if (first !== "late") {
-        // This call read the ending itself: only a saved result stays to be read again.
-        const kept = ended.get(call.key);
-        if (kept?.applyId === entry.id && !onlyARetry(first)) ended.delete(call.key);
-        return first;
-      }
+      if (first !== "late") return first;
       entry.answeredPending = true;
       const result = pendingBody(entry, call.modelId, now(), tool);
       // Check the same snapshot that produced the link, before a later
@@ -352,13 +352,7 @@ export function createApplyLedger(options: ApplyLedgerOptions = {}): ApplyLedger
       const before = ended.get(call.key);
       if (before) {
         if (before.callerId !== call.callerId) return refusedReplay("unknown");
-        // A saved edit stays readable; any other ending is read once, so the same call can then run again.
-        if (statusOf(before.result) !== "saved") ended.delete(call.key);
-        // Only a caller that was told an apply_id sees one: any other reads the first answer word for word.
-        const again = await shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
-        // Until the caller has read a saved branch action, a refused read must not make room for a second run.
-        if (statusOf(again) === "saved" && !onlyARetry(before.result) && ended.get(call.key) === before) ended.delete(call.key);
-        return again;
+        return shown(call, before.access, before.result, before.answeredPending ? before.applyId : undefined);
       }
       const joined = running.get(call.key);
       if (joined) {
