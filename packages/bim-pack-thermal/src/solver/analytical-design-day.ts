@@ -4,6 +4,7 @@ import { designHumidity } from "../design-air";
 import {
   extractModelAnalyticalBoundaries,
   planAzimuthToTrueAzimuthDeg,
+  saturationVaporPressurePa as saturationPressure,
   siteBarometricPressurePa,
   siteOf,
   type AnalyticalSubSurface,
@@ -158,6 +159,9 @@ export function resolveDesignHumidityRatio(cond: SiteDesignCondition, barometric
   const humidity = designHumidity(cond);
   if (humidity?.kind === "enthalpy") {
     const w = (humidity.kJPerKg - 1.006 * db) / (2501.0 + 1.86 * db);
+    if (requireExplicit && w > coolingHumidityRatioAtTemperature(w, db, barometricPa) + 1e-8) {
+      throw new RangeError("Outdoor air exceeds saturation at the stated dry-bulb temperature. Verify the design day.");
+    }
     return ratio(w);
   }
   if (humidity?.kind === "dew_point") {
@@ -313,6 +317,13 @@ export function coolingDryBulbAtHour(cond: SiteDesignCondition, hour: number): n
   return cond.dryBulbC - (DAILY_RANGE_FRACTION[hour] ?? 0) * (cond.dailyRangeC ?? 10.5);
 }
 
+/** A design-day humidity ratio is constant until cooler air reaches saturation.
+ * EnergyPlus 26.1 WeatherManager, ConstantHumidityRatio. The specified design
+ * point must itself be valid before deriving cooler hours. */
+export function coolingHumidityRatioAtTemperature(designW: number, dryBulbC: number, pressurePa: number): number {
+  return Math.min(designW, humidityRatioFromPw(saturationPressure(dryBulbC), pressurePa));
+}
+
 function evaluateSpaceCooling(
   sp: SpaceAnalyticalBoundaries,
   loads: ReturnType<typeof resolveSpaceInternalLoads>,
@@ -330,7 +341,7 @@ function evaluateSpaceCooling(
 ): { readonly coil: CoolingEval; readonly roomSensibleW: number; readonly hours: readonly RoomCoolingHour[] } {
   const month = cond.month ?? 7;
   const clearness = cond.skyClearness ?? 1.0;
-  const outdoorW = resolveDesignHumidityRatio(cond, barometricPa, signedMoistureBalance);
+  const designW = resolveDesignHumidityRatio(cond, barometricPa, signedMoistureBalance);
   const hasExteriorEnvelope = sp.surfaces.some((s) => s.adjacency.kind === "outside");
   const infilM3PerS = hasExteriorEnvelope ? (sp.volumeM3 * infiltrationAch) / 3600 : 0;
 
@@ -343,6 +354,7 @@ function evaluateSpaceCooling(
   const hours: RoomCoolingHour[] = [];
   for (let hour = hoursToCheck.first; hour <= hoursToCheck.last; hour++) {
     const outdoorT = coolingDryBulbAtHour(cond, hour);
+    const outdoorW = coolingHumidityRatioAtTemperature(designW, outdoorT, barometricPa);
     const rho = moistAirDensityKgPerM3(outdoorT, outdoorW, barometricPa);
 
     let envelopeW = 0;
