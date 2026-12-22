@@ -168,6 +168,20 @@ describe("a document check that crashes (#1465)", () => {
     expect(only.coverage.rules.find((r) => r.rule === RULE)).toEqual({ rule: RULE, status: "unsupported", reason: "The check failed on everything it read" });
   });
 
+  it("does not count plans, unplaced schedules or forms as successful row checks", () => {
+    const base = withSchedules("broken");
+    const unrelated = [
+      { ...schedule("plan", {}), viewType: "floor_plan", props: {} },
+      schedule("unplaced", { category: "plumbing_fixture", columns: [{ field: "mark" }] }),
+      { ...schedule("form", {}), props: { scheduleV2: { presentation: { kind: "form" } } } },
+      placed("form", 350),
+    ];
+    const mixed = { ...base, elements: { ...base.elements, ...Object.fromEntries(unrelated.map((r) => [r.id, r])) } } as ModelState;
+    const report = evaluateGroupedLint(mixed, { ruleset: "documents" }, true);
+    expect(report.coverage.rules.find((r) => r.rule === RULE)).toMatchObject({ status: "unsupported" });
+    expect(report.groups.filter((g) => g.rule === RULE)).toMatchObject([{ count: 1, sample: { elements: ["broken"] } }]);
+  });
+
   it("is named in the warning of a clash report that lists no findings", () => {
     const options = { onlyRules: [RULE], detail: "summary" } as const;
     expect(evaluateClashReport(withSchedules("empty", "broken"), options)).toMatchObject({ total: 2, shown: 0, warning: expect.stringMatching(/^Schedule broken not checked for rows\. The check failed: .+\.$/) });

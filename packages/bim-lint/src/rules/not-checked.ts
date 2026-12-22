@@ -12,7 +12,8 @@ export const NOT_CHECKED = "not-checked";
  * comes first, so a long error is what gets cut.
  */
 export function emitNotChecked(ctx: RuleContext, rule: string, elementId: string, what: string, err: unknown): void {
-  const why = (err instanceof Error ? err.message : typeof err === "string" ? err : "").replace(/\s+/g, " ").trim();
+  const message = err instanceof Error ? err.message : err;
+  const why = typeof message === "string" ? message.replace(/\s+/g, " ").trim() : "";
   ctx.emit({
     rule,
     severity: "warning",
