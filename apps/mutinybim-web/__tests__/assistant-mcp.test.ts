@@ -341,6 +341,39 @@ test("every change asks first: the assistant's own box, or the approvals page; a
   await plain.close();
 }, 30_000);
 
+test("a change approved as the assistant's call stops waiting still lands, once, and its page says so", async () => {
+  const cookie = await signUp("sam@example.com", "Sam Example");
+  const modelId = await makeModel(cookie, "Sample Warehouse");
+  const { access } = await signInAssistant(cookie);
+  const levels = async () => Object.values((await app?.models.head(modelId))?.elements ?? {}).filter((e) => e.kind === "level").length;
+  const plain = await connect(access, `/packs/${EDIT_FAMILY}/mcp`);
+  const call = plain.callTool({ name: "bim_create_level", arguments: { project_id: HOSTED_PROJECT_ID, model_id: modelId, name: "Level 2", elevation_ft: 12 } });
+  let id: string | undefined;
+  for (let i = 0; i < 40 && !id; i += 1) {
+    await new Promise((r) => setTimeout(r, 50));
+    id = (await (await fetch(`${base}/approvals`, { headers: { cookie } })).text()).match(/ action="\/approvals\/([0-9a-f-]{36})"/)?.[1];
+  }
+  // A hosted account database answers over the network: hold its answer to the approval until the call has given up.
+  const db = app!.db;
+  const write = db.updateAssistantApproval.bind(db);
+  const recorded = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  jest.spyOn(db, "updateAssistantApproval").mockImplementationOnce(async (...args) => {
+    const saved = await write(...args);
+    recorded.resolve();
+    await answer.promise;
+    return saved;
+  });
+  const approved = post(`/approvals/${id}`, { decision: "approve" }, cookie);
+  await recorded.promise;
+  expect(textOf(await call)).toContain("awaiting_approval");
+  answer.resolve();
+  expect(await (await approved).text()).toContain("Approved and applied");
+  expect(await (await fetch(`${base}/approvals/${id}`, { headers: { cookie } })).text()).toContain("Approved and applied");
+  expect(await levels()).toBe(2);
+  await plain.close();
+}, 30_000);
+
 test("a waiting change shows on every signed-in page and to the editor, only to its person, and reads Applied once it landed", async () => {
   const sam = await signUp("sam@example.com", "Sam Example");
   const pat = await signUp("pat@example.com", "Pat Example");

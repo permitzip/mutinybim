@@ -55,6 +55,7 @@ import { requestedPlanReview, type RequestedPlanReview } from "./approval-feedba
 import { buildScriptApprovalPlan } from "./approval-plan";
 import { APPROVAL_KEEP_MS, APPROVAL_WAIT_MS, type ApprovalBook, type LandingOutcome, type PendingApproval } from "./assistant-approvals";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
+import { keyedQueue } from "./keyed-queue";
 import { permitsTool } from "./cli-grant";
 import { bearerChallenge, exchangeToken, protectedResourceMetadata, authorizationServerMetadata, registerClient, toolPathOf, verifyAccessToken, type AssistantGrant, type AssistantAuthOptions } from "./assistant-auth";
 import type { AssistantSessionRow, Db, ModelAccess, ModelRow, UserRow } from "./db";
@@ -152,10 +153,6 @@ function linkedChangeDetails(args: Record<string, unknown>): string[] {
   const shown = Object.fromEntries(Object.entries(args).filter(([k]) => k !== "script" && k !== "output"));
   const text = canonicalJson(shown);
   return [text.length > 1500 ? `${text.slice(0, 1500)}…` : text];
-}
-
-function resultText(result: { content?: readonly { type: string; text?: string }[] }): string {
-  return (result.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join(" ").slice(0, 400);
 }
 
 const BODY_LIMIT = 4 * 1024 * 1024;
@@ -401,24 +398,6 @@ export interface AssistantTools {
   close(): Promise<void>;
 }
 
-/** Run work in order for each key. A failed operation still releases the next one. */
-function keyedQueue() {
-  const pending = new Map<string, Promise<void>>();
-  return function enqueue<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const before = pending.get(key) ?? Promise.resolve();
-    const next = before.then(work);
-    const settled = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    pending.set(key, settled);
-    void settled.then(() => {
-      if (pending.get(key) === settled) pending.delete(key);
-    });
-    return next;
-  };
-}
-
 export function createAssistantTools(options: AssistantToolsOptions): AssistantTools {
   const { auth, db, approvals } = options;
   const origin = auth.origin;
@@ -529,7 +508,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
    * otherwise the approvals page (shown by the assistant as a link when it
    * can open links), waiting a little under a minute.
    */
-  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly plan?: RequestedPlanReview; readonly includeDetailsInPrompt?: boolean; readonly browserOnly?: boolean; readonly waiting?: ApprovalIo["waiting"]; readonly answeredPending?: ApprovalIo["answeredPending"] }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
+  async function askPerson(server: McpServer, extraValue: unknown, person: UserRow, clientName: string, spec: { readonly modelId: string; readonly modelName: string; readonly summary: string; readonly details: readonly string[]; readonly elicitationDetails?: readonly string[]; readonly kind: PendingApproval["kind"]; readonly key: string | null; readonly landing?: Landing | ForwardLanding; readonly plan?: RequestedPlanReview; readonly includeDetailsInPrompt?: boolean; readonly browserOnly?: boolean; readonly waiting?: ApprovalIo["waiting"]; readonly answeredPending?: ApprovalIo["answeredPending"] }): Promise<{ readonly answer: "approved"; readonly item?: PendingApproval } | { readonly answer: "declined" } | { readonly answer: "waiting"; readonly item: PendingApproval }> {
     const extra = asExtra(extraValue);
     const elicitation = server.server.getClientCapabilities()?.elicitation;
     const canForm = Boolean(elicitation) && (Boolean(elicitation?.form) || !elicitation?.url);
@@ -551,7 +530,7 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     const pending = spec.key ? await approvals.waitingRetry(person.id, spec.key) : null;
     const recipient = pending ? requestedPlanReview(pending.landing)?.recipientGrant : undefined;
     if (pending && recipient && recipient !== spec.plan?.recipientGrant) return { answer: "waiting", item: pending };
-    const item = pending ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key, ...(spec.plan ? { landing: spec.plan } : {}) }));
+    const item = pending ?? (await approvals.create({ userId: person.id, clientName, modelId: spec.modelId, modelName: spec.modelName, summary: spec.summary, details: spec.details, kind: spec.kind, key: spec.key, landing: spec.plan ?? spec.landing }));
     const link = `${origin}/approvals/${item.id}`;
     spec.waiting?.({ url: link, message: `Waiting for ${person.display_name} to approve it at ${link}` });
     if (askInBox && spec.waiting) {
@@ -684,7 +663,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
             const no = (code: string, message: string): AgentEditResult => ({ status: "refused", code, message: message.replace(/,? so nothing was changed/, "").replace(/\.$/, ""), elementIds: [], latestRevision: session.revision() });
             if (!now) return no("forbidden", NOT_YOURS);
             if (now.access === "view") return no("forbidden", viewOnlyWords(now.model.name));
-            const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: now.model.name, summary: commandSummary(command), details: commandDetails(command), kind: "edit", key: null });
+            const landing: Landing = { command, idempotencyKey: opts.idempotencyKey, ...(opts.baseRevision !== undefined ? { baseRevision: opts.baseRevision } : {}) };
+            const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: now.model.name, summary: commandSummary(command), details: commandDetails(command), kind: "edit", key: null, landing });
             if (asked.answer === "approved") {
               const result = await send(command, opts);
               if (asked.item) {
@@ -694,8 +674,6 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
               return result;
             }
             if (asked.answer === "declined") return no("not_approved", `${person.display_name} declined it`);
-            const landing: Landing = { command, idempotencyKey: opts.idempotencyKey, ...(opts.baseRevision !== undefined ? { baseRevision: opts.baseRevision } : {}) };
-            await approvals.setLanding(asked.item, landing);
             return no("awaiting_approval", `waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link: it lands the moment they press Approve (within 30 minutes), so don't send it again`);
           };
           return session;
@@ -1060,7 +1038,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       if (!row.can_edit) return no(`You can only view “${row.label}” in ${hostName}, so nothing changed.`);
       const linked = options.linked;
       const result = await inTurn(person.id, () => linked.call(person, row, tool, args, { agentName: item.clientName, runId: `web-approved-${randomUUID().slice(0, 8)}` }).catch((err: unknown) => linkedRefusal(err, alias)));
-      return result.isError ? no(`Approved, but ${hostName} didn't apply it: ${resultText(result)}`) : { applied: true, words: `Approved and applied in ${hostName}.` };
+      const why = notApplied(result);
+      if (isPendingAnswer(result) || why?.unconfirmed) return { applied: false, unconfirmed: true, words: `Approved, but ${hostName} hasn't confirmed it yet. Check the model there before asking again.` };
+      return why ? no(`Approved, but ${hostName} didn't apply it: ${why.reason}`) : { applied: true, words: `Approved and applied in ${hostName}.` };
     }
     if (!isLanding(item.landing)) throw new Error("the approved change wasn't kept in a form that can be applied");
     const found = await accessToCopy(person.id, item.modelId);
@@ -1111,11 +1091,9 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
         const forward = () => linked.call(person, row, name, given, who).catch((err: unknown) => linkedRefusal(err, modelId));
         if (LINKED_FORWARDED.has(name)) return name === "bim_run_script" || name === "bim_check_output" ? inTurn(person.id, forward) : forward();
         if (!row.can_edit) return refusedLinked("forbidden", `You can only view “${row.label}” in ${hostName}, so nothing was changed. Ask a project lead there for edit access.`, modelId);
-        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: row.label, summary: linkedChangeSummary(name, given), details: linkedChangeDetails(given), kind: "edit", key: null });
+        const asked = await askPerson(server(), extra, person, grant.clientName, { modelId, modelName: row.label, summary: linkedChangeSummary(name, given), details: linkedChangeDetails(given), kind: "edit", key: null, landing: { forward: { alias: row.alias_id, tool: name, args: given } } });
         if (asked.answer === "declined") return refusedLinked("not_approved", `${person.display_name} declined it. Nothing changed.`, modelId);
         if (asked.answer === "waiting") {
-          const landing: ForwardLanding = { forward: { alias: row.alias_id, tool: name, args: given } };
-          await approvals.setLanding(asked.item, landing);
           return refusedLinked("awaiting_approval", `Waiting for ${person.display_name} to approve it at ${origin}/approvals/${asked.item.id}. Tell them to open that link: it lands the moment they press Approve (within 30 minutes), so don't send it again. Nothing changed yet.`, modelId);
         }
         return inTurn(person.id, forward);
