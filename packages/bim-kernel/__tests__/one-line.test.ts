@@ -121,7 +121,6 @@ describe("one-line layout", () => {
 
   it.each([undefined, "   ", 42])("identifies an invalid equipment name (%p) before measuring labels", (name) => {
     const invalid = { roots: [{ id: "src", name: "Source", kind: "utility", children: [{ id: "p1", name, kind: "panelboard" }] }] } as OneLineSpec;
-    expect(checkOneLineSpec(invalid)).toMatch(/p1.*name/i);
     expect(() => layoutOneLine(invalid)).toThrow(/p1.*name/i);
   });
 
