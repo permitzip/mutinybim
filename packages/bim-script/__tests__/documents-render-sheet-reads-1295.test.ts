@@ -126,3 +126,28 @@ describe("documents.renderSheet by sheet number", () => {
     expect(output.renders![0]!.targetId).toBe("sheet-m101");
   });
 });
+
+describe("sheet reference precedence", () => {
+  async function resolve(ref: string, reads: { kinds?: string[]; ids?: string[] } = { kinds: ["sheet"] }) {
+    let model = runCmd(makeModel(), { type: "create_sheet", sheetId: "second", number: "MECHANICAL PLAN", name: "Shared" });
+    model = runCmd(model, { type: "create_sheet", sheetId: "third", number: "sheet-m101", name: "SHARED" });
+    let target = "";
+    const script = defineScript({
+      kind: "layout", reads, parameters: {},
+      run(ctx) { target = documents.renderSheet(ctx, ref).targetId; },
+    });
+    await runScript(script, { slice: sliceModel(model, reads, [], FEATURES), values: {}, scriptHash: "precedence" });
+    return target;
+  }
+
+  it("prefers the id, then the exact number even if another title matches first", async () => {
+    await expect(resolve("sheet-m101")).resolves.toBe("sheet-m101");
+    await expect(resolve(" mechanical plan ")).resolves.toBe("second");
+  });
+
+  it("refuses duplicate titles and inconclusive partial title reads", async () => {
+    await expect(resolve("shared")).rejects.toThrow(/ambiguous.*second.*third/);
+    await expect(resolve("MECHANICAL PLAN", { ids: ["sheet-m101"] })).rejects.toThrow(/reads.kinds/);
+    await expect(resolve("sheet-m101", { ids: ["sheet-m101"] })).resolves.toBe("sheet-m101");
+  });
+});
