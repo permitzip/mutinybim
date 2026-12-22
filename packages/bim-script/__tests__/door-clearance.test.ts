@@ -138,6 +138,47 @@ const on = (fs: readonly Finding[], id: string) => fs.filter((f) => f.elementIds
 describe("door clearance: MEP and components in a door's swing or landing", () => {
   beforeAll(() => installFirstPartyAddOns());
 
+  it("checks rotated landings and tall swings at the hosted sill, excluding beams removed before the door", async () => {
+    const script = defineScript({
+      kind: "layout", reads: READS, parameters: {},
+      run(ctx) {
+        const level = "L1";
+        // Local +x points north. The beam at y = 15 in. crosses the leaf, the one at -15 in. only the landing.
+        const at = (x: number, y: number) => ({ x: units.in(600 - y), y: units.in(240 + x) });
+        const wall = building.wall(ctx, {
+          level, from: at(0, 0), to: at(144, 0), thickness: units.in(6), height: units.ft(10), base: { offset: units.in(8) },
+        });
+        const door = building.door(ctx, {
+          wall, along: units.ft(6), width: units.in(36), height: units.in(96), sill: units.in(4),
+          swing: "inward", hinge: "left", external: true,
+        });
+        const beam = (id: string, y: number, top: number) => building.beam(ctx, {
+          level, id, from: at(30, y), to: at(114, y), width: units.in(4), depth: units.in(4), baseOffset: units.in(top),
+        });
+        // Sill = 12 in., landing headroom plane = 92 in., leaf head = 108 in.
+        beam("below", -15, 10);
+        beam("landing", -15, 95);
+        beam("above-landing", -15, 98);
+        beam("leaf-only", 15, 111);
+        beam("clear", 15, 114);
+        const old = beam("removed", -15, 48);
+        const temp = beam("temporary", -15, 60);
+        ctx.edit({ type: "set_element_phases", ids: [old], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
+        ctx.edit({ type: "set_element_phases", ids: [temp], phaseCreated: "phase-new", phaseDemolished: "phase-new" });
+        const hits = checks.doorClearance(ctx);
+        expect(on(hits, "removed")).toEqual([]);
+        expect(on(hits, "temporary")).toHaveLength(1);
+        expect(on(hits, "landing")).toEqual([expect.objectContaining({ rule: EXT, at: expect.objectContaining({ z_ft: expect.closeTo(1, 2) }) })]);
+        expect(on(hits, "leaf-only")).toEqual([expect.objectContaining({ rule: RULE, message: expect.stringContaining("leaf swing below the head") })]);
+        expect(on(hits, door)).toHaveLength(3);
+        expect(checks.clashes(ctx, { types: ["door_clearance"], scope: "all" }).map((f) => f.id).sort()).toEqual(hits.map((f) => f.id).sort());
+      },
+    });
+    const slice = modelSliceSchema.parse(sliceModel(baseModel(), script.manifest.reads, [], SERVER_FEATURES));
+    const output = await runScript(script, { slice, values: {}, scriptHash: "door-clearance-rotated" });
+    if (output.kind !== "edits") throw new Error(JSON.stringify(output));
+  });
+
   it("checks the actual beam body against native and linked door landings", async () => {
     const script = defineScript({
       kind: "layout", reads: READS, parameters: {},

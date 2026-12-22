@@ -21,7 +21,7 @@
  * the element in the way, so an edit to that element re-checks it, and the check's scope radius re-checks elements
  * near a door that moved.
  */
-import { elementsOfKind, componentPlanOutline, hostLineOf, linkedPlanFrame, type BimElement, type Opening, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, componentPlanOutline, hostLineOf, linkedPlanFrame, elementLevel, openingBottomOffsetMm, type BimElement, type Opening, type Vec2 } from "@permitzip/bim-kernel";
 import { clip, convexHull2, feet, UniformGrid, type BodyRecord, type LinkedRef, type RuleContext, type RuleDef } from "@permitzip/bim-lint";
 import { doorLeafSweeps, resolveDoorOperation, type DoorLeafSweep } from "./graphics";
 import { valueOf } from "./values";
@@ -149,8 +149,9 @@ function nativeDoor(ctx: RuleContext, door: Opening, depthMm: number, allowanceM
   const len = Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
   if (len === 0) return null;
   const u = { x: (line.end.x - line.start.x) / len, y: (line.end.y - line.start.y) / len };
-  const level = ctx.levelNameOf(door);
-  const baseMm = ctx.elevationOfLevel(level) ?? 0;
+  const hostLevel = host && elementLevel(elements, host);
+  const level = hostLevel?.name ?? ctx.levelNameOf(door);
+  const baseMm = (hostLevel?.elevationMm ?? ctx.elevationOfLevel(level) ?? 0) + openingBottomOffsetMm(door, elements);
   const rolling = resolveDoorOperation(door, elements) === "ROLLINGUP";
   const zones: Zone[] = rolling ? [] : [...landings(door.position, u, Math.abs(line.widthMm) / 2, door.width, depthMm, allowanceMm)];
   for (const sweep of doorLeafSweeps(door, elements) ?? []) zones.push({ kind: "swing", sweep });
@@ -226,8 +227,10 @@ function doorIndex(ctx: RuleContext): DoorIndex {
   });
 }
 
-function doorsNear(index: DoorIndex, min: Vec2, max: Vec2, bottom: number, top: number): DoorZones[] {
-  return index.grid.query({ min: { ...min, z: bottom }, max: { ...max, z: top } }).map((slot) => index.doors[slot]!);
+function doorsNear(ctx: RuleContext, el: BimElement, index: DoorIndex, min: Vec2, max: Vec2, bottom: number, top: number): DoorZones[] {
+  return index.grid.query({ min: { ...min, z: bottom }, max: { ...max, z: top } })
+    .map((slot) => index.doors[slot]!)
+    .filter((door) => door.doorId === null || ctx.coexists(el.id, door.doorId));
 }
 
 /** The polygon's part on the kept side of the line through `p` with inward normal `n` (Sutherland-Hodgman). */
@@ -371,14 +374,14 @@ function doorHits(ctx: RuleContext, el: BimElement): DoorHit[] {
     const floor = ctx.elevationOfLevel(ctx.levelNameOf(el));
     const { min, max } = boundsOf(outlines[0]!);
     const index = doorIndex(ctx);
-    const near = doorsNear(index, min, max, floor === null ? -Infinity : floor - LEVEL_MM, floor === null ? Infinity : floor + LEVEL_MM).filter((d) =>
+    const near = doorsNear(ctx, el, index, min, max, floor === null ? -Infinity : floor - LEVEL_MM, floor === null ? Infinity : floor + LEVEL_MM).filter((d) =>
       floor === null ? d.level !== null && d.level === ctx.levelNameOf(el) : Math.abs(floor - d.baseMm) <= LEVEL_MM);
     return near.length === 0 ? [] : hitsOf(index, near, null, () => outlines);
   }
   const body = ctx.body(el.id);
   if (!body) return [];
   const index = doorIndex(ctx);
-  const near = doorsNear(index, body.box.min, body.box.max, body.box.min.z, body.box.max.z)
+  const near = doorsNear(ctx, el, index, body.box.min, body.box.max, body.box.min.z, body.box.max.z)
     .filter((d) => body.box.min.z < d.topMm && body.box.max.z > d.baseMm + FLOOR_MM);
   return near.length === 0 ? [] : hitsOf(index, near, body.box.min.z, (d, topMm) => outlinesBetween(body, d.baseMm + FLOOR_MM, topMm));
 }

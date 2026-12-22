@@ -126,7 +126,7 @@ export function showcaseDoorClearanceSheet(model: ModelState): readonly Command[
         { runs: [{ text: "SHOWCASE | BEAMS, PIPES AND FIXTURES AT DOORS", bold: true }] },
         { runs: [{ text: "A pipe can block a door without touching it. This coordination check screens the native leaf swing to the head and landings on both sides to the lower of the head or 80 in. The example uses a 36 in. depth and 3 in. beyond each jamb. Linked doors use an estimated landing frame only. Verify the adopted code, occupancy and accessibility requirements separately." }] },
         { runs: [{ text: "READ IT ON THE PLAN", bold: true }] },
-        { runs: [{ text: "1. P109-1 has two errors. The drain stack blocks the swing and landing. On the opposite side, the beam 3 ft above the floor crosses the landing without touching the door." }] },
+        { runs: [{ text: "1. P109-1 has two errors. The drain stack blocks the swing and landing. On the opposite side, the beam crosses the landing without touching the door. Its top is 3 ft above the floor." }] },
         { runs: [{ text: "2. The 2\" pipe at 8'-6\" crossing in front of P109-1 is above the 6'-8\" head, and the cabinet P109-C1 is 4 ft along the wall from the door: neither is reported." }] },
         { runs: [{ text: "3. P109-2, an interior door: its leaf swings into the laundry sink cabinet P109-C2, a WARNING (in its leaf swing and landing)." }] },
         { runs: [{ text: "Run it: checks.doorClearance(ctx), or checks.clashes(ctx, { types: [\"door_clearance\"] }); the door-clearance-mep script draws the same case. The Coordination panel lists the findings." }] },
