@@ -177,9 +177,12 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     // alone cannot detect an old endpoint or a section changed on import.
     const stretched = originals.filter((beam) => beam.id.startsWith("s522-"));
     expect(stretched.map((beam) => beam.id).sort()).toEqual(["s522-girder", "s522-joist-long", "s522-joist-short"]);
-    expect(originals.length - example.length - stretched.length).toBe(85);
+    // S-532's moved and copied bays must return as two distinct girders seated at 10 ft.
+    const moved = originals.filter((beam) => beam.id.startsWith("s532-"));
+    expect(moved.map((beam) => beam.id).sort()).toEqual(["s532-girder", "s532-girder2"]);
+    expect(originals.length - example.length - stretched.length - moved.length).toBe(85);
     const { back, after, of, isLinked } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: 78 + moved.length, linked: [] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({ converted: 2, linked: [{ reason: "its shape is a mesh", count: 16 }, { reason: "it slopes", count: 1 }] });
     for (const before of originals) {
       if (before.id === "pc-edge") {
@@ -189,12 +192,13 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
         continue;
       }
       const got = of(before.id);
-      if (stretched.includes(before)) {
+      if (stretched.includes(before) || moved.includes(before)) {
         const want = line3d(showcase, before);
         const actual = line3d(after, got);
-        const girder = before.id === "s522-girder";
+        const girder = moved.includes(before) || before.id === "s522-girder";
         expect([got.widthMm, got.depthMm]).toEqual(girder ? [305, 610] : [152, 305]);
-        expect(Math.hypot(got.end.x - got.start.x, got.end.y - got.start.y)).toBeCloseTo((girder ? 24 : 20) * 304.8, 1);
+        expect(Math.hypot(got.end.x - got.start.x, got.end.y - got.start.y)).toBeCloseTo((before.id === "s522-girder" ? 24 : 20) * 304.8, 1);
+        if (moved.includes(before)) expect(actual.start.z).toBeCloseTo(10 * 304.8, 1);
         expect(actual.vertical).toBe(want.vertical);
         for (const end of ["start", "end"] as const) {
           expect(actual[end].x).toBeCloseTo(want[end].x, 1);

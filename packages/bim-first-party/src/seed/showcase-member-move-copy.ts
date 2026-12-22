@@ -2,7 +2,7 @@
 import { asElementId, type Command, type ScheduleDefinitionV2 } from "@permitzip/bim-kernel";
 
 /**
- * S-527: moving a whole bay, then copying it.
+ * S-532: moving a whole bay, then copying it.
  *
  * Two columns, their footings and a girder are drawn, moved 8 ft north with
  * one `move_elements` (what dragging them in the plan sends), then copied
@@ -11,20 +11,21 @@ import { asElementId, type Command, type ScheduleDefinitionV2 } from "@permitzip
  * the copies are anchored to the copied columns. A copy starts with no mark;
  * the marks on the copies here were typed afterwards.
  *
- * Synthetic, far outside the campus, in its own group shown only on S-527.
+ * Synthetic, far outside the campus, in its own group shown only on S-532.
  */
 
 const FT = 304.8;
+const SEAT_MM = 10 * FT;
 const X0 = 520_000;
 const Y0 = 520_000;
 const at = (x: number, y: number) => ({ x: X0 + x * FT, y: Y0 + y * FT });
 
-export const MEMBER_MOVE_GROUP = "group-s527-member-move";
-export const MEMBER_MOVE_SHEET = "sheet-s527";
-export const MEMBER_MOVE_PLAN_VIEW = "view-s527-plan";
-export const MEMBER_MOVE_SCHEDULE_VIEW = "view-s527-schedule";
-export const MEMBER_MOVE_IDS = { west: "s527-col-w", east: "s527-col-e", girder: "s527-girder", footingWest: "s527-ftg-w", footingEast: "s527-ftg-e" } as const;
-export const MEMBER_COPY_IDS = { west: "s527-col-w2", east: "s527-col-e2", girder: "s527-girder2", footingWest: "s527-ftg-w2", footingEast: "s527-ftg-e2" } as const;
+export const MEMBER_MOVE_GROUP = "group-s532-member-move";
+export const MEMBER_MOVE_SHEET = "sheet-s532";
+export const MEMBER_MOVE_PLAN_VIEW = "view-s532-plan";
+export const MEMBER_MOVE_SCHEDULE_VIEW = "view-s532-schedule";
+export const MEMBER_MOVE_IDS = { west: "s532-col-w", east: "s532-col-e", girder: "s532-girder", footingWest: "s532-ftg-w", footingEast: "s532-ftg-e" } as const;
+export const MEMBER_COPY_IDS = { west: "s532-col-w2", east: "s532-col-e2", girder: "s532-girder2", footingWest: "s532-ftg-w2", footingEast: "s532-ftg-e2" } as const;
 
 const SCHEDULE: ScheduleDefinitionV2 = {
   name: "GIRDERS AFTER MOVE AND COPY",
@@ -47,7 +48,7 @@ export function showcaseMemberMoveCopy(): readonly Command[] {
   const ids = MEMBER_MOVE_IDS;
   const column = (elementId: string, mark: string, x: number): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "column", classId: "struct.column",
-    placement: { kind: "point", position: at(x, 0) }, size: { widthMm: 406, depthMm: 406 }, values: { mark },
+    placement: { kind: "point", position: at(x, 0) }, size: { widthMm: 406, depthMm: 406, heightMm: SEAT_MM }, values: { mark },
   });
   const footing = (elementId: string, x: number): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "component", classId: "struct.footing_pad", category: "footing", typeId: "type-ftg-5x5",
@@ -58,6 +59,11 @@ export function showcaseMemberMoveCopy(): readonly Command[] {
     column(ids.west, "MV-C1", 0),
     column(ids.east, "MV-C2", 20),
     { type: "create_element", elementId: ids.girder, levelId: "L1", kind: "beam", classId: "struct.beam", placement: { kind: "line", start: at(0, 0), end: at(20, 0) }, size: { widthMm: 305, depthMm: 610 }, values: { mark: "MV-G1" } },
+    // Reference the underside on the column heads so all five members share the plan level.
+    {
+      type: "set_element_placement", elementId: ids.girder,
+      placement: { kind: "line", levelId: "L1", start: at(0, 0), end: at(20, 0), startOffsetMm: SEAT_MM, endOffsetMm: SEAT_MM, lateral: "center", vertical: "bottom" },
+    },
     footing(ids.footingWest, 0),
     footing(ids.footingEast, 20),
     anchor(ids.footingWest, ids.west),
@@ -68,7 +74,7 @@ export function showcaseMemberMoveCopy(): readonly Command[] {
   ];
 }
 
-/** The plan, the schedule and sheet S-527. Run after `showcaseMemberMoveCopy`. */
+/** The plan, the schedule and sheet S-532. Run after `showcaseMemberMoveCopy`. */
 export function showcaseMemberMoveCopySheet(): readonly Command[] {
   const ids = [...Object.values(MEMBER_MOVE_IDS), ...Object.values(MEMBER_COPY_IDS)].map(asElementId);
   const show = { [MEMBER_MOVE_GROUP]: "show" as const };
@@ -81,7 +87,7 @@ export function showcaseMemberMoveCopySheet(): readonly Command[] {
     remark(MEMBER_COPY_IDS.west, "MV-C3"),
     remark(MEMBER_COPY_IDS.east, "MV-C4"),
     remark(MEMBER_COPY_IDS.girder, "MV-G2"),
-    { type: "create_group", groupId: MEMBER_MOVE_GROUP, name: "S-527 Move and copy members", description: "A bay moved and copied whole, shown only on S-527.", defaultVisibility: "hide" },
+    { type: "create_group", groupId: MEMBER_MOVE_GROUP, name: "S-532 Move and copy members", description: "A bay moved and copied whole, shown only on S-532.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId: MEMBER_MOVE_GROUP },
     {
       type: "create_view",
@@ -98,12 +104,12 @@ export function showcaseMemberMoveCopySheet(): readonly Command[] {
     mark(MEMBER_COPY_IDS.west, -4, 35),
     mark(MEMBER_COPY_IDS.east, 24, 35),
     { type: "create_view", viewId: MEMBER_MOVE_SCHEDULE_VIEW, name: "Girders After Move And Copy", viewType: "schedule", props: { discipline: "structure", scheduleV2: SCHEDULE } },
-    { type: "create_sheet", sheetId: MEMBER_MOVE_SHEET, number: "S-527", name: "MEMBERS MOVED AND COPIED", discipline: "structure", group: "Structural", sortOrder: 366.7 },
-    { type: "place_viewport", viewportId: "vp-s527-plan", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_PLAN_VIEW, center: { x: 245, y: 290 } },
-    { type: "place_viewport", viewportId: "vp-s527-schedule", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_SCHEDULE_VIEW, center: { x: 615, y: 200 } },
+    { type: "create_sheet", sheetId: MEMBER_MOVE_SHEET, number: "S-532", name: "MEMBERS MOVED AND COPIED", discipline: "structure", group: "Structural", sortOrder: 376 },
+    { type: "place_viewport", viewportId: "vp-s532-plan", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_PLAN_VIEW, center: { x: 245, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-s532-schedule", sheetId: MEMBER_MOVE_SHEET, viewId: MEMBER_MOVE_SCHEDULE_VIEW, center: { x: 615, y: 200 } },
     {
       type: "create_text_note",
-      itemId: "note-s527-basis",
+      itemId: "note-s532-basis",
       ownerId: MEMBER_MOVE_SHEET,
       at: { x: 495, y: 345 },
       width: 250,

@@ -27,5 +27,11 @@ const S522_WEIGHT_WARNINGS = ["EN-G1", "EN-J1", "EN-J2"].map(
   (mark) => `${mark}'s section "Beam" isn't in the catalogue, so its own weight isn't counted`,
 );
 
+/** S-532 copies plain rectangular sections. Neither bay has a catalogue self-weight. */
+const S532_WEIGHT_WARNINGS = [
+  ...[1, 2].map((n) => `MV-G${n}'s section "Beam" isn't in the catalogue, so its own weight isn't counted`),
+  ...[1, 2, 3, 4].map((n) => `MV-C${n}'s section "" isn't in the catalogue, so its own weight isn't counted`),
+];
+
 /** Every weight the load path says it leaves out on the Showcase, sorted. */
-export const SHOWCASE_WEIGHT_WARNINGS: readonly string[] = [...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS].sort();
+export const SHOWCASE_WEIGHT_WARNINGS: readonly string[] = [...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S532_WEIGHT_WARNINGS].sort();
