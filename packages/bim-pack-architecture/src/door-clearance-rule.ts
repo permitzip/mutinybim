@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Door clearance: a pipe, duct, fitting, accessory, part or floor-standing component inside a door's clear floor.
+ * Door clearance: a beam, pipe, duct, fitting, accessory, part or floor-standing component inside a door's clear floor.
  * Two zones per door, for doors drawn in this model and doors in a linked architectural model alike:
  *
  * 1. The leaf sweep the plan draws (`doorLeafSweeps`), where the swing can be read: native doors only, since a linked
@@ -26,7 +26,7 @@ import { clip, convexHull2, feet, UniformGrid, type BodyRecord, type LinkedRef, 
 import { doorLeafSweeps, resolveDoorOperation, type DoorLeafSweep } from "./graphics";
 import { valueOf } from "./values";
 
-/** A pipe, duct, part or component in a door's leaf swing or landing: a warning. */
+/** A beam, pipe, duct, part or component in a door's leaf swing or landing: a warning. */
 export const DOOR_CLEARANCE_RULE = "architecture.door_clearance";
 /** The same in the landing of an exterior door: an error, under its own rule id. */
 export const EXTERIOR_DOOR_LANDING_RULE = "architecture.exterior_door_landing";
@@ -338,13 +338,13 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
   return {
     id,
     title,
-    version: 1,
+    version: 2,
     pack: "architecture",
     coordinationGroup: "door_clearance",
     rank: 1296,
     severity: exteriorLanding ? "error" : "warning",
     scope: "element",
-    kinds: ["part", "run_segment", "run_fitting", "component"],
+    kinds: ["beam", "part", "run_segment", "run_fitting", "component"],
     params: PARAMS,
     limits: `Coordination only. Check adopted code, occupancy and exceptions separately. The 2021 VCC permits 36 in. in Groups R-3 and U and within individual Group R-2 units. These rectangles do not check ADA maneuvering clearances. The landing screen starts 25 mm above the floor and stops at the lower of the head and 80 in. Native swings extend to the head. Linked doors use approximate footprint frames and inferred exterior status, without a swing. Rule parameters code_basis, landing_depth_in and width_allowance_in, the same on ${DOOR_CLEARANCE_RULE} and ${EXTERIOR_DOOR_LANDING_RULE} (checks.rules lists them; checks.doorClearance sets both; checks.clashes takes ruleParams by rule id).`,
     run(ctx, el) {
@@ -353,8 +353,8 @@ function doorRule(id: string, exteriorLanding: boolean, title: string): RuleDef 
   };
 }
 
-export const doorClearanceRule = doorRule(DOOR_CLEARANCE_RULE, false, "Pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5)");
-export const exteriorDoorLandingRule = doorRule(EXTERIOR_DOOR_LANDING_RULE, true, "Pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5)");
+export const doorClearanceRule = doorRule(DOOR_CLEARANCE_RULE, false, "Beam, pipe, duct, part or floor-standing component in a door's leaf swing or landing (IRC R311.3 / IBC 1010.1.5)");
+export const exteriorDoorLandingRule = doorRule(EXTERIOR_DOOR_LANDING_RULE, true, "Beam, pipe, duct, part or floor-standing component in an exterior door's landing (IRC R311.3 / IBC 1010.1.5)");
 
 interface DoorHit {
   readonly d: DoorZones;
@@ -430,6 +430,6 @@ function emitHit(ctx: RuleContext, el: BimElement, rule: string, { d, cite, wher
     ...(d.linked ? { linked: [d.linked] } : {}),
     at: { level: d.level ?? ctx.levelNameOf(el), x_ft: feet(d.centre.x, 5), y_ft: feet(d.centre.y, 5), z_ft: feet(d.baseMm, 5) },
     message: clip(message, MESSAGE_MAX),
-    fix: { tool: "ctx.edit", hint: "Move it out of the door's swing and landing, or above the door head." },
+    fix: { tool: "ctx.edit", hint: el.kind === "beam" ? "Coordinate framing and supports with the structural designer to clear the doorway. Do not field-cut the beam." : "Move it out of the door's swing and landing, or above the door head." },
   });
 }

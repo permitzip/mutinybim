@@ -36,6 +36,14 @@ describe("Showcase P-109: pipes and fixtures in front of doors", () => {
     expect(all.filter((f) => f.rule === "clash-hard" && f.elementIds.includes(DOOR_CLEARANCE_IDS.stack))).toEqual([]);
   });
 
+  it("reports the beam in the opposite landing as a separate exterior error", () => {
+    expect(on(DOOR_CLEARANCE_IDS.beam)).toEqual([expect.objectContaining({
+      rule: EXTERIOR_DOOR_LANDING_RULE, severity: "error",
+      elementIds: expect.arrayContaining([DOOR_CLEARANCE_ENTRY, DOOR_CLEARANCE_IDS.beam]),
+      message: expect.stringContaining("is in its landing below the head"),
+    })]);
+  });
+
   it("reports the sink in the interior door's leaf swing as a warning", () => {
     const sink = on(DOOR_CLEARANCE_IDS.sinkInSwing);
     expect(sink).toHaveLength(1);

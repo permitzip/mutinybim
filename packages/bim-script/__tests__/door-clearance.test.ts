@@ -17,7 +17,7 @@ const EXT = "architecture.exterior_door_landing";
 const RULES = [RULE, EXT];
 const IN = 25.4;
 const FT = 304.8;
-const READS = { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] };
+const READS = { levels: true, linked: true, kinds: ["wall", "opening", "element_type", "beam", "part", "part_type", "run_segment", "run_fitting", "mep_system", "component"] };
 
 function baseModel(): ModelState {
   const level = { id: "L1", version: 1, authoredRev: {}, kind: "level", name: "Level 1", elevationMm: 0 } as unknown as BimElement;
@@ -138,6 +138,44 @@ const on = (fs: readonly Finding[], id: string) => fs.filter((f) => f.elementIds
 describe("door clearance: MEP and components in a door's swing or landing", () => {
   beforeAll(() => installFirstPartyAddOns());
 
+  it("checks the actual beam body against native and linked door landings", async () => {
+    const script = defineScript({
+      kind: "layout", reads: READS, parameters: {},
+      run(ctx) {
+        const level = "L1";
+        const at = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+        const wall = building.wall(ctx, { level, from: at(0, 0), to: at(144, 0), thickness: units.in(6), height: units.ft(10) });
+        const door = building.door(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(80), external: true });
+        const beam = (id: string, x0: number, x1: number, z0: number, z1 = z0) => building.beam(ctx, {
+          level, id, from: at(x0, -21), to: at(x1, -21), width: units.in(4), depth: units.in(4),
+          startOffset: units.in(z0), endOffset: units.in(z1),
+        });
+        beam("girt", 30, 114, 36);
+        beam("linked-girt", 200, 280, 36);
+        beam("header", 30, 114, 88);
+        beam("jamb", 93, 114, 36); // 18 in. half width plus the 3 in. jamb allowance
+        // At the landing's left edge (51 in.), the underside is already over 80 in.
+        beam("rising", 0, 120, 65, 125);
+        beam("descending", 0, 120, 125, 65);
+        const hits = checks.doorClearance(ctx);
+        const grouped = checks.clashes(ctx, { types: ["door_clearance"], scope: "all" });
+        const native = checks.doorClearance(ctx, { includeLinked: false });
+        expect(grouped.map(f => f.id).sort()).toEqual(hits.map(f => f.id).sort());
+        expect(hits).toHaveLength(3);
+        expect(native).toHaveLength(2);
+        for (const id of ["girt", "descending"]) {
+          expect(on(native, id)).toEqual([expect.objectContaining({ rule: EXT, severity: "error", elementIds: expect.arrayContaining([door, id]) })]);
+        }
+        expect(on(hits, "linked-girt")).toEqual([expect.objectContaining({
+          rule: RULE, severity: "warning", linked: [expect.objectContaining({ globalId: "ifc-door-entry" })],
+        })]);
+      },
+    });
+    const slice = modelSliceSchema.parse(sliceModel(baseModel(), script.manifest.reads, [], SERVER_FEATURES, {}, { linkedSources: LINKED }));
+    const output = await runScript(script, { slice, values: {}, scriptHash: "door-clearance-beam" });
+    if (output.kind !== "edits") throw new Error(JSON.stringify(output));
+  });
+
   it("flags the drain stack in front of the exterior door as an error, citing the code basis, where the hard clash check passes", async () => {
     const r = await run();
     const stack = on(r.found, r.ids.stack1!);
@@ -207,6 +245,7 @@ describe("door clearance: MEP and components in a door's swing or landing", () =
   it("is found in the reference from the words a person would use", () => {
     const top = (query: string) => searchReference(query).slice(0, 5).map((h) => `${h.kind}:${h.name}`);
     expect(top("pipe in front of door")).toEqual(expect.arrayContaining(["function:checks.doorClearance"]));
+    expect(top("girt blocking door")).toEqual(expect.arrayContaining(["function:checks.doorClearance"]));
     expect(top("door landing clearance IRC R311.3")).toEqual(expect.arrayContaining(["function:checks.doorClearance"]));
     expect(top("washer box blocking exterior door")).toEqual(expect.arrayContaining(["example:door-clearance-mep"]));
   });
