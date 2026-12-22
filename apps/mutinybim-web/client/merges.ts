@@ -1,3 +1,4 @@
+import { applyModelChange } from '@permitzip/bim-kernel'
 import type { PullRequestPort } from '@permitzip/bim-sync'
 import { z } from 'zod'
 import type { EditorResponsibilitiesPort } from '@permitzip/bim-editor-host'
@@ -38,12 +39,14 @@ export function hostedPullRequests(modelId: string, userId: string, send: typeof
       }
     },
     async request(action) {
-      const response = await post(modelId, action.action === 'pullGet' ? { ...action, live: true } : action)
+      const response = await post(modelId, action.action === 'pullGet' ?
+        { ...action, live: true, ...(action.compare ? { compare: { ...action.compare, changesOnly: true } } : {}) } : action)
       const body = await response.json().catch(() => null)
       if (!response.ok || !Array.isArray(body?.pulls) || body.viewerId !== userId) {
         throw Object.assign(new Error(typeof body?.error === 'string' ? body.error : 'Reopen this model to load pull requests for your account.'), { status: response.ok ? 403 : response.status })
       }
-      return body
+      const compared = body.comparison
+      return compared?.change ? { ...body, comparison: { before: compared.before, after: applyModelChange(compared.before, compared.change) } } : body
     },
   }
 }

@@ -29,3 +29,18 @@ test('hosted landing pins the review and rejects an incomplete or wrong-account 
   await expect(hostedPullRequests('building', 'owner', async () => answer({ viewerId: 'owner', allLanded: false })).land!(pin))
     .rejects.toThrow('incomplete')
 })
+
+test('a comparison is asked for as changes and read back as two whole models', async () => {
+  const pin = { branchHead: 4, mainHead: 11 }
+  const before = { modelId: 'building', revision: 11, elements: { a: { id: 'a' }, b: { id: 'b' }, c: { id: 'c' } }, connections: [], settings: {} }
+  const change = { state: { modelId: 'building~east', revision: 4, connections: [], settings: {} }, elements: { b: { id: 'b', name: 'New' }, d: { id: 'd' } }, removed: ['c'] }
+  const send = jest.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => answer({ ...result, comparison: { before, change } }))
+  const { comparison } = await hostedPullRequests('building', 'owner', send).request({ action: 'pullGet', id: 'review', live: true, compare: pin })
+  expect(JSON.parse(String(send.mock.calls[0]![1]?.body)).request.compare).toEqual({ ...pin, changesOnly: true })
+  expect(comparison).toEqual({ before, after: { ...change.state, elements: { a: { id: 'a' }, b: { id: 'b', name: 'New' }, d: { id: 'd' } } } })
+
+  // A server that still answers with both models is read as it is.
+  const whole = { before, after: { ...before, revision: 4 } }
+  const older = hostedPullRequests('building', 'owner', async () => answer({ ...result, comparison: whole }))
+  expect((await older.request({ action: 'pullGet', id: 'review', live: true, compare: pin })).comparison).toEqual(whole)
+})
