@@ -32,7 +32,7 @@ import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -851,6 +851,7 @@ export function resolveMergeConflicts(
 
   const byElement = new Map<ElementId, MergeResolution[]>();
   for (const r of resolutions) {
+    if (!hasMergeResolutionValue(r)) continue;
     const list = byElement.get(r.elementId) ?? [];
     list.push(r);
     byElement.set(r.elementId, list);
@@ -1085,7 +1086,7 @@ export function threeWayMergeSettings(
   resolutions: readonly MergeResolution[] = [],
   sides?: MergeSideNames,
 ): SettingsMergeResult {
-  const resList = resolutions.filter((r) => r.elementId === MODEL_SETTINGS_MERGE_ID);
+  const resList = resolutions.filter((r) => r.elementId === MODEL_SETTINGS_MERGE_ID && hasMergeResolutionValue(r));
   const wholeRes = resList.find((r) => !r.field);
   const rawOut: Record<string, unknown> = { ...ours };
   const changedKeys: string[] = [];

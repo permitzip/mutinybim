@@ -8331,6 +8331,20 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseShortTakeoffRuns());
   m = runCmds(m, showcaseShortTakeoffSheet(m));
   m = runCmds(m, showcaseCrossBusLineup());
+  // E-205 compares a passive wireway with the buses in the two boards it serves.
+  const trough = mustBuiltin("builtin:wire-trough-480@1");
+  const ctCabinet = mustBuiltin("builtin:ct-cabinet-meter-800-480@1");
+  m = runCmds(m, [
+    { type: "place_part", partId: "ct-x", typeId: ctCabinet.id, partType: ctCabinet.definition, levelId: "L1", position: { x: 360000, y: 254000 }, values: { panel_name: "CT-X" } },
+    { type: "place_part", partId: "tap-x", typeId: trough.id, partType: trough.definition, levelId: "L1", position: { x: 362000, y: 254000 }, values: { panel_name: "WIREWAY-X" } },
+    { type: "create_service_link", linkId: "to-tap-x", sourceId: "ct-x", members: [{ elementId: "tap-x" }] },
+    ...["a", "b"].flatMap((suffix, i): Command[] => [
+      { type: "place_part", partId: "swb-x-" + suffix, typeId: swb.id, levelId: "L1", position: { x: 364000 + i * 3000, y: 254000 }, values: { panel_name: "SWB-X-" + suffix.toUpperCase() } },
+      { type: "create_service_link", linkId: "to-swb-x-" + suffix, sourceId: "tap-x", members: [{ elementId: "swb-x-" + suffix }] },
+    ]),
+    { type: "create_view", viewId: "view-wireway", name: "Service wireway", viewType: "detail", props: { discipline: "electrical", diagram: { kind: "one_line", hints: { roots: ["ct-x"], utility: false } } } },
+    { type: "place_viewport", viewportId: "vp-wireway", sheetId: "sheet-e205", viewId: "view-wireway", center: { x: 420, y: 105 } },
+  ]);
   // E-205: a 208/230 V air handler on a 120/208 V single-phase unit panel (dual-rated voltage).
   m = runCmds(m, showcaseDualRatedUnit());
   // S-501: a precast parking bay from the Structural pack's precast catalogue (#1209).
