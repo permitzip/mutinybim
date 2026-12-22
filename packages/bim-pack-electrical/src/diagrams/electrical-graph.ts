@@ -1,7 +1,7 @@
 import { elementsOfKind, pushTo, linksFedFrom, organizationOf, phaseCreatedOf, type ServiceLink, formatFieldTemplate, resolveField, type OneLineTextLine, type BimElement, type ElementId, type PartInstance, type PartTypeElement, DEFAULT_DIAGRAM_LABELS, type DiagramHints, type DiagramLabelKind, type DiagramEdge, type DiagramGraph, type DiagramNode, type DiagramWarning } from "@permitzip/bim-kernel";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { fedFromTextMismatch } from "../connections/fed-from";
-import { estimatedFeederLengthFt, faultCurrentAt, type FeederLengthMode } from "../calc/fault-current";
+import { estimatedFeederLengthFt, faultCurrentAt, faultCurrentKA, type FeederLengthMode } from "../calc/fault-current";
 import type { OneLineEquipmentKind as OneLineKind, OneLineProtectiveDevice as OneLineDevice } from "./one-line-layout";
 import { distributionOf, electricalConnectorOf, electricalName, type DistributionInfo } from "../connections/systems";
 import { feederEdgeLabels, voltageSystemText } from "../fields/electrical-resolver";
@@ -18,6 +18,7 @@ import { secondaryBond } from "./transformer";
 
 type Elements = Readonly<Record<string, BimElement>>;
 
+const DISCONNECT: ReadonlySet<OneLineKind> = new Set(["disconnect", "fused_disconnect", "breaker_disconnect"]);
 const BUS: ReadonlySet<OneLineKind> = new Set(["switchboard", "panelboard", "mcc"]);
 /** Equipment that may start a service (no warning when nothing feeds it). */
 const SERVICE_START: ReadonlySet<string> = new Set<OneLineKind>(["utility", "meter", "ct_cabinet", "switchboard", "generator"]);
@@ -32,6 +33,7 @@ export function oneLineKindOf(elements: Elements, part: PartInstance, info: Dist
   const explicit = resolveField(elements, part.id, "param.one_line_kind").value;
   if (typeof explicit === "string") {
     const k = explicit.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (k === "breaker_disconnect") return k;
     if (k === "meter_stack" || k === "meter_center") return "switchboard";
     const known: readonly OneLineKind[] = ["utility", "meter", "ct_cabinet", "switchboard", "panelboard", "mcc", "transformer", "generator", "ats", "disconnect", "fused_disconnect", "vfd", "ups", "motor", "equipment"];
     const hit = known.find((x) => x === k);
@@ -59,31 +61,22 @@ function textLines(elements: Elements, elementId: string, templates: readonly st
   return out;
 }
 
-/**
- * A disconnect is its own overcurrent device, and the equipment callout has no
- * amp line. Every rating would otherwise print the mark, the voltage and the
- * enclosure and leave the switch ampacity and the fuse off the one-line.
- * Equal switch and fuse collapse to one line ("1200A FUSED"); a smaller fuse
- * stays visible ("1200A, 1000A FUSES").
- */
-function disconnectRatingLine(elements: Elements, elementId: string, kind: OneLineKind): OneLineTextLine | null {
-  if (kind !== "disconnect" && kind !== "fused_disconnect") return null;
-  const bus = resolveField(elements, elementId, "bus_rating");
-  const fuse = resolveField(elements, elementId, "main_rating");
-  const busText = bus.text;
-  const fuseText = fuse.text;
-  let text = "";
-  if (busText && fuseText && bus.value === fuse.value) text = `${busText}A FUSED`;
-  else if (busText && fuseText) text = `${busText}A, ${fuseText}A FUSES`;
-  else if (fuseText) text = `${fuseText}A FUSES`;
-  else if (busText) text = `${busText}A`;
-  return text ? { text: text.toUpperCase() } : null;
+/** Keep both ratings when a disconnect's switch and protective device differ. */
+function disconnectRatingLine(elements: Elements, { part, info, kind }: Candidate): OneLineTextLine | null {
+  if (!DISCONNECT.has(kind)) return null;
+  const bus = resolveField(elements, part.id, "bus_rating");
+  const main = resolveField(elements, part.id, "main_rating");
+  const breaker = info?.ocpdRole === "integral_ocpd" && !info.fused;
+  if (!main.text) return bus.text ? { text: `${bus.text}A` } : null;
+  if (bus.text && bus.value === main.value) return { text: `${bus.text}A ${breaker ? "MCB" : "FUSED"}` };
+  const prefix = bus.text ? `${bus.text}A, ` : "";
+  return { text: `${prefix}${main.text}A ${breaker ? "MCB" : "FUSES"}` };
 }
 
 /** The rating sits under the mark. A custom equipment label already owns the lines, so it is left as written. */
-function withDisconnectRating(elements: Elements, elementId: string, kind: OneLineKind, body: readonly OneLineTextLine[], customEquipment: boolean): OneLineTextLine[] {
+function withDisconnectRating(elements: Elements, candidate: Candidate, body: readonly OneLineTextLine[], customEquipment: boolean): OneLineTextLine[] {
   if (customEquipment) return [...body];
-  const rating = disconnectRatingLine(elements, elementId, kind);
+  const rating = disconnectRatingLine(elements, candidate);
   if (!rating) return [...body];
   const [name, ...rest] = body;
   return name ? [name, rating, ...rest] : [rating, ...rest];
@@ -112,7 +105,7 @@ function feedEdge(
   const rating = design?.ratingA;
   // A disconnect or fused disconnect already IS its own disconnecting / overcurrent device;
   // never draw a redundant second breaker arc on its outgoing feeder.
-  const parentIsDisconnect = parentKind === "disconnect" || parentKind === "fused_disconnect";
+  const parentIsDisconnect = DISCONNECT.has(parentKind);
   const device: OneLineDevice = parentIsDisconnect ? "none" : rating !== undefined ? "breaker" : BUS.has(parentKind) && parentKind !== "switchboard" ? "breaker" : "none";
   const { breaker, conductors } = feederEdgeLabels(elements, link, fedId);
   const mark = design?.feederType;
@@ -176,19 +169,18 @@ export interface ElectricalDiagramHints extends DiagramHints {
   readonly showFeederLoads?: boolean;
 }
 
-/** The fault-current line a bus prints: "AFC 22 kA", "AFC 14.3 kA"; never blank (says what is missing). */
+/** Show the same whole amperes as the fault-current report, expressed in kA. */
 export function afcLine(elements: Elements, partId: string, lengthMode?: FeederLengthMode): string | null {
   const node = faultCurrentAt(elements, partId, lengthMode ? { lengthMode } : undefined);
   if (!node) return null;
   if (node.availableA !== null) {
-    const ka = node.availableA / 1000;
-    return `AFC ${ka >= 10 ? Math.round(ka) : Math.round(ka * 10) / 10} kA`;
+    return `AFC ${faultCurrentKA(node.availableA)} kA`;
   }
   // No value anywhere upstream: the service needs the utility's figure; otherwise a step on the way is missing.
   return node.trail.length === 0 ? "AFC: utility value needed" : "AFC: not known (see Fault current)";
 }
 
-export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}): DiagramGraph {
+export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiagramHints = {}, demolitionPattern: "dotted" | "dashed" = "dotted"): DiagramGraph {
   const detail = hints.detail ?? "full";
   const schematic = detail === "schematic";
   const showFeederLoads = hints.showLinkLoads === true || hints.showFeederLoads === true;
@@ -209,13 +201,15 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     // "demolition": show existing & demolished equipment (hide brand-new construction).
     return { keep: isExisting || isDemo, existing: isExisting, demo: isDemo };
   };
-  const partPhaseMatches = partPhaseInfo;
+  const phaseNote = ({ demo }: ReturnType<typeof partPhaseInfo>) => demo ? [{ text: "(TO BE DEMOLISHED)" }] : [];
+  const phaseStyle = ({ demo, existing }: ReturnType<typeof partPhaseInfo>) =>
+    demo ? { tone: "halftone" as const, pattern: demolitionPattern } : existing ? { tone: "halftone" as const } : {};
   const reads = new Set<ElementId>();
   const candidates = new Map<string, Candidate>();
   for (const el of elementsOfKind(elements, "part")) {
     const type = typeOf(elements, el);
     if (type?.definition.category !== "electrical_equipment") continue;
-    if (!partPhaseMatches(el).keep) continue;
+    if (!partPhaseInfo(el).keep) continue;
     const info = distributionOf(elements, el);
     const kind = oneLineKindOf(elements, el, info);
     const served = Object.entries(el.served ?? {}).sort(([a], [b]) => cmp(a, b));
@@ -262,7 +256,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
   const excludeEquipment = new Set(hints.excludeEquipmentIds ?? []);
 
   const loadsOf = (c: Candidate, service: string): DiagramNode[] => {
-    const isDisconnect = c.kind === "disconnect" || c.kind === "fused_disconnect";
+    const isDisconnect = DISCONNECT.has(c.kind);
     if (!BUS.has(c.kind) && !isDisconnect) return [];
     if (!hints.showLoads && includeEquipment.size === 0) return [];
     const out: DiagramNode[] = [];
@@ -278,7 +272,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           if (minLoadRatingA > 0 && (rating ?? 0) < minLoadRatingA) continue;
         }
         const memberName = electricalName(elements, member);
-        const phaseCheck = partPhaseMatches(member, memberName);
+        const phaseCheck = partPhaseInfo(member, memberName);
         if (!phaseCheck.keep) continue;
         visited.add(member.id);
         reads.add(link.id);
@@ -287,11 +281,6 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
         const where = plannedOf(member);
         const poles = link.source.positions.length;
         const circuit = poles > 0 ? `${c.name}-${[...link.source.positions].sort((a, b) => a - b).join(",")}` : "";
-        const loadPhaseStyle = phaseCheck.demo
-          ? ({ tone: "halftone", dashed: true } as const)
-          : phaseCheck.existing
-            ? ({ tone: "halftone" } as const)
-            : {};
         out.push({
           id: member.id,
           elementId: member.id,
@@ -301,14 +290,14 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
           lines: [
             { text: (member.mark || memberName).toUpperCase(), bold: true },
             ...(circuit ? [{ text: circuit.toUpperCase() }] : []),
-            ...(phaseCheck.demo ? [{ text: "(TO BE DEMOLISHED)" }] : []),
+            ...phaseNote(phaseCheck),
             ...where.extra,
           ],
           levelId: where.levelId,
           ...where.flag,
-          ...loadPhaseStyle,
+          ...phaseStyle(phaseCheck),
           service,
-          feed: { linkId: link.id, device: c.kind === "disconnect" || c.kind === "fused_disconnect" ? "none" : "breaker", ...(rating !== undefined && c.kind !== "disconnect" && c.kind !== "fused_disconnect" ? { deviceLabel: `${rating}A${poles > 0 ? `/${poles}P` : ""}` } : {}) },
+          feed: { linkId: link.id, device: isDisconnect ? "none" : "breaker", ...(rating !== undefined && !isDisconnect ? { deviceLabel: `${rating}A${poles > 0 ? `/${poles}P` : ""}` } : {}) },
           children: [],
         });
       }
@@ -329,14 +318,8 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
     const lengthMode: FeederLengthMode = hints.lengthMode ?? "explicit";
     const afc = hints.faultCurrent === true && c.info && c.info.kind !== "transformer" ? afcLine(elements, c.part.id, lengthMode) : null;
     const phaseInfo = partPhaseInfo(c.part, c.name);
-    const isDemo = phaseInfo.demo;
-    const phaseStyle = isDemo
-      ? ({ tone: "halftone", dashed: true } as const)
-      : phaseInfo.existing
-        ? ({ tone: "halftone" } as const)
-        : {};
     const bond = c.kind === "transformer" ? secondaryBond(c.part, typeOf(elements, c.part), c.info) : null;
-    const lines = [...withDisconnectRating(elements, c.part.id, c.kind, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...(isDemo ? [{ text: "(TO BE DEMOLISHED)" }] : []), ...where.extra];
+    const lines = [...withDisconnectRating(elements, c, textLines(elements, c.part.id, labels(labelKind)), hints.labels?.equipment !== undefined), ...(bond?.label ? [{ text: bond.label }] : []), ...(afc ? [{ text: afc }] : []), ...phaseNote(phaseInfo), ...where.extra];
     // Bus against the breaker that feeds it (V3: change one, forget the other).
     if (c.supply && parent && c.info && c.info.kind !== "transformer" && c.info.busA !== null) {
       const rating = electricalLinkDesign(c.supply)?.ratingA;
@@ -378,15 +361,18 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
         visited.add(src.part.id);
         reads.add(src.part.id);
         reads.add(c.emergency.id);
+        const sourcePhase = partPhaseInfo(src.part, src.name);
+        const sourceLocation = plannedOf(src.part);
         emergency = {
           id: src.part.id,
           elementId: src.part.id,
           kind: src.kind,
           labelKind: "equipment",
           name: src.name,
-          lines: [...textLines(elements, src.part.id, labels("equipment")), ...plannedOf(src.part).extra],
-          levelId: plannedOf(src.part).levelId,
-          ...plannedOf(src.part).flag,
+          lines: [...textLines(elements, src.part.id, labels("equipment")), ...phaseNote(sourcePhase), ...sourceLocation.extra],
+          levelId: sourceLocation.levelId,
+          ...sourceLocation.flag,
+          ...phaseStyle(sourcePhase),
           service: "emergency",
           feed: feedEdge(elements, c.emergency, c.part.id, src.kind, schematic, lengthMode),
           children: [],
@@ -409,7 +395,7 @@ export function electricalDiagramGraph(elements: Elements, hints: ElectricalDiag
       levelId: where.levelId,
       service,
       ...where.flag,
-      ...phaseStyle,
+      ...phaseStyle(phaseInfo),
       ...(c.supply && parent ? { feed: feedEdge(elements, c.supply, c.part.id, parent.kind, schematic, lengthMode, showFeederLoads) } : {}),
       children: [...kids, ...loads, ...future],
       ...(emergency ? { emergency } : {}),
