@@ -107,7 +107,7 @@ function surfaceLabel(s: Surface): string {
 }
 
 function bandSurfacesNear(ctx: RuleContext, p: Placed): Surface[] {
-  return surfacesInBand(ctx, p.cx, p.cy, p.bottom);
+  return surfacesInBand(ctx, p.part.id, p.cx, p.cy, p.bottom);
 }
 
 /** Floor elevations of our levels and the linked models' storeys. */
@@ -151,7 +151,7 @@ function hostUnder(ctx: RuleContext, p: Placed): Surface | "lower" | null {
   let lower = false;
   for (const s of ctx.surfacesAt(p.cx, p.cy)) {
     const top = standsOn(s);
-    if (!surfaceHoldsUp(s, p.bottom, tol)) continue;
+    if (!surfaceHoldsUp(s, p.bottom, tol) || (s.elementId !== null && !ctx.coexists(p.part.id, s.elementId))) continue;
     if (onLowerLevel(s, own, levels, tol)) {
       lower = true;
       continue;
@@ -178,7 +178,7 @@ export const placementRules: readonly RuleDef[] = [
       if (band.length === 0) return;
       // Inside the footprint: over (or under) any slab, roof, space or room of the building at this point, on any level.
       // A rooftop unit over our own roof, or over the floors below it with no roof drawn, is inside; the site's slabs are not the building.
-      if (!outsideFootprint(ctx, p.cx, p.cy)) return;
+      if (!outsideFootprint(ctx, p.part.id, p.cx, p.cy)) return;
       // Bolted to the outside face of a wall (an eave bracket row, a pergola's ledger, a sunshade): the wall holds it up.
       if (bearsOnWall(ctx, p.part)) return;
       // Slabs and traced rooms can both be partial. Their nearest edge measures
@@ -238,7 +238,7 @@ export const placementRules: readonly RuleDef[] = [
       if (bandSurfacesNear(ctx, p).length === 0) return;
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       // Outside the footprint and bearing on a wall's outside face: the wall holds it up, as outside-building reads it.
-      if (outsideFootprint(ctx, p.cx, p.cy) && bearsOnWall(ctx, p.part)) return;
+      if (outsideFootprint(ctx, p.part.id, p.cx, p.cy) && bearsOnWall(ctx, p.part)) return;
       const host = hostUnder(ctx, p);
       if (host === "lower") return;
       const name = ctx.name(el.id);

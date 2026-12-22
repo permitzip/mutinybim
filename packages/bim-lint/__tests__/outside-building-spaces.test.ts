@@ -75,3 +75,22 @@ it("a table entry and an unaccepted proposal cannot cover an exterior unit", () 
   m.ok({ type: "edit_space", spaceId: "proposal", accept: true });
   expect(check(m)).toEqual([]);
 });
+
+it("a space removed before installation cannot cover, support or locate the unit", () => {
+  const m = wing();
+  addPad(m);
+  m.placeRtu("unit", centre, 0, "lvl-1");
+  const engine = engineFor(m.head, []);
+  const before = m.head;
+  const changedIds = withUpgradePolicy(() => true, () => m.ok({
+    type: "set_element_phases", ids: ["store"], phaseCreated: "phase-existing", phaseDemolished: "phase-new",
+  }));
+  const block = lintEdit(engine, { before, after: m.head, changedIds, options, budgetMs: Infinity });
+  expect(check(m).map(f => f.rule)).toEqual(["outside-building", "floating-equipment"]);
+  expect(block.new.map(f => f.rule)).toEqual(["outside-building", "floating-equipment"]);
+  expect(engine.near(["unit"], 1000)).toMatchObject({ host: null, room: null });
+  withUpgradePolicy(() => true, () => m.ok({
+    type: "set_element_phases", ids: ["store"], phaseCreated: "phase-new", phaseDemolished: "phase-new",
+  }));
+  expect(check(m)).toEqual([]);
+});
