@@ -162,7 +162,8 @@ it("says placed equipment isn't counted where the room's use sets the equipment 
 });
 
 it("warns when a room or unit still peaks at the last hour worked", () => {
-  // Room 101 gets a glass wall on its west side, and true north turns it to face northwest (315°), where the sun on it is strongest at 5 PM.
+  // Room 101 gets a glass wall on its west side, and true north turns it. At 47.6° north on a day that
+  // cools by only 5 °C, the low sun on glass facing 300° outweighs the cooler evening air.
   const facing = (trueNorthDeg: number): ModelState => {
     const model = building({ rooms: 1, inZone: 1, tons: 10 });
     const { site } = model.elements;
@@ -174,7 +175,10 @@ it("warns when a room or unit still peaks at the last hour worked", () => {
     const common = { version: 1, authoredRev: {} };
     const elements = {
       ...model.elements,
-      site: { ...site, trueNorthDeg },
+      site: {
+        ...site, trueNorthDeg, location: { ...site.location, latitudeDeg: 47.6 },
+        designConditions: site.designConditions?.map((c) => (c.season === "summer" ? { ...c, month: 6, dryBulbC: 26, wetBulbC: 18, dailyRangeC: 5 } : c)),
+      },
       glass: { ...common, id: asElementId("glass"), kind: "element_type", name: "Glass", forKinds: ["wall"], values: { "material.id": "architecture.curtain_wall_glass", "architecture.thermal_transmittance": 2.27, "architecture.shgc": 0.6 } },
       "w-west": {
         ...common, id: asElementId("w-west"), kind: "wall", partition: { level: "L1", zone: "Z1", discipline: "architecture" }, start: d, end: a, thickness: 150, height: 3000, wallType: "Exterior Wall", typeId: asElementId("glass"),
@@ -184,16 +188,16 @@ it("warns when a room or unit still peaks at the last hour worked", () => {
     } as unknown as ModelState["elements"];
     return { ...model, elements };
   };
-  const late = report(facing(315));
+  const late = report(facing(300));
   expect(late.rooms[0]?.roomCoolingPeak?.hour).toBe(17);
   const [item] = topics(late, "peak_hour");
   expect(item?.message).toContain("The cooling peak is at 5 PM solar time, the last hour worked, so a later peak would not show here.");
   expect(item?.where).toContain("101 Room 1");
-  expect(renderLoadReportTable(facing(315), { section: "assumptions" }).text).toContain("the last hour worked");
+  expect(renderLoadReportTable(facing(300), { section: "assumptions" }).text).toContain("the last hour worked");
 
-  // The same glass facing southeast (135°) peaks in the morning, and a room with no outside wall never gets the warning.
-  expect(report(facing(135)).rooms[0]?.roomCoolingPeak?.hour).toBeLessThan(12);
-  for (const model of [facing(135), building({ tons: 10 })]) expect(topics(report(model), "peak_hour")).toEqual([]);
+  // The same glass facing southeast (120°) peaks in the morning, and a room with no outside wall never gets the warning.
+  expect(report(facing(120)).rooms[0]?.roomCoolingPeak?.hour).toBeLessThan(12);
+  for (const model of [facing(120), building({ tons: 10 })]) expect(topics(report(model), "peak_hour")).toEqual([]);
 });
 
 it("says why a unit's coil load can't be worked, and still shows what its rooms need at one hour", () => {

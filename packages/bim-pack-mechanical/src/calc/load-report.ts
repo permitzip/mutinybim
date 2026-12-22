@@ -334,7 +334,7 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
     ...detail.incompleteUnits.filter((u) => u.roomPeak?.hour === last).map((u) => u.mark),
     ...rooms.filter((r) => r.roomCoolingPeak?.hour === last).map((r) => r.label),
   ];
-  if (atLast.length > 0) add("peak_hour", `The cooling peak is at ${hourText(last)} solar time, the last hour worked, so a later peak would not show here. Glass facing northwest can do this. Check the evening hours in EnergyPlus before you size these.`, atLast);
+  if (atLast.length > 0) add("peak_hour", `The cooling peak is at ${hourText(last)} solar time, the last hour worked, so a later peak would not show here. Glass facing west to northwest can do this where evenings stay warm. Check the evening hours in EnergyPlus before you size these.`, atLast);
   add("outdoor_air", "Room loads exclude outdoor air. With separate delivery, check the supply temperature, humidity and flow where the air enters the room or return. Count it only once.");
   const underPlenum = worked.filter((r) => r.underReturnPlenum).map((r) => labelOf(r.spaceId));
   add("supply_air", "Lighting counts once in the room. This method omits return plenum heat pickup. Check the return path separately in EnergyPlus before sizing.", underPlenum);
