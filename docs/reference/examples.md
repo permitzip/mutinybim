@@ -695,8 +695,8 @@ export default defineScript({
     building.furniture(ctx, { level, category: "casework", at: p(12, 11.3), width: units.ft(6), depth: units.in(12), height: units.in(30), baseOffset: units.in(54), label: "Upper cabinets" });
 
     const crop = { from: p(-2, -2), to: p(18, 14) };
-    const furniturePlan = documents.planView(ctx, { level, name: "Furniture plan", discipline: "architecture", scale: 48, crop });
-    const plumbingPlan = documents.planView(ctx, { level, name: "Plumbing plan with casework", discipline: "plumbing", scale: 48, crop });
+    const furniturePlan = documents.planView(ctx, { level, name: "Example furniture plan", discipline: "architecture", scale: 48, crop });
+    const plumbingPlan = documents.planView(ctx, { level, name: "Example plumbing plan", discipline: "plumbing", scale: 48, crop });
     documents.componentFootprints(ctx, plumbingPlan, { casework: true });
 
     const sheet = documents.sheet(ctx, { number: "A-901", name: "Furniture and casework" });
