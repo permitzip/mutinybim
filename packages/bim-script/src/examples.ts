@@ -725,7 +725,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "merge-proposal-checks",
     title: "Automated checks on a merge proposal",
-    builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" proposes the current branch. The target branch can require complete checks with no errors on the latest revision.",
+    builds: "Reports source branch checks and the base and target revisions when available. Rebase and refresh to include target changes. Lists branches proposed for review (each branch's `proposal` on branches.list) with the automated checks the host ran when it was proposed (clashes around the changed elements, validation issues naming them, Print Proof on the sheets it changed): counts by severity and the top findings. Step \"propose\" previews current branch checks in proposal.check_results before submission on hosted MutinyBIM. The target branch can require complete checks with no errors on the latest revision.",
     topics: ["merge proposal", "pull request", "ci", "checks", "proposal checks", "source branch checks", "target changes", "merge check scope", "check revisions", "rebase and refresh", "propose merge", "clashes", "validation", "print proof", "review", "branch", "branches"],
   },
   {
