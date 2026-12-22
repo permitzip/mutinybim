@@ -11,9 +11,12 @@ import { ratedSegmentsNear } from "../../spaces/boundaries/point";
 import type { BoundarySegment } from "../../spaces/boundaries/rows";
 import { boundingElementWords } from "../../spaces/boundaries/preview";
 import { editBatchCommandSchemas, isEditBatchCommand, MAX_EDIT_BATCH_STEPS, type Command, type EditBatchCommand } from "../../commands";
+import { lineJoinsOf } from "../../joins/solve";
+import { partFootprint } from "../../parts";
+import { convexIntersectionArea } from "../../placement/area-pieces";
 import { flatOvalSection } from "../geometry";
 import { insertPartOnRun } from "../insert-part";
-import { asElementId, type ElementId, type ModelState, type ParamValue, type Vec2 } from "../../types";
+import { asElementId, type ElementId, type ModelState, type ParamValue, type PartInstance, type Vec2 } from "../../types";
 import { sizeHeight, sizeWidth } from "../rules";
 
 /**
@@ -106,6 +109,9 @@ interface RouteRuleBase {
   appliesTo?(span: RouteSpan): boolean;
 }
 
+/** True for a part attributable to this crossing. A nearby part can serve at most one host. */
+export type CrossingPartMatch = (part: PartInstance, radiusMm: number) => boolean;
+
 export interface CrossingRule extends RouteRuleBase {
   readonly form: "crossing";
   /** The rating kind it reads (`RATING_KIND_POINT` id). */
@@ -115,7 +121,7 @@ export interface CrossingRule extends RouteRuleBase {
   /** What the crossing needs: an id the add-on's check looks for at the crossing, and its words ("fire damper"). */
   readonly requires: { readonly id: string; readonly label: string };
   /** True when something at the crossing already meets it (the damper is there). Absent: never met. */
-  satisfied?(model: ModelState, hit: RouteConstraintHit, span?: RouteSpan): boolean;
+  satisfied?(model: ModelState, hit: RouteConstraintHit, span?: RouteSpan, matches?: CrossingPartMatch): boolean;
   /**
    * Contract 1.12.0 (additive): what Finish places at the crossing — a part
    * type already in the model and the values it takes — or, when there is
@@ -162,7 +168,7 @@ export interface RouteConstraintHit {
   readonly routeId?: ElementId;
   /** The wall, ceiling or soffit it meets. */
   readonly hostId: ElementId;
-  /** Contract 1.12.0: the level the span is on (so a check of what sits at the crossing reads that level only). */
+  /** Contract 1.12.0: the reference level for elevations on this span. */
   readonly levelId?: string;
   readonly at: Vec2;
   /** The place and the fix, in words ("Crosses 1-hour wall at C/4: needs a fire damper"). */
@@ -244,6 +250,55 @@ function crossingPoint(a: Vec2, b: Vec2, c: Vec2, d: Vec2): Vec2 | null {
   return { x: a.x + rx * t, y: a.y + ry * t };
 }
 
+/** Search the sorted crossings on this leg, without an all-pairs scan. A single nearby
+ * host retains the caller's placement tolerance. With competing hosts, require a
+ * unique physical overlap. Never break a tie by order or by the nearest millimetre. */
+function crossingMatch(model: ModelState, span: RouteSpan, hosts: readonly RouteConstraintHit[]) {
+  const along = (p: Vec2) => Math.hypot(p.x - span.start.x, p.y - span.start.y);
+  const resolve = (part: PartInstance, radius: number): ElementId | null => {
+    const station = along(part.position);
+    let lo = 0, hi = hosts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const host = hosts[mid];
+      if (!host) return null;
+      if (along(host.at) < station - radius) lo = mid + 1;
+      else hi = mid;
+    }
+    const nearby: ElementId[] = [];
+    for (let i = lo; i < hosts.length; i++) {
+      const host = hosts[i];
+      if (!host || along(host.at) > station + radius) break;
+      if (Math.hypot(host.at.x - part.position.x, host.at.y - part.position.y) <= radius) nearby.push(host.hostId);
+    }
+    if (nearby.length <= 1) return nearby[0] ?? null;
+    const type = model.elements[part.typeId];
+    if (type?.kind !== "part_type") return null;
+    const body = partFootprint(type, part);
+    let found: ElementId | null = null;
+    for (const id of nearby) {
+      const outline = lineJoinsOf(model.elements, id)?.outline;
+      if (!outline) return null;
+      if (convexIntersectionArea(body, outline) <= 0) continue;
+      if (found !== null) return null;
+      found = id;
+    }
+    return found;
+  };
+  // Several rules can apply at one host. Resolve each part once per search radius.
+  const cache = new Map<number, Map<ElementId, ElementId | null>>();
+  return (hostId: ElementId): CrossingPartMatch => (part, radius) => {
+    if (part.host?.kind === "wall_face") return part.host.elementId === hostId;
+    let matches = cache.get(radius);
+    if (!matches) {
+      matches = new Map();
+      cache.set(radius, matches);
+    }
+    if (!matches.has(part.id)) matches.set(part.id, resolve(part, radius));
+    return matches.get(part.id) === hostId;
+  };
+}
+
 function crossingHits(model: ModelState, span: RouteSpan, rules: readonly CrossingRule[]): RouteConstraintHit[] {
   if (rules.length === 0) return [];
   const pad = span.widthMm / 2;
@@ -269,7 +324,8 @@ function crossingHits(model: ModelState, span: RouteSpan, rules: readonly Crossi
   const along = (p: Vec2) => Math.hypot(p.x - span.start.x, p.y - span.start.y);
   const crossings = [...met].map(([elementId, points]) => ({ elementId, at: { x: points.reduce((s, p) => s + p.x, 0) / points.length, y: points.reduce((s, p) => s + p.y, 0) / points.length } }));
   crossings.sort((a, b) => along(a.at) - along(b.at) || (a.elementId < b.elementId ? -1 : 1));
-  const out: RouteConstraintHit[] = [];
+  const requests: { rule: CrossingRule; hit: RouteConstraintHit }[] = [];
+  const hosts: RouteConstraintHit[] = [];
   for (const { elementId, at } of crossings) {
     const el = elements[elementId];
     if (!el) continue;
@@ -287,9 +343,15 @@ function crossingHits(model: ModelState, span: RouteSpan, rules: readonly Crossi
         message: `${rated} ${boundingElementWords(elements, elementId)}: a ${rule.requires.label} goes here`,
         requires: rule.requires.id,
       };
-      if (rule.satisfied?.(model, hit, span)) continue;
-      out.push(hit);
+      if (hosts.at(-1)?.hostId !== hit.hostId) hosts.push(hit);
+      requests.push({ rule, hit });
     }
+  }
+  if (!requests.length) return [];
+  const match = crossingMatch(model, span, hosts);
+  const out: RouteConstraintHit[] = [];
+  for (const { rule, hit } of requests) {
+    if (!rule.satisfied?.(model, hit, span, match(hit.hostId))) out.push(hit);
   }
   return out;
 }

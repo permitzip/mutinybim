@@ -1,3 +1,4 @@
+import { levelElevationIn } from "../placement/top-tie";
 import { isPlaced } from "../placement/types";
 import { registerRevisionCarry } from "../revision-carry";
 import { recordsOfKinds } from "../store";
@@ -40,7 +41,9 @@ function boxOf(kind: IndexedKind, el: BimElement | undefined): Box | null {
   if (kind === "part") {
     if (el?.kind !== "part" || !isPlaced(el)) return null;
     const { x, y } = el.position;
-    return { levelId: el.levelId, x0: x, y0: y, x1: x, y1: y };
+    // Parts can have the same physical height from different reference levels.
+    // Keep a single plan index and filter level-specific queries after lookup.
+    return { levelId: "", x0: x, y0: y, x1: x, y1: y };
   }
   if (el?.kind !== "run_segment") return null;
   const pad = hostHalfWidth(el.size);
@@ -166,14 +169,23 @@ function cellQuery(kind: IndexedKind, name: string) {
 const runCandidates = cellQuery("run_segment", "kernel.run_cells");
 const partCandidates = cellQuery("part", "kernel.part_cells");
 
-/** Placed parts whose insertion points lie within the given plan radius on this level. */
-export function partsNear(elements: Elements, levelId: string, p: Vec2, radiusMm: number): PartInstance[] {
+/** Placed parts whose insertion points lie within the plan radius, across datums when levelId is null. */
+export function partsNear(elements: Elements, levelId: string | null, p: Vec2, radiusMm: number): PartInstance[] {
   const found: PartInstance[] = [];
-  for (const id of partCandidates(elements, levelId, p, radiusMm)) {
+  for (const id of partCandidates(elements, "", p, radiusMm)) {
     const part = elements[id];
-    if (part?.kind === "part" && Math.hypot(part.position.x - p.x, part.position.y - p.y) <= radiusMm) found.push(part);
+    if (part?.kind === "part" && (levelId === null || part.levelId === levelId) && Math.hypot(part.position.x - p.x, part.position.y - p.y) <= radiusMm) found.push(part);
   }
   return found;
+}
+
+/** Height of a part's insertion point over another reference level. Unknown datums cannot match. */
+export function partOffsetOnLevel(elements: Elements, part: PartInstance, levelId: string): number | null {
+  if (part.levelId === levelId) return part.offsetMm;
+  const elevation = levelElevationIn(elements);
+  const from = elevation(part.levelId);
+  const to = elevation(asElementId(levelId));
+  return from === null || to === null ? null : part.offsetMm + (from - to);
 }
 
 /** Plan distance from a point to a straight run's centreline, mm. */
