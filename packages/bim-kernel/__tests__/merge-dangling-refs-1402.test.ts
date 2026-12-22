@@ -84,6 +84,26 @@ describe("merges and the records a removal would strand (#1402)", () => {
     expect(plan.deletes).toEqual([]);
   });
 
+  test.each(["moves", "deletes"])("keeping a wall blocks deletion of its level when the source %s the wall", (action) => {
+    const before = [...base, wall("w", "L6")];
+    const input = {
+      base: reader(before), target: reader(before), source: reader(action === "moves" ? [base[2]!, wall("w", "L1")] : [base[2]!]),
+      changedOnSource: ids("L6", "ROOF", "w"), changedOnTarget: [],
+    };
+    const keepWall = { elementId: asElementId("w"), choose: "ours" } as const;
+    const kept = planBranchMergeInto({ ...input, resolutions: [keepWall] });
+    expect(kept.conflicts).toMatchObject([{ elementId: "L6", kind: "deleted_on_branch", dependentIds: ["w"] }]);
+    expect(kept.deletes).toEqual(["ROOF"]);
+
+    const keepBoth = planBranchMergeInto({ ...input, resolutions: [keepWall, { elementId: asElementId("L6"), choose: "ours" }] });
+    expect(keepBoth.conflicts).toEqual([]);
+    expect(keepBoth.deletes).toEqual(["ROOF"]);
+    const incoming = planBranchMergeInto(input);
+    expect(incoming.conflicts).toEqual([]);
+    expect(incoming.edits).toEqual(action === "moves" ? ["w"] : []);
+    expect(incoming.deletes).toEqual(action === "moves" ? ["L6", "ROOF"] : ["L6", "ROOF", "w"]);
+  });
+
   test("with nothing on the level, the delete merges cleanly (control)", () => {
     const plan = planBranchMergeInto({ base: reader(base), target: reader([...base, wall("w3", "L1")]), source: reader(source), changedOnSource, changedOnTarget: ids("w3") });
     expect(plan.conflicts).toEqual([]);
