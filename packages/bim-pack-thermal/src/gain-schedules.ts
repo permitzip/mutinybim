@@ -30,6 +30,8 @@ export interface RoomGainSchedules {
   readonly bySpace: ReadonlyMap<ElementId, RoomGainSchedule>;
   /** Rooms that state their own hours, `always_on` among them. */
   readonly stated: ReadonlySet<ElementId>;
+  /** The rooms among them whose stated schedule can't be used. They stay at full all day, with a warning. */
+  readonly unusable: ReadonlySet<ElementId>;
   /** What the answer was read from: zones, units, their types and the schedules. */
   readonly watchedElementIds: readonly ElementId[];
   readonly warnings: readonly string[];
@@ -60,12 +62,17 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   };
 
   const declared = new Map<ElementId, RoomGainSchedule | null>();
+  const unusableAt = new Set<ElementId>();
+  const unusable = new Set<ElementId>();
   for (const space of elementsOfKind(model.elements, "space")) {
     const value = space.values?.[GAIN_SCHEDULE_PARAM];
     const key = typeof value === "string" ? value.trim() : "";
     if (!key) continue;
     const schedule = key === GAINS_ALWAYS_ON ? null : named(key);
-    if (!schedule && key !== GAINS_ALWAYS_ON) warnings.push(`${spaceLabel(space)}: "${key}" is not an operating schedule of shares from 0 to 1 in this model, so its people, lights and equipment run all day. Name one, or enter ${GAINS_ALWAYS_ON}.`);
+    if (!schedule && key !== GAINS_ALWAYS_ON) {
+      unusableAt.add(space.id);
+      warnings.push(`${spaceLabel(space)}: "${key}" is not an operating schedule of shares from 0 to 1 in this model, so its people, lights and equipment run all day. Name one, or enter ${GAINS_ALWAYS_ON}.`);
+    }
     watched.add(space.id);
     declared.set(space.id, schedule);
   }
@@ -73,7 +80,9 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   const own = new Map<ElementId, RoomGainSchedule | null>();
   if (declared.size) for (const space of leafSpaces(model.elements)) {
     const source = declared.has(space.id) ? space : ancestorsOf(model.elements, space).find((p) => declared.has(p.id));
-    if (source) own.set(space.id, declared.get(source.id) ?? null);
+    if (!source) continue;
+    own.set(space.id, declared.get(source.id) ?? null);
+    if (unusableAt.has(source.id)) unusable.add(space.id);
   }
 
   const units = new Map<ElementId, RoomGainSchedule | null>();
@@ -92,6 +101,7 @@ export function roomGainSchedules(model: ModelState): RoomGainSchedules {
   return {
     bySpace: new Map([...new Map([...units, ...own])].flatMap(([id, s]) => (s ? [[id, s] as const] : []))),
     stated: new Set(own.keys()),
+    unusable,
     watchedElementIds: [...watched].sort().map(asElementId),
     warnings,
   };
@@ -107,6 +117,48 @@ export function coolingDayGainFraction(room: RoomGainSchedule | undefined, hourO
 export function coolingDayGainHours(room: RoomGainSchedule | undefined, monthDay: { readonly month: number; readonly day: number }): readonly number[] {
   if (!room) return [];
   return hourlyScheduleMeans(operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay)).map((value) => Math.min(1, Math.max(0, value)));
+}
+
+/** Where a room's hours came from: the room, the unit that serves it, or nowhere, which leaves it at full all day. */
+export type GainHoursSource = "room" | "unit" | "none";
+
+/** A room's hours of people, lights and equipment, as a report states them. */
+export interface RoomGainHours {
+  /** The operating schedule's key and name. Null at full all day. */
+  readonly scheduleKey: string | null;
+  readonly scheduleName: string | null;
+  readonly source: GainHoursSource;
+  /** The cooling design day in words: `06:00–21:00 (20–100%)`, `All day` or `Off`. */
+  readonly coolingDay: string;
+}
+
+/** What `roomGainSchedules` found for one room. It reads the same schedule the loads do and works nothing out again. */
+export function roomGainHours(gains: RoomGainSchedules, spaceId: ElementId, monthDay: { readonly month: number; readonly day: number }): RoomGainHours {
+  const room = gains.bySpace.get(spaceId);
+  const source = gains.stated.has(spaceId) && !gains.unusable.has(spaceId) ? "room" : room ? "unit" : "none";
+  return { scheduleKey: room?.key ?? null, scheduleName: room?.schedule.name ?? null, source, coolingDay: coolingDayText(room, monthDay) };
+}
+
+function coolingDayText(room: RoomGainSchedule | undefined, monthDay: { readonly month: number; readonly day: number }): string {
+  const periods = room ? operatingSchedulePeriods(room.schedule, "summer_design_day", monthDay) : [];
+  if (!periods.length) return "All day";
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const spans: { from: string; to: string; low: number; high: number }[] = [];
+  let start = "00:00";
+  for (const [i, period] of periods.entries()) {
+    const end = i === periods.length - 1 ? "24:00" : `${two(period.untilHour)}:${two(period.untilMinute ?? 0)}`;
+    const share = Math.min(1, Math.max(0, period.value));
+    const last = spans.at(-1);
+    if (share > 0 && last?.to === start) spans[spans.length - 1] = { from: last.from, to: end, low: Math.min(last.low, share), high: Math.max(last.high, share) };
+    else if (share > 0) spans.push({ from: start, to: end, low: share, high: share });
+    start = end;
+  }
+  const percent = (share: number): number => Math.round(share * 100);
+  return spans.map(({ from, to, low, high }) => {
+    const hours = from === "00:00" && to === "24:00" ? "All day" : `${from}–${to}`;
+    if (low === 1) return hours;
+    return `${hours} (${percent(low) === percent(high) ? "" : `${percent(low)}–`}${percent(high)}%)`;
+  }).join(", ") || "Off";
 }
 
 /** EnergyPlus day types a room's schedule answers for. Custom days fall to `AllOtherDays`. */

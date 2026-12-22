@@ -20,6 +20,7 @@ import {
 import {
   extractThermalEnvelopeAndAssumptions,
   type CardinalOrientation,
+  type GainHoursSource,
   type LoadAssumptionSource,
   type ThermalEnvelopeAndAssumptionsReport,
 } from "@permitzip/bim-pack-thermal";
@@ -121,6 +122,8 @@ function shortSourceTag(s: LoadAssumptionSource): string {
       return "Def";
   }
 }
+
+const GAIN_HOURS_TAG: Readonly<Record<GainHoursSource, string>> = { room: "Room", unit: "Unit", none: "None" };
 
 function collectDeps(report: ThermalEnvelopeAndAssumptionsReport, extraDeps: readonly ElementId[]): ElementId[] {
   const deps = new Set<ElementId>([asElementId(SITE_ID), ...extraDeps, ...report.compiled.watchedElementIds]);
@@ -262,7 +265,7 @@ export function renderBuildingEnvelopeTable(
 /**
  * Render the ASHRAE 183 / 62.1 HVAC Load Basis & EnergyPlus 26.1 Assumptions Schedule.
  * Reports exact per-space occupancy, LPD, EPD, infiltration ACH, outdoor air,
- * thermostat setpoints, site design days, sizing factors, and solver provenance.
+ * thermostat setpoints, hours of people, lights and equipment, site design days, sizing factors, and solver provenance.
  */
 export function renderLoadAssumptionsTable(
   model: BlockTableModel,
@@ -293,8 +296,8 @@ export function renderLoadAssumptionsTable(
   const lines: string[] = [
     `${LOAD_ASSUMPTIONS_TABLE_TITLE} — ${resolved.label}`,
     metric
-      ? "SPACE | ZONE | AREA (m²) | CLG HT | OCC (m²/P) | LPD (W/m²) | EPD (W/m²) | INFIL (ACH / L/s) | OA (L/s) | CLG / HTG SP | E+ GEOM"
-      : "SPACE | ZONE | AREA (FT2) | CLG HT | OCC (SF/P) | LPD (W/SF) | EPD (W/SF) | INFIL (ACH / CFM) | OA (CFM) | CLG / HTG SP | E+ GEOM",
+      ? "SPACE | ZONE | AREA (m²) | CLG HT | OCC (m²/P) | LPD (W/m²) | EPD (W/m²) | INFIL (ACH / L/s) | OA (L/s) | CLG / HTG SP | GAIN HOURS | E+ GEOM"
+      : "SPACE | ZONE | AREA (FT2) | CLG HT | OCC (SF/P) | LPD (W/SF) | EPD (W/SF) | INFIL (ACH / CFM) | OA (CFM) | CLG / HTG SP | GAIN HOURS | E+ GEOM",
   ];
 
   if (spaceAssumptions.length === 0) {
@@ -346,6 +349,7 @@ export function renderLoadAssumptionsTable(
         infilCell,
         oaCell,
         spCell,
+        `${sp.gainHours.coolingDay} [${GAIN_HOURS_TAG[sp.gainHours.source]}]`,
         geomCell,
       ].join(" | "),
     );
@@ -367,8 +371,14 @@ export function renderLoadAssumptionsTable(
       `${flow(totalInfilCfm)} ${metric ? "L/s" : "CFM"}`,
       `${flow(totalOaCfm)} ${metric ? "L/s" : "CFM"}`,
       `${temp(simulationBasis.coolingSetpointF)} / ${temp(simulationBasis.heatingSetpointF)}`,
+      "—",
       simulationBasis.nonConvexSpaceNames.length === 0 ? "All Convex" : `${simulationBasis.nonConvexSpaceNames.length} NC`,
     ].join(" | "),
+  );
+
+  const named = new Map(spaceAssumptions.flatMap((sp) => (sp.gainHours.scheduleKey ? [[sp.gainHours.scheduleKey, sp.gainHours.scheduleName] as const] : [])));
+  lines.push(
+    `Gain hours: people, lights and equipment on a cooling design day. [Room]=Room's own hours, [Unit]=Schedule of the unit that serves it, [None]=No schedule, so full all day.${named.size > 0 ? ` Schedules: ${[...named.values()].join(", ")}.` : ""}`,
   );
 
   const ddParts = simulationBasis.designDays.map((dd) => {

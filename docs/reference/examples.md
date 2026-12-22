@@ -18177,6 +18177,54 @@ export default defineScript({
 });
 ```
 
+## Load assumptions, room by room
+
+Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, the unit that serves it, or nothing, which leaves them at full all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.
+
+Run it: `npm run example -- load-assumptions --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/load-assumptions.ts`](../../packages/bim-script/examples/load-assumptions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Read the load assumptions, room by room.
+ *
+ * Each room's lights, equipment and people come with where they came from, and
+ * so do the hours they run on a cooling design day: `room` when the room states
+ * its own hours, `unit` when it follows the schedule of the unit that serves it,
+ * and `none` when nothing says, which leaves them at full all day.
+ *
+ * It changes nothing. Showcase sheet M-303 prints the same rows.
+ * Run it: `npm run example -- load-assumptions --showcase`.
+ */
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "List each room's load assumptions and the hours they run." },
+  reads: { all: true, calc: ["mech.building_envelope_summary"] },
+  parameters: {},
+  run(ctx) {
+    const { ok, issues, spaceAssumptions } = mechanical.envelopeSchedule(ctx);
+    if (!ok) throw new Error(issues[0]?.message ?? "The load assumptions can't be read.");
+    ctx.report("Load assumptions", {
+      rooms: spaceAssumptions.map(({ spaceNumber, lpdWPerFt2, lightingSource, epdWPerFt2, equipmentSource, occupants, gainHours }) => ({
+        room: spaceNumber,
+        lightsWPerFt2: lpdWPerFt2,
+        lightsFrom: lightingSource,
+        equipmentWPerFt2: epdWPerFt2,
+        equipmentFrom: equipmentSource,
+        people: occupants,
+        hours: gainHours.coolingDay,
+        hoursFrom: gainHours.source,
+        schedule: gainHours.scheduleName,
+      })),
+      // Give these a unit schedule or their own hours, unless they really run all day.
+      fullAllDayUnstated: spaceAssumptions.filter((r) => r.gainHours.source === "none").map((r) => r.spaceNumber),
+    });
+  },
+});
+```
+
 ## A split room in the energy model
 
 Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).

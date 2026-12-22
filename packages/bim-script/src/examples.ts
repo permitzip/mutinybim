@@ -1280,6 +1280,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["internal gains", "people", "lights", "equipment", "server room", "always on", "occupancy schedule", "operating schedule", "design day", "peak cooling load", "EnergyPlus", "thermal.roomGainSchedule"],
   },
   {
+    name: "load-assumptions",
+    title: "Load assumptions, room by room",
+    fixture: "showcase",
+    builds: "Read-only. Lists each room's lighting, equipment and people for the load calculation, the hours they run on a cooling design day, and where each came from: the room, the unit that serves it, or nothing, which leaves them at full all day (mechanical.envelopeSchedule, spaceAssumptions.gainHours). Showcase sheet M-303 prints the same rows.",
+    topics: ["load assumptions", "internal gains", "people", "lights", "equipment", "occupancy schedule", "operating hours", "design day", "LPD", "plug load", "M-303", "mechanical.envelopeSchedule"],
+  },
+  {
     name: "split-room-energy-zones",
     title: "A split room in the energy model",
     builds: "Splits a 30 x 20 ft office into two sub-rooms with a window across the line, compiles epJSON and checks the sub-rooms are the zones and the office is not one beside them: summary.splitRooms names the zones that hold it and the window is written once. On Showcase it also lists room 219, held by 219A and 219B (M-305).",
