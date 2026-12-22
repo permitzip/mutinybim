@@ -3784,9 +3784,12 @@ export function sheetViewportOverhangs(model: ModelState, sheetId: string): View
   for (const { viewport, view, number } of sheetViewports(model, sheet)) {
     const frame = frameForViewport(model, viewport, view);
     const boxes = viewportPrintBoxes(model, viewport, view, number, frame);
-    // Report the frame at its actual size, or identify the misplaced annotation.
+    // Match the stored frame dimensions exactly. If only annotations run
+    // over the border, identify the one to move at its own paper position.
+    const units = unitSystemOf(model);
     for (const { part, min, max } of boxes) {
-      const found = frameOverhang(sheet, view, viewport.id, min, { x: max.x - min.x, y: max.y - min.y }, unitSystemOf(model));
+      const size = part === "frame" ? frame.size : { x: max.x - min.x, y: max.y - min.y };
+      const found = frameOverhang(sheet, view, viewport.id, min, size, units);
       if (!found) continue;
       out.push(part === "frame" ? found : {
         ...found,
