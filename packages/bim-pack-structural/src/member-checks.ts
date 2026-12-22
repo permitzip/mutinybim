@@ -390,8 +390,8 @@ const SEAT_PARAMS = {
 } as const satisfies NonNullable<RuleDef["params"]>;
 
 const BEARING_PARAMS = {
-  min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Least seat length along the member. 3 in. for beams and stemmed members (double tees); set 2 in. for solid or hollow-core slab members." },
-  span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "The seat must also be at least the clear span divided by this. 0 turns the span test off." },
+  min_bearing_in: { type: "number", default: 3, unit: "in", min: 0, max: 24, description: "Minimum precast seat length along the member. Use 3 in. for beams and stemmed members (double tees), 2 in. for solid or hollow-core slabs. For steel, a short overlap triggers connection review (subject steel_connection:start or steel_connection:end)." },
+  span_ratio: { type: "number", default: 180, unit: "ratio", min: 0, max: 1000, description: "Divide clear span by this ratio and use the larger of that length and the fixed minimum. For steel this only screens for review. It does not establish capacity. Set 0 to turn off the span test." },
   ...SEAT_PARAMS,
 } as const satisfies NonNullable<RuleDef["params"]>;
 
@@ -637,11 +637,11 @@ export function bearingLengthRule(pack: string): RuleDef {
     pairsOnly: true,
     pairObstacles: SUPPORT_OBSTACLES,
     severity: "error",
-    title: "Short beam seat (ACI 318-19 16.2.6.2 for precast), steel connection to review, or beam stopping short of its column",
+    title: "Beam end seated on less than its minimum bearing (ACI 318-19 16.2.6.2: clear span/180, at least 3 in. for beams and stemmed members), or stopping short of the column the load path counts under it",
     scope: "element",
     kinds: ["beam"],
     params: BEARING_PARAMS,
-    limits: "For precast beams and stemmed members the default minimum is the larger of clear span/180 and 3 in. For steel this only flags short overlaps for connection review. No steel connection capacity is checked.",
+    limits: "The ACI criterion is for precast seats. A short overlap on a steel member calls for connection review. The threshold does not establish steel connection capacity.",
     partialReadIssue: membersReadIssue(BEARING_LENGTH_RULE_ID),
     run: runBearingLength,
   };
