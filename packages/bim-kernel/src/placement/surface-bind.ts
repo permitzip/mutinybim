@@ -262,14 +262,18 @@ export function resolveBoundBody(model: ModelState, el: BimElement): BoundBody |
     stepped.push(point);
   }
   const flat = stepped.every((q) => Math.abs(q.baseMm - (stepped[0]?.baseMm ?? 0)) < SAME_MM && Math.abs(q.topMm - (stepped[0]?.topMm ?? 0)) < SAME_MM);
-  const heightMm = Math.max(...stepped.map((q) => q.topMm - q.baseMm));
+  // The profile grid is whole millimetres. On a flat support a fixed-height
+  // element needs no profile, so keep the actual seat and the authored height.
+  // Rounding both elevations first can change the height each time it moves.
+  const fixedOnFlat = flat && !p.topSurface && !topLevel && samples.every((s) => Math.abs(s.base.z - first.base.z) < 1e-6);
+  const heightMm = fixedOnFlat ? fixedHeight : Math.max(...stepped.map((q) => q.topMm - q.baseMm));
   const ids = new Set<ElementId>();
   for (const s of samples) for (const h of [s.base, s.top]) if (h.id !== null) ids.add(h.id);
   return {
     ok: true,
     heightMm,
-    startOffsetMm: stepped[0]?.baseMm ?? 0,
-    endOffsetMm: stepped[stepped.length - 1]?.baseMm ?? 0,
+    startOffsetMm: fixedOnFlat ? first.base.z - z0 : stepped[0]?.baseMm ?? 0,
+    endOffsetMm: fixedOnFlat ? first.base.z - z0 : stepped[stepped.length - 1]?.baseMm ?? 0,
     profile: flat ? null : collinearDropped(stepped),
     sourceIds: [...ids].sort(),
   };
