@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { PARTS_SAVED_SLIDER_FEATURE, savedSliderStatus, sliderPlacementAt, straightSliderAttachmentSchema } from "./straight-slider";
 import { discardBranchChanges, type BranchBase } from "./discard-branch-changes";
+import { packParameterByKey } from "./fields/pack-parameters";
 import { canonicalJson } from "./canonical";
 import { IFC_SET_KIND, sharedKeptSetIds } from "./import/kept-sets";
 import { MESH_FILE_KIND, meshFileIdsOf } from "./part-model/mesh-file";
@@ -730,51 +731,35 @@ export function unlinkedCopyValues(values: PartInstance["values"]): PartInstance
   return rest;
 }
 
-/** Kinds whose ids an instance value can name (a base plate's column, a strip footing's pads). Levels, types and grids aren't remapped. */
-const REFERABLE_KINDS: ReadonlySet<string> = new Set(["column", "beam", "component", "part", "wall", "slab"]);
-
-const DROP = Symbol("drop");
-
-/**
- * A copy's instance values. A value that names another element follows the
- * copy when that element is copied too, and is left off when it isn't: a copy
- * never claims its original's relationships. JSON text is read the same way.
- */
-function copiedValues(values: Readonly<Record<string, ParamValue>>, idMap: ReadonlyMap<string, ElementId>, elements: ModelState["elements"]): Record<string, ParamValue> {
-  const remap = (v: unknown): unknown => {
-    if (typeof v === "string") {
-      const copy = idMap.get(v);
-      if (copy !== undefined) return copy;
-      const target = Object.hasOwn(elements, v) ? elements[v] : undefined;
-      return target && REFERABLE_KINDS.has(target.kind) ? DROP : v;
-    }
-    if (Array.isArray(v)) {
-      const out = v.map(remap);
-      return out.includes(DROP) ? DROP : out;
-    }
-    if (v && typeof v === "object") {
-      const out = Object.entries(v).map(([k, x]) => [k, remap(x)] as const);
-      return out.some(([, x]) => x === DROP) ? DROP : Object.fromEntries(out);
-    }
-    return v;
-  };
+/** Keep only declared references to elements in the same paste. Never infer a link from a label or free-form JSON. */
+function copiedValues(values: Readonly<Record<string, ParamValue>>, idMap: ReadonlyMap<string, ElementId>): Record<string, ParamValue> {
+  const parameters = packParameterByKey();
   const out: Record<string, ParamValue> = {};
   for (const [key, value] of Object.entries(values)) {
     if (key === "mark") continue;
-    let next: unknown = value;
-    if (typeof value === "string" && /^\s*[[{]/.test(value)) {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(value);
-      } catch {
-        parsed = undefined;
-      }
-      if (parsed !== undefined) {
-        const mapped = remap(parsed);
-        next = mapped === DROP ? DROP : JSON.stringify(mapped) === JSON.stringify(parsed) ? value : JSON.stringify(mapped);
-      }
-    } else next = remap(value);
-    if (next !== DROP) out[key] = next as ParamValue;
+    const reference = parameters.get(key)?.copyReference;
+    if (!reference) {
+      out[key] = value;
+      continue;
+    }
+    if (typeof value !== "string") continue;
+    if (reference === "elementId") {
+      const id = idMap.get(value);
+      if (id !== undefined) out[key] = id;
+      continue;
+    }
+    // An explicitly declared id list in a structured text parameter can retain some links even if others were omitted.
+    let data: unknown;
+    try {
+      data = JSON.parse(value);
+    } catch {
+      continue;
+    }
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    const ids: unknown = (data as Record<string, unknown>)[reference.idsIn];
+    if (!Array.isArray(ids)) continue;
+    const mapped = ids.flatMap((id: unknown) => typeof id === "string" ? idMap.get(id) ?? [] : []);
+    if (mapped.length) out[key] = JSON.stringify({ ...data, [reference.idsIn]: mapped });
   }
   return out;
 }
@@ -804,7 +789,7 @@ function copiedAnchor(anchor: PlacementAnchor, idMap: ReadonlyMap<string, Elemen
  * source identity (an IFC GlobalId names one element) and only the
  * relationships to elements copied with it.
  */
-function copyMember(src: Beam | Column | Component, newId: ElementId, d: Vec2, idMap: ReadonlyMap<string, ElementId>, model: ModelState): BimElement {
+function copyMember(src: Beam | Column | Component, newId: ElementId, d: Vec2, idMap: ReadonlyMap<string, ElementId>): BimElement {
   if (src.placement && !elementCoreWritable()) refuse("invalid_value", `Copying ${label(src)} requires a server that supports element placements`, [src.id]);
   const { locked: _locked, provenance, values, placement, ...kept } = src;
   const basis = provenance?.basis;
@@ -814,7 +799,7 @@ function copyMember(src: Beam | Column | Component, newId: ElementId, d: Vec2, i
     version: 0,
     authoredRev: {},
     ...(basis !== undefined ? { provenance: { basis } } : {}),
-    ...(values ? { values: copiedValues(values, idMap, model.elements) } : {}),
+    ...(values ? { values: copiedValues(values, idMap) } : {}),
     ...(placement ? { placement: translatedPlacement(placement, d) } : {}),
   };
   const shift = (p: Vec2): Vec2 => roundVec({ x: p.x + d.x, y: p.y + d.y });
@@ -846,9 +831,9 @@ function copyElements(model: ModelState, command: Extract<PartCommand, { type: "
   ids.forEach((id, i) => {
     const src = reader.get(id);
     const newId = newIds[i] ?? refuse("invalid_value", "Missing new id");
-    if (reader.find(newId) || ids.includes(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
+    if (reader.find(newId) || idMap.has(newId)) refuse("already_exists", `${newId} already exists; choose a new id for the copy`, [newId]);
     if (src.kind === "beam" || src.kind === "column" || src.kind === "component") {
-      working[newId] = copyMember(src, newId, d, idMap, model);
+      working[newId] = copyMember(src, newId, d, idMap);
       return;
     }
     if (src.kind !== "part") refuse("wrong_kind", `${label(src)} can't be copied yet; copy works on placed parts, beams, columns and components`, [id]);

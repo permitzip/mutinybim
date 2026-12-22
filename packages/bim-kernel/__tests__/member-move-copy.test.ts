@@ -17,8 +17,8 @@ const length = (m: Log, id: string) => Number(measureElement(m.head.elements, re
 
 function frame(): Log {
   const m = twoLevels("member-move");
-  m.ok({ type: "create_element", elementId: "c1", kind: "column", levelId: "L1", placement: { kind: "point", position: { x: 0, y: 0 } }, size: { widthMm: 300, depthMm: 300 }, values: { mark: "C1", "struct.note": "keep" } });
-  m.ok({ type: "create_element", elementId: "b1", kind: "beam", levelId: "L2", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 800 } }, size: { widthMm: 203, depthMm: 457 }, values: { mark: "B1", "struct.section": "W18X35", "struct.bears_on": "c1" } });
+  m.ok({ type: "create_element", elementId: "c1", kind: "column", levelId: "L1", placement: { kind: "point", position: { x: 0, y: 0 } }, size: { widthMm: 300, depthMm: 300 }, values: { mark: "C1", "struct.note": "c1", "struct.footing": "f1" } });
+  m.ok({ type: "create_element", elementId: "b1", kind: "beam", levelId: "L2", placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 800 } }, size: { widthMm: 203, depthMm: 457 }, values: { mark: "B1", "struct.section": "W18X35" } });
   m.ok({ type: "set_element_placement", elementId: "c1", placement: { kind: "point", levelId: "L1", position: { x: 0, y: 0 }, offsetMm: 100, topLevelId: "L2", topOffsetMm: -200, rotationDeg: 30 } });
   m.ok({ type: "set_element_placement", elementId: "b1", placement: { kind: "line", levelId: "L2", start: { x: 0, y: 0 }, end: { x: 6000, y: 800 }, startOffsetMm: -100, endOffsetMm: -250, lateral: "center", vertical: "top", rollDeg: 15 } });
   m.ok({ type: "create_element", elementId: "f1", kind: "component", category: "footing", levelId: "L1", placement: { kind: "point", position: { x: 0, y: 0 } }, size: { widthMm: 1500, depthMm: 1500 } });
@@ -97,12 +97,12 @@ describe("copy_elements on structural members", () => {
     const beam = rec(m, "b2");
     expect(column.position).toEqual({ x: 0, y: 3000 });
     expect(column.placement).toEqual({ ...rec(m, "c1").placement, position: column.position });
-    expect(column.values).toEqual({ "struct.note": "keep" });
+    expect(column.values).toEqual({ "struct.note": "c1", "struct.footing": "f2" });
     expect([beam.start, beam.end]).toEqual([{ x: 0, y: 3000 }, { x: 6000, y: 3800 }]);
     expect(beam.placement).toEqual({ ...rec(m, "b1").placement, start: beam.start, end: beam.end });
     expect(length(m, "b2")).toBeCloseTo(length(m, "b1"), 6);
-    // The reference follows the copied column; the footing's anchor does too.
-    expect(beam.values).toEqual({ "struct.section": "W18X35", "struct.bears_on": "c2" });
+    // The footing anchor follows the copied column.
+    expect(beam.values).toEqual({ "struct.section": "W18X35" });
     expect(rec(m, "f2").anchor).toEqual({ kind: "element", id: "c2" });
     expect(["c1", "b1", "f1"].map((id) => content(m, id))).toEqual(sources);
   });
@@ -117,11 +117,26 @@ describe("copy_elements on structural members", () => {
     expect(rec(m, "f2").position).toEqual({ x: 0, y: 3000 });
   });
 
+  it("preserves ordinary text and JSON, remapping only declared references to included elements", () => {
+    const m = frame();
+    const note = JSON.stringify({ label: "c1", also: "b1" });
+    m.ok({ type: "set_element_values", elementIds: ["c1"], values: { "struct.base_note": note } });
+    m.ok({ type: "copy_elements", ids: ["c1"], newIds: ["c2"], delta: { x: 0, y: 400 } });
+    expect(rec(m, "c2").values).toEqual({ "struct.note": "c1", "struct.base_note": note });
+    m.ok({ type: "set_element_values", elementIds: ["f1"], values: { "struct.footing_butts_to": JSON.stringify({ pads: ["pad", "other"], tolMm: 5 }) } });
+    for (const id of ["pad", "other"]) m.ok({ type: "copy_elements", ids: ["f1"], newIds: [id], delta: { x: 200, y: 0 } });
+    m.ok({ type: "copy_elements", ids: ["f1", "pad"], newIds: ["f2", "new-pad"], delta: { x: 0, y: 600 } });
+    expect(rec(m, "f2").values).toEqual({ "struct.footing_butts_to": JSON.stringify({ pads: ["new-pad"], tolMm: 5 }) });
+    expect(rec(m, "new-pad").values).toEqual({});
+  });
+
   it("one paste is one changeset, and a taken id refuses the whole paste", () => {
     const m = frame();
     const changeset = m.ok(paste);
     expect(changeset).toBeDefined();
     expect(m.refused({ ...paste, newIds: ["c3", "b2", "f3"] })).toMatch(/already exists/);
     expect(m.head.elements["c3"]).toBeUndefined();
+    m.ok({ type: "undo", revision: changeset.revision });
+    for (const id of paste.newIds) expect(m.head.elements[id]).toBeUndefined();
   });
 });
