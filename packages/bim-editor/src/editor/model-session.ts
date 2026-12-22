@@ -1302,6 +1302,7 @@ export class ModelSession {
     this.unanswered = []
     this.notUnderstood.clear()
     this.askedSince = null
+    this.silenceMs = STALE_CONNECTION_MS
     this.halted = false
     this.attempts = 0
     this.reconnectMs = RECONNECT_MIN_MS
@@ -1337,6 +1338,8 @@ export class ModelSession {
           this.events.onStatus(this.status)
         },
         onModelArriving: (share) => {
+          // An already live connection also receives fresh copies after a rebase.
+          if (this.status === 'live' || share === 1) return
           this.armConnectTimer()
           if (Date.now() - this.openedAt >= LOADING_SHOWN_AFTER_MS) this.events.onProblem(modelArriving(share))
         },
@@ -1570,7 +1573,7 @@ export class ModelSession {
       this.connectTimer = null
       if (this.disposed || this.halted || this.status === 'live') return
       // A hidden tab ran this timer in the same late batch as the reconnect: nothing has been tried yet, so it can't be "unreachable".
-      if (this.attempts === attemptsAtArm) {
+      if (this.attempts === attemptsAtArm && this.socket?.readyState !== WebSocket.OPEN) {
         this.armConnectTimer()
         return
       }
@@ -1637,11 +1640,14 @@ export class ModelSession {
     socket.addEventListener('message', (e) => {
       if (this.socket !== socket) return
       this.askedSince = null
+      this.wasSilent = false
       this.silenceMs = STALE_CONNECTION_MS
       const raw = String(e.data)
       const answered = answeredKey(raw)
       if (answered !== null) this.unanswered = this.unanswered.filter((key) => key !== answered)
       client.receive(raw)
+      // Heartbeats cannot start until the model arrives. Keep checking a stalled transfer.
+      if (client.awaitingModel && this.socket === socket) this.askedSince = Date.now()
       const error = serverErrorText(raw)
       if (error !== null) this.refuseNotUnderstood(client, error)
     })

@@ -31,7 +31,11 @@ function connecting(takesMs: number | null) {
     askedSince: null, unanswered: [], socket: null, connectTimer: null, reconnectTimer: null,
     authority: { url: 'ws://127.0.0.1/sync', modelId: 'm-slow' }, getToken: async () => 'token', events: { onProblem: jest.fn() },
     client: {
-      setToken: jest.fn(), closed: jest.fn(), publishPresence: jest.fn(), receive: (raw: string) => received.push(raw),
+      setToken: jest.fn(), closed: jest.fn(), publishPresence: jest.fn(), awaitingModel: false,
+      receive(raw: string) {
+        received.push(raw)
+        this.awaitingModel = JSON.parse(raw).type === 'welcome_part'
+      },
       // The client says hello as soon as the line opens, and waits for the answer.
       opened: () => { session.askedSince = Date.now() },
     },
@@ -93,5 +97,19 @@ it('keeps a connection whose answer came in while the page was busy drawing', as
   session.checkLiveness()
   expect(received).toHaveLength(1)
   expect(sockets.map(s => s.readyState)).toEqual([1])
+  stop()
+})
+
+it('keeps a progressing welcome alive and reconnects when the last part never comes', async () => {
+  const { sockets, session, stop } = connecting(null)
+  await jest.advanceTimersByTimeAsync(0)
+  for (let index = 0; index < 4; index++) {
+    await jest.advanceTimersByTimeAsync(20_000)
+    sockets[0]!.emit('message', { data: JSON.stringify({ type: 'welcome_part', index, count: 5, text: 'progress' }) })
+  }
+  expect(sockets).toHaveLength(1)
+  expect(session.askedSince).not.toBeNull()
+  await jest.advanceTimersByTimeAsync(STALE_CONNECTION_MS + 3 * LIVENESS_CHECK_MS)
+  expect(sockets).toHaveLength(2)
   stop()
 })

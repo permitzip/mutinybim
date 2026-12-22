@@ -163,9 +163,8 @@ async function serveCopy(model: ModelState, suffix: string, mark: (step: string)
   const next = (type: string): Promise<void> =>
     new Promise((resolve) => {
       onMessage = (data) => {
-        // A large welcome arrives in parts: it is here with the last one.
-        const part = type === "welcome" ? /^\{"type":"welcome_part","index":(\d+),"count":(\d+),/.exec(data) : null;
-        if (part ? Number(part[1]) + 1 === Number(part[2]) : data.startsWith(`{"type":"${type}"`)) {
+        // Let the client confirm the model instead of inferring completion from JSON field order.
+        if (type === "welcome" ? !client.awaitingModel && client.confirmedModel() !== null : data.startsWith(`{"type":"${type}"`)) {
           onMessage = null;
           resolve();
         }

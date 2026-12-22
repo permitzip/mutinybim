@@ -85,12 +85,6 @@ function startsWithType(data: string, type: string): boolean {
   return data.startsWith(`{"type":"${type}"`);
 }
 
-/** The whole model has arrived: in one message, or with the last part of a large one. */
-function welcomeDone(data: string): boolean {
-  const part = /^\{"type":"welcome_part","index":(\d+),"count":(\d+),/.exec(data);
-  return part ? Number(part[1]) + 1 === Number(part[2]) : startsWithType(data, "welcome");
-}
-
 /** Resolves with performance.now() right after the client applied the first matching message. */
 function waitFor(p: Participant, match: (data: string) => boolean, what: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -149,7 +143,7 @@ function participant(hub: SyncHub, name: string, interest: Interest): Participan
 /** Join and wait for the welcome. Returns hello -> welcome-applied milliseconds. */
 async function join(hub: SyncHub, p: Participant): Promise<number> {
   hub.join(p.conn);
-  const welcomed = waitFor(p, welcomeDone, "welcome");
+  const welcomed = waitFor(p, () => !p.client.awaitingModel && p.client.confirmedModel() !== null, "welcome");
   const t0 = performance.now();
   p.client.opened();
   return (await welcomed) - t0;

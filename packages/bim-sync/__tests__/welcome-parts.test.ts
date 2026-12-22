@@ -37,6 +37,7 @@ test("a client that reads parts gets the same model, and hears how much of it is
   await flush();
   const parts = frames.filter(frame => frame.startsWith('{"type":"welcome_part"'));
   expect(parts.length).toBeGreaterThan(2);
+  expect(hub.metrics.joins[0]?.bytes).toBe(parts.reduce((total, frame) => total + frame.length, 0));
   expect(frames.some(frame => frame.startsWith('{"type":"welcome",'))).toBe(false);
   expect(shares).toEqual(parts.map((_, i) => (i + 1) / parts.length));
   expect(shown!.elements).toEqual(large.elements);
@@ -75,4 +76,37 @@ test("an older client, and a small model, still get one whole message", async ()
   await small.hub.handle(fresh, JSON.stringify({ type: "hello", actor: sam, lastRevision: -1, token: "t", modelId: large.modelId, protocol }));
   await flush();
   expect(few.some(frame => frame.startsWith('{"type":"welcome",'))).toBe(true);
+});
+
+test("a missing or inconsistent piece cannot complete an old transfer or deliver a different kind of message", () => {
+  const writes: boolean[] = [];
+  const client = new SyncClient({ send: () => undefined, close: () => undefined }, sam, {
+    onWriteAccess: (canWrite) => writes.push(!!canWrite),
+  });
+  const part = (index: number, text: string, count = 2) => client.receive(JSON.stringify({ type: "welcome_part", count, index, text }));
+  const first = '{"type":"welcome","model":';
+  const last = JSON.stringify({ ...large, elements: {} }) + "}";
+  try {
+    client.opened();
+    part(0, first);
+    client.closed();
+    client.opened();
+    part(1, last);
+    expect(client.confirmedModel()).toBeNull();
+    part(0, first, 3);
+    part(1, last);
+    expect(client.confirmedModel()).toBeNull();
+    part(0, first);
+    part(2, "skipped", 3);
+    part(1, last);
+    expect(client.confirmedModel()).toBeNull();
+    part(0, '{"type":"model_access",');
+    part(1, '"canWrite":true}');
+    expect(writes).toEqual([]);
+    part(0, first);
+    part(1, last);
+    expect(client.confirmedModel()?.modelId).toBe(large.modelId);
+  } finally {
+    client.dispose();
+  }
 });
