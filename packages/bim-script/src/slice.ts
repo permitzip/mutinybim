@@ -470,6 +470,13 @@ export function sliceModel(
     // `project.…` in a layer, a face or a part body resolves it whatever its reads name.
     if (whole || calcKinds.has(el.kind) || inReads(el, reads, ids) || isProjectAssetRecord(el)) elements[id] = el;
   }
+  let wallVoidKinds: ReadonlySet<string> | undefined;
+  const cutsWall = (kind: string) => {
+    wallVoidKinds ??= withModelStatePacks(model, () => new Set(
+      activePackSet().items(HOST_VOID_POINT).filter(row => row.hostKinds.includes("wall")).map(row => row.kind),
+    ));
+    return wallVoidKinds.has(kind);
+  };
   // Auto-hydrate referenced `part` instances, `part_type` definitions, and `service_link`s whenever
   // parts or run elements are in the slice, so kernel edits (`resize_stretch`, `set_pipe_sizes`,
   // `set_run_insulation`, `place_run_accessory`, etc.) never fail with missing part/type/link errors
@@ -484,6 +491,18 @@ export function sliceModel(
       elements[part.id] = part;
       const pt = model.elements[part.typeId];
       if (pt?.kind === "part_type" && !elements[pt.id]) elements[pt.id] = pt;
+      // Without its wall a seated part looks orphaned. Bring the wall's cuts
+      // too, or a sleeve in an opening would appear to hit a solid wall.
+      if (part.host?.kind === "wall_face" && !elements[part.host.elementId]) {
+        const wall = model.elements[part.host.elementId];
+        if (isLiveElement(wall) && wall.kind === "wall") {
+          elements[wall.id] = wall;
+          for (const id of hostedIds(model.elements, wall.id)) {
+            const cut = model.elements[id];
+            if (isLiveElement(cut) && cutsWall(cut.kind)) elements[id] = cut;
+          }
+        }
+      }
       for (const linkId of Object.values(part.served ?? {})) {
         const link = model.elements[linkId];
         if (link?.kind === "service_link" && !elements[link.id]) elements[link.id] = link;
@@ -552,7 +571,6 @@ export function sliceModel(
   // Even a missing target's plan marker is located on the line's level (#434).
   let slabCuts: readonly string[] | undefined;
   const subjects = Object.values(elements);
-  let wallVoidKinds: ReadonlySet<string> | undefined;
   for (const el of subjects) {
     // A part type shaped by a mesh file brings the file's record: its digest, counts and measures (`ifc.mesh`).
     if (el.kind === "part_type") {
@@ -577,11 +595,8 @@ export function sliceModel(
     }
     // A window can take its sill from its type. Bring only the types used by the wall openings in this slice.
     if ("hostId" in el && "typeId" in el && typeof el.typeId === "string" && !elements[el.typeId]) {
-      wallVoidKinds ??= withModelStatePacks(model, () => new Set(
-        activePackSet().items(HOST_VOID_POINT).filter(row => row.hostKinds.includes("wall")).map(row => row.kind),
-      ));
       const type = model.elements[el.typeId];
-      if (type?.kind === "element_type" && wallVoidKinds.has(el.kind)) elements[type.id] = type;
+      if (type?.kind === "element_type" && cutsWall(el.kind)) elements[type.id] = type;
     }
     if (String(el.kind) === STAIR_KIND) {
       const stair = asStair(el);
