@@ -1,4 +1,4 @@
-import { drawRunFitting, drawRunSegment, graphicSegments, levelOf, odOf, partPlanOutline, planGraphicsContext, planGraphicsOf, type BimElement, type ModelState, type RunFitting, type RunSegment, type Vec2 } from "@permitzip/bim-kernel";
+import { drawRunFitting, drawRunSegment, graphicSegments, levelOf, partPlanOutline, planGraphicsContext, planGraphicsOf, type BimElement, type ModelState, type RunFitting, type RunSegment, type Vec2 } from "@permitzip/bim-kernel";
 import { MAX_TOUCHED_IDS, type ScriptApprovalPlan } from "@permitzip/bim-mcp";
 
 const MAX_RECORDS = 24;
@@ -23,7 +23,7 @@ function circle(center: Vec2, radius: number): Segment[] {
 // Use the sheet's physical outlines without labels or view-wide schematic gaps.
 function runOutline(model: ModelState, el: RunSegment | RunFitting): Segment[] {
   const segments: Segment[] = [];
-  const options = { detail: "fine", showInsulation: false } as const;
+  const options = { detail: "fine", showInsulation: false, verticalProfile: true } as const;
   // Stop even a single oversized symbol at the review limit. Never return
   // a partial outline as evidence for a changed element.
   const overflow = new Error("Too many lines for the review");
@@ -38,12 +38,6 @@ function runOutline(model: ModelState, el: RunSegment | RunFitting): Segment[] {
     } else {
       if (el.branches.length > MAX_SEGMENTS || (el.flex?.path.length ?? 0) > MAX_SEGMENTS) return [];
       drawRunSegment(model, el, line, null, 48, options);
-      // A connected vertical's rise/drop symbol belongs to the fitting.
-      // The straight may be reviewed alone, so retain its real round section.
-      if (!segments.length && !el.flex && el.start.x === el.end.x && el.start.y === el.end.y) {
-        const diameter = odOf(el.size);
-        if (diameter > 0) return circle(el.start, diameter / 2);
-      }
     }
   } catch (error) {
     if (error === overflow) return [];

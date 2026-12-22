@@ -79,3 +79,28 @@ test("the same renderer shows the two sides and ends of a rectangular duct", () 
   expect(panel?.after.match(/M/g)).toHaveLength(4);
   expect(panel?.after).toContain("M20.00 130.00L620.00 130.00");
 });
+
+test.each(["rect", "oval"] as const)("a connected %s drop retains its own profile when reviewed alone", (shape) => {
+  const { before } = fixture();
+  const after = commit(before, {
+    type: "route_run", idPrefix: "air", levelId: "level", domain: "duct",
+    system: { id: "supply", kind: "supply_air", name: "Supply" },
+    size: { shape, width: 500, height: 300 },
+    elevationMm: 2700, points: [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 3000, y: 0, elevationMm: 900 }],
+  });
+  const drop = Object.values(after.elements).find((el) => el.kind === "run_segment" && el.start.z !== el.end.z);
+  if (!drop) throw new Error("missing drop");
+  const panel = buildScriptApprovalPlan(before, after, [drop.id])?.panels[0];
+  expect(panel?.worldBasis?.centerXmm).toBeCloseTo(3000);
+  if (!panel?.worldBasis) throw new Error("missing profile");
+  const { mmPerUnit } = panel.worldBasis;
+  const points = Array.from(panel.after.matchAll(/M([\d.]+) ([\d.]+)/g), (m) => [Number(m[1]), Number(m[2])] as const);
+  const spans = ([0, 1] as const).map((axis) => {
+    const values = points.map((p) => p[axis]);
+    return (Math.max(...values) - Math.min(...values)) * mmPerUnit;
+  }).sort((a, b) => a - b);
+  expect(spans[0]).toBeCloseTo(300, 1);
+  expect(spans[1]).toBeCloseTo(500, 1);
+  expect(panel?.worldBasis?.centerYmm).toBeCloseTo(0);
+  expect(panel?.after.match(/M/g)).toHaveLength(shape === "rect" ? 4 : 16);
+});
