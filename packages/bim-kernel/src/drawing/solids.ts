@@ -67,7 +67,7 @@ export interface ElementSolid {
   readonly sizeMm?: number;
   /** Modeled parts: their triangles in world millimetres (drawn instead of pieces). */
   readonly mesh?: WorldMesh;
-  /** Its pieces are separate things: keep the lines where two of them meet flush. */
+  /** Its pieces are separate things (`ObjectClass.drawsJoints`): keep the lines where two of them meet flush. */
   readonly joints?: boolean;
 }
 

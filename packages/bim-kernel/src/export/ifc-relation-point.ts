@@ -29,7 +29,7 @@ export interface IfcSyntheticObject {
   /** One aggregated part at its owner's origin can carry the owner's representation instead of duplicating it. */
   readonly useOwnerBody?: boolean;
   /**
-   * An aggregated piece of a placed part, made of these solids of its part type's `geometry` (0 is the first). When a row's
+   * Contract 1.18.0. An aggregated piece of a placed part, made of these solids of its part type's `geometry` (0 is the first). When a row's
    * pieces share out every solid once, each piece carries its own and the part carries none, so nothing is there twice.
    */
   readonly ownerSolids?: readonly number[];
