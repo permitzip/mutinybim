@@ -60,6 +60,9 @@ const formNoteStepSchema = z
   })
   .strict();
 
+const footerNotes = z.array(z.string().trim().min(1).max(SCHEDULE_FOOTER_NOTE_MAX_LENGTH)).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS);
+const expectedNotes = footerNotes.optional();
+
 export const scheduleEditStepSchema = z.discriminatedUnion("op", [
   /** Insert a column at `at` (0 is first); absent: last. */
   z.object({ op: z.literal("add_column"), column: scheduleColumnSchema, at: position.optional() }).strict(),
@@ -74,11 +77,11 @@ export const scheduleEditStepSchema = z.discriminatedUnion("op", [
   /** Targeted find-and-replace on the schedule title (list or form). */
   z.object({ op: z.literal("patch_title"), replace: textReplaceOpsSchema }).strict(),
   /** List schedules: replace the footer notes list (empty array clears it). */
-  z.object({ op: z.literal("set_footer_notes"), notes: z.array(z.string().trim().min(1).max(SCHEDULE_FOOTER_NOTE_MAX_LENGTH)).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS) }).strict(),
+  z.object({ op: z.literal("set_footer_notes"), notes: footerNotes, expectedNotes }).strict(),
   /** List schedules: targeted find-and-replace inside one footer note by 0-based `index`. */
-  z.object({ op: z.literal("patch_footer_note"), index: z.number().int().min(0).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS - 1), replace: textReplaceOpsSchema }).strict(),
+  z.object({ op: z.literal("patch_footer_note"), expectedNotes, index: z.number().int().min(0).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS - 1), replace: textReplaceOpsSchema }).strict(),
   /** List schedules: remove one footer note by 0-based `index`. */
-  z.object({ op: z.literal("remove_footer_note"), index: z.number().int().min(0).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS - 1) }).strict(),
+  z.object({ op: z.literal("remove_footer_note"), expectedNotes, index: z.number().int().min(0).max(SCHEDULE_FOOTER_NOTES_MAX_ITEMS - 1) }).strict(),
   /** The whole filter list (replaces it; [] shows every row). */
   z.object({ op: z.literal("filter"), filters: z.array(scheduleFilterSchema).max(16) }).strict(),
   /** The whole sort, first key first (replaces it). */

@@ -38,11 +38,11 @@ export type ScheduleStep =
   /** Targeted find-and-replace on the schedule title (list or form). */
   | { readonly op: "patch_title"; readonly replace: readonly TextReplaceOp[] }
   /** List schedules: replace the footer notes list (empty array clears it). */
-  | { readonly op: "set_footer_notes"; readonly notes: readonly string[] }
+  | { readonly op: "set_footer_notes"; readonly expectedNotes?: readonly string[]; readonly notes: readonly string[] }
   /** List schedules: targeted find-and-replace inside one footer note by 0-based `index`. */
-  | { readonly op: "patch_footer_note"; readonly index: number; readonly replace: readonly TextReplaceOp[] }
+  | { readonly op: "patch_footer_note"; readonly expectedNotes?: readonly string[]; readonly index: number; readonly replace: readonly TextReplaceOp[] }
   /** List schedules: remove one footer note by 0-based `index`. */
-  | { readonly op: "remove_footer_note"; readonly index: number }
+  | { readonly op: "remove_footer_note"; readonly expectedNotes?: readonly string[]; readonly index: number }
   /** Form schedules: insert a footnote or update an existing footnote matching `mark`. */
   | { readonly op: "upsert_form_note"; readonly note: FormNote }
   /** Form schedules: remove a footnote by `mark`. */
@@ -121,6 +121,14 @@ function withFooterNotes(def: ScheduleDefinitionV2, notes: readonly string[]): S
 
 /** One step on a definition, or the reason it can't be done, in the operator's words. */
 function applyStep(def: ScheduleDefinitionV2, step: ScheduleStep): ScheduleDefinitionV2 | string {
+  // Check the list as seen at the start of this step, even when the command
+  // was queued offline. An index alone can address a different note after a removal.
+  if ("expectedNotes" in step && step.expectedNotes) {
+    const current = def.footerNotes ?? [];
+    if (step.expectedNotes.length !== current.length || step.expectedNotes.some((note, i) => note !== current[i])) {
+      return "The footer notes changed. Review the current notes before saving again.";
+    }
+  }
   const columns = def.columns;
   switch (step.op) {
     case "add_column": {
