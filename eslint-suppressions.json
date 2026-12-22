@@ -1065,11 +1065,6 @@
       "count": 1
     }
   },
-  "packages/bim-kernel/src/branches/merge-refs.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "packages/bim-kernel/src/branches/merge.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 12
@@ -3291,16 +3286,6 @@
   "packages/bim-viewer-3d/src/viewer.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 7
-    }
-  },
-  "services/bim-authority/src/import/pg-runs.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "services/bim-authority/src/lineages/checkpoints.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "services/bim-authority/src/server.ts": {

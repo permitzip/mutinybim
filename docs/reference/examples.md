@@ -4648,6 +4648,47 @@ export default defineScript({
 });
 ```
 
+## Check a duct crossing a native roof
+
+Preview two trial ducts at the wing roof on M-212. Only the duct crossing the roof material should clash. Discard the preview.
+
+Run it: `npm run example -- native-roof-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/native-roof-clash.ts`](../../packages/bim-script/examples/native-roof-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview only on Showcase M-212. Discard the trial runs after checking the wing roof. */
+import { checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const roof = ctx.model.find("m209-roof-wing");
+    if (!roof) {
+      ctx.report("Open Showcase", "Use the wing roof on M-212 for this check.");
+      return;
+    }
+    ctx.note({ publicNote: "Compare a duct crossing the wing roof with one clear below it." });
+    // M-212's flat roof starts at the ROOF datum and is 10 inches thick.
+    const trials = new Set<string>();
+    for (const [id, inches] of [["trial-crossing", 5], ["trial-below", -24]] as const) {
+      const run = routes.along(ctx, {
+        id, level: "ROOF", domain: "duct", size: routes.rect(units.in(20), units.in(12)), height: units.in(inches),
+        system: { id: "trial-supply", kind: "supply_air", name: "Trial supply" },
+        points: [442000, 449000].map(x => ({ x: units.mm(x), y: units.mm(331500) })),
+      });
+      trials.add(run.segment(1));
+    }
+    const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids: [roof.id], involving: true, includeLinked: false });
+    const hits = report.findings?.filter(f => f.elementIds.some(id => trials.has(id))) ?? [];
+    ctx.report("M-212 trial roof clashes", hits.map(f => f.elementIds));
+    if (report.warning || report.turned_off?.length || report.not_checked?.length) {
+      ctx.report("Check limitations", { warning: report.warning, disabled: report.turned_off, skipped: report.not_checked });
+    }
+    ctx.label("Discard this preview after checking the two trial ducts");
+  },
+});
+```
+
 ## Check a pipe through a footing
 
 Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.
@@ -24361,6 +24402,71 @@ export default defineScript({
     ctx.report("Exact drawing and cell evidence", ctx.decisions.storybook({ key: common.key, includeEvidence: true, limit: 6 }).entries);
     ctx.report("OCR awaiting review", ctx.decisions.storybook({ key: common.key, pendingEvidenceOnly: true, limit: 6 }).entries);
     ctx.label("Pin synthetic drawing evidence and queue the unchecked OCR reading");
+  },
+});
+```
+
+## Edit list schedule footer notes
+
+Creates a list schedule on sheet P-601, then replaces, patches, and removes its footer notes in one edit_schedule undo step using set_footer_notes, patch_footer_note, and remove_footer_note without resending the full schedule definition.
+
+Run it: `npm run example -- schedule-footer-notes`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/schedule-footer-notes.ts`](../../packages/bim-script/examples/schedule-footer-notes.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Edit a list schedule's footer notes incrementally (#1334).
+ *
+ * Uses `documents.editSchedule` with `set_footer_notes`, `patch_footer_note`,
+ * and `remove_footer_note` instead of rewriting the whole `scheduleV2` object
+ * through `set_view_properties`.
+ *
+ * Run it: `npm run example -- schedule-footer-notes`.
+ */
+import { defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["level", "view", "sheet", "viewport"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Create a list schedule and update its footer notes with edit_schedule steps." });
+    const scheduleId = documents.schedule(ctx, {
+      id: "sched-condensate-footer",
+      name: "Condensate Stack Schedule",
+      classes: ["mep.pipe"],
+      columns: ["system", "mark"],
+      footerNotes: ["Initial note."],
+    });
+    const sheetId = documents.sheet(ctx, { number: "P-601", name: "Plumbing Schedules" });
+    documents.place(ctx, sheetId, scheduleId, { x: units.mm(200), y: units.mm(300) });
+
+    // Replace the list, patch one note in place, and remove a superseded note in one undo step.
+    documents.editSchedule(ctx, scheduleId, [
+      {
+        op: "set_footer_notes",
+        notes: [
+          "Route condensate drains to floor sink per IPC 314.2.",
+          "Preliminary riser sizes; confirm with equipment submittal.",
+          "Temporary coordination note — delete before issue.",
+        ],
+      },
+      {
+        op: "patch_footer_note",
+        index: 1,
+        replace: [{ old: "Preliminary", new: "Confirmed" }],
+      },
+      {
+        op: "remove_footer_note",
+        index: 2,
+      },
+    ]);
+
+    const view = ctx.model.find(scheduleId);
+    const props = view?.kind === "view" ? (view.props as { scheduleV2?: { footerNotes?: readonly string[] } } | undefined) : undefined;
+    const footerNotes = props?.scheduleV2?.footerNotes ?? [];
+    ctx.report("Footer notes", [...footerNotes]);
+    ctx.label(`Condensate Stack Schedule footer notes updated (${footerNotes.length} notes)`);
   },
 });
 ```
