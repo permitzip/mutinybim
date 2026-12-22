@@ -34,8 +34,8 @@ import { SHOWCASE_PRECAST_BAY_IDS } from "../src/seed/showcase-precast-bearing";
 import { FOOTING_BODY_IDS, FOOTING_BODIES_SCHEDULE_VIEW, PEDESTAL_IDS, PEDESTAL_PAD_IDS } from "../src/seed/showcase-footing-bodies";
 import { FOUNDATION_TYPES_ELEMENTS } from "../src/seed/showcase-foundation-types";
 import { FOUNDATION_ANCHORS_IDS } from "../src/seed/showcase-foundation-anchors";
-import { STEM_WALLS_FOOTINGS } from "../src/seed/showcase-stem-walls";
-import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_HSS_COLUMN, PAD_HSS_FOOTING } from "../src/seed/showcase-pad-footing";
+import { STEM_WALLS_FOOTINGS, STEM_WALLS_GROUP } from "../src/seed/showcase-stem-walls";
+import { PAD_DESIGN_COLUMN, PAD_DESIGN_FOOTING, PAD_DESIGN_GROUP, PAD_HSS_COLUMN, PAD_HSS_FOOTING, PAD_HSS_GROUP } from "../src/seed/showcase-pad-footing";
 import { SECTION_OUTLINE_IDS } from "../src/seed/showcase-section-outlines";
 import { DOUBLE_TEE_TROUGH_IDS } from "../src/seed/showcase-double-tee-trough";
 import { POST_ON_BEAM_IDS } from "../src/seed/showcase-post-on-beam";
@@ -583,6 +583,16 @@ describe("createShowcaseDemoModel", () => {
     expect(svgOf("sheet-a101")).toContain("STAIR 1");
     expect(svgOf("sheet-a106")).toContain("ROOF MECHANICAL");
     expect(documentIndex(model).viewportByView.get("view-plan-roof")?.sheetId).toBe("sheet-a106");
+  });
+
+  it("keeps A-103’s room schedule clear of the Print Room 105 note", () => {
+    const sheet = model.elements["sheet-a103"];
+    const note = model.elements["a103-passage-widths"];
+    if (sheet?.kind !== "sheet" || note?.kind !== "drawing_item") throw new Error("Missing A-103 or its width note");
+    const rooms = sheetViewports(model, sheet).find(({ viewport }) => viewport.id === "vp-sched-rooms");
+    if (!rooms) throw new Error("Missing room schedule");
+    const { center, size } = frameForViewport(model, rooms.viewport, rooms.view);
+    expect(center.y + size.y / 2 + 6).toBeLessThanOrEqual(note.points[0]!.y);
   });
 
   it("prints the open D104 width conflict and the provisional plan choice on A-103", () => {
@@ -2009,7 +2019,7 @@ describe("createShowcaseDemoModel", () => {
   });
 
   it("keeps isolated studies out of campus quantities, handoff and the linked plan", () => {
-    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s509-annotation", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder"];
+    const studies = ["group-g030-visibility", "group-g058-trial", "group-s505-footings", "group-s509-annotation", "group-s520-foundation-anchors", "group-s521-anchorage", "group-s605-secondary-girder", PAD_DESIGN_GROUP, PAD_HSS_GROUP, STEM_WALLS_GROUP];
     const members = new Set<string>();
     for (const group of studies) {
       const ids = Object.values(model.elements).filter(el => el.groupId === group).map(el => el.id);
@@ -2039,6 +2049,13 @@ describe("createShowcaseDemoModel", () => {
       expect(measured).not.toContain("g030-generic-proxy");
       expect(measured).not.toContain("g030-explicit-rtu");
     }
+    const inventory = model.elements["view-sched-walls"];
+    if (inventory?.kind !== "view" || !inventory.props?.scheduleV2) throw new Error("Missing A-103 wall schedule");
+    const paper = scheduleV2Paper(model, inventory.props.scheduleV2);
+    if (paper.kind !== "list") throw new Error("Expected A-103 wall rows");
+    const wallIds = paper.table.evaluated.elementIds.flat();
+    expect(wallIds.length).toBeGreaterThan(0);
+    expect(wallIds.filter(id => members.has(id))).toEqual([]);
     // The dedicated S-505 takeoff must still list each footing, including the stepped and joined examples.
     const local = model.elements[FOOTING_BODIES_SCHEDULE_VIEW];
     if (local?.kind !== "view" || !local.props?.scheduleV2) throw new Error("Missing S-505 schedule");
