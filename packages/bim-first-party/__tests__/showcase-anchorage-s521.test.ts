@@ -36,10 +36,10 @@ it("gives each assembly a 3D body from its bearing surface up to the rod tops", 
 it("reads both schedules live from the same elements", () => {
   const ctx = (viewId: string) => ({ viewId, revision: model.revision, registry: fieldProviderRegistry() });
   for (const [viewId, packDef] of [[ANCHORAGE_ROD_SCHEDULE_VIEW, ANCHOR_ROD_SCHEDULE], [ANCHORAGE_PLATE_SCHEDULE_VIEW, BASE_PLATE_SCHEDULE]] as const) {
-    // The pack's schedule lists every base plate in the model, S-526's designed plate too.
+    // The pack's schedule lists every base plate in the model, S-528's designed plate too.
     const all = evaluateScheduleV2(buildRowSet(model, packDef, ctx(viewId)), packDef).elementIds.flat();
     expect(all).toEqual(expect.arrayContaining([...ANCHORAGE_PLATE_IDS]));
-    // The schedule S-521 draws keeps S-526's study off it, as S-101 does with each study's footings.
+    // The schedule S-521 draws keeps S-528's study off it, as S-101 does with each study's footings.
     const view = model.elements[viewId];
     if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${viewId}`);
     const def = view.props.scheduleV2;

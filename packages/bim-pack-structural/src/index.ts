@@ -135,3 +135,5 @@ export { ANCHOR_GEOMETRY_RULE, ANCHOR_REVIEW_RULE } from "./pack";
 export * from "./plan-symbols";
 export { PAD_CALC_RECORD, SAVE_PAD_CALC, DELETE_PAD_CALC, PAD_CALC_RECORD_MAX_BYTES, PAD_CALC_RECORD_ROW, SAVE_PAD_CALC_COMMAND, DELETE_PAD_CALC_COMMAND, readPadCalcRecord, padCalcRecordFor, padCalcRecordCommand, padMethodologyOf, padCalcRecordId, type PadCalcRecord, type SavePadCalcCommand } from "./pad-calc-record";
 export { PAD_DESIGN_KEYS, PAD_SIZE_TYPE_PREFIX, PLATE_SIZE_TYPE_PREFIX, PadModelError, padApplyPlan, padGeometryDigest, padInputFromModel, padOrientationOf, padStaleOf, type FindElement, type PadApplyPlan, type PadApplyPlanSpec, type PadFromModelResult, type PadFromModelSpec, type PadPlannedCommand, type PadStaleResult } from "./pad-model";
+
+export * from "./foundation-types";

@@ -426,6 +426,54 @@ export default defineScript({
 });
 ```
 
+## Foundation types, type-based schedules and concrete quantity summary
+
+Defines pad types F5.0 and F5.0A (same plan, different thickness and bars), a continuous footing type and a pier type as element types of class struct.foundation_type, places footings and a pier that name them, and creates the tag style that prints the type mark. The Pad, Continuous, Pedestal and Pier schedules show one row per type; the Concrete Quantity Summary sums every placed instance.
+
+Run it: `npm run example -- foundation-types`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/foundation-types.ts`](../../packages/bim-script/examples/foundation-types.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Foundation types: one schedule row per construction type, however many footings, pedestals or piers name it.
+// A type is an element type that names the class "struct.foundation_type". Its mark, dimensions and reinforcement
+// are the engineer's entries and are kept exactly as typed; nothing is designed or completed. A footing that names
+// the type prints the type's mark on the plan, and a mark change reaches all of them. Concrete quantities sum every
+// placed footing, so the Concrete Quantity Summary counts instances, not types.
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+/** Kernel commands take plain millimetres. */
+const mm = (inches: number) => Math.round(units.in_(units.in(inches), "mm") * 1000) / 1000;
+const at = (xFt: number, yFt: number) => ({ x: mm((2600 + xFt) * 12), y: mm((1800 + yFt) * 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["component", "element_type"] },
+  parameters: {},
+  notes: { publicNote: "Demonstrate type-based foundation schedules on synthetic footings: F5.0 and its alternate F5.0A, one continuous footing and one pier." },
+  run(ctx) {
+    const level = building.level(ctx, { id: "EXAMPLE-FND-L1", name: "Foundation types example", elevation: units.ft(0) });
+    // F5.0 and its alternate F5.0A share a plan size and differ in thickness and bottom bars: two types, so two rows.
+    const f5 = building.foundationType(ctx, { id: "EXAMPLE-FND-F5", family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: '#6 @ 12" OC EW', bottomReinf: '#6 @ 12" OC EW' });
+    const f5a = building.duplicateFoundationType(ctx, f5.id);
+    // The copy is a new type with the next alternate mark: change it, then assign it. The original is untouched.
+    ctx.edit({ type: "set_element_values", elementIds: [f5a.id], values: { "struct.footing_thickness_mm": mm(24), "struct.fnd_bottom_reinf": '#7 @ 12" OC EW' } });
+    const cf = building.foundationType(ctx, { id: "EXAMPLE-FND-CF", family: "continuous", width: units.ft(3), thickness: units.in(18), topReinf: '#6 @ 12" T&B EW', bottomReinf: '#6 @ 12" T&B EW' });
+    const p1 = building.foundationType(ctx, { id: "EXAMPLE-FND-P1", family: "pier", width: units.in(24), penetration: units.ft(3), height: units.in(36), vertReinf: "(6) #6", ties: '#3 AT 12" OC' });
+    const footing = (id: string, x: number, y: number, wIn: number, dIn: number, typeId: string, classId = "struct.footing_pad") =>
+      ctx.edit({ type: "create_element", elementId: id, kind: "component", category: "footing", classId, levelId: level, typeId, placement: { kind: "point", position: at(x, y) }, size: { widthMm: mm(wIn), depthMm: mm(dIn) } });
+    footing("EXAMPLE-FND-A", 0, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-B", 12, 0, 60, 60, f5.id);
+    footing("EXAMPLE-FND-C", 24, 0, 60, 60, f5a.id);
+    footing("EXAMPLE-FND-S", 0, 14, 240, 36, cf.id, "struct.footing");
+    ctx.edit({ type: "create_element", elementId: "EXAMPLE-FND-PIER", kind: "component", category: "pedestal", classId: "struct.pedestal", levelId: level, typeId: p1.id, placement: { kind: "point", position: at(36, 0) }, size: { widthMm: mm(24), depthMm: mm(24) } });
+    // One tag style for every foundation element: the type's mark, or the mark typed on an element with no type.
+    ctx.edit({ type: "create_tag_style", styleId: "EXAMPLE-FND-TAG", name: "Foundation type mark", box: "none", lines: ["{fnd.tag_mark}"] });
+    ctx.report("Foundation types", { note: "Footings A and B print F5.0 and C prints F5.0A. Renaming the type F5.0 renames both tags. The Pad Footing Schedule has two rows for three footings." });
+    ctx.label("Define foundation types, place footings that name them and add the mark tag style");
+  },
+});
+```
+
 ## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. The legend reads the same type data; a slab concrete schedule can add the type column beside its quantities.
@@ -6304,6 +6352,55 @@ export default defineScript({
       documents.sheet(ctx, { id: sheetId, number: "G-165", name: "STATION 0 CODE REVIEW", discipline: "general" });
       ctx.edit({ type: "create_text_note", itemId, ownerId: sheetId, at: { x: 41, y: 58 }, width: 650, paragraphs });
     }
+  },
+});
+```
+
+## Station 0 exit width and conditional stair factors
+
+Two stairs with a day and event occupant scenario. One stair has an unverified riser, so its credited width stays unknown.
+
+Run it: `npm run example -- exit-width`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/exit-width.ts`](../../packages/bim-script/examples/exit-width.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Synthetic comparison only. Supply reviewed project criteria and verified measurements for real work. */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.stair"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Compare two synthetic stair exits without treating nominal widths as measured clear widths." });
+    const level = building.level(ctx, { name: "Level 1", elevation: mm(0) });
+    const topLevel = building.level(ctx, { name: "Station 0 trial floor", elevation: mm(3060), buildingStory: false });
+    const stair = (y: number) => building.stair(ctx, {
+      level, topLevel, risers: 18, width: mm(1200),
+      from: { x: mm(-15000), y: mm(y) }, to: { x: mm(-9900), y: mm(y) },
+    });
+    const a = stair(-15000);
+    const b = stair(-9000);
+    const reading = (value: number, verified: boolean) => ({ value: mm(value), verified, source: "Synthetic field log S-69" });
+    const review = checks.exitWidth(ctx, {
+      criteria: {
+        source: "Station 0 synthetic worksheet W-69", maxCreditShare: 0.5,
+        maxRise: mm(175), minRun: mm(270), qualifyingStairPerPerson: mm(7),
+        otherStairPerPerson: mm(9), levelPerPerson: mm(5.5),
+      },
+      exits: [
+        { id: a, kind: "stair", minimum: mm(1050), rise: reading(170, true), run: reading(300, true), clearWidth: reading(1130, true) },
+        { id: b, kind: "stair", minimum: mm(1050), rise: reading(170, false), run: reading(300, true), clearWidth: reading(1130, true) },
+      ],
+      scenarios: [
+        { name: "Day", occupants: 160, assigned: { [a]: 80, [b]: 80 } },
+        { name: "Event", occupants: 320, assigned: { [a]: 170, [b]: 150 } },
+      ],
+    });
+    ctx.report("Station 0 exit widths", review);
+    ctx.label("Review two stair exits with one unverified riser");
   },
 });
 ```
@@ -12606,6 +12703,117 @@ export default defineScript({
       fanDetail: { ok: fanQa.ok, items: fanQa.itemCount, notes: fanQa.noteCount, dims: fanQa.dimCount, issues: fanQa.issues },
     });
     ctx.label("Mechanical Details sheet M-501 (RTU curb & toilet exhaust fan)");
+  },
+});
+```
+
+## Save a typical detail and reuse it
+
+Draws a pad footing on a detail view, captures it as a reusable drawing definition with documents.captureDetailAssembly, and places the same drawing on a second detail view. A view that holds dimensions, tags or other content a reusable detail cannot carry is refused with the items named.
+
+Run it: `npm run example -- typical-detail-capture`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/typical-detail-capture.ts`](../../packages/bim-script/examples/typical-detail-capture.ts).
+
+```ts
+/**
+ * Save a drawn detail as a reusable drawing, then place it on another detail
+ * view. `documents.captureDetailAssembly` reads the drawing in local
+ * coordinates and refuses, naming the items, when the view holds something a
+ * reusable detail cannot carry. The editor's "Save as reusable detail" uses
+ * the same function, so a library detail and a scripted one are identical.
+ * `documents.detailAssemblyPreview` draws it as a picture without placing it.
+ */
+import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const pt = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const source = drafting.view(ctx, { name: "Typical pad footing", scale: 20, discipline: "structure" });
+    drafting.rect(ctx, { view: source, at: pt(2000, 1000), width: mm(900), height: mm(300), lineStyle: "hidden" });
+    drafting.rect(ctx, { view: source, at: pt(2200, 1300), width: mm(500), height: mm(500), lineStyle: "hidden" });
+
+    const captured = documents.captureDetailAssembly(ctx, source, {
+      id: "typ-pad-footing",
+      name: "Typical pad footing",
+      discipline: "structure",
+      category: "Footings",
+      defaultScale: 20,
+    });
+    if (!captured.ok || !captured.definition) throw new Error(captured.message ?? "Nothing was captured.");
+
+    const copy = drafting.view(ctx, { name: "Pad footing at grid B", scale: 20, discipline: "structure" });
+    const placed = documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: pt(0, 0) });
+    const picture = documents.detailAssemblyPreview(ctx, captured.definition);
+    ctx.report("Detail preview", { widthMm: picture.widthMm, heightMm: picture.heightMm });
+    ctx.label(`Captured ${captured.itemCount} items and placed ${placed.length} on a second view`);
+  },
+});
+```
+
+## Typical detail revisions
+
+Places a typical detail on a view with its library source recorded (item, scope, revision, hash), reads whether the copy is unchanged or was modified, then updates it to revision 2 with documents.updatePlacedDetail, which refuses to discard local changes unless replaceLocalChanges is true.
+
+Run it: `npm run example -- typical-detail-revision`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/typical-detail-revision.ts`](../../packages/bim-script/examples/typical-detail-revision.ts).
+
+```ts
+/**
+ * A placed typical detail remembers which library item and revision it was
+ * copied from, and whether it was changed here since. Updating to a newer
+ * revision is a deliberate edit: it replaces the copy's drawing in one step
+ * and refuses, naming what would be lost, when the copy was changed unless
+ * `replaceLocalChanges: true` says to replace those changes too.
+ * The library item itself is never read or changed by these functions.
+ */
+import { defineScript, units, documents, drafting } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+const FOOTING = {
+  id: "typ-footing",
+  name: "Typical pad footing",
+  discipline: "structure",
+  category: "Footings",
+  defaultScale: 20,
+  widthMm: 900,
+  heightMm: 300,
+  items: [
+    { id: "pad", kind: "rect", points: [{ x: 0, y: 0 }, { x: 900, y: 300 }] },
+    { id: "bars", kind: "line", points: [{ x: 60, y: 60 }, { x: 840, y: 60 }], lineStyle: { weight: "thin", pattern: "dashed" } },
+  ],
+} as const;
+// Revision 2 of the same detail: one more bar.
+const FOOTING_R2 = { ...FOOTING, items: [...FOOTING.items, { id: "bars-top", kind: "line", points: [{ x: 60, y: 240 }, { x: 840, y: 240 }], lineStyle: { weight: "thin", pattern: "dashed" } }] } as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: {},
+  parameters: {},
+  run(ctx) {
+    const rev1 = { itemId: "typ-footing", scope: "firm:local", scopeName: "My library", revision: 1, contentHash: `sha256:${"1".repeat(64)}` };
+    const rev2 = { ...rev1, revision: 2, contentHash: `sha256:${"2".repeat(64)}` };
+
+    const view = drafting.view(ctx, { name: "Pad footing at grid B", scale: 20, discipline: "structure" });
+    documents.placeDetailAssembly(ctx, view, FOOTING, { origin: { x: mm(0), y: mm(0) }, source: rev1 });
+    const placed = documents.placedDetailState(ctx, view);
+
+    // Draw on the copy: it no longer matches revision 1, and updating now refuses to discard that.
+    drafting.line(ctx, { view, from: { x: mm(0), y: mm(500) }, to: { x: mm(900), y: mm(500) }, lineStyle: "hidden" });
+    const edited = documents.placedDetailState(ctx, view);
+    let refused = "";
+    try {
+      documents.updatePlacedDetail(ctx, view, FOOTING_R2, rev2);
+    } catch (err) {
+      refused = err instanceof Error ? err.message : String(err);
+    }
+
+    documents.updatePlacedDetail(ctx, view, FOOTING_R2, rev2, { replaceLocalChanges: true });
+    const updated = documents.placedDetailState(ctx, view);
+    ctx.label(`${placed.state} -> ${edited.state} (${refused ? "update refused" : "no refusal"}) -> ${updated.state} at revision ${updated.source?.revision ?? "?"}`);
   },
 });
 ```

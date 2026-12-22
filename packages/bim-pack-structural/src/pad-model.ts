@@ -10,6 +10,8 @@ import {
   readAnchorAssembly,
   rectangularPattern,
 } from "./anchorage";
+import { statedFootingThicknessMm } from "./bodies";
+import { foundationFamilyOf, foundationDifferences, foundationTypeOf } from "./foundation-types";
 import { padDesignSizesOf, type PadAssemblyDetail } from "./pad-assembly";
 import type { PadFootingAssemblyInput } from "./pad-assembly-input";
 import { padCalcRecordCommand, type SavePadCalcCommand } from "./pad-calc-record";
@@ -77,6 +79,15 @@ function need(find: FindElement, id: string, what: string): BimElement {
   if (!el || !isLiveElement(el)) throw new PadModelError(`${what} ${id} is not in the model (or not in the script's reads).`);
   return el;
 }
+/** Supply only the named type to the same readers used by the drawing and the schedule.
+ * A partial script read must not silently substitute the drawing default or clone an unknown type. */
+function typeScope(find: FindElement, el: BimElement): Readonly<Record<string, BimElement>> {
+  const id = "typeId" in el ? el.typeId : undefined;
+  if (!id) return {};
+  const type = need(find, id, "Element type");
+  if (type.kind !== "element_type") throw new PadModelError(`Include element type ${id} in the model read.`);
+  return { [id]: type };
+}
 const isFooting = (el: BimElement): boolean => el.kind === "component" && ((el as { category?: string }).category === "footing" || (el as { classId?: string }).classId === "struct.footing_pad");
 
 /** The relative turn of the column on the footing as the calc's orientation: 0 when the column depth runs along the footing's x. */
@@ -139,7 +150,7 @@ export function padGeometryParts(find: FindElement, footingId: string, columnId:
   const colAt = col ? pointOf(col, "Column") : null;
   const ancAt = anc ? pointOf(anc, "Anchor assembly") : null;
   return {
-    footing: { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: sizeOf(ftg).x, d: sizeOf(ftg).y, t: num(ftg, "struct.footing_thickness_mm"), off: at.offsetMm ?? 0, bars: text(ftg, PAD_DESIGN_KEYS.bars) },
+    footing: { x: at.position.x, y: at.position.y, rot: at.rotationDeg ?? 0, w: sizeOf(ftg).x, d: sizeOf(ftg).y, t: statedFootingThicknessMm(typeScope(find, ftg), ftg), off: at.offsetMm ?? 0, bars: text(ftg, PAD_DESIGN_KEYS.bars) },
     column: col && colAt ? { id: col.id, level: colAt.levelId, off: colAt.offsetMm ?? 0, x: colAt.position.x, y: colAt.position.y, rot: colAt.rotationDeg ?? 0, section: text(col, "struct.section") } : null,
     anchors: a && ancAt ? { level: ancAt.levelId, support: a.supportId, column: a.columnId, rodMaterial: text(anc, ANCHOR_KEYS.rodMaterial), plateMaterial: text(anc, ANCHOR_KEYS.plateMaterial), x: ancAt.position.x, y: ancAt.position.y, rot: ancAt.rotationDeg ?? 0, off: ancAt.offsetMm ?? 0, w: mmOf(a.plateWidthMm), d: mmOf(a.plateDepthMm), t: mmOf(a.plateThicknessMm), hole: mmOf(a.holeDiameterMm), rod: mmOf(a.rodDiameterMm), emb: mmOf(a.rodEmbedmentMm), rods: a.rods ?? [], weld: num(anc, "struct.pad_design_weld_mm") } : null,
   };
@@ -198,13 +209,16 @@ export function padInputFromModel(find: FindElement, spec: PadFromModelSpec): Pa
     if (issue) throw new PadModelError(issue);
     footingRot = at.rotationDeg ?? 0;
     const size = sizeOf(ftg);
-    const tMm = num(ftg, "struct.footing_thickness_mm") ?? 457.2;
-    if (num(ftg, "struct.footing_thickness_mm") === null) notes.push(`Footing ${ftg.id} states no thickness; its 18 in. drawing default is used.`);
+    const scope = typeScope(find, ftg);
+    const type = foundationTypeOf(scope, ftg);
+    if (type && foundationFamilyOf(type) !== "pad") throw new PadModelError("The scheduled foundation is not an isolated pad.");
+    const tMm = statedFootingThicknessMm(scope, ftg);
+    if (tMm === null) notes.push(`Footing ${ftg.id} states no thickness. Supply a thickness to check it.`);
     if (lock) {
       if (footing.width_x === undefined) footing.width_x = toLarge(size.x);
       if (footing.width_y === undefined) footing.width_y = toLarge(size.y);
-      if (footing.thickness === undefined) footing.thickness = toSmall(tMm);
-      read.push(`footing ${ftg.id}: ${toLarge(size.x)} × ${toLarge(size.y)} ${si ? "m" : "ft"}, ${toSmall(tMm)} ${si ? "mm" : "in."} thick`);
+      if (footing.thickness === undefined && tMm !== null) footing.thickness = toSmall(tMm);
+      read.push(`footing ${ftg.id}: ${toLarge(size.x)} × ${toLarge(size.y)} ${si ? "m" : "ft"}, ${tMm === null ? "thickness unknown" : `${toSmall(tMm)} ${si ? "mm" : "in."} thick`}`);
       const bars = text(ftg, PAD_DESIGN_KEYS.bars);
       if (bars && footing.bars_x === undefined) {
         const m = /^x (\d+) (#\d+); y (\d+) (#\d+)$/.exec(bars);
@@ -323,6 +337,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
   let footingAt: { x: number; y: number; rot: number; w: number; d: number; off: number };
   let footingId: string;
   let footingTopOffset: number;
+  let scheduled = false;
   let levelId: string;
   /**
    * Resize in place by a type with the design's size. An element of another type takes a copy of that type
@@ -330,7 +345,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
    */
   const sizeType = (el: BimElement, prefix: string, w: number, d: number, role: string): string => {
     const prior = Reflect.get(el, "typeId");
-    const priorEl = typeof prior === "string" ? find(prior) : undefined;
+    const priorEl = typeof prior === "string" ? typeScope(find, el)[prior] : undefined;
     const priorName = priorEl ? Reflect.get(priorEl, "name") : undefined;
     const ours = typeof priorName === "string" && (priorName.startsWith(PAD_SIZE_TYPE_PREFIX) || priorName.startsWith(PLATE_SIZE_TYPE_PREFIX));
     const copyOf = priorEl && !ours ? priorEl : undefined;
@@ -365,7 +380,18 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     levelId = at.levelId;
     const size = sizeOf(ftg);
     let newSize = size;
-    if (Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5) {
+    const resize = Math.abs(size.x - widthMm) > 0.5 || Math.abs(size.y - depthMm) > 0.5;
+    const scope = typeScope(find, ftg);
+    const type = foundationTypeOf(scope, ftg);
+    if (type) {
+      const thickness = statedFootingThicknessMm(scope, ftg);
+      if (foundationFamilyOf(type) !== "pad" || resize || thickness === null || Math.abs(thickness - thicknessMm) > 0.001 || foundationDifferences(scope, ftg).length) {
+        throw new PadModelError("Assign a matching pad type in the foundation schedule first. A design cannot resize a shared type or copy its mark.");
+      }
+      scheduled = true;
+      written.push("Kept the scheduled pad type and its reinforcement notes. Compare the calculated bars with the schedule.");
+    }
+    if (resize) {
       if (spec.allowFootingResize === false) throw new PadModelError(`Footing ${ftg.id} is ${r1(size.x)} × ${r1(size.y)} mm and the design is ${r1(widthMm)} × ${r1(depthMm)} mm; resizing was not allowed.`);
       const typed = sizeType(ftg, PAD_SIZE_TYPE_PREFIX, widthMm, depthMm, "Footing");
       newSize = { x: r1(widthMm), y: r1(depthMm) };
@@ -479,7 +505,7 @@ export function padApplyPlan(find: FindElement, detail: PadAssemblyDetail, spec:
     type: "set_element_values",
     elementIds: [footingId],
     values: {
-      "struct.footing_thickness_mm": thicknessMm,
+      ...(!scheduled ? { "struct.footing_thickness_mm": thicknessMm } : {}),
       [PAD_DESIGN_KEYS.bars]: bars,
       [PAD_DESIGN_KEYS.designId]: detail.designId,
       [PAD_DESIGN_KEYS.revision]: detail.revision,

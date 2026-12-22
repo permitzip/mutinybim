@@ -54,28 +54,28 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.padFootingAssembly",
-    summary: "Design (mode \"auto\") or check (mode \"check\") one isolated pad footing under a steel W column on a base plate with four cast-in anchor rods, from engineer-supplied labelled service and strength reaction sets (compression or uplift, Vx, Vy, Mx, My, torsion kept together), runs the `struct.pad_footing_assembly` calc and returns its result. Imperial or SI (`units`). Checks: gross or net soil bearing with footing and soil weight and separate dead and live surcharge, sliding (friction, passive only when elected), uplift and overturning, punching on the plate's critical section, one-way shear and flexure both ways, minimum steel, spacing, development, rod head clearance; AISC J8 concrete bearing, DG1 plate thickness, rod clearances and plate edges, hole size, J2.4 minimum weld and weld strength; shear by friction or by the rods (never both); ACI 318-19 Chapter 17 steel tension and shear, breakout in tension and shear, pullout, side-face blowout, pryout and interaction, Table 17.9.2(a) spacing and edges and the OSHA 1926.755 four-rod and erection-load minimums even with no tension. In auto mode every value given is a lock (a manual override); the rest is sized: plan for bearing and stability, thickness for shear, punching and rod embedment, bars from the preference list, plate for bearing and fit, plate thickness, weld, rod diameter. Status: FAIL, INCOMPLETE INPUTS, UNSUPPORTED (base moment, torsion, uplift top bars, eccentric column, shear lug, non-W column, other rod layouts), UNVERIFIED (a method, table row or input such as catalogue column dimensions not yet confirmed) or PASS; never PASS with a missing, unsupported or unconfirmed check. `detail` holds the design, every check with demand, capacity, basis and evidence, the governing check, the auto-design log and a sha384 fingerprint. Read only.",
+    summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W column. Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
     signature: "padFootingAssembly(ctx: ScriptContext, input: PadFootingAssemblyInputSpec): PadFootingAssemblyResult",
     example: kitExampleSource("pad-footing-assembly"),
   },
   {
     name: "structural.padFootingAssemblyFromModel",
-    summary: "Build a `structural.padFootingAssembly` input from model elements: the column's section, its turn on the footing and any offset from the footing centre; with a footing (mode \"check\", the default then) its plan size, thickness and stored bars as locks; with an anchor assembly its plate, rod diameter, hole, 2 × 2 spacing and embedment (hef = embedment below the plate less the grout). Reactions, soil and materials come from `base`, the engineer's input, which wins over anything read. The gravity load path is not used for reactions. Read only. Include the column, footing and assembly ids in `reads.ids`.",
+    summary: "Build a structural.padFootingAssembly input from a centred column, rectangular footing and optional anchor assembly. Check mode reads plan size, type or instance thickness, bars, plate and rods. Supply reactions, soil and materials in base. Include the element ids and referenced types in reads.ids, or include element_type in reads.kinds with the required elements. Read only.",
     topics: ["structural", "pad footing", "base plate", "anchor rods", "model", "recheck", "from model", "input"],
     signature: "padFootingAssemblyFromModel(ctx: ScriptContext, spec: PadFootingFromModelSpec): PadFootingFromModelResult",
     example: kitExampleSource("pad-footing-assembly"),
   },
   {
     name: "structural.applyPadFootingAssembly",
-    summary: "Write a pad footing assembly result to the model: the footing's size and thickness and a bottom-bar note (no rebar elements), and a base plate assembly at the column (created, or updated with `anchorAssembly`) with the plate, holes, rods and embedment, linked to the column and the footing. Creates a footing under the column when none is given. An existing footing whose plan size changes is resized in place (it takes a `Pad footing size` element type with the design's width and depth) and keeps its id, values, anchor, supports, phases and group; it is refused when the footing has its own outline or another element type, or with `allowFootingResize: false`. Stores the run's design id, revision, status, fingerprint, calc version, a geometry digest and the chosen sizes (`struct.pad_design_sizes`) on the footing; writing a design never makes it pass, and any later edit makes it stale. It also stores the full calc record (`struct.pad_calc_record`: the whole input, every check's demand and capacity, governing check, unsupported and missing items, methodology, links and time; `storeRecord: false` skips it), which survives save and reopen. In the editor, select the footing and use Structural › Design pad footing…, or place the `struct.pad_footing_assembly` calc sheet on it: the sheet reads the stored record, rechecks the model as it is in check mode and marks the design STALE where the sizes changed.",
+    summary: "Write a calculated pad, bottom-bar note, linked base plate and rods. Omit footing to create one. An existing pad must support that column alone, with matching orientation and elevation. Include referenced types in the read. A scheduled foundation needs a matching pad type first. Check the calculated bars against the schedule. Set allowFootingResize to false to prevent resizing. The stored calculation keeps the original status and survives reopening unless storeRecord is false.",
     topics: ["structural", "pad footing", "base plate", "anchor rods", "apply", "write", "model", "editable results", "calc record", "save", "reopen", "persist", "resize in place", "editor dialog", "Design pad footing"],
     signature: "applyPadFootingAssembly(ctx: ScriptContext, spec: PadFootingApplySpec): PadFootingApplyResult",
     example: kitExampleSource("pad-footing-assembly"),
   },
   {
     name: "structural.padFootingAssemblyStale",
-    summary: "Whether the pad footing assembly design stored on a footing still matches the model: stale when the footing, its column or its anchor assembly changed since the design was written (geometry digest), or when `input` differs from the inputs it was run on (fingerprint). A stale design keeps no status: recheck it with `padFootingAssemblyFromModel` (mode \"check\") and `padFootingAssembly`. Read only.",
+    summary: "Compare the stored design with the footing, column and assembly. Include the footing type in the read. Supply input to check the saved inputs too. If stale, rebuild the input with padFootingAssemblyFromModel and recheck with padFootingAssembly. Read only.",
     topics: ["structural", "pad footing", "stale", "recheck", "fingerprint", "revision", "manual edit"],
     signature: "padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult",
     example: kitExampleSource("pad-footing-assembly"),
@@ -2090,6 +2090,15 @@ export interface BeamAnnotationSpec {
 export interface ColumnAnnotationSpec {
   readonly footing?: string | null; readonly basePlate?: string | null; readonly basePlateSize?: string | null; readonly note?: string | null; readonly gradeNote?: string | null;
 }
+export interface FoundationTypeSpec {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark?: string;
+  readonly width?: Measure; readonly depth?: Measure; readonly thickness?: Measure; readonly height?: Measure; readonly penetration?: Measure;
+  readonly topReinf?: string; readonly bottomReinf?: string; readonly vertReinf?: string; readonly ties?: string; readonly notes?: string; readonly id?: string;
+}
+export interface FoundationTypeProposal {
+  readonly family: "pad" | "continuous" | "pedestal" | "pier"; readonly mark: string; readonly values: Readonly<Record<string, string | number>>;
+  readonly instanceIds: readonly string[]; readonly currentMarks: readonly string[];
+}
 export interface StructuralAnnotationSpec {
   readonly notation?: "compact" | "legacy";
   readonly references?: readonly {
@@ -3785,6 +3794,57 @@ export interface PlaceDetailAssemblyOptions {
   readonly rotationDeg?: number;
   readonly idPrefix?: string;
   readonly detailGroup?: string;
+  /** Records which library item and revision this drawing was copied from (detail views only; scale 1, no rotation). */
+  readonly source?: DetailSourceInput;
+}
+/** Which library item and revision a placed detail was copied from. */
+export interface DetailSourceInput {
+  readonly itemId: string;
+  /** e.g. firm:local, project:7301. */
+  readonly scope: string;
+  readonly scopeName?: string;
+  readonly revision: number;
+  /** sha256:<hex> content hash of the library item at that revision. */
+  readonly contentHash: string;
+}
+export interface PlacedDetailState {
+  readonly state: "none" | "unchanged" | "modified";
+  readonly source?: DetailSourceInput & { readonly placedDigest: string };
+}
+export interface DetailAssemblyDef {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly description?: string;
+  readonly standardRef?: string;
+  readonly defaultScale?: number;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly items: readonly Readonly<Record<string, unknown>>[];
+}
+export interface CaptureDetailOptions {
+  readonly id: string;
+  readonly name: string;
+  readonly discipline: string;
+  readonly category: string;
+  readonly description?: string;
+  readonly standardRef?: string;
+  readonly defaultScale?: number;
+  readonly itemIds?: readonly string[];
+}
+export interface CapturedDetailAssembly {
+  readonly ok: boolean;
+  readonly definition?: DetailAssemblyDef;
+  readonly itemCount?: number;
+  readonly notices?: readonly string[];
+  readonly message?: string;
+  readonly unsupported?: readonly { readonly itemId: string; readonly shape: string; readonly message: string }[];
+}
+export interface DetailAssemblyPreviewResult {
+  readonly svg: string;
+  readonly widthMm: number;
+  readonly heightMm: number;
 }
 export type SheetContentEntryKind = "spec_sheet" | "standard_legend" | "detail_assembly";
 export interface SheetContentLibraryFilter {
@@ -3989,6 +4049,58 @@ export interface WhichChangedReport<T> {
   readonly summary: string;
 }
 /** Segments and fittings that reach no seed (orphans), split into segments and fittings. Ids sorted. */
+export interface ExitMeasurement {
+  readonly value: Measure;
+  readonly verified: boolean;
+  readonly source: string;
+}
+export interface ExitWidthSpec {
+  readonly criteria: {
+    readonly source: string;
+    readonly maxCreditShare: number;
+    readonly maxRise: Measure;
+    readonly minRun: Measure;
+    readonly qualifyingStairPerPerson: Measure;
+    readonly otherStairPerPerson: Measure;
+    readonly levelPerPerson: Measure;
+  };
+  readonly exits: readonly {
+    readonly id: string;
+    readonly kind: "stair" | "level";
+    readonly minimum: Measure;
+    readonly rise?: ExitMeasurement;
+    readonly run?: ExitMeasurement;
+    readonly clearWidth?: ExitMeasurement;
+  }[];
+  readonly scenarios: readonly {
+    readonly name: string;
+    readonly occupants: number;
+    readonly assigned: Readonly<Record<string, number>>;
+  }[];
+}
+export interface ExitWidthRow {
+  readonly id: string;
+  readonly assigned: number;
+  readonly factor: "qualifying stair" | "other stair" | "level" | "unknown";
+  readonly perPerson: Measure | null;
+  readonly minimum: Measure;
+  readonly demand: Measure | null;
+  readonly required: Measure | null;
+  readonly cap: Measure | null;
+  readonly credited: Measure | null;
+  readonly status: "unknown" | "shortfall" | "met";
+  readonly message: string;
+}
+export interface ExitWidthReport {
+  readonly source: string;
+  readonly scenarios: readonly {
+    readonly name: string;
+    readonly occupants: number;
+    readonly rows: readonly ExitWidthRow[];
+    readonly status: "unknown" | "shortfall" | "met";
+  }[];
+  readonly review: string;
+}
 export interface OrphanRunsReport { readonly system: string | null; readonly seeds: readonly string[]; readonly orphans: readonly string[]; readonly segments: readonly string[]; readonly fittings: readonly string[]; }
 /** checks.blockingInputs: one missing input and the results it holds back (firstIds: at most 10, in run order). */
 export interface BlockingInput { readonly input: string; readonly blocks: number; readonly blocksAll: boolean; readonly firstIds: readonly string[]; }

@@ -1767,6 +1767,41 @@ export default defineScript({
     topics: ["footing", "foundation", "pad footing", "pile cap", "footing loads", "footing schedule", "concrete", "structure"],
   },
   {
+    name: "building.foundationType",
+    summary: "Creates a foundation construction type (`family`: pad, continuous, pedestal or pier) with its `mark`, size and reinforcement exactly as typed, and returns `{ id, mark }`. A schedule row is one type however many footings name it. Leave `mark` out for the compact default (`F5.0` for a square pad, `CF5.0-2.5` for a strip, the next `PD#` or `P#`, the next free alternate such as `F5.0A` when taken); a mark another type already has is refused. `width` is a pad's length, a strip's width, a pedestal's width or a pier's diameter; `thickness` is a footing's depth; `height` and `penetration` are for pedestals and piers. Include element_type in reads.kinds to check marks. Omit undecided values.",
+    signature: "foundationType(ctx: ScriptContext, spec: FoundationTypeSpec): { readonly id: string; readonly mark: string }",
+    example: layout(`    const f5 = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18), topReinf: "(2) #5 T&B EW" });\n    const alt = building.duplicateFoundationType(ctx, f5.id);\n    ctx.report("Types", { first: f5.mark, alternate: alt.mark });`, "{ levels: true, kinds: [\"element_type\", \"component\"] }"),
+    topics: ["foundation type", "footing type", "pad footing schedule", "continuous footing schedule", "pier schedule", "pedestal schedule", "footing mark", "F5.0", "CF5.0-2.5", "top reinforcement", "bottom reinforcement", "alternate type", "concrete quantity summary", "struct.foundation_type", "structure"],
+  },
+  {
+    name: "building.assignFoundationType",
+    summary: "Gives footings, pedestals or piers a foundation type, so they print its mark and share its schedule row. Keeps existing dimensions. Types can supply missing dimensions. Add the Check field to see differences.",
+    signature: "assignFoundationType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string): void",
+    example: layout(`    const f = building.footing(ctx, { level: "L1", at: { x: units.ft(0), y: units.ft(0) }, width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });\n    const t = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });\n    building.assignFoundationType(ctx, f, t.id);`, "{ levels: true, kinds: [\"element_type\", \"component\"] }"),
+    topics: ["assign foundation type", "footing type", "foundation type", "footing mark", "structure"],
+  },
+  {
+    name: "building.duplicateFoundationType",
+    summary: "Copies a foundation type under the next alternate mark (F5.0 becomes F5.0A, then F5.0B) and returns `{ id, mark }`. The original and the elements that name it are unchanged; change the copy, then assign it.",
+    signature: "duplicateFoundationType(ctx: ScriptContext, typeId: string): { readonly id: string; readonly mark: string }",
+    example: layout(`    const f5 = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });\n    const alt = building.duplicateFoundationType(ctx, f5.id);`, "{ levels: true, kinds: [\"element_type\", \"component\"] }"),
+    topics: ["duplicate foundation type", "alternate footing type", "F5.0A", "foundation type", "structure"],
+  },
+  {
+    name: "building.renameFoundationType",
+    summary: "Renames a foundation type's mark. Every plan tag that reads the type follows. A mark another type of the same schedule already has is refused.",
+    signature: "renameFoundationType(ctx: ScriptContext, typeId: string, mark: string): void",
+    example: layout(`    const t = building.foundationType(ctx, { family: "pad", width: units.ft(5), depth: units.ft(5), thickness: units.in(18) });\n    building.renameFoundationType(ctx, t.id, "F5.5");`, "{ levels: true, kinds: [\"element_type\", \"component\"] }"),
+    topics: ["rename foundation type", "footing mark", "foundation type", "structure"],
+  },
+  {
+    name: "building.previewFoundationTypes",
+    summary: "Reads the model and returns the foundation types its untyped footings, pedestals and piers would get (mark, family, size, the marks they print today and the elements). Include component and element_type in reads.kinds. Preview only.",
+    signature: "previewFoundationTypes(ctx: ScriptContext): readonly FoundationTypeProposal[]",
+    example: layout(`    const proposals = building.previewFoundationTypes(ctx);\n    ctx.report("Proposed types", { count: proposals.length });`, "{ all: true }"),
+    topics: ["preview foundation types", "migrate footing marks", "legacy footing marks", "foundation type", "structure"],
+  },
+  {
     name: "building.joinFootings",
     summary: "Joins two or more footings into one whose footprint is the exact union of theirs (an L stays an L, never a bounding rectangle). Explicit only: footings that overlap are never merged on their own, and a join states nothing about structural continuity. Tops must match within `tolerance` (default 1 mm, at most 50 mm). Footings of the same thickness join into one thickness. Footings of different thickness at the same top join into ONE footing with a stepped bottom (`struct.footing_steps`): each depth covers the area that is at least that deep, the overlap is counted once at the deeper depth, depths within the tolerance are one depth, and a deeper stretch that would enclose a hole is refused; section, 3D, schedule and takeoff follow the steps, and no single thickness is invented. A different class, type or material refuses unless `onConflict: \"keepSurvivor\"`, which keeps the survivor's and lists what it overrode. Tags and dimensions on a footing that goes away: `annotations: \"retarget\"` (default) moves each tag to the survivor (it then reads the survivor's mark, and the result says so) and each dimension reference whose footing has the survivor's very same position, and refuses, naming each and changing nothing, when any other can't be kept truthfully; `\"drop\"` also deletes just those; `\"detach\"` leaves them orphaned in place; `\"refuse\"` refuses if there are any. Footings that don't overlap or share an edge, meet only at a corner, or would enclose a hole are refused. The survivor (the first, or `survivor`) keeps its id, mark, type, class, material and schedule row; the others are deleted, their marks recorded in `struct.footing_joined_from`, and undo restores them. Release linked cuts first with `building.unbuttFooting`. Read `levels`, `component`, `drawing_item` and `dimension`, plus `view` and `sheet` for annotation owners. Returns `{ id, absorbed, areaMm2, volumeMm3, corners, depthsMm, overridden, droppedAnnotations, retargetedAnnotations, detachedAnnotations }`; the volume counts the concrete once. A footing with a stepped bottom exports to IFC as stacked solids and comes back linked, not native.",
     signature: "joinFootings(ctx: ScriptContext, spec: { readonly footings: readonly string[]; readonly survivor?: string; readonly tolerance?: Measure; readonly onConflict?: \"refuse\" | \"keepSurvivor\"; readonly annotations?: \"retarget\" | \"refuse\" | \"drop\" | \"detach\" }): { id: string; absorbed: string[]; areaMm2: number; volumeMm3: number; corners: number; depthsMm: number[]; overridden: string[]; droppedAnnotations: string[]; retargetedAnnotations: { id: string; kind: \"tag\" | \"dimension\"; from: string; to: string; note?: string }[]; detachedAnnotations: string[] }",
@@ -3849,6 +3884,13 @@ export default defineScript({
     topics: ["connector disposition", "connectorDispositions", "open_as_designed", "future port", "free connector", "unconnected port"],
   },
   {
+    name: "checks.exitWidth",
+    summary: "Compare assigned occupants per exit with supplied width factors, physical minima and a per-exit credit cap. Include architecture.stair in reads.kinds. Give each stair its native id and supply verified rise, run and clear width with sources. A verified width below the physical minimum gets zero credit. Otherwise missing evidence leaves credited width unknown. A proven shortfall still counts, including assignments above the permitted share. Factors are lengths per person. Supply the criteria source and maxCreditShare as a fraction of total demand. Needs licensed review.",
+    signature: "exitWidth(ctx: ScriptContext, spec: ExitWidthSpec): ExitWidthReport",
+    example: kitExampleSource("exit-width"),
+    topics: ["exit width", "egress width", "stair factors", "occupant scenarios", "per exit cap", "credited width", "verified rise and run"],
+  },
+  {
     name: "checks.floorFinishCoverage",
     summary: "Find gaps in a floor finish before staging edits. Give target { roomId } for a saved room or closed space, or { zone: { levelId, outline, offset? } } for an open plan. List only known finish pieces from one phase in finishIds. Supports flat arch.slab finish slabs and floor_finish components with a saved top area on the same level and plane. The zone offset defaults to zero above its level. No slab selection, phase filtering or box fallback. Supply implicitly closed PlanPoint rings for the zone and optional exclusions such as a stair opening. The check preserves saved holes, counts overlaps once, and reports disjoint uncovered polygons and areas. Pass if total uncovered area is within tolerance (default 1 mm² for numerical noise), fail otherwise. The area tolerance never changes the floor plane. Missing reads, slopes, hosted cuts or invalid geometry return not_verified with a reason. Read the IDs, all levels and registered cutter kinds. Limit 64 finish IDs, 64 exclusions, 512 corners in total, 2048 sweep lines and 128 gap pieces.",
     signature: "floorFinishCoverage(ctx: ScriptContext, spec: FloorFinishCoverageSpec): FloorFinishCoverage",
@@ -4379,9 +4421,43 @@ export default defineScript({
     topics: ["detail assemblies", "standard details", "smacna"],
   },
   {
+    name: "documents.captureDetailAssembly",
+    summary: "Reads a drawn detail view as a reusable drawing definition; refuses, naming the items, when it holds something a reusable detail can't carry.",
+    signature: "captureDetailAssembly(ctx: ScriptContext, viewRef: string, opts: CaptureDetailOptions): CapturedDetailAssembly",
+    example: layout(`    const source = drafting.view(ctx, { name: "Typical footing", scale: 20, discipline: "structure" });\n    drafting.rect(ctx, { view: source, at: { x: units.mm(0), y: units.mm(0) }, width: units.mm(600), height: units.mm(300), lineStyle: "hidden" });\n    const captured = documents.captureDetailAssembly(ctx, source, { id: "typ-footing", name: "Typical footing", discipline: "structure", category: "Footings" });\n    if (!captured.ok || !captured.definition) throw new Error(captured.message ?? "Nothing captured");\n    const copy = drafting.view(ctx, { name: "Footing copy", scale: 20, discipline: "structure" });\n    documents.placeDetailAssembly(ctx, copy, captured.definition, { origin: { x: units.mm(100), y: units.mm(100) } });`),
+    topics: ["capture detail", "save detail", "reusable detail", "typical detail", "detail library"],
+  },
+  {
+    name: "documents.detailAssemblyPreview",
+    summary: "Draws a detail (a registered assembly id or a whole drawing) as an SVG picture without placing it.",
+    signature: "detailAssemblyPreview(ctx: ScriptContext, assembly: string | DetailAssemblyDef): DetailAssemblyPreviewResult",
+    example: layout(`    const first = documents.detailAssemblies(ctx)[0];
+    if (first) {
+      const picture = documents.detailAssemblyPreview(ctx, first.id);
+      ctx.report("Detail preview", { name: first.name, widthMm: picture.widthMm, heightMm: picture.heightMm });
+    } else {
+      ctx.report("Detail preview", "No detail assemblies are registered.");
+    }`),
+    topics: ["preview detail", "detail picture", "detail svg", "detail library"],
+  },
+  {
+    name: "documents.placedDetailState",
+    summary: "Says whether a detail view still matches the library drawing it was placed from (none, unchanged, modified) and which item and revision that was.",
+    signature: "placedDetailState(ctx: ScriptContext, viewRef: string): PlacedDetailState",
+    example: layout(`    const view = documents.detailView(ctx, { name: "Footing at grid B", scale: 20 });\n    const mark = documents.placedDetailState(ctx, view);\n    ctx.label(mark.state === "none" ? "Not placed from a library item" : \`Placed from revision \${mark.source?.revision}, \${mark.state}\`);`),
+    topics: ["detail revision", "library revision", "detail provenance", "modified detail", "detail source"],
+  },
+  {
+    name: "documents.updatePlacedDetail",
+    summary: "Replaces a placed detail's drawing with a newer definition and moves its recorded source, as one edit; refuses to discard local changes unless told to.",
+    signature: "updatePlacedDetail(ctx: ScriptContext, viewRef: string, definition: DetailAssemblyDef, source: DetailSourceInput, opts?: { replaceLocalChanges?: boolean }): { itemCount: number }",
+    example: layout(`    const source = { itemId: "typ-footing", scope: "firm:local", revision: 1, contentHash: "sha256:" + "1".repeat(64) };\n    const view = drafting.view(ctx, { name: "Footing at grid B", scale: 20, discipline: "structure" });\n    const drawing = { id: "typ-footing", name: "Typical footing", discipline: "structure", category: "Footings", widthMm: 600, heightMm: 300, items: [{ id: "pad", kind: "rect", points: [{ x: 0, y: 0 }, { x: 600, y: 300 }] }] };\n    documents.placeDetailAssembly(ctx, view, drawing, { source });\n    documents.updatePlacedDetail(ctx, view, drawing, { ...source, revision: 2, contentHash: "sha256:" + "2".repeat(64) });`),
+    topics: ["update detail", "newer revision", "detail library update"],
+  },
+  {
     name: "documents.placeDetailAssembly",
     summary: "Expands a registered 2D detail assembly onto a detail view or sheet; returns item ids.",
-    signature: "placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assemblyId: string, opts?: PlaceDetailAssemblyOptions): readonly string[]",
+    signature: "placeDetailAssembly(ctx: ScriptContext, ownerRef: string, assembly: string | DetailAssemblyDef, opts?: PlaceDetailAssemblyOptions): readonly string[]",
     example: layout(`    const view = documents.detailView(ctx, { name: "Duct Takeoff Detail", scale: 12 });\n    const first = documents.detailAssemblies(ctx)[0];\n    if (first) documents.placeDetailAssembly(ctx, view, first.id, { origin: { x: units.mm(0), y: units.mm(0) } });`),
     topics: ["place detail assembly", "detail assembly", "standard detail"],
   },

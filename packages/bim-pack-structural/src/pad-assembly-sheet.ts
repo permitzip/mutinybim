@@ -1,4 +1,5 @@
 import type { CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
+import { statedFootingThicknessMm } from "./bodies";
 import { padStaleOf } from "./pad-model";
 import { padCalcRecordFor } from "./pad-calc-record";
 import { unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
@@ -63,7 +64,7 @@ export function padAssemblySheetSpec(model: ModelState, request: { readonly subj
   const size = (ftg as { size?: { x?: unknown; y?: unknown } }).size;
   const mx = positive(size?.x);
   const my = positive(size?.y);
-  const mt = positive(valueOf(ftg, "struct.footing_thickness_mm"));
+  const mt = statedFootingThicknessMm(model.elements, ftg);
   const gaps: string[] = [];
   if (mx === null || my === null) gaps.push(`${ftg.id} has no plan size.`);
   if (mt === null) gaps.push(`${ftg.id} has no stated thickness (struct.footing_thickness_mm).`);

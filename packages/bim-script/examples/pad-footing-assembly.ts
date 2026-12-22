@@ -20,9 +20,8 @@
  *    picked from #5 to #9, the plate grown to fit the rods, its thickness
  *    set by Design Guide 1. Moment and shear sections are at the column face
  *    with λs applied (Tekla Structural Designer 2026 US; `code` switches to
- *    the ACI 318-19 13.2.7 plate-midway section). The status is PASS only when
- *    every check passes, every method used is confirmed against its source and
- *    no input is missing.
+ *    the ACI 318-19 13.2.7 plate-midway section). The status stays UNVERIFIED.
+ *    Check the weld and foundation under the erection load separately.
  * 2. Apply (`structural.applyPadFootingAssembly`): a footing under the column
  *    and a base plate assembly with the rods, linked to both; the run's
  *    status, fingerprint and a geometry digest are stored on the footing, and
