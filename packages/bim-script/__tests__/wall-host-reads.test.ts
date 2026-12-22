@@ -46,8 +46,8 @@ it("keeps a wall-mounted sleeve seated between two room outlines and catches a l
 
 it("keeps a real wall clash until a cut fits the sleeve and leaves unrelated walls and cuts out", () => {
   const m = fixture();
-  const read = () => sliceModel(m.head, { ids: ["sleeve"] });
-  const hard = () => evaluateClashes(sliceAsModel(read()), { types: ["hard"] }).map(f => [f.rule, [...f.elementIds].sort()]);
+  const read = (reads: ScriptReads = { ids: ["sleeve"] }) => sliceModel(m.head, reads, ["partition", "sleeve"]);
+  const hard = (reads?: ScriptReads) => evaluateClashes(sliceAsModel(read(reads)), { types: ["hard"] }).map(f => [f.rule, [...f.elementIds].sort()]);
   expect(hard()).toEqual([["clash-hard", ["partition", "sleeve"]]]);
   m.ok({ type: "create_element", kind: "wall", elementId: "other", levelId: "L2",
     placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { heightMm: 3000, thicknessMm: 100 } });
@@ -56,7 +56,22 @@ it("keeps a real wall clash until a cut fits the sleeve and leaves unrelated wal
       side: 1, size: { widthMm: 250, heightMm: 200 }, values: { [OPENING_SILL_KEY]: 1950 } });
   }
   expect(Object.keys(read().elements).sort()).toEqual(["L1", "partition", "partition-cut", "sample.sleeve", "sleeve"]);
-  expect(hard()).toEqual([]);
+  const variants: ScriptReads[] = [
+    { ids: ["sleeve"] }, { ids: ["sleeve", "partition"] }, { ids: "selection" },
+    { ids: ["partition", "partition-cut", "sleeve"] }, { kinds: ["part", "wall"] },
+  ];
+  const full = hard({ all: true });
+  expect(full).toEqual([]);
+  for (const reads of variants) {
+    expect(read(reads).elements["partition-cut"]).toBeDefined();
+    expect(read(reads).elements["other-cut"]).toBeUndefined();
+    expect(hard(reads)).toEqual(full);
+  }
+  expect(read({ kinds: ["part", "wall"] }).elements.L2).toBeDefined();
+  m.ok({ type: "delete_elements", ids: ["partition-cut"], policy: "disconnect" });
+  for (const reads of variants) {
+    expect(hard(reads)).toEqual([["clash-hard", ["partition", "sleeve"]]]);
+  }
 });
 
 it("still reports a missing wall host", async () => {

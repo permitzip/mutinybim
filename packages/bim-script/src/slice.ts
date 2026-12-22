@@ -486,23 +486,13 @@ export function sliceModel(
     reads.kinds?.includes("run_segment") ||
     reads.kinds?.includes("run_fitting") ||
     Object.values(elements).some((e) => e.kind === "part" || e.kind === "run_segment" || e.kind === "run_fitting");
+  const wallHosts = new Set<string>();
   if (hydratePartTypes) {
     const addPartAndDeps = (part: PartInstance) => {
       elements[part.id] = part;
       const pt = model.elements[part.typeId];
       if (pt?.kind === "part_type" && !elements[pt.id]) elements[pt.id] = pt;
-      // Without its wall a seated part looks orphaned. Bring the wall's cuts
-      // too, or a sleeve in an opening would appear to hit a solid wall.
-      if (part.host?.kind === "wall_face" && !elements[part.host.elementId]) {
-        const wall = model.elements[part.host.elementId];
-        if (isLiveElement(wall) && wall.kind === "wall") {
-          elements[wall.id] = wall;
-          for (const id of hostedIds(model.elements, wall.id)) {
-            const cut = model.elements[id];
-            if (isLiveElement(cut) && cutsWall(cut.kind)) elements[id] = cut;
-          }
-        }
-      }
+      if (!whole && part.host?.kind === "wall_face") wallHosts.add(part.host.elementId);
       for (const linkId of Object.values(part.served ?? {})) {
         const link = model.elements[linkId];
         if (link?.kind === "service_link" && !elements[link.id]) elements[link.id] = link;
@@ -536,6 +526,17 @@ export function sliceModel(
       } else if (el.kind === "run_fitting") {
         for (const p of el.ports) if (p.link) addNeighbor(p.link.elementId);
       }
+    }
+  }
+  // A wall may already be selected by id or kind without its cuts. Resolve each
+  // host once, including hosts of parts discovered through run connections.
+  for (const wallId of wallHosts) {
+    const wall = model.elements[wallId];
+    if (!isLiveElement(wall) || wall.kind !== "wall") continue;
+    elements[wallId] = wall;
+    for (const id of hostedIds(model.elements, wallId)) {
+      const cut = model.elements[id];
+      if (isLiveElement(cut) && cutsWall(cut.kind)) elements[id] = cut;
     }
   }
   // Walk explicit references even across storeys. A levels catalogue alone
@@ -604,9 +605,13 @@ export function sliceModel(
       if (!stair?.topLevelId) implicitTop = true;
       if (stair?.arrivalSlabId && !model.elements[stair.arrivalSlabId]) missingArrivalSlabs.add(stair.arrivalSlabId);
     }
-    if (el.kind === "wall" && el.endAttachments) {
+    // In a wall-host review, other selected walls must stay on their own
+    // floors or a wall upstairs can appear to intersect the part downstairs.
+    if (el.kind === "wall" && (wallHosts.size > 0 || el.endAttachments)) {
       const level = elementLevel(model.elements, el);
-      if (level) elements[level.id] = level;
+      if (level && isLiveElement(level)) elements[level.id] = level;
+    }
+    if (el.kind === "wall" && el.endAttachments) {
       for (const attachment of [el.endAttachments.start, el.endAttachments.end]) {
         if (!attachment) continue;
         const target = model.elements[attachment.wallId];
