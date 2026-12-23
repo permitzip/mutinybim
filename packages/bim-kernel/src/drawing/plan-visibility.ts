@@ -174,7 +174,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   }
   const covers = [...classesHiddenAboveCut().covers];
   const above = view.viewType === "floor_plan" && props.level && covers.length > 0 ? standsAboveCut(model, view) : null;
-  // Only a generic model nobody classed: a light or a diffuser overhead belongs on the plan.
+  // Only a generic model nobody classed: a part of any other category overhead belongs on the plan.
   const unclassed = above ? elements.filter((e) => {
     const el = e.drawn && e.kind === "part" ? model.elements[e.id] : undefined;
     return el !== undefined && elementClass(model.elements, el) === PART_CATEGORY_CLASSES.generic && above(el);

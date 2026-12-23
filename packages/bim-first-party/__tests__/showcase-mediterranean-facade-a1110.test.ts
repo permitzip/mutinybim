@@ -48,12 +48,13 @@ it("leaves the roof out of the floor plan cut under it, and draws it in the roof
 });
 
 it("leaves the skylight and the conductor head out with the roof, and keeps the downspout the cut passes through", () => {
-  const shown = (viewId: string) => {
+  const shown = (id: string) => {
+    const viewId = asElementId(id);
     const listed = visibleViewLevelElements(model, model.elements[viewId] as ViewElement).map((e) => e.id);
     const printed = buildViewScene(model, viewId).scene.primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
     const parts = [["SK-1", MEDITERRANEAN_IDS.skylight], ["CH-1", MEDITERRANEAN_IDS.conductorHead], ["DS-1", MEDITERRANEAN_IDS.downspout]] as const;
-    for (const [mark, id] of parts) expect(printed.includes(mark)).toBe(listed.includes(id));
-    return parts.filter(([, id]) => listed.includes(id)).map(([mark]) => mark);
+    for (const [mark, partId] of parts) expect(printed.includes(mark)).toBe(listed.includes(asElementId(partId)));
+    return parts.filter(([, partId]) => listed.includes(asElementId(partId))).map(([mark]) => mark);
   };
   expect(shown(MEDITERRANEAN_VIEWS.plan)).toEqual(["DS-1"]);
   expect(shown(MEDITERRANEAN_VIEWS.roofPlan)).toEqual(["SK-1", "CH-1", "DS-1"]);
