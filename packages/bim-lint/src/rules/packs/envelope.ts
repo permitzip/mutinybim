@@ -655,7 +655,7 @@ export const envelopeRules: readonly RuleDef[] = [
   },
   {
     id: "envelope-missing-thermal-data",
-    version: 1,
+    version: 2,
     pack: "coordination",
     severity: "warning",
     title: "An exterior wall, ground/top slab, or exterior opening is missing typed thermal assembly data",
