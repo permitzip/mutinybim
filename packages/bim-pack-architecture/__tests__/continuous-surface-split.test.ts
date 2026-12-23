@@ -202,6 +202,15 @@ describe("continuous surface split advisory", () => {
     }))).toEqual([]);
   });
 
+  it("reviews ordinary walls but skips storefronts, whose bars and glass replace the layered body", () => {
+    const pair = (wallFunction: string) => check(model(
+      { type: "create_element_type", typeId: "wall-type", name: "Wall", forKinds: ["wall"], values: { ...gypsum, "architecture.wall_function": wallFunction } },
+      ...[first, second].map(w => ({ ...w, typeId: "wall-type", values: {} })),
+    ));
+    expect(pair("INTERIOR")).toHaveLength(1);
+    expect(pair("CURTAIN")).toEqual([]);
+  });
+
   it("finds slanted seams whose corners were rounded to the saved 0.001 mm grid, but no real bend or gap", () => {
     const at = (t: number, dy = 0) => ({ x: 5000 * t, y: 3000 * t + dy });
     const slanted = (id: string, from: number, to: number, dy = 0): Create =>
