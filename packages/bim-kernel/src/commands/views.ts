@@ -18,7 +18,7 @@ import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
 import { PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
-import { viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
+import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
 import { SCHEDULE_AUTO_COUNT_FEATURE } from "../schedules/definition";
 import { SCHEDULES_LIST_FILTERS_FEATURE, isListFilter, listFilterValues, singleFilterValue } from "../schedules/filter-list";
@@ -40,6 +40,7 @@ import {
   HIDE_DRAFTING,
   KNOWN_VIEW_TEMPLATE_KERNEL_KEYS,
   bakeResolvedTemplateProps,
+  resolveViewProps,
   partitionHideDrafting,
   sheetPaperSize,
   SCHEDULE_CATEGORIES,
@@ -2076,7 +2077,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
             fail(`View template "${tpl.name}" does not apply to ${command.viewType} views.`, [command.viewId, tpl.id]);
           }
         }
-        const props = withCanonicalLevel(model, defaultViewProps(command.viewType, command.props));
+        const given = withCanonicalLevel(model, defaultViewProps(command.viewType, command.props));
+        const props: ViewProps = { ...given, ...newViewGraphicsHints(command.viewType, resolveViewProps(model.elements, { props: given }).props) };
         checkProps(command.viewType, props, command.viewId, unitSystemOf(model));
         if (props.viewTemplateId) checkProps(command.viewType, bakeResolvedTemplateProps(model.elements, { viewType: command.viewType, props }), command.viewId, unitSystemOf(model));
         uniqueViewName(docs(), command.name, null);
@@ -2202,6 +2204,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (view.viewType === "profile" && command.props.profile && command.props.scale === undefined && props.scale !== view.props?.scale) {
           authored.push({ elementId: view.id, field: F.prop("scale"), value: canonicalJson(props.scale) });
         }
+        // Browser filing never changes the drawing window. Recomputing a placed
+        // frame here would move a live table whose rows grew since placement.
+        if (!command.crop && writtenPropKeys.size > 0 && [...writtenPropKeys].every(key => key === "browserGroup" || key === "sortOrder")) break;
         // The window a live diagram fills is what it draws from the model now, not just its own drafting.
         const items = viewContentItems(model, view);
         const syncedScale =

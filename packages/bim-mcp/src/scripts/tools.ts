@@ -1717,7 +1717,10 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant with this text: ${JSON.stringify(action.body)}`;
   }
   if (action.action === "merge_into") {
-    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
+    const group = action.resolutions?.find(r => "elementIds" in r);
+    const count = group?.elementIds.length ?? 0;
+    const keep = group ? `. Keep ${count} listed target ${count === 1 ? "record" : "records"} and accept the whole source revision. Omitted changes will not return in the next merge` : "";
+    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
     return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}`;
@@ -2346,7 +2349,8 @@ async function staleIdsSince(session: AgentSession, proposal: ApprovalProposal, 
  * and an answer to an outdated preview decides nothing. It says
  * `stale_preview` with both revisions, so the agent previews again instead
  * of telling the person they declined. A disjoint move stays approvable on
- * the page, so a "no" then is the person's decline.
+ * the page, so a "no" then is the person's decline. A host that stops waiting
+ * because its request went stale (`outdated`) gets the same answer.
  */
 async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, proposal: ApprovalProposal, deniedBody = {}, fresh?: GateFreshness, approved?: { by?: string }): Promise<ToolResult | null> {
   const approvals = gateFor(helpers.approvals, { exportsFiles: Boolean(proposal.exportDetails?.length), changesBranchApprovals: Boolean(proposal.changesBranchApprovals) });
@@ -2357,7 +2361,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
     if (approved) approved.by = decision.by;
     return null;
   }
-  if (fresh && decision.declined && !decision.reviewFeedback) {
+  if (fresh && (decision.declined || decision.outdated) && !decision.reviewFeedback) {
     const { base, target } = fresh;
     try {
       const { now, hit } = await helpers.withModel(extra, target, async (session) => {
@@ -2384,7 +2388,7 @@ async function gate(helpers: ScriptToolHost, server: McpServer, extra: unknown, 
       // Access may have ended. Keep the original decision and reveal no information about the model.
     }
   }
-  return json({ status: decision.reviewFeedback ? "revision_requested" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
+  return json({ status: decision.reviewFeedback ? "revision_requested" : decision.outdated ? "stale_preview" : "not_approved", message: decision.message, nothing_changed: true, ...(decision.reviewFeedback ? { review_feedback: decision.reviewFeedback } : {}), ...deniedBody });
 }
 
 const NO_ANALYSIS_RUNNER_WORDS = "This host does not configure external simulation workers (`runAnalyses` is unavailable).";
