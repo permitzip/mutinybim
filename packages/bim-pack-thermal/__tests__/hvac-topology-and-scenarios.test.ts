@@ -599,6 +599,25 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(ideal.summary.simulationControlOverrides.do_system_sizing_calculation).toBe("No");
   });
 
+  it("reports just the ideal systems' share of design outdoor air in a mixed model", () => {
+    const base = freshShowcase("hybrid-outdoor-air");
+    const { zones, levelId } = zoneInputsFromShowcase(base, 1);
+    const model = withAddedElements(withoutExistingHvac(base), [
+      makePartType("unit-type", { familyName: "Packaged Terminal Heat Pump", typeName: "PTHP", category: "mechanical_equipment" }),
+      makePart("unit", "unit-type", levelId, "PTHP-1", { x: 0, y: 0 }, { space_id: zones[0]!.spaceId }),
+    ]);
+    const mixed = compileModelToEpJson(model, { hvacMode: "auto" });
+    expect(mixed.hvacTopology?.mode).toBe("hybrid");
+    const otherRooms = [...mixed.designOutdoorAir].filter(([id]) => id !== zones[0]!.spaceId);
+    const flow = otherRooms.reduce((sum, [, oa]) => sum + oa.m3PerS, 0);
+    expect(flow).toBeGreaterThan(0);
+    expect(mixed.warnings[0]).toContain(`Ideal loads include ${Math.round(flow * 1e6) / 1e6} m³/s of design outdoor air`);
+    expect(mixed.warnings[0]).not.toContain(zones[0]!.zoneName);
+    const disabled = compileModelToEpJson(model, { hvacMode: "auto", hvacOptions: { includeIdealLoadsFallback: false } });
+    expect(disabled.warnings.join(" ")).not.toContain("Ideal loads include");
+    expect(compileModelToEpJson(model).warnings.join(" ")).not.toContain("Ideal loads include");
+  });
+
   it("merges the compiled HVAC topology into the compileModelToEpJson document (auto mode) and keeps every zone equipped", () => {
     const showcase = freshShowcase("hvac-merge-regression");
     const auto = compileModelToEpJson(showcase, { hvacMode: "auto" });

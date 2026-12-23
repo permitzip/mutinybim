@@ -1602,6 +1602,25 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       })
     : undefined;
   if (hvacCompiled) {
+    // IdealLoads reads the zone's own DSOA even when other rooms have real equipment.
+    // Put this ahead of per-surface notices so a capped script report retains the warning.
+    if (hvacCompiled.summary.mode === "hybrid") {
+      let fallbackM3PerS = 0;
+      const names: string[] = [];
+      for (const zone of hvacCompiled.summary.zoneEquipments) {
+        if (zone.equipmentKind !== "ideal_loads") continue;
+        const flow = designOutdoorAir.get(zone.spaceId)?.m3PerS ?? 0;
+        if (flow <= 0) continue;
+        fallbackM3PerS += flow;
+        names.push(zone.zoneName);
+      }
+      if (names.length > 0) {
+        const rooms = names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
+        warnings.unshift(
+          `Ideal loads include ${roundN(fallbackM3PerS, 6)} m³/s of design outdoor air for ${rooms}. This is part of the zone design total. Check whether a dedicated outdoor air system already covers these rooms before adding ventilation loads or sizing equipment.`,
+        );
+      }
+    }
     warnings.push(...hvacCompiled.warnings);
     for (const unit of hvacCompiled.summary.airLoops) {
       if (unit.scheduleName === "AlwaysOn") continue;
