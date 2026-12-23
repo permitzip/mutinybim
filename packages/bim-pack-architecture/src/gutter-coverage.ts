@@ -171,8 +171,15 @@ function plateRim(def: PartTypeDefinition, values: Parameters<typeof resolveGeom
   const apart = floor.every((p, i) => floor.slice(i + 1).every(q =>
     p.x1 <= q.x0 + EPS || q.x1 <= p.x0 + EPS || p.y1 <= q.y0 + EPS || q.y1 <= p.y0 + EPS));
   const tiled = Math.abs(whole - floor.reduce((n, p) => n + (p.x1 - p.x0) * (p.y1 - p.y0), 0)) <= 1;
-  if (!apart || !tiled || !floor.every(p => p.corners.every(c => drains.some(d => distance(c, d) <= d.r + EPS) ||
-      ((same(c.x, p.x0) || same(c.x, p.x1)) && (same(c.y, p.y0) || same(c.y, p.y1)))))) return;
+  if (!apart || !tiled || !floor.every(p => p.corners.every((a, i) => {
+    const b = p.corners[(i + 1) % p.corners.length];
+    if (!b) return false;
+    if ([p.x0, p.x1].some(x => same(a.x, x) && same(b.x, x)) ||
+        [p.y0, p.y1].some(y => same(a.y, y) && same(b.y, y))) return true;
+    // A round outlet is convex. Both ends must be in the same outlet for
+    // the entire cut edge to stay inside it, including the closing edge.
+    return drains.some(d => distance(a, d) <= d.r + EPS && distance(b, d) <= d.r + EPS);
+  }))) return;
   if (!same(Math.min(...floor.map(p => p.x0)), x0) || !same(Math.max(...floor.map(p => p.x1)), x1) ||
       y0 > left.y1 + EPS || y1 < right.y0 - EPS || open < -1 || open > outlets + 1) return; // Areas to 1 mm2.
   const y = (left.y1 + right.y0) / 2;

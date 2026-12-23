@@ -260,6 +260,13 @@ it.each([
   ["half its floor", (g: Geometry) => g.filter((_, i) => i !== 0)],
   ["one side", (g: Geometry) => g.filter((_, i) => i !== 1)],
   ["a floor set below its sides", (g: Geometry) => g.map((s): Geometry[number] => s.kind === "extrusion" ? { ...s, z: -20 } : s)],
+  // Both notches together remove 4000 mm², less than the outlet. Their tips
+  // lie inside the outlet, but their edges leave a slot along the whole floor.
+  ["a tapered slot extending past the outlet", (g: Geometry) => g.map((s, i): Geometry[number] => {
+    if (s.kind !== "extrusion") return s;
+    const sign = i === 0 ? -1 : 1;
+    return { ...s, profile: [[-1000, 0], [-1000, sign * 90], [3000, sign * 90], [3000, 0], [0, sign]] };
+  })],
   ["a second hole in its floor", (g: Geometry) => g.map((s, i): Geometry[number] => s.kind === "extrusion" && i === 0
     ? { ...s, profile: [[-1000, 0], [-1000, -90], [1500, -90], [1500, -20], [1700, -20], [1700, -90], [3000, -90], [3000, 0], [38.1, 0], [0, -38.1], [-38.1, 0]] } : s)],
   ["a lid", (g: Geometry): Geometry => [...g, { kind: "box", center: [2000, 0, 119], size: [2000, 176, 2] }]],
