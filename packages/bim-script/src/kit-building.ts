@@ -959,7 +959,7 @@ export interface DoorSpec extends OpeningSpec {
 
 /** A storefront's mullions. Leave a setting out to keep it; null clears it, so the wall follows its type, then the usual frame. */
 export interface MullionSpec {
-  /** The widest a bay may be; the bays between openings are even. Not with `positions`. */
+  /** The widest a bay may be; the bays between openings are even. Not with `positions`: to replace a wall's own, give `positions: null` too. */
   readonly spacing?: Measure | null;
   /** The face width of every mullion, track and rail. */
   readonly width?: Measure | null;
