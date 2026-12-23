@@ -1076,7 +1076,7 @@ export default defineScript({
 
 ## drafting.annotationConflicts
 
-Read-only: where a view's annotations collide. Reports crossing leaders, a leader through another note's text, overlapping text, text over linework, and annotation against dimension strings, each with the items involved, where, how severe, and whether the result is exact or approximate. It moves nothing and fixes nothing. Intentional contacts (a leader meeting its own note or arrowhead, leaders ending at one point, linework under a masked note) are counted in `excluded`, not reported. Classes it cannot judge are listed in `unsupported`. Pass `{ annotations: true }` to `drafting.check` to get the same report beside the legibility audit.
+Read-only: where a view's annotations collide. Reports crossing leaders, a leader through another note's text, overlapping text, text over linework, and annotation against dimension strings, each with the items involved, where, how severe, and whether the result is exact or approximate. It moves nothing and fixes nothing. Intentional contacts (a leader meeting its own note or arrowhead, leaders ending at one point, linework under a masked note) are counted in `excluded`, not reported. Classes it cannot judge are listed in `unsupported`. Pass `{ extended: true }` to add leaders against drawn geometry, annotation against symbols and tags, text against filled regions (judged by contrast, on the topmost fill) and dimension against dimension, with measured text bounds; each finding carries a `classification` (definite, potential, uncertain) and linework that more than one item could have drawn is reported as `ambiguous`, never guessed. Add `clearance: { defaultMm, rules }` to report separations under a minimum, in paper millimetres, the same at every scale. A leader ending on its target or crossing hatch is counted in `excluded`, not reported (`includePermitted: true` lists them). Pass `{ annotations: true }` to `drafting.check` to get the same report beside the legibility audit.
 
 ```ts
 annotationConflicts(ctx: ScriptContext, view: string, options?: AnnotationConflictOptions): AnnotationConflictReport
@@ -1098,7 +1098,7 @@ export default defineScript({
     drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(2) }, text: "UPPER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(16) } }] });
     drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(14) }, text: "LOWER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(2) } }] });
     drafting.fitCrop(ctx, detail);
-    const found = drafting.annotationConflicts(ctx, detail);
+    const found = drafting.annotationConflicts(ctx, detail, { extended: true, clearance: { defaultMm: 1 } });
     ctx.report("Annotation conflicts", { total: found.counts.total, conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, items: c.itemIds, severity: c.severity })) });
   },
 });

@@ -3,10 +3,11 @@ import { DEFAULT_DETAIL_SCALE, type DrawingItem } from "../documents";
 import { documentIndex } from "../commands/views";
 import { viewCrop } from "../crop";
 import { drawDetailItem } from "../annotation/detailing";
-import { paperTextWidth } from "../annotation/annotations";
+import { paperTextWidth, tagItemBox } from "../annotation/annotations";
+import { glyphVerticalExtents } from "../annotation/text-layout";
 import { boxToPaper, type TextBlock } from "../annotation/text-note";
 import type { ModelState, Vec2 } from "../types";
-import type { Primitive } from "./sheet";
+import { fillGrey, TEXT_TONE_GREY, TONE_GREY, type Primitive } from "./sheet";
 import { buildViewScene } from "./views";
 
 /**
@@ -23,12 +24,47 @@ import { buildViewScene } from "./views";
  * - Intentional relationships are not conflicts: a leader touching its own note, leaders that end at one shared point,
  *   a leader's own arrowhead, linework hidden by a text mask. They are counted in `excluded` so nothing is silent.
  * - A class that cannot be detected reliably is listed under `unsupported`, never guessed.
+ *
+ * Coverage. The default (`standard`) is Phase 5A's: leader/leader, leader/text, text/text, text/linework and annotation
+ * against dimension lines. `extended` adds leader/geometry, annotation/symbol-and-tag, annotation/filled-region and
+ * dimension/dimension, and measures dimension and free text with the font metrics the writers use. `clearance` adds
+ * minimum-separation findings in paper mm. Both are opt-in; without them the output is what 5A produced.
+ *
+ * Every finding carries a `classification` so a consumer need not guess whether it is a defect:
+ * - `definite`: a graphical conflict (text through text, a leader through unmasked text, two dimension lines on each other).
+ * - `potential`: a readability risk that is sometimes deliberate (a leader across an outline, text too close to a line).
+ * - `uncertain`: attribution is ambiguous or missing, so intent cannot be judged. Never promoted to definite.
+ * - `permitted` and `intentional` (a leader ending on its target; a leader over hatch; text over a light fill) are counted
+ *   in `excluded` and returned only with `includePermitted`.
  */
 
-export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension";
+export type AnnotationConflictType =
+  | "leader_leader"
+  | "leader_text"
+  | "text_text"
+  | "text_linework"
+  | "annotation_dimension"
+  | "leader_geometry"
+  | "annotation_symbol"
+  | "annotation_region"
+  | "dimension_dimension";
+
+export type ConflictClassification = "definite" | "potential" | "uncertain" | "permitted" | "intentional";
+
+const CONFLICT_TYPES: readonly AnnotationConflictType[] = ["leader_leader", "leader_text", "text_text", "text_linework", "annotation_dimension", "leader_geometry", "annotation_symbol", "annotation_region", "dimension_dimension"];
+
+/** The classes a minimum clearance can be set for (paper mm). */
+export type ClearanceClass = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "annotation_symbol" | "dimension_dimension";
+
+export interface AnnotationClearanceRules {
+  /** Minimum separation in paper mm for every class without its own rule. Absent or 0: no check. */
+  readonly defaultMm?: number;
+  /** Per-class minimum separation in paper mm. */
+  readonly rules?: Partial<Record<ClearanceClass, number>>;
+}
 
 /** What an involved piece of the drawing is. */
-export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch";
+export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch" | "symbol" | "tag" | "fill";
 
 export type AnnotationSeverity = "error" | "warning" | "info";
 
@@ -38,8 +74,14 @@ export interface AnnotationConflictPart {
   readonly role: AnnotationPartRole;
   /** The text involved, when there is one. */
   readonly text?: string;
-  /** `item`: the owner is recorded in the scene. `matched`: re-drawn from the item and matched exactly. `inferred`: lies inside the item's region. `none`: not attributable. */
-  readonly attribution: "item" | "matched" | "inferred" | "none";
+  /**
+   * `item`: the owner is recorded in the scene. `matched`: re-drawn from the item and matched exactly. `inferred`: lies
+   * inside the item's region. `ambiguous`: more than one item could have drawn it (`itemId` is null, see `candidates`).
+   * `none`: not attributable.
+   */
+  readonly attribution: "item" | "matched" | "inferred" | "ambiguous" | "none";
+  /** Every item that could own this part, sorted, when `attribution` is `ambiguous`. */
+  readonly candidates?: readonly string[];
   /** The pen of the linework involved, when it is linework. */
   readonly pen?: string;
 }
@@ -78,6 +120,12 @@ export interface AnnotationConflict {
   readonly basis?: string;
   /** True when the text involved is masked (the mask hides what is under it). */
   readonly masked?: boolean;
+  /** Whether this is a defect, a risk, unjudgeable, or a relationship the drawing meant. */
+  readonly classification: ConflictClassification;
+  /** For a `clearance` finding: the actual separation in paper mm. */
+  readonly clearanceMm?: number;
+  /** For a `clearance` finding: the rule it broke. */
+  readonly rule?: { readonly name: ClearanceClass; readonly minMm: number };
 }
 
 export interface AnnotationConflictOptions {
@@ -95,6 +143,19 @@ export interface AnnotationConflictOptions {
   readonly includeInventory?: boolean;
   /** The sheet the view is placed on, carried into each conflict for context. */
   readonly sheetId?: string;
+  /** Add leader/geometry, annotation/symbol-and-tag, annotation/filled-region and dimension/dimension, with measured text bounds. Default false (Phase 5A coverage). */
+  readonly extended?: boolean;
+  /** Report separations under a minimum, in paper mm (so the rule means the same at every drawing scale). Implies `extended`. Default: no clearance check. */
+  readonly clearance?: AnnotationClearanceRules;
+  /** Also return `permitted` and `intentional` relationships (a leader on its target, over hatch; text over a light fill) as `info`. Default false: they are only counted. */
+  readonly includePermitted?: boolean;
+}
+
+/** One minimum-separation rule class, for rule lookup. */
+function clearanceFor(rules: AnnotationClearanceRules | undefined, cls: ClearanceClass): number {
+  const own = rules?.rules?.[cls];
+  const v = own !== undefined ? own : (rules?.defaultMm ?? 0);
+  return Number.isFinite(v) && v > 0 ? v : 0;
 }
 
 export interface AnnotationInventoryEntry {
@@ -118,14 +179,54 @@ export interface AnnotationConflictReport {
   readonly scale: number;
   readonly turned: boolean;
   readonly clean: boolean;
+  /** `standard`: Phase 5A's classes. `extended`: also the 5B-1 classes. */
+  readonly coverage: "standard" | "extended";
+  /** The clearance rules that were applied, in paper mm; absent when none were. */
+  readonly clearanceRules?: Readonly<Partial<Record<ClearanceClass, number>>>;
   readonly counts: Readonly<Record<AnnotationConflictType, number>> & { readonly total: number; readonly error: number; readonly warning: number; readonly info: number };
   readonly conflicts: readonly AnnotationConflict[];
   /** What the analysis looked at. */
-  readonly analyzed: { readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number };
-  /** Relationships that looked like conflicts and were left out as intentional. */
-  readonly excluded: { readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number };
+  readonly analyzed: {
+    readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number;
+    /** Linework that more than one item could have drawn. */
+    readonly ambiguousLinework: number;
+    readonly tagBoxes: number; readonly fills: number; readonly leaderTips: number;
+  };
+  /** Relationships that looked like conflicts and were left out as intentional or permitted. */
+  readonly excluded: {
+    readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number;
+    /** A leader's end touching the geometry it points at. */
+    readonly leaderTerminations: number;
+    readonly leaderThroughHatch: number;
+    /** Text over a fill it stays readable on (contrast at least 4.5:1), or a masked note over any fill. */
+    readonly textOverReadableFill: number;
+    readonly leaderInFill: number;
+  };
   readonly unsupported: readonly UnsupportedConflictClass[];
   readonly inventory?: readonly AnnotationInventoryEntry[];
+}
+
+/** Relative luminance of a printed grey (0 black to 1 white). */
+const greyLuminance = (g: number): number => Math.pow(Math.min(1, Math.max(0, g)), 2.2);
+
+/** Relative luminance of a `#rrggbb` colour (sRGB, WCAG), or null when there is none. */
+function hexLuminance(hex: string | undefined): number | null {
+  const m = hex ? /^#([0-9a-f]{6})$/i.exec(hex) : null;
+  if (!m) return null;
+  const v = parseInt(m[1] as string, 16);
+  const ch = (n: number): number => {
+    const c = n / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * ch((v >> 16) & 255) + 0.7152 * ch((v >> 8) & 255) + 0.0722 * ch(v & 255);
+}
+
+/** A fill's printed luminance: its own colour when it has one, else its grey; a tone lifts either toward white. */
+function fillLuminance(p: Extract<Primitive, { kind: "fill" }>): number {
+  const own = hexLuminance(p.color);
+  if (own === null) return greyLuminance(fillGrey(p.grey, p.tone));
+  const lift = TONE_GREY[p.tone ?? "ink"];
+  return own + (1 - own) * lift;
 }
 
 const SEVERITY_RANK: Record<AnnotationSeverity, number> = { info: 0, warning: 1, error: 2 };
@@ -250,6 +351,120 @@ function shrinkQuad(q: Poly, by: number): Poly | null {
   return [o, { x: o.x + ux.x * kx, y: o.y + ux.y * kx }, { x: o.x + ux.x * kx + uy.x * ky, y: o.y + ux.y * kx + uy.y * ky }, { x: o.x + uy.x * ky, y: o.y + uy.y * ky }];
 }
 
+interface Near {
+  readonly d: number;
+  readonly p: Vec2;
+  readonly q: Vec2;
+}
+
+function closestOnSegment(pt: Vec2, s: Seg): Vec2 {
+  const d = sub(s.b, s.a);
+  const l2 = d.x * d.x + d.y * d.y;
+  if (l2 < 1e-12) return s.a;
+  const t = Math.max(0, Math.min(1, ((pt.x - s.a.x) * d.x + (pt.y - s.a.y) * d.y) / l2));
+  return { x: s.a.x + d.x * t, y: s.a.y + d.y * t };
+}
+
+/** Shortest distance between two segments, with the nearest point on each; 0 where they meet. */
+function segSegNear(s: Seg, t: Seg): Near {
+  const hit = intersect(s, t);
+  if (hit) {
+    const at = hit.kind === "cross" ? hit.at : hit.from;
+    return { d: 0, p: at, q: at };
+  }
+  let best: Near | null = null;
+  const consider = (pt: Vec2, onS: boolean): void => {
+    const other = closestOnSegment(pt, onS ? t : s);
+    const d = Math.hypot(pt.x - other.x, pt.y - other.y);
+    if (!best || d < best.d) best = onS ? { d, p: pt, q: other } : { d, p: other, q: pt };
+  };
+  consider(s.a, true);
+  consider(s.b, true);
+  consider(t.a, false);
+  consider(t.b, false);
+  return best ?? { d: Infinity, p: s.a, q: t.a };
+}
+
+function polyEdges(poly: Poly): Seg[] {
+  return poly.map((a, i) => ({ a, b: poly[(i + 1) % poly.length] as Vec2 }));
+}
+
+/** Shortest distance between a segment and a convex polygon; 0 when they touch or the segment is inside. */
+function segPolyNear(s: Seg, poly: Poly): Near {
+  if (pointInPolygon(s.a, poly) || pointInPolygon(s.b, poly)) return { d: 0, p: s.a, q: s.a };
+  let best: Near | null = null;
+  for (const e of polyEdges(poly)) {
+    const n = segSegNear(s, e);
+    if (!best || n.d < best.d) best = n;
+  }
+  return best ?? { d: Infinity, p: s.a, q: s.a };
+}
+
+/** Shortest distance between two convex polygons; 0 when they overlap. */
+function polyPolyNear(a: Poly, b: Poly): Near {
+  if (pointInPolygon(a[0] as Vec2, b) || pointInPolygon(b[0] as Vec2, a)) return { d: 0, p: a[0] as Vec2, q: a[0] as Vec2 };
+  let best: Near | null = null;
+  const eb = polyEdges(b);
+  for (const e of polyEdges(a)) {
+    for (const f of eb) {
+      const n = segSegNear(e, f);
+      if (!best || n.d < best.d) best = n;
+    }
+  }
+  return best ?? { d: Infinity, p: a[0] as Vec2, q: b[0] as Vec2 };
+}
+
+interface Bounds {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+function boundsOf(pts: readonly Vec2[], pad = 0): Bounds {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of pts) {
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
+}
+
+const boundsMeet = (a: Bounds, b: Bounds): boolean => a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1;
+
+/** A uniform grid of segments, so a box asks only for the lines near it. Candidates come back in insertion order. */
+class SegGrid {
+  private readonly cells = new Map<number, number[]>();
+  constructor(private readonly cell = 10) {}
+  private key(ix: number, iy: number): number {
+    return (ix + 100000) * 200003 + (iy + 100000);
+  }
+  add(index: number, b: Bounds): void {
+    for (let ix = Math.floor(b.x0 / this.cell); ix <= Math.floor(b.x1 / this.cell); ix++) {
+      for (let iy = Math.floor(b.y0 / this.cell); iy <= Math.floor(b.y1 / this.cell); iy++) {
+        const k = this.key(ix, iy);
+        const list = this.cells.get(k);
+        if (list) list.push(index);
+        else this.cells.set(k, [index]);
+      }
+    }
+  }
+  query(b: Bounds): number[] {
+    const seen = new Set<number>();
+    for (let ix = Math.floor(b.x0 / this.cell); ix <= Math.floor(b.x1 / this.cell); ix++) {
+      for (let iy = Math.floor(b.y0 / this.cell); iy <= Math.floor(b.y1 / this.cell); iy++) for (const i of this.cells.get(this.key(ix, iy)) ?? []) seen.add(i);
+    }
+    return [...seen].sort((x, y) => x - y);
+  }
+}
+
+const centerOf = (pts: readonly Vec2[]): Vec2 => ({ x: pts.reduce((a, q) => a + q.x, 0) / pts.length, y: pts.reduce((a, q) => a + q.y, 0) / pts.length });
+
 /** True when `pt` lies on the segment, within 0.05 paper mm. */
 function onSegment(pt: Vec2, s: Seg): boolean {
   const d = sub(s.b, s.a);
@@ -274,23 +489,41 @@ function pointInPolygon(p: Vec2, poly: Poly, tol = 1e-6): boolean {
 interface AnnotSeg extends Seg {
   readonly owner: string;
   readonly role: "leader" | "arrowhead" | "dimension_line";
+  /** For a dimension: false when the segment is an extension line or a terminator, not the string itself. */
+  readonly string?: boolean;
 }
 
 interface TextBox {
   readonly owner: string | null;
-  readonly role: "note_text" | "dimension_text" | "free_text";
+  readonly role: "note_text" | "dimension_text" | "free_text" | "tag";
   readonly text: string;
   readonly quad: Poly;
   readonly masked: boolean;
   readonly exact: boolean;
+  /** Why it is approximate, when it is. */
+  readonly basis?: string;
+  /** Relative luminance of the printed text (0 black, 1 white), for contrast against a fill. */
+  readonly lum: number;
 }
 
 interface Line {
   readonly seg: Seg;
   readonly pen: string;
   readonly itemId: string | null;
-  readonly role: "linework" | "hatch";
-  readonly attribution: "matched" | "inferred" | "none";
+  readonly role: "linework" | "hatch" | "symbol";
+  readonly attribution: "matched" | "inferred" | "ambiguous" | "none";
+  readonly candidates?: readonly string[];
+}
+
+interface FillShape {
+  /** Position in the scene's drawing order: a later fill covers an earlier one. */
+  readonly order: number;
+  readonly poly: Poly;
+  /** Relative luminance of the printed fill (0 black, 1 white). */
+  readonly lum: number;
+  readonly itemId: string | null;
+  readonly attribution: "matched" | "inferred" | "ambiguous" | "none";
+  readonly candidates?: readonly string[];
 }
 
 const segKey = (a: Vec2, b: Vec2): string => {
@@ -316,22 +549,38 @@ function noteLineBoxes(block: TextBlock): TextBox[] {
       ],
       masked: block.mask === true,
       exact: true,
+      lum: 0,
     });
   }
   return out;
 }
 
-/** A text primitive's box: measured width, estimated height (cap height plus descender), turned about its anchor. */
-function primitiveTextBox(p: Extract<Primitive, { kind: "text" }>, role: TextBox["role"]): TextBox {
-  const w = Math.max(paperTextWidth(p.text, p.size), p.size * 0.5);
+/**
+ * A text primitive's box. Width is measured with the writers' own metrics. Height is estimated (cap height plus a
+ * quarter) unless `measured`, which uses the font's cap height above the baseline and its descent below.
+ */
+function primitiveTextBox(p: Extract<Primitive, { kind: "text" }>, role: TextBox["role"], measured: boolean): TextBox {
+  const w = Math.max(paperTextWidth(p.text, p.size, measured && p.bold === true), p.size * 0.5);
   const x0 = p.anchor === "start" ? p.at.x : p.anchor === "end" ? p.at.x - w : p.at.x - w / 2;
-  const y0 = p.vAlign === "middle" ? p.at.y - p.size * 0.6 : p.at.y - p.size;
-  const y1 = p.vAlign === "middle" ? p.at.y + p.size * 0.6 : p.at.y + p.size * 0.25;
+  const ext = glyphVerticalExtents(p.size);
+  // paper y runs down: the baseline is at.y (or half a cap height below it when centred), caps rise above it
+  const base = p.vAlign === "middle" ? p.at.y + p.size / 2 : p.at.y;
+  const y0 = measured ? base - ext.capMm : p.vAlign === "middle" ? p.at.y - p.size * 0.6 : p.at.y - p.size;
+  const y1 = measured ? base + ext.descentMm : p.vAlign === "middle" ? p.at.y + p.size * 0.6 : p.at.y + p.size * 0.25;
   const rad = ((p.rotate ?? 0) * Math.PI) / 180;
   const c = Math.cos(rad);
   const s = Math.sin(rad);
   const turn = (x: number, y: number): Vec2 => ({ x: p.at.x + (x - p.at.x) * c - (y - p.at.y) * s, y: p.at.y + (x - p.at.x) * s + (y - p.at.y) * c });
-  return { owner: p.noteId ?? null, role, text: p.text, quad: [turn(x0, y0), turn(x0 + w, y0), turn(x0 + w, y1), turn(x0, y1)], masked: p.mask === true, exact: false };
+  return {
+    owner: p.noteId ?? null,
+    role,
+    text: p.text,
+    quad: [turn(x0, y0), turn(x0 + w, y0), turn(x0 + w, y1), turn(x0, y1)],
+    masked: p.mask === true,
+    exact: measured,
+    ...(measured ? {} : { basis: "The text's height is estimated from its size; its width is measured." }),
+    lum: hexLuminance(p.color) ?? greyLuminance(TEXT_TONE_GREY[p.tone ?? "ink"]),
+  };
 }
 
 const SUPPORTED_ITEM_SHAPES: ReadonlySet<string> = new Set(["line", "rect", "circle", "arc", "polyline", "spline", "region", "component", "batt", "break_line"]);
@@ -349,6 +598,8 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
   const clearance = options.textClearanceMm ?? 0.25;
   const endTol = options.endToleranceMm ?? 0.2;
   const minArea = options.minOverlapAreaMm2 ?? 0.1;
+  const ext = options.extended === true || options.clearance !== undefined;
+  const permittedToo = options.includePermitted === true;
 
   const { scene, frame } = buildViewScene(model, view.id);
   const turned = Boolean(frame.rotationDeg);
@@ -358,6 +609,39 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
   const items = (documentIndex(model).itemsByOwner.get(view.id) ?? []).filter((it) => !it.deleted);
   const byId = new Map<string, DrawingItem>(items.map((it) => [it.id, it]));
   const ownerShape = (id: string | undefined): string | null => (id ? (byId.get(id)?.shape ?? null) : null);
+
+  // Which way a dimension's string runs, so its extension lines and terminators are not mistaken for it. Linear and aligned
+  // dimensions have one; for any other kind every line counts as the string.
+  const stringDir = new Map<string, Vec2 | null>();
+  const dimDirection = (id: string): Vec2 | null => {
+    if (stringDir.has(id)) return stringDir.get(id) as Vec2 | null;
+    let dir: Vec2 | null = null;
+    const it = byId.get(id);
+    const k = it?.dim?.kind as string | undefined;
+    if (it?.dim && !frame.rotationDeg && (k === "linear" || k === "aligned")) {
+      if (k === "linear" && it.dim.direction) dir = it.dim.direction === "horizontal" ? { x: 1, y: 0 } : { x: 0, y: 1 };
+      else if (k === "aligned") {
+        const pts = it.points;
+        const first = pts[0];
+        const last = pts[pts.length - 1];
+        if (first && last) {
+          const dx = last.x - first.x;
+          const dy = -(last.y - first.y);
+          const l = Math.hypot(dx, dy);
+          if (l > 1e-9) dir = { x: dx / l, y: dy / l };
+        }
+      }
+    }
+    stringDir.set(id, dir);
+    return dir;
+  };
+  const isDimString = (id: string, seg: Seg): boolean => {
+    const dir = dimDirection(id);
+    if (!dir) return true;
+    const l = len(seg);
+    if (l < 1e-9) return false;
+    return Math.abs(cross({ x: (seg.b.x - seg.a.x) / l, y: (seg.b.y - seg.a.y) / l }, dir)) < 0.02;
+  };
 
   // Annotation geometry the scene records an owner for.
   const annot: AnnotSeg[] = [];
@@ -374,21 +658,44 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       else if (p.kind === "fill") for (let i = 0; i < p.points.length; i++) annot.push({ a: p.points[i] as Vec2, b: p.points[(i + 1) % p.points.length] as Vec2, owner: p.noteId, role: "arrowhead" });
     } else if (shape === "dimension") {
       dimensionItems.add(p.noteId);
-      if (p.kind === "line") annot.push({ a: p.a, b: p.b, owner: p.noteId, role: "dimension_line" });
-      else if (p.kind === "fill") for (let i = 0; i < p.points.length; i++) annot.push({ a: p.points[i] as Vec2, b: p.points[(i + 1) % p.points.length] as Vec2, owner: p.noteId, role: "dimension_line" });
-      else if (p.kind === "text" && p.text.trim()) texts.push(primitiveTextBox(p, "dimension_text"));
+      if (p.kind === "line") annot.push({ a: p.a, b: p.b, owner: p.noteId, role: "dimension_line", string: isDimString(p.noteId, p) });
+      else if (p.kind === "fill") for (let i = 0; i < p.points.length; i++) annot.push({ a: p.points[i] as Vec2, b: p.points[(i + 1) % p.points.length] as Vec2, owner: p.noteId, role: "dimension_line", string: false });
+      else if (p.kind === "text" && p.text.trim()) texts.push(primitiveTextBox(p, "dimension_text", ext));
     } else otherAnnotationPrims += 1;
   }
   for (const block of scene.textBlocks ?? []) {
     noteItems.add(block.itemId);
     texts.push(...noteLineBoxes(block));
   }
-  for (const p of scene.primitives) if (p.kind === "text" && p.text.trim() && !p.noteId) texts.push(primitiveTextBox(p, "free_text"));
+  const freeText: TextBox[] = [];
+  for (const p of scene.primitives) if (p.kind === "text" && p.text.trim() && !p.noteId) freeText.push(primitiveTextBox(p, "free_text", ext));
+  // Tags: the item's own measured box stands for the tag's text, so the words inside it are not counted a second time.
+  const framePaper = (pt: Vec2): Vec2 => ({ x: frame.center.x + (pt.x - frame.modelCenter.x) / frame.scale, y: frame.center.y - (pt.y - frame.modelCenter.y) / frame.scale });
+  const whiteFills = scene.primitives.filter((p): p is Extract<Primitive, { kind: "fill" }> => p.kind === "fill" && !p.noteId && p.grey >= 0.99 && p.points.length >= 3);
+  let tagBoxes = 0;
+  const inTag = new Set<TextBox>();
+  if (ext && !turned) {
+    for (const it of items) {
+      if (it.shape !== "tag") continue;
+      const b = tagItemBox(model, view, it, framePaper);
+      if (!b) continue;
+      const quad: Poly = [{ x: b.min.x, y: b.min.y }, { x: b.max.x, y: b.min.y }, { x: b.max.x, y: b.max.y }, { x: b.min.x, y: b.max.y }];
+      const words = freeText.filter((t) => pointInPolygon(centerOf(t.quad), quad, 0.3));
+      if (words.length === 0) continue; // the tag is not drawn in this view
+      for (const w of words) inTag.add(w);
+      const masked = whiteFills.some((f) => pointInPolygon(centerOf(f.points), quad, 0.3));
+      texts.push({ owner: it.id, role: "tag", text: words.map((w) => w.text).join(" "), quad, masked, exact: false, basis: "The tag's box is axis-aligned; a turned tag's true outline is smaller.", lum: 0 });
+      tagBoxes += 1;
+    }
+  }
+  texts.push(...freeText.filter((t) => !inTag.has(t)));
 
   // Linework: lines the scene does not give to an annotation, attributed to items by re-drawing each item and matching.
-  const owned = new Map<string, string>();
+  // When more than one item could have drawn a line, nothing is chosen: the line is ambiguous and says who the candidates are.
+  const owned = new Map<string, string[]>();
   const plain: Array<{ seg: Seg; id: string }> = [];
   const regionPolys: Array<{ id: string; poly: Poly }> = [];
+  const regionById = new Map<string, Poly>();
   if (view.viewType === "detail") {
     const crop = viewCrop(view);
     const cx = (crop.min.x + crop.max.x) / 2;
@@ -410,48 +717,111 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       if (!drawDetailItem({ unitSystem: unitSystemOf(model), toPaper, scale: frame.scale ?? DEFAULT_DETAIL_SCALE, prims: drawn }, it)) continue;
       for (const pr2 of drawn) if (pr2.kind === "line") {
         const k = segKey(pr2.a, pr2.b);
-        if (!owned.has(k)) owned.set(k, it.id);
+        const list = owned.get(k);
+        if (!list) owned.set(k, [it.id]);
+        else if (!list.includes(it.id)) list.push(it.id);
       }
+      if (it.shape === "region" && it.points.length >= 3) regionById.set(it.id, it.points.map(toPaper));
       if (it.shape === "region" && it.points.length >= 3 && !it.fill?.masking && (it.fill?.pattern !== "solid" || it.styleRef)) regionPolys.push({ id: it.id, poly: it.points.map(toPaper) });
     }
   }
   const lines: Line[] = [];
   let attributed = 0;
+  let ambiguousLines = 0;
   for (const p of scene.primitives) {
     if (p.kind !== "line" || p.noteId) continue;
     const seg = { a: p.a, b: p.b };
-    const id = owned.get(segKey(p.a, p.b)) ?? plain.find((q) => onSegment(p.a, q.seg) && onSegment(p.b, q.seg))?.id ?? null;
-    let itemId = id;
-    let attribution: Line["attribution"] = id ? "matched" : "none";
+    const found = new Set<string>(owned.get(segKey(p.a, p.b)) ?? []);
+    for (const q of plain) if (onSegment(p.a, q.seg) && onSegment(p.b, q.seg)) found.add(q.id);
+    let itemId: string | null = null;
+    let attribution: Line["attribution"] = "none";
+    let candidates: string[] | undefined;
     let role: Line["role"] = "linework";
-    const owner = id ? byId.get(id) : undefined;
-    // A region's own outline is linework; any other line inside a region that carries a pattern is its hatching.
-    if (!id) {
+    if (found.size === 1) {
+      itemId = [...found][0] as string;
+      attribution = "matched";
+      const owner = byId.get(itemId);
+      // A region's own outline is linework; any other line inside a region that carries a pattern is its hatching.
+      if (owner?.shape === "region" && !isRegionEdge(owner, p, frame, viewCrop(view))) role = "hatch";
+      else if (ext && owner?.shape === "component") role = "symbol";
+    } else if (found.size > 1) {
+      attribution = "ambiguous";
+      candidates = [...found].sort();
+    } else {
       const mid = { x: (p.a.x + p.b.x) / 2, y: (p.a.y + p.b.y) / 2 };
-      const home = regionPolys.find((r) => pointInPolygon(mid, r.poly) && pointInPolygon(p.a, r.poly, 0.05) && pointInPolygon(p.b, r.poly, 0.05));
-      if (home) {
-        itemId = home.id;
+      const homes = regionPolys.filter((r) => pointInPolygon(mid, r.poly) && pointInPolygon(p.a, r.poly, 0.05) && pointInPolygon(p.b, r.poly, 0.05));
+      if (homes.length === 1) {
+        itemId = (homes[0] as { id: string }).id;
         attribution = "inferred";
         role = "hatch";
+      } else if (homes.length > 1) {
+        attribution = "ambiguous";
+        candidates = homes.map((h) => h.id).sort();
       }
-    } else if (owner?.shape === "region" && !isRegionEdge(owner, p, frame, viewCrop(view))) {
-      role = "hatch";
     }
-    if (id) attributed += 1;
-    lines.push({ seg, pen: p.pen, itemId, role, attribution });
+    if (attribution === "matched") attributed += 1;
+    if (attribution === "ambiguous") ambiguousLines += 1;
+    lines.push({ seg, pen: p.pen, itemId, role, attribution, ...(candidates ? { candidates } : {}) });
+  }
+  const lineGrid = new SegGrid();
+  lines.forEach((ln, i) => lineGrid.add(i, boundsOf([ln.seg.a, ln.seg.b])));
+  const linePart = (ln: Line): AnnotationConflictPart => ({ itemId: ln.itemId, role: ln.role, attribution: ln.attribution, pen: ln.pen, ...(ln.candidates ? { candidates: ln.candidates } : {}) });
+
+  // Filled areas (poche, soil, masks): what text can sit on and a leader can enter.
+  const fills: FillShape[] = [];
+  if (ext) {
+    for (const [order, p] of scene.primitives.entries()) {
+      if (p.kind !== "fill" || p.noteId || p.points.length < 3) continue;
+      let attribution: FillShape["attribution"] = "none";
+      let itemId: string | null = null;
+      let candidates: string[] | undefined;
+      const same = [...regionById.entries()].filter(([, poly]) => poly.length === p.points.length && poly.every((q, i) => Math.hypot(q.x - (p.points[i] as Vec2).x, q.y - (p.points[i] as Vec2).y) < 0.05));
+      if (same.length === 1) {
+        itemId = (same[0] as [string, Poly])[0];
+        attribution = "matched";
+      } else {
+        const c = centerOf(p.points);
+        const homes = [...regionById.entries()].filter(([, poly]) => pointInPolygon(c, poly)).map(([id]) => id).sort();
+        if (same.length > 1) {
+          attribution = "ambiguous";
+          candidates = same.map(([id]) => id).sort();
+        } else if (homes.length === 1) {
+          itemId = homes[0] as string;
+          attribution = "inferred";
+        } else if (homes.length > 1) {
+          attribution = "ambiguous";
+          candidates = homes;
+        }
+      }
+      fills.push({ order, poly: p.points, lum: fillLuminance(p), itemId, attribution, ...(candidates ? { candidates } : {}) });
+    }
   }
 
   const conflicts: AnnotationConflict[] = [];
-  const excluded = { ownNoteLeaders: 0, sharedLeaderEnds: 0, jointsAndArrowheads: 0, lineworkUnderMask: 0, hatchUnderText: 0 };
+  const excluded = { ownNoteLeaders: 0, sharedLeaderEnds: 0, jointsAndArrowheads: 0, lineworkUnderMask: 0, hatchUnderText: 0, leaderTerminations: 0, leaderThroughHatch: 0, textOverReadableFill: 0, leaderInFill: 0 };
   const partOf = (owner: string | null, role: AnnotationPartRole, extra: Partial<AnnotationConflictPart> = {}): AnnotationConflictPart => ({ itemId: owner, role, attribution: owner ? "item" : "none", ...extra });
   const counter = new Map<string, number>();
-  const push = (c: Omit<AnnotationConflict, "id" | "viewId" | "sheetId" | "itemIds">): void => {
+  const isDimension = (id: string | null): boolean => id !== null && byId.get(id)?.shape === "dimension";
+  /** In extended coverage a finding that involves a tag or symbol, or two dimensions, is reported under that class. */
+  const classOf = (type: AnnotationConflictType, a: AnnotationConflictPart, b: AnnotationConflictPart): AnnotationConflictType => {
+    if (!ext) return type;
+    if (type === "text_text" || type === "text_linework" || type === "leader_text" || type === "leader_geometry") {
+      if (a.role === "tag" || b.role === "tag" || a.role === "symbol" || b.role === "symbol") return type === "leader_geometry" ? type : "annotation_symbol";
+    }
+    if ((type === "text_text" || type === "annotation_dimension" || type === "leader_text") && isDimension(a.itemId) && isDimension(b.itemId)) return "dimension_dimension";
+    return type;
+  };
+  type Pushed = Omit<AnnotationConflict, "id" | "viewId" | "sheetId" | "itemIds" | "classification" | "type"> & { readonly type: AnnotationConflictType; readonly classification?: ConflictClassification };
+  const push = (c: Pushed): void => {
+    const type = classOf(c.type, c.a, c.b);
+    const classification: ConflictClassification = c.classification ?? (c.kind === "touch" ? "potential" : "definite");
+    if ((classification === "permitted" || classification === "intentional") && !permittedToo) return;
     const ids = [...new Set([c.a.itemId, c.b.itemId].filter((x): x is string => x !== null))].sort();
-    const base = `${c.type}/${c.a.itemId ?? "?"}/${c.b.itemId ?? "?"}`;
+    const base = `${type}/${c.a.itemId ?? "?"}/${c.b.itemId ?? "?"}`;
     const n = (counter.get(base) ?? 0) + 1;
     counter.set(base, n);
     if (SEVERITY_RANK[c.severity] < minRank) return;
-    conflicts.push({ ...c, id: `${base}#${n}`, viewId: view.id, ...(options.sheetId ? { sheetId: options.sheetId } : {}), itemIds: ids });
+    conflicts.push({ ...c, type, classification, id: `${base}#${n}`, viewId: view.id, ...(options.sheetId ? { sheetId: options.sheetId } : {}), itemIds: ids });
   };
 
   // 1. Leader against leader, and annotation against a dimension's lines. Every hit between the same two items is one conflict.
@@ -463,7 +833,7 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       const t = annot[j] as AnnotSeg;
       const sDim = s.role === "dimension_line";
       const tDim = t.role === "dimension_line";
-      if (sDim && tDim) continue; // dimension against dimension is not a class this analysis reports
+      if (sDim && tDim && (!ext || s.owner === t.owner || s.string === false || t.string === false)) continue; // dimension against dimension is an extended class, and only string against string
       const same = s.owner === t.owner;
       // A note's leader always meets its own arrowhead.
       if (same && (s.role === "arrowhead" || t.role === "arrowhead") && s.role !== t.role) {
@@ -497,7 +867,7 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
         length = hit.length;
       }
       const [lo, hi] = s.owner <= t.owner ? [s, t] : [t, s];
-      const type: AnnotationConflictType = dim ? "annotation_dimension" : "leader_leader";
+      const type: AnnotationConflictType = sDim && tDim ? "dimension_dimension" : dim ? "annotation_dimension" : "leader_leader";
       const key = `${type}|${lo.owner}|${hi.owner}`;
       // Prefer reporting the leader lines themselves over an arrowhead edge, and a crossing over a touch.
       const rank = (s.role === "arrowhead" || t.role === "arrowhead" ? 0 : 2) + (kind === "touch" ? 0 : 1);
@@ -510,6 +880,8 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
     }
   }
   for (const [, g] of [...segGroups.entries()].sort(([x], [y]) => x.localeCompare(y))) {
+    // Two dimension strings cross wherever an extension line meets another string: only a crossing inside both is a risk, and only an overlap is a defect.
+    const dd = g.type === "dimension_dimension";
     push({
       type: g.type,
       kind: g.kind,
@@ -518,8 +890,9 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       location: g.loc,
       ...(g.length !== undefined ? { lengthMm: r3(g.length) } : {}),
       count: g.count,
-      severity: g.kind === "touch" ? "info" : "warning",
+      severity: g.kind === "touch" || (dd && g.kind !== "overlap") ? "info" : "warning",
       exactness: "exact",
+      ...(dd ? { classification: g.kind === "overlap" ? ("definite" as const) : ("potential" as const) } : {}),
     });
   }
 
@@ -555,18 +928,23 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       count: g.spans.length,
       severity: g.box.masked ? "warning" : "error",
       exactness: g.box.exact ? "exact" : "approximate",
-      ...(g.box.exact ? {} : { basis: "The text's height is estimated from its size; its width is measured." }),
-      ...(g.box.masked ? { masked: true } : {}),
+      ...(g.box.exact ? {} : { basis: g.box.basis ?? "The text's height is estimated from its size; its width is measured." }),
+      ...(g.box.masked ? { masked: true, classification: "potential" as const } : {}),
     });
   }
 
   // 3. Text against text.
+  const textBounds = texts.map((t) => boundsOf(t.quad));
+  const textGrid = new SegGrid();
+  textBounds.forEach((b, i) => textGrid.add(i, b));
   const pairs = new Map<string, { a: TextBox; b: TextBox; area: number; best: Poly; bestArea: number; n: number }>();
   for (let i = 0; i < texts.length; i++) {
-    for (let j = i + 1; j < texts.length; j++) {
+    for (const j of textGrid.query(textBounds[i] as Bounds)) {
+      if (j <= i) continue;
       const a = texts[i] as TextBox;
       const b = texts[j] as TextBox;
       if (a.owner !== null && a.owner === b.owner) continue;
+      if (!boundsMeet(textBounds[i] as Bounds, textBounds[j] as Bounds)) continue;
       const poly = clipPolygon(a.quad, b.quad);
       const ar = poly.length >= 3 ? Math.abs(area(poly)) : 0;
       if (ar < minArea) continue;
@@ -594,17 +972,19 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       count: g.n,
       severity: "error",
       exactness: exact ? "exact" : "approximate",
-      ...(exact ? {} : { basis: "A dimension's text height is estimated from its size; its width is measured." }),
+      ...(exact ? {} : { basis: g.a.basis ?? g.b.basis ?? "A dimension's text height is estimated from its size; its width is measured." }),
       ...(g.a.masked || g.b.masked ? { masked: true } : {}),
     });
   }
 
   // 4. Text against linework.
   const hitMap = new Map<string, { box: TextBox; line: Line; spans: Seg[]; length: number }>();
-  for (const box of texts) {
+  for (let bi = 0; bi < texts.length; bi++) {
+    const box = texts[bi] as TextBox;
     const quad = shrinkQuad(box.quad, clearance);
     if (!quad) continue;
-    for (const ln of lines) {
+    for (const li of lineGrid.query(boundsOf(quad))) {
+      const ln = lines[li] as Line;
       const inside = clipSegmentToPolygon(ln.seg, quad);
       if (!inside || len(inside) < 0.05) continue;
       if (box.masked) {
@@ -615,7 +995,7 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
         excluded.hatchUnderText += 1;
         continue;
       }
-      const key = `${box.owner ?? `free:${box.text}`}|${box.role}|${ln.itemId ?? "none"}|${ln.role}|${ln.pen}`;
+      const key = `${box.owner ?? `free:${box.text}`}|${box.role}|${ln.itemId ?? (ln.candidates ? `amb:${ln.candidates.join(",")}` : "none")}|${ln.role}|${ln.pen}`;
       const g = hitMap.get(key) ?? { box, line: ln, spans: [], length: 0 };
       g.spans.push(inside);
       g.length += len(inside);
@@ -625,22 +1005,295 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
   for (const [, g] of [...hitMap.entries()].sort(([x], [y]) => x.localeCompare(y))) {
     const first = g.spans[0] as Seg;
     const heavy = g.line.pen === "heavy" || g.line.pen === "wide" || g.line.pen === "medium";
+    const uncertain = g.line.attribution === "ambiguous";
     push({
       type: g.box.role === "dimension_text" ? "annotation_dimension" : "text_linework",
       kind: "crossing",
       a: partOf(g.box.owner, g.box.role, { text: g.box.text }),
-      b: { itemId: g.line.itemId, role: g.line.role, attribution: g.line.attribution, pen: g.line.pen },
+      b: linePart(g.line),
       location: where("segment", [first.a, first.b]),
       lengthMm: r3(g.length),
       count: g.spans.length,
       severity: g.line.role === "hatch" ? "info" : heavy ? "warning" : "info",
       exactness: g.box.exact ? "exact" : "approximate",
-      ...(g.box.exact ? {} : { basis: "The text's height is estimated from its size; its width is measured." }),
+      ...(g.box.exact ? {} : { basis: g.box.basis ?? "The text's height is estimated from its size; its width is measured." }),
+      ...(g.line.role === "hatch" ? { classification: "potential" as const } : uncertain ? { classification: "uncertain" as const } : {}),
     });
   }
 
+  // ── 5B-1: extended coverage ────────────────────────────────────────────────
+  // Where a leader ends: the end of a leader chain that is not on its own note.
+  const tips = new Map<string, Vec2[]>();
+  if (ext) {
+    const ends = new Map<string, Map<string, { pt: Vec2; n: number }>>();
+    for (const sg of annot) {
+      if (sg.role !== "leader") continue;
+      const m = ends.get(sg.owner) ?? new Map<string, { pt: Vec2; n: number }>();
+      for (const pt of [sg.a, sg.b]) {
+        const k = `${r3(pt.x)},${r3(pt.y)}`;
+        const e = m.get(k);
+        if (e) e.n += 1;
+        else m.set(k, { pt, n: 1 });
+      }
+      ends.set(sg.owner, m);
+    }
+    for (const [owner, m] of [...ends.entries()].sort(([x], [y]) => x.localeCompare(y))) {
+      const own = texts.filter((t) => t.owner === owner);
+      const list: Vec2[] = [];
+      for (const [, e] of m) {
+        if (e.n !== 1) continue;
+        const onNote = own.some((t) => segPolyNear({ a: e.pt, b: e.pt }, t.quad).d <= 0.5);
+        if (!onNote) list.push(e.pt);
+      }
+      tips.set(owner, list);
+    }
+
+    // 5. Leader against drawn geometry. A leader ending on what it points at is the point of a leader; a leader over hatch
+    // is how hatch is annotated. Only a leader that crosses other linework on its way is a risk, and only when the
+    // linework's owner is known can it be weighed.
+    const tipTol = Math.max(endTol, 0.35);
+    const lg = new Map<string, { sg: AnnotSeg; ln: Line; at: Vec2; count: number }>();
+    for (const sg of annot) {
+      if (sg.role !== "leader") continue;
+      const mine = tips.get(sg.owner) ?? [];
+      for (const li of lineGrid.query(boundsOf([sg.a, sg.b]))) {
+        const ln = lines[li] as Line;
+        const hit = intersect(sg, ln.seg);
+        if (!hit) continue;
+        const at = hit.kind === "cross" ? hit.at : hit.from;
+        if (mine.some((tp) => Math.hypot(tp.x - at.x, tp.y - at.y) <= tipTol)) {
+          excluded.leaderTerminations += 1;
+          if (permittedToo) push({ type: "leader_geometry", kind: "termination", a: partOf(sg.owner, "leader"), b: linePart(ln), location: where("point", [at]), count: 1, severity: "info", exactness: "exact", classification: "intentional" });
+          continue;
+        }
+        if (ln.role === "hatch") {
+          excluded.leaderThroughHatch += 1;
+          if (permittedToo) push({ type: "leader_geometry", kind: "crossing", a: partOf(sg.owner, "leader"), b: linePart(ln), location: where("point", [at]), count: 1, severity: "info", exactness: "exact", classification: "permitted" });
+          continue;
+        }
+        const key = `${sg.owner}|${ln.itemId ?? (ln.candidates ? `amb:${ln.candidates.join(",")}` : "none")}|${ln.role}|${ln.attribution}`;
+        const g = lg.get(key);
+        if (g) g.count += 1;
+        else lg.set(key, { sg, ln, at, count: 1 });
+      }
+    }
+    for (const [, g] of [...lg.entries()].sort(([x], [y]) => x.localeCompare(y))) {
+      const known = g.ln.attribution === "matched" || g.ln.attribution === "inferred";
+      push({
+        type: "leader_geometry",
+        kind: "crossing",
+        a: partOf(g.sg.owner, "leader"),
+        b: linePart(g.ln),
+        location: where("point", [g.at]),
+        count: g.count,
+        // A leader to something inside a body (a bar in a footing) must cross the body's outline, so a crossing alone is never more than a note.
+        severity: "info",
+        exactness: "exact",
+        classification: known ? "potential" : "uncertain",
+        ...(known ? {} : { basis: "The linework's owner is unknown or ambiguous, so whether this is the leader's own target cannot be judged." }),
+      });
+    }
+
+    // Leaders inside a filled area are counted, not reported: a leader may enter a fill.
+    for (const sg of annot) {
+      if (sg.role !== "leader") continue;
+      const mid = { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 };
+      if (fills.some((f) => f.lum < 0.9 && pointInPolygon(mid, f.poly))) excluded.leaderInFill += 1;
+    }
+
+    // 6. Text over a filled area. What matters is the background the reader sees: where fills stack, the last one drawn
+    // covers the others (a section bubble is a black wedge under an opaque white disc, and its number sits on the white).
+    // Each text box is sampled on a grid and the topmost fill at each sample decides its contrast. Light fill, or masked
+    // text: readable, permitted. Enough of the box on a fill it cannot be read on: a readability defect.
+    const fillGrid = new SegGrid();
+    const fillBounds = fills.map((f) => boundsOf(f.poly));
+    fillBounds.forEach((b, i) => fillGrid.add(i, b));
+    const COLS = 7;
+    const ROWS = 3;
+    for (let ti = 0; ti < texts.length; ti++) {
+      const box = texts[ti] as TextBox;
+      const nearFills = fillGrid.query(textBounds[ti] as Bounds).filter((fi) => boundsMeet(fillBounds[fi] as Bounds, textBounds[ti] as Bounds));
+      if (nearFills.length === 0) continue;
+      const q = box.quad;
+      const o = q[0] as Vec2;
+      const u = sub(q[1] as Vec2, o);
+      const w = sub(q[3] as Vec2, o);
+      let onFill = 0;
+      let failing = 0;
+      const under = new Map<number, number>();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const pt = { x: o.x + u.x * ((c + 0.5) / COLS) + w.x * ((r + 0.5) / ROWS), y: o.y + u.y * ((c + 0.5) / COLS) + w.y * ((r + 0.5) / ROWS) };
+          let top = -1;
+          for (const fi of nearFills) if ((fills[fi] as FillShape).order > ((top >= 0 ? (fills[top] as FillShape).order : -1)) && pointInPolygon(pt, (fills[fi] as FillShape).poly)) top = fi;
+          if (top < 0) continue;
+          const f = fills[top] as FillShape;
+          if (f.lum >= 0.9) continue; // paper or an opaque white mask: nothing to read against but white
+          onFill += 1;
+          const hi = Math.max(f.lum, box.lum);
+          const lo = Math.min(f.lum, box.lum);
+          if ((hi + 0.05) / (lo + 0.05) < 4.5) {
+            failing += 1;
+            under.set(top, (under.get(top) ?? 0) + 1);
+          }
+        }
+      }
+      if (onFill === 0) continue;
+      const poly = (fi: number) => ({ itemId: (fills[fi] as FillShape).itemId, role: "fill" as const, attribution: (fills[fi] as FillShape).attribution, ...((fills[fi] as FillShape).candidates ? { candidates: (fills[fi] as FillShape).candidates } : {}) });
+      if (box.masked || failing === 0) {
+        excluded.textOverReadableFill += 1;
+        if (permittedToo) {
+          const fi = nearFills.find((x) => (fills[x] as FillShape).lum < 0.9) as number;
+          push({ type: "annotation_region", kind: "overlap", a: partOf(box.owner, box.role, { text: box.text }), b: poly(fi), location: where("polygon", box.quad), areaMm2: r3(Math.abs(area(box.quad)) * (onFill / (COLS * ROWS))), count: 1, severity: "info", exactness: "approximate", basis: "Sampled on a grid across the text box.", classification: "permitted", ...(box.masked ? { masked: true } : {}) });
+        }
+        continue;
+      }
+      const dominant = [...under.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0] as [number, number];
+      const frac = failing / (COLS * ROWS);
+      const f = fills[dominant[0]] as FillShape;
+      push({
+        type: "annotation_region",
+        kind: "overlap",
+        a: partOf(box.owner, box.role, { text: box.text }),
+        b: poly(dominant[0]),
+        location: where("polygon", box.quad),
+        areaMm2: r3(Math.abs(area(box.quad)) * frac),
+        count: 1,
+        severity: frac > 0.5 ? "error" : "warning",
+        exactness: "approximate",
+        basis: "Sampled on a grid across the text box: the share of the box on a fill it cannot be read against.",
+        classification: f.attribution === "ambiguous" ? "uncertain" : "definite",
+      });
+    }
+  }
+
+  // ── 5B-1: clearance (paper mm, so the same at every scale) ─────────────────
+  const rules: Partial<Record<ClearanceClass, number>> = {};
+  if (options.clearance) {
+    for (const cls of ["leader_leader", "leader_text", "text_text", "text_linework", "annotation_dimension", "annotation_symbol", "dimension_dimension"] as const) {
+      const v = clearanceFor(options.clearance, cls);
+      if (v > 0) rules[cls] = v;
+    }
+  }
+  const ruleList = Object.entries(rules) as Array<[ClearanceClass, number]>;
+  if (ruleList.length > 0) {
+    const maxRule = Math.max(...ruleList.map(([, v]) => v));
+    const near = new Map<string, { cls: ClearanceClass; a: AnnotationConflictPart; b: AnnotationConflictPart; d: number; p: Vec2; q: Vec2; exact: boolean; basis?: string; masked?: boolean }>();
+    const note = (cls: ClearanceClass, a: AnnotationConflictPart, b: AnnotationConflictPart, n: Near, exact: boolean, basis?: string, masked?: boolean): void => {
+      const min = rules[cls];
+      if (min === undefined || !(n.d < min)) return;
+      const key = `${cls}|${a.itemId ?? `?${a.role}`}|${b.itemId ?? `?${b.role}`}|${b.candidates?.join(",") ?? ""}`;
+      const prev = near.get(key);
+      if (!prev || n.d < prev.d) near.set(key, { cls, a, b, d: n.d, p: n.p, q: n.q, exact, ...(basis ? { basis } : {}), ...(masked ? { masked } : {}) });
+    };
+    const textClass = (a: TextBox, b: TextBox): ClearanceClass => {
+      const pa = partOf(a.owner, a.role);
+      const pb = partOf(b.owner, b.role);
+      return classOf("text_text", pa, pb) as ClearanceClass;
+    };
+
+    // text against text
+    for (let i = 0; i < texts.length; i++) {
+      const ca = textBounds[i] as Bounds;
+      const reach = { x0: ca.x0 - maxRule, y0: ca.y0 - maxRule, x1: ca.x1 + maxRule, y1: ca.y1 + maxRule };
+      for (const j of textGrid.query(reach)) {
+        if (j <= i) continue;
+        const a = texts[i] as TextBox;
+        const b = texts[j] as TextBox;
+        if (a.owner !== null && a.owner === b.owner) continue;
+        const cb = textBounds[j] as Bounds;
+        if (!boundsMeet(reach, cb)) continue;
+        const n = polyPolyNear(a.quad, b.quad);
+        if (n.d <= 0) continue; // an overlap, reported above
+        const cls = textClass(a, b);
+        note(cls, partOf(a.owner, a.role, { text: a.text }), partOf(b.owner, b.role, { text: b.text }), n, a.exact && b.exact, a.basis ?? b.basis);
+      }
+    }
+    // unmasked text against linework it does not already cross
+    if (rules.text_linework !== undefined || rules.annotation_symbol !== undefined || rules.annotation_dimension !== undefined) {
+      for (let bi = 0; bi < texts.length; bi++) {
+        const box = texts[bi] as TextBox;
+        if (box.masked) continue;
+        const crossed = shrinkQuad(box.quad, clearance);
+        for (const li of lineGrid.query(boundsOf(box.quad, maxRule))) {
+          const ln = lines[li] as Line;
+          if (ln.role === "hatch" && !options.includeHatch) continue;
+          if (crossed) {
+            const into = clipSegmentToPolygon(ln.seg, crossed);
+            if (into && len(into) >= 0.05) continue; // a crossing, reported above
+          }
+          const n = segPolyNear(ln.seg, box.quad);
+          const cls = classOf("text_linework", partOf(box.owner, box.role), linePart(ln)) as ClearanceClass;
+          note(cls, partOf(box.owner, box.role, { text: box.text }), linePart(ln), { d: n.d, p: n.q, q: n.p }, box.exact, box.basis);
+        }
+      }
+    }
+    // leaders against other leaders and other notes' text
+    const leaderSegs = annot.filter((sg) => sg.role === "leader");
+    const nearTip = (owner: string, pt: Vec2): boolean => (tips.get(owner) ?? []).some((tp) => Math.hypot(tp.x - pt.x, tp.y - pt.y) <= 1.5);
+    if (rules.leader_leader !== undefined) {
+      for (let i = 0; i < leaderSegs.length; i++) {
+        for (let j = i + 1; j < leaderSegs.length; j++) {
+          const s1 = leaderSegs[i] as AnnotSeg;
+          const t1 = leaderSegs[j] as AnnotSeg;
+          if (s1.owner === t1.owner) continue;
+          const n = segSegNear(s1, t1);
+          if (n.d <= endTol) continue; // meeting or crossing: reported above, or a shared end
+          if (nearTip(s1.owner, n.p) && nearTip(t1.owner, n.q)) continue; // two leaders converging on one target
+          note("leader_leader", partOf(s1.owner, "leader"), partOf(t1.owner, "leader"), n, true);
+        }
+      }
+    }
+    if (rules.leader_text !== undefined) {
+      for (let bi = 0; bi < texts.length; bi++) {
+        const box = texts[bi] as TextBox;
+        const shrunk = shrinkQuad(box.quad, Math.min(clearance, 0.1)) ?? box.quad;
+        for (const sg of leaderSegs) {
+          if (box.owner !== null && sg.owner === box.owner) continue;
+          const into = clipSegmentToPolygon(sg, shrunk);
+          if (into && len(into) >= 0.05) continue; // through the text: reported above
+          const n = segPolyNear(sg, box.quad);
+          const cls = classOf("leader_text", partOf(sg.owner, "leader"), partOf(box.owner, box.role)) as ClearanceClass;
+          note(cls, partOf(sg.owner, "leader"), partOf(box.owner, box.role, { text: box.text }), n, box.exact, box.basis, box.masked);
+        }
+      }
+    }
+    // dimension strings against each other
+    if (rules.dimension_dimension !== undefined) {
+      const dimSegs = annot.filter((sg) => sg.role === "dimension_line" && sg.string !== false);
+      for (let i = 0; i < dimSegs.length; i++) {
+        for (let j = i + 1; j < dimSegs.length; j++) {
+          const s1 = dimSegs[i] as AnnotSeg;
+          const t1 = dimSegs[j] as AnnotSeg;
+          if (s1.owner === t1.owner) continue;
+          const n = segSegNear(s1, t1);
+          if (n.d <= endTol) continue; // meeting or crossing
+          note("dimension_dimension", partOf(s1.owner, "dimension_line"), partOf(t1.owner, "dimension_line"), n, true);
+        }
+      }
+    }
+    for (const [, g] of [...near.entries()].sort(([x], [y]) => x.localeCompare(y))) {
+      const min = rules[g.cls] as number;
+      push({
+        type: g.cls,
+        kind: "clearance",
+        a: g.a,
+        b: g.b,
+        location: where("segment", [g.p, g.q]),
+        count: 1,
+        clearanceMm: r3(g.d),
+        rule: { name: g.cls, minMm: min },
+        severity: g.d < min / 2 ? "warning" : "info",
+        exactness: g.exact ? "exact" : "approximate",
+        ...(g.exact ? {} : { basis: g.basis ?? "The text's height is estimated." }),
+        classification: g.a.attribution === "ambiguous" || g.b.attribution === "ambiguous" ? "uncertain" : "potential",
+        ...(g.masked ? { masked: true } : {}),
+      });
+    }
+  }
+
   conflicts.sort((x, y) => (x.type === y.type ? x.id.localeCompare(y.id) : x.type.localeCompare(y.type)));
-  const counts = { leader_leader: 0, leader_text: 0, text_text: 0, text_linework: 0, annotation_dimension: 0, total: 0, error: 0, warning: 0, info: 0 };
+  const counts = { ...Object.fromEntries(CONFLICT_TYPES.map((t) => [t, 0])), total: 0, error: 0, warning: 0, info: 0 } as Record<AnnotationConflictType, number> & { total: number; error: number; warning: number; info: number };
   for (const c of conflicts) {
     counts[c.type] += 1;
     counts[c.severity] += 1;
@@ -648,12 +1301,23 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
   }
 
   const unsupported: UnsupportedConflictClass[] = [
-    { class: "leader_linework", reason: "A leader crossing drawn geometry is conventional and is not reported. Only leader-to-leader, leader-to-text and text-to-linework are." },
-    { class: "tags_and_symbol_markers", reason: "The scene does not attribute a tag's or a symbol's geometry to its item, so a marker is only seen as unattributed linework or text." },
-    { class: "annotation_over_filled_regions", reason: "Text over a filled region is not a conflict this analysis can judge: whether the region should hide or show what is on it is the drawing's intent." },
-    { class: "dimension_to_dimension", reason: "Crossing dimension strings are not reported; dimension text overlapping other text is." },
+    ...(ext
+      ? [
+          { class: "leader_target_intent", reason: "A leader ending on linework is treated as ending on its target; the scene does not say which item the leader was meant to point at, so a leader that ends on the wrong item is not caught." },
+          { class: "leader_geometry_clearance", reason: "Clearance between a leader and drawn geometry is not checked: without the intended target, a leader nearing its own target cannot be told from one grazing something else." },
+          { class: "fill_draw_order", reason: "Whether a fill is drawn over or under text is not read from the scene's order; text over a dark fill is reported as if the text were on top." },
+          { class: "plan_and_section_symbols", reason: "Model-element symbols and linework in plans and sections are not attributed to items; they are seen as unattributed linework." },
+          { class: "tag_outline_when_turned", reason: "A tag's box is the axis-aligned box of its item; a turned tag's true outline is smaller, so its findings are approximate." },
+        ]
+      : [
+          { class: "leader_linework", reason: "Not analysed in standard coverage. Request `extended` to report a leader crossing drawn geometry." },
+          { class: "tags_and_symbol_markers", reason: "Not analysed in standard coverage. Request `extended` for tag boxes and symbol linework." },
+          { class: "annotation_over_filled_regions", reason: "Not analysed in standard coverage. Request `extended`." },
+          { class: "dimension_to_dimension", reason: "Not analysed in standard coverage. Request `extended`." },
+        ]),
     { class: "sheet_level_annotations", reason: "Only the annotations inside a view are analysed. Items placed directly on a sheet are outside it." },
     ...(turned ? [{ class: "model_coordinates", reason: "The view is turned, so conflicts are located in paper millimetres only." }] : []),
+    ...(ext && turned ? [{ class: "tags", reason: "Tag boxes are not analysed in a turned view." }] : []),
     ...(view.viewType !== "detail" ? [{ class: "linework_attribution", reason: "Linework is attributed to items only in detail views; in other views it is reported as unattributed." }] : []),
     ...(otherAnnotationPrims > 0 ? [{ class: "other_annotation_primitives", reason: `${otherAnnotationPrims} primitives belong to annotations that are not notes or dimensions and were not analysed.` }] : []),
   ];
@@ -662,6 +1326,7 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
     ? [
         ...annot.map((s): AnnotationInventoryEntry => ({ itemId: s.owner, role: s.role, paperMm: [pr(s.a), pr(s.b)] })),
         ...texts.map((t): AnnotationInventoryEntry => ({ itemId: t.owner, role: t.role, text: t.text, paperMm: t.quad.map(pr), ...(t.masked ? { masked: true } : {}) })),
+        ...fills.map((f): AnnotationInventoryEntry => ({ itemId: f.itemId, role: "fill", paperMm: f.poly.map(pr) })),
       ]
     : undefined;
 
@@ -671,9 +1336,22 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
     scale: frame.scale,
     turned,
     clean: conflicts.every((c) => c.severity === "info"),
+    coverage: ext ? "extended" : "standard",
+    ...(ruleList.length > 0 ? { clearanceRules: rules } : {}),
     counts,
     conflicts,
-    analyzed: { notes: noteItems.size, leaderSegments: annot.filter((s) => s.role === "leader").length, dimensions: dimensionItems.size, textBoxes: texts.length, lineworkSegments: lines.length, attributedLinework: attributed },
+    analyzed: {
+      notes: noteItems.size,
+      leaderSegments: annot.filter((s) => s.role === "leader").length,
+      dimensions: dimensionItems.size,
+      textBoxes: texts.length,
+      lineworkSegments: lines.length,
+      attributedLinework: attributed,
+      ambiguousLinework: ambiguousLines,
+      tagBoxes,
+      fills: fills.length,
+      leaderTips: [...tips.values()].reduce((a, l) => a + l.length, 0),
+    },
     excluded,
     unsupported,
     ...(inventory ? { inventory } : {}),

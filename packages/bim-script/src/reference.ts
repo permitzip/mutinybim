@@ -4816,26 +4816,35 @@ export interface DetailAudit {
   /** Present only when drafting.check was called with { annotations: true }. */
   readonly annotationConflicts?: AnnotationConflictReport;
 }
-export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension";
-export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch";
-export interface AnnotationConflictPart { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly attribution: "item" | "matched" | "inferred" | "none"; readonly pen?: string }
+export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "leader_geometry" | "annotation_symbol" | "annotation_region" | "dimension_dimension";
+/** definite: a graphical conflict. potential: may hurt legibility. uncertain: the scene cannot say. permitted / intentional: returned only with includePermitted. */
+export type ConflictClassification = "definite" | "potential" | "uncertain" | "permitted" | "intentional";
+export type ClearanceClass = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "annotation_symbol" | "dimension_dimension";
+/** Minimum separations in paper millimetres, so a rule means the same at every drawing scale. */
+export interface AnnotationClearanceRules { readonly defaultMm?: number; readonly rules?: Readonly<Partial<Record<ClearanceClass, number>>> }
+export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch" | "symbol" | "tag" | "fill";
+export interface AnnotationConflictPart { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly attribution: "item" | "matched" | "inferred" | "ambiguous" | "none"; readonly candidates?: readonly string[]; readonly pen?: string }
 export interface AnnotationConflict {
   readonly id: string; readonly type: AnnotationConflictType; readonly kind: string; readonly viewId: string; readonly sheetId?: string;
   readonly a: AnnotationConflictPart; readonly b: AnnotationConflictPart; readonly itemIds: readonly string[];
   readonly location: { readonly kind: "point" | "segment" | "polygon"; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly modelMm?: readonly { readonly x: number; readonly y: number }[] };
   readonly areaMm2?: number; readonly lengthMm?: number; readonly count: number;
   readonly severity: "error" | "warning" | "info"; readonly exactness: "exact" | "approximate"; readonly basis?: string; readonly masked?: boolean;
+  readonly classification: ConflictClassification; readonly clearanceMm?: number; readonly rule?: { readonly name: string; readonly minMm: number };
 }
 export interface AnnotationConflictOptions {
   readonly includeHatch?: boolean; readonly textClearanceMm?: number; readonly endToleranceMm?: number; readonly minOverlapAreaMm2?: number;
   readonly minSeverity?: "error" | "warning" | "info"; readonly includeInventory?: boolean; readonly sheetId?: string;
+  /** Add leader/geometry, annotation/symbol and tag, annotation/fill and dimension/dimension, with measured text bounds. */
+  readonly extended?: boolean; readonly clearance?: AnnotationClearanceRules; readonly includePermitted?: boolean;
 }
 export interface AnnotationConflictReport {
   readonly viewId: string; readonly sheetId?: string; readonly scale: number; readonly turned: boolean; readonly clean: boolean;
-  readonly counts: { readonly leader_leader: number; readonly leader_text: number; readonly text_text: number; readonly text_linework: number; readonly annotation_dimension: number; readonly total: number; readonly error: number; readonly warning: number; readonly info: number };
+  readonly coverage: "standard" | "extended"; readonly clearanceRules?: Readonly<Partial<Record<ClearanceClass, number>>>;
+  readonly counts: { readonly leader_leader: number; readonly leader_text: number; readonly text_text: number; readonly text_linework: number; readonly annotation_dimension: number; readonly leader_geometry: number; readonly annotation_symbol: number; readonly annotation_region: number; readonly dimension_dimension: number; readonly total: number; readonly error: number; readonly warning: number; readonly info: number };
   readonly conflicts: readonly AnnotationConflict[];
-  readonly analyzed: { readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number };
-  readonly excluded: { readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number };
+  readonly analyzed: { readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number; readonly ambiguousLinework: number; readonly tagBoxes: number; readonly fills: number; readonly leaderTips: number };
+  readonly excluded: { readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number; readonly leaderTerminations: number; readonly leaderThroughHatch: number; readonly textOverReadableFill: number; readonly leaderInFill: number };
   readonly unsupported: readonly { readonly class: string; readonly reason: string }[];
   readonly inventory?: readonly { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly masked?: boolean }[];
 }
