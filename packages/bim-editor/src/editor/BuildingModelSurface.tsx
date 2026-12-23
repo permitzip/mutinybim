@@ -5655,7 +5655,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <div className="relative">
                 <div className="size-1.5 rounded-full border border-black/70 bg-white shadow" />
                 {walkHint && (
-                  <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-6 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
+                  <div role="status" data-testid="walk-use-hint" className="absolute left-1/2 top-20 flex w-max -translate-x-1/2 items-center gap-2 rounded-lg bg-black/80 px-3 py-2 text-sm font-medium text-white shadow">
                     <kbd className="rounded bg-white px-1.5 font-bold text-black">E</kbd><span>{walkHint}</span>
                   </div>
                 )}

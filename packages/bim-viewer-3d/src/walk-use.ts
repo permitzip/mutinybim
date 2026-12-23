@@ -212,7 +212,7 @@ export function walkTargets(
 ): WalkTarget[] {
   const result: WalkTarget[] = [];
   for (const opening of elementsOfKind(view.elements, "opening")) {
-    if (opening.deleted || opening.openingType !== "door") continue;
+    if (opening.openingType !== "door") continue;
     const id = opening.id;
     const body = solids.get(id);
     if (!body || body.reduce((n, s) => n + (s.mesh?.prismEnds?.length ?? 0), 0) <= 3) continue;
@@ -232,7 +232,6 @@ export function walkTargets(
       } });
   }
   for (const part of elementsOfKind(view.elements, "part")) {
-    if (part.deleted) continue;
     const type = view.elements[part.typeId];
     if (type?.kind !== "part_type" || !/\bthermostat\b/i.test([part.typeId, type.definition.familyName, type.definition.typeName].join(" "))) continue;
     const solid = solids.get(part.id)?.[0];
