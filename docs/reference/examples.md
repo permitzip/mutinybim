@@ -4969,7 +4969,7 @@ export default defineScript({
 
 ## Why a plan draws what it draws
 
-Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result.
+Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result. A power plan of the same bay leaves the raised brace out because it is above the 4 ft cut, and the report says how to show it.
 
 Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-visibility-explainer.ts`](../../packages/bim-script/examples/plan-visibility-explainer.ts).
 
@@ -4985,6 +4985,10 @@ Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assist
  * "foundation" plan with a bounded view range (cut 600 mm, bottom -1500 mm,
  * top 1200 mm, structure discipline). The raised brace (PV-BR2) is above that range and
  * is left off, and its tag with it; the column, PV-BR1 and its tag stay.
+ *
+ * A power plan of the same bay is cut at 4 ft. PV-BR2 is above the cut and is
+ * another discipline's framing, so the plan leaves it out. The report names
+ * the setting that shows it: `showReferenceDisciplines`.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- plan-visibility-explainer`.
@@ -5025,6 +5029,10 @@ export default defineScript({
       tags: report.tags.map((t) => ({ host: t.hostId, drawn: t.drawn })),
       findings: report.findings.map((f) => ({ code: f.code, fix: f.fix })),
     });
+
+    const power = documents.planView(ctx, { level: l1, name: "Visibility Example Power Plan", discipline: "electrical", cutHeight: ft(4) });
+    const overhead = documents.planVisibility(ctx, power).findings.find((f) => f.code === "overhead_framing_left_out");
+    ctx.report("Power plan", { message: overhead?.message, fix: overhead?.fix });
   },
 });
 ```
@@ -7405,6 +7413,46 @@ export default defineScript({
     }
     ctx.report("Resolved inverse trig formulas (degrees)", actual);
     ctx.label("Evaluate inverse trig formulas on two placed part parameters");
+  },
+});
+```
+
+## What a part type change reaches
+
+Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.
+
+Run it: `npm run example -- type-change-impact`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/type-change-impact.ts`](../../packages/bim-script/examples/type-change-impact.ts).
+
+```ts
+import { defineScript, units, parts, building, equipment } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed two unit heaters of one type and listed what raising the type's airflow would change on each." },
+  // The impact lists every placed part of the type, so the script reads all parts.
+  reads: { levels: true, kinds: ["part", "part_type"] },
+  parameters: {},
+  run(ctx) {
+    // One unit heater type: its airflow is a type value, and its discharge connector's flow reads it.
+    const b = parts.part("Unit heater", { type: "UH-A", category: "mechanical_equipment" });
+    b.box({ length: units.mm(600), width: units.mm(400), height: units.mm(450) });
+    const airflow = b.param("airflow", { label: "Airflow", value: 400, unit: "cfm" });
+    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });
+    b.connector("front", { id: "discharge", label: "Discharge", domain: "duct", systemKind: "supply_air", shape: "rect", width: units.mm(300), height: units.mm(200), flow: airflow, role: "source" });
+    const type = "example.unit-heater-uh-a";
+    ctx.edit({ type: "save_part_types", types: [{ typeId: type, definition: b.build() }] });
+
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    equipment.place(ctx, { level, type, mark: "H1", at: { x: units.m(2), y: units.m(2) }, height: units.m(2.7) });
+    equipment.place(ctx, { level, type, mark: "H2", at: { x: units.m(8), y: units.m(2) }, height: units.m(2.7), values: { panel_name: "LP-2" } });
+
+    // Before saving a new airflow on the type: which heaters change, and what each would read.
+    const impact = parts.typeChangeImpact(ctx, { typeId: type, values: { airflow: 600 } });
+    ctx.report("Raising UH-A airflow to 600 cfm", {
+      instances: impact.instanceCount,
+      changed: impact.changed.map((p) => ({ mark: p.mark, changes: p.changes.map((c) => `${c.label}: ${String(c.before)} -> ${String(c.after)}${c.unit ? ` ${c.unit}` : ""}`) })),
+    });
+    ctx.label("List every heater a type airflow change reaches");
   },
 });
 ```
@@ -24419,7 +24467,7 @@ function report(ctx: ScriptContext): void {
 
 ## Printed 3D views of floors, roofs and ceilings
 
-Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.
+Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.
 
 Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/printed-3d-floors.ts`](../../packages/bim-script/examples/printed-3d-floors.ts).
 
@@ -24436,6 +24484,10 @@ Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant conn
  * its floor, seen from above. In the cut, the floor and its stair hole print,
  * the partition under the hole shows through it, and the partition under the
  * floor and the ceiling are hidden.
+ *
+ * The Level 2 walls run up to the roof, and the south wall has a door and a
+ * window. Each wall face prints as one: the openings' outlines show, with no
+ * line over or under them and none down a gable end from its ridge.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- printed-3d-floors`.
@@ -24458,13 +24510,15 @@ export default defineScript({
     const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
     const roofLevel = building.level(ctx, { name: "Roof", elevation: ft(22) });
     const outline = rect(0, 0, 32, 24);
-    building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
-    building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), height: ft(10) });
+    const level1 = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.door(ctx, { wall: level1.element(1), along: ft(13), width: inch(36), height: inch(84), id: "entry-door" });
+    building.window(ctx, { wall: level1.element(1), along: ft(25), width: ft(4), height: ft(4), sill: ft(3), id: "south-window" });
 
     // The Level 2 floor, 1 ft past the walls, with an 8 x 8 ft stair hole.
     const floor = building.floor(ctx, { level: l2, points: rect(-1, -1, 33, 25), holes: [rect(21, 13, 29, 21)], thickness: inch(10), id: "floor-l2" });
     // A gable roof overhanging 2 ft, its ridge running east-west.
     const roof = building.roof(ctx, { level: roofLevel, points: rect(-2, -2, 34, 26), form: "gable", slopeDirectionDeg: 90, slopeRise: 0.25, thickness: inch(10), id: "roof" });
+    building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), top: { to: "roof", elementId: roof } });
     const ceiling = building.ceiling(ctx, { level: l1, outline: rect(1, 1, 15, 23), height: ft(9), id: "ceiling-l1" });
     // Two 10 ft partitions on Level 1: one under the floor, one under the stair hole.
     const underFloor = building.wall(ctx, { level: l1, from: at(17, 3), to: at(17, 11), thickness: inch(5), height: ft(10), id: "partition-under-floor" });

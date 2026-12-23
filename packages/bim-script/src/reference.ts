@@ -1825,7 +1825,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -3103,6 +3103,10 @@ type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
 type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
 type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
+export interface TypeChangeImpactSpec { readonly typeId: string; readonly values: Readonly<Record<string, string | number | boolean | null>> }
+export interface TypeChangeValue { readonly name: string; readonly label: string; readonly kind?: string; readonly unit?: string; readonly before: string | number | boolean | null; readonly after: string | number | boolean | null }
+export interface TypeChangeInstance { readonly partId: string; readonly mark: string | null; readonly levelId: string; readonly changes: readonly TypeChangeValue[] }
+export interface TypeChangeImpact { readonly typeId: string; readonly typeName: string; readonly instanceCount: number; readonly changed: readonly TypeChangeInstance[]; readonly unchanged: readonly { readonly partId: string; readonly mark: string | null; readonly levelId: string }[] }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
 export type PartReloadPoint = { readonly x: Measure; readonly y: Measure; readonly z: Measure };
 export type PartReloadImpact = { readonly scope: "selected_instance"; readonly modelId: string; readonly revision: number; readonly typeId: string; readonly partId: string } & (
