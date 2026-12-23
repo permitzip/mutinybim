@@ -193,10 +193,11 @@ Grids, walls, doors, windows, openings, floors, ceilings, roofs, columns and sta
 | Material layer sets | 9 |
 | Materials | 42 |
 | Parameter sets | 1 |
-| Plan graphics by class | 3 |
+| Plan graphics by class | 4 |
 | Starter element types | 7 |
 | Surface faces | 1 |
 | Tag style presets | 5 |
+| View graphics | 1 |
 
 ### Structural
 

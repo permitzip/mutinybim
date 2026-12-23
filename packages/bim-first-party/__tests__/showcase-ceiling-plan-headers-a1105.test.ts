@@ -1,10 +1,10 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-/** Sheet A-1104: the ceiling plan shows the wall over the first two openings and nothing over the third, which reaches the wall's top. The floor plan of the same wall shows none. */
+/** Sheet A-1105: the ceiling plan shows the wall over the first two openings and nothing over the third, which reaches the wall's top. The floor plan of the same wall shows none. */
 import { buildViewScene, paperToModel, sheetProof, type ModelState } from "@permitzip/bim-kernel";
 import { createShowcaseDemoModel } from "../src/seed";
 
-const model: ModelState = createShowcaseDemoModel("showcase-a1104");
+const model: ModelState = createShowcaseDemoModel("showcase-a1105");
 
 /** Thin lines along the wall's two faces: [face, from, to] in mm from its start. */
 function overOpenings(viewId: string): number[][] {
@@ -18,10 +18,10 @@ function overOpenings(viewId: string): number[][] {
 }
 
 it("shows the wall over the first two openings in the ceiling plan only, and nothing over the third", () => {
-  expect(overOpenings("view-a1104-ceiling-plan")).toEqual([[-100, 900, 2100], [-100, 3150, 4350], [100, 900, 2100], [100, 3150, 4350]]);
-  expect(overOpenings("view-a1104-floor-plan")).toEqual([]);
+  expect(overOpenings("view-a1105-ceiling-plan")).toEqual([[-100, 900, 2100], [-100, 3150, 4350], [100, 900, 2100], [100, 3150, 4350]]);
+  expect(overOpenings("view-a1105-floor-plan")).toEqual([]);
 });
 
 it("prints with no labels colliding", () => {
-  expect(sheetProof(model, "sheet-a1104-ceiling-plan-headers", { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
+  expect(sheetProof(model, "sheet-a1105-ceiling-plan-headers", { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });
