@@ -1397,8 +1397,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       const sweeps = doorLeafSweeps(door, elements) ?? []
       if (!length || operation.startsWith('SWING_FIXED') || (!sweeps.length && operation !== 'ROLLINGUP')) return null
       return { operation, sweeps, sectional: door.classId === 'arch.sectional_door', along: { x: dx / length, y: dy / length } }
-    }, setWalkHint)
-  }, [viewer, gameWalking])
+    }, setWalkHint, actor.id)
+  }, [viewer, gameWalking, actor.id])
 
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
   const [reached, setReached] = useState(0)
