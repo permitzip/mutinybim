@@ -454,6 +454,7 @@ export class ModelViewer3D {
 
   private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
   private releaseGameWalkMode: (() => void) | null = null;
+  private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
   private paused = false;
   private contextLost = false;
@@ -3797,6 +3798,9 @@ export class ModelViewer3D {
           this.setFovDeg(fovDeg, { settle });
           this.renderDirty = true;
         },
+        (active) => {
+          for (const listener of this.gameFlightListeners) listener(active);
+        },
       );
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
@@ -3809,6 +3813,12 @@ export class ModelViewer3D {
 
   gameWalking(): boolean {
     return this.gameWalkOn;
+  }
+
+  /** Only flight mode transitions, independent of position updates. */
+  onGameFlightChange(listener: (active: boolean) => void): () => void {
+    this.gameFlightListeners.add(listener);
+    return () => this.gameFlightListeners.delete(listener);
   }
 
   onGameWalkChange(listener: (active: boolean) => void): () => void {
@@ -5192,7 +5202,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
-  "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial", "pickWalkDropPoint",
+  "onGameFlightChange", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial", "pickWalkDropPoint",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
   "orbitPointScreen", "orbiting", "nativeAlong", "linkedAlong", "castLinked", "authoredBox", "workBox", "planFitHolds", "orientation",
   "sceneRectMm", "usesDepthAwareOriginAxes", "originGizmoScreen", "originHandleAt", "screenPointOf", "clientPointOf", "orbitPoint",

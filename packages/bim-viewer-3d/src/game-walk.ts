@@ -66,6 +66,11 @@ const GROUND_SMOOTH_RATE = 18;
 const EYE_SMOOTH_RATE = 14;
 const MOVE_SMOOTH_RATE = 18;
 
+const DOUBLE_TAP_MS = 300;
+const GRAVITY_MPS2 = 9.81;
+const JUMP_SPEED_MPS = 3.6;
+const HEAD_CLEARANCE_M = 0.12;
+const UP_DIR = new THREE.Vector3(0, 1, 0);
 const DOWN_DIR = new THREE.Vector3(0, -1, 0);
 const SPATIAL_CELL_M = 4.0;
 
@@ -522,6 +527,13 @@ export class GameWalkController {
   private pointerLocked = false;
   private crouched = false;
   private sprinting = false;
+  private flying = false;
+  private airborne = false;
+  private verticalSpeed = 0;
+  private spaceHeld = false;
+  private lastSpaceAt = -Infinity;
+  private readonly takeoff = new THREE.Vector3();
+  private onFlight: ((active: boolean) => void) | null = null;
   private draggingLook = false;
   private lastDragX = 0;
   private lastDragY = 0;
@@ -606,6 +618,7 @@ export class GameWalkController {
     onExit?: () => void,
     onSpeedStep?: (direction: 1 | -1) => void,
     onLens?: (fovDeg: number, settle: boolean) => void,
+    onFlight?: (active: boolean) => void,
   ): void {
     if (this.active) {
       this.stop();
@@ -615,6 +628,7 @@ export class GameWalkController {
     this.domElement = domElement;
     this.getColliders = getColliders;
     this.onExit = onExit ?? null;
+    this.onFlight = onFlight ?? null;
     this.onSpeedStep = onSpeedStep ?? null;
     this.active = true;
     this.resetFromCamera();
@@ -628,6 +642,7 @@ export class GameWalkController {
   resetFromCamera(): void {
     const { camera, getColliders } = this;
     if (!this.active || !camera || !getColliders) return;
+    this.resetAir();
     this.crouched = false;
     this.sprinting = false;
     this.draggingLook = false;
@@ -685,10 +700,81 @@ export class GameWalkController {
     return false;
   }
 
+  private resetAir(): void {
+    this.verticalSpeed = 0;
+    this.spaceHeld = false;
+    this.lastSpaceAt = -Infinity;
+    this.airborne = false;
+    if (this.flying) {
+      this.flying = false;
+      this.onFlight?.(false);
+    }
+  }
+
+  private pressSpace(at: number): void {
+    const camera = this.camera;
+    if (!camera || this.spaceHeld) return;
+    this.spaceHeld = true;
+    const toggle = at - this.lastSpaceAt <= DOUBLE_TAP_MS;
+    this.lastSpaceAt = toggle ? -Infinity : at;
+    if (!this.airborne) {
+      if (!toggle && !this.hasSupport) return;
+      this.footY = this.supportY;
+      this.takeoff.set(camera.position.x, this.footY, camera.position.z);
+      this.airborne = true;
+    } else if (!toggle) return;
+    if (toggle) {
+      this.flying = !this.flying;
+      this.onFlight?.(this.flying);
+    }
+    this.verticalSpeed = toggle ? 0 : JUMP_SPEED_MPS;
+  }
+
+  /** Sweep the entire vertical step before moving, even at maximum pace or a low frame rate. */
+  private stepAir(position: THREE.Vector3, dt: number, speed: number): void {
+    const dy = this.flying
+      ? (Number(this.spaceHeld) - Number(this.sprinting)) * speed * dt
+      : (this.verticalSpeed - GRAVITY_MPS2 * dt / 2) * dt;
+    if (!this.flying) this.verticalSpeed -= GRAVITY_MPS2 * dt;
+    if (dy === 0) return;
+    const rising = dy > 0;
+    const offset = rising ? this.currentEyeHeight + HEAD_CLEARANCE_M : 0;
+    const origin = this.footY + offset;
+    const active = this.spatialIndex.query(position.x, position.z, SOLE_RADIUS_M);
+    SHARED_GROUND_ORIGIN.set(position.x, origin + (rising ? -RAY_EPS : RAY_EPS), position.z);
+    SHARED_GROUND_RAYCASTER.set(SHARED_GROUND_ORIGIN, rising ? UP_DIR : DOWN_DIR);
+    SHARED_GROUND_RAYCASTER.near = 0;
+    SHARED_GROUND_RAYCASTER.far = Math.abs(dy) + 2 * RAY_EPS;
+    const hit = SHARED_GROUND_RAYCASTER.intersectObjects(active, false)[0];
+    if (hit) {
+      this.footY = hit.point.y - offset;
+      this.verticalSpeed = 0;
+      if (!rising && !this.flying) {
+        this.airborne = false;
+        this.hasSupport = true;
+        this.groundSettled = true;
+      }
+    } else {
+      this.footY += dy;
+      // A jump beyond the edge of a model must not leave the walker falling forever.
+      if (!this.flying && this.footY < this.takeoff.y - MAX_GROUND_DROP_M) {
+        position.copy(this.takeoff);
+        this.footY = this.takeoff.y;
+        this.verticalSpeed = 0;
+        this.airborne = false;
+        this.groundSettled = false;
+        this.velocity.set(0, 0, 0);
+      }
+    }
+    this.supportY = this.footY;
+  }
+
   /** Exit walkthrough mode, release pointer lock, and unbind all listeners. */
   stop(): void {
     if (!this.active) return;
     this.active = false;
+    this.resetAir();
+    this.onFlight = null;
     this.heldKeys.clear();
     this.sprinting = false;
     this.draggingLook = false;
@@ -775,7 +861,7 @@ export class GameWalkController {
     if (this.heldKeys.has("right")) this.scratchDesiredVel.add(this.scratchRight);
     if (this.heldKeys.has("left")) this.scratchDesiredVel.sub(this.scratchRight);
 
-    const baseSpeed = this.sprinting && !this.crouched ? this.config.sprintSpeedMps : this.config.walkSpeedMps;
+    const baseSpeed = !this.flying && this.sprinting && !this.crouched ? this.config.sprintSpeedMps : this.config.walkSpeedMps;
     const speed = baseSpeed * this.speedScale;
     if (this.scratchDesiredVel.lengthSq() > 0) {
       this.scratchDesiredVel.normalize().multiplyScalar(speed);
@@ -806,7 +892,10 @@ export class GameWalkController {
         : 1;
       if (steps > 1) this.scratchStepDelta.divideScalar(steps);
       for (let i = 0; i < steps; i++) {
-        const safeDelta = resolveHorizontal(
+        const safeDelta = this.airborne ? slideAtHeights(
+          camera.position, this.scratchStepDelta, colliders, this.config.collisionRadiusM, this.spatialIndex,
+          [this.footY + RAY_EPS, this.footY + this.currentEyeHeight / 2, this.footY + this.currentEyeHeight],
+        ) : resolveHorizontal(
           camera.position,
           this.scratchStepDelta,
           colliders,
@@ -819,6 +908,7 @@ export class GameWalkController {
         const oldZ = camera.position.z;
         camera.position.x += safeDelta.x;
         camera.position.z += safeDelta.z;
+        if (this.airborne) continue;
         let support = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
         if (this.hasSupport && (support === null || support < this.supportY - this.config.maxStepUpM - RAY_EPS)) {
           if (!this.spansSeam(camera.position, colliders)) {
@@ -840,7 +930,9 @@ export class GameWalkController {
 
     // Ease the camera once per frame. A pause over a seam must keep the
     // accepted support rather than reselect the lower floor through it.
-    if (movedHoriz || !this.groundSettled) {
+    if (this.airborne) {
+      this.stepAir(camera.position, dt, speed);
+    } else if (movedHoriz || !this.groundSettled) {
       if (!movedHoriz) {
         groundY = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
         if (this.hasSupport && (groundY === null || groundY < this.supportY - this.config.maxStepUpM - RAY_EPS)
@@ -920,6 +1012,14 @@ export class GameWalkController {
           this.stop();
           return;
         }
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        if (e.target instanceof Element && e.target.closest('[role="slider"], [role="textbox"], [contenteditable="true"]')) return;
+        if (e.code === "Space") {
+          if (e.target instanceof Element && e.target.closest('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]')) return;
+          e.preventDefault();
+          if (!e.repeat) this.pressSpace(e.timeStamp);
+          return;
+        }
         if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
           this.sprinting = true;
           return;
@@ -938,6 +1038,7 @@ export class GameWalkController {
 
       const onKeyUp = (e: KeyboardEvent) => {
         if (!this.active) return;
+        if (e.code === "Space") this.spaceHeld = false;
         if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
           this.sprinting = false;
           return;
@@ -950,6 +1051,8 @@ export class GameWalkController {
 
       const onBlur = () => {
         pauseHover();
+        this.spaceHeld = false;
+        this.lastSpaceAt = -Infinity;
         this.heldKeys.clear();
         this.sprinting = false;
         this.draggingLook = false;

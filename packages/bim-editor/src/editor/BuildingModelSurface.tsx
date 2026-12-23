@@ -1359,6 +1359,11 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
 
   const [walkDropMode, setWalkDropMode] = useState(false)
   const [gameWalking, setGameWalking] = useState(false)
+  const [flying, setFlying] = useState(false)
+  useEffect(() => {
+    setFlying(false)
+    return viewer?.onGameFlightChange?.(setFlying)
+  }, [viewer])
 
   useEffect(() => {
     if (!viewer) {
@@ -5095,7 +5100,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     size="sm"
                     variant="default"
                     className="h-6 px-2.5 text-xs"
-                    onClick={dropAtGroundFloor}
+                    onClick={(e) => {
+                      if (e.detail > 0) e.currentTarget.blur()
+                      dropAtGroundFloor()
+                    }}
                     data-testid="walk-drop-ground-floor"
                   >
                     Drop at Ground Floor
@@ -5626,7 +5634,14 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <span><strong>Click</strong> Lock cursor</span>
               <span><strong>Pinch</strong> Zoom</span>
               <span><strong>Wheel</strong> Speed</span>
-              <span><strong>Shift</strong> Sprint</span>
+              {flying ? (
+                <span role="status"><strong>Flying</strong> · Space rise · Shift descend · Double-tap Space to land</span>
+              ) : (
+                <>
+                  <span><strong>Space</strong> Jump · Double-tap to fly</span>
+                  <span><strong>Shift</strong> Sprint</span>
+                </>
+              )}
               <span><strong>C</strong> Crouch</span>
               <span><strong>Esc</strong> Exit</span>
             </div>
