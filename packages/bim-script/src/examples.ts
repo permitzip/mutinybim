@@ -1303,6 +1303,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit", "airside schematic", "unit schematic", "air states", "state points", "unitAirPath", "M-312"],
   },
   {
+    name: "indoor-air-quality",
+    title: "Less outdoor air, tested by contaminant balance",
+    builds: "Two classrooms on one unit need 666 cfm of outdoor air by IMC 403.3; the design proposes 333. Works out each contaminant in each room (mechanical.indoorAirQuality) with a made-up sorbent bed that has test data, then with an ionizer that only claims to remove them. Reports IMC 403.2's equivalence test and the ASHRAE 62.1-2025 IAQ procedure apart, the least outdoor air and what sets it, and how far CO2 rises. Saves the design and prints the inputs, balance and tests on three sheets. Give unit_id to use a unit in the model.",
+    topics: ["indoor air quality", "IAQ", "IAQ procedure", "ASHRAE 62.1", "IMC 403.2", "engineered ventilation", "outdoor air", "contaminant", "mass balance", "formaldehyde", "CO2", "air cleaner", "ionizer", "sorbent bed", "indoorAirQuality", "saveIndoorAirQualityDesign", "M-314"],
+  },
+  {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
     builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
@@ -1505,6 +1511,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
+  },
+  {
+    name: "wall-stud-space",
+    title: "Posts and pipes inside a stud wall",
+    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
+    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
   },
   {
     name: "raise-walls-to-slab",

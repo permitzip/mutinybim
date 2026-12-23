@@ -596,13 +596,13 @@ export default defineScript({
 
 ## routes.reviewSelection
 
-Review native route connections. The system reports its drawing discipline (discipline) and the trade used for queries and merge review (reviewDiscipline). Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.
+Review native route connections. The system reports its drawing discipline (discipline) and review trade (reviewDiscipline). Each member keeps its stored trade, which can differ on older models. Report sizes, fitting families, disjoint components, intentionally open ports and missing inputs. Each segment’s axisLength follows its 3D centreline in metres, including the stored curve of a flex duct. This does not claim clearance, ratings, fabrication or valid export.
 
 ```ts
 reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview
 ```
 
-Topics: routing, continuity, system, fittings, data hall, system discipline, route discipline, review discipline, system reviewer, route review
+Topics: routing, route review, continuity, system, fittings, data hall, flex duct length, axis length, curved duct, system discipline, route discipline, review discipline, system reviewer
 
 <details><summary>Example script</summary>
 

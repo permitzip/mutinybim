@@ -11492,7 +11492,8 @@ Run it: `npm run example -- merge-proposal-checks`, or paste it to an assistant 
  * To read a hosted discussion's latest checks, use pullRequests.get(ctx)
  * with reads.pullRequests set to the proposal id.
  *
- * Step "propose" requests a merge into the current branch’s parent. The
+ * Step "propose" requests review of the entire current branch. Only the
+ * summary can be set. Filters such as onlyIds are refused. The
  * hosted preview submits nothing. Inspect proposal.check_results for the
  * source revision, counts, complete flag and top findings. Missing or null
  * means unavailable. A person approves every apply. On hosted MutinyBIM the
@@ -18515,6 +18516,141 @@ export default defineScript({
 });
 ```
 
+## Less outdoor air, tested by contaminant balance
+
+Two classrooms on one unit need 666 cfm of outdoor air by IMC 403.3; the design proposes 333. Works out each contaminant in each room (mechanical.indoorAirQuality) with a made-up sorbent bed that has test data, then with an ionizer that only claims to remove them. Reports IMC 403.2's equivalence test and the ASHRAE 62.1-2025 IAQ procedure apart, the least outdoor air and what sets it, and how far CO2 rises. Saves the design and prints the inputs, balance and tests on three sheets. Give unit_id to use a unit in the model.
+
+Run it: `npm run example -- indoor-air-quality`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/indoor-air-quality.ts`](../../packages/bim-script/examples/indoor-air-quality.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Test a lower outdoor airflow against the code's rate by contaminant balance.
+ *
+ * Two classrooms on one unit need 666 cfm by IMC 403.3: 25 people × 10 cfm +
+ * 1,000 ft² × 0.12 cfm in one, and 20 × 10 + 800 × 0.12 in the other. Both take
+ * the same share of their supply air, so the system efficiency Ev is 1. The
+ * design proposes 333 cfm, half of it, with an air cleaner.
+ *
+ * 1. With a sorbent bed tested on every contaminant on the list, the test
+ *    passes with these inputs.
+ * 2. With an ionizer that only claims to remove them, it does not. A claim with
+ *    no test gets no credit, so the result is the same as with no cleaner.
+ *
+ * `mechanical.indoorAirQuality` reports two tests apart. `equivalence` is IMC
+ * 403.2's exception: no contaminant higher than the 403.3 rate gives.
+ * `iaqProcedure` is ASHRAE 62.1's own procedure: under the limits of the
+ * edition you name. Neither stands in for the other, and the code official has
+ * to accept an engineered design either way.
+ *
+ * Only outdoor air lowers CO2 here, so it rises. It is reported beside the
+ * tests as an indicator and isn't counted unless you give it `role: "test"`.
+ *
+ * MutinyBIM has no default emission rate, outdoor level or cleaner efficiency.
+ * The room emissions and outdoor levels below are a published worked example's
+ * (Trane IAQ-WPR001B-EN, May 2026, Table 3) and the CO2 rate is NIST's. The two
+ * cleaners are made up. Use your own building's numbers, each with its source.
+ *
+ * With `unit_id`, the zones, people, areas, airflows and the 403.3 rate come
+ * from that unit in the model instead.
+ *
+ * Run it: `npm run example -- indoor-air-quality`.
+ */
+import { defineScript, documents, mechanical, units, type AirCleanerSpec, type IndoorAirQualitySpec, type IndoorContaminantSpec } from "@permitzip/bim-script";
+
+const mm = units.mm;
+const PAPER = "Trane IAQ-WPR001B-EN (May 2026), Table 3";
+const MADE_UP = "Made up for this example, not a product";
+
+/** Outdoor level, µg/h given off per m² of floor, and the share the made-up bed removes when new. */
+const LISTED: readonly (readonly [IndoorContaminantSpec["id"], number, number, number])[] = [
+  ["acetaldehyde", 1.77, 16.5, 0.45],
+  ["acetone", 5.7, 37.7, 0.45],
+  ["benzene", 3.83, 0.21, 0.8],
+  ["dichloromethane", 0, 1.18, 0.55],
+  ["formaldehyde", 3.71, 59.2, 0.6],
+  ["naphthalene", 2.1, 0.38, 0.55],
+  ["phenol", 2.31, 6.25, 0.55],
+  ["tetrachloroethylene", 4.07, 0.14, 0.55],
+  ["toluene", 4.15, 3.84, 0.8],
+  ["xylene", 2.61, 3.13, 0.25],
+  ["carbon_monoxide", 0.001, 0, 0.25],
+  ["pm25", 5.7, 0, 0.1],
+  ["ozone", 1.2, 0, 0.25],
+];
+const contaminants: IndoorContaminantSpec[] = [
+  ...LISTED.map(([id, outdoor, perM2]): IndoorContaminantSpec => ({ id, outdoor: { value: outdoor, source: PAPER }, perArea: { value: perM2, unit: "ug/h/m2", source: PAPER } })),
+  { id: "co2", outdoor: { value: 425, source: "Assumed for this example" }, perPerson: { value: 0.003, unit: "L/s", source: "Persily and de Jonge (NIST), Healthy Buildings 2017 Europe, Table 2: boys 6 to 10 at 1.2 met" } },
+];
+
+const bed: AirCleanerSpec = {
+  id: "bed",
+  name: "Sorbent bed",
+  position: "supply",
+  removal: LISTED.map(([contaminant, , , fraction]) => ({ contaminant, fraction, ...(contaminant === "formaldehyde" ? { endOfLife: 0.2 } : {}), test: { method: "ASHRAE 145.2", conditions: "Full airflow", source: MADE_UP } })),
+  ozone: { mgPerHour: 0, source: MADE_UP },
+};
+const ionizer: AirCleanerSpec = { id: "ionizer", name: "Ionizer", position: "supply", removal: LISTED.map(([contaminant]) => ({ contaminant, fraction: 0.9 })) };
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Test half the code's outdoor air for two classrooms by contaminant balance, with a tested cleaner and with an untested one, and print the inputs, the balance and both tests." },
+  reads: { all: true, calc: ["mech.indoor_air_quality"] },
+  parameters: {
+    outdoor_air: { type: "number", label: "Proposed outdoor air, cfm", default: 333 },
+    unit_id: { type: "text", label: "Unit in the model (empty: the two classrooms)", default: "" },
+  },
+  run(ctx, { outdoor_air, unit_id }) {
+    const place: Pick<IndoorAirQualitySpec, "unitId" | "system" | "zones" | "codeOutdoorAirCfm"> = unit_id
+      ? { unitId: unit_id }
+      : {
+          system: "RTU-Q1",
+          zones: [
+            { id: "q101", name: "Classroom Q101", people: 25, areaFt2: 1000, supplyCfm: 1000 },
+            { id: "q102", name: "Classroom Q102", people: 20, areaFt2: 800, supplyCfm: 800 },
+          ],
+          codeOutdoorAirCfm: 666,
+        };
+    const design = (cleaner: AirCleanerSpec): IndoorAirQualitySpec => ({ ...place, outdoorAirCfm: outdoor_air, contaminants, cleaners: [cleaner], iaqProcedure: { edition: "ashrae_62_1_2025" } });
+
+    const tested = mechanical.indoorAirQuality(ctx, design(bed));
+    const untested = mechanical.indoorAirQuality(ctx, design(ionizer));
+    if (!tested.tables || !untested.tables) throw new Error([...tested.issues, ...untested.issues].map((i) => i.message).join(" "));
+    for (const [name, r] of [["Tested sorbent bed", tested], ["Untested ionizer", untested]] as const) {
+      ctx.report(name, {
+        equivalence: r.equivalence?.text,
+        leastOutdoorAir: r.equivalence?.leastText,
+        iaqProcedure: r.iaqProcedure?.text,
+        co2: r.contaminants.filter((c) => c.id === "co2").map((c) => ({ atCodeRate: c.atCodeRate?.peak, atProposed: c.atProposed?.peak })),
+        issues: r.issues.map((i) => i.message),
+      });
+    }
+    ctx.report("Beside either result", tested.notes);
+    // Keep the design with the model: `mechanical.indoorAirQuality(ctx, { saved: "RTU-Q1" })` runs it again.
+    mechanical.saveIndoorAirQualityDesign(ctx, "RTU-Q1", design(bed));
+
+    const print = (number: string, name: string, tables: readonly (typeof tested.tables.system | null)[]): void => {
+      const sheet = documents.sheet(ctx, { number, name });
+      let top = 30;
+      for (const table of tables) {
+        if (!table) continue;
+        const view = documents.staticTable(ctx, table);
+        const size = documents.printedSize(ctx, view);
+        documents.place(ctx, sheet, view, { x: mm(40 + size.widthMm / 2), y: mm(top + size.heightMm / 2) });
+        top += size.heightMm + 18;
+      }
+    };
+    const t = tested.tables;
+    // View names are unique in a model, so the second case's table gets its own.
+    const second = { ...untested.tables.equivalence, name: `${untested.tables.equivalence.name}, UNTESTED IONIZER` };
+    print("M-Q1", "INDOOR AIR QUALITY INPUTS", [t.system, t.contaminants, t.cleaners]);
+    print("M-Q2", "INDOOR AIR QUALITY BALANCE", [t.balance, second]);
+    print("M-Q3", "INDOOR AIR QUALITY TESTS", [t.equivalence, t.iaqProcedure]);
+    ctx.label(`${outdoor_air} cfm of outdoor air: ${tested.equivalence?.outcome} with the tested bed, ${untested.equivalence?.outcome} with the untested ionizer`);
+  },
+});
+```
+
 ## Rooftop units checked against the energy code
 
 Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.
@@ -21093,6 +21229,82 @@ export default defineScript({
     const read = building.layers(ctx, walls[0]!);
     ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
     ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
+## Posts and pipes inside a stud wall
+
+A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
+
+Run it: `npm run example -- wall-stud-space`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-stud-space.ts`](../../packages/bim-script/examples/wall-stud-space.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Posts and pipes inside a stud wall, and what the hard clash check says.
+ *
+ * A wall is checked as one solid until its layer set says which layer is
+ * studs: `studSpace: true` on that layer. Then a post, a header, a pipe or a
+ * device box that fits between the two faces of the studs is no clash. One
+ * that doesn't fit is, and the finding says how far it stands into which layer.
+ *
+ * Here a 2x6 wall with 1/2 in. sheathing outside and 5/8 in. gypsum board
+ * inside holds a post and a pipe that fit, a post too deep for the studs, and
+ * a pipe too near the inside face. A smaller post and a pipe moved 1 in. clear both.
+ *
+ * Give the wall `exteriorSide` when its layers differ from face to face:
+ * without it the check can't tell where the studs lie and the wall stays solid.
+ * Only the space is checked, not the holes and notches in studs and plates.
+ *
+ * Run it: `npm run example -- wall-stud-space`.
+ */
+import { building, checks, defineScript, rendering, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. The wall's centre line is at y = 0. */
+const at = (xFt: number, yIn: number) => ({ x: ft(3000 + xFt), y: ft(1500 + yIn / 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "column", "beam", "run_segment", "run_fitting"] },
+  parameters: {},
+  notes: { publicNote: "Find a post and a pipe that don't fit in a stud wall, then fix both." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const board = rendering.defineMaterial(ctx, { id: "project.sample_gypsum", name: "5/8 in. gypsum board", category: "finish", color: "#e6e4df" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.sample_studs", name: "2x6 wood studs with batts", category: "insulation", color: "#e0c9a0" });
+    const sheathing = rendering.defineMaterial(ctx, { id: "project.sample_sheathing", name: "1/2 in. sheathing", category: "sheathing", color: "#c9ab78" });
+    const set = rendering.defineLayerSet(ctx, {
+      id: "project.sample_stud_wall", name: "Sample 2x6 stud wall",
+      layers: [
+        { material: sheathing, thickness: inch(0.5), function: "substrate" },
+        { material: studs, thickness: inch(5.5), function: "insulation", studSpace: true },
+        { material: board, thickness: inch(0.625), function: "finish" },
+      ],
+    });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(16, 0), thickness: inch(6.625), height: ft(10), values: { mark: "W-1" } });
+    rendering.setLayerSet(ctx, wall, set);
+    // The wall runs east, so its left face is the north one: sheathing north, gypsum board south.
+    rendering.setFaceMaterials(ctx, wall, { exteriorSide: "left" });
+
+    const post = (mark: string, xFt: number, size: number) =>
+      building.column(ctx, { level, at: at(xFt, 0.0625), width: inch(size), depth: inch(size), height: ft(10), mark });
+    const pipe = (name: string, xFt: number, yIn: number) => routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4),
+      system: { id: `sample-stud-${name}`, kind: "domestic_cold_water", name: `DCW ${name}` }, points: [at(xFt, yIn), at(xFt + 3, yIn)],
+    }).segment(1);
+    const fits = [post("P-1", 2, 5.5), pipe("1", 3.5, 0)];
+    const deep = post("P-2", 8, 7);
+    const near = pipe("2", 10, -2.5);
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("In the studs", check(fits));
+    ctx.report("Not in the studs", check([deep, near]));
+
+    ctx.edit({ type: "delete_elements", ids: [deep], policy: "refuse" });
+    ctx.edit({ type: "move_elements", ids: [near], delta: { x: 0, y: units.in_(inch(1), "mm") } });
+    ctx.report("Fixed", check([...fits, post("P-2", 8, 5.5), near]));
+    ctx.label("Fit a post and a pipe between the studs of a layered wall");
   },
 });
 ```
