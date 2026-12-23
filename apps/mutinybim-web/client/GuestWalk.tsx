@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowDown, ArrowUp, ArrowRight, CircleHelp, Footprints, Home, Users, X } from 'lucide-react'
 import { Button, Card, CardDescription, CardTitle, Input, Label, MutinyThemeProvider, Spinner } from '@permitzip/bim-ui'
 import { readAnswer } from '@permitzip/bim-editor/contracts/read-answer'
+import { GAME_WALK_HELP } from '@permitzip/bim-viewer-3d/walk-keys'
 import type { mountWalkScene } from '@permitzip/bim-viewer-3d/walk-scene'
 import { attendance, guestName, walkKey, walkStart } from '../src/walk-contract'
 
@@ -95,7 +96,7 @@ function Walk({ admission, finish }: { admission: Admission; finish: (message: s
           <strong className="flex items-center gap-2"><Footprints size={16} /> {flying ? 'You’re flying' : 'Explore at your own pace'}</strong>
           <p className="pointer-coarse:hidden">Move the mouse to look. Hold near any edge to keep turning. Move back to the middle to stop.</p>
           <p className="hidden pointer-coarse:block">Swipe to look around. Hold the arrows to walk.</p>
-          <p className="pointer-coarse:hidden">Walk with the arrow keys or W A S D. {flying ? 'Space rises. Shift lowers you. Double-tap Space to land.' : 'Space jumps. Double-tap Space to fly. Shift runs. C crouches.'}</p>
+          <p className="pointer-coarse:hidden">{flying ? GAME_WALK_HELP.flight : `${GAME_WALK_HELP.ground} · ${GAME_WALK_HELP.sprint} to run · ${GAME_WALK_HELP.crouch} to crouch`}</p>
           <Button aria-label="Hide tips" className="pointer-events-auto absolute top-2 right-2" size="icon-sm" variant="ghost"
             onClick={() => { setHelp(false); canvas.current?.focus() }}><X /></Button>
         </Card>}

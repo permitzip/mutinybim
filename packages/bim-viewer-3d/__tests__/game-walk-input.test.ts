@@ -2,6 +2,17 @@
 import * as THREE from "three";
 import { GameWalkController } from "../src/game-walk";
 
+import { GAME_WALK_HELP, walkKeyOf } from "../src/walk-keys";
+
+it("describes the same movement and flight keys in every walk HUD", () => {
+  const keys = GAME_WALK_HELP.move.split(" ")[0]!;
+  expect([...keys].map(letter => walkKeyOf("Key" + letter))).toEqual(["forward", "left", "back", "right"]);
+  const down = GAME_WALK_HELP.flight.match(/([A-Z]) to descend/)?.[1];
+  expect(walkKeyOf("Key" + down)).toBe("down");
+  expect(GAME_WALK_HELP.flight).toContain("Shift to boost");
+  expect(GAME_WALK_HELP.flight).toContain("Space to rise");
+});
+
 describe("laptop controls in grounded Walk", () => {
   const walk = new GameWalkController();
   const camera = new THREE.PerspectiveCamera();
