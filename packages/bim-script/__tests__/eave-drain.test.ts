@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asElementId, canonicalJson, portInfoIn, type PartConnector } from "@permitzip/bim-kernel";
+import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { defineScript, plumbing, runScript, sliceModel, units, type EaveDrainSpec, type ScriptContext } from "../src";
@@ -204,4 +205,61 @@ it.each([7, 30, 61])("drains the eave of a building turned %s degrees", async de
   expect(gutter.position.x).toBeCloseTo(axis.x, 2);
   expect(gutter.position.y).toBeCloseTo(axis.y, 2);
   expect(gutter.rotationDeg).toBeCloseTo(deg, 3);
+});
+
+/** A shed roof turned about the origin with an inlet under the outlet station. The model keeps every point to 0.001 mm. */
+function turnedFixture(deg: number, station: number, rise: number) {
+  const m = twoLevels(), t = deg * Math.PI / 180;
+  const turn = (x: number, y: number) => ({ x: x * Math.cos(t) - y * Math.sin(t), y: x * Math.sin(t) + y * Math.cos(t) });
+  m.ok({
+    type: "create_element", kind: "architecture.roof", elementId: "shed", levelId: "L2",
+    placement: { kind: "area", outline: [turn(0, 0), turn(6000, 0), turn(6000, 3000), turn(0, 3000)] }, size: { thicknessMm: 150 },
+    values: { "architecture.roof_form": "shed", "architecture.slope_rise": rise, "architecture.slope_direction_deg": 90 + deg, "architecture.base_offset_mm": 800 },
+  });
+  const source = fixture().head.elements["inlet-type"];
+  if (source?.kind !== "part_type") throw new Error("Missing inlet type");
+  m.ok({ type: "place_part", partId: "inlet", typeId: "inlet-type", levelId: "L1", position: turn(station, -90), rotationDeg: deg, partType: source.definition });
+  const outlet = turn(station, 0);
+  return { m, outlet: point(outlet.x, outlet.y) };
+}
+
+it.each([
+  ["a steep roof", 0.35, 2000, 6],
+  ["an outlet rounded off the saved edge", 39.1, 5377.25, 0.2],
+  ["an inlet rounded off the outlet axis", 18.95, 5377.25, 0.2],
+])("connects a turned eave with %s, plumb to the inlet", async (_, deg, station, rise) => {
+  const { m, outlet } = turnedFixture(deg, station, rise);
+  const output = await preview(m, ctx => { plumbing.drainEave(ctx, { ...spec, outlet }); });
+  if (output.kind !== "edits") throw new Error("Missing turned preview");
+  m.ok(output.batches[0]!);
+  expect(m.head.elements.inlet).toMatchObject({ links: { in: { elementId: "south-s2", port: "end" } } });
+  for (const id of ["south-s1", "south-s2"]) {
+    const piece = m.head.elements[id];
+    if (piece?.kind !== "run_segment") throw new Error("Missing downpipe");
+    expect({ x: piece.start.x, y: piece.start.y }).toEqual({ x: piece.end.x, y: piece.end.y });
+  }
+  // Rounding is all it forgives. An outlet 0.01 mm off the edge is still refused.
+  const t = deg * Math.PI / 180;
+  const off = point(outlet.x.value * 1000 + 0.01 * Math.sin(t), outlet.y.value * 1000 - 0.01 * Math.cos(t));
+  await expect(preview(turnedFixture(deg, station, rise).m, ctx => { plumbing.drainEave(ctx, { ...spec, outlet: off }); })).rejects.toThrow(/off the selected eave/);
+});
+
+it("draws a gutter past the roof edge without reporting it as misplaced equipment", async () => {
+  const m = fixture();
+  const output = await preview(m, ctx => { plumbing.drainEave(ctx, spec); });
+  if (output.kind !== "edits") throw new Error("Missing drainage preview");
+  m.ok(output.batches[0]!);
+  const engine = new LintEngine();
+  engine.build(m.head);
+  const about = engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => f.elementIds.includes("south-gutter"));
+  expect(about).toEqual([]);
+});
+
+it.each([["imperial", `Rectangular 0'-7 1/16" × 0'-4 3/4", 0'-3" outlet`], ["metric", "Rectangular 180 mm × 120 mm, 76 mm outlet"]] as const)("names the gutter type in the model's %s units", async (unitSystem, name) => {
+  const m = fixture();
+  if (unitSystem === "metric") m.ok({ type: "set_model_unit_system", unitSystem, expected: "imperial" });
+  const output = await preview(m, ctx => { plumbing.drainEave(ctx, spec); });
+  if (output.kind !== "edits") throw new Error("Missing drainage preview");
+  m.ok(output.batches[0]!);
+  expect(m.head.elements["south-gutter-type"]).toMatchObject({ definition: { typeName: name } });
 });

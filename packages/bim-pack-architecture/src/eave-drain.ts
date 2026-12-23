@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  add, asElementId, commandIssueMessage, commandSchema, connectorRunFit, distance, dot, executeCommand, isEditBatchCommand, isPumpedEndpoint,
+  add, asElementId, commandIssueMessage, commandSchema, connectorRunFit, distance, dot, executeCommand, isEditBatchCommand, isPumpedEndpoint, lengthText,
   partConnector, partOpenConnectors, perp, pipeMaterialOf, portInfoIn, runEndIsOpen,
-  sameSize, scale, signedPolygonArea, sub, unit, type EditBatchCommand, type ModelState,
+  sameSize, scale, signedPolygonArea, sub, unit, unitSystemOf, type EditBatchCommand, type ModelState,
   type PartTypeDefinition, type PipeMaterial, type RunSize, type Vec2,
 } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
@@ -40,6 +40,9 @@ export interface EaveDrainResult {
 }
 
 const EPS = 0.001; // Native plan storage resolution in mm.
+// Each saved point is rounded to that resolution on both axes, so points of
+// one slanted line can each lie off it. Compare them within two steps.
+const JOIN = 0.002;
 
 function mm(value: Measure, what: string): number {
   if (value?.kind !== "length" || !Number.isFinite(value.value)) throw new Error(`Give ${what} as a length.`);
@@ -47,7 +50,7 @@ function mm(value: Measure, what: string): number {
 }
 
 /** One physical channel with end plates and an integral round drain. Local origin is the outlet. */
-function gutterType(left: number, right: number, width: number, depth: number, t: number, diameter: number): PartTypeDefinition {
+function gutterType(left: number, right: number, width: number, depth: number, t: number, diameter: number, text: (mm: number) => string): PartTypeDefinition {
   const x = (right - left) / 2, length = left + right, half = width / 2, r = diameter / 2;
   const geometry: PartTypeDefinition["geometry"] = [];
   for (const sign of [-1, 1]) {
@@ -61,9 +64,10 @@ function gutterType(left: number, right: number, width: number, depth: number, t
     );
   }
   return {
-    familyName: "Eave gutter", typeName: `Rectangular ${width} × ${depth} mm, ${diameter} mm outlet`,
+    familyName: "Eave gutter", typeName: `Rectangular ${text(width)} × ${text(depth)}, ${text(diameter)} outlet`,
     category: "plumbing_fixture", source: { kind: "script" }, tagFields: ["mark"],
-    typeParams: [], typeValues: {},
+    // Read by the outside-building check: an eave gutter hangs past the roof edge by design.
+    typeParams: [{ name: "site", kind: "boolean", label: "Outside the building by design" }], typeValues: { site: true },
     instanceParams: [
       { name: "roof_id", kind: "text", label: "Roof" },
       { name: "facet_index", kind: "number", label: "Roof facet" },
@@ -99,14 +103,15 @@ function selectedEave(model: ModelState, spec: EaveDrainSpec) {
     throw new Error("Choose one facetIndex and one full outer edge belonging only to that facet.");
   }
   const axis = unit(sub(b, a)), inward = scale(perp(axis), Math.sign(area));
-  const rise = (p: Vec2) => dot(sub(p, facet.low), facet.rise);
-  if (Math.abs(rise(a) - rise(b)) > EPS || dot(inward, facet.rise) <= 0 || Math.abs(rise(a)) > EPS) {
+  // Measured in plan, so a steep slope doesn't magnify the rounding.
+  const uphill = unit(facet.rise), atLow = (p: Vec2) => Math.abs(dot(sub(p, facet.low), uphill)) <= JOIN;
+  if (!(dot(inward, facet.rise) > 0) || !atLow(a) || !atLow(b)) {
     throw new Error("Choose a level low eave where the roof rises inward from the edge.");
   }
   const point = { x: mm(spec.outlet?.x, "outlet x"), y: mm(spec.outlet?.y, "outlet y") };
   const station = dot(sub(point, a), axis), length = distance(a, b);
   const projected = add(a, scale(axis, station));
-  if (station < 0 || station > length || distance(point, projected) > EPS) {
+  if (station < 0 || station > length || distance(point, projected) > JOIN) {
     throw new Error("The outlet is off the selected eave. Place it on that edge between its two ends.");
   }
   return { roof, a, b, axis, inward, station, length, projected };
@@ -149,7 +154,7 @@ function terminationOf(model: ModelState, spec: EaveDrainSpec, levelId: string, 
     throw new Error("Choose an end on the same storm system with the same pipe size and material.");
   }
   if (isPumpedEndpoint(model.elements, to) || info.direction.z !== 1 || info.direction.x !== 0 || info.direction.y !== 0 ||
-      distance(info.position, position) > EPS || info.position.z >= offsetMm) {
+      distance(info.position, position) > JOIN || info.position.z >= offsetMm) {
     throw new Error("This straight gravity drop needs an upward-facing storm inlet directly below the outlet, half a gutter width outside the eave.");
   }
   return { to };
@@ -177,7 +182,7 @@ export function planEaveDrain(model: ModelState, spec: EaveDrainSpec): { batch: 
   const batch: EditBatchCommand = { type: "batch_edits", commands: [
     {
       type: "place_part", partId: gutterId, typeId, levelId: roof.levelId,
-      partType: gutterType(station, length - station, width, depth, t, diameter),
+      partType: gutterType(station, length - station, width, depth, t, diameter, v => lengthText(v, unitSystemOf(model))),
       position, offsetMm, rotationDeg: Math.atan2(axis.y, axis.x) * 180 / Math.PI,
       values: { roof_id: roof.id, facet_index: spec.facetIndex, edge_index: spec.edgeIndex,
         outlet_station: station, termination_intent: spec.termination.kind === "open" ? "intentionally_open" : "connect" },
