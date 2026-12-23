@@ -558,6 +558,13 @@ export class GameWalkController {
     this.currentEyeHeight = this.config.eyeHeightM;
   }
 
+  /** Same floor and smoothed eye height as the local view, including crouches and stairs. */
+  pose() {
+    if (!this.active || !this.camera) return null;
+    const { x, z } = this.camera.position;
+    return { x, y: this.footY, z, yaw: Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)), pitch: this.pitch, eyeHeight: this.currentEyeHeight };
+  }
+
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
