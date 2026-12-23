@@ -5,7 +5,8 @@ const sheetId = "sheet-g441-playable-parts";
 const planId = "view-g441-playable-parts-plan";
 const walkId = "view-g441-playable-parts-walk";
 const groupId = "group-g441-playable-parts";
-const origin = { x: 340_000, y: 340_000 };
+// Keep the yard slab beyond the 200 ft footprint search of the freestanding demos on G-909 through G-911.
+const origin = { x: 340_000, y: 780_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 
 const STEEL = "architecture.charcoal_metal";
