@@ -52,7 +52,11 @@ function run(ctx: RuleContext, el: BimElement): void {
 }
 
 /** The framing's own inputs, its design records and the NDS Code of Record they ran under: a change to any rechecks it. */
-const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => [...(wallFramingOf(model.elements, el)?.dependsOn ?? floorFramingOf(model.elements, el)?.dependsOn ?? roofFramingOf(model.elements, el)?.dependsOn ?? []), ...woodDesignDependencies(model, el.id)];
+const dependencyIds = (model: ModelState, el: BimElement): readonly string[] =>
+  // The rule's kind is "component": most components are not framing sets, and have no designs to look up.
+  isWallFraming(el) || isFloorFraming(el) || isRoofFraming(el)
+    ? [...(wallFramingOf(model.elements, el)?.dependsOn ?? floorFramingOf(model.elements, el)?.dependsOn ?? roofFramingOf(model.elements, el)?.dependsOn ?? []), ...woodDesignDependencies(model, el.id)]
+    : [];
 
 export const woodDesignReviewRule = (pack: string): RuleDef => ({
   id: WOOD_DESIGN_REVIEW_RULE_ID,

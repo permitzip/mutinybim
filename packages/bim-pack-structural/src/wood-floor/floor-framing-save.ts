@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, type BimElement, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, type BimElement, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { floorFramingOf, type FloorFramingRead, type PlacedFloorMember } from "./floor-framing-from-model";
 import { encodeFloorSaved, FLOOR_KEYS, FLOOR_PART_KEYS, readFloorSettings } from "./floor-framing-settings";
@@ -24,8 +24,7 @@ export type FloorFramingSavePlan =
 
 export function savedFloorPartIds(elements: Elements, framingId: string): string[] {
   const out: string[] = [];
-  for (const el of Object.values(elements)) {
-    if (el.kind !== "part") continue;
+  for (const el of elementsOfKind(elements, "part")) {
     if ((el.values as Readonly<Record<string, unknown>> | undefined)?.[FLOOR_PART_KEYS.set] === framingId) out.push(el.id);
   }
   return out.sort();
