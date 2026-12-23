@@ -139,3 +139,30 @@ it("uses mounting heights for both nearest wall operations while retaining expli
     await expect(run(1200, existing)).rejects.toThrow("wall opening");
   }
 });
+
+it("does not snap to a saved wall when the script omitted its openings", async () => {
+  const m = fixture();
+  m.ok({ type: "create_element", kind: "wall", elementId: "bare", levelId: "L2",
+    placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 4000, y: 0 } }, size: { heightMm: 3000, thicknessMm: 100 } });
+  m.ok({ type: "create_hosted", kind: "opening", openingType: "door", elementId: "door", hostId: "bare",
+    s: 1000, side: 1, size: { widthMm: 900, heightMm: 2100 } });
+  const partial: ScriptReads = { levels: true, kinds: ["wall", "part_type"] };
+  const run = (reads: ScriptReads, existing: boolean) => {
+    const script = defineScript({ kind: "layout", reads, parameters: {}, run(ctx) {
+      const part = equipment.place(ctx, { type: "sample.sleeve", level: "L2", height: units.mm(450),
+        at: { x: units.mm(1000), y: units.mm(80) }, onWall: existing ? undefined : "nearest" });
+      if (existing) equipment.hostOnWall(ctx, part.id);
+    } });
+    const slice = sliceModel(m.head, script.manifest.reads, [], SERVER_FEATURES);
+    if (!reads.all) {
+      expect(slice.elements.bare).toBeDefined();
+      expect(slice.elements.door).toBeUndefined();
+      expect(slice.elements.sleeve).toBeUndefined();
+    }
+    return runScript(script, { slice, values: {}, scriptHash: "partial-wall-openings" });
+  };
+  for (const existing of [false, true]) {
+    await expect(run(partial, existing)).rejects.toThrow("include opening in reads.kinds");
+    await expect(run({ all: true }, existing)).rejects.toThrow("wall opening");
+  }
+});

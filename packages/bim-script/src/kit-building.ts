@@ -4951,6 +4951,15 @@ function resolveWallMount(
       const { face: hit, blocked } = wallFaceSearch(model, levelId, fallbackAt, { maxDistanceMm, heightMm });
       if (blocked) throw new ScriptRunError("There is a wall opening at this height. Choose a solid face or change the mounting height.");
       if (!hit) throw new ScriptRunError(`No wall found within ${lengthText(maxDistanceMm, unitSystemOf(model))} on level ${levelId} to mount on.`);
+      // A saved wall can be present without its openings. Walls built in this run
+      // already have all their cuts in the working model.
+      const slice = sliceOf(ctx);
+      if (slice && !slice.complete && slice.elements[hit.wallId]) {
+        const missing = activePackSet().items(HOST_VOID_POINT)
+          .filter(row => row.hostKinds.includes("wall") && !sliceHoldsAll(slice, row.kind))
+          .map(row => row.kind);
+        if (missing.length) throw new ScriptReadError(`To snap to a saved wall, include ${missing.join(", ")} in reads.kinds so its openings are checked.`);
+      }
       const host: Extract<PartHost, { kind: "wall_face" }> = {
         kind: "wall_face",
         elementId: hit.wallId,
