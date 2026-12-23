@@ -91,7 +91,7 @@ Messages between agents on different branches: questions still open on the model
 questions(ctx: ScriptContext, filter?: { readonly waiting?: boolean; readonly askOf?: string }): SliceBranchQuestions | null
 ```
 
-Topics: branch, branches, message, question, rfi, reply, handoff, agents, askOf, notification
+Topics: message, question, rfi, reply, handoff, agents, askOf, notification
 
 Search phrases: message another agent, leave a message for another branch, questions on other branches, talk to another agent, agent message board, hand off to another branch, did anyone reply
 

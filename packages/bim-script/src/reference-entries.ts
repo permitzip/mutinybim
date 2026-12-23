@@ -5656,7 +5656,7 @@ export default defineScript({
     signature: "questions(ctx: ScriptContext, filter?: { readonly waiting?: boolean; readonly askOf?: string }): SliceBranchQuestions | null",
     example: layout(`    const read = branches.questions(ctx, { waiting: true });\n    ctx.report("Waiting for this branch", read ? { note: read.note, questions: read.questions.map((q) => ({ id: q.id, branch: q.line.name, text: q.text, replies: q.replies })) } : "No other branch to read");`, "{ branchQuestions: true }"),
     searchPhrases: ["message another agent", "leave a message for another branch", "questions on other branches", "talk to another agent", "agent message board", "hand off to another branch", "did anyone reply"],
-    topics: ["branch", "branches", "message", "question", "rfi", "reply", "handoff", "agents", "askOf", "notification"],
+    topics: ["message", "question", "rfi", "reply", "handoff", "agents", "askOf", "notification"],
   },
   {
     name: "branches.create",
