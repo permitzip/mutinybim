@@ -51,7 +51,7 @@ export const FABRIC_DUCT_INPUTS = {
   conditions: [{ name: "Cool", supply_f: 55, room_f: 75 }, { name: "Warm", supply_f: 95, room_f: 70 }],
 };
 
-/** What the sheet draws and prints: the calculation itself, run on the inputs above. */
+/** What the plan and the note show: the calculation itself, run on the inputs above. */
 export function fabricDuctResult(model: ModelState): FabricDuctDetail {
   const r = new CalcRegistry().register(fabricDuctAirflow).run({ calc: "mech.fabric_duct_airflow", inputs: FABRIC_DUCT_INPUTS, model });
   if (!r.ok || !r.run.detail) throw new Error(`M-406: ${r.ok ? r.run.issues.map((i) => i.message).join(" ") : r.reason}`);
@@ -140,44 +140,7 @@ export function showcaseFabricDuctRuns(model: ModelState): readonly Command[] {
   ];
 }
 
-const id = (key: string) => `m406-${key}`;
-const words = (key: string, at: { x: number; y: number }, text: string, textSize = 3.2): Command => ({ type: "add_drawing_item", itemId: id(key), ownerId: FABRIC_DUCT_SHEET, shape: "text", points: [at], text, textSize });
-const line = (key: string, points: readonly { x: number; y: number }[], weight: "thin" | "medium"): Command => ({ type: "add_drawing_item", itemId: id(key), ownerId: FABRIC_DUCT_SHEET, shape: points.length > 2 ? "polyline" : "line", points: [...points], lineStyle: { weight } });
-
-function table(key: string, at: { x: number; y: number }, title: string, columns: readonly { readonly head: string; readonly width: number }[], rows: readonly (readonly string[])[]): Command[] {
-  const ROW = 9;
-  const left = columns.map((_, i) => columns.slice(0, i).reduce((n, c) => n + c.width, 0));
-  const width = columns.reduce((n, c) => n + c.width, 0);
-  const height = ROW * (rows.length + 1);
-  return [
-    words(`${key}-title`, pt(at.x, at.y - 3), title, 3.6),
-    { type: "add_drawing_item", itemId: id(`${key}-frame`), ownerId: FABRIC_DUCT_SHEET, shape: "rect", points: [at, pt(at.x + width, at.y + height)], lineStyle: { weight: "medium" } },
-    ...columns.slice(1).map((_, i) => line(`${key}-col-${i}`, [pt(at.x + (left[i + 1] ?? 0), at.y), pt(at.x + (left[i + 1] ?? 0), at.y + height)], "thin")),
-    ...[columns.map((c) => c.head), ...rows].flatMap((cells, r) => [
-      ...(r > 0 ? [line(`${key}-row-${r}`, [pt(at.x, at.y + ROW * r), pt(at.x + width, at.y + ROW * r)], r === 1 ? "medium" : "thin")] : []),
-      ...cells.map((text, c) => words(`${key}-${r}-${c}`, pt(at.x + (left[c] ?? 0) + 2, at.y + ROW * r + 6), text)),
-    ]),
-  ];
-}
-
-/** Static pressure along the duct, drawn under the plan at the plan's own scale so each point sits below its place on the duct. */
-function pressureChart(at: { x: number; y: number }, mmPerFt: number, result: FabricDuctDetail): Command[] {
-  const HEIGHT = 48;
-  const TOP = 0.6;
-  const px = (ft: number) => at.x + ft * mmPerFt;
-  const py = (inWc: number) => at.y + HEIGHT * (1 - inWc / TOP);
-  const points = result.profile.map((p) => pt(px(p.atFt), py(p.staticInWc)));
-  return [
-    words("chart-title", pt(at.x, at.y - 4), "STATIC PRESSURE ALONG THE DUCT, IN. W.G.", 3.6),
-    ...[0, 0.2, 0.4, 0.6].flatMap((v) => [line(`chart-y-${v * 10}`, [pt(px(0), py(v)), pt(px(LENGTH_FT), py(v))], v === 0 ? "medium" : "thin"), words(`chart-yl-${v * 10}`, pt(at.x - 9, py(v) + 1.2), v.toFixed(1))]),
-    ...[0, 10, 20, 30, 40].map((ft) => words(`chart-xl-${ft}`, pt(px(ft) - 3, py(0) + 6), `${ft} FT`)),
-    line("chart-line", points, "medium"),
-    words("chart-first", pt(px(0) + 2, py(result.inletStaticInWc) - 3), `INLET ${result.inletStaticInWc.toFixed(3)}`),
-    words("chart-last", pt(px(LENGTH_FT) + 3, py(result.endStaticInWc) + 1.2), `CLOSED END ${result.endStaticInWc.toFixed(3)}`),
-  ];
-}
-
-/** M-406: the plan, the pressure along the duct, the outlets, the room results and the schedule. Run after `showcaseFabricDuctRuns`. */
+/** M-406: the plan, the schedule and a note. Run after `showcaseFabricDuctRuns`. */
 export function showcaseFabricDuctSheet(model: ModelState): readonly Command[] {
   const groupId = FABRIC_DUCT_GROUP;
   const ids = Object.values(model.elements)
@@ -189,13 +152,11 @@ export function showcaseFabricDuctSheet(model: ModelState): readonly Command[] {
   const ductInWc = report.criticalPath.filter((s) => report.elements[s.elementId]?.kind !== "part").reduce((n, s) => n + s.lossPa, 0) / PA_PER_IN_WC;
   const side = result.rows[0];
   const down = result.rows[2];
-  if (!side || !down) throw new Error("M-406: the fabric duct has no rows");
+  const [cool, warm] = down?.conditions ?? [];
+  if (!side || !down || !cool || !warm) throw new Error("M-406: the fabric duct has no rows, or no cool and warm air");
   const CROP = { from: -3, to: 53 };
   const MM_PER_FT = FT / 48;
   const plan = { x: 60 + ((CROP.to - CROP.from) / 2) * MM_PER_FT, y: 80 };
-  const inletOnSheet = plan.x + (START_FT - (CROP.from + CROP.to) / 2) * MM_PER_FT;
-  const fpm = (v: number | null | undefined) => (v === null || v === undefined ? "–" : String(v));
-  const speeds = (r: FabricDuctDetail["rows"][number]) => [`${r.count} x ${r.diameterIn} in.`, `${r.minCfm.toFixed(1)} to ${r.maxCfm.toFixed(1)}`, `${fpm(r.rowThrowFt)} ft`, `${fpm(r.oneOutletThrowFt)} ft`, fpm(r.rowSpeedAtHeightFpm), fpm(r.oneOutletSpeedAtHeightFpm), fpm(r.conditions[0]?.speedAtHeightFpm), fpm(r.conditions[1]?.speedAtHeightFpm)];
   return [
     { type: "create_group", groupId, name: "M-406 Fabric duct", description: "A supply fan and a fabric duct with orifices, shown only on M-406.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", ids, groupId },
@@ -210,12 +171,7 @@ export function showcaseFabricDuctSheet(model: ModelState): readonly Command[] {
       props: { discipline: "mechanical", scheduleV2: { ...FABRIC_DUCT_SCHEDULE, name: "FABRIC DUCT SCHEDULE", filters: [...FABRIC_DUCT_SCHEDULE.filters, { path: "group_id", op: "equals", value: groupId }] } },
     },
     { type: "place_viewport", viewportId: "vp-m406-plan", sheetId: FABRIC_DUCT_SHEET, viewId: FABRIC_DUCT_PLAN, center: plan, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-m406-schedule", sheetId: FABRIC_DUCT_SHEET, viewId: FABRIC_DUCT_SCHEDULE_VIEW, center: { x: 400, y: 275 } },
-    ...pressureChart(pt(inletOnSheet, 150), MM_PER_FT, result),
-    ...table("outlets", pt(60, 345), "EACH OUTLET, 4 O'CLOCK ROW (8 O'CLOCK IS THE SAME)", [{ head: "FROM INLET, FT", width: 44 }, { head: "STATIC, IN. W.G.", width: 44 }, { head: "CFM", width: 24 }, { head: "VELOCITY, FPM", width: 44 }],
-      side.outlets.filter((_, i) => i % 3 === 0).map((o) => [o.atFt.toFixed(2), o.staticInWc.toFixed(3), o.cfm.toFixed(1), o.velocityFpm.toFixed(0)])),
-    ...table("rooms", pt(290, 345), `IN THE ROOM: THROW TO ${TERMINAL_FPM} FPM, AND AIR SPEED ${HEAD_FT} FT ABOVE THE FLOOR`, [{ head: "ROW", width: 28 }, { head: "OUTLETS", width: 32 }, { head: "CFM EACH", width: 38 }, { head: "THROW, ROW", width: 38 }, { head: "THROW, ONE", width: 38 }, { head: "FPM, ROW", width: 32 }, { head: "FPM, ONE", width: 32 }, { head: "ONE, 55 °F AIR", width: 44 }, { head: "ONE, 95 °F AIR", width: 44 }],
-      result.rows.map((r) => [r.name, ...speeds(r)])),
+    { type: "place_viewport", viewportId: "vp-m406-schedule", sheetId: FABRIC_DUCT_SHEET, viewId: FABRIC_DUCT_SCHEDULE_VIEW, center: { x: 400, y: 190 } },
     {
       type: "create_text_note", itemId: FABRIC_DUCT_NOTE, ownerId: FABRIC_DUCT_SHEET, at: { x: 470, y: 58 }, width: 300, textSize: 3.4,
       paragraphs: [
@@ -223,9 +179,9 @@ export function showcaseFabricDuctSheet(model: ModelState): readonly Command[] {
         { runs: [{ text: `FD-1 delivers ${FABRIC_DUCT_CFM.toLocaleString("en-US")} CFM through 40 outlets and needs ${result.inletStaticInWc.toFixed(2)} in. w.g. at its inlet. As air leaves, the duct slows down and velocity pressure returns as static pressure, so the last outlet delivers ${side.outlets[side.outlets.length - 1]?.cfm.toFixed(1)} CFM and the first ${side.outlets[0]?.cfm.toFixed(1)}: a spread of ${side.unevennessPct}%.` }] },
         { runs: [{ text: `Its airflow is on the duct run. SF-6 needs ${report.requiredEspInWc.toFixed(2)} in. w.g. of external static pressure: ${ductInWc.toFixed(3)} for the round duct, and the rest for FD-1.` }] },
         { runs: [{ text: `Neighbouring jets merge as they spread. One outlet at 4 o'clock slows to ${TERMINAL_FPM} fpm in ${side.oneOutletThrowFt} ft, and the merged row in ${side.rowThrowFt} ft. Straight below the 6 o'clock row the air is still at ${down.rowSpeedAtHeightFpm} fpm ${HEAD_FT} ft above the floor, which people would feel as a draft.` }] },
-        { runs: [{ text: "Warm and cool air are worked out for one outlet on its own, pointing straight down. A dash means no published equation was found: not for angled warm or cool jets, nor for merged ones." }] },
+        { runs: [{ text: `On its own, one outlet pointing straight down reaches that height at ${cool.speedAtHeightFpm} fpm with 55 °F air and ${warm.speedAtHeightFpm} fpm with 95 °F air. No published equation was found for angled or merged warm and cool jets.` }] },
         { runs: [{ text: `The discharge, jet, temperature and static regain coefficients are assumed (${result.assumed.length} entries), and the schedule says so. Use the manufacturer's tested values.` }] },
-        { runs: [{ text: "Methods: ASHRAE Handbook—Fundamentals (2025) ch. 20 and 21; HVAC Applications (2023) ch. 58; Li et al. (1993) for warm and cool jets; Jiang et al. (2023) for merged jets. An engineering estimate for a licensed engineer to review. The fabric-duct-airflow example builds a duct like this with mechanical.fabricDuct." }] },
+        { runs: [{ text: "Methods: ASHRAE Handbook—Fundamentals (2025) ch. 20 and 21; HVAC Applications (2023) ch. 58; Li et al. (1993) for warm and cool jets; Jiang et al. (2023) for merged jets. An estimate. Check it against the manufacturer's data. The fabric-duct-airflow example builds a duct like this with mechanical.fabricDuct." }] },
       ],
     },
   ];

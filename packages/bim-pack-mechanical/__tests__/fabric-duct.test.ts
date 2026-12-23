@@ -209,6 +209,39 @@ describe("mech.fabric_duct_airflow", () => {
     expect(two(4, 8)).not.toMatch(/less than an hour apart/);
   });
 
+  describe("holes across rows", () => {
+    // By hand: on a 20 in. duct one hour is 20 pi / 12 = 5.236 in. around the cloth.
+    const two = (a: object, b: object) => {
+      const r = run("mech.fabric_duct_airflow", { ...DUCT, cfm: 100, rows: [a, b].map((o, i) => ({ ...DOWN, name: `Row ${"AB"[i]}`, count: 20, ...o })) });
+      if (!r.ok) throw new Error(r.reason);
+      return { refused: r.run.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" "), values: r.run.values.length };
+    };
+
+    it.each([
+      ["the same row twice", { clock: 6 }, { clock: 6 }],
+      ["a quarter hour apart, 1.31 in. for 2 in. holes", { clock: 6 }, { clock: 6.25 }],
+      ["either side of 12 o'clock, 1.05 in. apart", { clock: 11.9 }, { clock: 0.1 }],
+      ["one clock, with stretches that share some duct", { clock: 6, end_ft: 24 }, { clock: 6, start_ft: 12, count: 19 }],
+      // 1.83 in. around and 1 in. along is 2.09 in. between centers, for holes that need 2.5 in.
+      ["a large hole that reaches a small one diagonally", { clock: 6, count: 1, diameter_in: 3 }, { clock: 6.35, count: 1, start_ft: 1 / 6 }],
+    ])("refuses %s, with no numbers", (_what, a, b) => {
+      const r = two(a, b);
+      expect(r.refused).toMatch(/Row A and Row B overlap/);
+      expect(r.values).toBe(0);
+    });
+
+    it.each([
+      ["half an hour apart, 2.62 in. for 2 in. holes", { clock: 5.75 }, { clock: 6.25 }],
+      ["half an hour apart across 12 o'clock", { clock: 11.75 }, { clock: 0.25 }],
+      ["one clock on separate stretches", { clock: 6, end_ft: 20 }, { clock: 6, start_ft: 20 }],
+      ["one clock with the holes staggered", { clock: 6, end_ft: 39 }, { clock: 6, start_ft: 1 }],
+      // 1.31 in. around and 1.7 in. along is 2.15 in. between centers.
+      ["holes that clear each other diagonally", { clock: 6, count: 1 }, { clock: 6.25, count: 1, start_ft: 3.4 / 12 }],
+    ])("accepts %s", (_what, a, b) => {
+      expect(two(a, b).refused).toBe("");
+    });
+  });
+
   it("warns when the static pressure can't hold the duct open", () => {
     // Handbook: no less than 1.3 x the inlet velocity pressure.
     const r = solved("mech.fabric_duct_airflow", { ...DUCT, rows: [{ ...DOWN, diameter_in: 3.4 }] });
@@ -263,5 +296,52 @@ describe("mech.fabric_duct_outlets, the reverse", () => {
     expect(none.ok && none.run.issues.map((i) => i.message).join(" ")).toMatch(/don't fit/i);
     const many = run("mech.fabric_duct_outlets", { ...want, outlet_diameter_in: 0.1 });
     expect(many.ok && many.run.issues.map((i) => i.message).join(" ")).toMatch(/more than 4000/i);
+  });
+
+  const refusal = (inputs: object) => {
+    const r = run("mech.fabric_duct_outlets", { ...want, ...inputs });
+    if (!r.ok) throw new Error(r.reason);
+    return r.run.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" ");
+  };
+
+  it("refuses two rows in one place, whichever way it is asked", () => {
+    for (const ask of [{ outlet_diameter_in: 2 }, { outlets_per_row: 30 }]) {
+      expect(refusal({ ...ask, clocks: [6, 6] })).toMatch(/two rows at 6 o'clock/i);
+    }
+    expect(refusal({ outlet_diameter_in: 2, clocks: [6, 6.25] })).toMatch(/overlap/);
+  });
+
+  it("holds a fixed count to the outlets the airflow calculation takes", () => {
+    expect(refusal({ length_ft: 400, outlets_per_row: 2100 })).toMatch(/4200 outlets.* up to 4000/);
+    expect(refusal({ length_ft: 400, outlets_per_row: 2000 })).toBe("");
+  });
+
+  it("never needs an outlet over 24 in.", () => {
+    // By hand: 20,000 CFM through one 24 in. hole at Cd 0.65 takes about 6 in. w.g., so 1 in. w.g. needs a larger hole.
+    const one = { diameter_in: 60, clocks: [6], outlets_per_row: 1 };
+    expect(refusal({ ...one, cfm: 20_000, static_in_wc: 1 })).toMatch(/24 in\./);
+    expect(refusal({ ...one, cfm: 5000, static_in_wc: 1 })).toBe("");
+  });
+
+  it("answers only with layouts the airflow calculation accepts, at the same static pressure", () => {
+    const seen = { answered: 0, refused: 0 };
+    const asks = [{ outlet_diameter_in: 0.12345 }, { outlet_diameter_in: 1 }, { outlet_diameter_in: 3 }, { outlets_per_row: 1 }, { outlets_per_row: 7 }, { outlets_per_row: 60 }, { outlets_per_row: 1500 }];
+    const places = [{ clocks: [6] }, { clocks: [5.75, 6.25] }, { clocks: [0.1, 11.9] }, { clocks: [4, 6, 8], start_ft: 3, end_ft: 17 }, { clocks: [6, 6] }];
+    for (const diameter_in of [8, 20, 60]) for (const cfm of [200, 1500, 12_000]) for (const static_in_wc of [0.25, 0.8, 3]) for (const place of places) for (const ask of asks) {
+      const inputs = { ...want, length_ft: 24, diameter_in, cfm, static_in_wc, ...place, ...ask };
+      const r = run("mech.fabric_duct_outlets", inputs);
+      if (!r.ok) throw new Error(`${JSON.stringify(inputs)}: ${r.reason}`);
+      const detail = r.run.detail as FabricDuctSizingDetail | null;
+      if (!detail) { seen.refused++; continue; }
+      seen.answered++;
+      const { clocks, start_ft, end_ft } = { start_ft: undefined, end_ft: undefined, ...place };
+      const back = run("mech.fabric_duct_airflow", { ...duct, length_ft: 24, diameter_in, cfm, rows: clocks.map((clock) => ({ clock, outlet: "orifice", diameter_in: detail.outletDiameterIn, discharge_coefficient: CD, count: detail.outletsPerRow, ...(start_ft === undefined ? {} : { start_ft, end_ft }) })) });
+      const answer = back.ok ? (back.run.detail as FabricDuctDetail | null)?.inletStaticInWc ?? back.run.issues.map((i) => i.message).join(" ") : back.reason;
+      expect({ inputs, answer }).toEqual({ inputs, answer: detail.inletStaticInWc });
+      expect(detail.inletStaticInWc).toBeLessThanOrEqual(static_in_wc);
+    }
+    // The range has to exercise both, or it proves nothing.
+    expect(seen.answered).toBeGreaterThan(100);
+    expect(seen.refused).toBeGreaterThan(100);
   });
 });

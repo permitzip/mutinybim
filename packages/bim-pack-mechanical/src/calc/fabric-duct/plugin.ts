@@ -35,7 +35,13 @@ const sourced = (value: z.ZodNumber) =>
 
 const coefficient = sourced(z.number().min(0.3).max(1));
 const clock = z.number().gt(0).max(12).describe("Clock position looking from the inlet to the closed end: 6 is straight down, 3 and 9 are the sides, 12 is up.");
+/** The most this calculation takes. Both directions read these, so a reverse answer is always an input the forward one accepts. */
 const MAX_OUTLETS = 4000;
+const MAX_OUTLET_IN = 24;
+const MAX_ROWS = 24;
+/** Outlet sizes are answered to this, and holes closer than TOUCH_IN to touching count as touching. */
+const SIZE_STEP_IN = 0.0001;
+const TOUCH_IN = 1e-6;
 
 const ductFields = {
   diameter_in: z.number().positive().max(120),
@@ -58,7 +64,7 @@ const rowInput = z.object({
   name: text.optional(),
   clock,
   outlet: z.enum(["orifice", "nozzle", "micro_perforation"]),
-  diameter_in: z.number().positive().max(24),
+  diameter_in: z.number().positive().max(MAX_OUTLET_IN),
   discharge_coefficient: coefficient,
   count: z.number().int().min(1).max(MAX_OUTLETS).optional(),
   spacing_in: z.number().positive().max(1200).optional(),
@@ -70,7 +76,7 @@ const rowInput = z.object({
 const airflowInput = z.object({
   ...ductFields,
   static_in_wc: z.number().positive().max(10).optional().describe("Static pressure available at the inlet, to compare with what the outlets need."),
-  rows: z.array(rowInput).max(24),
+  rows: z.array(rowInput).max(MAX_ROWS),
   terminal_velocity_fpm: z.number().min(20).max(500).optional().describe("The speed throw is measured to."),
   bottom_height_ft: z.number().positive().max(200).optional().describe("Bottom of the duct above the floor."),
   speed_at_height_ft: z.number().min(0).max(100).optional().describe("Height above the floor to report the air speed at, such as head height."),
@@ -80,9 +86,9 @@ const airflowInput = z.object({
 const sizingInput = z.object({
   ...ductFields,
   static_in_wc: z.number().positive().max(10).describe("Static pressure available at the inlet."),
-  clocks: z.array(clock).min(1).max(24).describe("One row of equal outlets at each position."),
+  clocks: z.array(clock).min(1).max(MAX_ROWS).describe("One row of equal outlets at each position."),
   discharge_coefficient: coefficient,
-  outlet_diameter_in: z.number().positive().max(24).optional().describe("Give this to find the number of outlets."),
+  outlet_diameter_in: z.number().positive().max(MAX_OUTLET_IN).optional().describe("Give this to find the number of outlets."),
   outlets_per_row: z.number().int().min(1).max(MAX_OUTLETS).optional().describe("Give this to find the outlet size."),
   start_ft: z.number().min(0).optional(),
   end_ft: z.number().positive().optional(),
@@ -143,6 +149,7 @@ export interface FabricDuctSizingDetail {
   readonly outletsPerRow: number;
   readonly outletCount: number;
   readonly outletDiameterIn: number;
+  /** Rounded, for reading. outletsPerRow is what lays the row out again. */
   readonly spacingIn: number;
   /** What this layout needs at the inlet. */
   readonly inletStaticInWc: number;
@@ -177,6 +184,7 @@ function bodyOf(input: z.output<z.ZodObject<typeof ductFields>>, basis: Basis): 
 
 interface Stretch {
   readonly name: string;
+  readonly clock: number;
   readonly diameterIn: number;
   readonly count?: number | undefined;
   readonly spacingIn?: number | undefined;
@@ -195,9 +203,52 @@ function layOut(s: Stretch, duct: FabricDuctBody): { positionsFt: number[]; spac
   if (count < 1) throw new FabricDuctRefusal(`${s.name}: no outlet fits in ${round(inches / 12, 2)} ft at that spacing.`);
   if (count > MAX_OUTLETS) throw new FabricDuctRefusal(`${s.name} has ${count} outlets. This calculation takes up to ${MAX_OUTLETS}.`);
   const spacingIn = s.spacingIn ?? inches / count;
-  if (spacingIn < s.diameterIn) throw new FabricDuctRefusal(`${s.name}: the outlets overlap. ${count} at ${round(spacingIn, 2)} in. apart are each ${s.diameterIn} in. across.`);
+  if (spacingIn < s.diameterIn - TOUCH_IN) throw new FabricDuctRefusal(`${s.name}: the outlets overlap. ${count} at ${round(spacingIn, 2)} in. apart are each ${s.diameterIn} in. across.`);
   const lead = (inches - spacingIn * (count - 1)) / 2;
   return { positionsFt: Array.from({ length: count }, (_, i) => start + (lead + i * spacingIn) / 12), spacingIn };
+}
+
+/** Around the cloth between two clock positions, the short way, so 11:30 and 12:30 are an hour apart. */
+function aroundIn(a: number, b: number, ductIn: number): number {
+  const hours = Math.abs(a - b);
+  return (Math.min(hours, 12 - hours) / 12) * Math.PI * ductIn;
+}
+
+/** The two closest positions of two ascending lists, in one pass over both. */
+function closest(a: readonly number[], b: readonly number[]): { readonly apart: number; readonly at: number } {
+  let best = { apart: Infinity, at: 0 };
+  for (let i = 0, j = 0; i < a.length && j < b.length; ) {
+    const [p, r] = [a[i] ?? 0, b[j] ?? 0];
+    if (Math.abs(p - r) < best.apart) best = { apart: Math.abs(p - r), at: p };
+    if (p < r) i++;
+    else j++;
+  }
+  return best;
+}
+
+/**
+ * Every row's outlets, within the limits and with no two holes on top of each
+ * other. Holes in different rows are measured on the cloth laid flat: along the
+ * duct and around it. The gap around is the same for a whole pair of rows, so
+ * only their closest pair along the duct has to be checked.
+ */
+function layOutRows<R extends Stretch>(rows: readonly R[], duct: FabricDuctBody): (R & { readonly positionsFt: number[]; readonly spacingIn: number })[] {
+  const laid = rows.map((r) => ({ ...r, ...layOut(r, duct) }));
+  const total = laid.reduce((n, r) => n + r.positionsFt.length, 0);
+  if (total > MAX_OUTLETS) throw new FabricDuctRefusal(`This duct has ${total} outlets. This calculation takes up to ${MAX_OUTLETS}.`);
+  laid.forEach((a, i) => {
+    for (const b of laid.slice(i + 1)) {
+      const need = (a.diameterIn + b.diameterIn) / 2;
+      const around = aroundIn(a.clock, b.clock, duct.diameterIn);
+      if (around >= need - TOUCH_IN) continue;
+      const near = closest(a.positionsFt, b.positionsFt);
+      const apart = Math.hypot(near.apart * 12, around);
+      if (apart < need - TOUCH_IN) {
+        throw new FabricDuctRefusal(`${a.name} and ${b.name} overlap: near ${round(near.at, 1)} ft from the inlet their outlets are ${round(apart, 2)} in. apart, center to center, and need ${round(need, 2)} in. Move one row to another clock position, or give the rows separate stretches of duct.`);
+      }
+    }
+  });
+  return laid;
 }
 
 const spread = (cfm: readonly number[]): { min: number; max: number; pct: number } => {
@@ -249,14 +300,11 @@ export const fabricDuctAirflow = defineCalc({
     const basis = new Basis();
     const duct = bodyOf(input, basis);
     const issues: CalcIssue[] = [];
-    const rows = input.rows.map((r, i) => {
-      const name = r.name ?? `Row ${i + 1} (${r.clock} o'clock)`;
-      const laid = layOut({ name, diameterIn: r.diameter_in, count: r.count, spacingIn: r.spacing_in, startFt: r.start_ft, endFt: r.end_ft }, duct);
-      const cd = basis.use(`${name} discharge coefficient`, r.discharge_coefficient);
-      return { input: r, name, ...laid, cd };
-    });
+    const rows = layOutRows(input.rows.map((r, i) => ({
+      input: r, name: r.name ?? `Row ${i + 1} (${r.clock} o'clock)`, clock: r.clock,
+      diameterIn: r.diameter_in, count: r.count, spacingIn: r.spacing_in, startFt: r.start_ft, endFt: r.end_ft,
+    })), duct).map((r) => ({ ...r, cd: basis.use(`${r.name} discharge coefficient`, r.input.discharge_coefficient) }));
     const total = rows.reduce((n, r) => n + r.positionsFt.length, 0);
-    if (total > MAX_OUTLETS) throw new FabricDuctRefusal(`This duct has ${total} outlets. This calculation takes up to ${MAX_OUTLETS}.`);
     const holes: FabricOutletRow[] = rows.map((r) => ({ positionsFt: r.positionsFt, diameterIn: r.input.diameter_in, cd: r.cd }));
     const flow = fabricDuctFlow(duct, holes, input.cfm);
     issues.push(...ductIssues(flow));
@@ -393,14 +441,13 @@ export const fabricDuctOutlets = defineCalc({
     const basis = new Basis();
     const duct = bodyOf(input, basis);
     const cd = basis.use("Discharge coefficient", input.discharge_coefficient);
-    const stretch = { name: "The rows", startFt: input.start_ft, endFt: input.end_ft };
-    const layout = (count: number, diameterIn: number) => {
-      const laid = layOut({ ...stretch, count, diameterIn }, duct);
-      return { ...laid, rows: input.clocks.map((): FabricOutletRow => ({ positionsFt: laid.positionsFt, diameterIn, cd })) };
-    };
+    const twice = input.clocks.find((c, i) => input.clocks.indexOf(c) !== i);
+    if (twice !== undefined) throw new FabricDuctRefusal(`There are two rows at ${twice} o'clock, on top of each other. Give each row its own clock position.`);
+    const layout = (count: number, diameterIn: number) =>
+      layOutRows(input.clocks.map((clock) => ({ name: `The row at ${clock} o'clock`, clock, count, diameterIn, startFt: input.start_ft, endFt: input.end_ft, cd })), duct);
     const target = input.static_in_wc;
     /** Whether a layout passes the airflow at or below the target. Too few outlets need more than any fabric duct holds. */
-    const passes = (count: number, diameterIn: number): boolean => (airflowAtStatic(duct, layout(count, diameterIn).rows, target, input.cfm) ?? Infinity) >= input.cfm;
+    const passes = (count: number, diameterIn: number): boolean => (airflowAtStatic(duct, layout(count, diameterIn), target, input.cfm) ?? Infinity) >= input.cfm;
     if (duct.permeabilityCfmFt2 > 0 && (airflowAtStatic(duct, [], target, input.cfm) ?? Infinity) >= input.cfm) {
       throw new FabricDuctRefusal(`The cloth alone passes ${input.cfm} CFM at ${inWc(target)}, so no outlets are needed. Use tighter cloth or a lower static pressure.`);
     }
@@ -424,21 +471,24 @@ export const fabricDuctOutlets = defineCalc({
     } else {
       count = input.outlets_per_row ?? 1;
       let small = 0;
-      let large = Math.min(lengthIn / count, duct.diameterIn * 0.999);
-      if (large <= 0 || !passes(count, large)) throw new FabricDuctRefusal(`${count} outlets per row don't fit: even touching, they don't pass ${input.cfm} CFM at ${inWc(target)}. Use more outlets, more rows or more static pressure.`);
+      // The largest hole that clears its neighbors along the duct and around it, and that the airflow calculation takes.
+      const around = input.clocks.flatMap((a, i) => input.clocks.slice(i + 1).map((b) => aroundIn(a, b, duct.diameterIn)));
+      let large = Math.floor(Math.min(lengthIn / count, duct.diameterIn * 0.999, MAX_OUTLET_IN, ...around) / SIZE_STEP_IN + 1e-6) * SIZE_STEP_IN;
+      if (large <= 0 || !passes(count, large)) throw new FabricDuctRefusal(`${count} ${count === 1 ? "outlet" : "outlets"} per row can't pass ${input.cfm} CFM at ${inWc(target)}: the largest that fits is ${round(Math.max(large, 0), 2)} in. Use more outlets, more rows or more static pressure.`);
       for (let i = 0; i < 40; i++) {
         const mid = (small + large) / 2;
         if (passes(count, mid)) large = mid;
         else small = mid;
       }
-      diameterIn = large;
+      // Rounded up, so the size as reported needs no more than the target.
+      diameterIn = round(Math.ceil(large / SIZE_STEP_IN - 1e-6) * SIZE_STEP_IN, 4);
     }
     const laid = layout(count, diameterIn);
-    const flow = fabricDuctFlow(duct, laid.rows, input.cfm);
+    const flow = fabricDuctFlow(duct, laid, input.cfm);
     const uneven = round(spread(flow.outlets.map((o) => o.cfm)).pct, 1);
     const cite = [CITES.orifice, CITES.friction, CITES.regain, ...(duct.permeabilityCfmFt2 > 0 ? [CITES.cloth] : []), ...basis.cites];
     const detail: FabricDuctSizingDetail = {
-      outletsPerRow: count, outletCount: count * clocks, outletDiameterIn: round(diameterIn, 4), spacingIn: round(laid.spacingIn, 3),
+      outletsPerRow: count, outletCount: count * clocks, outletDiameterIn: diameterIn, spacingIn: round(laid[0]?.spacingIn ?? 0, 3),
       inletStaticInWc: round(flow.inletStaticInWc, 4), unevennessPct: uneven, assumed: basis.assumed,
     };
     return {

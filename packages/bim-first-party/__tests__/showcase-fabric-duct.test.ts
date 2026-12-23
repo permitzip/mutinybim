@@ -3,13 +3,13 @@
  * @jest-environment node
  *
  * M-406: the fabric duct's airflow is on its duct run, the static pressure it
- * needs is in the fan's external static pressure, and the sheet prints the
- * calculation's own numbers.
+ * needs is in the fan's external static pressure, and its schedule
+ * prints the calculation's own numbers.
  */
 import { buildSheetSceneFor, scheduleV2Paper, sceneToSvg, sheetProof, type RunSegment } from "@permitzip/bim-kernel";
 import { systemPressure } from "@permitzip/bim-pack-mechanical";
 import { createShowcaseDemoModel } from "../src/seed";
-import { FABRIC_DUCT_CFM, FABRIC_DUCT_PART, FABRIC_DUCT_SCHEDULE_VIEW, FABRIC_DUCT_SHEET, FABRIC_DUCT_SYSTEM, fabricDuctResult } from "../src/seed/showcase-fabric-duct";
+import { FABRIC_DUCT_CFM, FABRIC_DUCT_NOTE, FABRIC_DUCT_PART, FABRIC_DUCT_SCHEDULE_VIEW, FABRIC_DUCT_SHEET, FABRIC_DUCT_SYSTEM, fabricDuctResult } from "../src/seed/showcase-fabric-duct";
 
 describe("Showcase M-406 fabric duct", () => {
   const model = createShowcaseDemoModel("showcase-fabric-duct");
@@ -40,10 +40,12 @@ describe("Showcase M-406 fabric duct", () => {
   it("draws the sheet clear of overlaps", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, FABRIC_DUCT_SHEET, { projectName: "Showcase" }));
     for (const words of ["FABRIC DUCT SCHEDULE", `${result.inletStaticInWc.toFixed(2)} in. w.c.`, "FD-1", "SF-6"]) expect(svg).toContain(words);
-    // The chart's own labels. The sheet keeps a number with the word before it.
-    expect(svg).toMatch(new RegExp(`INLET\\s${result.inletStaticInWc.toFixed(3)}`));
-    expect(svg).toMatch(new RegExp(`CLOSED\\sEND\\s${result.endStaticInWc.toFixed(3)}`));
     expect(sheetProof(model, FABRIC_DUCT_SHEET, { projectName: "Showcase" }).counts.viewport_overhang).toBe(0);
+  });
+
+  it("shows results only through the plan, the live schedule and the note, never as drafted lines", () => {
+    const owned = Object.values(model.elements).filter((e) => "ownerId" in e && e.ownerId === FABRIC_DUCT_SHEET);
+    expect(owned.map((e) => e.id)).toEqual([FABRIC_DUCT_NOTE]);
   });
 
   it("keeps the demo out of both building schematics", () => {
