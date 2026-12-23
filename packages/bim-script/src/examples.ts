@@ -641,6 +641,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   {
+    name: "repeating-assembly",
+    title: "Slatted soffit takeoff",
+    builds: "Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.",
+    topics: ["repeating assembly", "quantity takeoff", "slats", "pitch", "stock pieces", "waste allowance"],
+  },
+  {
     name: "sized-delta-pricing",
     title: "Price a sized change order line",
     builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",

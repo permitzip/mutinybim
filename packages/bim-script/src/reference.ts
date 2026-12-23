@@ -7701,6 +7701,27 @@ export interface CostSourceDef {
   rates(): readonly CostRate[];
 }
 export type ReaderCostSources = readonly CostSourceDef[];
+export interface AssemblyPattern {
+  /** Axis across the repeats. Each member runs along the other axis. */
+  readonly across: "x" | "y";
+  readonly width: Measure;
+  readonly pitch?: Measure;
+  readonly convention?: "full_modules";
+  /** One unspliced piece per run, with no cutting or offcut reuse. */
+  readonly stockLength: Measure;
+  /** Non-negative percent of installed length. Use 10 for 10%, or 0 for no waste. */
+  readonly allowancePct: number;
+}
+
+export type AssemblyTakeoff = {
+  readonly faceId: string;
+  readonly pattern: AssemblyPattern;
+} & (
+  | { readonly status: "not_assessed"; readonly faceArea: Measure | null; readonly reason: string }
+  | { readonly status: "assessed"; readonly faceArea: Measure; readonly count: number; readonly installedLength: Measure;
+      readonly allowanceLength: Measure; readonly requiredLength: Measure; readonly stockPieces: number; readonly buyLength: Measure }
+);
+
 export interface TakeoffOptions {
   readonly system?: string; readonly stageId?: string;
 }
