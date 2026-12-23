@@ -1405,7 +1405,8 @@ async function checked(
   const result = run.result;
   if (!result.ok) return { stopped: result };
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
-  if (output.kind === "part_types") await drawingEngine(helpers);
+  // Before anything is checked, and for the run's pictures and files after it: without the engine a modeled part is its feature boxes, so the first check after a start would answer differently from the next.
+  await drawingEngine(helpers);
   let placement: ReturnType<typeof previewPlacementReport>;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
@@ -1525,13 +1526,13 @@ async function checked(
   };
 }
 
-/** Loads the part geometry engine for pictures; without it the checks still run and say there is no picture. */
+/** Loads the part geometry engine for pictures and checks (once per process); without it the checks still run, say there is no picture and mark findings on modeled parts approximate. */
 async function drawingEngine(helpers: ScriptToolHost): Promise<void> {
   try {
     if (helpers.drawingEngine) await helpers.drawingEngine();
     else await (await import("@permitzip/bim-editor/contracts/bim/part-geometry")).initPartGeometry();
   } catch (err) {
-    console.error("[mcp:bim-scripts] the part geometry engine didn't load; part checks run without pictures", err);
+    console.error("[mcp:bim-scripts] the part geometry engine didn't load; checks run without part pictures and read modeled parts as their feature boxes", err);
   }
 }
 
@@ -3486,8 +3487,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (renderRequests.length > 0 && args.model_id) {
           if (helpers.renderImages) {
             try {
-              // Modeled parts in 3D views and on sheets draw from their solids, as the exports below do.
-              await drawingEngine(helpers);
+              // Modeled parts in 3D views and on sheets draw from their solids, as the exports below do: checked() loaded the engine.
               const rendered = previewModel();
               // A saved 3D view draws the linked models (the architect's IFC) as context: load them once for these renders.
               let linkedSources: readonly LinkedSurfaceSource[] | undefined;
@@ -3522,7 +3522,6 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         if (readOnly && exportRequests.length > 0) {
           try {
             if (!args.model_id) throw new Error("Give model_id to export a saved model.");
-            await drawingEngine(helpers);
             const target = { project_id: args.project_id, model_id: args.model_id };
             const model = await confirmedExportModel(helpers, extra, target, run.head);
             exportedFiles = await writeScriptExports(helpers, extra, target, model, exportRequests, false, {
