@@ -2,7 +2,7 @@
 import { elementsOfKind, lengthText, levelOf, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
 import { frameSupportsOf } from "../frame";
-import { structuralLoadingStandardOfRecord } from "../governing-loading-standard";
+import { structuralLoadingStandardOfRecord, type StructuralLoadingStandardRead } from "../governing-loading-standard";
 import { gravityTransferOf } from "../gravity-transfer/transfer-from-model";
 import { isGravityTransfer } from "../gravity-transfer/transfer-settings";
 import { foundationsUnder } from "../load-path";
@@ -231,6 +231,22 @@ function digest(text: string): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 const r1 = (v: number) => Math.round(v * 10) / 10;
+
+export function lateralReviewSignatures(
+  { settings, diaphragms, lines, segments, chords }: Pick<LateralSystemRead, "settings" | "diaphragms" | "lines" | "segments" | "chords">,
+  standard: Pick<StructuralLoadingStandardRead, "status" | "edition" | "sourceReference" | "adoptedAs">,
+): LateralSystemRead["signatures"] {
+  const geometry = digest(JSON.stringify([
+    diaphragms.map((d) => [d.id, d.distribution, d.shape.outline.map((p) => [r1(p.x), r1(p.y)]), d.shape.holes.map((hole) => hole.map((p) => [r1(p.x), r1(p.y)])), r1(d.z)]),
+    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.standsOn.kind === "diaphragm" ? l.standsOn.id : null, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted])]),
+    // A reversal swaps start and end connections without changing sorted extents.
+    segments.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y)]),
+    chords.map((c) => [c.from, c.to.kind, "id" in c.to ? c.to.id : ""]).filter((_, i, a) => a.findIndex((x) => x[0] === _[0] && x[1] === _[1]) === i),
+  ]));
+  const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => r1(s.deadLine * 1000))]));
+  const capSig = digest(JSON.stringify([settings.wallTypes, segments.map((s) => [s.id, s.typeId]), settings.diaphragms.map((d) => d.allowable ?? null)]));
+  return { geometry, forces: forcesSig, capacities: capSig };
+}
 
 const readCache = new WeakMap<Elements, Map<string, LateralSystemRead | null>>();
 
@@ -632,13 +648,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   if (!refused && capacity.some((c) => c.status === "not_stated")) findings.push({ code: "capacity-unstated", severity: "warning", ids: [el.id], message: `${capacity.filter((c) => c.status === "not_stated").length} demands have no stated capacity to compare: they are not checked.` });
 
   // Review.
-  const geometry = digest(JSON.stringify([
-    diaphragms.map((d) => [d.id, d.distribution, d.shape.outline.map((p) => [r1(p.x), r1(p.y)]), d.shape.holes.length, r1(d.z)]),
-    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted])]),
-    chords.map((c) => [c.from, c.to.kind, "id" in c.to ? c.to.id : ""]).filter((_, i, a) => a.findIndex((x) => x[0] === _[0] && x[1] === _[1]) === i),
-  ]));
-  const forcesSig = digest(JSON.stringify([settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => r1(s.deadLine * 1000))]));
-  const capSig = digest(JSON.stringify([settings.wallTypes, settings.diaphragms.map((d) => d.allowable ?? null)]));
+  const { geometry, forces: forcesSig, capacities: capSig } = lateralReviewSignatures({ settings, diaphragms, lines, segments, chords }, std);
   const rv = settings.review;
   const changed = rv ? ([["geometry", rv.geometry !== geometry], ["forces", rv.forces !== forcesSig], ["capacities", rv.capacities !== capSig]] as const).filter(([, x]) => x).map(([k]) => k) : [];
   const state = !rv ? "none" : changed.length ? "stale" : "current";

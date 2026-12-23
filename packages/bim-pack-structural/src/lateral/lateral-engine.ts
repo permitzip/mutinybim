@@ -225,11 +225,17 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
         kyy += l.stiffness; kyt += l.stiffness * r; ktt += l.stiffness * r * r;
       }
     }
-    const u = solve3([[kxx, 0, kxt], [0, kyy, kyt], [kxt, kyt, ktt]], [applied.x, applied.y, applied.moment]);
+    // Solve for displacement at the stiffness-weighted RMS radius. Otherwise
+    // the rotational coefficient (stiffness times mm²) sets the pivot tolerance
+    // for translations, so simply enlarging a stable square can reject it.
+    const radius = ktt > 0 ? Math.sqrt(ktt / (kxx + kyy)) : 1;
+    const tx = kxt / radius, ty = kyt / radius;
+    const u = solve3([[kxx, 0, tx], [0, kyy, ty], [tx, ty, ktt / radius / radius]], [applied.x, applied.y, applied.moment / radius]);
     if (!u || live.length < 3) {
       unresolved.push(...(["x", "y"] as const).filter((d) => Math.abs(applied[d]) > 1e-6).map((dir) => ({ dir, force: applied[dir], why: `diaphragm ${input.diaphragmId} is rigid but its lines can't hold it: it needs lines in both directions, not all through one point, to resist torsion` })));
     } else {
-      const [ux = 0, uy = 0, th = 0] = u;
+      const [ux = 0, uy = 0, rotationAtRadius = 0] = u;
+      const th = rotationAtRadius / radius;
       for (const l of live) forces.set(l.id, l.dir === "x" ? l.stiffness * (ux - th * (l.position - oy)) : l.stiffness * (uy + th * (l.position - ox)));
       const sx = live.filter((l) => l.dir === "y").reduce((s, l) => s + l.stiffness, 0);
       const sy = live.filter((l) => l.dir === "x").reduce((s, l) => s + l.stiffness, 0);

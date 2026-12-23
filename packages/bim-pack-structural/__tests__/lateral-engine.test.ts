@@ -70,6 +70,23 @@ describe("lateral engine", () => {
     expect(acc.resisted.moment).toBeCloseTo(acc.applied.moment, 3);
   });
 
+  it.each([5000, 50000])("keeps a rigid %i mm square in equilibrium at either scale", (width) => {
+    const side = width / FT;
+    const lines = [xLine("A", 0), xLine("B", side), yLine("1", 0), yLine("2", side)];
+    // Centred load shares equally. The four equal springs each contribute
+    // one quarter of the extra moment at an arm of half the side.
+    const input = { diaphragmId: "R", shape: rect(side, side), distribution: "rigid", stated: { dir: "x", force: 6000 }, accidentalMoment: 600 * width, points: [] } as const;
+    const r = solveStoryCase({ ...input, lines });
+    expect(r.unresolved).toEqual([]);
+    expect(r.lineForces.get("A")).toBeCloseTo(3300, 6);
+    expect(r.lineForces.get("B")).toBeCloseTo(2700, 6);
+    expect(r.lineForces.get("1")).toBeCloseTo(-300, 6);
+    expect(r.lineForces.get("2")).toBeCloseTo(300, 6);
+    expect(r.resisted.moment).toBeCloseTo(input.accidentalMoment, 3);
+    const concurrent = [xLine("A", 0), xLine("B", 0), yLine("1", side), yLine("2", side)];
+    expect(solveStoryCase({ ...input, lines: concurrent }).unresolved).toHaveLength(1);
+  });
+
   it("refuses a rigid diaphragm its lines can't hold", () => {
     const r = solveStoryCase({ diaphragmId: "R", shape: rect(40, 30), distribution: "rigid", lines: [xLine("A", 0), xLine("B", 30)], stated: { dir: "x", force: 6000 }, accidentalMoment: 0, points: [] });
     expect(r.unresolved).toEqual([expect.objectContaining({ force: 6000, why: expect.stringContaining("can't hold it") })]);
