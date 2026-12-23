@@ -1392,6 +1392,47 @@ export default defineScript({
 });
 ```
 
+## Read every clash of a large model
+
+Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.
+
+Run it: `npm run example -- clash-pages --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/clash-pages.ts`](../../packages/bim-script/examples/clash-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Read every hard clash of a model a page at a time, count them by element, then read one group's rows by id prefix. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    prefix: { type: "text", label: "Element ids that start with", default: "s604-" },
+  },
+  run(ctx, { prefix }) {
+    const named = new Map<string, number>();
+    let pages = 0;
+    let read = 0;
+    // The order is the same on every call, so each page carries on where the last one stopped.
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const page = checks.clashReport(ctx, { types: ["hard"], scope: "all", maxFindings: 100, offset });
+      pages += 1;
+      for (const finding of page.findings ?? []) {
+        read += 1;
+        for (const id of finding.elementIds) named.set(id, (named.get(id) ?? 0) + 1);
+      }
+      offset = page.next_offset;
+    }
+    const most = [...named].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
+    ctx.report("Every hard clash", { read, pages, most: most.map(([id, clashes]) => ({ id, clashes })) });
+
+    // The totals count only the rows that name one of these elements.
+    const group = checks.clashReport(ctx, { types: ["hard"], scope: "all", idPrefix: prefix });
+    ctx.report(`Naming ${prefix}...`, { total: group.total, pairs: group.findings?.map((f) => f.elementIds) });
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -6035,6 +6076,75 @@ export default defineScript({
 });
 ```
 
+## Pipe and duct fittings in their runs' finish
+
+Routes an L of 2 in. PVC pipe and an L of 14x10 duct, gives the straights white PVC and galvanized steel with rendering.setMaterial, and leaves the elbows alone: each looks like the runs it joins in 3D, stills and exports. Reports the look of each L from the GLB export (one material when the elbow matches). Set elbow to own to give the pipe elbow copper of its own, or to cleared to take it off again with null.
+
+Run it: `npm run example -- fitting-finish`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/fitting-finish.ts`](../../packages/bim-script/examples/fitting-finish.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * White PVC pipe and galvanized duct that turn the corner in their own finish.
+ *
+ * Paint the straights with `rendering.setMaterial`. An elbow, tee, reducer or
+ * cap with no finish of its own looks like the runs it joins when they agree,
+ * in 3D, in stills and in exports; nothing is stored on it. When the runs
+ * differ, or one has no finish, it keeps its system's color.
+ *
+ * A fitting takes a finish the way a straight does, to make it differ, and
+ * `null` takes it off again. Set `elbow` to see each. A finish is a look only:
+ * sizes, takeoff and pressure loss don't read it.
+ *
+ * Run it: `npm run example -- fitting-finish`, or paste it to an assistant
+ * connected to the MutinyBIM tool server. Showcase sheet M-221 draws the same
+ * two corners beside an elbow of its own finish and one between two that differ.
+ */
+import { building, defineScript, rendering, routes, units } from "@permitzip/bim-script";
+
+// Clear of the building in the Showcase demo, north of the M-221 sheet's own copy.
+const at = (xFt: number, yFt: number) => ({ x: units.mm(420_000 + xFt * 304.8), y: units.mm(320_000 + yFt * 304.8) });
+
+export default defineScript({
+  kind: "route",
+  reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
+  parameters: {
+    elbow: {
+      type: "choice", label: "Pipe elbow", default: "follows",
+      choices: [
+        { value: "follows", label: "No finish of its own: follows its two straights" },
+        { value: "own", label: "Copper of its own" },
+        { value: "cleared", label: "Copper, taken off again: follows its straights" },
+      ],
+    },
+  },
+  run(ctx, { elbow }) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    routes.along(ctx, {
+      id: "white", level, domain: "pipe", size: routes.pipe(units.in(2), "pvc"), height: units.ft(9),
+      system: { id: ctx.id("finish-condensate"), kind: "condensate", name: "Condensate (finish example)" },
+      points: [at(0, 0), at(6, 0), at(6, 6)],
+    });
+    routes.along(ctx, {
+      id: "galv", level, domain: "duct", size: routes.rect(units.in(14), units.in(10)), height: units.ft(9),
+      system: { id: ctx.id("finish-supply"), kind: "supply_air", name: "Supply air (finish example)" },
+      points: [at(10, 0), at(16, 0), at(16, 6)],
+    });
+
+    rendering.setMaterial(ctx, ["white-s1", "white-s2"], "plumbing_gas.pvc_white");
+    rendering.setMaterial(ctx, ["galv-s1", "galv-s2"], "mechanical.galvanized_duct");
+    if (elbow !== "follows") rendering.setMaterial(ctx, "white-f1", "plumbing_gas.copper_type_l");
+    if (elbow === "cleared") rendering.setMaterial(ctx, "white-f1", null);
+
+    // One material in the export means the elbow looks like its two straights.
+    const looks = (prefix: string) => rendering.exportGlbSummary(ctx, { elementIds: [`${prefix}-s1`, `${prefix}-f1`, `${prefix}-s2`], includeBase64: false }).materialCount;
+    ctx.report("Materials seen on each corner", { pipe: looks("white"), duct: looks("galv") });
+    ctx.note({ publicNote: "Give pipe and duct straights a finish; their elbows follow." });
+    ctx.label("White PVC pipe and galvanized duct, elbows in the same finish");
+  },
+});
+```
+
 ## Short duct leg on a smooth elbow
 
 Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: "duct.elbow.round_smooth", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).
@@ -7682,6 +7792,107 @@ export default defineScript({
     const door = equipment.place(ctx, { level, type, mark: "FD-P", at: { x: units.mm(0), y: units.mm(0) } });
     equipment.setPosition(ctx, door.id, "folded");
     ctx.label("Put the folding door into its named Folded position");
+  },
+});
+```
+
+## Parts to use while walking
+
+A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.
+
+Run it: `npm run example -- playable-parts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/playable-parts.ts`](../../packages/bim-script/examples/playable-parts.ts).
+
+```ts
+import { building, defineScript, equipment, parts, units } from "@permitzip/bim-script";
+
+const mm = units.mm;
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Placed a trampoline, a panelboard, and a push button that opens a gate, all to use while walking." },
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    // Stand on the bed and it throws you 2.4 m up. Crouch to stop.
+    const trampoline = parts.part("Trampoline", { type: "3000 round", category: "generic" });
+    trampoline.instanceParam("sag", { label: "Bed sag", kind: "length", min: 0, max: 120, default: 0 });
+    trampoline.cylinder({ diameter: mm(3200), height: mm(60) }, { base: mm(0), id: "base" });
+    trampoline.cylinder({ diameter: mm(2900), height: mm(20) }, { base: mm(190), id: "bed" });
+    trampoline.mechanism({
+      bodies: [{ id: "mat", name: "Mat", features: ["bed"] }],
+      joints: [{ kind: "prismatic", id: "spring", name: "Springs", parent: "ground", child: "mat", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { formula: "-sag" } }],
+      closures: [],
+    });
+    trampoline.interaction({
+      id: "bounce", name: "Trampoline", trigger: "stand", body: "mat", bounce: mm(2400), seconds: 0.12, returnAfterSeconds: 0,
+      states: [{ name: "Flat", values: { sag: 0 } }, { name: "Pressed", values: { sag: 120 } }],
+    });
+
+    // Open the door, then throw any of its breakers.
+    const panel = parts.part("Panelboard", { type: "6 circuit", category: "electrical_equipment" });
+    panel.instanceParam("door", { label: "Door angle", kind: "angle", min: 0, max: 110, default: 0 });
+    panel.box({ length: mm(500), width: mm(110), height: mm(760) }, { y: mm(-65), base: mm(1000), id: "tub" });
+    panel.box({ length: mm(500), width: mm(15), height: mm(760) }, { y: mm(20), base: mm(1000), id: "leaf" });
+    const circuits = [1, 2, 3, 4, 5, 6];
+    for (const n of circuits) {
+      panel.instanceParam(`ckt_${n}`, { label: `Circuit ${n} handle`, kind: "length", min: -14, max: 14, default: 14 });
+      panel.box({ length: mm(70), width: mm(18), height: mm(36) }, { x: mm(n % 2 ? -60 : 60), y: mm(-1), base: mm(1500 - 90 * Math.floor((n - 1) / 2)), id: `handle_${n}` });
+    }
+    panel.mechanism({
+      bodies: [{ id: "door", name: "Door", features: ["leaf"] }, ...circuits.map((n) => ({ id: `breaker_${n}`, name: `Breaker ${n}`, features: [`handle_${n}`] }))],
+      joints: [
+        { kind: "revolute", id: "hinge", name: "Door hinge", parent: "ground", child: "door", axis: { at: { x: 250, y: 27, z: 0 }, along: "z" }, value: { formula: "-door" } },
+        ...circuits.map((n) => ({ kind: "prismatic" as const, id: `throw_${n}`, name: `Breaker ${n} throw`, parent: "ground", child: `breaker_${n}`, axis: { at: { x: 0, y: 0, z: 0 }, along: "x" as const }, value: { param: `ckt_${n}` } })),
+      ],
+      closures: [],
+    });
+    panel.interaction({ id: "door", name: "Panel door", trigger: "use", body: "door", seconds: 0.6, states: [{ name: "Closed", action: "Close", values: { door: 0 } }, { name: "Open", action: "Open", values: { door: 110 } }] });
+    for (const n of circuits) {
+      panel.interaction({ id: `breaker_${n}`, name: `Breaker ${n}`, trigger: "use", body: `breaker_${n}`, seconds: 0.08, states: [{ name: "On", action: "Switch on", values: { [`ckt_${n}`]: 14 } }, { name: "Off", action: "Switch off", values: { [`ckt_${n}`]: -14 } }] });
+    }
+
+    // Two parts with the same link name work together: the button opens and shuts the gate.
+    const button = parts.part("Push button", { type: "Pedestal", category: "generic" });
+    button.instanceParam("press", { label: "Press depth", kind: "length", min: 0, max: 18, default: 0 });
+    button.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    button.box({ length: mm(180), width: mm(180), height: mm(1000) }, { id: "post" });
+    button.cylinder({ diameter: mm(90), height: mm(30) }, { base: mm(1000), id: "cap" });
+    button.mechanism({
+      bodies: [{ id: "cap", name: "Cap", features: ["cap"] }],
+      joints: [{ kind: "prismatic", id: "travel", name: "Cap travel", parent: "ground", child: "cap", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { formula: "-press" } }],
+      closures: [],
+    });
+    button.interaction({ id: "press", name: "Button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Up", values: { press: 0 } }, { name: "Down", action: "Press", values: { press: 18 } }] });
+
+    const gate = parts.part("Lift gate", { type: "2400 wide", category: "generic" });
+    gate.instanceParam("raise", { label: "Height raised", kind: "length", min: 0, max: 2300, default: 0 });
+    gate.instanceParam("link", { label: "Works with", kind: "text", default: "" });
+    for (const x of [-1275, 1275]) gate.box({ length: mm(150), width: mm(150), height: mm(4600) }, { x: mm(x) });
+    gate.box({ length: mm(2400), width: mm(60), height: mm(2200) }, { base: mm(20), id: "panel" });
+    gate.mechanism({
+      bodies: [{ id: "panel", name: "Panel", features: ["panel"] }],
+      joints: [{ kind: "prismatic", id: "guides", name: "Side guides", parent: "ground", child: "panel", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
+      closures: [],
+    });
+    gate.interaction({ id: "gate", name: "Gate", trigger: "signal", signal: "link", seconds: 1.5, states: [{ name: "Shut", values: { raise: 0 } }, { name: "Open", values: { raise: 2300 } }] });
+
+    ctx.edit({
+      type: "save_part_types",
+      types: [
+        { typeId: "example.trampoline", definition: trampoline.build() },
+        { typeId: "example.playable-panel", definition: panel.build() },
+        { typeId: "example.push-button", definition: button.build() },
+        { typeId: "example.lift-gate", definition: gate.build() },
+      ],
+    });
+    const level = building.level(ctx, { name: "Play yard", elevation: mm(0) });
+    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    building.floor(ctx, { level, points: [at(-3000, -4000), at(9000, -4000), at(9000, 6000), at(-3000, 6000)], thickness: mm(150) });
+    equipment.place(ctx, { level, type: "example.trampoline", mark: "PLAY-1", at: at(0, 2000) });
+    equipment.place(ctx, { level, type: "example.playable-panel", mark: "PLAY-2", at: at(3000, 4000), rotationDeg: 180 });
+    equipment.place(ctx, { level, type: "example.push-button", mark: "PLAY-3", at: at(4400, 0), values: { link: "yard gate" } });
+    equipment.place(ctx, { level, type: "example.lift-gate", mark: "PLAY-4", at: at(6000, 2000), values: { link: "yard gate" } });
+    ctx.label("Place four parts to use while walking: press W in 3D, then E");
   },
 });
 ```
@@ -9835,8 +10046,9 @@ export default defineScript({
         system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
         points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
       });
-      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
-        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+      const review = routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] });
+      ctx.report(`${spec.name} · ${review.system.reviewDiscipline}`, review);
     }
     const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
@@ -10069,6 +10281,40 @@ export default defineScript({
       { report: budget, digest: cost.reportDigest(budget) });
     ctx.report("Funding scope review", { counts: result.counts, declaredEstimateTotals: result.declaredEstimateTotals,
       exactBudget: result.budgetComparison?.overall, receiptId: result.receiptId });
+  },
+});
+```
+
+## Slatted soffit takeoff
+
+Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.
+
+Run it: `npm run example -- repeating-assembly`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/repeating-assembly.ts`](../../packages/bim-script/examples/repeating-assembly.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- repeating-assembly
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const at = (x: number, y: number) => ({ x: units.mm(250000 + x), y: units.mm(260000 + y) });
+    const face = building.ceiling(ctx, {
+      level, form: "soffit", height: units.mm(2700),
+      outline: [at(0, 0), at(2000, 0), at(2000, 3000), at(0, 3000)],
+    });
+    const pattern = { across: "x", width: units.mm(60), stockLength: units.m(3), allowancePct: 10 } as const;
+    const full = { ...pattern, convention: "full_modules" } as const;
+    ctx.report("100 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(100) }));
+    ctx.report("125 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(125) }));
+    ctx.report("Missing pitch", cost.repeatingAssembly(ctx, face, full));
+    ctx.report("Missing convention", cost.repeatingAssembly(ctx, face, { ...pattern, pitch: units.mm(100) }));
+    ctx.label("Compare stock quantities for one synthetic slatted soffit");
+    ctx.note({ publicNote: "One full-length stock piece per slat. The two pitches are alternatives for the same face." });
   },
 });
 ```
@@ -15983,6 +16229,7 @@ export default defineScript({
     // ── Dimensions (a positive offset sits on the right of from → to) ──
     drafting.dimension(ctx, { view: detail, from: pt(0, 0), to: pt(LEDGE_END, 0), offset: inch(0.45), suffix: " LEDGE" });
     drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, LEDGE_TOP), offset: inch(0.4) });
+    drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, STEM_BOTTOM), offset: inch(0.85), suffix: " STEM BRG." });
 
     // ── Notes ──
     drafting.calloutStack(ctx, {
@@ -21652,6 +21899,70 @@ export default defineScript({
 });
 ```
 
+## A duct out through the low end of a sloped ceiling
+
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+
+Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A level duct under a sloped ceiling, and what the ceiling check says.
+ *
+ * `checks.clashReport` with `types: ["ceiling"]` measures a duct against each
+ * ceiling, soffit or step over its whole length and width, wherever that
+ * ceiling is over it. It reports each ceiling once, at the worst place, with
+ * how far and the height that clears it. The duct's top keeps 2 in. unless a
+ * firm or project design limit says otherwise.
+ *
+ * Here a ceiling falls 1 1/2 in. per ft. The first duct starts 10 1/2 in.
+ * under it and goes out through its low end by as much. Moved down under the
+ * low end, it is clear. The second one is as high, and the ceiling has an
+ * opening where it goes through. It is clear where it is.
+ *
+ * Run it: `npm run example -- duct-under-sloped-ceiling`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3000 + xFt), y: ft(1600 + yFt) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "run_segment", "run_fitting"] },
+  parameters: {},
+  notes: { publicNote: "Find a duct that goes out through a sloped ceiling, then clear it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    /** Falls east from 11 ft, over 16 ft, to 9 ft. */
+    const ceiling = (y: number, holes?: ReturnType<typeof rect>[]) => building.ceiling(ctx, {
+      level, form: "sloped", height: ft(11), slope: { directionDeg: 180, pitch: 1.5 / 12 }, outline: rect(0, y - 4, 16, y + 4), ...(holes ? { holes } : {}),
+    });
+    /** 18 x 10 in., its top 10 ft up. */
+    const duct = (y: number) => routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(inch(18), inch(10)), height: inch(115),
+      system: { id: "sample-sloped-ceiling-sa", kind: "supply_air", name: "Supply" }, points: [at(1, y), at(15, y)],
+    }).segment(1);
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["ceiling"], detail: "full" });
+
+    ceiling(0);
+    const through = duct(0);
+    ctx.report("Out through the low end", check([through]));
+
+    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    ctx.report("Through an opening", check([duct(12)]));
+
+    // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.
+    routes.changeHeight(ctx, { ids: [through], by: inch(-12.5) });
+    ctx.report("Moved down", check([through]));
+    ctx.label("Clear a duct under a sloped ceiling");
+  },
+});
+```
+
 ## Posts and pipes inside a stud wall
 
 A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
@@ -26257,6 +26568,56 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Roof falling to a drain
+
+A 12 m square low-slope roof in four slope zones, each falling 2 percent to one drain in the middle. Reads the roof's underside back at the drain and toward each edge.
+
+Run it: `npm run example -- roof-drains`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-drains.ts`](../../packages/bim-script/examples/roof-drains.ts).
+
+```ts
+/** Run locally with `npm run example -- roof-drains`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(140000 + x), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Check that four roof planes fall to a common drain and meet at the same perimeter height." });
+    const roofLevel = building.level(ctx, { name: "Drainage example roof", elevation: mm(4000), buildingStory: false });
+
+    // A 12 m by 12 m low-slope roof with one drain in the middle. Four slope zones, one per edge,
+    // each rising 2 percent away from the drain, so the drain is the low point of every zone.
+    const drain = at(6000, 6000);
+    const corner = [at(0, 0), at(12000, 0), at(12000, 12000), at(0, 12000)];
+    const roofId = building.roof(ctx, {
+      id: "roof-to-drain", level: roofLevel, points: corner, thickness: mm(200),
+      zones: [
+        { points: [corner[0]!, corner[1]!, drain], slopeRise: 0.02, slopeDirectionDeg: 270 },
+        { points: [corner[1]!, corner[2]!, drain], slopeRise: 0.02, slopeDirectionDeg: 0 },
+        { points: [corner[2]!, corner[3]!, drain], slopeRise: 0.02, slopeDirectionDeg: 90 },
+        { points: [corner[3]!, corner[0]!, drain], slopeRise: 0.02, slopeDirectionDeg: 180 },
+      ],
+    });
+
+    // Read the roof's underside back from just under it (100 mm below the drain), at the drain and 1 m in from the
+    // middle of each edge (5 m from the drain).
+    const undersideAt = (x: number, y: number) => {
+      const { roof } = building.surfacesAt(ctx, { at: at(x, y), level: roofLevel, elevation: mm(3900) });
+      return roof?.source.kind === "element" && roof.source.id === roofId ? Math.round(roof.elevationMm) : null;
+    };
+    ctx.report("Roof underside (mm)", {
+      drain: undersideAt(6000, 6000),
+      south: undersideAt(6000, 1000), east: undersideAt(11000, 6000), north: undersideAt(6000, 11000), west: undersideAt(1000, 6000),
+    });
+    ctx.label("Roof with four slope zones falling 2 percent to one drain");
   },
 });
 ```

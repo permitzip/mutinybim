@@ -3,7 +3,7 @@ import { SEQUENCE_GROUP, SEQUENCE_PART_IDS, SEQUENCE_STAGES } from "./showcase-s
 import { REGISTER_DETAIL_GROUP, REGISTER_DETAIL_IDS, showcaseRegisterRuns, showcaseRegisterSheet } from "./showcase-duct-registers";
 import { DRACO_COFFEE_TABLE_URI } from "./showcase-draco-table";
 import { SHOWCASE_SITE_AERIAL_BOUNDS, SHOWCASE_SITE_AERIAL_CREDIT, SHOWCASE_SITE_AERIAL_URI } from "./showcase-site-aerial";
-import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, roundBore } from "@permitzip/bim-kernel";
+import { OPENING_SHAPE_KEY, OPENING_SILL_KEY, reviewPartition, roundBore } from "@permitzip/bim-kernel";
 import { showcaseSiteDem } from "./showcase-site-dem";
 import {
   AUTO_TAG_CATEGORIES,
@@ -15,6 +15,7 @@ import {
   commandSchema,
   compareElementRemovals,
   compareRegisters,
+  repeatingAssemblyTakeoff,
   createTagStyleFromPreset,
   DEFAULT_SETTINGS,
   detailAssemblyById,
@@ -194,6 +195,7 @@ import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
+import { showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
@@ -214,6 +216,7 @@ import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseStudSpace } from "./showcase-stud-space";
 import { EXCLUDE_INDOOR_DECKS, showcaseIndoorDecks } from "./showcase-indoor-decks";
+import { CEILING_CLEARANCE_SYSTEM, showcaseCeilingClearance } from "./showcase-ceiling-clearance";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -302,6 +305,7 @@ import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
+import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
 import { SHORT_LEG_OA_SYSTEM, SHORT_LEG_SA_SYSTEM, showcaseShortLegRuns, showcaseShortLegSheet } from "./showcase-short-leg-elbows";
 import { SMALL_AIR_TERMINALS_GROUP, SMALL_AIR_TERMINALS_PART_IDS, SMALL_AIR_TERMINALS_SYSTEMS, showcaseSmallAirTerminals, showcaseSmallAirTerminalsSheet, showcaseSmallAirTerminalsTags } from "./showcase-small-air-terminals";
 import { DWV_MATERIAL_SYSTEM, DWV_RULES_SYSTEM, showcaseDwvFittingRuleRuns, showcaseDwvFittingRuleSheet } from "./showcase-dwv-fitting-rules";
@@ -385,10 +389,12 @@ const STANDALONE_AIR_SYSTEMS = [
   WALL_OPENINGS_SYSTEM_OA,
   WALL_OPENINGS_SYSTEM_EA,
   CHANGE_HEIGHT_SYSTEM,
+  CEILING_CLEARANCE_SYSTEM,
   AIR_SCHEMATIC_FIT_SYSTEM,
   ...CURB_DROP_SCHEMATIC_HIDDEN,
   SHORT_LEG_OA_SYSTEM,
   SHORT_LEG_SA_SYSTEM,
+  FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
@@ -422,6 +428,20 @@ const GUARD_H = Math.round(3.5 * FT);
 
 const pt = (x: number, y: number): Vec2 => ({ x: Math.round(x), y: Math.round(y) });
 
+// A-102. The perimeter stays level and four planes fall at 2% or more to a level
+// sump round RTU-1, where its curbs and the gas bore meet the roof's underside.
+const eastRoof = [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)] as const;
+const eastSump = [pt(44.5 * FT, 11.5 * FT), pt(48.5 * FT, 11.5 * FT), pt(48.5 * FT, 17.5 * FT), pt(44.5 * FT, 17.5 * FT)] as const;
+const eastRoofZones = (() => {
+  const runs = [eastSump[0].y - eastRoof[0].y, eastRoof[1].x - eastSump[1].x, eastRoof[2].y - eastSump[2].y, eastSump[3].x - eastRoof[3].x];
+  const depth = 0.02 * Math.max(...runs);
+  const sides = eastRoof.map((corner, i): [string, string] => [`architecture.slope_zone_${i + 1}`, JSON.stringify({
+    outline: [corner, eastRoof[(i + 1) % 4] as Vec2, eastSump[(i + 1) % 4] as Vec2, eastSump[i] as Vec2],
+    rise: depth / (runs[i] as number), directionDeg: (270 + 90 * i) % 360,
+  })]);
+  return Object.fromEntries<string>([...sides, ["architecture.slope_zone_5", JSON.stringify({ outline: [...eastSump], rise: 0, directionDeg: 0 })]]);
+})();
+
 const SHOWCASE_SEED_ACTOR = { actorId: "campus-eor", actor: { id: "campus-eor", name: "Campus EOR", kind: "human" as const } };
 
 function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
@@ -435,6 +455,38 @@ function runCmds(model: ModelState, commands: readonly Command[]): ModelState {
     cur = { ...res.model, revision: (cur.revision + 1) as Revision };
   }
   return cur;
+}
+
+/** Keep the G-901 pattern study out of the campus estimate and schedules. */
+function soffitTakeoffStudy(): Command {
+  const study = runCmds({ modelId: "g901-soffit", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS }, [
+    { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+    { type: "create_ceiling", ceilings: [{
+      ceilingId: "soffit", levelId: "L1", form: "soffit", heightMm: 2700,
+      outline: [pt(0, 0), pt(2000, 0), pt(2000, 3000), pt(0, 3000)],
+    }] },
+  ]);
+  const rows = [100, 125].map((pitch) => {
+    const result = repeatingAssemblyTakeoff(study.elements, "soffit", {
+      across: "x", width: measure("length", 60, "mm"), pitch: measure("length", pitch, "mm"),
+      convention: "full_modules", stockLength: measure("length", 3, "m"), allowancePct: 10,
+    });
+    if (result.status === "not_assessed") throw new Error(result.reason);
+    return `${pitch} mm | ${result.faceArea.value} m² | ${result.count} slats | ${result.installedLength.value} m | ${result.allowanceLength.value} m | ${result.requiredLength.value} m | ${result.stockPieces} pieces | ${result.buyLength.value} m`;
+  });
+  return {
+    type: "add_field_block", itemId: "g901-soffit-takeoff", sheetId: "sheet-g901-budget-review",
+    at: { x: 445, y: 268 }, textSize: 3,
+    block: {
+      title: "SLATTED SOFFIT  /  STOCK COMPARISON", graphics: { maxWidthMm: 280 },
+      template: [
+        "Pitch | Face | Slats | Installed | Waste (10%) | Required | Order | Buy length",
+        ...rows,
+        "One 60 mm slat per full module across 2 m. Each run uses one 3 m piece without splices.",
+        "The two pitches are alternatives for the same face. Both are excluded from the campus estimate.",
+      ].join("\n"),
+    },
+  };
 }
 
 /** G-025 runs a small landing study separately so none of its trial parts
@@ -1419,7 +1471,7 @@ function buildShowcase(modelId: string): ModelState {
     },
 
     // Architectural Roofs:
-    // 1. East Studio flat concrete roof deck at L2 (12'-0", thickness 8" -> underside at 11'-4" — CLEAR above 10'-8" ductwork!)
+    // 1. East Studio low-slope concrete roof at L2, falling to the sump round RTU-1.
     // 2. West Upper Wing standing-seam metal shed roof at ROOF (22'-0")
     {
       type: "create_element",
@@ -1427,9 +1479,9 @@ function buildShowcase(modelId: string): ModelState {
       elementId: "roof-east-flat",
       levelId: "L2",
       typeId: "type-roof-flat-concrete",
-      placement: { kind: "area", outline: [pt(W_MAIN, 0), pt(W_ALL, 0), pt(W_ALL, D_ALL), pt(W_MAIN, D_ALL)] },
+      placement: { kind: "area", outline: [...eastRoof] },
       size: { thicknessMm: Math.round(8 * IN) },
-      values: { "architecture.assembly_name": 'Flat Concrete Roof Deck — Polyiso (R-31)', "architecture.roof_form": "flat", "material.id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.18, "architecture.r_value": 5.38 },
+      values: { ...eastRoofZones, "architecture.assembly_name": 'Low-Slope Concrete Roof Deck — Polyiso (R-31)', "material.id": "architecture.concrete_slab", "architecture.thermal_transmittance": 0.18, "architecture.r_value": 5.38 },
     },
     {
       type: "create_element",
@@ -3218,6 +3270,9 @@ function buildShowcase(modelId: string): ModelState {
   // 7. SAVED 2D / 3D VIEWS, SCHEDULES, LIVE DIAGRAMS & ARCH D PERMIT SET
   // =========================================================================
   // The building's fixtures, each in its room: the sheet details (P-001's valve, P-112's cleanouts) have fixtures in no room, and stay off it.
+  // The riser follows the return loop's review trade even though its system is shared across levels.
+  const waterReturn = m.elements[DHWR_SYS.id];
+  if (waterReturn?.kind !== "mep_system") throw new Error("Missing domestic hot water return for the water riser");
   const plumbingScheduleDef = { ...PLUMBING_FIXTURE_SCHEDULE, filters: [{ path: "room", op: "present" as const }] };
   const waterHeaterScheduleDef = {
     ...WATER_HEATER_SCHEDULE,
@@ -3788,7 +3843,7 @@ function buildShowcase(modelId: string): ModelState {
 
     {
       type: "create_text_note", itemId: "note-a102-stair-arrival", ownerId: "view-plan-l2",
-      at: pt(39 * FT, 10.1 * FT), width: 65, textSize: 2.5,
+      at: pt(39 * FT, 10.1 * FT), width: 65, textSize: 2.5, mask: true,
       paragraphs: [
         { runs: [{ text: "STAIR 1 • MOVED 100 mm SOUTH", bold: true }] },
         { runs: [{ text: "Keep the south edge of the opening flush across the full exit width." }] },
@@ -5198,7 +5253,7 @@ function buildShowcase(modelId: string): ModelState {
       viewId: "view-plumb-riser-water",
       name: "Domestic Water & DHWR Riser Diagram",
       viewType: "detail",
-      props: { discipline: "plumbing", diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
+      props: { discipline: reviewPartition(waterReturn).discipline, diagram: { kind: "plumbing_riser", hints: { systemKinds: ["domestic_cold_water", "domestic_hot_water", "domestic_hot_water_return"], showLoads: true, hidden: [SHORT_TAKEOFF_SYSTEM, PARTS_ON_SIDE_SYSTEM] } } },
     },
     { type: "create_view", viewId: "view-sched-plumb", name: "Plumbing Fixture Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: plumbingScheduleDef } },
     { type: "create_view", viewId: "view-sched-wh", name: "Water Heater Schedule", viewType: "schedule", props: { discipline: "plumbing", scheduleV2: waterHeaterScheduleDef } },
@@ -8117,6 +8172,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, [
     ...activityMapShowcaseCommands(m),
     ...showcaseBudgetReview(m),
+    soffitTakeoffStudy(),
     // On both campus plans the lawn wall displaces the automatic utility marks
     // onto the grid and lights. Keep the labels beside their parts with leaders.
     ...["view-campus-overview", "view-5d-campus-key"].flatMap(ownerId => [
@@ -8342,6 +8398,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
+  m = runCmds(m, showcasePlayablePartsSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());
@@ -8374,6 +8432,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseStudSpace());
   // A-205: a deck and doors inside a tall hall, an attic floor and a roof deck under a canopy, for the envelope check.
   m = runCmds(m, showcaseIndoorDecks());
+  // M-316: ducts under a sloped ceiling, one with an opening in it and a stepped one, checked along their whole length.
+  m = runCmds(m, showcaseCeilingClearance());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());
@@ -8528,6 +8588,9 @@ function buildShowcase(modelId: string): ModelState {
   // M-209: short duct legs on the gentlest elbow that fits; an unvaned mitred elbow only as a last resort.
   m = runCmds(m, showcaseShortLegRuns());
   m = runCmds(m, showcaseShortLegSheet(m));
+  // M-221: pipe and duct elbows that look like the runs they join, one with a finish of its own, one between two that differ.
+  m = runCmds(m, showcaseFittingFinishRuns());
+  m = runCmds(m, showcaseFittingFinishSheet(m));
   m = runCmds(m, showcaseRegisterRuns());
   m = runCmds(m, showcaseRegisterSheet(m));
   // M-218: rectangular drops routed straight from a unit's bottom opening into the box below take their width from the openings.
