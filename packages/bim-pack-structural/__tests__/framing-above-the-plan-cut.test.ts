@@ -211,6 +211,16 @@ describe("framing above a floor plan's cut", () => {
     expect(explainPlanVisibility(back, "plan")!.findings.map((f) => f.code)).not.toContain("overhead_framing_left_out");
   });
 
+  it("counts in the report only the framing the setting would bring back", () => {
+    const m = run([
+      ...LEVELS, ...beam(10), ...beam(10, 10, "L1", "grouped"), ...beam(10, 10, "L1", "far"), plan(),
+      { type: "create_group", groupId: "g", name: "Study", defaultVisibility: "hide" },
+      { type: "assign_elements_to_group", groupId: "g", ids: ["grouped"] },
+      { type: "set_element_placement", elementId: "far", placement: { kind: "line", levelId: "L1", start: { x: 90000, y: 0 }, end: { x: 99000, y: 0 }, startOffsetMm: 10 * FT, endOffsetMm: 10 * FT, lateral: "center", vertical: "bottom" } },
+    ]);
+    expect(explainPlanVisibility(m, "plan")!.findings.find((f) => f.code === "overhead_framing_left_out")?.message).toMatch(/^1 framing member stands /);
+  });
+
   it("prints no automatic mark for a hidden framing part", () => {
     const marks = (m: ModelState) => prims(m).filter((p) => p.kind === "text" && p.text === "T1").length;
     expect(marks(run([...LEVELS, ...truss(10), plan({ cutHeightMm: 15 * FT })]))).toBe(1);

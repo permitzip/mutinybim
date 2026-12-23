@@ -9,7 +9,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { planCutHeightMm } from "./view-visibility";
+import { organizationDisplay, planCutHeightMm } from "./view-visibility";
 import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
@@ -151,8 +151,11 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       fix: "Hide those categories in the view (hiddenCategories) or hide single elements (hiddenElementIds).",
     });
   }
+  // Only what the setting would bring back: not framing off the crop, or hidden by a group or phase as well.
+  const shownAs = organizationDisplay(model, view);
   const overhead = elements.flatMap((e) => {
-    const el = e.reason === "above the cut plane" ? model.elements[e.id] : undefined;
+    const found = e.reason === "above the cut plane" ? model.elements[e.id] : undefined;
+    const el = found && inCrop?.(found) !== false && shownAs(found).visible ? found : undefined;
     const own = el && classesHiddenAboveCut().get(elementClass(model.elements, el) ?? "");
     return own ? [own] : [];
   });
