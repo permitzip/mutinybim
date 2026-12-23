@@ -4,8 +4,10 @@
  * A ceiling plan looks up, so where its cut passes through a door or window it sees the wall over the head: thin lines
  * along both faces between the jambs. Before this it left a blank gap, which reads as an opening to the wall's top.
  */
-import { buildViewScene, paperToModel, type ModelState, type Vec2 } from "../src";
-import { withModelStatePacks } from "../src/packs";
+import { buildViewScene, paperToModel, planGraphicsContext, type ModelState, type Vec2 } from "../src";
+import { lineJoinPlanGraphics } from "../src/joins/plan";
+import { MATERIAL_POINT } from "../src/materials";
+import { contribute, definePack, PackSet, withModelStatePacks, withPackSet } from "../src/packs";
 import { twoLevels, type Log } from "./a13a-fixtures";
 
 /** A 200 mm wall, 3 m high, 6 m east along y = 0, with a plain opening from 1050 to 1950 along it. */
@@ -76,5 +78,24 @@ describe("the wall over an opening in a ceiling plan", () => {
     const m = view(wallWith({ heightMm: 2100 }), "floor_plan");
     expect(onFaces(m.head, "thin")).toEqual([]);
     expect(onFaces(m.head, "cut")).toEqual(BROKEN);
+  });
+
+  it("does the same over an opening in a storefront, on the faces of its frame", () => {
+    const glass = definePack({ id: "zz", name: "ZZ glass", version: "1.0.0", kernel: "^1.11.0" }, [
+      contribute(MATERIAL_POINT, [{ id: "zz.glass", name: "Glass", category: "glazing", color: "#cde8f5", roughness: 0.1, metalness: 0, pattern: "glass" }]),
+    ]);
+    const across = (headMm: number, lookingUp: boolean) => withPackSet(PackSet.create([glass]), () => {
+      const m = twoLevels("ceiling-plan-storefront");
+      m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 100, heightMm: 3000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } }, values: { "material.id": "zz.glass" } });
+      m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3000, side: 1, size: { widthMm: 1800, heightMm: headMm } });
+      const wall = m.head.elements["w"];
+      if (!wall) throw new Error("no wall");
+      const drawn = lineJoinPlanGraphics(wall, planGraphicsContext(m.head, { scale: 50, levelId: "L1", detail: "fine", drawing: "view", lookingUp })) ?? [];
+      return drawn.flatMap((g) => (g.form === "line" && g.a.x > 2000 && g.b.x < 4000 ? [[g.pen, round(g.a.x), round(g.a.y), round(g.b.x), round(g.b.y)]] : []));
+    });
+    // The frame is 84 % of the wall's 100 mm.
+    expect(across(2100, true)).toEqual([["thin", 2100, 42, 3900, 42], ["thin", 2100, -42, 3900, -42]]);
+    expect(across(3000, true)).toEqual([]);
+    expect(across(2100, false)).toEqual([]);
   });
 });

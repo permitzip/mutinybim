@@ -1139,6 +1139,7 @@ describe("createShowcaseDemoModel", () => {
   it("renders all expected sheets cleanly with resolved callouts and passing normal + egress photometrics", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     const doorHoleSheet = "A-1098";
+    const storefrontSheet = "A-1111";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -1346,6 +1347,7 @@ describe("createShowcaseDemoModel", () => {
       "S-605",
       "S-606",
       doorHoleSheet,
+      storefrontSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -1488,6 +1490,11 @@ describe("createShowcaseDemoModel", () => {
         // One wall in elevation, ceiling plan and floor plan, plus the note: a sparse sheet.
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("THE WALL OVER AN OPENING, SEEN FROM BELOW");
+      } else if (sh.number === storefrontSheet) {
+        // One plan of a storefront with a door and a window, with its note: a sparse sheet.
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("A STOREFRONT FRAMES ITS OWN OPENINGS");
+        expect(text).toContain("SF-1");
       } else if (sh.number === "A-1103") {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["D-RENO-A", "D-RENO-B", "D-RENO-C"]) expect(text).toContain(mark);

@@ -1310,6 +1310,47 @@ export default defineScript({
 });
 ```
 
+## Check a tapered loft inside its bounding box
+
+On G-909 the tapered transition TR-1 intersects only one of two probes inside its feature box. Preview the hard clashes and discard the probes.
+
+Run it: `npm run example -- tapered-loft-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/tapered-loft-clash.ts`](../../packages/bim-script/examples/tapered-loft-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two probes in the bounding box of the tapered transition on G-909. */
+import { checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const transition = ctx.model.find("g909-transition");
+    if (transition?.kind !== "part") {
+      ctx.report("Open Showcase", "Use the G-909 transition TR-1 for this check.");
+      return;
+    }
+    ctx.note({ publicNote: "Check two trial probes against the tapered transition on G-909." });
+    const size = units.mm(40);
+    const typeId = ctx.id("probe-type");
+    const definition = parts.part("Trial probe", { type: "40 mm", category: "electrical_equipment" })
+      .box({ length: size, width: size, height: size }).build();
+    ctx.edit({ type: "save_part_types", label: "Trial probe", types: [{ typeId, definition }] });
+    // At 225 mm along X, TR-1 spans roughly -72 to +334 mm in Y.
+    // Both probes are inside its overall width. Only the first touches material.
+    const ids = [transition.id];
+    for (const [mark, across] of [["Inside TR-1", 150], ["Beside TR-1", -250]] as const) {
+      const partId = ctx.id(mark === "Inside TR-1" ? "inside" : "beside");
+      const position = { x: transition.position.x + 225, y: transition.position.y + across };
+      ctx.edit({ type: "place_part", partId, typeId, levelId: transition.levelId, position, offsetMm: transition.offsetMm + 105, mark });
+      ids.push(partId);
+    }
+    const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids, detail: "full" });
+    ctx.report("G-909 TR-1 and two probes", { ids, pairs: report.findings?.map(f => f.elementIds), count: report.total });
+    ctx.label("Discard these trial probes after checking the tapered transition");
+  },
+});
+```
+
 ## Check a sloping bar over a sleeper
 
 On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.
@@ -7434,6 +7475,41 @@ export default defineScript({
     ctx.report("Travel of the saved slider", { placement: r.status.state,
       check: a && { answer: { state: a.state, firstContactMm: a.firstContactMm,
         contacts: a.contacts.slice(0, 8), contactCount: a.contacts.length, unresolvedCount: a.unresolved.length } } });
+  },
+});
+```
+
+## Storefront with a door and a window
+
+A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.
+
+Run it: `npm run example -- storefront-door`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storefront-door.ts`](../../packages/bim-script/examples/storefront-door.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A storefront with a double door and a window in it. The wall places its own frame round them: a mullion at each
+ * jamb, a bar at each head and raised sill, and even bays of 1200 mm or less between.
+ *
+ * Run it with `npm run example -- storefront-door`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefront (A-1111), so a preview there adds a second one beside it.
+    const at = (x: number) => ({ x: units.mm(250_000 + x), y: units.mm(300_000) });
+    const storefront = building.curtainWall(ctx, { level, from: at(0), to: at(9000), height: units.mm(3300), thickness: units.mm(127) });
+    // `along` is the middle of the opening. Move or resize either one and the frame follows.
+    const door = building.door(ctx, { wall: storefront, along: units.mm(3300), width: units.mm(1830), height: units.mm(2134), mark: "SF-1", operation: "double" });
+    const window = building.window(ctx, { wall: storefront, along: units.mm(6900), width: units.mm(1500), height: units.mm(1200), sill: units.mm(900) });
+    ctx.report("Storefront", { storefront, door, window });
+    ctx.note({ publicNote: "A storefront with a double door and a window framed into it." });
+    ctx.label("Storefront with a door and a window");
   },
 });
 ```
@@ -15889,6 +15965,88 @@ export default defineScript({
 });
 ```
 
+## Wood header size check (NDS 2018)
+
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+
+Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Sizes a two-ply wood header with struct.wood_beam (allowable stress design,
+ * 2018 NDS): tries each depth from the shallowest, reports every check, draws
+ * the first one within its limits and puts its live calculation on a sheet.
+ *
+ * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
+ * Fc-perp, E, Emin and CF with the values for your species and grade, and say
+ * where they come from: the calc has no built-in table and refuses if one is
+ * missing. A licensed engineer must review any result before it is used.
+ *
+ * Run it: `npm run example -- wood-header-check`.
+ */
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+const PLIES = 2;
+const PLY_IN = 1.5;
+/** Top of the header above the floor. */
+const TOP_FT = 8;
+/** Actual (dressed) depths, each with the size factor CF from the same table as Fb. Sample factors. */
+const DEPTHS = [{ depth_in: 5.5, size_factor: 1 }, { depth_in: 7.25, size_factor: 1 }, { depth_in: 9.25, size_factor: 1 }, { depth_in: 11.25, size_factor: 1 }];
+const HEADER = {
+  mark: "H-1",
+  material: "sawn_lumber",
+  plies: PLIES,
+  dead_plf: 180, // includes the header's own weight
+  live_plf: 320,
+  fb_psi: 1000,
+  fv_psi: 150,
+  fc_perp_psi: 500,
+  e_psi: 1_500_000,
+  emin_psi: 550_000,
+  design_value_source: "SAMPLE NUMBERS, not a real species or grade",
+  compression_edge: "unbraced", // over its whole span
+  bearing_length_in: 3,
+  live_deflection_limit: 360,
+  total_deflection_limit: 240,
+};
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
+  run(ctx, { span_ft }) {
+    const tried = DEPTHS.map((size) => {
+      const answer = ctx.calc({ calc: "struct.wood_beam", inputs: { ...HEADER, ...size, thickness_in: PLY_IN, span_ft } });
+      if (!answer.ok) throw new Error(answer.reason);
+      const value = (key: string) => answer.run.values.find((v) => v.key === key)?.value ?? null;
+      return {
+        ...size,
+        within: value("passes") === true,
+        governing: value("governing"),
+        demandOverLimit: value("max_utilisation"),
+        over: answer.run.issues.filter((i) => i.severity === "error").map((i) => i.message),
+        notices: answer.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
+      };
+    });
+    const pick = tried.find((t) => t.within);
+    ctx.report("H-1 wood header sizes tried", { tried: tried.map(({ notices: _, ...t }) => t), notices: tried[0]?.notices });
+    if (!pick) {
+      ctx.label(`No depth tried is within its limits at ${span_ft} ft`);
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const header = building.beam(ctx, { level, from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(span_ft), y: units.ft(0) }, width: units.in(PLIES * PLY_IN), depth: units.in(pick.depth_in), baseOffset: units.ft(TOP_FT), mark: HEADER.mark });
+    // The live block reads the span, size and mark from the header. The other inputs are its options.
+    const { mark: _mark, ...options } = HEADER;
+    const sheet = documents.sheet(ctx, { number: "S-CALC-H1", name: "WOOD HEADER CALCULATION" });
+    documents.placeCalcBlock(ctx, sheet, "struct.wood_beam", { x: units.mm(40), y: units.mm(40) }, { subjectId: header, title: "H-1 WOOD HEADER CHECK", options: { ...options, size_factor: pick.size_factor } });
+    ctx.label(`H-1: ${PLIES} plies x ${pick.depth_in} in. is the shallowest within its limits. Engineer to confirm`);
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).
@@ -18622,6 +18780,70 @@ export default defineScript({
     const equipment = read("ElectricEquipment", PRINT_ROOM);
     ctx.report("In the EnergyPlus model", { people, lights: read("Lights", CONFERENCE), equipment });
     if (people?.activity_level_schedule_name !== `Activity_${watts_per_person}W` || equipment?.fraction_lost !== 0.2) throw new Error("The EnergyPlus model doesn't hold the stated heat.");
+  },
+});
+```
+
+## A quick estimate that keeps EnergyPlus and typed loads
+
+On Showcase, types a sample cooling load for the operations center, then saves a quick estimate for it and the rooms RTU-1 serves (mechanical.designDayLoads with apply). The typed load stays and keptLoads says why. With replace_saved on, the estimate takes its place (replaceSavedLoads).
+
+Run it: `npm run example -- keep-saved-loads --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/keep-saved-loads.ts`](../../packages/bim-script/examples/keep-saved-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Save a quick estimate without losing an EnergyPlus or typed room load.
+ *
+ * `designDayLoads({ apply: true })` updates its own earlier estimates and
+ * leaves a room with an EnergyPlus or typed load as it is. `keptLoads` lists
+ * each of those rooms and why. Pass `replaceSavedLoads: true` only when the
+ * person has said to replace them.
+ *
+ * On Showcase this types a sample cooling load for the operations center, then
+ * estimates it with the rooms RTU-1 serves. The typed load stays. Run it
+ * again with `replace_saved` on and the estimate takes its place.
+ * Run it: `npm run example -- keep-saved-loads --showcase`.
+ */
+import { defineScript, mechanical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Saved a quick estimate of room loads. Rooms with an EnergyPlus or typed load keep it unless replacing them was asked for." },
+  reads: { all: true, calc: ["mech.thermal_design_day_loads"] },
+  parameters: {
+    typed_room: { type: "text", label: "Number of a room to type a load for", default: "218" },
+    typed_btuh: { type: "number", label: "Its cooling load, Btu/h (a sample)", default: 24_000 },
+    replace_saved: { type: "boolean", label: "Replace EnergyPlus and typed loads", default: false },
+  },
+  run(ctx, { typed_room, typed_btuh, replace_saved }) {
+    ctx.label("Save a quick estimate and keep other loads");
+    const room = ctx.model.ofKind("space").find((s) => s.number === typed_room);
+    if (!room) {
+      ctx.report("No such room", { note: `There is no room ${typed_room}. Name one of this model's rooms and run it again.` });
+      return;
+    }
+    const hasLoad = ctx.model.ofKind("load_point").some((l) => l.anchor?.kind === "space" && l.anchor.id === room.id);
+    if (!hasLoad) {
+      ctx.edit({
+        type: "create_load",
+        loads: [{
+          id: ctx.id("typed-load"),
+          anchor: { kind: "space", id: room.id },
+          mark: `TYPED-${typed_room}`,
+          source: { kind: "engineer", ref: "Sample load" },
+          values: { custom: [{ name: "hvac.cooling_total", value: typed_btuh, unit: "Btu/h", add: "sum" }] },
+        }],
+      });
+    }
+
+    const served = ctx.model.ofKind("zone").filter((z) => z.servedBy === "rtu-1").flatMap((z) => z.spaceIds ?? []);
+    const loads = mechanical.designDayLoads(ctx, { spaceIds: [...new Set([...served, room.id])], apply: true, replaceSavedLoads: replace_saved });
+    if (!loads.ok) {
+      ctx.report("No load could be worked", loads.issues);
+      return;
+    }
+    ctx.report("Quick estimate", { roomsSaved: loads.appliedLoadPoints, roomsKept: loads.keptLoads });
   },
 });
 ```
