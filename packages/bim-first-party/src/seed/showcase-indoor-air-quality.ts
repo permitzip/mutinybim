@@ -88,7 +88,7 @@ export function showcaseIndoorAirQualitySheet(model: ModelState, run: SeedRunner
   const L = 45;
   const R = 440;
   return [
-    { type: "create_sheet", sheetId, number: "M-314", name: "INDOOR AIR QUALITY BY CONTAMINANT BALANCE", discipline: "mechanical", group: "Mechanical", sortOrder: 413 },
+    { type: "create_sheet", sheetId, number: "M-314", name: "INDOOR AIR QUALITY STUDY", discipline: "mechanical", group: "Mechanical", sortOrder: 424 },
     note("basis", L, 34, 750, "LESS OUTDOOR AIR THAN IMC 403.3, TESTED BY CONTAMINANT BALANCE", [
       `RTU-S1 of M-306 needs ${fmt(tested.equivalence.codeOutdoorAirCfm)} cfm of outdoor air by the 403.3 rates. This study proposes ${fmt(tested.equivalence.proposedOutdoorAirCfm)} cfm. IMC 403.2's exception allows less where an engineered system keeps contaminants no higher than the 403.3 rate would. ASHRAE 62.1's IAQ procedure is a separate test against its own limits. Passing one says nothing about the other.`,
       "Zones, people, areas, airflows and the 403.3 rate are read from the rooms. Emission rates, outdoor levels and test data are inputs, each with a source. The cleaners here are made up. Run the indoor-air-quality example to test your own.",
