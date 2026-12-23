@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { matchesSecret } from "./security.ts";
 import { bannerSchema, defaultBanner } from "./banner-schema.ts";
 import { readPose, stageReach } from "./pose.ts";
 
@@ -220,17 +221,18 @@ export function createRooms(clock = Date.now) {
       if (rooms.size >= maxRooms) throw new MeetingError(503, "All meeting rooms are occupied.");
       const room = randomUUID();
       const host = randomUUID();
+      const expires = now + roomLifetime;
       rooms.set(room, {
         host,
         stage: "lobby",
-        expires: now + roomLifetime,
+        expires,
         banner: input.banner ?? defaultBanner,
         timer: setTimeout(() => rooms.delete(room), roomLifetime).unref(),
         people: [],
         signals: [],
         sequence: 0,
       });
-      return { room, host };
+      return { room, host, expires };
     }
 
     const room = rooms.get(input.room);
@@ -243,7 +245,7 @@ export function createRooms(clock = Date.now) {
     const info = { banner: room.banner, stage: room.stage };
     if (input.action === "info") return info;
     if (input.action === "join") {
-      const isHost = room.host === input.host;
+      const isHost = matchesSecret(room.host, input.host);
       // Reloading the host tab rotates its ticket and releases its previous slot.
       const previous = isHost && room.people.find((p) => p.isHost);
       if (previous) prune(room, now, previous.id);
@@ -266,14 +268,14 @@ export function createRooms(clock = Date.now) {
       return { id, ticket, slot, isHost, stage: room.stage, banner: room.banner, expires: room.expires };
     }
 
-    const me = room.people.find((p) => p.id === input.id && p.ticket === input.ticket);
+    const me = room.people.find((p) => p.id === input.id && matchesSecret(p.ticket, input.ticket));
     if (!me) throw expired();
     if (input.action === "leave") {
       prune(room, now, me.id);
       return { ok: true };
     }
     if (input.action === "stage") {
-      if (!me.isHost || room.host !== input.host)
+      if (!me.isHost || !matchesSecret(room.host, input.host))
         throw new MeetingError(403, "Only the host can move or end the meeting.");
       if (input.stage === "end") close(input.room, room);
       else move(room, input.stage === "project" ? "project:" + me.id + ":" + randomUUID() : input.stage);
