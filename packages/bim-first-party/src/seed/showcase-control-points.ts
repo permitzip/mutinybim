@@ -168,6 +168,7 @@ export function showcaseControlPointSheet(model: ModelState): readonly Command[]
         { runs: [{ text: "1. Change a mark or a range in a cell of the list: the schematic's tag follows." }] },
         { runs: [{ text: "2. Delete OS-71: its point is listed as MISSING DEVICE, and the Checklist names it." }] },
         { runs: [{ text: "3. Give two points on RP-71 the same terminal: the Checklist says so." }] },
+        { runs: [{ text: "4. Run Coordination: OS-71 is made for a ceiling and none is drawn over it, so the check names it." }] },
         { runs: [{ text: "Scripts: controls.starterPoints, controls.addPoints, controls.link and controls.pointsList. Example: control-points. Every value here is made up; setpoints, terminals and sequences are the engineer's to give." }] },
       ],
     },

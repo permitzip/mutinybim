@@ -9,7 +9,7 @@ import {
 } from "@permitzip/bim-pack-architecture";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
-import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, ALL_RULES, findingId, findingOnLevel, LintEngine, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
+import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, ALL_RULES, findingId, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
   MAX_REFERENCE_TRIANGLES,
@@ -254,7 +254,9 @@ export interface ClashCheckSpec {
    * Run these rules and no others (their ids, as `checks.rules` lists them). The check then costs
    * what those rules cost, so a code check on a large model fits inside a script run. With no
    * `ruleset` given, every rule set is searched ("issue"). A misspelt id is refused.
-   * Use ["no-host"] for ceiling air terminals. Native ceilings are checked at the terminal centre.
+   * Use ["no-host"] for ceiling air terminals and any part whose type's hosting is "ceiling" (a sensor, a light): it finds
+   * one with no ceiling, slab or roof at its height, or one above the ceiling. Ceilings are read at the part's centre.
+   * Lights and electrical devices whose type has no hosting are counted in `not_checked`.
    */
   readonly onlyRules?: readonly string[];
   /**
@@ -790,15 +792,16 @@ function openEndFinding(model: ModelState, e: OpenEnd): Finding {
 /** Part of a check that had nothing to evaluate. Other rules can still report findings. */
 export interface ClashNotChecked {
   readonly type: ClashType;
+  /** The rule that skipped them, when it was one rule. */
+  readonly rule?: string;
   readonly count: number;
   readonly message: string;
   /** Up to 20 of the elements it could not check. */
   readonly elementIds: readonly string[];
 }
 
-/** Unavailable attachment checks do not rule out independent geometric findings on the same walls. */
-function junctionsNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): ClashNotChecked | null {
-  if (!WALL_ATTACHMENT_RULES.some((rule) => (!options.onlyRules || options.onlyRules.includes(rule)) && !options.skipRules?.includes(rule))) return null;
+/** Whether a check with these options asked about an element (its ids, the touched ones, its level). */
+function askedElements(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): (el: BimElement) => boolean {
   const ids = options.ids && options.ids.length > 0 ? new Set(options.ids) : options.scope === "touched" ? new Set(touchedIds) : null;
   let levelId: string | null = null;
   if (options.level) {
@@ -806,10 +809,28 @@ function junctionsNotChecked(model: ModelState, options: RawClashReportOptions, 
     const lv = elementValues(model.elements).find((el) => el.kind === "level" && (el.id.toLowerCase() === q || el.name.toLowerCase() === q));
     levelId = lv?.id ?? options.level;
   }
+  return (el) => (!ids || ids.has(el.id)) && (levelId === null || elementLevel(model.elements, el)?.id === levelId);
+}
+
+/** What the rules this check ran skipped, because the model doesn't say enough about it. */
+function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): ClashNotChecked[] {
+  const allowed = allowedRules(options.types);
+  const asked = askedElements(model, options, touchedIds);
+  const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
+  return rulesFor(activeLintRules(), effectiveLintConfig(model, config)).flatMap((rule) => {
+    if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
+    const skipped = ruleNotChecked(rule, model, asked);
+    return skipped ? [{ type: "placement" as const, ...skipped }] : [];
+  });
+}
+
+/** Unavailable attachment checks do not rule out independent geometric findings on the same walls. */
+function junctionsNotChecked(model: ModelState, options: RawClashReportOptions, touchedIds: readonly string[]): ClashNotChecked | null {
+  if (!WALL_ATTACHMENT_RULES.some((rule) => (!options.onlyRules || options.onlyRules.includes(rule)) && !options.skipRules?.includes(rule))) return null;
+  const asked = askedElements(model, options, touchedIds);
   const unchecked: string[] = [];
   for (const wall of elementsOfKind(model.elements, "wall")) {
-    if (ids && !ids.has(wall.id)) continue;
-    if (levelId !== null && elementLevel(model.elements, wall)?.id !== levelId) continue;
+    if (!asked(wall)) continue;
     const bound = surfaceBoundPlacement(wall);
     const named = Boolean(bound?.topSurface?.elementId || bound?.baseSurface?.elementId);
     const ends = wall.endAttachments ? Object.values(wall.endAttachments).some(Boolean) : false;
@@ -929,10 +950,11 @@ function clashSummary(
   const turnedOff = clashRulesTurnedOff(model, options);
   const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
   const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
-  const notChecked = options.types?.includes("junctions") ? junctionsNotChecked(model, options, scoped) : null;
+  const junctions = options.types?.includes("junctions") ? junctionsNotChecked(model, options, scoped) : null;
+  const notChecked = [...(junctions ? [junctions] : []), ...rulesNotChecked(model, options, scoped)];
   const report = {
     ...(turnedOff.length > 0 ? { turned_off: turnedOff } : {}),
-    ...(notChecked ? { not_checked: [notChecked] } : {}),
+    ...(notChecked.length > 0 ? { not_checked: notChecked } : {}),
     scope, detail, total: all.length, ...(filters.length > 0 ? { filtered_by: filters } : {}),
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,

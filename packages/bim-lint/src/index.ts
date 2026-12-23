@@ -10,6 +10,8 @@ export {
   RULESET_PACKS,
   effectiveRuleParams,
   elementTypeReadIssue,
+  ruleNotChecked,
+  type RuleNotChecked,
   findingId,
   inspectLintRules,
   mergeRuleOverrides,
