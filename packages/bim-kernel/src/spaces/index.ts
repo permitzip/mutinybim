@@ -4,6 +4,7 @@ export * from "./underlay-plane";
 export * from "./underlay-alignment";
 export * from "./underlay-revision";
 export * from "./analytical-boundaries";
+export { OverheadReader, type SlabOverhead } from "./overhead";
 export * from "./reference-measurement";
 export * from "./space-use";
 export * from "./space-index";
