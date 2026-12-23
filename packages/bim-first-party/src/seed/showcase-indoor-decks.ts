@@ -26,7 +26,7 @@ import type { Command } from "@permitzip/bim-kernel";
 const FT = 304.8;
 const IN = 25.4;
 const X0 = 700_000;
-const Y0 = 520_000;
+const Y0 = 540_000;
 /** Level 2, as the Showcase draws it: every roof's underside starts here. */
 const EAVE_FT = 12;
 const DEPTH_FT = 24;

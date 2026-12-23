@@ -48,7 +48,7 @@ export default defineScript({
   run(ctx, { showcase }) {
     const check = (ids: readonly string[]) => checks.clashes(ctx, { onlyRules: [RULE], ids, involving: true }).map((f) => ({ ids: f.elementIds, message: f.message }));
     if (showcase) {
-      const strip = (x: number, y: number) => ({ x: units.mm(700_000 + x * 304.8), y: units.mm(520_000 + y * 304.8) });
+      const strip = (x: number, y: number) => ({ x: units.mm(700_000 + x * 304.8), y: units.mm(540_000 + y * 304.8) });
       for (const [i, [name, x, y]] of ([["HALL", 6, 6], ["OFFICE", 30, 6], ["STORE", 30, 18], ["SHOP", 48, 6], ["KIOSK", 74, 6]] as const).entries()) {
         building.spaceInWalls(ctx, { id: `a205-room-${i + 1}`, level: "L1", number: `X${i + 1}`, name, inside: strip(x, y) });
       }
