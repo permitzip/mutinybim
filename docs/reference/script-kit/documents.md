@@ -32,7 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.sheets`](#documentssheets): Lists normalized `SheetSummary` metadata (`id`, `number`, `title`, `discipline`, `group`, `sortOrder`, `titleBlock` (the one it prints with: a library title block's name, else the built-in id), `titleBlockSource`, `titleBlockRow`, `paperMm`, `fields`, `viewportCount`) for every live sheet.
 - [`documents.planView`](#documentsplanview): A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id.
 - [`documents.planPicks`](#documentsplanpicks): Lists the authored elements a saved floor or reflected ceiling plan's drawing can pick at a model point, best first, using its crop and visibility.
-- [`documents.setView`](#documentssetview): Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets).
+- [`documents.setView`](#documentssetview): Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown.
 - [`documents.hideLinkedElements`](#documentshidelinkedelements): Hides linked IFC elements in one view, one by one, by GlobalId: an old rooftop unit modelled as an IfcBuildingElementProxy goes, while the trees, trim and gutters of that same category still draw.
 - [`documents.showLinkedElements`](#documentsshowlinkedelements): Shows linked IFC elements a view hides one by one (`documents.hideLinkedElements`) again: name them in `globalIds`, or leave it out to show every one of that link.
 - [`documents.viewTemplate`](#documentsviewtemplate): Creates or updates a reusable first-class view template (`kind: "view_template"`) locking any combination of `view_range`, `category_overrides`, `detail_level`, `visual_style`, `discipline`, `annotations`, and pack-owned `pack_props` (such as `circuitGraphics`). `hideDrafting` is copied onto bound views when `category_overrides` is locked; `"tags"` hides every tag (placed ones included; `"explicit_tags"` hides only the placed ones), and enlarged-plan callouts stay until `"callouts"` is listed.
@@ -83,6 +83,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setCircuitGraphics`](#documentssetcircuitgraphics): Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.
 - [`documents.setSwitchLegLabelOffset`](#documentssetswitchleglabeloffset): Repositions (or resets with `null`) one lowercase switch-leg letter (`"a"`, `"b"`) relative to its device anchor on a plan view.
 - [`documents.setMwbcGroup`](#documentssetmwbcgroup): Groups (or splits with `null`) branch circuits on the same panel into a shared-neutral Multi-Wire Branch Circuit (MWBC, NEC 210.4) drawn as one multi-arrowhead combined home run with shared neutral hash marks.
+- [`documents.setWireChamferRadius`](#documentssetwirechamferradius): Overrides the corner radius of one chamfered wire span in positive paper mm.
 - [`documents.setWirePath`](#documentssetwirepath): Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `"switch:<leg>"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing.
 - [`documents.setHomeRun`](#documentssethomerun): Aims, resizes, curves, re-attaches, or moves the label of a circuit's home run arrow using offsets relative to its host device so the home run still follows when the device moves.
 - [`documents.keynote`](#documentskeynote): Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
@@ -127,7 +128,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
-- [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it.
+- [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`.
 - [`documents.editScheduleCells`](#documentseditschedulecells): Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows.
 - [`documents.mapConstructionActivities`](#documentsmapconstructionactivities): Review many-to-many links from pinned activity records to native construction stages.
@@ -1274,7 +1275,7 @@ export default defineScript({
 
 ## documents.setView
 
-Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. An option setView doesn't read is refused with the closest real one, never saved as an empty edit.
+Changing only `browserGroup` or `sortOrder` leaves the placed viewport unchanged, even when a live schedule has grown. Stagger overlapping grid bubbles with `gridHeadOffsets` (grid IDs to signed paper lengths, e.g. { g: units.mm(6) }, both ends, positive to the right looking along the grid, {} resets). Changes a view's `viewTopRef` ("level_above" | "associated_level" | "unlimited"), `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detail level (coarse/medium/fine), visual style, annotative `symbolScale` (0.5–3.0), inline service codes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (stacked-run offsets & chase callouts), `showReferenceDisciplines`, scale, discipline, per-category/service graphics overrides (incl. singleLineBelow), drafting visibility (`hideDrafting`), or partial live-diagram `diagramHints` (merged into `view.props.diagram.hints`, e.g. `compact`, `maxWidthMm`, `labels`, `textOffsets`, `pins`; refused on non-diagram views). `siteImagery` (floor plans: the site aerial under the linework and on its sheets; `true`, `{ opacityPct, halftone }`, or `null`); `hideDrafting: ["tags"]` hides equipment labels & marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently; enlarged-plan callouts stay until `"callouts"` is listed. Under-slab views use negative `viewBottom` and `viewDepth >= 0`. `locked: true` on a saved 3D view freezes its camera, projection and crop box (its scale stays free), so it takes notes, tags and dimensions that print with it on any sheet; a locked view refuses a camera change until `locked: false` (see the annotated-3d-detail example). `references` sets how linked models draw in the view, per link (`linkedPlacementId ?? linkedModelId`): `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: false } } } }` hides that IFC category; each link named replaces its display, `null` resets it, links left out keep theirs. An option setView doesn't read is refused with the closest real one, never saved as an empty edit.
 
 ```ts
 setView(ctx: ScriptContext, viewId: string, changes: ViewChanges): void
@@ -2686,13 +2687,13 @@ export default defineScript({
 
 ## documents.setCircuitGraphics
 
-Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.
+Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: "chamfered"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.
 
 ```ts
 setCircuitGraphics(ctx: ScriptContext, viewRef: string, settings: CircuitGraphicsSettingsSpec): void
 ```
 
-Topics: circuit graphics, wire style, hash marks, tick marks, switch legs, home runs, controls plan
+Topics: circuit graphics, wire style, chamfered wire, wire corner radius, rounded wire corners, hash marks, tick marks, switch legs, home runs, controls plan
 
 <details><summary>Example script</summary>
 
@@ -2705,7 +2706,7 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
-    documents.setCircuitGraphics(ctx, plan, { style: "arcs", showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
+    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
   },
 });
 ```
@@ -2762,6 +2763,35 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     documents.setMwbcGroup(ctx, plan, ["ckt-1", "ckt-3"], "mwbc-1");
+  },
+});
+```
+
+</details>
+
+## documents.setWireChamferRadius
+
+Overrides the corner radius of one chamfered wire span in positive paper mm. Use the circuit link id or the switch key (switch:<controller id> for one controller, switch:<leg> for several) and the two device ids in either order. Pass null to inherit the plan radius or automatic rounding. Preserves waypoints and other spans.
+
+```ts
+setWireChamferRadius(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, radiusMm: number | null): void
+```
+
+Topics: individual wire radius, one wire, wire corner radius, chamfered wire, override wire radius, reset wire radius, switch leg radius
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
+    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5 });
+    documents.setWireChamferRadius(ctx, plan, "ckt-1", "r-1", "r-2", 2);
   },
 });
 ```
@@ -4444,13 +4474,13 @@ export default defineScript({
 
 ## documents.planVisibility
 
-Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.
+Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. A roof wholly above a floor plan's cut, or over a ceiling plan, is left out: for a roof plan on a lower level, raise `cutHeight` above the ridge. Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.
 
 ```ts
 planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport
 ```
 
-Topics: view range, plan view range, foundation plan shows roof, roof bracing in foundation plan, mep tags in structural plan, why is this element on my plan, plan visibility, plan crop visibility, outside the view crop, discipline filter, cut plane, view top, view bottom, tags on hidden elements, hidden tags, why is a beam visible, reference halftone
+Topics: view range, plan view range, foundation plan shows roof, roof missing from plan, roof above the cut, roof plan cut height, roof bracing in foundation plan, mep tags in structural plan, why is this element on my plan, plan visibility, plan crop visibility, outside the view crop, discipline filter, cut plane, view top, view bottom, tags on hidden elements, hidden tags, why is a beam visible, reference halftone
 
 <details><summary>Example script</summary>
 

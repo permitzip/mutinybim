@@ -1800,6 +1800,7 @@ export type PlanVisibilityReason =
   | "another discipline's run, left out of this discipline's plan"
   | "its category is hidden in this view"
   | "outside the view range"
+  | "above the cut plane"
   | "hidden by a group, phase or hidden-element setting";
 
 export interface PlanVisibilityElement {
@@ -3839,6 +3840,7 @@ export interface ViewChanges {
   viewTemplate?: string | null;
   discipline?: string | null; scale?: number; cutHeight?: Measure;
   viewTop?: Measure | null; viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
+  /** A folder or sort change on its own preserves sheet placement. */
   browserGroup?: string | null; sortOrder?: number | null;
   viewBottom?: Measure | null; viewDepth?: Measure; showFloorUnderlay?: boolean;
   /** Floor plans: the site aerial under the linework, printed on sheets. true: 60% colour; { opacityPct 10–100, halftone }; false/null: off. */
@@ -4182,7 +4184,9 @@ export interface WallMountSpec { readonly wall: string; readonly along?: Measure
 export interface CalloutBoundarySpec { readonly from?: PlanPoint; readonly to?: PlanPoint; readonly polygon?: readonly PlanPoint[]; readonly head?: PlanPoint; readonly showLabel?: boolean; readonly syncViewCrop?: boolean }
 export type TextStyleRole = "part_mark" | "link_label" | "tag" | "dimension" | "note" | "space_label";
 export interface CircuitGraphicsSettingsSpec {
-  readonly style?: "arcs" | "orthogonal" | "numbers" | "off";
+  /** Plan radius in paper mm where space allows. Pass null for automatic rounding. Use setWireChamferRadius to override one span. */
+  readonly chamferRadiusMm?: number | null;
+  readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
   readonly showCircuits?: boolean; readonly homeRuns?: boolean; readonly switchLegs?: boolean;
   readonly switchLegLabels?: boolean; readonly allCopies?: boolean;
   readonly hashMarks?: "off" | "hots_neutral" | "hots_neutral_ground";

@@ -913,6 +913,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "wire-corner-radius",
+    title: "Override one wire corner radius",
+    builds: "On Showcase E-102, set the wire between F1-9 and F1-8 to 2 mm on paper or reset it to the plan radius. Adjacent wires keep their settings.",
+    fixture: "showcase",
+    topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
