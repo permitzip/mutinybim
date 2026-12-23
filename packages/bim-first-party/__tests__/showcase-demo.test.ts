@@ -1719,6 +1719,7 @@ describe("createShowcaseDemoModel", () => {
         expect(plain).toContain("Inside proposal changes only sp-105");
       }
       if (sh.number === "G-024") {
+        expect(svg.replace(/\u00a0/g, " ")).toContain("150mm or 204mm");
         expect(scene.textBlocks?.length ?? 0).toBeGreaterThanOrEqual(1);
         expect(svg.replace(/\u00a0/g, " ")).toContain("AUTHOR PDF REVIEW");
         expect(svg.replace(/\u00a0/g, " ")).toContain("90 mm interval needs review");

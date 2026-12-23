@@ -539,6 +539,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
   },
   {
+    name: "typed-detail-lengths",
+    title: "Typed detail lengths",
+    builds: "Two full-scale lines match the 150 mm and 204 mm checks on Showcase G-024.",
+    topics: ["typed length", "150mm", "204mm", "line length", "detail lines", "exact length", "millimetres", "drawing line"],
+  },
+  {
     name: "external-plot-review",
     title: "Check an external author plot",
     builds: "A synthetic receipt review sheet compares an expected A1 plot with supplied measurements of correct and shrunk content, without pretending to render or read a file.",

@@ -1077,6 +1077,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     } }]);
   }, 120_000);
 
+  it("typed-detail-lengths keeps both zeroes in the saved endpoints", async () => {
+    const { model } = await run("typed-detail-lengths");
+    expect(model.elements["length-150"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 0 }, { x: 150, y: 0 }] });
+    expect(model.elements["length-204"]).toMatchObject({ shape: "line", points: [{ x: 0, y: 23 }, { x: 204, y: 23 }] });
+  });
+
   it("undo-delete-keeps-phase inspects the untouched Showcase fixture without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["undo-delete-keeps-phase"] ?? "", {
       repoRoot: REPO_ROOT, start: freshShowcase(),
