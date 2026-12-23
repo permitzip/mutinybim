@@ -103,7 +103,7 @@ export type ModifyStep =
   /** A note moved with the geometry it points at: its box and every leader tip travel together. */
   | { readonly type: "move_text_note"; readonly itemId: string; readonly at: Vec2; readonly leaders: NoteLeader[] }
   | { readonly type: "copy_drawing_items"; readonly itemIds: string[]; readonly offset: Vec2; readonly idPrefix: string }
-  | { readonly type: "add_drawing_item"; readonly itemId: string; readonly shape: DrawingItem["shape"]; readonly points: Vec2[]; readonly dim?: NonNullable<DrawingItem["dim"]>; readonly lineStyle?: DrawingItem["lineStyle"]; readonly ccw?: boolean; readonly closed?: boolean; readonly component?: NonNullable<DrawingItem["component"]>; readonly fill?: DrawingItem["fill"]; readonly batt?: DrawingItem["batt"]; readonly category?: DrawingItem["category"]; readonly detailGroup?: string }
+  | { readonly type: "add_drawing_item"; readonly itemId: string; readonly shape: DrawingItem["shape"]; readonly points: Vec2[]; readonly dim?: NonNullable<DrawingItem["dim"]>; readonly lineStyle?: DrawingItem["lineStyle"]; readonly ccw?: boolean; readonly closed?: boolean; readonly component?: NonNullable<DrawingItem["component"]>; readonly fill?: DrawingItem["fill"]; readonly batt?: DrawingItem["batt"]; readonly category?: DrawingItem["category"]; readonly detailGroup?: string; readonly styleRef?: string }
   | { readonly type: "delete_drawing_item"; readonly itemId: string };
 
 export type ModifyPlan = { readonly ok: true; readonly steps: ModifyStep[]; readonly summary: string } | { readonly ok: false; readonly reason: string };
@@ -211,7 +211,7 @@ export function expandDetailGroups(items: readonly DrawingItem[], ids: readonly 
   return { items: out, missing };
 }
 
-const styleOf = (it: DrawingItem) => ({ ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(it.category ? { category: it.category } : {}) });
+const styleOf = (it: DrawingItem) => ({ ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(it.category ? { category: it.category } : {}), ...(it.styleRef ? { styleRef: it.styleRef } : {}) });
 
 /** The stored points (and direction) of the piece of a line or arc from t0 to t1. */
 function piece(it: DrawingItem, c: Curve, t0: number, t1: number): { points: Vec2[]; ccw?: boolean } {
@@ -697,7 +697,7 @@ export function planModify(items: readonly DrawingItem[], operation: ModifyOp, i
           const next = transformItem(it, t.f, t.turn, t.flips);
           const ccw = it.shape === "arc" && t.flips ? it.ccw === false : it.ccw;
           if (makesCopies) {
-            steps.push({ type: "add_drawing_item", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), shape: it.shape, points: next.points, ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(ccw !== undefined ? { ccw } : {}), ...(it.closed !== undefined ? { closed: it.closed } : {}), ...(next.component ? { component: next.component } : {}), ...(it.fill ? { fill: it.fill } : {}), ...(it.batt ? { batt: it.batt } : {}), ...(it.category ? { category: it.category } : {}), ...(group ? { detailGroup: group } : {}), ...(dim ? { dim } : {}) });
+            steps.push({ type: "add_drawing_item", itemId: derivedId(`${idPrefix}-${k}-${it.id}`), shape: it.shape, points: next.points, ...(it.lineStyle ? { lineStyle: it.lineStyle } : {}), ...(ccw !== undefined ? { ccw } : {}), ...(it.closed !== undefined ? { closed: it.closed } : {}), ...(next.component ? { component: next.component } : {}), ...(it.fill ? { fill: it.fill } : {}), ...(it.batt ? { batt: it.batt } : {}), ...(it.category ? { category: it.category } : {}), ...(it.styleRef ? { styleRef: it.styleRef } : {}), ...(group ? { detailGroup: group } : {}), ...(dim ? { dim } : {}) });
           } else {
             changes.push({ before: it, points: next.points, ...(it.shape === "arc" && ccw !== undefined ? { ccw } : {}), ...(next.component ? { component: next.component } : {}), ...(dim && dim !== it.dim ? { dim } : {}) });
           }

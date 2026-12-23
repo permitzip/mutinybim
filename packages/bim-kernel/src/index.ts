@@ -69,6 +69,7 @@ export { SCHEDULE_COLUMN_MAX_MM, SCHEDULE_COLUMN_MIN_MM, clampScheduleColumnWidt
 export * from "./layout/sheet-layout";
 export * from "./layout/one-line";
 export * from "./drawing/views";
+export * from "./drawing/graphic-style";
 export * from "./drawing/linked-3d";
 export * from "./drawing/plan-visibility";
 export { hasPartPlanSymbol } from "./drawing/part-outline";

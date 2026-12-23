@@ -241,6 +241,16 @@ export interface SheetItemBox {
   readonly h: number;
 }
 
+/** What a sheet's views and items say about graphic styles, recorded on the scene so a print or issue can refuse a drawing it cannot draw right. Absent when nothing on the sheet names a style. */
+export interface SheetGraphicStyleUse {
+  /** How many views, view templates' views and drawing items name a style or style set. */
+  readonly refs: number;
+  /** References that point at nothing, in words. */
+  readonly problems: readonly string[];
+  /** The painters that must honor those references (`graphic-style.ts`), sorted. */
+  readonly surfaces: readonly string[];
+}
+
 export interface SheetScene {
   readonly paper: Vec2;
   readonly revision: number;
@@ -249,6 +259,8 @@ export interface SheetScene {
   readonly dimensions: readonly DimensionPlacement[];
   readonly details: readonly PlacedDetail[];
   readonly schedule: readonly ScheduleRow[];
+  /** Set only when something on the sheet names a graphic style (`drawing/graphic-style.ts`). PDF writers refuse the scene when a reference is unresolved or a surface it uses is not drawn yet. */
+  readonly graphicStyleUse?: SheetGraphicStyleUse;
   /** Notes, laid out once for screen and print (`annotation/text-note`). */
   readonly textBlocks?: readonly TextBlock[];
   /** Pictures placed on the sheet (`annotation/figures`); the screen and the PDF writer fetch their bytes from the host. */

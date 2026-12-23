@@ -72,7 +72,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "create_level": "create", "create_load": "create", "create_load_point": "create",
   "create_mounting_plane": "create", "create_phase": "create", "create_phase_filter": "create",
   "create_service_link": "create", "create_sheet": "create", "create_space": "create", "create_tag_style": "create",
-  "create_text_note": "create", "create_text_style": "create", "create_view": "create",
+  "create_graphic_style": "create", "create_graphic_style_set": "create", "create_text_note": "create", "create_text_style": "create", "create_view": "create",
   "create_view_template": "create", "create_zone": "create", "duplicate_view": "create",
   "ensure_starter_level": "create", "insert_library_view": "create", "mechanical.create_control_points": "create", "mechanical.create_sequence_steps": "create", "mechanical.record_sequence_test": "create", "make_ceiling_from_space_height": "create",
   "make_spaces_from_rooms": "create", "place_devices": "create", "place_part": "create",
@@ -90,7 +90,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "delete_operating_schedule": "delete", "delete_performance_curve": "delete", "delete_phase": "delete",
   "delete_phase_filter": "delete", "delete_questions": "delete", "delete_sheet": "delete", "delete_spaces": "delete",
   "delete_stacks": "delete", "delete_tag_style": "delete", "delete_text_note": "delete",
-  "delete_text_style": "delete", "delete_underlays": "delete", "delete_view": "delete",
+  "delete_graphic_style": "delete", "delete_graphic_style_set": "delete", "delete_text_style": "delete", "delete_underlays": "delete", "delete_view": "delete",
   "delete_view_template": "delete", "delete_zones": "delete", "demolish_elements": "delete",
   "remove_viewport": "delete", "struct.delete_pad_calc": "delete", "unplace_part": "delete",
   // geometry
