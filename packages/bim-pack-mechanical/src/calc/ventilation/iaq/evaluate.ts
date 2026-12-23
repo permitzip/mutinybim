@@ -152,6 +152,11 @@ export const iaqFigure = (v: number): string => {
   const a = Math.abs(v);
   return (a > 0 && a < 0.01 ? TWO_FIGURES : (NUM[a >= 100 || a === 0 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3] as Intl.NumberFormat)).format(v);
 };
+/** "from a to b", with more figures when three would print them alike. */
+const rises = (from: number, to: number): string => {
+  const more = (v: number): string => v.toLocaleString("en-US", { maximumSignificantDigits: 6 });
+  return iaqFigure(from) === iaqFigure(to) ? `from ${more(from)} to ${more(to)}` : `from ${iaqFigure(from)} to ${iaqFigure(to)}`;
+};
 const cfm = (v: number): string => `${(NUM[0] as Intl.NumberFormat).format(v)} cfm`;
 const pct = (v: number): string => `${(NUM[1] as Intl.NumberFormat).format(v * 100)}%`;
 const list = (items: readonly string[]): string => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -379,7 +384,7 @@ export function evaluateIaq(design: Design, system: IaqSystem): IaqResult {
   const missingText = eqMissing.length > 0 ? ` Also missing ${eqMissing.join("; ")}.` : "";
   const eqText =
     eqOutcome === "cannot_show" ? cannot(eqMissing)
-    : eqOutcome === "fails" ? `${OUTCOME_TEXT.fails}: ${list(failing.map((c) => `${c.name} rises from ${iaqFigure(c.atCodeRate?.peak ?? 0)} to ${iaqFigure(c.atProposed?.peak ?? 0)} ${CONCENTRATION_LABEL[c.unit]}`))}.${missingText}`
+    : eqOutcome === "fails" ? `${OUTCOME_TEXT.fails}: ${list(failing.map((c) => `${c.name} rises ${rises(c.atCodeRate?.peak ?? 0, c.atProposed?.peak ?? 0)} ${CONCENTRATION_LABEL[c.unit]}`))}.${missingText}`
     : OUTCOME_TEXT.passes;
 
   // ── Test 2: ASHRAE 62.1 IAQ procedure ──
@@ -420,7 +425,7 @@ export function evaluateIaq(design: Design, system: IaqSystem): IaqResult {
   for (const b of blocked) say("error", `Missing ${b}.`);
   for (const [i, c] of contaminants.entries()) {
     if (c.role === "test" && c.zonesAbove.length > 0 && c.equivalence === "passes") say("warning", `${c.name}: the highest zone is no higher than at the 403.3 rate, but ${list(c.zonesAbove)} ${c.zonesAbove.length === 1 ? "is" : "are"} higher than ${c.zonesAbove.length === 1 ? "it" : "they"} would be. The test compares the highest zone. Ask whether the code official compares each one.`, [EQUIVALENCE_CITE]);
-    if (c.role === "indicator" && c.atCodeRate && c.atProposed && !under(c.atProposed.peak, c.atCodeRate.peak)) say("warning", `${c.name} rises from ${iaqFigure(c.atCodeRate.peak)} to ${iaqFigure(c.atProposed.peak)} ${CONCENTRATION_LABEL[c.unit]} at the proposed outdoor air. It is reported as an indicator and not counted in the test. If the code official counts it as a contaminant, the test does not pass.`, [EQUIVALENCE_CITE]);
+    if (c.role === "indicator" && c.atCodeRate && c.atProposed && !under(c.atProposed.peak, c.atCodeRate.peak)) say("warning", `${c.name} rises ${rises(c.atCodeRate.peak, c.atProposed.peak)} ${CONCENTRATION_LABEL[c.unit]} at the proposed outdoor air. It is reported as an indicator and not counted in the test. If the code official counts it as a contaminant, the test does not pass.`, [EQUIVALENCE_CITE]);
     const outdoorLimit = c.limit && c.outdoor !== null && c.outdoor > c.limit.value ? c.limit.value : null;
     if (outdoorLimit !== null) say("warning", `The outdoor level of ${c.name}, ${iaqFigure(c.outdoor ?? 0)} ${CONCENTRATION_LABEL[c.unit]}, is already over its limit of ${iaqFigure(outdoorLimit)}. More outdoor air can't bring it under. Only cleaning can.`);
     const stated = prepared[i]?.stated;

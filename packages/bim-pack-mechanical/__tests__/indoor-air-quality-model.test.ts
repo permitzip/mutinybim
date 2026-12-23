@@ -95,6 +95,13 @@ it("follows a people count the space states instead of its use", () => {
   expect(r.system.zones.find((z) => z.id === "z-class")?.people).toBe(12);
 });
 
+it("counts no people in a room whose use has no rate per person, and says so", () => {
+  const r = run(wing((els) => [...els.map((e) => (e.id === "z-class" && e.kind === "zone" ? { ...e, spaceIds: [...e.spaceIds, asElementId("sp-wc")] } : e)), room("sp-wc", "103", "toilet_public", 90, 10, 10)]));
+  expect(r.system.zones.find((z) => z.id === "z-class")).toMatchObject({ people: 23, areaFt2: expect.closeTo(1000, 6) });
+  expect(said(r)).toContain("No people are counted in 103 toilet_public: 403.3 has no rate per person for its use");
+  expect(r.equivalence.outcome).toBe("passes");
+});
+
 it("saves a design, refuses a bad one in words, and runs the saved one on the model as it is", () => {
   const save = (design: object) => executeCommand(wing(), commandSchema.parse({ type: "save_catalog_entry", entry: { ...design, type: "iaq_design", name: "Art wing" } }));
   expect(() => save({ ...DESIGN, contaminants: [{ id: "mystery" }] })).toThrow(/Give it a name and a unit/);

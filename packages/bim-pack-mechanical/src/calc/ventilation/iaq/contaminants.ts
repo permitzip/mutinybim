@@ -44,7 +44,7 @@ export const CONTAMINANTS: readonly ContaminantRow[] = [
   row("tetrachloroethylene", "Tetrachloroethylene", "ug/m3", 165.83),
   row("toluene", "Toluene", "ug/m3", 92.14),
   row("trichloroethane_111", "1,1,1-trichloroethane", "ug/m3", 133.4),
-  row("xylene", "Xylene, total", "ug/m3", 106.17),
+  row("xylene", "Xylene (total)", "ug/m3", 106.17),
   row("carbon_monoxide", "Carbon monoxide", "ppm", 28.01),
   row("pm25", "PM2.5", "ug/m3", null),
   row("ozone", "Ozone", "ppb", 48),

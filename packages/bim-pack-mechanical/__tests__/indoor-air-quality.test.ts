@@ -180,7 +180,8 @@ describe("test 1: equivalence to the 403.3 rate", () => {
     expect(r.equivalence.lowestOutdoorAirCfm).toBeCloseTo(700, 6);
     expect(r.equivalence.setBy).toBe("Formaldehyde in Classroom A");
     expect(run({ outdoorAirCfm: 700 }).equivalence.outcome).toBe("passes");
-    expect(run({ outdoorAirCfm: 699 }).equivalence.outcome).toBe("fails");
+    // A rise that three figures don't show is printed with more.
+    expect(run({ outdoorAirCfm: 699.9 }).equivalence.text).toMatch(/^Does not pass: Formaldehyde rises from (\d+\.\d{4}) to (?!\1)\d+\.\d{4} µg\/m³\.$/);
   });
 
   it("passes with a tested cleaner, at its end-of-life removal", () => {

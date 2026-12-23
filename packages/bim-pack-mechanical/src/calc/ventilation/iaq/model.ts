@@ -17,6 +17,7 @@ export function iaqSystemOf(elements: Elements | null, design: IaqDesign): { rea
   const unitId = design.unitId ?? "";
   const issues: IaqIssue[] = [];
   const missing: string[] = [];
+  const uncounted: string[] = [];
   const reader = registeredVentilationReader();
   const none = (label: string, outdoorAirCfm: number | null, reason: string): ReturnType<typeof iaqSystemOf> =>
     ({ system: { label, zones: [], outdoorAirCfm: design.outdoorAirCfm ?? outdoorAirCfm, codeOutdoorAirCfm: null, missing: [reason] }, issues });
@@ -43,15 +44,20 @@ export function iaqSystemOf(elements: Elements | null, design: IaqDesign): { rea
     let areaFt2 = 0;
     for (const space of spacesOfZone(elements, asElementId(z.zoneId))) {
       const read = reader.space(elements, space.id);
-      if (!read || read.occupants === null || read.areaM2 === null) {
+      // As the 403.3 rate counts them: a use with no rate per person, such as a restroom, needs no people count.
+      const imc = read?.standards.imc;
+      const noPeople = read?.occupants === null && imc !== undefined && imc.rp === null;
+      if (!read || read.areaM2 === null || (read.occupants === null && !noPeople)) {
         missing.push(`the ${read?.areaM2 == null ? "area" : "people count"} of ${read?.label ?? space.id}`);
         continue;
       }
-      people += read.occupants;
+      if (noPeople) uncounted.push(read.label);
+      people += read.occupants ?? 0;
       areaFt2 += convert(read.areaM2, "m2", "ft2");
     }
     return { id: z.zoneId, name: z.name, people, areaFt2, supplyCfm: z.primaryAirflowVpzCfm, exhaustCfm: exhaust.get(z.zoneId) ?? 0, ez: z.ez };
   });
+  if (uncounted.length > 0) issues.push({ severity: "info", message: `No people are counted in ${uncounted.join(", ")}: 403.3 has no rate per person for ${uncounted.length === 1 ? "its use" : "their uses"} and no count is stated. Give the space a people count if people stay there.`, cite: [] });
   if (design.outdoorAirCfm !== undefined && rate.unitOutdoorAirCfm !== null && Math.abs(design.outdoorAirCfm - rate.unitOutdoorAirCfm) > 0.5) {
     issues.push({ severity: "warning", message: `This calculation proposes ${Math.round(design.outdoorAirCfm).toLocaleString("en-US")} cfm of outdoor air, but ${rate.systemLabel} is scheduled for ${Math.round(rate.unitOutdoorAirCfm).toLocaleString("en-US")} cfm.`, cite: [] });
   }

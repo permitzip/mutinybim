@@ -121,8 +121,8 @@ export function indoorAirQualityTables(r: IaqResult): IaqTables {
         { key: "code", label: "HIGHEST AT 403.3 RATE", widthMm: 34, align: right },
         { key: "proposed", label: "HIGHEST PROPOSED", widthMm: 32, align: right },
         { key: "zone", label: "IN ZONE", widthMm: 46 },
-        { key: "least", label: "LEAST OUTDOOR AIR CFM", widthMm: 34, align: right },
-        { key: "result", label: "RESULT", widthMm: 56 },
+        { key: "least", label: "LEAST OA CFM", widthMm: 30, align: right },
+        { key: "result", label: "RESULT", widthMm: 66 },
       ],
       rows: [...counted, ...indicators].map((c) => ({
         contaminant: c.name,
