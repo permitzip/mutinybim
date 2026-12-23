@@ -27,6 +27,8 @@ import {
   QUESTION_ANSWER_KIND,
   QUESTION_KIND,
   QUESTION_REPLY_KIND,
+  questionAt,
+  questionReplyRef,
   TAG_FIELDS,
   allUnderlays,
   asElementId,
@@ -4215,6 +4217,53 @@ export const documents = {
       ],
     });
     return questionId;
+  },
+  /**
+   * Reply to a question, here or on another branch. A question on this branch gets the reply on its thread (read
+   * `question`, `question_answer` and `question_reply`). One that `branches.questions` read on another branch isn't
+   * touched: the reply is kept on this branch as an answered question naming the original, and whoever asked reads it
+   * with `branches.questions`. It is pinned to the question's elements that this branch has; pass `elementIds` or
+   * `point` when it has none of them. Returns the id of the question that holds the reply.
+   */
+  replyQuestion(
+    ctx: ScriptContext,
+    spec: { readonly questionId: string; readonly text: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } } },
+  ): string {
+    const text = typeof spec?.text === "string" ? spec.text.trim() : "";
+    if (!text || text.length > 2000) throw new ScriptRunError("Give a reply of 1 to 2000 characters.");
+    const { questionId } = spec;
+    if (onWorking(ctx, "documents.replyQuestion", (m) => questionAt(m.elements, questionId))) {
+      const slice = sliceOf(ctx);
+      if (slice && ![QUESTION_ANSWER_KIND, QUESTION_REPLY_KIND].every((kind) => sliceHoldsAll(slice, kind))) {
+        throw new ScriptReadError('Add "question_answer" and "question_reply" to reads.kinds so the preview can number the reply.');
+      }
+      ctx.edit({ type: "reply_question", questionId, text });
+      return questionId;
+    }
+    const slice = sliceOf(ctx);
+    const asked = slice?.branchQuestions?.questions.find((q) => q.id === questionId);
+    if (!slice || !asked) {
+      throw new ScriptRunError(`No open question ${questionId} was read. For one on this branch add "question" to reads.kinds. For one on another branch set reads.branchQuestions to true, or to that branch's name.`);
+    }
+    const elementIds = (spec.elementIds ?? asked.elementIds).filter((id) => spec.elementIds || slice.elements[id]);
+    const point = spec.point ?? (asked.point && slice.elements[asked.point.levelId] ? asked.point : undefined);
+    if (elementIds.length === 0 && !point) {
+      throw new ScriptRunError(`This branch has none of the elements ${asked.number} is about. Pass elementIds with something here that your reply is about, such as a level.`);
+    }
+    const quoted = `Re ${asked.number} on ${asked.line.name}: ${asked.text}`;
+    const replyId = ctx.id("reply");
+    ctx.edit({
+      type: "add_question",
+      questions: [{
+        questionId: replyId,
+        text: quoted.length > 1000 ? `${quoted.slice(0, 997)}...` : quoted,
+        askOf: asked.line.name.length <= 60 ? asked.line.name : asked.line.id,
+        anchor: { ...(elementIds.length ? { elementIds } : {}), ...(point ? { point } : {}) },
+        externalRefs: [questionReplyRef(asked.line.id, questionId)],
+      }],
+    });
+    ctx.edit({ type: "answer_question", questionId: replyId, answer: text });
+    return replyId;
   },
   /**
    * Record document conflicts as questions: for each, what source A says, what
