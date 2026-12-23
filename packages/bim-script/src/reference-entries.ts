@@ -5159,9 +5159,9 @@ export default defineScript({
   },
   {
     name: "mechanical.sizeDucts",
-    summary: "Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`. An empty `segments` list is refused. Omit `segments` to size the whole system or look up a size by CFM.",
+    summary: "Sizes duct segments (or computes a standalone CFM lookup) via `mechanical.duct_size` using the system's equal-friction, velocity, and height constraints, optionally applying `resize_stretch` when `apply: true`.",
     signature: "sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult",
-    example: route(`    const sized = mechanical.sizeDucts(ctx, { cfm: 1600, shape: "rect", holdHeight: units.in(12), frictionInPer100Ft: 0.08 });\n    const pick = sized.segments[0]?.suggested;\n    if (pick) routes.along(ctx, { level: "L1", domain: "duct", size: pick, system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });`),
+    example: route(`    // Omit segments for a CFM lookup or whole-system sizing. An empty list is refused.\n    const sized = mechanical.sizeDucts(ctx, { cfm: 1600, shape: "rect", holdHeight: units.in(12), frictionInPer100Ft: 0.08 });\n    const pick = sized.segments[0]?.suggested;\n    if (pick) routes.along(ctx, { level: "L1", domain: "duct", size: pick, system: { id: "sa-1", kind: "supply_air", name: "Supply Air" }, height: units.ft(10), points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }] });`),
     topics: ["mechanical", "hvac", "size ducts", "duct sizing", "equal friction", "resize_stretch", "cfm"],
   },
   {
