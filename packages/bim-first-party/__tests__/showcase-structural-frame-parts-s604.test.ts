@@ -80,7 +80,7 @@ describe("Showcase S-604: a frame drawn as parts, classed as structure", () => {
     const report = withModelStatePacks(model, () => evaluateClashReport(model, { types: ["hard"], scope: "all", idPrefix: "s604-" }));
     expect(report.findings?.map((f) => [...f.elementIds.map((id) => mark.get(id))].sort())).toEqual(expect.arrayContaining(STRUCTURAL_FRAME_PARTS_CLASHES.map((pair) => [...pair])));
     expect(report).toMatchObject({ total: STRUCTURAL_FRAME_PARTS_CLASHES.length, by_rule: { "clash-hard": STRUCTURAL_FRAME_PARTS_CLASHES.length } });
-    expect(svg).toContain('idPrefix: "s604-"');
+    expect(svg.replaceAll("&quot;", '"')).toContain('idPrefix: "s604-"');
   });
 
   it("prints the section, the plan and the result on S-604", () => {
