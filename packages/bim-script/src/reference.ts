@@ -8582,6 +8582,13 @@ export interface RenderingRealisticViewSpec {
   readonly level?: string; readonly discipline?: string;
 }
 export interface RenderingWalkthroughPresetSpec {
+  /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
+   * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
+  readonly course?: {
+    readonly checkpoints: readonly { readonly label: string; readonly offset: readonly [Measure, Measure] }[];
+    readonly radius?: Measure;
+    readonly guide?: { readonly name: string; readonly speedMps?: number };
+  };
   /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
   readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */

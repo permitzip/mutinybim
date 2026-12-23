@@ -1376,6 +1376,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => { unsub?.() }
   }, [viewer])
 
+  const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
+  const [reached, setReached] = useState(0)
+  useEffect(() => {
+    if (!gameWalking || !course || !viewer) return
+    return viewer.startWalkCourse(course, setReached)
+  }, [viewer, gameWalking, course, openView?.id])
+
   useEffect(() => {
     if (!walkDropMode) {
       viewer?.setWalkDropPreview?.(null)
@@ -5614,6 +5621,16 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onRetry={() => live?.retry()}
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
+          )}
+          {gameWalking && course && (
+            <div
+              className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[60%] items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm text-foreground shadow-md"
+              role="status"
+              data-testid="walk-course-progress"
+            >
+              <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{reached} / {course.checkpoints.length}</span>
+              <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
+            </div>
           )}
           {gameWalking && !showDrawing && !planOpen && (
             <div
