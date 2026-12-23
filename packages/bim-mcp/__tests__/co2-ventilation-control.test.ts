@@ -111,6 +111,18 @@ describe("CO2 and outdoor airflow control", () => {
     expect(refusal({ contaminant: { name: "Test", outdoorPpm: 0, rooms: [{ spaceId: "no-such-room", generationM3PerS: 1e-8 }] } })).toMatch(/isn't a room in this simulation/);
   });
 
+  it("refuses a CO2 control on a unit that states no outdoor air, whose rooms need none by floor area", () => {
+    // Exhausted rooms, with no outdoor air rate of their own.
+    const dry = (minimum: number, maximum: number): ModelState => {
+      const typed = retyped((t) => ({ ...t.definition, typeValues: { ...t.definition.typeValues, dcv_min_outdoor_cfm: minimum, dcv_max_outdoor_cfm: maximum } }));
+      return { ...typed, elements: Object.fromEntries(Object.entries(typed.elements).map(([id, e]) => [id, e.kind === "space" ? { ...e, use: { ...e.use, useId: "toilet_public", name: "Toilet rooms (public)" } } : e])) };
+    };
+    const [unit] = compile({}, dry(0, 100)).ventilation!.units;
+    expect(unit).toMatchObject({ areaFloorM3PerS: 0, minimumM3PerS: 0 });
+    // Both zero: the minimum's share of the maximum would reach the schedule and the EMS program as NaN.
+    expect(refusal({}, dry(0, 0))).toMatch(/RTU-G1's most outdoor airflow under return_co2 is 0 cfm, so there is nothing to control/);
+  });
+
   it("refuses a unit whose type says it follows CO2 without a sensor or without saying how", () => {
     expect(refusal({}, retyped((t) => ({ ...t.definition, sections: (t.definition.sections ?? []).filter((s) => s.id !== "co2") })))).toMatch(/return air CO2 sensor, but it has none/);
     expect(refusal({}, retyped(without("co2_reset_low_difference_ppm", "co2_reset_high_difference_ppm")))).toMatch(/has no CO2 settings/);

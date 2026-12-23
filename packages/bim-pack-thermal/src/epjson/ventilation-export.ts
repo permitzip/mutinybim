@@ -276,6 +276,11 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
         problems.push(`${mark} holds another contaminant at a setpoint, but this run has none. Give the run's contaminant.`);
         continue;
       }
+      // A share of a zero airflow is no number at all, so this stops before a schedule or an EMS line is written.
+      if (stated.maximumM3PerS !== undefined && !(stated.maximumM3PerS > 0)) {
+        problems.push(`${mark}'s most outdoor airflow under ${stated.control} is 0 cfm, so there is nothing to control. State its outdoor airflow, or give the most outdoor airflow the control opens to.`);
+        continue;
+      }
       const other = topology?.zoneEquipments.find((z) => loop.servedZoneNames.includes(z.zoneName) && (z.doasAirLoopName ?? z.airLoopName) !== loop.name);
       if (other) warnings.push(`${mark} shares ${labelOf(other.spaceId)} with another unit. Its CO2 control answers for its own outdoor air only.`);
     }
