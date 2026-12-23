@@ -1009,6 +1009,17 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(Math.min(...art.bounds.outline.map((p) => p.x))).toBeGreaterThan(500_000);
   }, 120_000);
 
+  it("indoor-air-quality passes with a tested cleaner and not with an untested one, saves the design and prints both", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["indoor-air-quality"] ?? "", { repoRoot: REPO_ROOT, start: "empty" });
+    const [tested, untested, notes] = result.report as readonly { label: string; value: Record<string, unknown> }[];
+    expect(tested?.value).toMatchObject({ equivalence: "Passes the test with these inputs", iaqProcedure: "Passes the test with these inputs", leastOutdoorAir: "Least outdoor air that passes: 192 cfm, set by Formaldehyde in Classroom Q101." });
+    expect(untested?.value.equivalence).toMatch(/^Does not pass: Acetaldehyde rises from 4\.21 to 6\.65 µg\/m³/);
+    expect((untested?.value.issues as string[]).join(" ")).toMatch(/Ionizer claims to remove .* but gives no test, so it gets no credit for them\./);
+    expect((notes?.value as unknown as string[])[0]).toMatch(/^The code official has to accept/);
+    expect(Object.values(result.model.elements).find((el) => el.kind === "service_catalog")).toMatchObject({ entry: { type: "iaq_design", name: "RTU-Q1" } });
+    expect(Object.values(result.model.elements).filter((el) => el.kind === "sheet")).toHaveLength(3);
+  }, 120_000);
+
   it("library-use-loads matches a code table's uses by row name and links the one nothing matched", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["library-use-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
     const [before, after] = result.report as readonly { label: string; value: unknown }[];
