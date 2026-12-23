@@ -18,7 +18,7 @@ import TableProperties from 'lucide-react/icons/table-properties'
 import Wind from 'lucide-react/icons/wind'
 import X from 'lucide-react/icons/x'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
-import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
+import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
 import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
 import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
@@ -1380,6 +1380,13 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     })
     return () => { unsub?.() }
   }, [viewer])
+
+  const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
+  const [reached, setReached] = useState(0)
+  useEffect(() => {
+    if (!gameWalking || !course || !viewer) return
+    return viewer.startWalkCourse(course, setReached)
+  }, [viewer, gameWalking, course, openView?.id])
 
   useEffect(() => {
     if (!walkDropMode) {
@@ -3408,17 +3415,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     setMovingOrigin(true)
   }
   const saveLabel: SaveLabel = save.retrying > 0 || save.message ? 'not_saved' : save.pending > 0 ? 'saving' : 'saved'
-  const sectionsOnPlan = useMemo(
-    () =>
-      planOpen && openView
-        ? (index?.views ?? []).filter(
-            (v) =>
-              (v.viewType === 'section' || v.viewType === 'elevation') &&
-              (!v.props?.level || !openView.props?.level || v.props.level === openView.props.level),
-          )
-        : [],
-    [planOpen, openView, index],
-  )
+  /** The section and elevation marks the live plan shows: the ones the printed plan does. */
+  const sectionsOnPlan = useMemo(() => (planOpen && openView && documentsModel ? planReferenceViews(documentsModel, openView) : []), [planOpen, openView, documentsModel])
   const backSheet = returnSheet && open.kind === 'view' ? (index?.sheets.find((s) => s.id === returnSheet) ?? null) : null
   const openTitle =
     open.kind === 'model'
@@ -5623,11 +5621,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onUseArchitectLevels={() => setLevelRequest('architect')}
             />
           )}
+          {gameWalking && course && (
+            <div
+              className="pointer-events-none absolute left-3 top-3 z-20 flex max-w-[60%] items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-sm text-foreground shadow-md"
+              role="status"
+              data-testid="walk-course-progress"
+            >
+              <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{reached} / {course.checkpoints.length}</span>
+              <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
+            </div>
+          )}
           {gameWalking && !showDrawing && !planOpen && (
             <div
-              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[95%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 whitespace-nowrap rounded-xl border bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-md backdrop-blur-sm"
+              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[95%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-md backdrop-blur-sm"
               data-testid="walk-controls-hud"
-              style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2) } : undefined}
+              style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
               <span><strong>WASD / Arrows</strong> Move</span>
               <span><strong>Move pointer or swipe</strong> Look</span>
@@ -5635,7 +5643,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <span><strong>Pinch</strong> Zoom</span>
               <span><strong>Wheel</strong> Speed</span>
               {flying ? (
-                <span role="status"><strong>Flying</strong> · Space rise · Shift descend · Double-tap Space to land</span>
+                <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Space rise · Shift descend · Double-tap Space to land</span>
               ) : (
                 <>
                   <span><strong>Space</strong> Jump · Double-tap to fly</span>

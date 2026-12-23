@@ -77,6 +77,8 @@ import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./p
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
+import type { WalkCourse } from "@permitzip/bim-kernel";
+import { WalkCourseRun } from "./walk-course";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { walkKeyOf } from "./walk-keys";
 import { NORMAL_REFERENCE_TONE, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, setReferencePlanFaces, toneMaterial, type ReferenceTone } from "./reference-tone";
@@ -451,6 +453,7 @@ export class ModelViewer3D {
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
+  private courseRun: WalkCourseRun | null = null;
 
   private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
   private releaseGameWalkMode: (() => void) | null = null;
@@ -899,6 +902,7 @@ export class ModelViewer3D {
     const delta = this.nextFrameDelta();
     if (this.gameWalkOn) {
       if (this.gameWalk.step(delta)) this.renderDirty = true;
+      if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
@@ -947,6 +951,7 @@ export class ModelViewer3D {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
+    if (this.courseRun) this.courseRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
     let handled = false;
     if (realisticFrame && this.activeBackend && this.realisticStyle) {
@@ -965,6 +970,7 @@ export class ModelViewer3D {
     if (!handled) {
       this.renderer.render(this.scene, cam);
     }
+    if (this.courseRun) this.courseRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
     if (this.cropOutline.object.visible) {
       // The outline sits exactly on the clipping planes; draw it in its own pass with clipping off.
@@ -3710,6 +3716,20 @@ export class ModelViewer3D {
     return () => this.walkSpeedListeners.delete(listener);
   }
 
+  /** Follow the open view's checkpoints independently of any shared walk. */
+  startWalkCourse(course: WalkCourse, report: (reached: number) => void) {
+    if (!this.gameWalkOn) return;
+    this.courseRun?.dispose();
+    const run = new WalkCourseRun(this.scene, course, report);
+    this.courseRun = run;
+    return () => {
+      if (this.courseRun !== run) return;
+      run.dispose();
+      this.courseRun = null;
+      this.renderDirty = true;
+    };
+  }
+
   /** Attach a single live connection for the current first-person walk. */
   shareWalk(publish: (pose: WalkPose | null) => void, count: (n: number) => void) {
     this.endSharedWalk();
@@ -3734,6 +3754,8 @@ export class ModelViewer3D {
   private finishGameWalk(): void {
     if (!this.gameWalkOn) return;
     this.gameWalkOn = false;
+    this.courseRun?.dispose();
+    this.courseRun = null;
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.gameWalk.stop();
@@ -3849,6 +3871,7 @@ export class ModelViewer3D {
       this.perspective.position.set(sx, sy, sz);
       this.perspective.lookAt(sx + dx, sy + dy, sz + dz);
       this.gameWalk.resetFromCamera();
+      this.courseRun?.reset();
     } else {
       const target = new THREE.Vector3(sx + dx * 4, sy + dy * 4, sz + dz * 4);
       this.pendingTeleport = { eye: new THREE.Vector3(sx, sy, sz), target };

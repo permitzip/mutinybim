@@ -568,6 +568,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - name: string
 - camera?: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
 - walkProfile?: { eyeHeightMm: number; bandsMm: number[]; maxStepMm: number }
+- walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number } }
 - lookFrom?: "south_west"|"south_east"|"north_west"|"north_east"|"south"|"north"|"east"|"west"|"top"
 - fovDeg?: number
 - projection?: "perspective"|"orthographic"
@@ -1638,6 +1639,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - camera: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
 - projection?: "perspective"|"orthographic"
 - walkProfile?: { eyeHeightMm: number; bandsMm: number[]; maxStepMm: number } | null
+- walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number } } | null
 
 ## set_active_group
 
