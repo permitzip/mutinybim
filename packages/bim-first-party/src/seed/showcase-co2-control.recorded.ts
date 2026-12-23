@@ -2,7 +2,7 @@
 // Recorded from a real EnergyPlus run of the Showcase by the energyplus-ventilation test. Don't edit it by hand.
 export const RECORDED_CO2_CONTROL = {
   engineVersion: "26.1.0",
-  ranAt: "2026-12-23T17:23:51.626Z",
+  ranAt: "2026-12-23T18:26:01.094Z",
   ...{"outdoorCo2Ppm":420,"co2LimitPpm":1100,"peopleCo2M3PerSPerW":3.82e-8,"timestepsPerHour":12},
   units: [
     {

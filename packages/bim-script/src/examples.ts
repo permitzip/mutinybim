@@ -1303,6 +1303,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit", "airside schematic", "unit schematic", "air states", "state points", "unitAirPath", "M-312"],
   },
   {
+    name: "indoor-air-quality",
+    title: "Less outdoor air, tested by contaminant balance",
+    builds: "Two classrooms on one unit need 666 cfm of outdoor air by IMC 403.3; the design proposes 333. Works out each contaminant in each room (mechanical.indoorAirQuality) with a made-up sorbent bed that has test data, then with an ionizer that only claims to remove them. Reports IMC 403.2's equivalence test and the ASHRAE 62.1-2025 IAQ procedure apart, the least outdoor air and what sets it, and how far CO2 rises. Saves the design and prints the inputs, balance and tests on three sheets. Give unit_id to use a unit in the model.",
+    topics: ["indoor air quality", "IAQ", "IAQ procedure", "ASHRAE 62.1", "IMC 403.2", "engineered ventilation", "outdoor air", "contaminant", "mass balance", "formaldehyde", "CO2", "air cleaner", "ionizer", "sorbent bed", "indoorAirQuality", "saveIndoorAirQualityDesign", "M-314"],
+  },
+  {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
     builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
