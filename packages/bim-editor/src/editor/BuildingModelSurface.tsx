@@ -5054,6 +5054,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               onOpen3dView={(id) => openItem({ kind: 'view', id })}
               walkDropActive={walkDropMode}
               onWalkToggle={handleWalkToggle}
+              walkSession={socketLive && (onBranch?.branchId ?? null) === pageBranch && !problem ? live : null}
             />
           )}
           {walkDropMode && viewer && live3dOpen && (
