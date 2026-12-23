@@ -4641,6 +4641,8 @@ export interface ClashCheckSpec {
   readonly ids?: readonly string[];
   /** With ids: only findings that name one of the ids (the panel and the duct in its space), not every finding near them. */
   readonly involving?: boolean;
+  /** Only findings that name an element whose id starts with this. */
+  readonly idPrefix?: string;
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
@@ -4732,8 +4734,17 @@ export interface ClashReport {
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
+  /** Every finding that passes the filters, listed or not. */
   readonly total: number;
+  /** The filters total and the counts are held to. Absent: none. */
+  readonly filtered_by?: readonly ("types" | "severity" | "level" | "ids" | "id prefix" | "rules" | "skipped rules")[];
   readonly shown: number;
+  /** Findings skipped before the first one listed. */
+  readonly offset?: number;
+  /** More remain: ask again with this offset. Absent: the list reaches the last one. */
+  readonly next_offset?: number;
+  /** Given with offset or next_offset: the model revision this part was read at. If it changes between parts, start again from the first. */
+  readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };

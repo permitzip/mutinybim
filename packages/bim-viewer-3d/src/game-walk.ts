@@ -71,13 +71,13 @@ const DOUBLE_TAP_MS = 300;
 const GRAVITY_MPS2 = 9.81;
 const JUMP_SPEED_MPS = 3.6;
 const HEAD_CLEARANCE_M = 0.12;
-const UP_DIR = new THREE.Vector3(0, 1, 0);
 const DOWN_DIR = new THREE.Vector3(0, -1, 0);
 
 export { ColliderSpatialIndex };
 
 const SHARED_GROUND_RAYCASTER = new THREE.Raycaster();
 const SHARED_GROUND_ORIGIN = new THREE.Vector3();
+const SWEEP_DIRECTION = new THREE.Vector3();
 const SHARED_HORIZ_RAYCASTER = new THREE.Raycaster();
 const SHARED_HORIZ_ORIGIN = new THREE.Vector3();
 const SHARED_NORMAL_MATRIX = new THREE.Matrix3();
@@ -604,8 +604,21 @@ export class GameWalkController {
     this.verticalSpeed = toggle ? 0 : JUMP_SPEED_MPS;
   }
 
+  /** Cast from the previous position to the new head or foot, including any slide in plan. */
+  private verticalHit(position: THREE.Vector3, origin: number, dy: number, slide?: THREE.Vector3) {
+    const dx = slide?.x ?? 0, dz = slide?.z ?? 0;
+    const active = this.spatialIndex.query(position.x - dx / 2, position.z - dz / 2, SOLE_RADIUS_M + Math.max(Math.abs(dx), Math.abs(dz)) / 2);
+    const length = SWEEP_DIRECTION.set(dx, dy, dz).length();
+    SWEEP_DIRECTION.normalize();
+    SHARED_GROUND_ORIGIN.set(position.x - dx, origin, position.z - dz).addScaledVector(SWEEP_DIRECTION, -RAY_EPS);
+    SHARED_GROUND_RAYCASTER.set(SHARED_GROUND_ORIGIN, SWEEP_DIRECTION);
+    SHARED_GROUND_RAYCASTER.near = 0;
+    SHARED_GROUND_RAYCASTER.far = length + 2 * RAY_EPS;
+    return SHARED_GROUND_RAYCASTER.intersectObjects(active, false)[0];
+  }
+
   /** Sweep the entire vertical step before moving, even at maximum pace or a low frame rate. */
-  private stepAir(position: THREE.Vector3, dt: number): void {
+  private stepAir(position: THREE.Vector3, dt: number, slide?: THREE.Vector3): void {
     const dy = this.flying
       ? this.velocity.y * dt
       : (this.verticalSpeed - GRAVITY_MPS2 * dt / 2) * dt;
@@ -614,14 +627,11 @@ export class GameWalkController {
     const rising = dy > 0;
     const offset = rising ? this.currentEyeHeight + HEAD_CLEARANCE_M : 0;
     const origin = this.footY + offset;
-    const active = this.spatialIndex.query(position.x, position.z, SOLE_RADIUS_M);
-    SHARED_GROUND_ORIGIN.set(position.x, origin + (rising ? -RAY_EPS : RAY_EPS), position.z);
-    SHARED_GROUND_RAYCASTER.set(SHARED_GROUND_ORIGIN, rising ? UP_DIR : DOWN_DIR);
-    SHARED_GROUND_RAYCASTER.near = 0;
-    SHARED_GROUND_RAYCASTER.far = Math.abs(dy) + 2 * RAY_EPS;
-    const hit = SHARED_GROUND_RAYCASTER.intersectObjects(active, false)[0];
+    const hit = this.verticalHit(position, origin, dy, slide);
     if (hit) {
       this.footY = hit.point.y - offset;
+      // Finish this frame level after contact. Input is sampled again on the next frame.
+      if (this.flying) this.velocity.y = 0;
       this.verticalSpeed = 0;
       if (!rising && !this.flying) {
         this.airborne = false;
@@ -788,7 +798,7 @@ export class GameWalkController {
           // the underside of an obstruction between the start and end points.
           camera.position.x += safeDelta.x;
           camera.position.z += safeDelta.z;
-          this.stepAir(camera.position, dt / steps);
+          this.stepAir(camera.position, dt / steps, safeDelta);
           continue;
         }
         if (Math.abs(safeDelta.x) <= 1e-6 && Math.abs(safeDelta.z) <= 1e-6) break;
@@ -843,13 +853,12 @@ export class GameWalkController {
 
     // Smooth standing <-> crouched eye height transition
     const targetEyeHeight = this.crouched ? Math.min(this.config.crouchEyeHeightM, this.config.eyeHeightM) : this.config.eyeHeightM;
-    if (Math.abs(targetEyeHeight - this.currentEyeHeight) < 1e-3) {
-      this.currentEyeHeight = targetEyeHeight;
-    } else {
-      const eyeAlpha = 1 - Math.exp(-dt * EYE_SMOOTH_RATE);
-      this.currentEyeHeight += (targetEyeHeight - this.currentEyeHeight) * eyeAlpha;
-    }
-
+    const change = targetEyeHeight - this.currentEyeHeight;
+    const rise = Math.abs(change) < 1e-3 ? change : change * (1 - Math.exp(-dt * EYE_SMOOTH_RATE));
+    // Standing up moves the head even with stationary feet, including while hovering.
+    const head = this.footY + this.currentEyeHeight + HEAD_CLEARANCE_M;
+    const ceiling = rise > 0 ? this.verticalHit(camera.position, head, rise) : undefined;
+    this.currentEyeHeight += ceiling ? THREE.MathUtils.clamp(ceiling.point.y - head, 0, rise) : rise;
     camera.position.y = this.footY + this.currentEyeHeight;
 
     if (
