@@ -7,26 +7,28 @@
  */
 import {
   buildViewScene, DEFAULT_SETTINGS, planReferenceViews, sheetDependsOn,
-  type Command, type ModelState, type Revision, type ViewElement, type ViewProps,
+  type ModelState, type Revision, type ViewElement,
 } from "../src";
 import { disciplineListCovers } from "../src/disciplines/registry";
 import { Log } from "./a13a-fixtures";
 
 const FT = 304.8;
+type Raw = Parameters<Log["ok"]>[0];
+type Props = Readonly<Record<string, unknown>>;
 const at = (x: number, y: number) => ({ x: x * FT, y: y * FT });
-function run(commands: readonly Command[]): ModelState {
+function run(commands: readonly Raw[]): ModelState {
   const log = new Log({ modelId: "reference-marks", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS });
-  for (const c of commands) log.ok({ ...c });
+  for (const c of commands) log.ok(c);
   return log.head;
 }
 
-const cut = (viewId: string, viewType: "section" | "elevation", y: number, props: ViewProps = {}, showInDisciplines?: readonly string[]): Command => ({
+const cut = (viewId: string, viewType: "section" | "elevation", y: number, props: Props = {}, showInDisciplines?: readonly string[]): Raw => ({
   type: "create_view", viewId, name: viewId, viewType,
   props: { ...props, section: { start: at(2, y), end: at(18, y), direction: 1, depthMm: 5 * FT, ...(showInDisciplines ? { showInDisciplines } : {}) } },
 });
-const plan = (props: ViewProps): Command => ({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: at(0, 0), max: at(20, 20) }, props: { level: "Level 1", ...props } });
-const LEVEL: Command = { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 };
-const MARKED: readonly Command[] = [
+const plan = (props: Props): Raw => ({ type: "create_view", viewId: "plan", name: "Plan", viewType: "floor_plan", crop: { min: at(0, 0), max: at(20, 20) }, props: { level: "Level 1", ...props } });
+const LEVEL: Raw = { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 };
+const MARKED: readonly Raw[] = [
   LEVEL,
   cut("building", "section", 4),
   cut("framing", "section", 8, { discipline: "structure" }),
@@ -34,7 +36,7 @@ const MARKED: readonly Command[] = [
 ];
 
 const marks = (model: ModelState) => planReferenceViews(model, model.elements["plan"] as ViewElement).map((v) => v.id).sort();
-const shown = (props: ViewProps, views = MARKED) => marks(run([...views, plan(props)]));
+const shown = (props: Props, views = MARKED) => marks(run([...views, plan(props)]));
 
 describe("a plan's showReferenceDisciplines", () => {
   it("shows every discipline's section and elevation marks for \"all\"", () => {
@@ -77,7 +79,7 @@ describe("a plan's showReferenceDisciplines", () => {
 });
 
 describe("a section's showInDisciplines", () => {
-  const only = (list: readonly string[], discipline?: ViewProps["discipline"]) => shown(discipline ? { discipline } : {}, [LEVEL, cut("one", "section", 8, {}, list)]);
+  const only = (list: readonly string[], discipline?: string) => shown(discipline ? { discipline } : {}, [LEVEL, cut("one", "section", 8, {}, list)]);
 
   it("puts the mark on every discipline's plans for \"all\"", () => {
     expect(only(["all"], "electrical")).toEqual(["one"]);
