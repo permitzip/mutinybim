@@ -1118,6 +1118,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "annotation-conflict-audit",
+    title: "Annotation conflict audit",
+    builds: "Three small details in different trades, each with an annotation fault on purpose (crossing leaders, overlapping notes, a clean layout), audited with drafting.annotationConflicts. It reports where annotations collide and moves nothing.",
+    topics: ["annotation conflict", "crossing leaders", "text overlap", "collision detection", "drafting quality", "audit", "drafting.annotationConflicts"],
+  },
+  {
     name: "structural-reinforcement-details",
     title: "Reinforced structural details",
     builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",

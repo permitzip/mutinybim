@@ -11,6 +11,7 @@ import {
   REGION_TONES,
   arcStartEndRadius,
   chainLines,
+  analyzeAnnotationConflicts,
   checkDetailView,
   componentFormOf,
   componentOptionProblems,
@@ -27,6 +28,8 @@ import {
   polygonLines,
   rectangleLines,
   tangentEndArc,
+  type AnnotationConflictOptions,
+  type AnnotationConflictReport,
   type Command,
   type ComponentOptionDef,
   type ComponentOptionValue,
@@ -1605,18 +1608,33 @@ export const drafting = {
   check(
     ctx: ScriptContext,
     viewRef: string,
-  ): DetailCheckReport & { readonly ok: boolean; readonly dimCount: number; readonly issues: readonly string[] } {
+    options?: { readonly annotations?: boolean | AnnotationConflictOptions },
+  ): DetailCheckReport & { readonly ok: boolean; readonly dimCount: number; readonly issues: readonly string[]; readonly annotationConflicts?: AnnotationConflictReport } {
     return onWorking(ctx, "drafting.check", (m) => {
       const owner = resolveOwner(ctx, m, viewRef, "drafting.check");
       if (!owner.view) throw new ScriptRunError("drafting.check operates on a view, not a sheet.");
       const report = checkDetailView(m, owner.id);
+      const requested = options?.annotations;
+      const annotationConflicts = requested ? analyzeAnnotationConflicts(m, owner.id, requested === true ? {} : requested) : undefined;
       const issues: string[] = [
         ...report.textOverlaps.map((o) => `Text overlap (${o.overlapAreaMm2} mm²): "${o.aText}" (${o.aId}) ↔ "${o.bText}" (${o.bId})`),
         ...report.lineCrossings.map((c) => `Unmasked text crosses ${c.crossingCount} line(s): "${c.text}" (${c.itemId})`),
         ...report.clippedItems.map((id) => `Item clipped outside crop box: ${id}`),
         ...report.orphanedDimensions.map((id) => `Dimension has orphaned element ref: ${id}`),
       ];
-      return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues };
+      return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues, ...(annotationConflicts ? { annotationConflicts } : {}) };
+    });
+  },
+
+  /**
+   * Read-only: where a view's annotations collide (leader against leader, leader against text, text against text,
+   * text against linework, annotation against a dimension). Changes nothing; see `AnnotationConflictReport`.
+   */
+  annotationConflicts(ctx: ScriptContext, viewRef: string, options: AnnotationConflictOptions = {}): AnnotationConflictReport {
+    return onWorking(ctx, "drafting.annotationConflicts", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.annotationConflicts");
+      if (!owner.view) throw new ScriptRunError("drafting.annotationConflicts operates on a view, not a sheet.");
+      return analyzeAnnotationConflicts(m, owner.id, options);
     });
   },
 };

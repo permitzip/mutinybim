@@ -40,6 +40,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.group`](#draftinggroup): Assigns drafted items to a named detail group so they select, move, and copy together.
 - [`drafting.catalog`](#draftingcatalog): Lists all available 2D detail components (kernel + active discipline packs, with each parametric component's options), hatch patterns, region tones, line styles, line patterns, line weights, and leader arrows.
 - [`drafting.check`](#draftingcheck): Audits a drafting view for CAD legibility & print quality: text-vs-text overlaps, unmasked text crossing linework, items clipped outside crop, and orphaned dimensions.
+- [`drafting.annotationConflicts`](#draftingannotationconflicts): Read-only: where a view's annotations collide.
 
 ## drafting.view
 
@@ -1047,7 +1048,7 @@ export default defineScript({
 Audits a drafting view for CAD legibility & print quality: text-vs-text overlaps, unmasked text crossing linework, items clipped outside crop, and orphaned dimensions.
 
 ```ts
-check(ctx: ScriptContext, view: string): DetailAudit
+check(ctx: ScriptContext, view: string, options?: { annotations?: boolean | AnnotationConflictOptions }): DetailAudit
 ```
 
 Topics: detail audit, check detail, overlap, text collision, legibility, qa, crop check
@@ -1067,6 +1068,38 @@ export default defineScript({
     drafting.fitCrop(ctx, detail);
     const qa = drafting.check(ctx, detail);
     ctx.report("Detail QA", qa);
+  },
+});
+```
+
+</details>
+
+## drafting.annotationConflicts
+
+Read-only: where a view's annotations collide. Reports crossing leaders, a leader through another note's text, overlapping text, text over linework, and annotation against dimension strings, each with the items involved, where, how severe, and whether the result is exact or approximate. It moves nothing and fixes nothing. Intentional contacts (a leader meeting its own note or arrowhead, leaders ending at one point, linework under a masked note) are counted in `excluded`, not reported. Classes it cannot judge are listed in `unsupported`. Pass `{ annotations: true }` to `drafting.check` to get the same report beside the legibility audit.
+
+```ts
+annotationConflicts(ctx: ScriptContext, view: string, options?: AnnotationConflictOptions): AnnotationConflictReport
+```
+
+Topics: annotation conflict, crossing leaders, leader collision, text overlap, text over linework, annotation qa, collision detection, drafting quality
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Conflict Demo", scale: 16 });
+    drafting.rect(ctx, { view: detail, at: { x: units.in(0), y: units.in(0) }, width: units.in(36), height: units.in(18), lineStyle: "wide" });
+    drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(2) }, text: "UPPER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(16) } }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(14) }, text: "LOWER", width: units.in(1.2), leaders: [{ to: { x: units.in(30), y: units.in(2) } }] });
+    drafting.fitCrop(ctx, detail);
+    const found = drafting.annotationConflicts(ctx, detail);
+    ctx.report("Annotation conflicts", { total: found.counts.total, conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, items: c.itemIds, severity: c.severity })) });
   },
 });
 ```

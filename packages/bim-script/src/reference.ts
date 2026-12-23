@@ -4813,6 +4813,31 @@ export interface DetailAudit {
   readonly clippedItems: readonly string[];
   readonly orphanedDimensions: readonly string[];
   readonly issues: readonly string[];
+  /** Present only when drafting.check was called with { annotations: true }. */
+  readonly annotationConflicts?: AnnotationConflictReport;
+}
+export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension";
+export type AnnotationPartRole = "leader" | "arrowhead" | "note_text" | "dimension_line" | "dimension_text" | "free_text" | "linework" | "hatch";
+export interface AnnotationConflictPart { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly attribution: "item" | "matched" | "inferred" | "none"; readonly pen?: string }
+export interface AnnotationConflict {
+  readonly id: string; readonly type: AnnotationConflictType; readonly kind: string; readonly viewId: string; readonly sheetId?: string;
+  readonly a: AnnotationConflictPart; readonly b: AnnotationConflictPart; readonly itemIds: readonly string[];
+  readonly location: { readonly kind: "point" | "segment" | "polygon"; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly modelMm?: readonly { readonly x: number; readonly y: number }[] };
+  readonly areaMm2?: number; readonly lengthMm?: number; readonly count: number;
+  readonly severity: "error" | "warning" | "info"; readonly exactness: "exact" | "approximate"; readonly basis?: string; readonly masked?: boolean;
+}
+export interface AnnotationConflictOptions {
+  readonly includeHatch?: boolean; readonly textClearanceMm?: number; readonly endToleranceMm?: number; readonly minOverlapAreaMm2?: number;
+  readonly minSeverity?: "error" | "warning" | "info"; readonly includeInventory?: boolean; readonly sheetId?: string;
+}
+export interface AnnotationConflictReport {
+  readonly viewId: string; readonly sheetId?: string; readonly scale: number; readonly turned: boolean; readonly clean: boolean;
+  readonly counts: { readonly leader_leader: number; readonly leader_text: number; readonly text_text: number; readonly text_linework: number; readonly annotation_dimension: number; readonly total: number; readonly error: number; readonly warning: number; readonly info: number };
+  readonly conflicts: readonly AnnotationConflict[];
+  readonly analyzed: { readonly notes: number; readonly leaderSegments: number; readonly dimensions: number; readonly textBoxes: number; readonly lineworkSegments: number; readonly attributedLinework: number };
+  readonly excluded: { readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number };
+  readonly unsupported: readonly { readonly class: string; readonly reason: string }[];
+  readonly inventory?: readonly { readonly itemId: string | null; readonly role: AnnotationPartRole; readonly text?: string; readonly paperMm: readonly { readonly x: number; readonly y: number }[]; readonly masked?: boolean }[];
 }
 export type MarkupTool = "marker" | "highlighter";
 export type MarkupStatus = "open" | "addressed" | "resolved";
