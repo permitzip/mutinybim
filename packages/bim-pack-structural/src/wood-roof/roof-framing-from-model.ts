@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, lengthText, levelOf, planRings, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, lengthText, levelOf, planRings, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { readWoodTruss } from "../wood-truss-part";
@@ -87,7 +87,8 @@ const levelMm = (elements: Elements, el: BimElement): number => levelOf(elements
 /** Every roof framing set by the roof it frames, sorted by id: the first frames it. */
 export function roofSetsByRoof(elements: Elements): Map<string, BimElement[]> {
   const out = new Map<string, BimElement[]>();
-  for (const el of Object.values(elements)) {
+  // The kind index, reused across revisions: this runs on every edit.
+  for (const el of elementsOfKind(elements, "component")) {
     if (!isRoofFraming(el)) continue;
     const id = readRoofSettings(el).roofId;
     if (!id) continue;

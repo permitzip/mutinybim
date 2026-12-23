@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, levelOf, type BimElement, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, levelOf, type BimElement, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { planeZ } from "./roof-framing-members";
 import { roofFramingOf, type PlacedRoofMember, type RoofFramingRead } from "./roof-framing-from-model";
@@ -27,8 +27,7 @@ export type RoofFramingSavePlan =
 
 export function savedRoofPartIds(elements: Elements, framingId: string): string[] {
   const out: string[] = [];
-  for (const el of Object.values(elements)) {
-    if (el.kind !== "part") continue;
+  for (const el of elementsOfKind(elements, "part")) {
     if ((el.values as Readonly<Record<string, unknown>> | undefined)?.[ROOF_PART_KEYS.set] === framingId) out.push(el.id);
   }
   return out.sort();
