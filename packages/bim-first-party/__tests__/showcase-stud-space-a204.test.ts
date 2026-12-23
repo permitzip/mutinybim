@@ -27,7 +27,7 @@ describe("Showcase A-204: inside a stud wall", () => {
     const sorted = (rows: readonly (readonly [string, readonly string[]])[]) => rows.map(([rule, ids]) => `${rule} ${[...ids].sort().join(" ")}`).sort();
     expect(sorted(found.map((f) => [f.rule, f.elementIds]))).toEqual(sorted(STUD_SPACE_FINDINGS));
     const about = (id: string) => found.find((f) => f.elementIds.some((e) => e === id))?.message ?? "";
-    expect(about("a204-post-2")).toMatch(/P-2 doesn't fit in the studs of W-2: it stands .* into .*[Gg]ypsum.* and out of the wall's face/);
+    expect(about("a204-post-2")).toMatch(/BUP-2 doesn't fit in the studs of W-2: it stands .* into .*[Gg]ypsum.* and out of the wall's face/);
     expect(about("a204-pipe-2-s1")).toMatch(/doesn't fit in the studs of wall .* into .*[Gg]ypsum/);
     expect(about("a204-box-2")).toMatch(/BX-2 doesn't fit in the studs of wall .* into .*[Gg]ypsum/);
     expect(about("a204-pipe-3-s1")).toMatch(/passes .* into wall/);

@@ -74,13 +74,13 @@ export function showcaseStudSpace(): readonly Command[] {
     placement: { kind: "line", start: at(0, i), end: at(LENGTH_FT, i) }, size: { thicknessMm: i < 2 ? PARTITION : BLOCK, heightMm: HEIGHT },
   });
   const post = (i: 0 | 1, sizeIn: number): Command => ({
-    type: "create_element", elementId: ids.posts[i], levelId: "L1", kind: "column", material: "timber", values: { mark: `P-${i + 1}` },
+    type: "create_element", elementId: ids.posts[i], levelId: "L1", kind: "column", material: "timber", values: { mark: `BUP-${i + 1}` },
     placement: { kind: "point", position: at(1.5, i) }, size: { widthMm: Math.round(sizeIn * IN), depthMm: Math.round(sizeIn * IN), heightMm: HEIGHT },
   });
   /** A pipe along the wall at 4 ft, `yIn` off its centre line. */
   const pipe = (i: number, yIn: number): Command => ({
     type: "route_run", idPrefix: `a204-pipe-${i + 1}`, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: IN, material: "copper" }, elevationMm: Math.round(3.5 * FT),
-    system: { id: "sys-a204-dcw", kind: "domestic_cold_water", name: "A-204 cold water" }, points: [at(3, i, yIn), at(8, i, yIn)],
+    system: { id: "sys-a204-cond", kind: "condensate", name: "A-204 condensate" }, points: [at(3, i, yIn), at(8, i, yIn)],
   });
   const box = (i: 0 | 1, depthIn: number): Command => ({
     type: "place_part", partId: ids.boxes[i], typeId: `showcase.recessed-box-${depthIn}`, partType: boxType(depthIn), levelId: "L1",
@@ -107,9 +107,9 @@ export function showcaseStudSpace(): readonly Command[] {
     { type: "assign_elements_to_group", groupId, ids: Object.values(ids).flat() },
     {
       type: "create_view", viewId: planId, name: "Stud Space Plan", viewType: "floor_plan", crop,
-      props: { level: "Level 1", scale: 8, detailLevel: "fine", groupDisplay: { [groupId]: "show" } },
+      props: { level: "Level 1", scale: 8, discipline: "mechanical", detailLevel: "fine", groupDisplay: { [groupId]: "show" } },
     },
-    ...([["P-1", 1.5, 0, 6], ["CW-1", 5.5, 0, 6.5], ["P-2", 1.5, 1, 6], ["CW-2", 5.5, 1, 6.5], ["CW-3", 5.5, 2, 7.5], ["W-1", 0.3, 0, -7], ["W-2", 0.3, 1, -7], ["W-3", 0.3, 2, -8.5]] as const).map(([text, x, i, y]): Command => ({
+    ...([["BUP-1", 1.5, 0, 6], ["CD-1", 5.5, 0, 6.5], ["HDR-1", 7.5, 0, 6.5], ["BUP-2", 1.5, 1, 6], ["CD-2", 5.5, 1, 6.5], ["CD-3", 5.5, 2, 7.5], ["W-1", 0.3, 0, -7], ["W-2", 0.3, 1, -7], ["W-3", 0.3, 2, -8.5]] as const).map(([text, x, i, y]): Command => ({
       type: "add_drawing_item", itemId: `tag-a204-${text.toLowerCase()}`, ownerId: planId, shape: "text", points: [at(x, i, y)], text, textSize: 2.4,
     })),
     { type: "create_sheet", sheetId, number: "A-204", name: "INSIDE A STUD WALL", discipline: "architecture", group: "Architectural", sortOrder: 204 },
@@ -118,9 +118,9 @@ export function showcaseStudSpace(): readonly Command[] {
       type: "create_text_note", itemId: "note-a204-studs", ownerId: sheetId, at: { x: 580, y: 75 }, width: 205, textSize: 3,
       paragraphs: [
         { runs: [{ text: "INSIDE A STUD WALL", bold: true, size: 4.5 }] },
-        line("W-1   CLEAR   POST P-1, HEADER HDR-1 (OVER THE PLAN'S CUT), PIPE CW-1 AND RECESSED BOX BX-1 FIT IN THE 3 5/8 IN. STUD LAYER."),
-        line("W-2   ERROR   POST P-2 IS DEEPER THAN THE STUDS. PIPE CW-2 IS TOO NEAR THE FACE. BOX BX-2 REACHES THE FAR BOARD. EACH FINDING SAYS HOW FAR, AND INTO WHICH LAYER."),
-        line("W-3   ERROR   BLOCK IS SOLID, SO PIPE CW-3 MEETS THE WALL."),
+        line("W-1   CLEAR   POST BUP-1, HEADER HDR-1 (THE LINE OVER CD-1, 7 FT UP), PIPE CD-1 AND RECESSED BOX BX-1 FIT IN THE 3 5/8 IN. STUD LAYER."),
+        line("W-2   ERROR   POST BUP-2 IS DEEPER THAN THE STUDS. PIPE CD-2 IS TOO NEAR THE FACE. BOX BX-2 REACHES THE FAR BOARD. EACH FINDING SAYS HOW FAR, AND INTO WHICH LAYER."),
+        line("W-3   ERROR   BLOCK IS SOLID, SO PIPE CD-3 MEETS THE WALL."),
         line("COORDINATION CHECK", true),
         line("A wall has stud space where a layer of its layer set says so (studSpace). Anything that crosses the wall, and any wall that states no stud space, is checked as a solid."),
         line("Holes and notches in studs and plates aren't checked. The BIMScript example wall-stud-space finds a post and a pipe like these and fixes both."),
