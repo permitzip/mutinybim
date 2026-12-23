@@ -290,7 +290,11 @@ const FINDING_ROW_PX = 96
 export function CoordinationPane({ actorName, onWitness, onPreviewDecision, projectId, modelId, model, acceptBlocked, manageBlocked = null, onSelect, onClose, questions, submittals, title = 'Coordination', needs, submit, onToggleStrictProvenance }: Props) {
   const { state, config, currentIndex, localOnly, setConfig, accept, retract, saveSettings, retry } = useCoordinationFrom(useEditorHost().data.coordination, projectId, modelId, model)
   const serviceBlocked = localOnly ? 'Accepting a finding requires a coordination service' : acceptBlocked
-  const [view, setView] = useState<PaneView>('needs')
+  // A link or pin click supplies a fresh request, even when the same pin is clicked again.
+  // A manual choice stays in effect until the next request.
+  const focus = questions?.focusRequest ?? null
+  const [choice, setChoice] = useState<{ view: PaneView; focus: QuestionsListProps['focusRequest'] } | null>(null)
+  const view = choice && choice.focus === focus ? choice.view : focus ? 'questions' : 'needs'
   const [rulesExpanded, setRulesExpanded] = useState(false)
   const [storybookExpanded, setStorybookExpanded] = useState(false)
   const showChecks = needs === undefined || view === 'checks'
@@ -382,7 +386,7 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
       {/* A short window (a phone, 488 x 640): the controls scroll away with the content and the list keeps room to show and scroll its findings. */}
       <CardContent className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto overscroll-contain px-4" data-testid="coordination-body">
         {needs && (
-          <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setView(v as PaneView)} aria-label="Show" className="max-w-full flex-wrap justify-start" data-testid="checklist-filters">
+          <ToggleGroup type="single" variant="outline" size="sm" value={view} onValueChange={(v) => v && setChoice({ view: v as PaneView, focus })} aria-label="Show" className="max-w-full flex-wrap justify-start" data-testid="checklist-filters">
             <ToggleGroupItem value="needs" data-testid="checklist-filter-needs">
               Needs {needs.count}
             </ToggleGroupItem>
