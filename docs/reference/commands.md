@@ -339,6 +339,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## add_link_members
 
 - linkId: string
+- inferRoleWhenEmpty?: boolean (For an empty link, infer its role from the replacement members. Otherwise retain the original role.)
 - members: { elementId: string; connector?: string }[]
 
 ## add_local_rule
@@ -567,6 +568,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - name: string
 - camera?: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
 - walkProfile?: { eyeHeightMm: number; bandsMm: number[]; maxStepMm: number }
+- walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number } }
 - lookFrom?: "south_west"|"south_east"|"north_west"|"north_east"|"south"|"north"|"east"|"west"|"top"
 - fovDeg?: number
 - projection?: "perspective"|"orthographic"
@@ -722,7 +724,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## create_space
 
-- spaces: { spaceId: string; number: string; name: string; levelId?: string; outline?: { x: number; y: number }[]; origin?: { kind: "drawn" } | { kind: "traced"; underlayId: string } | { kind: "from_linked_room"; linkId: string; roomRef: string } | { kind: "detected"; detector: string; confidence: number; underlayId?: string; accepted?: true }; use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: {…}[]; parameterRates?: {…}[] }; occupants?: number; ceilingHeightMm?: number; slabToSlabMm?: number; block?: boolean; note?: string }[]
+- spaces: { spaceId: string; number: string; name: string; levelId?: string; outline?: { x: number; y: number }[]; origin?: { kind: "drawn" } | { kind: "traced"; underlayId: string } | { kind: "from_linked_room"; linkId: string; roomRef: string } | { kind: "detected"; detector: string; confidence: number; underlayId?: string; accepted?: true }; use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: {…}[]; parameterRates?: {…}[]; builtinUseId?: string }; occupants?: number; occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: {…} }; ceilingHeightMm?: number; slabToSlabMm?: number; block?: boolean; note?: string }[]
 
 ## create_tag_style
 
@@ -1002,6 +1004,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - future?: boolean
 - clearServedBy?: boolean
 - clearTemplateKey?: boolean
+- replaceSavedLoads?: boolean
 
 ## edit_local_rule
 
@@ -1046,8 +1049,9 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - retrace?: true
 - outline?: { x: number; y: number }[]
 - tracedOver?: string
-- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[] } | null
+- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[]; builtinUseId?: string } | null
 - occupants?: number | null
+- occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: { status: "not_required"|"required"|"requested"|"approved"; by?: string; date?: string; tablePeople?: number } } | null
 - ceilingHeightMm?: number | null
 - slabToSlabMm?: number | null
 - block?: boolean|null
@@ -1179,7 +1183,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - roomIds?: string[]
 - levelId?: string
-- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[] }
+- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[]; builtinUseId?: string }
 
 ## mechanical.configure_rtu
 
@@ -1346,7 +1350,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - seed: { x: number; y: number }
 - number?: string
 - name?: string
-- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[] }
+- use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[]; builtinUseId?: string }
 
 ## place_underlay
 
@@ -1635,6 +1639,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - camera: { eye: { x: number; y: number; z: number }; target: { x: number; y: number; z: number }; up: { x: number; y: number; z: number }; fovDeg: number; orthoHeightMm: number }
 - projection?: "perspective"|"orthographic"
 - walkProfile?: { eyeHeightMm: number; bandsMm: number[]; maxStepMm: number } | null
+- walkCourse?: { version: 1; radiusMm: number; checkpoints: { x: number; y: number; z: number; label: string }[]; guide?: { name: string; speedMmPerSec: number } } | null
 
 ## set_active_group
 

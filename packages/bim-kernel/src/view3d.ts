@@ -106,10 +106,28 @@ export const walkProfileSchema = z.object({
 });
 export type WalkProfile = z.infer<typeof walkProfileSchema>;
 
+/** A saved route in world millimetres. Checkpoints are on the walking surface. */
+export const VIEW_WALK_COURSE_FEATURE = "views:walk-course";
+const courseLabel = z.string().trim().min(1).max(64);
+export const walkCourseSchema = z.object({
+  version: z.literal(1),
+  radiusMm: z.number().finite().min(200).max(5000),
+  checkpoints: z.array(point3.extend({ label: courseLabel })).min(2).max(32).readonly(),
+  guide: z.object({ name: courseLabel, speedMmPerSec: z.number().finite().min(100).max(8000) }).strict().optional(),
+}).strict();
+export type WalkCourse = z.infer<typeof walkCourseSchema>;
+
+/** A large checkpoint can span a room in plan without reaching the storey above or below. */
+export function walkCheckpointReached(checkpoint: WalkCourse["checkpoints"][number], foot: Point3, radiusMm: number): boolean {
+  return Math.abs(foot.z - checkpoint.z) <= Math.min(radiusMm, 500)
+    && Math.hypot(foot.x - checkpoint.x, foot.y - checkpoint.y) <= radiusMm;
+}
+
 /** The saved-3D-view fields a view record carries (restore and undo take them back). */
 export const view3dPropsShape = {
   camera3d: camera3dSchema,
   walkProfile: walkProfileSchema,
+  walkCourse: walkCourseSchema,
   cropBox3d: cropBox3dSchema,
   /** A person's working 3D view (their "{3D}"): the user id it belongs to. Not placed on sheets. */
   workingFor: z.string().min(1).max(200),
@@ -713,6 +731,7 @@ export function boxFollowingPlanCrop(box: CropBox3d, crop: Rect): CropBox3d {
 /** Saved-3D-view fields on a view that is not a 3D view, as a refusal; null when fine. */
 export function view3dPropsProblem(viewType: ViewElement["viewType"], props: ViewProps): string | null {
   if (viewType === "three_d") return null;
+  if (props.walkCourse) return "Only a 3D view can carry a walk course.";
   if (props.walkProfile) return "Only a 3D view can carry a walk profile.";
   if (props.camera3d || props.cropBox3d) return "Only 3D views have a 3D camera and crop box.";
   if (props.workingFor) return "Only a 3D view can be someone's working 3D view.";
