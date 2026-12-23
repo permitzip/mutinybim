@@ -314,9 +314,9 @@ export interface SpaceLoadAssumptionRow {
   readonly heatingSetpointF: number;
   /** When its people, lights and equipment run, and whether the room, its unit or nothing says so. One with its own schedule says so in `gains`. */
   readonly gainHours: RoomGainHours;
-  /** What its people, lights and equipment give off, how it splits, when they run, and where each input came from. */
   /** The room's use and the built-in use its defaults follow, or why none matched. Absent when the room has no use. */
   readonly use?: RoomUseMatch;
+  /** What its people, lights and equipment give off, how it splits, when they run, and where each input came from. */
   readonly gains: {
     /** `sensibleW`: of one person's heat at the room's cooling setpoint. The rest is latent. */
     readonly people: ResolvedRoomGainInputs["people"] & { readonly sensibleW: number; readonly hours: RoomGainHours };

@@ -670,6 +670,47 @@ export default defineScript({
 });
 ```
 
+## Furniture and casework in floor plans
+
+Places a turned table, base cabinets and an upper cabinet in a small room. The architect's plan draws all of them, the upper cabinet dashed above the cut plane. A plumbing plan of the same room is asked for casework only with documents.componentFootprints and prints it halftone. Both plans go on one sheet.
+
+Run it: `npm run example -- furniture-in-plans`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/furniture-in-plans.ts`](../../packages/bim-script/examples/furniture-in-plans.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Furniture and casework in floor plans. A new plan for the architect draws the outline of every table and cabinet,
+// with an upper cabinet dashed because it is above the cut plane. A plan for another trade draws none until asked:
+// here the plumbing plan asks for casework only, and prints it halftone. The room is synthetic.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "component", "view", "sheet", "viewport"] },
+  parameters: {},
+  notes: { publicNote: "Draw a small room with a table, base cabinets and an upper cabinet, then print it on an architectural and a plumbing plan." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Furniture example", elevation: units.ft(0) });
+    const p = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const corners = [p(0, 0), p(16, 0), p(16, 12), p(0, 12)] as const;
+    corners.forEach((from, i) => building.wall(ctx, { level, from, to: corners[(i + 1) % 4] ?? corners[0], thickness: units.in(5), height: units.ft(9) }));
+
+    building.furniture(ctx, { level, at: p(5, 5), width: units.ft(5), depth: units.in(30), height: units.in(29), rotationDeg: 30, label: "Table" });
+    building.furniture(ctx, { level, category: "casework", at: p(12, 10.8), width: units.ft(6), depth: units.in(24), height: units.in(36), label: "Base cabinets" });
+    building.furniture(ctx, { level, category: "casework", at: p(12, 11.3), width: units.ft(6), depth: units.in(12), height: units.in(30), baseOffset: units.in(54), label: "Upper cabinets" });
+
+    const crop = { from: p(-2, -2), to: p(18, 14) };
+    const furniturePlan = documents.planView(ctx, { level, name: "Example furniture plan", discipline: "architecture", scale: 48, crop });
+    const plumbingPlan = documents.planView(ctx, { level, name: "Example plumbing plan", discipline: "plumbing", scale: 48, crop });
+    documents.componentFootprints(ctx, plumbingPlan, { casework: true });
+
+    const sheet = documents.sheet(ctx, { number: "A-901", name: "Furniture and casework" });
+    documents.place(ctx, sheet, furniturePlan, { x: units.mm(230), y: units.mm(250) });
+    documents.place(ctx, sheet, plumbingPlan, { x: units.mm(480), y: units.mm(250) });
+    ctx.label("Show furniture and casework in floor plans");
+  },
+});
+```
+
 ## Slab types, legend and top of structural concrete notes
 
 Defines slab type S1 (thickness, bar size, spacing, direction, layer) as an element type, draws two S1 slabs at different elevations, and creates the one tag style that prints either the model-linked slab note or the type key. A Structural schedule template totals the two slabs by type, scoped to this example.
@@ -1306,6 +1347,47 @@ export default defineScript({
       sourceFileDigest: "sha256:" + "b".repeat(64), format: "dxf", vectors: vectors(4800),
     });
     ctx.report("Linked drawing", documents.underlays(ctx).find(u => u.id === id));
+  },
+});
+```
+
+## Check a tapered loft inside its bounding box
+
+On G-909 the tapered transition TR-1 intersects only one of two probes inside its feature box. Preview the hard clashes and discard the probes.
+
+Run it: `npm run example -- tapered-loft-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/tapered-loft-clash.ts`](../../packages/bim-script/examples/tapered-loft-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Preview two probes in the bounding box of the tapered transition on G-909. */
+import { checks, defineScript, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout", reads: { all: true }, parameters: {},
+  run(ctx) {
+    const transition = ctx.model.find("g909-transition");
+    if (transition?.kind !== "part") {
+      ctx.report("Open Showcase", "Use the G-909 transition TR-1 for this check.");
+      return;
+    }
+    ctx.note({ publicNote: "Check two trial probes against the tapered transition on G-909." });
+    const size = units.mm(40);
+    const typeId = ctx.id("probe-type");
+    const definition = parts.part("Trial probe", { type: "40 mm", category: "electrical_equipment" })
+      .box({ length: size, width: size, height: size }).build();
+    ctx.edit({ type: "save_part_types", label: "Trial probe", types: [{ typeId, definition }] });
+    // At 225 mm along X, TR-1 spans roughly -72 to +334 mm in Y.
+    // Both probes are inside its overall width. Only the first touches material.
+    const ids = [transition.id];
+    for (const [mark, across] of [["Inside TR-1", 150], ["Beside TR-1", -250]] as const) {
+      const partId = ctx.id(mark === "Inside TR-1" ? "inside" : "beside");
+      const position = { x: transition.position.x + 225, y: transition.position.y + across };
+      ctx.edit({ type: "place_part", partId, typeId, levelId: transition.levelId, position, offsetMm: transition.offsetMm + 105, mark });
+      ids.push(partId);
+    }
+    const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids, detail: "full" });
+    ctx.report("G-909 TR-1 and two probes", { ids, pairs: report.findings?.map(f => f.elementIds), count: report.total });
+    ctx.label("Discard these trial probes after checking the tapered transition");
   },
 });
 ```
