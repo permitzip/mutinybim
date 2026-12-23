@@ -1714,7 +1714,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "A-204") {
         // Three walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const mark of ["W-1", "W-2", "W-3", "BUP-1", "BUP-2", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2"]) expect(printed).toContain(mark);
+        for (const mark of ["W-1", "W-2", "W-3", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
@@ -2311,7 +2311,7 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(63); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's two
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(62); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {

@@ -66,10 +66,10 @@ const A203_WEIGHT_WARNINGS = [
   ...[1, 2, 3, 4].map((n) => `P-${n}'s section "" isn't in the catalogue, so its own weight isn't counted`),
 ];
 
-/** A-204's header and two posts inside its stud walls: the check there reads only their shape. */
+/** A-204's header and post inside its stud wall: the check there reads only their shape. */
 const A204_WEIGHT_WARNINGS = [
   "HDR-1's section \"Beam\" isn't in the catalogue, so its own weight isn't counted",
-  ...[1, 2].map((n) => `BUP-${n}'s section "" isn't in the catalogue, so its own weight isn't counted`),
+  "BUP-1's section \"\" isn't in the catalogue, so its own weight isn't counted",
 ];
 
 /** Every reported problem, so missing warnings and unexpected ones both fail. */

@@ -57,7 +57,11 @@ function layerName(model: ModelState, band: LayerBand): string {
   return materialIn(model.elements, id)?.name ?? id.slice(id.lastIndexOf(".") + 1).replace(/_/g, " ");
 }
 
-/** The wall's stud layers, neighbours joined, and its other layers. Null when it states none, or their side is a guess. */
+/**
+ * The wall's stud layers, neighbours joined, and its other layers, each cut off at the wall's own faces: layers may
+ * add up to a little more than the wall (`layerToleranceMm`), and what is past a face isn't in the wall. Null when it
+ * states no studs, they lie outside it, or their side is a guess.
+ */
 function studBands(model: ModelState, wall: Wall): { readonly studs: readonly StudBand[]; readonly others: readonly (StudBand & { readonly name: string | null })[] } | null {
   if (wall.placement?.kind === "path") return null;
   const placed = layerBandsMm(model.elements, wall, wall.thickness);
@@ -70,8 +74,10 @@ function studBands(model: ModelState, wall: Wall): { readonly studs: readonly St
   const studs: { lo: number; hi: number }[] = [];
   const others: (StudBand & { readonly name: string | null })[] = [];
   let joins = false;
+  const half = wall.thickness / 2;
   for (const [i, b] of bands.entries()) {
-    const lo = Math.min(b.outerMm, b.innerMm), hi = Math.max(b.outerMm, b.innerMm);
+    const lo = Math.max(-half, Math.min(b.outerMm, b.innerMm)), hi = Math.min(half, Math.max(b.outerMm, b.innerMm));
+    if (hi <= lo) continue;
     const last = studs[studs.length - 1];
     if (!isStuds[i]) others.push({ lo, hi, name: sided || b.layer.materialId === bands[bands.length - 1 - i]?.layer.materialId ? layerName(model, b) : null });
     else if (joins && last) {
@@ -80,7 +86,7 @@ function studBands(model: ModelState, wall: Wall): { readonly studs: readonly St
     } else studs.push({ lo, hi });
     joins = isStuds[i] === true;
   }
-  return { studs, others };
+  return studs.length ? { studs, others } : null;
 }
 
 /** What runs straight has an axis: how far that axis crosses the wall, whether it is steep, and a round section's true radius. */
@@ -233,5 +239,5 @@ export function studOverrunWords(over: StudOverrun, name: string, wallName: stri
   if (over.how === "loose") return { message, hint: "move it between the studs' sides, or mount it on the wall's face if it is recessed there" };
   return over.needsMm > over.studsMm + FIT_SLACK_MM || over.how === "mounted"
     ? { message, hint: `it needs ${lengthText(over.needsMm, units, { round: "up" })} and the studs are ${lengthText(over.studsMm, units)} deep: use a smaller one or deeper studs` }
-    : { message, hint: `move it ${lengthText(over.overMm, units, { round: "up" })} toward the middle of the wall` };
+    : { message, hint: `move it ${lengthText(over.overMm, units, { round: "up" })} toward the middle of the studs` };
 }

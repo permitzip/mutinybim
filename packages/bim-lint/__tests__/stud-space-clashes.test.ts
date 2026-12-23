@@ -25,16 +25,18 @@ interface Setup {
   readonly profile?: readonly WallBodyPoint[];
   /** Turns the whole test about the wall's start, degrees. */
   readonly turn?: number;
+  /** The wall's own thickness, mm. Absent: its layers' total. */
+  readonly thicknessMm?: number;
 }
 
 /** A 20 ft wall along x from the origin, centred on y = 0, and what the tests put in it. */
-function wall({ layers = BOTH_SIDES, side, profile, turn = 0 }: Setup = {}) {
+function wall({ layers = BOTH_SIDES, side, profile, turn = 0, thicknessMm: stated }: Setup = {}) {
   const m = twoLevels("stud-space");
   const c = Math.cos((turn * Math.PI) / 180), s = Math.sin((turn * Math.PI) / 180);
   const at = (x: number, y: number) => ({ x: x * c - y * s, y: x * s + y * c });
   for (const [id, name, category] of MATERIALS) m.ok({ type: "save_catalog_entry", entry: { type: "material", id, name, category, color: "#cccccc" } });
   if (layers.length) m.ok({ type: "save_catalog_entry", entry: { type: "material_layer_set", id: "project.w", name: "W", layers: layers.map(([materialId, inches, extra]) => ({ materialId, thicknessMm: inches * IN, ...extra })) } });
-  const thicknessMm = Math.round((layers.length ? layers : BOTH_SIDES).reduce((t, [, inches]) => t + inches * IN, 0));
+  const thicknessMm = stated ?? Math.round((layers.length ? layers : BOTH_SIDES).reduce((t, [, inches]) => t + inches * IN, 0));
   const height = profile ? Math.max(...profile.map((p) => p.topMm - p.baseMm)) : 10 * FT;
   m.ok({ type: "create_element", kind: "wall", elementId: "wall", levelId: "L1", values: { ...(layers.length ? { "material.layer_set": "project.w" } : {}), ...(side ? { "material.exterior_side": side } : {}) }, placement: { kind: "line", start: { x: 0, y: 0 }, end: at(20 * FT, 0) }, size: { thicknessMm, heightMm: height } });
   const pipe = (id: string, points: readonly (readonly [x: number, y: number, z: number])[], inches = 1) =>
@@ -81,7 +83,7 @@ describe("a pipe in a stud wall", () => {
     off.pipe("riser", [[5, 1.5, 1], [5, 1.5, 8]]);
     // 1 1/8 in. across, 1 1/2 in. off the middle of 3 1/2 in. studs.
     expect(off.found()).toEqual([expect.stringMatching(NOT_FIT)]);
-    expect(off.found()[0]).toMatch(/stands 0\.31\d*" into gypsum board \| move it .* toward the middle of the wall/);
+    expect(off.found()[0]).toMatch(/stands 0\.31\d*" into gypsum board \| move it .* toward the middle of the studs/);
     const deep = wall();
     deep.pipe("along", [[5, 0, 3], [9, 0, 3]], 4);
     // 4 1/8 in. across: 5/16 in. past the studs each side.
@@ -184,6 +186,46 @@ describe("what counts as stud space", () => {
     expect(riser({ layers, side: "right" }, 1.75)).toEqual([]);
     expect(riser({ layers, side: "left" }, 2.5)).toEqual([expect.stringMatching(SOLID)]);
     expect(riser({ layers, side: "right" }, -2.5)).toEqual([expect.stringMatching(SOLID)]);
+  });
+});
+
+describe("layers that don't add up to the wall's own thickness", () => {
+  const riser = (setup: Setup, yMm: number) => {
+    const w = wall(setup);
+    w.pipe("riser", [[5, yMm / IN, 1], [5, yMm / IN, 8]]);
+    return w.found();
+  };
+  const studs = (mm: number): Layer => ["project.stud", mm / IN, { studSpace: true }];
+
+  it("keep the stud space within the wall's faces", () => {
+    // 100 mm of studs in a 90 mm wall. The pipe is 28.575 mm across.
+    const thin: Setup = { layers: [studs(100)], thicknessMm: 90 };
+    expect(riser(thin, 0)).toEqual([]);
+    for (const side of [1, -1]) expect(riser(thin, side * 34)).toEqual([expect.stringMatching(/doesn't fit in the studs of wall Wall: it stands 0\.129" out of the wall's face/)]);
+  });
+
+  it("do so at the far face of a wall that states its side", () => {
+    // 15 mm of board and 90 mm of studs in a 96 mm wall: the studs would end 9 mm past the face away from the board.
+    const thin = (side: "left" | "right"): Setup => ({ layers: [["project.gyp", 15 / IN], studs(90)], side, thicknessMm: 96 });
+    for (const [side, away] of [["left", -1], ["right", 1]] as const) {
+      expect(riser(thin(side), away * 8)).toEqual([]);
+      expect(riser(thin(side), away * 38)).toEqual([expect.stringMatching(/it stands 0\.169" out of the wall's face/)]);
+    }
+  });
+
+  it("leave the wall solid when the studs would lie wholly outside it", () => {
+    const outside: Setup = { layers: [["project.brick", 96 / IN], studs(8)], side: "left", thicknessMm: 96 };
+    expect(riser(outside, 0)).toEqual([expect.stringMatching(SOLID)]);
+  });
+});
+
+describe("the hint for a pipe beside the studs' centre", () => {
+  it("points to the middle of the studs, not of the wall", () => {
+    const layers: readonly Layer[] = [["project.brick", 3.625], ["project.ply", PLY], STUDS_2X4, ["project.gyp", GYP]];
+    const w = wall({ layers, side: "left" });
+    // The wall's middle is on the brick side of the studs. This pipe is on that side of them already.
+    w.pipe("riser", [[5, -0.2, 1], [5, -0.2, 8]]);
+    expect(w.found()).toEqual([expect.stringMatching(/stands .* into sheathing \| move it .* toward the middle of the studs$/)]);
   });
 });
 

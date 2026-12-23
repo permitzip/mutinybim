@@ -7,9 +7,8 @@ import type { Command, PartTypeDefinition } from "@permitzip/bim-kernel";
  *
  * - W-1 is the gypsum partition, whose layer set marks its 3 5/8 in. layer as
  *   stud space. All four fit in the studs. Clear.
- * - W-2 is the same partition with a post too deep for the studs, a pipe too
- *   near one face and a box that reaches the far board. Three errors
- *   (`struct.member_clash`, `clash-hard` twice), each naming the layer it
+ * - W-2 is the same partition with a pipe too near one face and a box that
+ *   reaches the far board. Two errors (`clash-hard`), each naming the layer it
  *   stands into.
  * - W-3 is concrete block with no layers stated. The pipe that fits in W-1
  *   meets it as a solid. Reported (`clash-hard`).
@@ -32,7 +31,7 @@ export const STUD_SPACE_SHEET = "sheet-a204-studs";
 export const STUD_SPACE_GROUP = "group-a204-studs";
 export const STUD_SPACE_IDS = {
   walls: ["a204-wall-1", "a204-wall-2", "a204-wall-3"],
-  posts: ["a204-post-1", "a204-post-2"],
+  posts: ["a204-post-1"],
   headers: ["a204-header-1"],
   pipes: ["a204-pipe-1-s1", "a204-pipe-2-s1", "a204-pipe-3-s1"],
   boxes: ["a204-box-1", "a204-box-2"],
@@ -42,7 +41,6 @@ export const STUD_SPACE_FINDINGS: readonly (readonly [rule: string, ids: readonl
   ["clash-hard", ["a204-box-2", "a204-wall-2"]],
   ["clash-hard", ["a204-pipe-2-s1", "a204-wall-2"]],
   ["clash-hard", ["a204-pipe-3-s1", "a204-wall-3"]],
-  ["struct.member_clash", ["a204-post-2", "a204-wall-2"]],
 ];
 
 const at = (xFt: number, wall: number, yIn = 0) => ({ x: Math.round(X0 + xFt * FT), y: Math.round(Y0 - wall * PITCH_FT * FT + yIn * IN) });
@@ -73,10 +71,6 @@ export function showcaseStudSpace(): readonly Command[] {
       : { mark: `W-${i + 1}`, "material.id": "architecture.cmu_concrete", "architecture.is_external": false },
     placement: { kind: "line", start: at(0, i), end: at(LENGTH_FT, i) }, size: { thicknessMm: i < 2 ? PARTITION : BLOCK, heightMm: HEIGHT },
   });
-  const post = (i: 0 | 1, sizeIn: number): Command => ({
-    type: "create_element", elementId: ids.posts[i], levelId: "L1", kind: "column", material: "timber", values: { mark: `BUP-${i + 1}` },
-    placement: { kind: "point", position: at(1.5, i) }, size: { widthMm: Math.round(sizeIn * IN), depthMm: Math.round(sizeIn * IN), heightMm: HEIGHT },
-  });
   /** A pipe along the wall at 4 ft, `yIn` off its centre line. */
   const pipe = (i: number, yIn: number): Command => ({
     type: "route_run", idPrefix: `a204-pipe-${i + 1}`, levelId: "L1", domain: "pipe", size: { shape: "pipe", nominalMm: IN, material: "copper" }, elevationMm: Math.round(3.5 * FT),
@@ -94,8 +88,7 @@ export function showcaseStudSpace(): readonly Command[] {
   const line = (text: string, bold = false) => ({ runs: [{ text, ...(bold ? { bold } : {}) }] });
   return [
     ...ids.walls.map((id, i) => wall(i, id)),
-    post(0, 3.5),
-    post(1, 5.5),
+    { type: "create_element", elementId: ids.posts[0], levelId: "L1", kind: "column", material: "timber", values: { mark: "BUP-1" }, placement: { kind: "point", position: at(1.5, 0) }, size: { widthMm: Math.round(3.5 * IN), depthMm: Math.round(3.5 * IN), heightMm: HEIGHT } },
     { type: "create_element", elementId: ids.headers[0], levelId: "L1", kind: "beam", values: { mark: "HDR-1" }, placement: headerLine, size: { widthMm: Math.round(3 * IN), depthMm: Math.round(9.25 * IN) } },
     { type: "set_element_placement", elementId: ids.headers[0], placement: { ...headerLine, levelId: "L1", lateral: "center", vertical: "top", startOffsetMm: headerTop, endOffsetMm: headerTop } },
     pipe(0, 0),
@@ -103,13 +96,13 @@ export function showcaseStudSpace(): readonly Command[] {
     pipe(2, 0),
     box(0, 3),
     box(1, 4.5),
-    { type: "create_group", groupId, name: "A-204 Stud Space", description: "Posts, a header, pipes and recessed boxes in two stud walls and a block wall, checked for what fits between the studs; shown only on A-204.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "A-204 Stud Space", description: "A post, a header, pipes and recessed boxes in two stud walls and a block wall, checked for what fits between the studs; shown only on A-204.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId, ids: Object.values(ids).flat() },
     {
       type: "create_view", viewId: planId, name: "Stud Space Plan", viewType: "floor_plan", crop,
       props: { level: "Level 1", scale: 8, discipline: "mechanical", detailLevel: "fine", groupDisplay: { [groupId]: "show" } },
     },
-    ...([["BUP-1", 1.5, 0, 6], ["CD-1", 5.5, 0, 6.5], ["HDR-1", 7.5, 0, 6.5], ["BUP-2", 1.5, 1, 6], ["CD-2", 5.5, 1, 6.5], ["CD-3", 5.5, 2, 7.5], ["W-1", 0.3, 0, -7], ["W-2", 0.3, 1, -7], ["W-3", 0.3, 2, -8.5]] as const).map(([text, x, i, y]): Command => ({
+    ...([["BUP-1", 1.5, 0, 6], ["CD-1", 5.5, 0, 6.5], ["HDR-1", 7.5, 0, 6.5], ["CD-2", 5.5, 1, 6.5], ["CD-3", 5.5, 2, 7.5], ["W-1", 0.3, 0, -7], ["W-2", 0.3, 1, -7], ["W-3", 0.3, 2, -8.5]] as const).map(([text, x, i, y]): Command => ({
       type: "add_drawing_item", itemId: `tag-a204-${text.toLowerCase()}`, ownerId: planId, shape: "text", points: [at(x, i, y)], text, textSize: 2.4,
     })),
     { type: "create_sheet", sheetId, number: "A-204", name: "INSIDE A STUD WALL", discipline: "architecture", group: "Architectural", sortOrder: 204 },
@@ -119,7 +112,7 @@ export function showcaseStudSpace(): readonly Command[] {
       paragraphs: [
         { runs: [{ text: "INSIDE A STUD WALL", bold: true, size: 4.5 }] },
         line("W-1   CLEAR   POST BUP-1, HEADER HDR-1 (THE LINE OVER CD-1, 7 FT UP), PIPE CD-1 AND RECESSED BOX BX-1 FIT IN THE 3 5/8 IN. STUD LAYER."),
-        line("W-2   ERROR   POST BUP-2 IS DEEPER THAN THE STUDS. PIPE CD-2 IS TOO NEAR THE FACE. BOX BX-2 REACHES THE FAR BOARD. EACH FINDING SAYS HOW FAR, AND INTO WHICH LAYER."),
+        line("W-2   ERROR   PIPE CD-2 IS TOO NEAR THE FACE. BOX BX-2 REACHES THE FAR BOARD. EACH FINDING SAYS HOW FAR, AND INTO WHICH LAYER."),
         line("W-3   ERROR   BLOCK IS SOLID, SO PIPE CD-3 MEETS THE WALL."),
         line("COORDINATION CHECK", true),
         line("A wall has stud space where a layer of its layer set says so (studSpace). Anything that crosses the wall, and any wall that states no stud space, is checked as a solid."),

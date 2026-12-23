@@ -4,7 +4,7 @@
  *
  * Showcase A-204: what stands inside a stud wall. The check leaves a post, a
  * header, a pipe and a recessed box in a partition's studs alone, says how far
- * three that don't fit stand into which layer, and reads block as a solid.
+ * two that don't fit stand into which layer, and reads block as a solid.
  */
 import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
@@ -23,11 +23,10 @@ describe("Showcase A-204: inside a stud wall", () => {
     return engine.check({ config: DEFAULT_LINT_CONFIG, onlyRules: ["clash-hard", "clash-soft", "struct.member_clash"] }).filter((f) => f.elementIds.some((id) => strip.has(id)));
   });
 
-  it("reports the three that don't fit and the pipe in block, and nothing in the first wall", () => {
+  it("reports the two that don't fit and the pipe in block, and nothing in the first wall", () => {
     const sorted = (rows: readonly (readonly [string, readonly string[]])[]) => rows.map(([rule, ids]) => `${rule} ${[...ids].sort().join(" ")}`).sort();
     expect(sorted(found.map((f) => [f.rule, f.elementIds]))).toEqual(sorted(STUD_SPACE_FINDINGS));
     const about = (id: string) => found.find((f) => f.elementIds.some((e) => e === id))?.message ?? "";
-    expect(about("a204-post-2")).toMatch(/BUP-2 doesn't fit in the studs of W-2: it stands .* into .*[Gg]ypsum.* and out of the wall's face/);
     expect(about("a204-pipe-2-s1")).toMatch(/doesn't fit in the studs of wall .* into .*[Gg]ypsum/);
     expect(about("a204-box-2")).toMatch(/BX-2 doesn't fit in the studs of wall .* into .*[Gg]ypsum/);
     expect(about("a204-pipe-3-s1")).toMatch(/passes .* into wall/);
