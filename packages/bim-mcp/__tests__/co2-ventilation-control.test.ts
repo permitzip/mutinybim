@@ -76,8 +76,8 @@ describe("CO2 and outdoor airflow control", () => {
     const [unit] = run.ventilation!.units;
     expect(unit!.minimumM3PerS! / CFM).toBeCloseTo(380, 0);
     expect(unit!.maximumM3PerS! / CFM).toBeCloseTo(700, 0);
-    // 0.18 × 1,712 ft² of gym and 0.06 × 600 ft² of office: what the floor needs with nobody in, by the rooms' areas.
-    expect(unit!.areaFloorM3PerS).toBeCloseTo(unit!.rooms.reduce((a, r) => a + r.areaM3PerS, 0), 9);
+    // What the floor needs with nobody in: 0.18 cfm/ft² × 1,712 ft² of gym + 0.06 × 600 ft² of office = 308 + 36 cfm.
+    expect(Math.round((unit!.areaFloorM3PerS ?? 0) / CFM)).toBe(344);
     expect(unit!.rooms.map((r) => Math.round(r.perPersonM3PerS / CFM))).toEqual([20, 5]);
     expect(Object.values(doc.People ?? {}).every((p) => p.carbon_dioxide_generation_rate === 3.82e-8)).toBe(true);
     const [control] = Object.entries(doc["EnergyManagementSystem:Program"] ?? {}).filter(([n]) => n.endsWith("_Control"));
