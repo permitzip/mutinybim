@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { OPENING_SILL_KEY, type Command } from "@permitzip/bim-kernel";
 
+export const CEILING_PLAN_HEADERS_GROUP = "group-a1105-headers";
+
 /**
  * A-1105: one wall with three openings, in elevation, floor plan and ceiling plan. A ceiling plan looks up, so it shows
  * the wall over the first two heads as thin lines; the third opening reaches the wall's top and has none.
@@ -8,7 +10,7 @@ import { OPENING_SILL_KEY, type Command } from "@permitzip/bim-kernel";
 export function showcaseCeilingPlanHeaders(): readonly Command[] {
   const wallId = "showcase-header-wall";
   const sheetId = "sheet-a1105-ceiling-plan-headers";
-  const groupId = "group-a1105-headers";
+  const groupId = CEILING_PLAN_HEADERS_GROUP;
   // Away from the campus plans and schedules, between the sill witness (A-1076) and the door holes (A-1098).
   const placed = (x: number, y: number) => ({ x: 250_000 + x, y: 268_000 + y });
   // Plain openings, unmarked: a door's or window's own symbol, or a mark, would sit on the lines this sheet is about.

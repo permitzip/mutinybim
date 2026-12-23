@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Sheet A-1105: the ceiling plan shows the wall over the first two openings and nothing over the third, which reaches the wall's top. The floor plan of the same wall shows none. */
 import { buildViewScene, paperToModel, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { createShowcaseDemoModel } from "../src/seed";
+import { CEILING_PLAN_HEADERS_GROUP } from "../src/seed/showcase-ceiling-plan-headers";
 
 const model: ModelState = createShowcaseDemoModel("showcase-a1105");
 
@@ -24,4 +26,15 @@ it("shows the wall over the first two openings in the ceiling plan only, and not
 
 it("prints with no labels colliding", () => {
   expect(sheetProof(model, "sheet-a1105-ceiling-plan-headers", { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
+});
+
+it("keeps the example's wall and openings out of the building's wall and takeoff schedules", () => {
+  for (const viewId of ["view-sched-walls", "view-sched-campus-takeoff", "view-quantity-handoff"]) {
+    const view = model.elements[viewId];
+    if (view?.kind !== "view" || !view.props?.scheduleV2) throw new Error(`Missing schedule ${viewId}`);
+    const rows = openScheduleWithFallback(model, view.props.scheduleV2, { viewId, revision: model.revision }).rows();
+    const ids = rows.rowElementIds?.flat() ?? rows.elementIds;
+    expect(ids.length).toBeGreaterThan(0);
+    expect(ids.filter((id) => model.elements[id]?.groupId === CEILING_PLAN_HEADERS_GROUP)).toEqual([]);
+  }
 });
