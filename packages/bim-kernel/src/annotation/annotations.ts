@@ -6,6 +6,7 @@ import { z } from "zod";
 import { paperTextWidth, readableAngleDeg } from "./text-layout";
 export { paperTextWidth, readableAngleDeg } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
+import { segmentAxisLengthMm } from "../routing/geometry";
 import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
 import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
@@ -613,7 +614,8 @@ export function dimensionPoints(model: Pick<ModelState, "elements">, view: ViewE
 
 // ── Formatting ───────────────────────────────────────────────────────────────
 
-function fraction(inches: number, step: number): string {
+/** Inches as a whole number and a reduced fraction. After feet, `keepZero` keeps the whole inch: 5'-3/8" is easily misread as 5'-3". */
+function fraction(inches: number, step: number, keepZero = false): string {
   const whole = Math.floor(inches + 1e-9);
   const rest = inches - whole;
   if (rest < 1e-6) return String(whole);
@@ -625,7 +627,7 @@ function fraction(inches: number, step: number): string {
     n /= 2;
     d /= 2;
   }
-  return whole > 0 ? `${whole} ${n}/${d}` : `${n}/${d}`;
+  return whole > 0 || keepZero ? `${whole} ${n}/${d}` : `${n}/${d}`;
 }
 
 /** A length as a dimension prints it. */
@@ -637,7 +639,7 @@ export function formatLength(mm: number, style: DimensionStyle): string {
       const inches = Math.round(abs / 25.4 / step) * step;
       const feet = Math.floor(inches / 12 + 1e-9);
       const rest = inches - feet * 12;
-      return `${feet}'-${fraction(rest, step)}"`;
+      return `${feet}'-${fraction(rest, step, true)}"`;
     }
     case "ft": {
       const ft = abs / 304.8;
@@ -807,6 +809,23 @@ function arcPoints(center: Vec2, r: number, a0: number, a1: number): Vec2[] {
   return Array.from({ length: steps + 1 }, (_, i) => add(center, { x: r * Math.cos(a0 + (sweep * i) / steps), y: r * Math.sin(a0 + (sweep * i) / steps) }));
 }
 
+function linearAxis(spec: DimSpec, p0: Vec2, p1: Vec2): Vec2 {
+  return spec.kind === "aligned" ? unit(sub(p1, p0)) : spec.direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
+}
+
+/** Keep the witnesses and their measurement together in view coordinates.
+ * Projecting onto paper can reverse an axis, including the baseline origin. */
+function chainSpans(spec: DimSpec, points: readonly Vec2[]) {
+  const [p0, p1] = points;
+  if (!p0 || !p1) return [];
+  const axis = linearAxis(spec, p0, p1);
+  const sorted = points.map((p, index) => ({ index, along: p.x * axis.x + p.y * axis.y })).sort((a, b) => a.along - b.along);
+  return sorted.slice(1).map((to, i) => {
+    const from = sorted[spec.chain === "baseline" ? 0 : i] ?? to;
+    return { from: from.index, to: to.index, value: to.along - from.along };
+  });
+}
+
 /** Measured values of a dimension, model mm (or degrees for angular), at this model state. */
 export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewElement | null, item: DrawingItem): number[] {
   const spec = item.dim;
@@ -822,11 +841,10 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
   switch (spec.kind) {
     case "linear":
     case "aligned": {
-      const axis = spec.kind === "aligned" ? unit(sub(p1, p0)) : spec.direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
+      if (spec.chain) return chainSpans(spec, points).map((span) => span.value);
+      const axis = linearAxis(spec, p0, p1);
       const along = (p: Vec2) => p.x * axis.x + p.y * axis.y;
-      if (!spec.chain) return [Math.abs(along(p1) - along(p0))];
-      const sorted = [...points].sort((a, b) => along(a) - along(b));
-      return spec.chain === "continuous" ? sorted.slice(1).map((p, i) => Math.abs(along(p) - along(sorted[i] ?? p))) : sorted.slice(1).map((p) => Math.abs(along(p) - along(sorted[0] ?? p)));
+      return [Math.abs(along(p1) - along(p0))];
     }
     case "angular": {
       if (!p2) return [];
@@ -924,8 +942,7 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
   switch (spec.kind) {
     case "linear":
     case "aligned": {
-      const axis = spec.kind === "aligned" ? unit(sub(p1, p0)) : spec.direction === "vertical" ? { x: 0, y: 1 } : { x: 1, y: 0 };
-      const along = (p: Vec2) => p.x * axis.x + p.y * axis.y;
+      const axis = linearAxis(spec, p0, p1);
       if (!spec.chain) {
         boxes.push(linearSegment(ctx, item.id, p0, p1, axis, spec.offsetMm, p0, labels[0] ?? "", style, !!spec.anchors3d));
         // Measured along one model axis: a thin line ties the second point to the end it was measured to.
@@ -933,13 +950,12 @@ export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): An
         if (witness) ctx.prims.push({ kind: "line", a: ctx.toPaper(witness[0]), b: ctx.toPaper(witness[1]), pen: "thin", dash: [1.5, 1] });
         break;
       }
-      const sorted = [...paper].sort((a, b) => along(a) - along(b));
-      const first = sorted[0];
-      if (!first) break;
-      sorted.slice(1).forEach((p, i) => {
-        const from = spec.chain === "continuous" ? (sorted[i] ?? first) : first;
+      chainSpans(spec, points).forEach(({ from, to }, i) => {
+        const a = paper[from];
+        const b = paper[to];
+        if (!a || !b) return;
         const offset = spec.chain === "baseline" ? spec.offsetMm + Math.sign(spec.offsetMm || 1) * i * (style.textSizeMm + 4) : spec.offsetMm;
-        boxes.push(linearSegment(ctx, item.id, from, p, axis, offset, p0, labels[i] ?? "", style));
+        boxes.push(linearSegment(ctx, item.id, a, b, axis, offset, p0, labels[i] ?? "", style));
       });
       break;
     }
@@ -1173,7 +1189,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
       case "elevation":
         return feetInches((el.start.z + el.end.z) / 2);
       case "length":
-        return feetInches(Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z));
+        return feetInches(segmentAxisLengthMm(el));
     }
   }
   if (el.kind === "run_fitting") {
