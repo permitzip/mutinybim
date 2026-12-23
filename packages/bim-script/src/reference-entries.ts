@@ -207,6 +207,13 @@ const KIT_ENTRIES_ALL: readonly KitEntry[] = [
     example: kitExampleSource("component-ratings"),
   },
   {
+    name: "documents.censusSpecReferences",
+    summary: "Census section references in a spec_sheet against a table of contents with explicit coverage (complete, partial or stale) and freshness checks. Compares structured codes ignoring spacing, dashes and ASCII case. Scans headings and paragraphs for six digits in pairs (08 71 00), standalone compact codes (087100), or compact codes introduced by Section, Sec., §, per, see or match. Lists can use commas, slashes, semicolons, “and” or “or”. Supports up to two dot suffixes of 1–4 digits each. Preserves raw codes and UTF-16 offsets. Split sheets exceeding 10,000 citations. Absence is missing only when the TOC is complete and fresh; otherwise it is not_assessed.",
+    signature: "censusSpecReferences(spec: SpecSheetTableSpec, toc: SpecTableOfContents, specSource?: SpecSourceMeta): SpecReferenceCensusReport",
+    topics: ["specification", "spec references", "spec census", "spec sheet", "table of contents", "missing spec section", "incomplete toc", "partial toc", "stale toc", "source completeness", "section code", "csi", "normalize section code", "duplicate spec reference", "cited spec numbers", "audit specification references", "owner handoff", "handoff"],
+    example: kitExampleSource("spec-reference-census"),
+  },
+  {
     name: "cost.auditIntegrity",
     summary: "Pricing Integrity Lint: compare the working model against a previously captured PricingBaseline (stored outside the model). Flags added, modified, deleted, reclassified, or restaged elements with exact quantity deltas, optional live cost delta, and visualDiff ID sets for 3D/2D highlighting.",
     signature: "auditIntegrity(ctx: ScriptContext, baseline: PricingBaseline, options?: AuditPricingIntegrityOptions): PricingIntegrityAudit",
