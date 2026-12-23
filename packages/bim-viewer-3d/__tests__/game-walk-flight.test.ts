@@ -14,10 +14,16 @@ function rig(extra: THREE.Mesh[] = []) {
   const walk = new GameWalkController();
   const floor = slab(0);
   const change = jest.fn();
-  walk.start(camera, null, () => [floor, ...extra], undefined, undefined, undefined, change);
+  const canvas = document.createElement("canvas");
+  walk.start(camera, canvas, () => [floor, ...extra], undefined, undefined, undefined, change);
+  const look = (dy: number) => {
+    canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+    document.dispatchEvent(new MouseEvent("mousemove", { clientY: dy }));
+    document.dispatchEvent(new MouseEvent("mouseup"));
+  };
   const tick = (n = 1) => { for (let i = 0; i < n; i++) walk.step(0.1); };
   const y = () => walk.pose()?.y;
-  return { camera, walk, change, tick, y };
+  return { camera, walk, change, tick, y, look };
 }
 
 function key(code: string, type = "keydown", at = 1, repeat = false, target: EventTarget = window) {
@@ -65,6 +71,56 @@ it("flies, hovers, descends instead of sprinting and returns to gravity", () => 
     tick(12);
     expect(y()).toBeCloseTo(0);
     expect(change.mock.calls).toEqual([[true], [false]]);
+  } finally { walk.stop(); }
+});
+
+it.each(["KeyW", "ArrowUp"])("steers flight up and down as the camera pitches with %s held", code => {
+  const { camera, walk, tick, look, y } = rig();
+  try {
+    doubleTap();
+    tick(4);
+    key("Space", "keyup");
+    key(code);
+    tick(3);
+    const level = camera.position.clone();
+    look(-350);
+    tick(5);
+    const high = camera.position.clone();
+    expect(high.y).toBeGreaterThan(level.y + 0.5);
+    expect(high.z).toBeLessThan(level.z - 0.5);
+    expect(y()).toBeCloseTo(high.y - 1.65);
+    look(700);
+    tick(5);
+    expect(camera.position.y).toBeLessThan(high.y - 0.5);
+    expect(camera.position.z).toBeLessThan(high.z - 0.5);
+    expect(y()).toBeCloseTo(camera.position.y - 1.65);
+  } finally { walk.stop(); }
+});
+
+it("keeps walking and strafing level while reverse flight backs away from a downward gaze", () => {
+  const { camera, walk, tick, look } = rig();
+  try {
+    look(-350);
+    key("KeyW");
+    tick(5);
+    expect(camera.position.y).toBeCloseTo(1.65);
+    expect(camera.position.z).toBeLessThan(-1);
+    key("KeyW", "keyup");
+    look(700);
+    doubleTap();
+    tick(4);
+    key("Space", "keyup");
+    const level = camera.position.y;
+    key("KeyD");
+    tick(5);
+    expect(camera.position.x).toBeGreaterThan(1);
+    expect(camera.position.y).toBeCloseTo(level);
+    key("KeyD", "keyup");
+    const before = camera.position.z;
+    key("KeyS");
+    tick(5);
+    expect(camera.position.z).toBeGreaterThan(before + 0.5);
+    expect(camera.position.y).toBeGreaterThan(level + 0.5);
   } finally { walk.stop(); }
 });
 
@@ -122,5 +178,48 @@ it("ignores controls and delayed taps, clears holds and double taps on blur, and
     walk.stop();
     expect(change.mock.calls).toEqual([[true], [false], [true], [false]]);
     expect(key("Space").defaultPrevented).toBe(false);
+  } finally { walk.stop(); }
+});
+
+it("keeps the head below a low ceiling when standing up during a hover", () => {
+  const underside = 2.48;
+  const { walk, camera, tick, y } = rig([slab(2.5, 0.02)]);
+  try {
+    walk.setCrouch(true);
+    tick(8);
+    doubleTap();
+    tick(6);
+    key("Space", "keyup");
+    const feet = y();
+    expect(feet).toBeCloseTo(1.21, 2);
+    expect(camera.position.y).toBeCloseTo(underside - 0.12, 2);
+    walk.setCrouch(false);
+    tick(6);
+    expect(camera.position.y).toBeLessThanOrEqual(underside - 0.12 + 0.001);
+    // Once there is headroom the requested standing height is possible again.
+    key("ShiftLeft");
+    tick(3);
+    key("ShiftLeft", "keyup");
+    tick(6);
+    expect(camera.position.y - (y() ?? -1)).toBeCloseTo(1.65, 2);
+  } finally { walk.stop(); }
+});
+
+it("sweeps the actual diagonal head path past a shallow overhang at maximum flight speed", () => {
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(2, 0.02, 0.16), new THREE.MeshBasicMaterial());
+  lip.position.set(0, 1.82, -0.1);
+  const { camera, walk, tick, look } = rig([lip]);
+  try {
+    walk.setSpeedScale(10);
+    doubleTap();
+    key("Space", "keyup");
+    look(-357);
+    key("KeyW");
+    tick();
+    expect(camera.position.z).toBeLessThan(-0.18);
+    expect(camera.position.y).toBeLessThanOrEqual(1.81 - 0.12 + 0.001);
+    // Once past it, steering up again must work.
+    tick(2);
+    expect(camera.position.y).toBeGreaterThan(1.83);
   } finally { walk.stop(); }
 });
