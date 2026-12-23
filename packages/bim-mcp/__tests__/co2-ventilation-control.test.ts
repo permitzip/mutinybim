@@ -8,12 +8,13 @@
 import { resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel, SHOWCASE_CO2_RUN } from "@permitzip/bim-first-party/seed";
-import { asElementId, evaluateFigure, type ModelState, type PartTypeElement } from "@permitzip/bim-kernel";
+import { asElementId, evaluateFigure, occupancyOf, type ModelState, type PartTypeElement, type Space } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import {
   AnalyticalDesignDaySolver, compileModelToEpJson, savedVentilation, UNIT_VENTILATION_CHART_ID, readVentilationResult, validateEpJsonDocument, VentilationControlRefusal, ventilationCommands,
   type UnitVentilationControlInput, type VentilationRunOptions,
 } from "@permitzip/bim-pack-thermal";
+import { EZ_COOLING_KEY, EZ_COOLING_REASON_KEY, EZ_HEATING_KEY, EZ_HEATING_REASON_KEY } from "@permitzip/bim-pack-mechanical";
 import { KIT_EXAMPLE_SOURCES, parts, RUNNER_CONTRACT } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { runExample } from "../src/examples";
@@ -146,6 +147,35 @@ describe("CO2 and outdoor airflow control", () => {
     const quick = await new AnalyticalDesignDaySolver().solve({ model, compileOptions: { ventilation: { outdoorCo2Ppm: 420 } } });
     expect(quick.warnings.join(" ")).toMatch(/quick estimate does not simulate CO2/);
     expect(quick.ventilation).toBeUndefined();
+  });
+
+  /** The example with one of the unit's rooms changed, and what the run has for that room. */
+  const withRoom = (change: Partial<Space>) => {
+    const { spaceId } = compile({}).ventilation!.units[0]!.rooms[0]!;
+    const from: ModelState = { ...model, elements: { ...model.elements, [spaceId]: { ...(model.elements[spaceId] as Space), ...change } } };
+    const run = () => {
+      const { epJson, ventilation } = compile({}, from);
+      const room = ventilation!.units[0]!.rooms.find((r) => r.spaceId === spaceId)!;
+      return { room, people: (epJson as Doc).People?.[`People_${room.zoneName}`]?.number_of_people };
+    };
+    return { spaceId, from, run };
+  };
+
+  it("takes a room's stored Ez, for the case that needs more outdoor air", () => {
+    const { room: plain } = withRoom({}).run();
+    const stored = { [EZ_COOLING_KEY]: 1, [EZ_COOLING_REASON_KEY]: "Ceiling supply of cool air", [EZ_HEATING_KEY]: 0.8 };
+    const { room } = withRoom({ values: { ...stored, [EZ_HEATING_REASON_KEY]: "Ceiling supply of warm air, ceiling return" } }).run();
+    // Heating governs: both of the room's rates are over 0.8, not over 1.
+    expect(room.perPersonM3PerS).toBeCloseTo(plain.perPersonM3PerS / 0.8, 9);
+    expect(room.areaM3PerS).toBeCloseTo(plain.areaM3PerS / 0.8, 9);
+    // An Ez with no reason is a missing input, so the least airflow can't be checked.
+    expect(refusal({}, withRoom({ values: stored }).from)).toMatch(/least outdoor airflow can't be checked .*has no reason/);
+  });
+
+  it("puts the design count in the room, also when it is entered below the table's", () => {
+    const entered = withRoom({ occupants: 7, occupantsBasis: { source: "owner_count", justification: "Classes are limited to 7 people" } });
+    expect(occupancyOf(entered.from.elements, entered.spaceId)).toMatchObject({ relation: "below", designPeople: 7 });
+    expect(entered.run().people).toBe(7);
   });
 
   it("doesn't count hours short of a need it can't know", () => {
