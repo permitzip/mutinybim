@@ -1,11 +1,13 @@
-import { inspectPlanRings, portInfo, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBaseAtMm, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { inspectPlanRings, portInfo, type PortRef, lineLikeOf, linkedCopyLine, wallRecessOf, pipeRow, tradeSizeEnvelope, wallBodyProfile, wallSpan, elementsOfKind, fineLengthText, hostVoidsOf, hostState, isAnalyticalStandIn, isOpeningAccessory, partFootprint, organizationOf, phaseCoversOverlap, lengthText, sizeHeight, sizeWidth, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { growAabb, pointsInBand, sharedCentre, type Aabb, type Convex, type P3, type PairMeasure } from "../../geometry/convex";
 import { linkedFaceCrossing } from "../../geometry/linked-faces";
 import { footprintArea, sharedFootprintArea, type Footprint } from "../../geometry/footprint-overlap";
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
+import { middleBase, voidBase, voidBox } from "../../geometry/wall-cuts";
 import { boxGap, measureBodyPair } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
 import { clashSize, boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation, wallHeightsAt } from "../../shapes";
+import { fitInStudSpace, studOverrunWords, type StudOverrun } from "../../stud-space";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 import { linkedDrawingRules } from "./linked-drawings";
@@ -65,6 +67,10 @@ import { framingThroughShell } from "./shell-crossings";
  * Anything else there, a run or a part that only stands in the opening (a
  * sleeve across a doorway), goes through the glass or the leaf: still a
  * clash with the wall.
+ *
+ * What stands wholly in the studs of a wall that states its layers (a riser, a
+ * device box) meets no wall either: `fitInStudSpace`. One that doesn't fit is
+ * clash-hard, and says how far it stands into which layer.
  */
 
 const MM_PER_IN = 25.4;
@@ -81,6 +87,8 @@ interface PairResult {
   readonly clipsHole?: boolean;
   readonly missed?: MissedWallOpening;
   readonly crossing?: NonNullable<ReturnType<typeof openVoidCrossing>>;
+  /** It stands in the wall's studs, but doesn't fit them. */
+  readonly studs?: StudOverrun;
 }
 
 /** Numerical contact epsilon (mm) so flush tangent faces never false-positive as service hard clashes. */
@@ -184,35 +192,6 @@ function measureNeighbor(ctx: RuleContext, body: BodyRecord, other: BodyRecord, 
     return measureSlabPair(body.pieces(), other.pieces(), element, other.box, far);
   }
   return measureBodyPair(ctx.model, body, other, far);
-}
-
-/** A wall's base at its midpoint, from its indexed box, which starts at the wall's lowest base. */
-function middleBase(wall: Extract<BimElement, { kind: "wall" }>, box: Aabb): number {
-  return wallHeightsAt(wall, { box }, Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) / 2).baseMm;
-}
-
-/** The base a hosted cut's heights are measured from. `wallBase` is the wall's
- * base at its midpoint. Preserve its world level and use the same station as
- * the kernel for each cut. */
-function voidBase(wall: Extract<BimElement, { kind: "wall" }>, wallBase: number, length: number, profile: readonly { x: number }[]): number {
-  let lo = Infinity, hi = -Infinity;
-  for (const p of profile) {
-    lo = Math.min(lo, p.x);
-    hi = Math.max(hi, p.x);
-  }
-  return wallBase - wallBaseAtMm(wall, length / 2) + wallBaseAtMm(wall, (lo + hi) / 2);
-}
-
-/** An open void's extent on the wall face, in the host's frame. */
-function voidBox(v: { readonly profile: readonly { x: number; y: number }[] }): { x0: number; x1: number; y0: number; y1: number } {
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const p of v.profile) {
-    x0 = Math.min(x0, p.x);
-    x1 = Math.max(x1, p.x);
-    y0 = Math.min(y0, p.y);
-    y1 = Math.max(y1, p.y);
-  }
-  return { x0, x1, y0, y1 };
 }
 
 interface WallFootprint {
@@ -558,6 +537,10 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     // Placed free outside the footprint and bearing on this wall's outside face (an eave bracket row, a pergola's ledger): the same,
     // unless it stands in one of the wall's openings and misses it (that is the opening's clash).
     if (isPart && !inOpening && bearsOnThisWall(ctx, el, other, measure)) continue;
+    // Between the studs of a layered wall there is room for it. One in an opening it misses is that opening's clash.
+    const studs = obstacle?.kind === "wall" && !inOpening && measure.kind === "overlap" && measure.depthMm > SERVICE_OVERLAP_EPS_MM
+      ? fitInStudSpace(ctx.model, el, body.pieces(), obstacle, other.box) : null;
+    if (studs && "fits" in studs) continue;
     if (measure.kind === "gap") {
       if (shell && obstacle?.kind === "slab" && intersectsSlabVoid(body.pieces(), other.pieces(), obstacle, other.box)) continue;
       if (shell && threadsShell(ctx.model, obstacle, body.pieces())) continue;
@@ -569,6 +552,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     out.push({
       other, measure, clearanceMm, isStructure,
       ...(linkedFace !== undefined ? { linkedFace } : {}),
+      ...(studs ? { studs: studs.over } : {}),
       ...(inOpening ? ("missed" in inOpening ? inOpening : { crossing: inOpening }) : {}),
       clipsHole: floor?.kind === "slab" || (shell && (obstacle?.kind === "wall" || obstacle?.kind === "slab")),
     });
@@ -692,6 +676,11 @@ function hardOrSelf(ctx: RuleContext, el: BimElement, wantSelf: boolean): void {
       const hint = missed.tooSmall
         ? `enlarge ${opening} to at least ${len(missed.needs.width)} x ${len(missed.needs.height)}, centred on ${a}`
         : `re-centre ${opening} on ${a} (${offBy} off), or move ${a} into it`;
+      emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
+      continue;
+    }
+    if (p.studs) {
+      const { message, hint } = studOverrunWords(p.studs, a, b, units);
       emitPair(ctx, rule, "error", el, p, message, hint, moveTool(el));
       continue;
     }
@@ -912,7 +901,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 4,
+    version: 5,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
@@ -969,7 +958,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-soft",
-    version: 3,
+    version: 4,
     pack: "coordination",
     pairsOnly: true,
     severity: "warning",

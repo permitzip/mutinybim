@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.22.0
+# MutinyBIM pack contract, version 1.23.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1202,6 +1202,9 @@ own words. Every name is trade-neutral.
 - 1.22.0 (Dec 23 2026), additive: `ClassSolidsRow.framing` says how a framed host of the class (a
   storefront) is framed: bay, face width, exact uprights and rails (`FramedSettings`). Its plan
   then matches its body. Optional; without it the usual frame stands. No model record changes.
+- 1.23.0 (Dec 23 2026), additive: `MaterialLayer.studSpace` says a layer is studs with open or
+  insulated space between them (`isStudSpaceLayer`), so the clash checks let what fits stand there.
+  Optional; without it a layer reads as before. A project layer set stores it when a script gives it.
 
 ## Version plan
 
@@ -1216,6 +1219,7 @@ own words. Every name is trade-neutral.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
 - 1.22.0: how a class of framed host sets out its uprights and rails.
+- 1.23.0: which material layer is stud space.
 - 1.20.0: a material for each part of a class body, and the view's detail level.
 - 1.19.0: a check on what a saved load may replace.
 - 1.21.0: the built-in use a library use stands for.
