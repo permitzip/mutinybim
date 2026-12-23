@@ -69,7 +69,8 @@ commands, one undo step) or **part types**. The core tools are:
    tolerance_in, soft_clearance_in, structure_clearance_in, only_rules, ids,
    involving, id_prefix, max_findings, offset }`
    for immediate clash feedback on the previewed edits without saving. A report
-   with `next_offset` has more: pass it as `offset` to read on.
+   with `next_offset` has more: pass it as `offset` to read on, and start again
+   if the report's `revision` changes between calls.
    `"hard"` is a type, not a severity; "changed" is `scope: "touched"`. Inside
    a script, `checks.clashes(ctx, spec)` and `checks.clashReport(ctx, spec)`
    support the same filters. Tell the person in plain words what the

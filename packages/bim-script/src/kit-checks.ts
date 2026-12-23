@@ -408,6 +408,8 @@ export interface ClashReport {
   readonly offset?: number;
   /** More findings remain: ask again with this `offset`. Absent: the list reaches the last one. */
   readonly next_offset?: number;
+  /** With `offset` or `next_offset`: the model revision this part was read at. Parts read at different revisions can miss or repeat a finding, so start again from the first. */
+  readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
@@ -941,7 +943,7 @@ function clashSummary(
   const sliced = all.slice(offset, offset + maxFindings);
   const findings = detail === "full" ? sliced : sliced.map(compactClashFinding);
   const next = offset + findings.length;
-  return { ...report, shown: findings.length, ...(offset > 0 ? { offset } : {}), ...(next < all.length ? { next_offset: next } : {}), findings };
+  return { ...report, shown: findings.length, ...(offset > 0 ? { offset } : {}), ...(next < all.length ? { next_offset: next } : {}), ...(offset > 0 || next < all.length ? { revision: model.revision } : {}), findings };
 }
 
 function toRawOptions(spec: ClashReportSpec): RawClashReportOptions {

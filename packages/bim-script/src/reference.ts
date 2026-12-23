@@ -4688,6 +4688,8 @@ export interface ClashReport {
   readonly offset?: number;
   /** More remain: ask again with this offset. Absent: the list reaches the last one. */
   readonly next_offset?: number;
+  /** Given with offset or next_offset: the model revision this part was read at. If it changes between parts, start again from the first. */
+  readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };

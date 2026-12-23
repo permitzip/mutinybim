@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { asRevision } from "@permitzip/bim-kernel";
 import { LOCAL_SCHEMAS, createBimToolServer } from "../src";
 import { createLocalHost, startInMemoryModelServer, type LocalModelServer } from "../src/local";
 import { GRID_DUCTS, GRID_PIPES, crossingGridModel } from "../testing/crossing-grid";
@@ -25,6 +26,7 @@ interface Report {
   readonly shown: number;
   readonly offset?: number;
   readonly next_offset?: number;
+  readonly revision?: number;
   readonly scope: string;
   readonly warning?: string;
   readonly ids?: unknown;
@@ -35,6 +37,7 @@ interface Answer {
   readonly message?: string;
   readonly clashes?: Report;
   readonly report?: readonly { readonly value: unknown }[];
+  readonly apply_with?: { readonly tool: string; readonly args: Record<string, unknown> };
 }
 
 /** Reports what `body` returns; it changes nothing. */
@@ -50,7 +53,7 @@ beforeAll(async () => {
   installFirstPartyAddOns();
   models = startInMemoryModelServer();
   await models.seed(crossingGridModel("grid"));
-  host = createLocalHost({ server: models, repoRoot: REPO_ROOT, runner });
+  host = createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, approve: "auto" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   client = new Client({ name: "read-every-clash", version: "1.0.0" });
   await Promise.all([createBimToolServer({ schemas: LOCAL_SCHEMAS, host }).connect(b), client.connect(a)]);
@@ -61,12 +64,12 @@ afterAll(async () => {
   await models.close();
 });
 
-async function run(source: string, clashes?: Record<string, unknown>): Promise<Answer> {
-  const answer = await client.callTool({ name: "bim_run_script", arguments: { model_id: "grid", script: { source }, ...(clashes ? { clashes } : {}) } });
+async function run(source: string, clashes?: Record<string, unknown>, modelId = "grid"): Promise<Answer> {
+  const answer = await client.callTool({ name: "bim_run_script", arguments: { model_id: modelId, script: { source }, ...(clashes ? { clashes } : {}) } });
   return JSON.parse((answer.content as { readonly text?: string }[])[0]?.text ?? "") as Answer;
 }
-async function clashesOf(options: Record<string, unknown>): Promise<Report> {
-  const answer = await run(NOTHING, options);
+async function clashesOf(options: Record<string, unknown>, modelId?: string): Promise<Report> {
+  const answer = await run(NOTHING, options, modelId);
   if (!answer.clashes) throw new Error(JSON.stringify(answer));
   return answer.clashes;
 }
@@ -126,6 +129,20 @@ it("narrows to an id prefix, to named elements and to a rule, in the whole model
     checks.clashes(ctx, { idPrefix: "pipe-0", onlyRules: ["clash-hard"] }).length,
   ];`));
   expect(report?.[0]?.value).toEqual([GRID_PIPES, 9 * GRID_DUCTS]);
+}, 120_000);
+
+it("gives the model's revision with each part, so a change between two calls shows", async () => {
+  const options = { scope: "all", only_rules: ["clash-hard"], max_findings: 100 };
+  await models.seed({ ...crossingGridModel("moving"), revision: asRevision(7) });
+  const first = await clashesOf(options, "moving");
+  const second = await clashesOf({ ...options, offset: 100 }, "moving");
+  expect([first.revision, second.revision]).toEqual([7, 7]);
+  const saved = await run(script("return 0;").replace("ctx.report(", 'ctx.edit({ type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 6000 }); ctx.report('), undefined, "moving");
+  const applied = JSON.parse(((await client.callTool({ name: saved.apply_with!.tool, arguments: saved.apply_with!.args })).content as { text: string }[])[0]!.text) as Answer;
+  expect(applied.status).toBe("saved");
+  expect((await clashesOf({ ...options, offset: 200 }, "moving")).revision).toBeGreaterThan(7);
+  // A list given whole needs no revision to hold its parts together.
+  expect((await clashesOf({ ids: ["duct-03-s1"], involving: true, only_rules: ["clash-hard"] })).revision).toBeUndefined();
 }, 120_000);
 
 it("says so when an offset is past the end or no id has the prefix, and refuses what it can't use", async () => {
