@@ -413,6 +413,20 @@ const FIXTURE = partType("Test fixture", "plumbing_fixture", "domestic_cold_wate
 const CW = { id: "sys-cw", kind: "domestic_cold_water" as const, name: "Domestic Cold Water" };
 const copper = (inches: number): RunSize => ({ shape: "pipe", nominalMm: inches * IN, material: "copper" });
 
+it("distinguishes a short leg from a fitting minimum that rounds to the same sixteenth", () => {
+  const part = partType("Test outlet", "mechanical_equipment", CW.kind, [1, 0, 0], 0.375 * IN);
+  const m = commit(emptyModel(), { type: "place_part", partId: "out", typeId: "test:out", partType: part, levelId: "lvl-1", position: { x: 0, y: 0 }, offsetMm: 0, mark: "OUT" });
+  const leg = (x: number): Command => ({
+    type: "route_run", idPrefix: "stub", levelId: "lvl-1", domain: "pipe", system: CW, size: copper(0.5), elevationMm: 0,
+    from: { kind: "part", partId: "out", connectorId: "c" },
+    points: [{ x, y: 0 }, { x, y: 8 * IN }, { x, y: 8 * IN, elevationMm: 60 * IN }],
+    fittings: { pipe_elbow_90: { family: "pipe.water.elbow_90", params: { joint: "sweat", r_over_d: 3.6 } }, pipe_reducer: { family: "pipe.water.reducer", params: { joint: "sweat" } } },
+  });
+  // 3.6 × 5/8" OD plus the 9/16" reducer needs 2 13/16". A 2.79" stub misses by 0.0225".
+  expect(refusal(m, leg(2.79 * IN))).toMatch(/^Leg 1 is 2\.79" long, but .* need 0'-2 13\/16"/);
+  expect(seg(commit(m, leg(2.8125 * IN)), "stub-s1").end.x / IN).toBeCloseTo(2.8125, 4);
+});
+
 /** Hazen-Williams written out: 4.52 Q^1.852 / (C^1.852 d^4.8704), psi per ft. */
 const hwPsiPerFt = (gpm: number, c: number, d: number) => (4.52 * Math.pow(gpm, 1.852)) / (Math.pow(c, 1.852) * Math.pow(d, 4.8704));
 
