@@ -13,6 +13,9 @@ const RULE = "architecture.continuous_surface_split";
 const FULL_READ = "Read the complete model (reads.all) to check continuous surfaces for cuts and junctions.";
 // Round-off only. A clearance tolerance must never bridge a real gap.
 const EPS_MM = 1e-6;
+// Saved corners sit on a 0.001 mm grid. Rounded corners of one slanted line
+// miss it by under two steps. Anything wider is a real bend, gap or step.
+const JOIN_MM = 0.002;
 const materialIds = ["material.id", "material.exterior_id", "material.interior_id", "material.top_id", "material.bottom_id"];
 type Elements = ModelState["elements"];
 
@@ -69,7 +72,9 @@ function ask(ctx: RuleContext, a: BimElement, b: BimElement, level: string, p: V
 function seam(a: PlanarPlate, b: PlanarPlate, minMm: number): Vec2 | null {
   const flat = { x: 0, y: 0 };
   if (distance(a.tilt?.rise ?? flat, b.tilt?.rise ?? flat) > 1e-12) return null;
-  const sameHeight = (p: Vec2) => Math.abs(tiltedZ(a.z0, a.tilt, p) - tiltedZ(b.z0, b.tilt, p)) <= EPS_MM;
+  // A rounded low corner moves the plane by its rise.
+  const heightMm = JOIN_MM * (1 + distance(a.tilt?.rise ?? flat, flat));
+  const sameHeight = (p: Vec2) => Math.abs(tiltedZ(a.z0, a.tilt, p) - tiltedZ(b.z0, b.tilt, p)) <= heightMm;
   for (const [i, p] of a.outline.entries()) {
     const q = a.outline[(i + 1) % a.outline.length];
     if (!p || !q) return null;
@@ -78,9 +83,12 @@ function seam(a: PlanarPlate, b: PlanarPlate, minMm: number): Vec2 | null {
       const next = b.outline[(j + 1) % b.outline.length];
       if (!r || !next) return null;
       const start = sub(r, p), end = sub(next, p);
-      if (Math.abs(cross(u, start)) > EPS_MM || Math.abs(cross(u, end)) > EPS_MM) continue;
-      const lo = Math.max(0, dot(u, end)), hi = Math.min(distance(p, q), dot(u, start));
+      const from = dot(u, end), to = dot(u, start);
+      const lo = Math.max(0, from), hi = Math.min(distance(p, q), to);
       if (hi - lo < minMm) continue;
+      // Measure across the shared run. A far corner would magnify the rounding.
+      const near = cross(u, end), turn = (cross(u, start) - near) / (to - from);
+      if (Math.abs(near + turn * (lo - from)) > JOIN_MM || Math.abs(near + turn * (hi - from)) > JOIN_MM) continue;
       const at = (d: number) => add(p, scale(u, d));
       if (sameHeight(at(lo)) && sameHeight(at(hi))) return at((lo + hi) / 2);
     }
@@ -160,9 +168,11 @@ function checkWall(ctx: RuleContext, wall: Wall, minMm: number) {
     if (!b || a.key !== b.key || a.base !== b.base || a.level.id !== b.level.id) continue;
     const other = b.line.cleanups[end.end === "start" ? 1 : 0];
     if (other.style !== "butt" || other.with.length !== 1 || other.with[0] !== wall.id || peer.endAttachments?.[other.end]) continue;
-    // The join solver also cleans up nearby endpoints and small angles.
-    const point = wall[end.end];
-    if (distance(point, peer[other.end]) > EPS_MM || distance(a.line.u, b.line.u) > 1e-12) continue;
+    // The join solver also cleans up nearby endpoints and small angles. The
+    // seam must lie on the straight line between the two far ends.
+    const point = wall[end.end], far = wall[other.end];
+    if (distance(point, peer[other.end]) > EPS_MM || dot(a.line.u, b.line.u) <= 0 ||
+        Math.abs(cross(unit(sub(peer[end.end], far)), sub(point, far))) > JOIN_MM) continue;
     ask(ctx, wall, peer, a.level.name, point, a.base + wall.height / 2);
   }
 }

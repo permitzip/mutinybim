@@ -866,9 +866,11 @@ function clashSummary(
     bySeverity[f.severity] += 1;
     byRule[f.rule] = (byRule[f.rule] ?? 0) + 1;
   }
-  // A named check may be unavailable on a partial host read even when the
-  // touched elements are present. Do not present its zero as a complete check.
-  const limitedHostRead = options.partialModel && (scope !== "touched" || !!options.onlyRules?.length);
+  // A named rule that needs complete kinds can be unavailable on a partial host
+  // read even when the touched elements are present. Do not present its zero as a
+  // complete check. Other rules load their own inputs and need no warning.
+  const limitedHostRead = options.partialModel && options.onlyRules?.some(id =>
+    activeLintRules().find(rule => rule.id === id)?.partialModelReadIssue?.(model, { holdsAll: () => false }));
   const warning = slice && !slice.complete
     ? PARTIAL_CLASH_WARNING
     : limitedHostRead || (scope === "all" && options.level)

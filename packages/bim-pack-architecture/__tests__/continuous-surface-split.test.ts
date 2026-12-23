@@ -202,6 +202,29 @@ describe("continuous surface split advisory", () => {
     }))).toEqual([]);
   });
 
+  it("finds slanted seams whose corners were rounded to the saved 0.001 mm grid, but no real bend or gap", () => {
+    const at = (t: number, dy = 0) => ({ x: 5000 * t, y: 3000 * t + dy });
+    const slanted = (id: string, from: number, to: number, dy = 0): Create =>
+      wall(id, 0, 0, { placement: { kind: "line", start: at(from), end: at(to, dy) } });
+    // The cut at one third is saved as (1666.667, 1000), off the straight line.
+    expect(check(model(slanted("a", 0, 1 / 3), slanted("b", 1 / 3, 1)))).toHaveLength(1);
+    expect(check(model(slanted("a", 0, 1 / 3), slanted("b", 1 / 3, 1, 0.1)))).toEqual([]);
+
+    // The side from (3000, 0) to (4000, 3000) passes y = 1000 at x = 3333.333...
+    const area = (id: string, outline: { x: number; y: number }[], values: Create["values"] = metal) =>
+      roof(id, 0, 0, { values, placement: { kind: "area", outline } });
+    const west = area("a", [{ x: 0, y: 0 }, { x: 3000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }]);
+    const eastOf = (x: number) => area("b", [{ x, y: 1000 }, { x: 7000, y: 1000 }, { x: 7000, y: 3000 }, { x: x + 2000 / 3, y: 3000 }]);
+    expect(check(model(west, eastOf(3333.333)))).toHaveLength(1);
+    for (const x of [3333.323, 3333.343]) expect(check(model(west, eastOf(x)))).toEqual([]);
+
+    // Across the slope, 3333.333 mm at 1 in 4 rises 833.33325 mm. The next low edge is saved as 833.333 mm.
+    const strip = (id: string, x0: number, x1: number, base: number) =>
+      area(id, [{ x: x0, y: 0 }, { x: x1, y: 0 }, { x: x1, y: 2000 }, { x: x0, y: 2000 }], { ...east, "architecture.base_offset_mm": base });
+    expect(check(model(strip("a", 0, 3333.333, 0), strip("b", 3333.333, 6000, 833.333)))).toHaveLength(1);
+    expect(check(model(strip("a", 0, 3333.333, 0), strip("b", 3333.333, 6000, 833.343)))).toEqual([]);
+  });
+
   it("respects named attachments, construction stages and unresolved build-ups", () => {
     expect(check(model(first, second, { type: "set_wall_end_attachment", wallId: "z", end: "end", target: { wallId: "a", part: "start" } }))).toEqual([]);
     expect(check(model(first, second,
