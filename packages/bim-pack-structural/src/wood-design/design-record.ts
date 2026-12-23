@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
 import {
-  asElementId, canonicalBytes, draftElements, finish, guard, isLiveElement, refuse, sha384Digest, TrackedReader,
+  asElementId, canonicalBytes, draftElements, finish, guard, isLiveElement, recordsOfKinds, refuse, sha384Digest, TrackedReader,
   type BimElement, type ElementKindItem, type ModelElementBase, type ModelState, type PackCommand, type UnitSystem,
 } from "@permitzip/bim-kernel";
 import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
@@ -110,8 +110,9 @@ export function readWoodDesignRecord(el: object): (WoodDesignRecord & { readonly
 /** Every live wood design record for a framing set, or all of them. */
 export function woodDesignRecords(elements: Readonly<Record<string, BimElement>>, framingId?: string): (WoodDesignRecord & { readonly id: string })[] {
   const out: (WoodDesignRecord & { readonly id: string })[] = [];
-  for (const el of Object.values(elements)) {
-    if (String(el.kind) !== WOOD_DESIGN_RECORD || !isLiveElement(el)) continue;
+  // The kind index, reused across revisions: the review rule asks on every edit, and a pass over every element is 50-160 ms at 250k.
+  for (const el of recordsOfKinds(elements, [WOOD_DESIGN_RECORD])) {
+    if (!isLiveElement(el)) continue;
     const r = readWoodDesignRecord(el);
     if (r && (framingId === undefined || r.framingId === framingId)) out.push(r);
   }
