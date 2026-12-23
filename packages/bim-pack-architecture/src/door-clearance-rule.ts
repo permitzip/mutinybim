@@ -439,7 +439,7 @@ function wallAcrossLanding(ctx: RuleContext, el: BimElement, { d, singleLanding 
     const wall = b.elementId && ctx.model.elements[b.elementId];
     if (!wall || wall.kind !== "wall" || b.layer !== null || b.box.min.z > d.baseMm || b.box.max.z < top) continue;
     // Prove a straight, unbroken wall across the whole landing, including the jamb allowances.
-    if (!(wall.height > 0 && wall.thickness > 0) || wall.bodyProfile?.length) continue;
+    if (wall.placement?.kind === "path" || !(wall.height > 0 && wall.thickness > 0) || wall.bodyProfile?.length) continue;
     const a = depth(wall.start), z = depth(wall.end);
     if (Math.abs(a - z) > 1e-6 || a - wall.thickness / 2 <= zone.face || a + wall.thickness / 2 >= nearest) continue;
     const left = along(wall.start), right = along(wall.end);

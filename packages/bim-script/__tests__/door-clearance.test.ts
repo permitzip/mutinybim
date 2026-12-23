@@ -138,7 +138,7 @@ const on = (fs: readonly Finding[], id: string) => fs.filter((f) => f.elementIds
 describe("door clearance: MEP and components in a door's swing or landing", () => {
   beforeAll(() => installFirstPartyAddOns());
 
-  it.each(["solid", "opening", "low", "short", "removed", "exterior"])("identifies a wall only across a full landing (%s)", async (partition) => {
+  it.each(["solid", "opening", "low", "short", "removed", "exterior", "arc"])("identifies a wall only across a full landing (%s)", async (partition) => {
     const script = defineScript({
       kind: "layout", reads: READS, parameters: {},
       run(ctx) {
@@ -151,6 +151,14 @@ describe("door clearance: MEP and components in a door's swing or landing", () =
         const wall = building.wall(ctx, {
           level, from: at(partition === "short" ? 85 : 144, -29), to: at(0, -29),
           thickness: units.in(4), height: units.ft(partition === "low" ? 4 : 9),
+        });
+        // The chord is between the door and the far pipe, but the arc bows 18 inches beyond it at midspan.
+        if (partition === "arc") ctx.edit({
+          type: "set_element_placement", elementId: wall,
+          placement: {
+            kind: "path", levelId: level, start: { x: 144 * IN, y: -29 * IN },
+            segments: [{ kind: "arc", to: { x: 0, y: -29 * IN }, bulge: -0.25 }], offsetMm: 0, lateral: "center",
+          },
         });
         if (partition === "opening") building.wallOpening(ctx, { wall, along: units.ft(6), width: units.in(36), height: units.in(80), sill: units.in(0) });
         if (partition === "removed") ctx.edit({ type: "set_element_phases", ids: [wall], phaseCreated: "phase-existing", phaseDemolished: "phase-new" });
