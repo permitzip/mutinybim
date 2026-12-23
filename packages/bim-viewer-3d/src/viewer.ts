@@ -456,6 +456,7 @@ export class ModelViewer3D {
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
   private walkUse?: WalkUse;
+  private readonly walkDoorColliders = new THREE.Group();
   private resolveWalkDoor?: ResolveWalkDoor;
   private courseRun: WalkCourseRun | null = null;
 
@@ -2876,6 +2877,8 @@ export class ModelViewer3D {
 
   /** The element a native hit belongs to: an instance's, a batch triangle's owner, or the mesh's own. */
   private hitElementId(h: THREE.Intersection): string | null {
+    const doorId: unknown = h.object.userData.walkDoorId;
+    if (typeof doorId === "string") return doorId;
     if (isInstancedMesh(h.object)) return this.instanceLookup.get(h.object)?.[h.instanceId ?? -1] ?? null;
     if (h.object.userData.positionPreview === true) {
       const previewId: unknown = h.object.userData.elementId;
@@ -3750,7 +3753,8 @@ export class ModelViewer3D {
       (id, spec, body) => {
         const restore = this.hidePartForPreview(id);
         if (!restore.length) return null;
-        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId));
+        const door = new WalkDoor(this.scene, spec, body, s => this.material(s.group, s.tint, s.materialId),
+          { root: this.walkDoorColliders, id });
         this.gameWalk.invalidateColliders();
         this.invalidateShadows();
         return { door, restore: () => {
@@ -3859,7 +3863,7 @@ export class ModelViewer3D {
       this.gameWalk.start(
         this.perspective,
         this.renderer.domElement,
-        () => [this.nativeRoot, this.referenceRoot, this.siteContextRenderer.massingGroup],
+        () => [this.nativeRoot, this.referenceRoot, this.siteContextRenderer.massingGroup, this.walkDoorColliders],
         () => {
           const rel = this.releaseGameWalkMode;
           this.finishGameWalk();

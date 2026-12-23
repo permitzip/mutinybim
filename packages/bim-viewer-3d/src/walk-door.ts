@@ -63,7 +63,12 @@ export class WalkDoor {
   private readonly hardware = new THREE.MeshStandardMaterial({ color: 0xb6b9ba, metalness: 0.65, roughness: 0.32 });
   private readonly motions: ((fraction: number) => void)[] = [];
 
-  constructor(scene: THREE.Scene, spec: WalkDoorSpec, solids: readonly Solid[], material: (solid: Solid) => THREE.Material) {
+  private readonly collider?: THREE.Mesh;
+
+  constructor(
+    scene: THREE.Scene, spec: WalkDoorSpec, solids: readonly Solid[], material: (solid: Solid) => THREE.Material,
+    collision?: { root: THREE.Group; id: string },
+  ) {
     const along = direction(spec.along);
     const normal = up.clone().cross(along);
     const axes = new THREE.Matrix4().makeBasis(along, up, normal);
@@ -114,6 +119,20 @@ export class WalkDoor {
       obj.castShadow = obj.receiveShadow = true;
     });
     scene.add(this.group);
+    if (collision && all.length) {
+      // Keep one conservative entry for the entire swing or lift. Its exact ray hits
+      // use the same transformed prisms as the display, including during the reach delay.
+      const box = new THREE.Box3().setFromObject(this.group);
+      const geometry = new THREE.BufferGeometry();
+      geometry.boundingBox = box.expandByScalar(box.getSize(new THREE.Vector3()).length());
+      const collider = new THREE.Mesh(geometry, this.hardware);
+      for (const { mesh } of all) mesh.userData.walkDoorId = collision.id;
+      collider.raycast = (ray, hits) => {
+        for (const { mesh } of all) mesh.raycast(ray, hits);
+      };
+      this.collider = collider;
+      collision.root.add(collider);
+    }
   }
 
   private mount(parts: Piece[], origin: THREE.Vector3): THREE.Group {
@@ -191,6 +210,7 @@ export class WalkDoor {
   step(openFraction: number): void {
     const t = THREE.MathUtils.clamp(openFraction, 0, 1);
     for (const motion of this.motions) motion(t);
+    if (this.collider) this.group.updateMatrixWorld(true);
   }
 
   handle(camera: THREE.Vector3): THREE.Vector3 {
@@ -208,6 +228,8 @@ export class WalkDoor {
   }
 
   dispose(): void {
+    this.collider?.removeFromParent();
+    this.collider?.geometry.dispose();
     this.group.removeFromParent();
     this.group.traverse(obj => { if (isMesh(obj)) obj.geometry.dispose(); });
     this.hardware.dispose();

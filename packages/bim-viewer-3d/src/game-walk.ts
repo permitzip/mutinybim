@@ -189,7 +189,7 @@ function sweepHorizontalRays(
         const worldNormal = new THREE.Vector3();
         if (hit.face) {
           let world = hit.object.matrixWorld;
-          if (maxStepY !== undefined && hit.instanceId !== undefined && isInstancedMesh(hit.object)) {
+          if (hit.instanceId !== undefined && isInstancedMesh(hit.object)) {
             hit.object.getMatrixAt(hit.instanceId, SHARED_INSTANCE_WORLD);
             world = SHARED_INSTANCE_WORLD.premultiply(world);
           }

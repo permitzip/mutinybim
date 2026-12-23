@@ -61,6 +61,7 @@ function viewerRig(floorMesh: THREE.Mesh) {
     fragments,
     nativeRoot,
     referenceRoot,
+    walkDoorColliders: new THREE.Group(),
     siteContextRenderer: { massingGroup },
     scene: new THREE.Scene(),
     references: new Map(),
