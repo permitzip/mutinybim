@@ -10,7 +10,7 @@ import { FABRIC_DUCT_SCHEDULE } from "@permitzip/bim-pack-mechanical";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
 import { DEFAULT_SETTINGS, executeCommand, scheduleV2Paper, withUpgradePolicy, type ModelState, type Revision, type RunSegment } from "@permitzip/bim-kernel";
 import example from "../examples/fabric-duct-airflow";
-import { defineScript, mechanical, runScript, sliceModel, units, type FabricDuctSpec, type RunnableScript, type ScriptContext, type ScriptOutput } from "../src";
+import { defineScript, mechanical, runScript, sliceModel, units, type FabricDuctSpec, type ScriptContext, type ScriptDefinition, type ScriptOutput } from "../src";
 
 installFirstPartyAddOns();
 
@@ -25,7 +25,7 @@ function apply(m: ModelState, output: ScriptOutput): ModelState {
   }, m));
 }
 
-const run = async (m: ModelState, s: RunnableScript) => runScript(s, { slice: sliceModel(m, s.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: `sha256:${"7".repeat(64)}` });
+const run = async (m: ModelState, s: ScriptDefinition) => runScript(s, { slice: sliceModel(m, s.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: `sha256:${"7".repeat(64)}` });
 const reported = (o: ScriptOutput, label: string) => o.report?.find((r) => r.label === label)?.value;
 
 const SPEC: FabricDuctSpec = {
