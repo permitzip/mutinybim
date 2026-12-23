@@ -67,6 +67,34 @@ describe("local-runner", () => {
     }
   }, 120_000);
 
+  it("replaces a dead idle standby instead of poisoning the next run", async () => {
+    await runner.availability();
+    const spawn = jest.spyOn(childProcess, "spawn");
+    const request = { source: PART, scriptHash: "sha256:dead-standby", values: {}, slice: EMPTY };
+    try {
+      expect(await runner.run(request)).toMatchObject({ ok: true });
+      expect(spawn).toHaveBeenCalledTimes(2);
+      const standby = spawn.mock.results[1]?.value as childProcess.ChildProcess;
+      expect(standby.pid).toBeDefined();
+      expect(standby.killed).toBe(false);
+      const closed = new Promise<void>((resolve) => {
+        if (standby.exitCode !== null || standby.signalCode !== null) resolve();
+        else standby.once("close", () => resolve());
+      });
+      process.kill(standby.pid!, "SIGKILL");
+      await closed;
+      expect(standby.signalCode).toBe("SIGKILL");
+
+      const next = await runner.run(request);
+      expect(next).toMatchObject({ ok: true });
+      expect(spawn).toHaveBeenCalledTimes(4);
+      expect(new Set(spawn.mock.results.map((r) => (r.value as childProcess.ChildProcess).pid)).size).toBe(4);
+    } finally {
+      spawn.mockRestore();
+      runner.dispose();
+    }
+  }, 120_000);
+
   it("runs a part script and returns its checked output", async () => {
     expect(PART).toContain("defineScript");
     const result = await runner.run({ source: PART, scriptHash: "sha256:local-runner-test", values: {}, slice: EMPTY });

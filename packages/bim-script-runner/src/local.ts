@@ -101,6 +101,12 @@ export class LocalScriptRunner implements ScriptRunner {
     return this.built;
   }
 
+  private claimStandby(standby: ReturnType<typeof prepareRun> | undefined, spawnFresh: () => ReturnType<typeof prepareRun>) {
+    if (standby?.alive()) return standby;
+    standby?.dispose();
+    return spawnFresh();
+  }
+
   private prepareDiscovery(childFile: string) {
     return prepareRun({ nodePath: this.options.nodePath ?? process.execPath, childFile, limits: discoveryLimits(this.limits) }, true);
   }
@@ -109,7 +115,7 @@ export class LocalScriptRunner implements ScriptRunner {
     const files = this.files();
     const { child } = await files;
     if (files !== this.built) return { ok: false, code: "runner_error", message: "The script runner was closed.", ms: 0 };
-    const ready = this.discoveryStandby ?? this.prepareDiscovery(child);
+    const ready = this.claimStandby(this.discoveryStandby, () => this.prepareDiscovery(child));
     this.discoveryStandby = this.prepareDiscovery(child);
     const { discover, offset, addOns } = request;
     return toDiscoveryResult(RUNNER_RESULT_SCHEMA.parse(await ready.run({ discover, offset, addOns })));
@@ -131,7 +137,7 @@ export class LocalScriptRunner implements ScriptRunner {
     // with no input or script deadline until a later run claims it.
     const options = { nodePath: this.options.nodePath ?? process.execPath, childFile, limits: this.limits };
     clearTimeout(this.idleTimer);
-    const ready = this.runStandby ?? prepareRun(options);
+    const ready = this.claimStandby(this.runStandby, () => prepareRun(options));
     this.runStandby = prepareRun(options);
     // A one-off script shouldn't keep a loaded kit in memory indefinitely.
     this.idleTimer = setTimeout(() => {
