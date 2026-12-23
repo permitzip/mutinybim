@@ -3,6 +3,7 @@ import {
   clipSegment,
   copyPoint,
   copyText,
+  drawPartSymbol,
   organizationOf,
   partPlanOutline,
   partToWorld,
@@ -15,6 +16,7 @@ import {
   type GroupEntry,
   type ModelState,
   type PartInstance,
+  type PartLabelBox,
   type PlanOutline,
   type Primitive,
   type ServiceLink,
@@ -1094,14 +1096,26 @@ function chain(start: Node, rest: readonly Node[]): Node[] {
 }
 
 /**
- * O(V²) Prim's minimum spanning tree rooted at `start` under `metric`.
- * Caches each unvisited node's nearest tree neighbor and updates only against
- * the newly inserted node, preserving exact earliest-added tie-breaking.
+ * Prim's tree in drawing order. The home run, or all controllers already
+ * joined by travelers, are the initial tree. Keep edited spans ahead of
+ * automatic ones. Each new member updates the remaining distances once.
  */
-function primTree(start: Node, rest: readonly Node[], metric: (p: Vec2, q: Vec2) => number): Array<readonly [Node, Node]> {
+function joinPairs(style: CircuitGraphicStyle, start: Node, rest: readonly Node[], otherRoots: readonly Node[] = [], pinned?: ReadonlySet<string>): Array<readonly [Node, Node]> {
+  const metric = style === "orthogonal" ? (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) : dist;
+  const cost = (a: Node, b: Node) => pinned?.has(bendKey(a.id, b.id)) ? -1 : metric(a.point, b.point);
   const left = [...rest];
-  const bestDist = left.map((n) => metric(start.point, n.point));
+  const bestDist = left.map((n) => cost(start, n));
   const bestParent = left.map(() => start);
+  const consider = (next: Node) => {
+    for (let i = 0; i < left.length; i++) {
+      const d = cost(next, left[i]!);
+      if (d < bestDist[i]!) {
+        bestDist[i] = d;
+        bestParent[i] = next;
+      }
+    }
+  };
+  otherRoots.forEach(consider);
   const out: Array<readonly [Node, Node]> = [];
   while (left.length > 0) {
     let bi = 0;
@@ -1117,37 +1131,9 @@ function primTree(start: Node, rest: readonly Node[], metric: (p: Vec2, q: Vec2)
     const parent = bestParent.splice(bi, 1)[0]!;
     bestDist.splice(bi, 1);
     out.push([parent, next]);
-    for (let i = 0; i < left.length; i++) {
-      const d = metric(next.point, left[i]!.point);
-      if (d < bestDist[i]!) {
-        bestDist[i] = d;
-        bestParent[i] = next;
-      }
-    }
+    consider(next);
   }
   return out;
-}
-
-/**
- * Square style: each member joins the nearest one already drawn (square
- * distance), growing a tree out from the home run, so a line never runs back
- * across the room over the lines before it. Ties: the order they were added.
- * Display only, like `chain`.
- */
-function squareTree(start: Node, rest: readonly Node[]): Array<readonly [Node, Node]> {
-  const manhattan = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
-  return primTree(start, rest, manhattan);
-}
-
-/** Arc style: minimum spanning tree rooted at `start` (Euclidean distance) so mid-circuit home-runs branch naturally without long loop-back crossings. */
-function arcTree(start: Node, rest: readonly Node[]): Array<readonly [Node, Node]> {
-  return primTree(start, rest, dist);
-}
-
-/** Pairs to join in drawing order: a tree rooted at the home run (Manhattan for square lines, Euclidean for arcs). */
-function joinPairs(style: CircuitGraphicStyle, start: Node, rest: readonly Node[]): Array<readonly [Node, Node]> {
-  if (style === "orthogonal") return squareTree(start, rest);
-  return arcTree(start, rest);
 }
 
 /**
@@ -1388,14 +1374,12 @@ function controlProtocolOf(part: PartInstance): string {
   return readControlProtocol(part);
 }
 
-function isLowVoltageControl(parts: readonly PartInstance[]): boolean {
-  return parts.some((p) => {
-    const proto = controlProtocolOf(p);
-    return proto === "0-10v" || proto === "dali" || proto === "low_voltage";
-  });
+function isLowVoltageControl(part: PartInstance): boolean {
+  const proto = controlProtocolOf(part);
+  return proto === "0-10v" || proto === "dali" || proto === "low_voltage";
 }
 
-function switchLegLabelPoint(node: Node, scale: number, symbolScale: number, hasSubscript: boolean, offset?: Vec2): Vec2 {
+function switchLegLabelPoint(model: ModelState, node: Node, scale: number, symbolScale: number, detail: DetailLevel, offset?: Vec2): Vec2 {
   if (offset) return { x: node.point.x + offset.x, y: node.point.y + offset.y };
   // Compute full visual outline radius around `node.point` and clear subscripts like `$3`, `$4`, `$D` on switches (which sit at +1.55 mm right, -0.7 mm down).
   let maxX = node.point.x;
@@ -1413,12 +1397,18 @@ function switchLegLabelPoint(node: Node, scale: number, symbolScale: number, has
     }
   }
   const s = scale * symbolScale;
-  if (hasSubscript) {
-    // Sit neatly to the upper-right of the switch symbol, well clear of lower-right subscript (`3`, `4`, `D`, `OS`).
-    return { x: Math.max(maxX, node.point.x + 1.6 * s) + 1.15 * s, y: maxY + 0.5 * s };
-  }
+  const hasSubscript = hasSymbolSubscript(model, node.part);
   const r = Math.max(maxX - node.point.x, (maxY - minY) / 2);
-  return { x: node.point.x + r + 1.15 * s, y: node.point.y - (maxY - minY) * 0.15 };
+  let x = (hasSubscript ? Math.max(maxX, node.point.x + 1.6 * s) : node.point.x + r) + 1.15 * s;
+  const y = hasSubscript ? maxY + 0.5 * s : node.point.y - (maxY - minY) * 0.15;
+  // The wire outline excludes text. Use the renderer's padded, rotated
+  // word boxes without expanding the outline where wires terminate.
+  const boxes: PartLabelBox[] = [];
+  drawPartSymbol(model, node.part, () => {}, () => {}, null, detail, {
+    scale, symbolScale, takenBoxes: boxes, showMark: false, skipClearances: true, circle: () => {},
+  });
+  for (const box of boxes) if (box.words) x = Math.max(x, box.max.x);
+  return { x, y };
 }
 
 function hasSymbolSubscript(model: ModelState, part: PartInstance): boolean {
@@ -1430,7 +1420,7 @@ function hasSymbolSubscript(model: ModelState, part: PartInstance): boolean {
 /** A switch letter can repeat on another circuit. Devices without a feed
  * (such as a ceiling sensor) can join a unique branch, but cannot bridge two.
  * Read actual membership even when solid lines and home runs are both off. */
-function switchGroups(model: ModelState, controllers: PartInstance[], loads: PartInstance[]) {
+function switchGroups(model: ModelState, controllers: PartInstance[], loads: PartInstance[], hasHiddenPeer: (branch: string) => boolean) {
   const groups = new Map<string, { ctrls: PartInstance[]; loads: PartInstance[] }>();
   const unassigned = { ctrls: [] as PartInstance[], loads: [] as PartInstance[] };
   function group(part: PartInstance) {
@@ -1449,7 +1439,14 @@ function switchGroups(model: ModelState, controllers: PartInstance[], loads: Par
   }
   for (const part of controllers) group(part).ctrls.push(part);
   for (const part of loads) group(part).loads.push(part);
-  if (groups.size <= 1) return [{ ctrls: controllers, loads, split: false }];
+  // A separately powered sensor can signal one lighting branch. Only infer
+  // this when there is a controls-only feed and a loads-only feed. Cropping
+  // two independent groups must never make them look like this case.
+  const separateSignal = groups.size === 2 && controllers.every(isLowVoltageControl)
+    && [...groups.values()].some(g => g.ctrls.length && !g.loads.length)
+    && [...groups.values()].some(g => g.loads.length && !g.ctrls.length)
+    && ![...groups.keys()].some(hasHiddenPeer);
+  if (groups.size <= 1 || separateSignal) return [{ ctrls: controllers, loads, split: false }];
   return [...groups.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([, g]) => ({ ...g, split: true }))
     .concat({ ...unassigned, split: true });
 }
@@ -1486,8 +1483,25 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
       });
     }
   }
+  // Index cropped letters only for possible cross-supply signal groups,
+  // once per relevant link even when many letters share the same feed.
+  const hiddenLegs = new Map<string, Set<string>>();
+  const hiddenOn = (branch: string, leg: string) => {
+    let letters = hiddenLegs.get(branch);
+    if (!letters) {
+      letters = new Set<string>();
+      const link = model.elements[branch];
+      if (link?.kind === "service_link") for (const m of link.members) {
+        const p = model.elements[m.elementId];
+        if (p?.kind === "part" && !shown.has(p.id)) letters.add(legOf(p));
+      }
+      hiddenLegs.set(branch, letters);
+    }
+    return letters.has(leg);
+  };
   const groups = [...controllersByLeg.keys()].sort().flatMap(leg =>
-    switchGroups(model, controllersByLeg.get(leg) ?? [], loadsByLeg.get(leg) ?? []).map(g => ({ ...g, leg })));
+    switchGroups(model, controllersByLeg.get(leg) ?? [], loadsByLeg.get(leg) ?? [], branch => hiddenOn(branch, leg))
+      .map(g => ({ ...g, leg })));
   for (const { leg, ctrls, loads, split } of groups) {
     if (!ctrls.length || !loads.length) continue;
     ctrls.sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -1507,16 +1521,32 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
       paths.push(path);
       joins.push([a.id, b.id]);
     };
-    // Chain controllers first, then route to the loads from the last controller.
-    const orderedCtrls = ctrlNodes.length > 1 ? chain(ctrlNodes[0]!, ctrlNodes.slice(1)) : ctrlNodes;
+    // Start the traveler chain at a physical end. IDs only break spatial ties.
+    const spatial = [...ctrlNodes].sort((a, b) => a.point.x - b.point.x || a.point.y - b.point.y);
+    let orderedCtrls = chain(spatial[0]!, spatial.slice(1));
+    const pinned = hint ? new Set([
+      ...Object.keys(hint.bends ?? {}), ...Object.keys(hint.waypoints ?? {}),
+      ...Object.keys(hint.flipArc ?? {}), ...Object.keys(hint.chamferRadiiMm ?? {}),
+    ]) : undefined;
+    const firstById = ctrlNodes[0];
+    if (ctrlNodes.length > 1 && pinned?.size && firstById) {
+      // Older plans began at the first ID. Keep that order if changing it
+      // would drop an edited traveler between two controllers.
+      const travelerKeys = (nodes: readonly Node[]) => nodes.flatMap((node, i) => {
+        const prev = nodes[i - 1];
+        return prev ? [bendKey(prev.id, node.id)] : [];
+      });
+      const automatic = new Set(travelerKeys(orderedCtrls));
+      const legacy = chain(firstById, ctrlNodes.slice(1));
+      if (travelerKeys(legacy).some(pair => pinned.has(pair) && !automatic.has(pair))) orderedCtrls = legacy;
+    }
     for (let i = 0; i + 1 < orderedCtrls.length; i++) join(orderedCtrls[i]!, orderedCtrls[i + 1]!);
-    const anchorCtrl = orderedCtrls[orderedCtrls.length - 1]!;
-    for (const [a, b] of joinPairs(style, anchorCtrl, loadNodes)) join(a, b);
-    const lowVolt = isLowVoltageControl(ctrls);
+    for (const [a, b] of joinPairs(style, orderedCtrls[0]!, loadNodes, orderedCtrls.slice(1), pinned)) join(a, b);
+    const lowVolt = ctrls.some(isLowVoltageControl);
     const numbers = settings.switchLegLabels
       ? [...orderedCtrls, ...loadNodes].map((n) => ({
           memberId: n.id,
-          at: switchLegLabelPoint(n, scale, symbolScale, hasSymbolSubscript(model, n.part), hint?.memberLabelOffsets?.[n.id]),
+          at: switchLegLabelPoint(model, n, scale, symbolScale, detail, hint?.memberLabelOffsets?.[n.id]),
           text: leg,
         }))
       : [];
@@ -1972,15 +2002,16 @@ export function circuitSwitchLegLabelsOnPaper(
   const settings = resolveCircuitGraphics(view);
   const symbolScale = view.props?.symbolScale ?? 1;
   const out: CircuitSwitchLegLabelOnPaper[] = [];
-  for (const g of deriveCircuitGraphics(model, view, shown, scale)) {
+  for (const g of deriveCircuitGraphics(model, view, shown, scale, view.props?.detailLevel ?? "medium")) {
     if (g.kind !== "switch_leg" || g.key.includes("@")) continue;
-    const hint = settings.hints[g.key];
+    const hintKey = g.hintKey ?? g.key;
+    const hint = settings.hints[hintKey];
     for (const num of g.numbers) {
       const part = shown.get(num.memberId);
       if (!part) continue;
       const node = nodeOf(model, part, "power", scale, view.props?.detailLevel ?? "medium", symbolScale);
       out.push({
-        hintKey: g.key,
+        hintKey,
         memberId: num.memberId,
         text: num.text,
         memberAnchorModel: node.point,
