@@ -10,7 +10,7 @@ function rig() {
   const hands = new WalkHands(scene);
   const mesh = hands.group.children[0];
   if (!(mesh instanceof THREE.InstancedMesh)) throw new Error("Expected one instanced overlay");
-  function pose(dt = 0, moving = false) {
+  const pose = (dt = 0, moving = false) => {
     hands.step(camera, dt, moving);
     scene.updateMatrixWorld();
     const matrix = new THREE.Matrix4();
@@ -18,7 +18,7 @@ function rig() {
       mesh.getMatrixAt(i, matrix);
       return new THREE.Vector3(0, 0.5, 0).applyMatrix4(matrix).applyMatrix4(mesh.matrixWorld).project(camera);
     });
-  }
+  };
   return { hands, scene, camera, mesh, pose };
 }
 
