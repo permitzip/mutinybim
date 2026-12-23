@@ -29,6 +29,12 @@ export type AssemblyTakeoff = {
 );
 
 const sameLength = (a: number, b: number) => Math.abs(a - b) <= Number.EPSILON * b * 4;
+// Only the face dimensions inherit cancellation error from subtracting site coordinates.
+// Cap that allowance at a nanometre. Pattern dimensions still use the stricter unit check.
+function matchesExtent(length: number, extent: number, lowMm: number, highMm: number): boolean {
+  const error = Number.EPSILON * (Math.abs(lowMm) + Math.abs(highMm)) / 1000;
+  return sameLength(length, extent) || Math.abs(length - extent) <= Math.min(error, 1e-9);
+}
 const positiveLength = (v?: Measure): v is Measure => v?.kind === "length" && Number.isFinite(v.value) && v.value > 0;
 
 /** A separate buy quantity for one measured face. Never replace its area or element count. */
@@ -53,14 +59,18 @@ export function repeatingAssemblyTakeoff(elements: Readonly<Record<string, BimEl
 
   const x = (box.maxX - box.minX) / 1000, y = (box.maxY - box.minY) / 1000;
   const span = across === "x" ? x : y;
-  const run = across === "x" ? y : x;
+  const fitsX = (length: number) => matchesExtent(length, x, box.minX, box.maxX);
+  const fitsY = (length: number) => matchesExtent(length, y, box.minY, box.maxY);
+  const fitsSpan = across === "x" ? fitsX : fitsY;
+  const fitsRun = across === "x" ? fitsY : fitsX;
   const count = Math.round(span / pitch.value);
   // Allow floating-point unit conversion noise, never guess how to treat a partial edge module.
-  if (!Number.isSafeInteger(count) || count < 1 || !sameLength(count * pitch.value, span))
+  if (!Number.isSafeInteger(count) || count < 1 || !fitsSpan(count * pitch.value))
     return skip("The span must contain a whole number of modules.");
-  if (!positiveLength(stockLength) || !sameLength(stockLength.value, run))
+  if (!positiveLength(stockLength) || !fitsRun(stockLength.value))
     return skip("Each unspliced stock piece must match one full run.");
 
+  const run = stockLength.value;
   const installed = count * run;
   const allowance = installed * allowancePct / 100;
   const required = installed + allowance;

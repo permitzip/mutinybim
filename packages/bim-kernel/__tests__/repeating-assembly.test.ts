@@ -88,6 +88,15 @@ describe("repeating assembly takeoff (#2403)", () => {
     }
   });
 
+  it("keeps whole modules and full runs when the same face moves away from the origin", () => {
+    // Subtracting these fractional coordinates loses precision across a power of two.
+    const shifted = (dx: number, dy: number) => ceilingRecord("shifted", rect(32700.2, 65000.01, 34700.2 + dx, 68000.01 + dy));
+    const order = (dx: number, dy: number) => repeatingAssemblyTakeoff({ shifted: shifted(dx, dy) }, "shifted", pattern);
+    expect(order(0, 0)).toMatchObject({ status: "assessed", count: 20, stockPieces: 22, buyLength: m(66) });
+    expect(order(0.001, 0).status).toBe("not_assessed");
+    expect(order(0, -0.001).status).toBe("not_assessed");
+  });
+
   it("uses the declared axis and allows zero waste", () => {
     expect(repeatingAssemblyTakeoff(face, "soffit", { ...pattern, across: "y", stockLength: m(2), allowancePct: 0 }))
       .toMatchObject({ count: 30, stockPieces: 30, buyLength: m(60) });
