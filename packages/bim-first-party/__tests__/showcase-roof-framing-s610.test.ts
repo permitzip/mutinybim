@@ -6,7 +6,7 @@
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { ROOF_KEYS, roofFramingOf, roofFramingSheetSpec, roofSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -114,5 +114,12 @@ describe("Showcase S-610: wood roof framing", () => {
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, ROOF_FRAMING_SHEET, { projectName: "Showcase" });
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });
+  });
+
+  it("prints no generated feet or inches once the model is metric", () => {
+    const r = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!r.ok) throw new Error(r.error.message);
+    const proof = sheetProof(r.model, ROOF_FRAMING_SHEET, { projectName: "Showcase" });
+    expect(proof.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);
   });
 });

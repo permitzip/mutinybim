@@ -182,7 +182,7 @@ function roofSheet(model: ModelState, framing: BimElement, request: CalcSheetBui
   const basis = d.loadBasis === "horizontal" ? "per foot of horizontal projection" : "per foot along the slope";
   return {
     template: WOOD_DESIGN_SHEET_ID,
-    title: `Roof ${d.role.replace("_", " ")} ${key}: ${d.beam.plies}-${d.beam.thickness_in}x${d.beam.depth_in} in. at ${round(d.conversion.slope * 12, 2)}/12${stale}`,
+    title: `Roof ${d.role.replace("_", " ")} ${key}: ${inUnitSystem(`${d.beam.plies} x ${d.beam.thickness_in} x ${d.beam.depth_in} in.`, unitSystemOf(model))} at ${round(d.conversion.slope * 12, 2)}/12${stale}`,
     inputs: [
       typed("span_h", "Horizontal span, bearing centre to centre", "ft", d.stated.horizontalSpanFt, `from the framing of ${roof}`),
       typed("slope", "Slope (rise over run)", "1", d.conversion.slope, "from the roof's plane"),
@@ -205,7 +205,7 @@ function roofSheet(model: ModelState, framing: BimElement, request: CalcSheetBui
         title: `Design status: ${r.status}${stale}`, headers: ["Item", "Value"],
         rows: [["Status", `${r.status}${stale}`], ...state.reasons.map((x) => ["Stale", printableCalcText(x)]), ["Code of Record", printableCalcText(`NDS ${r.codeOfRecord.edition} (${r.codeOfRecord.source})`)], ["Saved", `${r.savedAt}, revision ${r.revision}`]],
       },
-      { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(x.detail)]) },
+      { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(inUnitSystem(x.detail, unitSystemOf(model)))]) },
     ],
     result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
