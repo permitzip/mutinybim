@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { beamTopZ, derivedId, levelOf, memberSectionOutline, sectionOutlineBox, slabIsSloped, slabTop, lengthText, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { beamTopZ, derivedId, elementsOfKind, levelOf, memberSectionOutline, sectionOutlineBox, slabIsSloped, slabTop, lengthText, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { frameFloor, type FloorFramingInput, type FloorGirderInput, type FloorMember, type FloorOpeningInput, type FloorSupportInput } from "./floor-framing-members";
 import { isFloorFraming, missingFloorSettings, readFloorSettings, sawnStock, type ReadFloorSettings } from "./floor-framing-settings";
@@ -62,7 +62,8 @@ const levelMm = (elements: Elements, el: BimElement): number => levelOf(elements
 /** Every floor framing set by the floor it frames, sorted by id: the first frames it. */
 export function floorSetsByFloor(elements: Elements): Map<string, BimElement[]> {
   const out = new Map<string, BimElement[]>();
-  for (const el of Object.values(elements)) {
+  // The kind index, reused across revisions: this runs on every edit.
+  for (const el of elementsOfKind(elements, "component")) {
     if (!isFloorFraming(el)) continue;
     const id = readFloorSettings(el).floorId;
     if (!id) continue;
