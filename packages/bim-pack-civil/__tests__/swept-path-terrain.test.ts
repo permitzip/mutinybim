@@ -210,6 +210,16 @@ test("feature line axes follow surface edits, close loops and never export fallb
   expect(points(-0.1)?.[1]?.z).toBeCloseTo(-80);
 });
 
+test("the WB-50 cites the 2001 edition its dimensions come from, the other vehicles the 7th", () => {
+  const editions = (vehicle: string) => {
+    const r = runPackCalc(set, { calc: "civil.swept_path", inputs: { vehicle, centerlineFt: [{ xFt: 0, yFt: 0 }, { xFt: 60, yFt: 0 }], checkModelObstacles: false } });
+    if (!r.ok) throw new Error(r.reason);
+    return new Set([...r.run.values, ...r.run.steps, ...r.run.issues].flatMap(x => x.cite ?? []).map(c => c.edition));
+  };
+  expect(editions("wb_50")).toEqual(new Set(["2001"]));
+  expect(editions("su_30")).toEqual(new Set(["7th Ed. (2018)"]));
+});
+
 test.each(["su_30", "wb_50"] as const)("a custom copy of %s keeps the plan and sampled terrain", id => {
   const vehicle = DESIGN_VEHICLES[id];
   const model: ModelState = {
@@ -229,7 +239,9 @@ test.each(["su_30", "wb_50"] as const)("a custom copy of %s keeps the plan and s
   const custom = run({ ...vehicle });
   // Deliberately copy the preset id AND name; the input path identifies the source, not those labels.
   expect(custom.detail).toEqual({ ...(stock.detail as object), vehicleSource: "custom" });
-  expect(custom.values).toEqual(stock.values);
+  // The numbers are the same; the source is not, as a custom vehicle isn't the published WB-50.
+  const numbers = (r: typeof stock) => r.values.map(({ cite: _cite, ...value }) => value);
+  expect(numbers(custom)).toEqual(numbers(stock));
   expect(custom.detail).toMatchObject({ terrain: {
     status: "CONFLICT", conflicts: expect.arrayContaining([expect.objectContaining({ kind: "grade_exceeded" })]),
     stations: expect.arrayContaining([expect.objectContaining({ tractor: expect.objectContaining({ breakOverMarginMm: expect.closeTo(250) }) })]),

@@ -45,7 +45,7 @@ function insideRadiusFt(vehicle: DesignVehicleSpec, centerlineRadiusFt: number):
 test("the WB-50 has its published wheelbase and 55 ft overall length", () => {
   const wb50 = DESIGN_VEHICLES.wb_50;
   expect(wb50.wheelbaseFt).toBe(14.6);
-  expect(wb50.trailer?.wheelbaseFt).toBe(35.5);
+  expect(wb50.trailer).toMatchObject({ kingpinOffsetFt: 0, wheelbaseFt: 35.4, rearOverhangFt: 2 });
   expect(overallLengthFt(wb50)).toBeCloseTo(55, 6);
 });
 
@@ -53,7 +53,7 @@ test("the WB-50 follows its turning template through 180 degrees", () => {
   // 41 ft centreline radius. A separate tractrix of the published dimensions
   // gives 16.23 ft (#1549). The published inside radius is 17.0 ft.
   const inside = insideRadiusFt(DESIGN_VEHICLES.wb_50, 41);
-  expect(Math.abs(inside - 16.23)).toBeLessThan(0.2);
+  expect(Math.abs(inside - 16.23)).toBeLessThan(0.05);
   expect(Math.abs(inside - 17.0)).toBeLessThan(1);
 });
 

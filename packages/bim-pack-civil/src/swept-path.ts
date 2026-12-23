@@ -61,6 +61,15 @@ const CITE_AASHTO_GDHS: Citation = {
   text: "AASHTO Policy on Geometric Design of Highways and Streets (7th Ed.) Ch. 2 & IFC Appendix D — kinematic turning templates and minimum fire apparatus access radii (needs licensed civil review)",
 };
 
+/** The WB-50's dimensions are the 2001 edition's, not those of the 7th edition cited for the other vehicles. */
+const CITE_WB_50: Citation = {
+  source: "method",
+  code: "AASHTO Green Book (GDHS) / TRB CTBSSP Synthesis 3",
+  edition: "2001",
+  clause: "CTBSSP Synthesis 3, Table 2 (WB-50)",
+  text: "WB-50 dimensions from the AASHTO Policy on Geometric Design of Highways and Streets (2001), as tabulated in TRB CTBSSP Synthesis 3, Table 2 — kinematic turning template (needs licensed civil review)",
+};
+
 export const DESIGN_VEHICLE_IDS = ["fire_apparatus", "su_30", "refuse_truck", "wb_50", "wb_67"] as const;
 export type DesignVehicleId = (typeof DESIGN_VEHICLE_IDS)[number];
 
@@ -145,9 +154,8 @@ export const DESIGN_VEHICLES: Readonly<Record<DesignVehicleId, DesignVehicleSpec
     rearOverhangFt: 8.0,
     maxSteerAngleDeg: 35,
   },
-  // 2001 Green Book, as tabulated in TRB CTBSSP Synthesis 3, Table 2: 55.0 ft
-  // overall, WB1 14.6 ft, kingpin to trailer tandem 35.5 ft. The kingpin offset
-  // closes the length: 3.0 + 14.6 - 2.1 + 35.5 + 4.0 = 55.0 ft.
+  // 2001 Green Book, as tabulated in TRB CTBSSP Synthesis 3, Table 2:
+  // front overhang 3.0 + WB1 14.6 + WB2 35.4 + rear overhang 2.0 = 55.0 ft.
   wb_50: {
     id: "wb_50",
     name: "AASHTO WB-50 Intermediate Semitrailer",
@@ -157,10 +165,10 @@ export const DESIGN_VEHICLES: Readonly<Record<DesignVehicleId, DesignVehicleSpec
     rearOverhangFt: 2.0,
     maxSteerAngleDeg: 34,
     trailer: {
-      kingpinOffsetFt: 2.1,
-      wheelbaseFt: 35.5,
+      kingpinOffsetFt: 0,
+      wheelbaseFt: 35.4,
       frontOverhangFt: 3.0,
-      rearOverhangFt: 4.0,
+      rearOverhangFt: 2.0,
       widthFt: 8.5,
     },
   },
@@ -813,6 +821,7 @@ export const SWEPT_PATH_CALC = defineCalc({
     const vehicle = input.vehicle;
     const custom = typeof vehicle !== "string";
     const spec = custom ? vehicle : DESIGN_VEHICLES[vehicle];
+    const vehicleCite = vehicle === "wb_50" ? CITE_WB_50 : CITE_AASHTO_GDHS;
     const vehicleLabel = custom ? `Custom vehicle: ${spec.name}` : spec.name;
     const centerlineMm = selectedCenterline(ctx.model, input);
     if (centerlineMm.length < 2) {
@@ -842,14 +851,14 @@ export const SWEPT_PATH_CALC = defineCalc({
       issues.push({
         severity: "error",
         message: `Path requires tighter turning radius than ${spec.name} lock limit (min radius ${res.theoreticalMinRadiusFt} ft at ${spec.maxSteerAngleDeg}° steer).`,
-        cite: [CITE_AASHTO_GDHS],
+        cite: [vehicleCite],
       });
     }
     for (const c of res.conflicts) {
       issues.push({
         severity: "error",
         message: c.message,
-        cite: [CITE_AASHTO_GDHS],
+        cite: [vehicleCite],
       });
     }
 
@@ -857,7 +866,7 @@ export const SWEPT_PATH_CALC = defineCalc({
       {
         label: "Design vehicle & kinematic integration",
         detail: `${vehicleLabel} (W=${spec.widthFt}', WB=${spec.wheelbaseFt}', max steer ${spec.maxSteerAngleDeg}°, min R=${res.theoreticalMinRadiusFt}'): ${res.totalLengthFt} LF path, max steer used ${res.maxSteerAngleUsedDeg}°, min achieved R=${res.hasTurn ? `${res.minTurningRadiusFt}'` : "tangent"}.`,
-        cite: [CITE_AASHTO_GDHS],
+        cite: [vehicleCite],
       },
       {
         label: "Obstacle & curb clearance check",
@@ -866,14 +875,14 @@ export const SWEPT_PATH_CALC = defineCalc({
           : res.conflicts.length === 0
             ? `Zero conflicts across curbs, landscape islands, parking bays, and building footprints (${res.clearanceBufferFt} ft clearance buffer).`
             : `${res.conflicts.length} conflict(s): ${res.conflicts.map((c) => c.obstacleName).join(", ")}.`,
-        cite: [CITE_AASHTO_GDHS],
+        cite: [vehicleCite],
       },
     ];
 
     issues.push({
       severity: "info",
       message: "Needs licensed review: kinematic swept-path templates must be verified by a licensed civil engineer and local fire marshal (IFC Appendix D).",
-      cite: [CITE_AASHTO_GDHS],
+      cite: [vehicleCite],
     });
 
     if (terrain) steps.push({
@@ -882,12 +891,12 @@ export const SWEPT_PATH_CALC = defineCalc({
       cite: [TERRAIN_CRITERIA],
     });
     const values: CalcValue[] = [
-      { key: "path_length_ft", label: "Swept path length", value: res.totalLengthFt, unit: "ft", cite: [CITE_AASHTO_GDHS] },
-      { key: "min_turning_radius_ft", label: "Minimum achieved turning radius", value: res.hasTurn ? res.minTurningRadiusFt : 0, unit: "ft", cite: [CITE_AASHTO_GDHS] },
-      { key: "max_steer_angle_deg", label: "Maximum steering angle used", value: res.maxSteerAngleUsedDeg, unit: "deg", cite: [CITE_AASHTO_GDHS] },
-      { key: "conflict_count", label: "Obstacle conflicts", value: res.conflicts.length, unit: "ea", cite: [CITE_AASHTO_GDHS] },
+      { key: "path_length_ft", label: "Swept path length", value: res.totalLengthFt, unit: "ft", cite: [vehicleCite] },
+      { key: "min_turning_radius_ft", label: "Minimum achieved turning radius", value: res.hasTurn ? res.minTurningRadiusFt : 0, unit: "ft", cite: [vehicleCite] },
+      { key: "max_steer_angle_deg", label: "Maximum steering angle used", value: res.maxSteerAngleUsedDeg, unit: "deg", cite: [vehicleCite] },
+      { key: "conflict_count", label: "Obstacle conflicts", value: res.conflicts.length, unit: "ea", cite: [vehicleCite] },
       { key: "status", label: "Swept-path clearance status", value: res.pass ? terrain?.status ?? "PASS" : "CONFLICT",
-        unit: null, cite: terrain ? [CITE_AASHTO_GDHS, TERRAIN_CRITERIA] : [CITE_AASHTO_GDHS] },
+        unit: null, cite: terrain ? [vehicleCite, TERRAIN_CRITERIA] : [vehicleCite] },
     ];
 
     if (terrain) values.push(
