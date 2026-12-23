@@ -26,6 +26,7 @@ import {
   planCommit,
   reviewRouteSelection,
   scopeSummary,
+  tagFieldValue,
   validateModel,
   viewLevelElements,
   type BimElement,
@@ -342,6 +343,8 @@ describe("flex duct (mechanical WS4 T2)", () => {
     expect(record?.numbers.length).toBeCloseTo(mm, 6);
     const inches = Math.round(mm / IN);
     expect(record?.values.length).toBe(`${Math.floor(inches / 12)}'-${inches % 12}"`);
+    expect(tagFieldValue(m.head, flex, "length")).toBe(`${Math.floor(inches / 12)}'-${inches % 12}"`);
+    expect(tagFieldValue({ ...m.head, settings: { ...m.head.settings, unitSystem: "metric" } }, flex, "length")).toBe(String(Math.round(mm)));
   });
 
   it("bends to follow the diffuser when it moves, still linked", () => {
