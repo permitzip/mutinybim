@@ -288,6 +288,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "wc-closet-bend", title: "Water closet on a closet bend",
     builds: "Places a floor-mounted water closet and routes its 3 in. PVC waste down, level 16 in. and around a turn, with a closet bend under the outlet named by its slot (fittings.drain_turn_vh). Two default long sweeps don't fit that leg: set closet_bend off to read the refusal, which names the family whose take-out it used and the shorter family and slot that fit. Lists the fittings slots a sanitary run fills (routes.fittingSlots).",
     topics: ["water closet", "WC", "toilet", "closet bend", "closet flange", "short sweep", "long sweep", "quarter bend", "take-out", "takeout", "leg too short", "shorter fitting", "elbow family", "fittings", "fittings slot", "drain_turn_vh", "pipe_elbow_90", "elbow_pipe", "elbow_round", "routes.fittingSlots", "sanitary", "DWV", "3 inch"] },
+  { name: "fitting-finish", title: "Pipe and duct fittings in their runs' finish",
+    builds: "Routes an L of 2 in. PVC pipe and an L of 14x10 duct, gives the straights white PVC and galvanized steel with rendering.setMaterial, and leaves the elbows alone: each looks like the runs it joins in 3D, stills and exports. Reports the look of each L from the GLB export (one material when the elbow matches). Set elbow to own to give the pipe elbow copper of its own, or to cleared to take it off again with null.",
+    topics: ["material", "finish", "elbow", "fitting", "pipe", "duct", "PVC", "white pipe", "galvanized", "copper", "rendering.setMaterial", "clear a finish", "null", "3D", "GLB"] },
   { name: "short-leg-elbows", title: "Short duct leg on a smooth elbow",
     builds: "Routes a 10 in. round outside-air duct that jogs 24 in. north. Two of its system's 5-gore r/D 1.5 elbows don't fit that leg, so the refusal names the gentlest elbow that does: fittings: { elbow_round: { family: \"duct.elbow.round_smooth\", params: { r_over_w: 1 } } }, which the route then names. Shorter legs step to r/D 0.75; rectangular duct steps from r/W 1 to 0.75, then turning vanes. An unvaned mitred elbow is named only as a last resort, with why, and making one puts a last-resort warning in the preview. The radius parameter is r_over_w (r/D on round duct); r_over_d or any parameter the family lacks is refused in words. Lists the round duct elbows (routes.fittingTypes).",
     topics: ["short leg", "leg too short", "duct elbow", "round elbow", "smooth elbow", "stamped elbow", "gored elbow", "r/D", "r_over_w", "r_over_d", "unknown parameter", "centreline radius", "tighter radius", "radius elbow", "turning vanes", "mitred elbow", "mitered elbow", "unvaned", "last resort", "warning", "min_straight_length", "shorter fitting", "elbow_round", "elbow_rect", "fittings slot", "outside air", "swap_fitting"] },
@@ -359,6 +362,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
+  { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "signal", "bounce", "joints"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
     builds: "A synthetic shuttle saves its named Rail and Shoe alignment, Home and Transfer poses, and checks a post that blocks only mid-travel.",
     topics: ["workcells", "parts", "slider", "datum", "travel", "clearance"] },
@@ -1543,6 +1547,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "duct-under-sloped-ceiling",
+    title: "A duct out through the low end of a sloped ceiling",
+    builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
+    topics: ["sloped ceiling", "duct through ceiling", "duct above ceiling", "duct under ceiling", "ceiling clearance", "duct-ceiling-clearance", "soffit", "stepped ceiling", "ceiling opening", "vaulted ceiling", "worst place", "clash"],
+  },
+  {
     name: "wall-stud-space",
     title: "Posts and pipes inside a stud wall",
     builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
@@ -1956,6 +1966,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Line-of-sight study for rooftop equipment",
     builds: "A one-story building with a 3'-0\" parapet, a rooftop unit and an exhaust fan, tested from three eye-level viewpoints at 5'-6\" (sightlines.study): hidden, partly visible or visible, the share of sample lines seen, the screen the critical sightline grazes and the clearance at the equipment's top. Saves an eye-level view from each viewpoint, cuts two sightline sections with the eye, the line over the parapet and the clearance dimension, and puts them on sheet A-801 with a verdict table.",
     topics: ["line of sight", "sightline", "sight line", "visibility", "screening", "rooftop equipment", "rooftop unit", "parapet", "screen wall", "hidden from the street", "viewpoint", "eye level", "eye height", "zoning", "planning review", "exhaust discharge", "sightline section", "perspective view"],
+  },
+  {
+    name: "roof-drains",
+    title: "Roof falling to a drain",
+    builds: "A 12 m square low-slope roof in four slope zones, each falling 2 percent to one drain in the middle. Reads the roof's underside back at the drain and toward each edge.",
+    topics: ["roof", "slope zones", "drain", "low slope", "taper"],
   },
   {
     name: "drawing-evidence",
