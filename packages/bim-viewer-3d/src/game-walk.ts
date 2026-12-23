@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { isInstancedMesh, isMesh } from "./scene-objects";
 import { walkKeyOf, type WalkKey } from "./walk-keys";
+import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
 /**
@@ -593,6 +594,7 @@ export class GameWalkController {
     getColliders: () => readonly THREE.Object3D[],
     onExit?: () => void,
     onSpeedStep?: (direction: 1 | -1) => void,
+    onLens?: (fovDeg: number, settle: boolean) => void,
   ): void {
     if (this.active) {
       this.stop();
@@ -608,7 +610,7 @@ export class GameWalkController {
     this.pointerLocked =
       typeof document !== "undefined" && domElement !== null && document.pointerLockElement === domElement;
 
-    this.bindEvents();
+    this.bindEvents(onLens);
   }
 
   /** Adopt a new pose without releasing pointer lock or restarting the walk session. */
@@ -863,8 +865,11 @@ export class GameWalkController {
     this.lookDirty = true;
   }
 
-  private bindEvents(): void {
+  private bindEvents(onLens?: (fovDeg: number, settle: boolean) => void): void {
     const dom = this.domElement;
+    let dragged = false;
+    let hoverReady = true;
+    const pauseHover = () => { hoverReady = false; };
 
     if (typeof window !== "undefined") {
       const onKeyDown = (e: KeyboardEvent) => {
@@ -906,6 +911,7 @@ export class GameWalkController {
       };
 
       const onBlur = () => {
+        pauseHover();
         this.heldKeys.clear();
         this.sprinting = false;
         this.draggingLook = false;
@@ -923,6 +929,7 @@ export class GameWalkController {
 
     if (typeof document !== "undefined") {
       const onPointerLockChange = () => {
+        pauseHover();
         this.pointerLocked = this.domElement !== null && document.pointerLockElement === this.domElement;
         if (this.pointerLocked) {
           this.draggingLook = false;
@@ -938,7 +945,12 @@ export class GameWalkController {
           const dy = e.clientY - this.lastDragY;
           this.lastDragX = e.clientX;
           this.lastDragY = e.clientY;
+          if (dx !== 0 || dy !== 0) dragged = true;
           this.applyLookDelta(dx, dy);
+        } else if (dom && e.target === dom && e.buttons === 0) {
+          // Free look over the model only. Ignore the jump from a menu, another tab or lock release.
+          if (hoverReady) this.applyLookDelta(e.movementX, e.movementY);
+          hoverReady = true;
         }
       };
 
@@ -958,7 +970,7 @@ export class GameWalkController {
 
     if (dom) {
       const onClick = () => {
-        if (!this.active || this.pointerLocked) return;
+        if (!this.active || this.pointerLocked || dragged) return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
           try {
@@ -977,21 +989,62 @@ export class GameWalkController {
       const onMouseDown = (e: MouseEvent) => {
         if (!this.active || this.pointerLocked) return;
         if (e.button !== 0) return;
+        dragged = false;
         this.draggingLook = true;
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
       };
 
-      const onWheel = (e: WheelEvent) => {
-        if (!this.active || !this.onSpeedStep || e.deltaY === 0) return;
-        e.preventDefault();
-        this.onSpeedStep(e.deltaY < 0 ? 1 : -1);
+      const sources = new WheelSourceTracker();
+      let lensTimer: ReturnType<typeof setTimeout> | undefined;
+      const settleLens = () => {
+        if (lensTimer === undefined) return;
+        clearTimeout(lensTimer);
+        lensTimer = undefined;
+        if (this.camera) onLens?.(this.camera.fov, true);
       };
+      // A pinch changes focal length, leaving the eye, direction and pace alone.
+      const magnify = (factor: number) => {
+        if (!this.camera || !onLens || !Number.isFinite(factor) || factor <= 0 || factor === 1) return;
+        const halfAngle = THREE.MathUtils.degToRad(this.camera.fov) / 2;
+        onLens(2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(halfAngle) / factor)), false);
+        clearTimeout(lensTimer);
+        lensTimer = setTimeout(settleLens, WHEEL_STREAM_GAP_MS);
+      };
+      const onWheel = (e: WheelEvent) => {
+        if (!this.active) return;
+        e.preventDefault();
+        if (e.ctrlKey) {
+          magnify(wheelMagnification(e));
+        } else if (sources.classify(e, e.timeStamp) === "trackpad") {
+          this.applyLookDelta(-e.deltaX, -e.deltaY);
+        } else if (e.deltaY !== 0) {
+          this.onSpeedStep?.(e.deltaY < 0 ? 1 : -1);
+        }
+      };
+      // Safari reports cumulative pinch scale rather than Ctrl-wheel deltas.
+      let gestureScale = 1;
+      const onGesture = (e: Event) => {
+        e.preventDefault();
+        if (e.type === "gesturestart") gestureScale = 1;
+        if (e.type === "gestureend") return settleLens();
+        if (e.type !== "gesturechange" || !("scale" in e)) return;
+        const scale = e.scale;
+        if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return;
+        magnify(scale / gestureScale);
+        gestureScale = scale;
+      };
+      const gestures = ["gesturestart", "gesturechange", "gestureend"];
+      for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
+      dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);
       dom.addEventListener("mousedown", onMouseDown);
       dom.addEventListener("wheel", onWheel, { passive: false });
       this.cleanupListeners.push(() => {
+        settleLens();
+        for (const type of gestures) dom.removeEventListener(type, onGesture);
+        dom.removeEventListener("mouseleave", pauseHover);
         dom.removeEventListener("click", onClick);
         dom.removeEventListener("mousedown", onMouseDown);
         dom.removeEventListener("wheel", onWheel);
