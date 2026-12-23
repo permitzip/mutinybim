@@ -13,9 +13,11 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, levelOf, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
-import { checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
+import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import house from "../../bim-script/examples/residential-gravity-transfer";
 import { forceSum, GRAVITY_TRANSFER_PLAN_GRAPHICS, gravityTransferOf, gravityTransferSets, gravityTransferSheetSpec, TRANSFER_KEYS, type GravityTransferRead } from "../src";
+
+import { skylightCommand, withSkylights } from "./fixtures/roof-skylight-pack";
 
 installFirstPartyAddOns();
 
@@ -52,6 +54,27 @@ beforeAll(async () => {
 const transferOf = (m: ModelState): BimElement => gravityTransferSets(m.elements)[0]!;
 const readOf = (m: ModelState): GravityTransferRead => gravityTransferOf(m.elements, transferOf(m), "imperial")!;
 const elementBy = (m: ModelState, pred: (el: BimElement) => boolean) => Object.values(m.elements).find(pred)!;
+
+const IN = 25.4;
+const { ft, in: inch } = units;
+/**
+ * A shed roof 16 ft x 13 ft on plan (eave edge y = -12 in., high edge 144 in.), 2x10 rafters at 16 in. on a low wall
+ * (centreline y = 1.75 in.) and a high wall (142.25 in.), as roof-framing-model.test.ts frames it; 10 psf dead.
+ * `hole`: a drawn 32 in. x 48 in. skylight hole, x 64-96 in., y 48-96 in.
+ */
+async function shed(hole: boolean): Promise<ModelState> {
+  return (await run(empty(), (ctx) => {
+    building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+    building.wall(ctx, { id: "wLo", level: "L1", from: { x: ft(0), y: inch(1.75) }, to: { x: ft(16), y: inch(1.75) }, thickness: inch(3.5), height: inch(96) });
+    const dv = 9.25 * Math.sqrt(1 + 0.25 ** 2);
+    const base = 96 + dv - 1.5 - 0.25 * 12;
+    building.wall(ctx, { id: "wHi", level: "L1", from: { x: ft(0), y: inch(144 - 1.75) }, to: { x: ft(16), y: inch(144 - 1.75) }, thickness: inch(3.5), height: inch(base + 0.25 * (144 - 3.5 + 12) - dv + 1.5) });
+    building.roof(ctx, { id: "RF", level: "L1", points: [{ x: ft(0), y: ft(-1) }, { x: ft(16), y: ft(-1) }, { x: ft(16), y: ft(12) }, { x: ft(0), y: ft(12) }], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base),
+      ...(hole ? { holes: [[{ x: inch(64), y: inch(48) }, { x: inch(96), y: inch(48) }, { x: inch(96), y: inch(96) }, { x: inch(64), y: inch(96) }]] } : {}) });
+    structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x10", spacing: inch(16), supports: ["wLo-1", "wHi-1"], headerPlies: 2, trimmerPlies: 2, id: "RFF" });
+    structural.gravityTransfer(ctx, { id: "GT", framing: ["RFF"], roofLoads: { dead: { psf: 10, source: "test: stated dead load" } } });
+  })).model;
+}
 
 describe("gravity load transfer from the model", () => {
   it("carries every stated load of the house to its footings: totals worked by hand", () => {
@@ -286,5 +309,40 @@ describe("gravity load transfer from the model", () => {
 
   it("places the set on the lowest storey its framing bears on, whatever else the model holds", () => {
     expect(levelOf(built.elements, transferOf(built))?.name).toBe("GT Level 1");
+  });
+
+  it("takes a roof's skylight out of its tributary area, drawn or hosted: net area and wall reactions by hand", async () => {
+    // Plan 16 ft x 13 ft = 208 ft², less the 32 x 48 in. = 10.667 ft² skylight: 197.333 ft² x 10 psf = 1,973.3 lb.
+    // Without it, the uniform load's centroid (y = 66 in.) puts (66 - 1.75) / 140.5 = 0.45730 of 2,080 lb on the high wall:
+    // 951.17 lb, and 1,128.83 lb on the low. The skylight's 106.67 lb centres at y = 72 in., half way between the walls'
+    // centrelines, so each loses 53.33 lb: 897.84 lb high, 1,075.50 lb low. Statics hold whatever the headers, trimmers
+    // and tail rafters do between them.
+    const wallLoads = (r: GravityTransferRead) => Object.fromEntries(r.result.walls.map((w) => [w.id, Math.round(lb(w.received.dead) * 10) / 10]));
+    const solid = readOf(await shed(false));
+    expect(lb(solid.result.equilibrium.applied.dead)).toBeCloseTo(2_080, 1);
+    expect(wallLoads(solid)).toEqual({ "wHi-1": expect.closeTo(951.2, 0), "wLo-1": expect.closeTo(1_128.8, 0) });
+    const drawn = readOf(await shed(true));
+    expect(lb(drawn.result.equilibrium.applied.dead)).toBeCloseTo(1_973.33, 1);
+    expect(wallLoads(drawn)).toEqual({ "wHi-1": expect.closeTo(897.8, 0), "wLo-1": expect.closeTo(1_075.5, 0) });
+    expect(Math.abs(lb(drawn.result.equilibrium.residual.dead))).toBeLessThan(0.01);
+    // The skylight's headers carry the tail rafters to the trimmers: some load reaches the walls through them.
+    expect(drawn.result.spans.some((sp) => sp.role === "header" && sp.pointLoads.length > 0)).toBe(true);
+    // The same skylight from an add-on that hosts it in the roof: the same numbers, and the review goes stale on the geometry.
+    const plain = await shed(false);
+    const reviewed = (await run(plain, (ctx) => structural.reviewGravityTransfer(ctx, "GT", { by: "Test Engineer", date: "2026-12-23", source: "test package", verified: ["wLo-1", "wHi-1"] }))).model;
+    withSkylights(() => {
+      expect(readOf(reviewed).review.state).toBe("current");
+      const hosted = apply(reviewed, [skylightCommand("SK1", "RF", "L1", { x: 80 * IN, y: 72 * IN }, 32 * IN, 48 * IN) as unknown as Command]);
+      const r = readOf(hosted);
+      expect(lb(r.result.equilibrium.applied.dead)).toBeCloseTo(1_973.33, 1);
+      expect(wallLoads(r)).toEqual(wallLoads(drawn));
+      expect(r.review.state).toBe("stale");
+      expect(r.review.changed).toContain("geometry");
+      // A second skylight over the first: no net area can be found, so the roof is refused, not guessed.
+      const twice = readOf(apply(hosted, [skylightCommand("SK2", "RF", "L1", { x: 84 * IN, y: 72 * IN }, 32 * IN, 48 * IN) as unknown as Command]));
+      expect(twice.findings.find((f) => f.code === "roof-openings")?.message).toMatch(/^Roof RF's openings can't give a net area \(holes 1 and 2 overlap.*so roof framing RFF carries no load here/);
+      expect(twice.complete).toBe(false);
+      expect(lb(twice.result.equilibrium.applied.dead)).toBe(0);
+    });
   });
 });

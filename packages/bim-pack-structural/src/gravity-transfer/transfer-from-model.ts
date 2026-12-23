@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, lengthText, levelOf, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, elementsOfKind, lengthText, levelOf, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { frameSupportsOf } from "../frame";
 import { foundationsUnder } from "../load-path";
 import { floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
@@ -36,8 +36,10 @@ import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type G
  * - A joist's or rafter's own load is its stated area loads over its net
  *   tributary area: a strip to half way to the next parallel member each side
  *   (to the floor's or roof's edge at the outside), over the member's length,
- *   less the floor's holes. Headers, girders, hips and ridge beams carry only
- *   what bears on them.
+ *   less the floor's drawn holes, or the roof's drawn holes and the voids of
+ *   what it hosts (skylights). A roof whose openings overlap or leave it gives
+ *   no net area and carries nothing (an error). Headers, girders, hips and
+ *   ridge beams carry only what bears on them.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -453,10 +455,18 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
         framing.push({ id, kind: "roof", levelId: levelOf(elements, set)?.id ?? null, members: 0, carried: false });
         continue;
       }
-      if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: the part of the roof it could not frame carries no load here, so the path is incomplete. Fix the framing's own findings first.` });
       const roof = read.roofId ? elements[read.roofId] : undefined;
       const outline = roof ? (surfaceFaceRow(roof.kind)?.footprint(roof, elements) ?? []) : [];
-      outlines.set(id, { outline, holes: [] });
+      // The roof's net area: less its drawn holes and the voids of what it hosts (skylights), as the framing frames them.
+      const holes = roof ? planHostHoles(elements, roof) : [];
+      const ringsProblem = roof && holes.length > 0 && outline.length >= 3 ? areaRingsProblem(outline, holes) : null;
+      if (roof && ringsProblem) {
+        findings.push({ code: "roof-openings", severity: "error", ids: [el.id, id, roof.id], message: `Roof ${roof.id}'s openings can't give a net area (${ringsProblem}), so roof framing ${id} carries no load here: the path is incomplete. Make each opening separate and inside the roof.` });
+        framing.push({ id, kind: "roof", levelId: levelOf(elements, set)?.id ?? null, members: 0, carried: false });
+        continue;
+      }
+      if (!read.complete) findings.push({ code: "framing-incomplete", severity: "warning", ids: [el.id, id], message: `Roof framing ${id} is incomplete: the part of the roof it could not frame carries no load here, so the path is incomplete. Fix the framing's own findings first.` });
+      outlines.set(id, { outline, holes });
       const plies = roofPlies(read.members);
       groups.push(...groupPlies(id, "roof", plies));
       for (const m of read.members) {
