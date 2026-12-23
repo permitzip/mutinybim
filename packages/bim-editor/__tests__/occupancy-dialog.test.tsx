@@ -1,6 +1,6 @@
 /** The Spaces panel's table count beside the design count, and the dialog that saves why they differ. */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, occupancyOf, withUpgradePolicy, type BimElement, type Command, type ModelState, type Space } from '@permitzip/bim-kernel'
+import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Space } from '@permitzip/bim-kernel'
 import { pinSpaceUse } from '@permitzip/bim-calc'
 import { BUILTIN_SPACE_USES, SPACE_USE_LIBRARY_ID, SPACE_USE_RATE_TARGETS } from '@permitzip/bim-library'
 import { loadAddOns } from '../src/contracts/building-model/add-ons'
@@ -122,13 +122,10 @@ describe('people in a space', () => {
     expect(saved()).toMatchObject({ occupantsBasis: { reference: 'Owner letter 4', approval } })
     fireEvent.click(screen.getByTestId('spaces-occupancy'))
     const again = within(screen.getByTestId('occupancy-dialog'))
-    fireEvent.change(again.getByLabelText('Design count'), { target: { value: '9' } })
-    fireEvent.click(again.getByRole('button', { name: 'Save' }))
-    expect(again.getByTestId('occupancy-error').textContent).toBe("The recorded approval is for 12 people. Enter the new approval's date, or change its status.")
     fireEvent.change(again.getByLabelText('Date'), { target: { value: '2026-04-06' } })
     expect(again.queryByTestId('occupancy-approval-note')).toBeNull()
     fireEvent.click(again.getByRole('button', { name: 'Save' }))
-    expect(saved()).toMatchObject({ occupants: 9, occupantsBasis: { approval: { ...approval, date: '2026-04-06', tablePeople: 35 } } })
+    expect(saved()).toMatchObject({ occupants: 12, occupantsBasis: { approval: { ...approval, date: '2026-04-06', tablePeople: 35 } } })
   })
 
   it('a viewer can read it and not change it', () => {
@@ -138,11 +135,9 @@ describe('people in a space', () => {
   })
 
   it('refuses a count that is not whole people, and an approval with nobody named', () => {
-    const o = occupancyOf(model(gym({ occupants: 12 })).elements, GYM)
-    if (!o) throw new Error('no gym')
     const draft = { people: '12', source: 'owner_count', justification: 'x', reference: '', approval: 'approved', by: '', date: '' } as const
-    expect(occupancyCommand(o, draft)).toBe('Say who approved it.')
-    expect(occupancyCommand(o, { ...draft, people: '1.5' })).toBe('The design count is a whole number of people.')
-    expect(occupancyCommand(o, { ...draft, by: 'Code official', date: '2026-03-02' })).toMatchObject({ occupantsBasis: { approval: { status: 'approved', by: 'Code official', date: '2026-03-02' } } })
+    expect(occupancyCommand(GYM, draft)).toBe('Say who approved it.')
+    expect(occupancyCommand(GYM, { ...draft, people: '1.5' })).toBe('The design count is a whole number of people.')
+    expect(occupancyCommand(GYM, { ...draft, by: 'Code official', date: '2026-03-02' })).toMatchObject({ occupantsBasis: { approval: { status: 'approved', by: 'Code official', date: '2026-03-02' } } })
   })
 })

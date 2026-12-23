@@ -74,7 +74,7 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
       className="flex min-h-0 flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        save(occupancyCommand(o, draft), 'Set occupants')
+        save(occupancyCommand(o.spaceId, draft), 'Set occupants')
       }}
     >
       <DialogHeader>
