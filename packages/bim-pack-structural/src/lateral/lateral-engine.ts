@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { bandArea, extentAlong, perpRange, shapeArea, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
+import { bandArea, extentAlong, perpOf, perpRange, shapeArea, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 
 /**
  * The lateral engine: statics on what it is given, nothing read from a model.
@@ -67,13 +67,16 @@ export interface DiaphragmSpan {
   readonly to: string | null;
   readonly c0: number;
   readonly c1: number;
-  /** Greatest moment in it, N·mm, and where. */
+  /** The moment, N·mm, where the chord force is greatest, and where that is. */
   readonly moment: number;
   readonly at: number;
   /** The diaphragm's depth there (its extent along the lines), mm. */
   readonly depth: number;
-  /** Moment over depth: the chord force, N. */
+  /** The greatest moment over depth in the span: the chord force, N. Where the depth narrows it can govern away from the peak moment. */
   readonly chord: number;
+  /** The greatest moment in the span, N·mm, and where. */
+  readonly peakMoment: number;
+  readonly peakAt: number;
 }
 
 export interface EngineFinding {
@@ -104,8 +107,10 @@ export interface StoryCaseResult {
 export const OUTER_SLACK_MM = 150;
 /** Lines of a direction this close across are one support (their force shared by stiffness). */
 const SAME_LINE_MM = 50;
-/** Slices of each span for the moment diagram. */
+/** Slices of each span for the moment diagram, between the stations where the chord force can peak. */
 const SLICES = 48;
+/** A station this far either side of a kink or a change of depth reads each side of it. */
+const STATION_STEP_MM = 0.5;
 
 interface Support { readonly position: number; readonly lines: readonly StoryLine[] }
 
@@ -264,26 +269,56 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
     const pts = input.points.filter((p) => p.dir === dir);
     const [lo, hi] = perpRange(input.shape, dir);
     const reactions = sup.map((s) => ({ at: s.position, f: s.lines.reduce((t, l) => t + (forces.get(l.id) ?? 0), 0) }));
-    // Loads as slices from the diaphragm's low edge, then the moment at each slice end.
-    const bounds = [lo, ...sup.map((s) => s.position), hi].filter((v, i, a) => i === 0 || v > (a[i - 1] as number) + 1);
+    // The moment at s of everything below it: loads in, reactions out.
+    const momentAt = (s: number) => {
+      const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
+      let m = uniform * below.area * (s - below.at);
+      for (const p of pts) if (p.position < s) m += p.force * (s - p.position);
+      for (const r of reactions) if (r.at < s) m -= r.f * (s - r.at);
+      return m;
+    };
+    const depthAt = (s: number) => extentAlong(input.shape, dir, s).reduce((t, [a, b]) => t + (b - a), 0);
+    // Where the chord force can peak: at a support or a point load (the moment's kinks), either side of a change in
+    // the diaphragm's depth (an outline or hole vertex), and where the shear is zero (found by sampling, then refined).
+    const kinks = [...sup.map((x) => x.position), ...pts.map((p) => p.position), ...[input.shape.outline, ...input.shape.holes].flatMap((poly) => poly.map((v) => perpOf(dir, v)))];
+    const bounds = [lo, ...sup.map((x) => x.position), hi].filter((v, i, a) => i === 0 || v > (a[i - 1] as number) + 1);
     for (let i = 0; i + 1 < bounds.length; i++) {
       const c0 = bounds[i] as number;
       const c1 = bounds[i + 1] as number;
-      let best = { m: 0, at: c0 };
-      for (let k = 1; k < SLICES; k++) {
-        const s = c0 + ((c1 - c0) * k) / SLICES;
-        // Moment at s of everything below it: loads in, reactions out.
-        const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
-        let m = uniform * below.area * (s - below.at);
-        for (const p of pts) if (p.position < s) m += p.force * (s - p.position);
-        for (const r of reactions) if (r.at < s) m -= r.f * (s - r.at);
-        if (Math.abs(m) > Math.abs(best.m)) best = { m, at: s };
+      const inside = (v: number) => Math.min(c1 - STATION_STEP_MM, Math.max(c0 + STATION_STEP_MM, v));
+      const stations = new Set<number>([inside(c0), inside(c1)]);
+      for (const k of kinks) if (k > c0 - STATION_STEP_MM && k < c1 + STATION_STEP_MM) { stations.add(inside(k - STATION_STEP_MM)); stations.add(inside(k)); stations.add(inside(k + STATION_STEP_MM)); }
+      for (let k = 1; k < SLICES; k++) stations.add(c0 + ((c1 - c0) * k) / SLICES);
+      let peak = { m: 0, at: c0 };
+      let gov = { chord: 0, m: 0, at: c0, depth: 0 };
+      const visit = (st: number) => {
+        const m = momentAt(st);
+        if (Math.abs(m) > Math.abs(peak.m)) peak = { m, at: st };
+        const depth = depthAt(st);
+        if (depth > 1 && Math.abs(m) / depth > gov.chord) gov = { chord: Math.abs(m) / depth, m, at: st, depth };
+      };
+      for (const st of stations) visit(st);
+      // Refine the sampled peak: the moment between kinks is smooth, so golden-section on the bracket around it.
+      const h = (c1 - c0) / SLICES;
+      let a = Math.max(c0, peak.at - h);
+      let b = Math.min(c1, peak.at + h);
+      for (let it = 0; it < 40 && b - a > 0.01; it++) {
+        const x1 = b - 0.618034 * (b - a);
+        const x2 = a + 0.618034 * (b - a);
+        if (Math.abs(momentAt(x1)) >= Math.abs(momentAt(x2))) b = x2;
+        else a = x1;
       }
-      const depth = extentAlong(input.shape, dir, best.at).reduce((t, [a, b]) => t + (b - a), 0);
-      const from = sup.find((s) => Math.abs(s.position - c0) < 1)?.lines.map((l) => l.id).join("/") ?? null;
-      const to = sup.find((s) => Math.abs(s.position - c1) < 1)?.lines.map((l) => l.id).join("/") ?? null;
-      if (Math.abs(best.m) < 1) continue;
-      spans.push({ dir, from, to, c0, c1, moment: Math.abs(best.m), at: best.at, depth, chord: depth > 0 ? Math.abs(best.m) / depth : Infinity });
+      visit((a + b) / 2);
+      if (Math.abs(peak.m) < 1) continue;
+      const from = sup.find((x) => Math.abs(x.position - c0) < 1)?.lines.map((l) => l.id).join("/") ?? null;
+      const to = sup.find((x) => Math.abs(x.position - c1) < 1)?.lines.map((l) => l.id).join("/") ?? null;
+      const depth = gov.chord > 0 ? gov.depth : depthAt(peak.at);
+      spans.push({
+        dir, from, to, c0, c1,
+        moment: Math.abs(gov.chord > 0 ? gov.m : peak.m), at: gov.chord > 0 ? gov.at : peak.at, depth,
+        chord: gov.chord > 0 ? gov.chord : Infinity,
+        peakMoment: Math.abs(peak.m), peakAt: peak.at,
+      });
     }
   }
 

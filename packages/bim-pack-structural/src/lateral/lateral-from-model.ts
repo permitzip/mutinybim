@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, lengthText, levelOf, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { elementsOfKind, hostedIds, lengthText, levelOf, planHostHoles, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
 import { frameSupportsOf } from "../frame";
 import { structuralLoadingStandardOfRecord, type StructuralLoadingStandardRead } from "../governing-loading-standard";
@@ -8,8 +8,8 @@ import { isGravityTransfer } from "../gravity-transfer/transfer-settings";
 import { foundationsUnder } from "../load-path";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { LB_N, PLF_N_PER_MM, PSF_N_PER_MM2, segmentOverturning } from "./lateral-demand";
-import { collectorAlong, solveStoryCase, type DiaphragmSpan, type PointLoad, type StoryLine } from "./lateral-engine";
-import { alongOf, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
+import { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSpan, type PointLoad, type StoryLine } from "./lateral-engine";
+import { alongOf, extentAlong, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 import { isLateralSystem, LATERAL_SYSTEM_CLASS, readLateralSettings, type LateralSettings, type LateralWallType } from "./lateral-settings";
 
 /**
@@ -130,13 +130,22 @@ export interface SegmentDemand {
   readonly resisting: number;
 }
 
+/**
+ * A vertical force at a chord or footing in one load case, N, compression positive and uplift negative: as the case is
+ * stated (`asStated`) and with the case reversed (`reversed`). Each is simultaneous: every chord's force in it acts at
+ * once, so forces landing on one footing add with their signs. The case's envelope is the worse of the two.
+ */
+export interface SignedVertical { readonly asStated: number; readonly reversed: number }
+
 export interface ChordPath {
   readonly from: string;
   readonly caseId: string;
   readonly at: Vec2;
   readonly z: number;
+  /** Envelope over the case both ways: the greatest uplift and compression at this chord, N, magnitudes. */
   readonly tension: number;
   readonly compression: number;
+  readonly vertical: SignedVertical;
   /** Where it went. */
   readonly to: { readonly kind: "segment"; readonly id: string } | { readonly kind: "through_wall"; readonly id: string } | { readonly kind: "foundation"; readonly id: string } | { readonly kind: "missing"; readonly why: string };
 }
@@ -144,9 +153,12 @@ export interface ChordPath {
 export interface FoundationReaction {
   readonly id: string;
   readonly caseId: string;
-  /** N, signed in each direction. */
+  /** N, signed in each direction, as the case is stated: reversed, both change sign. Simultaneous with `vertical`. */
   readonly shearX: number;
   readonly shearY: number;
+  /** The net vertical force from every chord landing on it at once, each way. */
+  readonly vertical: SignedVertical;
+  /** Envelope over the case both ways, N, magnitudes: max(0, -vertical) and max(0, vertical). */
   readonly uplift: number;
   readonly compression: number;
   readonly from: readonly string[];
@@ -272,8 +284,8 @@ function diaphragmOf(elements: Elements, id: string, distribution: "flexible" | 
   const level = levelOf(elements, el);
   const z0 = level?.elevationMm ?? 0;
   if (el.kind === "slab") {
-    const holes = el.placement?.kind === "area" ? (el.placement.holes ?? []) : [];
-    const shape = { outline: el.outline, holes };
+    // Its own holes and the voids hosted in it (an add-on's shaft or slab opening), as its plan reads them.
+    const shape = { outline: el.outline, holes: planHostHoles(elements, el) };
     return { id, kind: "floor", levelId: level?.id ?? null, z: z0, distribution, shape, areaMm2: 0 };
   }
   const face = surfaceFaceRow(el.kind);
@@ -307,6 +319,8 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
 
   // The code of record: the forces are stated under it, never computed here.
   const std = structuralLoadingStandardOfRecord({ elements });
+  // The record it reads, so editing or withdrawing it reruns the checks and the sheet.
+  for (const r of elementsOfKind(elements, "determination")) if (r.kind === "determination" && r.determination.key === std.determinationKey) dependsOn.add(r.id);
   const resolved = std.status === "recorded" ? resolveStructuralEdition("asce7", { instrument: "ASCE 7", edition: std.edition ?? "", confirmed: true, ...(std.sourceReference ? { sourceReference: std.sourceReference } : {}) }) : null;
   const codeOk = resolved?.ok === true;
   const codeText = resolved?.ok ? `ASCE 7-${resolved.edition.slice(2)} recorded (${resolved.source}); the forces are as the engineer states them under it` : (resolved && !resolved.ok ? resolved.reason : std.message);
@@ -317,6 +331,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   for (const d of settings.diaphragms) {
     const read = diaphragmOf(elements, d.id, d.distribution);
     dependsOn.add(d.id);
+    for (const h of hostedIds(elements, d.id)) dependsOn.add(h);
     if (typeof read === "string") {
       findings.push({ code: "diaphragm-unread", severity: "error", ids: [el.id, d.id], message: `${read}: its force reaches nothing.` });
       continue;
@@ -420,14 +435,19 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     segments.push(...segs);
   }
 
-  // What each line stands on, and whether its top meets what it supports.
+  // What each line stands on, and whether its top meets what it supports: in elevation, and in plan.
   const supports = frameSupportsOf({ elements });
   const footingAt = (p: Vec2, z: number) => foundationsUnder(supports.footings, p, z);
+  const detached = new Set<string>();
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] as LateralLine;
     const up = byDiaphragm.get(l.diaphragmId);
+    if (up && l.segments.some((x) => x.counted) && lineUnder(l, up) <= 0) {
+      detached.add(l.id);
+      findings.push({ code: "line-off-diaphragm", severity: "error", ids: [el.id, ...l.walls], message: `Line ${l.id} is listed as holding up diaphragm ${l.diaphragmId}, but none of its counted segments is under it in plan (it is outside the diaphragm's outline, or under a hole in it): it takes none of ${l.diaphragmId}'s force. Put the line under the diaphragm, or list it with the one it is under.` });
+    }
     if (up && up.kind === "floor" && Math.abs(l.topZ - up.z) > LATERAL_FLOOR_ZONE_MM) findings.push({ code: "line-top", severity: "warning", ids: [el.id, ...l.walls], message: `Line ${l.id}'s walls top out ${lengthText(Math.abs(l.topZ - up.z), units)} from diaphragm ${l.diaphragmId}: check that they reach it.` });
-    const on = diaphragms.filter((d) => d.id !== l.diaphragmId && d.z <= l.baseZ + PLAN_SLACK_MM && l.baseZ - d.z <= LATERAL_FLOOR_ZONE_MM && (!up || d.z < up.z));
+    const on = diaphragms.filter((d) => d.id !== l.diaphragmId && d.z <= l.baseZ + PLAN_SLACK_MM && l.baseZ - d.z <= LATERAL_FLOOR_ZONE_MM && (!up || d.z < up.z) && lineUnder(l, d) > 0);
     let standsOn: LateralLine["standsOn"];
     if (on.length) standsOn = { kind: "diaphragm", id: (on.sort((a, b) => b.z - a.z)[0] as LateralDiaphragm).id };
     else if (l.segments.some((s) => s.counted && footingAt({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 }, s.baseZ).length)) standsOn = { kind: "foundation" };
@@ -465,7 +485,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   const lineResults: LineCaseResult[] = [];
   const spans: (DiaphragmSpan & { diaphragmId: string; caseId: string })[] = [];
   const chords: ChordPath[] = [];
-  const foundationsMap = new Map<string, { id: string; caseId: string; shearX: number; shearY: number; uplift: number; compression: number; from: Set<string> }>();
+  const foundationsMap = new Map<string, { id: string; caseId: string; shearX: number; shearY: number; asStated: number; reversed: number; from: Set<string> }>();
   const equilibrium: CaseEquilibrium[] = [];
   const torsion: { diaphragmId: string; caseId: string; rigidity: { x: number | null; y: number | null } | null; moment: number }[] = [];
   const reported = new Set<string>();
@@ -479,7 +499,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   const foundation = (id: string, caseId: string) => {
     const k = `${id}|${caseId}`;
     let f = foundationsMap.get(k);
-    if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, uplift: 0, compression: 0, from: new Set() }));
+    if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, asStated: 0, reversed: 0, from: new Set() }));
     return f;
   };
   // Every segment end, for chords landing from above.
@@ -491,13 +511,13 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     let unresolved = 0;
     const lineForce = new Map<string, number>();
     // Chord forces arriving at each segment end from above, this case.
-    const arriving = new Map<string, { tension: number; compression: number }>();
+    const arriving = new Map<string, SignedVertical>();
     for (const d of ordered) {
       const spec = settings.diaphragms.find((x) => x.id === d.id);
       const stated = spec?.forces[c.dir]?.[c.kind];
       const force = toN(stated);
       applied += force;
-      const own = lines.filter((l) => l.diaphragmId === d.id);
+      const own = lines.filter((l) => l.diaphragmId === d.id && !detached.has(l.id));
       const storyLines: StoryLine[] = own.map((l) => ({ id: l.id, dir: l.dir, position: l.position, stiffness: l.countedLengthMm }));
       const points: PointLoad[] = lines.filter((l) => l.standsOn.kind === "diaphragm" && l.standsOn.id === d.id).map((l) => ({ dir: l.dir, position: l.position, force: lineForce.get(l.id) ?? 0, from: `line ${l.id} above` })).filter((p) => p.force !== 0);
       const [lo, hi] = perpRange(d.shape, c.dir);
@@ -526,15 +546,21 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
             once({ code: "overturning-refused", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id}: ${ot.why}. Its overturning is not worked out.` });
             continue;
           }
-          const above = [arriving.get(`${s.id}:0`) ?? { tension: 0, compression: 0 }, arriving.get(`${s.id}:1`) ?? { tension: 0, compression: 0 }];
-          const fromAbove = { tension: Math.max(above[0]?.tension ?? 0, above[1]?.tension ?? 0), compression: Math.max(above[0]?.compression ?? 0, above[1]?.compression ?? 0) };
-          demands.push({ segmentId: s.id, caseId: c.id, shear: v, unitShear: v / s.lengthMm, tension: ot.tension + fromAbove.tension, compression: ot.compression + fromAbove.compression, fromAbove, overturning: ot.moment, resisting: ot.resisting });
-          // Each end takes tension one way and compression the other: carry both down.
+          // Which end lifts: the shear at the top pushes the wall along sign(f), each way, so it rocks onto its far end.
+          const lowEnd = alongOf(l.dir, s.a) <= alongOf(l.dir, s.b) ? 0 : 1;
+          const ownAt = (end: 0 | 1, sense: 1 | -1) => ((f >= 0 ? 1 : -1) * sense > 0) === (end === lowEnd) ? -ot.tension : ot.compression;
+          const above = [arriving.get(`${s.id}:0`) ?? NO_VERTICAL, arriving.get(`${s.id}:1`) ?? NO_VERTICAL] as const;
+          const net = ([0, 1] as const).map((end) => ({ asStated: ownAt(end, 1) + above[end].asStated, reversed: ownAt(end, -1) + above[end].reversed }));
+          const lift = (v: SignedVertical) => Math.max(0, -v.asStated, -v.reversed);
+          const push = (v: SignedVertical) => Math.max(0, v.asStated, v.reversed);
+          const fromAbove = { tension: Math.max(lift(above[0]), lift(above[1])), compression: Math.max(push(above[0]), push(above[1])) };
+          demands.push({ segmentId: s.id, caseId: c.id, shear: v, unitShear: v / s.lengthMm, tension: Math.max(...net.map(lift)), compression: Math.max(...net.map(push)), fromAbove, overturning: ot.moment, resisting: ot.resisting });
+          // Each end's net force goes down, both ways at once.
           for (const end of [0, 1] as const) {
             const at = end === 0 ? s.a : s.b;
-            const own2 = above[end] ?? { tension: 0, compression: 0 };
-            const tension = ot.tension + own2.tension;
-            const compression = ot.compression + own2.compression;
+            const vertical = net[end] as SignedVertical;
+            const tension = lift(vertical);
+            const compression = push(vertical);
             let z = s.baseZ;
             let p = at;
             const from = `${s.id}:${end === 0 ? "start" : "end"}`;
@@ -542,9 +568,9 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
               const below = ends.find((e) => e.s.id !== s.id && e.s.counted && Math.hypot(e.at.x - p.x, e.at.y - p.y) <= CHORD_ALIGN_MM && z - e.s.topZ >= -PLAN_SLACK_MM && z - e.s.topZ <= LATERAL_FLOOR_ZONE_MM);
               if (below) {
                 const k = `${below.s.id}:${below.end}`;
-                const had = arriving.get(k) ?? { tension: 0, compression: 0 };
-                arriving.set(k, { tension: had.tension + tension, compression: had.compression + compression });
-                chords.push({ from, caseId: c.id, at: p, z, tension, compression, to: { kind: "segment", id: below.s.id } });
+                const had = arriving.get(k) ?? NO_VERTICAL;
+                arriving.set(k, { asStated: had.asStated + vertical.asStated, reversed: had.reversed + vertical.reversed });
+                chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "segment", id: below.s.id } });
                 break;
               }
               const wall = wallHits.find((w) => {
@@ -557,7 +583,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
                 return off <= w.half + PLAN_SLACK_MM && u >= -PLAN_SLACK_MM && u <= len + PLAN_SLACK_MM && z - w.topZ >= -PLAN_SLACK_MM && z - w.topZ <= LATERAL_FLOOR_ZONE_MM;
               });
               if (wall && hop < 5) {
-                chords.push({ from, caseId: c.id, at: p, z, tension, compression, to: { kind: "through_wall", id: wall.id } });
+                chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "through_wall", id: wall.id } });
                 dependsOn.add(wall.id);
                 once({ code: "chord-through-wall", severity: "warning", ids: [el.id, s.wallId, wall.id], message: `The chord at ${from} lands on wall ${wall.id} below, not on a shear wall segment's end: a post and a continuous tie are needed down through ${wall.id} (not designed).`, at: p, z });
                 z = wall.baseZ;
@@ -567,15 +593,15 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
               if (pads.length) {
                 for (const pad of pads) {
                   const fr = foundation(pad.id, c.id);
-                  fr.uplift = Math.max(fr.uplift, tension / pads.length);
-                  fr.compression = Math.max(fr.compression, compression / pads.length);
+                  fr.asStated += vertical.asStated / pads.length;
+                  fr.reversed += vertical.reversed / pads.length;
                   fr.from.add(from);
                   dependsOn.add(pad.id);
                 }
-                chords.push({ from, caseId: c.id, at: p, z, tension, compression, to: { kind: "foundation", id: pads.map((x) => x.id).join("/") } });
+                chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "foundation", id: pads.map((x) => x.id).join("/") } });
                 break;
               }
-              chords.push({ from, caseId: c.id, at: p, z, tension, compression, to: { kind: "missing", why: "nothing under the chord" } });
+              chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "missing", why: "nothing under the chord" } });
               if (tension > 0 || compression > 0) once({ code: "chord-discontinuous", severity: "error", ids: [el.id, s.wallId], message: `The chord at ${from} lands on nothing below (no segment end, wall or footing): its overturning force reaches nothing. Stack the shear walls, or add a post and a beam to carry it.`, at: p, z });
               break;
             }
@@ -660,13 +686,30 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     id: el.id, settings, codeOfRecord: { ok: codeOk, text: codeText }, cases,
     diaphragms: diaphragms.map((d) => ({ ...d, areaMm2: Math.round(solveArea(d.shape)) })),
     lines, segments, demands, lineResults, spans, chords,
-    foundations: [...foundationsMap.values()].map((f) => ({ ...f, from: [...f.from].sort() })).sort((a, b) => a.id.localeCompare(b.id) || a.caseId.localeCompare(b.caseId)),
+    foundations: [...foundationsMap.values()].map(({ asStated, reversed, from, ...f }) => ({ ...f, vertical: { asStated, reversed }, uplift: Math.max(0, -asStated, -reversed), compression: Math.max(0, asStated, reversed), from: [...from].sort() })).sort((a, b) => a.id.localeCompare(b.id) || a.caseId.localeCompare(b.caseId)),
     equilibrium, torsion, capacity, findings,
     signatures: { geometry, forces: forcesSig, capacities: capSig },
     review: { state, changed, by: rv?.by ?? null, date: rv?.date ?? null, source: rv?.source ?? null },
     complete: !findings.some((f) => f.severity === "error"),
     dependsOn: [...dependsOn].filter((id) => id !== el.id && elements[id]).sort(),
   };
+}
+
+const NO_VERTICAL: SignedVertical = { asStated: 0, reversed: 0 };
+
+/**
+ * How much of a line's counted length is under a diaphragm in plan, mm: its segments against the diaphragm's extent
+ * along the line (its outline less its holes), read at the line and OUTER_SLACK_MM each side of it, so a wall whose
+ * centreline is just past the slab's edge still holds it. Zero when the line is clear of the diaphragm or under a hole.
+ */
+export function lineUnder(line: Pick<LateralLine, "dir" | "position" | "segments">, d: Pick<LateralDiaphragm, "shape">): number {
+  const reads = [0, -OUTER_SLACK_MM, OUTER_SLACK_MM].map((dc) => extentAlong(d.shape, line.dir, line.position + dc));
+  let total = 0;
+  for (const s of line.segments) {
+    if (!s.counted) continue;
+    total += Math.max(0, ...reads.map((ext) => ext.reduce((t, [e0, e1]) => t + Math.max(0, Math.min(s.t1, e1 + PLAN_SLACK_MM) - Math.max(s.t0, e0 - PLAN_SLACK_MM)), 0)));
+  }
+  return total;
 }
 
 function solveArea(shape: DiaphragmShape): number {

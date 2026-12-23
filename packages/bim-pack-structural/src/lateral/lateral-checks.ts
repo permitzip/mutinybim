@@ -50,11 +50,17 @@ function runFor(severity: "error" | "warning", rule: string) {
 }
 
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => lateralSystemOf(model.elements, el)?.dependsOn ?? [];
+/**
+ * What a system's read reads, by kind: an edit to any of them (a new opening, a slab's hole, a footing, the ASCE 7
+ * record) reruns the checks on every lateral system, not only those near the edit. A record has no place in plan, and
+ * a new opening is not yet among the ids the last read named.
+ */
+const LATERAL_READS = ["wall", "opening", "slab", "architecture.roof", "determination", "component", "level"] as const;
 
 export const lateralPathRule = (pack: string): RuleDef => ({
   id: LATERAL_PATH_RULE_ID, version: 1, pack, severity: "error",
   title: "Lateral force that reaches no footing, a shear wall demand over its stated capacity, or a lateral system with no confirmed loading standard",
-  scope: "element", kinds: ["component"], dependencyIds,
+  scope: "element", kinds: ["component"], reads: LATERAL_READS, dependencyIds,
   limits: "Statics on the engineer's stated story forces, with the capacities the engineer states. It computes no wind or seismic force, and looks up no capacity, connector or coefficient.",
   run: runFor("error", LATERAL_PATH_RULE_ID),
 });
@@ -62,7 +68,7 @@ export const lateralPathRule = (pack: string): RuleDef => ({
 export const lateralReviewRule = (pack: string): RuleDef => ({
   id: LATERAL_REVIEW_RULE_ID, version: 1, pack, severity: "warning",
   title: "Lateral load path to review: a chord needing a post and tie, a missing hold-down, an unchecked demand, an uncounted segment or a stale review",
-  scope: "element", kinds: ["component"], dependencyIds,
+  scope: "element", kinds: ["component"], reads: LATERAL_READS, dependencyIds,
   limits: "The lateral system's own findings; it states nothing about strength beyond the stated capacities.",
   run: runFor("warning", LATERAL_REVIEW_RULE_ID),
 });
@@ -115,7 +121,7 @@ export const lateralClashRule = (pack: string): RuleDef => ({
   pairObstacles: { kinds: ["part", "component", "riser_segment"], paddingMm: 0 },
   severity: "error",
   title: "A duct, pipe or equipment through a shear wall's chord and hold-down",
-  scope: "element", kinds: ["component"], dependencyIds,
+  scope: "element", kinds: ["component"], reads: LATERAL_READS, dependencyIds,
   limits: "Each segment end that takes tension, as a double 2x end post from the segment's base to its top. Services only. Nothing is moved.",
   run: runClash,
 });

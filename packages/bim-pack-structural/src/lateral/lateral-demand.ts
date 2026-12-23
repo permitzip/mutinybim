@@ -3,17 +3,22 @@
 /**
  * Demands on a shear wall segment from its shear, kept apart from any capacity.
  *
- * Overturning of one full-height segment of length `b` and height `h` under
- * shear `V` at its top, with the chord forces at hold-downs `e` in from each
- * end (arm `d = b - 2e`):
+ * One full-height segment of length `b` and height `h`, shear `V` at its top,
+ * with its chords (hold-downs and end posts) at centroids `e` in from each end:
+ * the arm between them is `d = b - 2e`. The dead line load `w` on the segment,
+ * factored by the `f` the engineer states, acts at the segment's middle, which
+ * is `b/2 - e` from either chord. Moments about the compression chord give the
+ * tension, and about the tension chord the compression:
  *
- *   tension     T = (V·h - f·w·b²/2) / d, at least 0
- *   compression C = V·h / d
+ *   overturning  M = V·h
+ *   resisting    R = f·w·b·(b/2 - e)
+ *   tension      T = (M - R) / d, at least 0
+ *   compression  C = M / d
  *
- * where `w` is the dead line load on the segment and `f` the dead load factor
- * the engineer states (none: no dead load resists). The shear is reversible, so
- * each end takes T one way and C the other. Gravity compression in the chords
- * is not added here: the gravity transfer reports it.
+ * C is the overturning share only: the dead load's own compression in the
+ * chords is the gravity transfer's to report, so it is not added (or taken
+ * off) here. With e = 0 this is the familiar T = (V·h - f·w·b²/2) / b. The
+ * shear reverses, so each end takes T one way and C the other.
  */
 
 export interface OverturningInput {
@@ -37,7 +42,7 @@ export function segmentOverturning(i: OverturningInput): Overturning {
   const arm = i.lengthMm - 2 * i.offsetMm;
   if (!(arm > 0)) return { ok: false, why: "the stated hold-down offset, taken in from each end, leaves no arm on this segment" };
   const moment = Math.abs(i.shear) * i.heightMm;
-  const resisting = i.deadFactor * i.deadLine * i.lengthMm * (i.lengthMm / 2);
+  const resisting = i.deadFactor * i.deadLine * i.lengthMm * (i.lengthMm / 2 - i.offsetMm);
   return { ok: true, moment, resisting, arm, tension: Math.max(0, (moment - resisting) / arm), compression: moment / arm };
 }
 

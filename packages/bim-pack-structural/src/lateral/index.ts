@@ -7,8 +7,8 @@ export {
   type LateralBasis, type LateralDiaphragmSpec, type LateralLineSpec, type LateralOptions, type LateralReview, type LateralSettings, type LateralSystemInput, type LateralWallType,
 } from "./lateral-settings";
 export {
-  CHORD_ALIGN_MM, LATERAL_FLOOR_ZONE_MM, lateralSystemOf, lateralSystemPlacement, lateralSystems,
-  type CapacityCheck, type CaseEquilibrium, type ChordPath, type FoundationReaction, type ForceKind, type LateralCase, type LateralDiaphragm, type LateralFinding, type LateralLine, type LateralSegment, type LateralSystemRead, type LineCaseResult, type SegmentDemand,
+  CHORD_ALIGN_MM, LATERAL_FLOOR_ZONE_MM, lateralSystemOf, lateralSystemPlacement, lateralSystems, lineUnder,
+  type CapacityCheck, type CaseEquilibrium, type ChordPath, type FoundationReaction, type ForceKind, type LateralCase, type LateralDiaphragm, type LateralFinding, type LateralLine, type LateralSegment, type LateralSystemRead, type LineCaseResult, type SegmentDemand, type SignedVertical,
 } from "./lateral-from-model";
 export { LATERAL_CLASH_RULE_ID, LATERAL_PATH_RULE_ID, LATERAL_REVIEW_RULE_ID } from "./lateral-checks";
 export { holdDownsOf, LATERAL_SYSTEM_BODY, LATERAL_SYSTEM_PLAN_GRAPHICS } from "./lateral-views";

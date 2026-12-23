@@ -51,9 +51,10 @@ export interface LateralSystemInfo {
   readonly holdDowns: readonly { readonly segment: string; readonly end: "start" | "end"; readonly tension: Measure }[];
   readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly to: string }[];
   readonly collectors: readonly { readonly line: string; readonly case: string; readonly force: Measure | null }[];
-  readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly span: string }[];
+  readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly at: Measure; readonly span: string }[];
   readonly torsion: readonly { readonly diaphragm: string; readonly case: string; readonly rigidityX: Measure | null; readonly rigidityY: Measure | null }[];
-  readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
+  /** Each footing's reaction in a case, all its chords at once: shear and vertical (compression positive) as the case is stated, the vertical with the case reversed, and the envelope. */
+  readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly vertical: { readonly asStated: Measure; readonly reversed: Measure }; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
   readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure }[];
   readonly capacity: readonly { readonly check: string; readonly at: string; readonly kind: string; readonly demand: number; readonly capacity: number | null; readonly unit: string; readonly ratio: number | null; readonly status: string; readonly source: string | null }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
@@ -83,9 +84,9 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
     holdDowns: holdDownsOf(r).map((h) => ({ segment: h.segmentId, end: h.end, tension: force(h.tension) })),
     chords: r.chords.map((c) => ({ from: c.from, case: c.caseId, tension: force(c.tension), compression: force(c.compression), to: c.to.kind === "missing" ? `nothing: ${c.to.why}` : `${c.to.kind} ${c.to.id}` })),
     collectors: r.lineResults.map((x) => ({ line: x.lineId, case: x.caseId, force: x.collector ? force(x.collector.force) : null })),
-    diaphragms: r.spans.map((s) => ({ id: s.diaphragmId, case: s.caseId, chord: force(s.chord), span: `${s.from ?? "edge"} to ${s.to ?? "edge"}` })),
+    diaphragms: r.spans.map((s) => ({ id: s.diaphragmId, case: s.caseId, chord: force(s.chord), at: measure("length", s.at, "mm"), span: `${s.from ?? "edge"} to ${s.to ?? "edge"}` })),
     torsion: r.torsion.map((t) => ({ diaphragm: t.diaphragmId, case: t.caseId, rigidityX: t.rigidity?.x != null ? length(t.rigidity.x) : null, rigidityY: t.rigidity?.y != null ? length(t.rigidity.y) : null })),
-    foundations: r.foundations.map((f) => ({ id: f.id, case: f.caseId, shearX: force(f.shearX), shearY: force(f.shearY), uplift: force(f.uplift), compression: force(f.compression), from: f.from })),
+    foundations: r.foundations.map((f) => ({ id: f.id, case: f.caseId, shearX: force(f.shearX), shearY: force(f.shearY), vertical: { asStated: force(f.vertical.asStated), reversed: force(f.vertical.reversed) }, uplift: force(f.uplift), compression: force(f.compression), from: f.from })),
     equilibrium: r.equilibrium.map((e) => ({ case: e.caseId, applied: force(e.applied), atFoundations: force(e.atFoundations), unresolved: force(e.unresolved), residual: force(e.residual), across: force(e.across) })),
     capacity: r.capacity.map((c) => ({ check: c.what, at: c.subject, kind: c.kind, demand: Math.round(c.demand * 10) / 10, capacity: c.capacity, unit: c.unit, ratio: c.ratio === null ? null : Math.round(c.ratio * 1000) / 1000, status: c.status, source: c.source })),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
