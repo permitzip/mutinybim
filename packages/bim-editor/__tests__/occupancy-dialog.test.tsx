@@ -75,6 +75,30 @@ describe('people in a space', () => {
     expect(command && withUpgradePolicy(() => true, () => executeCommand(m, command)).ok).toBe(true)
   })
 
+  const approved = { ...BASIS, reference: 'Letter 4', approval: { status: 'approved', by: 'Code official', date: '2026-03-02' } } as const
+
+  it('requires a new reason and approval when the design count changes', () => {
+    const { submit, dialog } = open(model(gym({ occupants: 12, occupantsBasis: approved })))
+    fireEvent.change(dialog.getByLabelText('Design count'), { target: { value: '8' } })
+    expect(dialog.getByText('Fewer people than the table needs approval.')).toBeTruthy()
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(submit).not.toHaveBeenCalled()
+    const justification = 'Eight fixed places'
+    fireEvent.change(dialog.getByLabelText('Justification'), { target: { value: justification } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(submit).toHaveBeenCalledWith({
+      type: 'edit_space', spaceId: 'gym', occupants: 8,
+      occupantsBasis: { source: 'owner_count', justification, approval: { status: 'required' } },
+    }, 'Set occupants')
+  })
+
+  it('keeps the reason and approval when only the count formatting changes', () => {
+    const { submit, dialog } = open(model(gym({ occupants: 12, occupantsBasis: approved })))
+    fireEvent.change(dialog.getByLabelText('Design count'), { target: { value: '012' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(submit).toHaveBeenCalledWith({ type: 'edit_space', spaceId: 'gym', occupants: 12, occupantsBasis: approved }, 'Set occupants')
+  })
+
   it('goes back to the table count', () => {
     const { submit, dialog } = open(model(gym({ occupants: 12, occupantsBasis: BASIS })))
     fireEvent.click(dialog.getByRole('button', { name: 'Use the table count' }))

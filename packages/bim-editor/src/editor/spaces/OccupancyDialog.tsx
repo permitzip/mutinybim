@@ -49,6 +49,16 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
   const [draft, setDraft] = useState<OccupancyDraft>(() => occupancyDraft(o))
   const [error, setError] = useState<string | null>(null)
   const set = (patch: Partial<OccupancyDraft>) => setDraft((d) => ({ ...d, ...patch }))
+  const setPeople = (people: string) => {
+    const nextCount = Number(people)
+    if (people.trim() && draft.people.trim() && nextCount === Number(draft.people)) {
+      set({ people })
+      return
+    }
+    // The justification and approval apply only to the count they were given for.
+    const approval = o.tablePeople !== null && nextCount < o.tablePeople ? 'required' : 'not_required'
+    set({ people, justification: '', reference: '', approval, by: '', date: '' })
+  }
   const disabled = editReason !== null
   const save = (command: Command | string, label: string) => {
     const refused = typeof command === 'string' ? command : submit(command, label)
@@ -87,7 +97,7 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
         <div className="grid grid-cols-2 gap-3">
           <Field>
             <FieldLabel htmlFor="occupancy-people">Design count</FieldLabel>
-            <Input id="occupancy-people" inputMode="numeric" className="tabular-nums" value={draft.people} disabled={disabled} onChange={(e) => set({ people: e.target.value })} />
+            <Input id="occupancy-people" inputMode="numeric" className="tabular-nums" value={draft.people} disabled={disabled} onChange={(e) => setPeople(e.target.value)} />
           </Field>
           <Field>
             <FieldLabel htmlFor="occupancy-source">Source</FieldLabel>
