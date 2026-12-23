@@ -664,13 +664,13 @@ export default defineScript({
 
 ## rendering.walkthroughPreset
 
-Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.
+Creates a saved realistic eye-level walkthrough 3D view centered inside a room or space (default 1.68 m eye height) ready for first-person Game Walk. For Walk together, give each person a separate saved view using opposite startOffset distances [east, north]. Check for obstacles. Each person opts into live avatars in Walk on the same branch. Optional walkProfile sets probe bands above the floor and a maximum step. Samples can miss thin obstacles.
 
 ```ts
 walkthroughPreset(ctx: ScriptContext, spec: RenderingWalkthroughPresetSpec): string
 ```
 
-Topics: rendering, walkthrough, game walk, low body, walk profile, probe bands, step height, walkProfile, maxStep, first-person, camera, interior, realistic
+Topics: rendering, walkthrough, game walk, walk together, shared walk, multiplayer, avatars, startOffset, low body, walk profile, probe bands, step height, walkProfile, maxStep, first-person, camera, interior, realistic
 
 <details><summary>Example script</summary>
 
@@ -688,9 +688,10 @@ export default defineScript({
       roomId,
       eyeHeight: units.m(1.2),
       walkProfile: { bands: [units.mm(50), units.mm(740)], maxStep: units.mm(13) },
-      lookDirectionDeg: 35,
+      startOffset: [units.m(-2), units.m(0)], lookDirectionDeg: 0,
     });
-    ctx.report("Walkthrough view", { viewId });
+    const partner = rendering.walkthroughPreset(ctx, { roomId, name: "Walkthrough east", startOffset: [units.m(2), units.m(0)], lookDirectionDeg: 180 });
+    ctx.report("Walk together", { viewId, partner });
   },
 });
 ```

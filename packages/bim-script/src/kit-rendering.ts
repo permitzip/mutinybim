@@ -388,6 +388,8 @@ export interface RealisticViewSpec {
 
 /** Eye-level walkthrough camera preset centered inside a room or space. */
 export interface WalkthroughPresetSpec {
+  /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
+  readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
   readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   /** Optional explicit view id; generated deterministically via `ctx.id("view3d")` when omitted. */
@@ -1117,6 +1119,7 @@ const WALK_PROFILE_OPTIONS = knownOptionKeys<NonNullable<WalkthroughPresetSpec["
 });
 
 const WALKTHROUGH_PRESET_OPTIONS = knownOptionKeys<WalkthroughPresetSpec>({
+  startOffset: true,
   walkProfile: true,
   id: true,
   roomId: true,
@@ -2014,7 +2017,19 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           `Room/space "${roomOrSpaceLabel(targetEl)}" (${targetEl.id}) has no floor outline polygon to place a walkthrough camera inside.`,
         );
       }
-      const center = polygonInteriorCenter(outline);
+      let center = polygonInteriorCenter(outline);
+      if (spec.startOffset !== undefined) {
+        if (!Array.isArray(spec.startOffset) || spec.startOffset.length !== 2) {
+          throw new ScriptRunError("Give startOffset as two distances east and north of the room center.");
+        }
+        center = {
+          x: center.x + mm(spec.startOffset[0], "walkthroughPreset east offset"),
+          y: center.y + mm(spec.startOffset[1], "walkthroughPreset north offset"),
+        };
+        if (!containsPoint(outline, center)) {
+          throw new ScriptRunError("The walkthrough start falls outside the room. Reduce startOffset or choose a different room.");
+        }
+      }
       const bounds = boxOf(outline);
       const spanMm = Math.hypot(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
       const lookDistMm = Math.max(1500, Math.min(10_000, spanMm * 0.45));
