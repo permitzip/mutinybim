@@ -98,6 +98,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tapered-loft-clash", title: "Check a tapered loft inside its bounding box", fixture: "showcase",
     builds: "On G-909 the tapered transition TR-1 intersects only one of two probes inside its feature box. Preview the hard clashes and discard the probes.",
     topics: ["tapered loft", "loft envelopes", "feature boxes", "clash report", "checks.clashes", "checks.clashReport", "G-909"] },
+  { name: "hollow-part-clash", title: "Check a pipe through a part's opening", fixture: "showcase",
+    builds: "On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.",
+    topics: ["hollow part", "opening in a part", "cut", "modeled parts", "solid", "mesh hulls", "feature boxes", "clash report", "checks.clashReport", "G-909"] },
   { name: "offset-loft-clash", title: "Check a sloping bar over a sleeper", fixture: "showcase",
     builds: "On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.",
     topics: ["offset loft", "sloping bar", "clash report", "checks.clashReport", "PartBuilder.loft", "G-909"] },
@@ -118,6 +121,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "school-ventilation", title: "School rooms by space use", fixture: "showcase",
     builds: "Lists the Education space uses with their people, outdoor air, exhaust and code citation from building.spaceUses, draws the three school rooms of sheet M-306 (classroom for ages 5 to 8, art room, gym) on one rooftop unit, reads the recirculation check for the art room with mechanical.ventilationMultiZone, then raises exhaust fan EF-S1 from 700 to 900 cfm so the air that can return falls from 10.8% to 8.1% of the unit's supply.",
     topics: ["space use", "space uses", "school", "K-8", "classroom", "art room", "art classroom", "science lab", "gym", "locker room", "IMC Table 403.3.1.1", "outdoor air", "exhaust rate", "recirculation", "note g", "ventilation", "building.spaceUses", "mechanical.ventilationMultiZone", "M-306"] },
+  { name: "room-occupancy-basis", title: "Occupant counts beside the code table's",
+    builds: "Draws three rooms on one rooftop unit: an office at the table's count, a classroom where the owner expects more people than the table, and a 5,000 sq ft gym where the owner limits classes to 12 people against the table's 35, each override with its source and justification. Reads both counts, the reason and what still needs approval with building.occupancy, then stores the gym's Ez for heating and the unit's occupant diversity with their reasons and reads the system outdoor air.",
+    topics: ["occupancy", "occupant count", "occupant density", "table count", "owner count", "override", "justification", "approval", "IMC 403.3.1.1", "gym", "Ez", "occupant diversity", "outdoor air", "ventilation", "building.occupancy", "building.editSpace", "mechanical.setAirDistribution", "mechanical.setOccupantDiversity", "mechanical.ventilationMultiZone"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -245,8 +251,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Preview one water pipe through S-101 pad F2B and one below it. Only the first pipe should clash. Discard the trial pipes.",
     topics: ["footing clash", "pipe through footing", "pipe below footing", "pad clash", "foundation clash", "S-101", "F2B", "checks.clashReport"] },
   { name: "plan-visibility-explainer", title: "Why a plan draws what it draws",
-    builds: "Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result.",
-    topics: ["plan visibility", "view range", "foundation plan", "roof bracing on foundation plan", "tags on hidden elements", "annotation visibility", "view top", "cut height", "documents.planVisibility", "documents.planView", "why is it drawn", "discipline halftone"] },
+    builds: "Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result. A power plan of the same bay leaves the raised brace out because it is above the 4 ft cut, and the report says how to show it.",
+    topics: ["plan visibility", "view range", "foundation plan", "roof bracing on foundation plan", "tags on hidden elements", "annotation visibility", "view top", "cut height", "documents.planVisibility", "documents.planView", "why is it drawn", "discipline halftone", "overhead framing", "beams above the cut", "showReferenceDisciplines"] },
   { name: "footing-concrete-volume", title: "Footing concrete volume",
     builds: "Draws a 5 x 5 ft pad footing 24 in. thick, a 30 ft strip footing 2 ft wide and 12 in. thick (classId struct.footing) and a strip footing with no thickness, then puts a footing concrete schedule (thickness and qto.volume on struct.footing, in cubic yards, with a total) in the model and reads it back. Every footing is drawn and measured from its stated thickness; a pad without one assumes 18 in.; the strip footing with none has no body and a blank volume, not zero. A footing imported from IFC comes in with its file's depth as its thickness.",
     topics: ["footing", "strip footing", "wall footing", "pad footing", "concrete volume", "cubic yards", "CY", "qto.volume", "footing schedule", "struct.footing", "struct.footing_thickness_mm", "footing thickness", "imported footing", "IFC footing", "IfcFooting", "takeoff", "building.footing", "documents.schedule", "scheduleRows"] },
@@ -345,6 +351,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "inverse-trig-part-formulas", title: "Inverse trig part formulas",
     builds: "Two formula-driven angle markers share y = 1 and the same asin/acos inputs; x = 1 and x = -1 show the two atan2 quadrants. Their schedule reads evaluated atan2, asin, acos and atan parameters.",
     topics: ["parts", "formula", "inverse trig", "asin", "acos", "atan", "atan2", "angle"] },
+  { name: "type-change-impact", title: "What a part type change reaches",
+    builds: "Two unit heaters share a type whose airflow drives their discharge flow. Before the type's airflow is raised, it lists both heaters and what each would read differently.",
+    topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
@@ -632,6 +641,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
   },
   {
+    name: "repeating-assembly",
+    title: "Slatted soffit takeoff",
+    builds: "Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.",
+    topics: ["repeating assembly", "quantity takeoff", "slats", "pitch", "stock pieces", "waste allowance"],
+  },
+  {
     name: "sized-delta-pricing",
     title: "Price a sized change order line",
     builds: "Prices a 40 ft change using its explicit code and reports an ambiguous legacy row as unpriced.",
@@ -777,6 +792,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Which branches have a pending merge",
     builds: "Lists visible branches, pending proposals and partial merges. An approved proposal can still be open. Check Merges in the editor for decisions. Changes nothing.",
     topics: ["branch", "branches", "merge proposal", "awaiting approval", "pending merge", "did it merge", "lost branch", "branch status", "merged branch", "closed branch", "hosted branch"],
+  },
+  {
+    name: "branch-messages",
+    title: "Messages between branches",
+    builds: "Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.",
+    topics: ["branch", "message", "question", "rfi", "reply", "handoff", "other agent", "agent communication", "coordination", "askOf"],
   },
   {
     name: "branch-merge-into",
@@ -1303,6 +1324,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["packaged rooftop unit", "RTU", "equipment selection", "capacity table", "expanded performance data", "psychrometrics", "mixed air", "entering wet bulb", "sensible capacity", "latent capacity", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "humidity setpoint", "humidistat", "two-stage", "EnergyPlus", "Coil:Cooling:DX", "undersized unit", "coolingCapacityTables", "selectUnit", "airside schematic", "unit schematic", "air states", "state points", "unitAirPath", "M-312"],
   },
   {
+    name: "indoor-air-quality",
+    title: "Less outdoor air, tested by contaminant balance",
+    builds: "Two classrooms on one unit need 666 cfm of outdoor air by IMC 403.3; the design proposes 333. Works out each contaminant in each room (mechanical.indoorAirQuality) with a made-up sorbent bed that has test data, then with an ionizer that only claims to remove them. Reports IMC 403.2's equivalence test and the ASHRAE 62.1-2025 IAQ procedure apart, the least outdoor air and what sets it, and how far CO2 rises. Saves the design and prints the inputs, balance and tests on three sheets. Give unit_id to use a unit in the model.",
+    topics: ["indoor air quality", "IAQ", "IAQ procedure", "ASHRAE 62.1", "IMC 403.2", "engineered ventilation", "outdoor air", "contaminant", "mass balance", "formaldehyde", "CO2", "air cleaner", "ionizer", "sorbent bed", "indoorAirQuality", "saveIndoorAirQualityDesign", "M-314"],
+  },
+  {
     name: "hvac-energy-code-check",
     title: "Rooftop units checked against the energy code",
     builds: "Four synthetic rooftop units on a roof in climate zone 4A: a 4 ton size, the same unit at 5 tons, a 7.5 ton size with every option and one with only nominal tons. Checks each against IECC 2021 C403 (mechanical.energyCodeCheck) and prints three tables on a sheet: provisions by unit, open items, and the values to type into COMcheck by hand. Going from 4 to 5 tons brings in an economizer, relief air and demand control ventilation.",
@@ -1313,6 +1340,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "A place's amendments to the energy code",
     builds: "Saves a made-up city's amendments to IECC 2021 C403 as data (mechanical.saveEnergyCode): a lower economizer limit, and a new provision that reads a parameter of its own from the unit. Checks one synthetic 4 ton rooftop unit under the edition and under the city's code, reports which answers change and why, and prints the amended check on a sheet with each local change noted.",
     topics: ["energy code", "local amendment", "state amendment", "code edition", "jurisdiction", "custom rule", "custom provision", "energyCode", "saveEnergyCode", "energyCodeCheck", "IECC", "C403", "ASHRAE 90.1", "Title 24", "code as data", "economizer", "M-313"],
+  },
+  {
+    name: "co2-outdoor-air-control",
+    title: "A rooftop unit that sets its outdoor air from CO2",
+    builds: "A gym and an office on one synthetic 5 ton rooftop unit whose type says how it controls outdoor air (PartBuilder.ventilationControl): a linear reset on its return air CO2 sensor. Compiles CO2 and that control for EnergyPlus (thermal.compileEpJson with ventilation), reports the least and most airflow with where each was read, queues the run and a trial on the occupancy schedule, and places two charts that fill in when a run is saved: the sensor against the most crowded room, and outdoor air against what the rooms need.",
+    topics: ["CO2", "carbon dioxide", "demand control ventilation", "DCV", "return air sensor", "room sensor", "outdoor air reset", "indoor air quality procedure", "IAQ procedure", "contaminant", "formaldehyde", "ventilation", "gym", "EnergyPlus", "ZoneAirContaminantBalance", "Controller:MechanicalVentilation", "ventilationControl", "ventilationResult", "M-614", "BA-106"],
   },
   {
     name: "return-plenum",
@@ -1505,6 +1538,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Wall layers in an enlarged plan and section",
     builds: "A cavity wall corner with a window whose brick, cavity, insulation and block print as separate layers in a 1:20 plan and wall section at fine detail, with the exterior side that says which way the layers run.",
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
+  },
+  {
+    name: "wall-stud-space",
+    title: "Posts and pipes inside a stud wall",
+    builds: "A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.",
+    topics: ["stud wall", "stud space", "studSpace", "pipe in wall", "pipe inside a stud wall", "post in wall", "header in wall", "built-up post", "recessed box", "washer box", "in-wall piping", "clash with its own wall", "false clash", "clash-hard", "struct.member_clash", "layer set", "framing"],
   },
   {
     name: "raise-walls-to-slab",
@@ -1756,8 +1795,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash"],
+    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. A box set 5 mm too far in is a hard clash that says how far it stands past its pocket, until it is seated on the face again. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash", "past its pocket", "box too deep", "seat on the face"],
   },
   {
     name: "window-trim-on-wall-face",
@@ -1828,8 +1867,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "printed-3d-floors",
     title: "Printed 3D views of floors, roofs and ceilings",
-    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.",
-    topics: ["3d view", "printed 3d view", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
+    builds: "Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.",
+    topics: ["3d view", "printed 3d view", "wall seam", "line above door", "gable wall", "hidden line", "hidden lines", "floor", "slab", "floor opening", "stair hole", "roof", "gable roof", "ceiling", "section box", "cut from above", "render view", "construction documents"],
   },
   {
     name: "hide-linked-elements",

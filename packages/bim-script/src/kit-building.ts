@@ -54,6 +54,7 @@ import {
   elementTypeValue,
   elementValueSource,
   elementsOfKind,
+  occupancyOf,
   executeCommand,
   extractModelAnalyticalBoundaries,
   extractSpaceAnalyticalBoundaries,
@@ -68,6 +69,7 @@ import {
   loadPointQuantities,
   loadTemplates as readLoadTemplates,
   loadValueOf,
+  isStudSpaceLayer,
   layerSetIn,
   layerSetOf,
   layerToleranceMm,
@@ -130,7 +132,9 @@ import {
   type NativeSubsystemRecipe,
   type ParsedThermalValue,
   type PartHost,
+  type OccupantsBasis,
   type PinnedSpaceUse,
+  type SpaceOccupancy,
   type QuantityBag,
   type SiteCrs,
   type SiteLinearUnit,
@@ -1160,6 +1164,8 @@ export interface SpaceSpec {
   readonly outline?: readonly PlanPoint[];
   readonly ceilingHeight?: Measure;
   readonly occupants?: number;
+  /** Why `occupants` stands instead of the use's table count: who said so, the reason, and any approval. */
+  readonly occupantsBasis?: OccupantsBasis;
   /** Built-in/pack space-use id (`"office_space"`, `"conference_meeting"`, …) or explicit `PinnedSpaceUse`. */
   readonly use?: SpaceUseInput;
   readonly id?: string;
@@ -1215,6 +1221,11 @@ export interface SpaceEditSpec {
   readonly use?: SpaceUseInput | null;
   /** Explicit occupant count, or `null` to fall back to the space use's default density. */
   readonly occupants?: number | null;
+  /**
+   * Why the typed count stands: its source, the justification, where it is written down, and any approval. `null` clears
+   * it. A new count without one drops the old reason, and clearing the count clears both.
+   */
+  readonly occupantsBasis?: OccupantsBasis | null;
   readonly ceilingHeight?: Measure | null;
   readonly slabToSlab?: Measure | null;
   readonly note?: string | null;
@@ -1239,6 +1250,8 @@ export interface SpaceInWallsSpec {
   readonly use?: SpaceUseInput;
   /** Explicit occupant count override (applied right after tracing the walls). */
   readonly occupants?: number;
+  /** Why `occupants` stands instead of the use's table count. */
+  readonly occupantsBasis?: OccupantsBasis;
   readonly id?: string;
 }
 
@@ -1418,7 +1431,7 @@ const TRIM_PROFILE_OPTIONS = knownOptionKeys<{ readonly projection?: Measure; re
 
 /** Compile-time checked option allow-lists so misspelled keys in variable/spread specs fail loudly. */
 const LEVEL_OPTIONS = knownOptionKeys<LevelSpec>({ name: true, elevation: true, buildingStory: true, id: true });
-const SPACE_IN_WALLS_OPTIONS = knownOptionKeys<SpaceInWallsSpec>({ level: true, inside: true, number: true, name: true, use: true, occupants: true, id: true });
+const SPACE_IN_WALLS_OPTIONS = knownOptionKeys<SpaceInWallsSpec>({ level: true, inside: true, number: true, name: true, use: true, occupants: true, occupantsBasis: true, id: true });
 const CHAIN_OPTIONS = knownOptionKeys<ChainSpec>({ level: true, points: true, closed: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const WALL_OPTIONS = knownOptionKeys<WallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, classId: true, values: true, label: true, id: true });
 const STRUCTURAL_WALL_OPTIONS = knownOptionKeys<StructuralWallSpec>({ level: true, from: true, to: true, typeId: true, thickness: true, height: true, top: true, base: true, topLevel: true, topOffset: true, material: true, values: true, label: true, id: true, kind: true, mark: true, fc: true, reinforcementNotes: true });
@@ -1965,8 +1978,13 @@ export const building = {
       ...(use ? { use } : {}),
     };
     ctx.edit(command);
-    if (spec.occupants !== undefined) {
-      ctx.edit({ type: "edit_space", spaceId: command.spaceId, occupants: spec.occupants });
+    if (spec.occupants !== undefined || spec.occupantsBasis !== undefined) {
+      ctx.edit({
+        type: "edit_space",
+        spaceId: command.spaceId,
+        ...(spec.occupants !== undefined ? { occupants: spec.occupants } : {}),
+        ...(spec.occupantsBasis !== undefined ? { occupantsBasis: spec.occupantsBasis } : {}),
+      });
     }
     return command.spaceId;
   },
@@ -3636,7 +3654,7 @@ export const building = {
         name: set.name ?? null,
         layers: set.layers.map((l) => {
           const material = materialIn(model.elements, l.materialId);
-          return { materialId: l.materialId, material: material?.name ?? null, color: material?.color ?? null, opacity: material ? (material.opacity ?? 1) : null, thicknessMm: l.thicknessMm, function: l.function ?? null };
+          return { materialId: l.materialId, material: material?.name ?? null, color: material?.color ?? null, opacity: material ? (material.opacity ?? 1) : null, thicknessMm: l.thicknessMm, function: l.function ?? null, studSpace: isStudSpaceLayer(model.elements, l) };
         }),
         exteriorSide: side === "left" || side === "right" ? side : null,
         totalMm,
@@ -3946,6 +3964,19 @@ export const building = {
       }),
     );
   },
+  /**
+   * Each space's people: the table's count for its use beside the design count, whether the design count is above or
+   * below, why, and whether approval is still needed. Give ids, or none for every space the script read.
+   */
+  occupancy(ctx: ScriptContext, spaces?: readonly string[]): readonly SpaceOccupancy[] {
+    return onWorking(ctx, "building.occupancy", ({ elements }) =>
+      (spaces ?? elementsOfKind(elements, "space").map((s) => s.id)).map((id) => {
+        const occupancy = occupancyOf(elements, id);
+        if (!occupancy) throw new ScriptRunError(`building.occupancy: "${id}" isn't a space this script read. Add "space" to reads.kinds, or check the id.`);
+        return occupancy;
+      }),
+    );
+  },
   /** A space (room) on a level, with its number, name, optional space use and occupants; returns its id. */
   space(ctx: ScriptContext, spec: SpaceSpec): string {
     const spaceId = spec.id ?? ctx.id("space");
@@ -3958,6 +3989,7 @@ export const building = {
       ...(spec.outline ? { outline: spec.outline.map((p, i) => planMm(p, `Outline point ${i + 1}`)) } : {}),
       ...(spec.ceilingHeight ? { ceilingHeightMm: mm(spec.ceilingHeight, "Ceiling height") } : {}),
       ...(spec.occupants !== undefined ? { occupants: spec.occupants } : {}),
+      ...(spec.occupantsBasis !== undefined ? { occupantsBasis: spec.occupantsBasis } : {}),
       ...(use ? { use } : {}),
     };
     ctx.edit({ type: "create_space", spaces: [space] });
@@ -4085,6 +4117,7 @@ export const building = {
       ...(changes.outline !== undefined ? { outline: changes.outline.map((p, i) => planMm(p, `Outline point ${i + 1}`)) } : {}),
       ...(use !== undefined ? { use } : {}),
       ...(changes.occupants !== undefined ? { occupants: changes.occupants } : {}),
+      ...(changes.occupantsBasis !== undefined ? { occupantsBasis: changes.occupantsBasis } : {}),
       ...(changes.ceilingHeight !== undefined ? { ceilingHeightMm: changes.ceilingHeight === null ? null : mm(changes.ceilingHeight, "Ceiling height") } : {}),
       ...(changes.slabToSlab !== undefined ? { slabToSlabMm: changes.slabToSlab === null ? null : mm(changes.slabToSlab, "Slab to slab") } : {}),
       ...(changes.note !== undefined ? { note: changes.note } : {}),
@@ -4639,6 +4672,8 @@ export interface ElementLayers {
     readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
+    /** Studs with space between them, where the clash checks let a post, pipe or box that fits stand. */
+    readonly studSpace: boolean;
   }[];
   /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
   readonly exteriorSide: "left" | "right" | null;
