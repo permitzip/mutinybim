@@ -108,12 +108,33 @@ function liftGate(): PartTypeDefinition {
     [{ id: "gate", name: "Gate", trigger: "signal", signal: "link", seconds: 1.5, states: [{ name: "Shut", values: { raise: 0 } }, { name: "Open", values: { raise: 2300 } }] }]);
 }
 
-/** G-441: four parts to use while walking, away from the building and hidden everywhere but here. */
+/** A door's frame, levers and push plate as a part of their own, the way many models keep them: the door opens through them, and they swing with it. */
+function doorHardware(): PartTypeDefinition {
+  const lever = (id: string, v0: number, v1: number): Piece => ({ id, plan: [300, v0, 420, v1], z: [980, 1005], material: STEEL });
+  return partDefinition("Play yard", {
+    typeName: "Door frame and hardware", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [],
+    tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "playable-parts-1" },
+    model: {
+      schema: 3, id: "door_frame_and_hardware", referencePlanes: [], symbols: [], planDisplay: "model", types: [], bodies: [], joints: [], closures: [],
+      ...pieces([
+        { id: "left", plan: [-507, -110, -457, 110], z: [0, 2184], material: STEEL },
+        { id: "right", plan: [457, -110, 507, 110], z: [0, 2184], material: STEEL },
+        { id: "head", plan: [-457, -110, 457, 110], z: [2134, 2184], material: STEEL },
+        lever("lever_in", 30, 70), lever("lever_out", -70, -30),
+        { id: "plate", plan: [340, -30, 400, 30], z: [900, 1100], material: STEEL },
+      ]),
+    },
+  });
+}
+
+/** G-441: four parts to use while walking, and a door, away from the building and hidden everywhere but here. */
 export function showcasePlayablePartsSheet(): readonly Command[] {
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
   const place = (id: string, partType: PartTypeDefinition, x: number, y: number, mark: string, more: { readonly rotationDeg?: number; readonly values?: Record<string, string> } = {}): Command =>
     ({ type: "place_part", partId: `showcase-play-${id}`, typeId: `showcase-play-${id}-type`, partType, levelId: "L1", position: at(x, y), mark, ...more });
   const floorId = "showcase-play-floor";
+  const wallId = "showcase-play-wall";
+  const doorId = "showcase-play-door";
   return [
     { type: "create_group", groupId, name: "G-441 Parts to use while walking", description: "Synthetic play yard; show on its own views only.", defaultVisibility: "hide" },
     { type: "create_element", elementId: floorId, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(-3000, -3500), at(9000, -3500), at(9000, 6000), at(-3000, 6000)] }, size: { thicknessMm: 150 } },
@@ -121,7 +142,10 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
     place("panel", panelboard(), 3000, 4500, "PLAY-2", { rotationDeg: 180 }),
     place("button", pushButton(), 4400, 1200, "PLAY-3", { values: { link: "yard gate" } }),
     place("gate", liftGate(), 6200, 3000, "PLAY-4", { values: { link: "yard gate" } }),
-    { type: "assign_elements_to_group", groupId, ids: [floorId, ...["trampoline", "panel", "button", "gate"].map((id) => `showcase-play-${id}`)] },
+    { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(8000, -3000), end: at(8000, 500) }, size: { heightMm: 2700, thicknessMm: 150 } },
+    { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1750, side: 1, mark: "PLAY-5", size: { widthMm: 914, heightMm: 2134 } },
+    place("hardware", doorHardware(), 8000, -1250, "PLAY-5H", { rotationDeg: 90 }),
+    { type: "assign_elements_to_group", groupId, ids: [floorId, wallId, doorId, ...["trampoline", "panel", "button", "gate", "hardware"].map((id) => `showcase-play-${id}`)] },
     { type: "create_view", viewId: walkId, name: "Parts to use while walking", viewType: "three_d", props: { ...show, visualStyle: "shaded_edges", projection: "perspective", detailLevel: "fine" } },
     {
       type: "set_3d_view_camera", viewId: walkId,
@@ -137,7 +161,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g441-playable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC PLAY YARD", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction." }] },
+        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Door PLAY-5 opens with its frame and levers, which are a part of their own. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g441-walk", sheetId, viewId: walkId, center: { x: 106, y: 145 }, scale: 96 },

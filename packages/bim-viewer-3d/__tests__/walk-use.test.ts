@@ -9,7 +9,7 @@ const camera = new THREE.PerspectiveCamera(60, 1.6, .01, 100);
 camera.position.y = 1.6;
 camera.updateMatrixWorld();
 const fixture: WalkTarget = {
-  id: asElementId("door"), kind: "door", mark: "D", visible: () => true,
+  id: asElementId("door"), kind: "door", mark: "D", standoff: .25, visible: () => true,
   point: new THREE.Vector3(0, 1.3, -1.4),
 };
 
@@ -21,6 +21,13 @@ it("narrows use to visible fixtures in front, within reach and on the same floor
   const off = [[0, 1.3, 1], [0, 1.3, -3], [0, 4, -1], [2, 1, -1]];
   const other = off.map(([x, y, z]) => ({ ...fixture, point: new THREE.Vector3(x, y, z) }));
   expect(findWalkTarget([...other, { ...fixture, visible: () => false }], camera, () => true)).toBeUndefined();
+});
+
+it("takes a wide door from anywhere in front of it, and leaves parts to their own interactions", () => {
+  const side = { ...fixture, point: new THREE.Vector3(1.4, 1.5, -1.5) };
+  expect(findWalkTarget([side], camera, () => true)).toBeUndefined();
+  expect(findWalkTarget([{ ...side, aim: 1.8 }], camera, () => true)).toBeDefined();
+  expect(findWalkTarget([{ ...fixture, kind: "part" }], camera, () => true)).toBeUndefined();
 });
 
 it("opens and closes with E, restores the original when leaving and never relays another walker's action", () => {
