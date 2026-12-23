@@ -1368,6 +1368,20 @@ export default defineScript({
     topics: ["named position", "folding door", "travel", "sweep", "parked pose"],
   },
   {
+    name: "PartBuilder.interaction",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) or signal (another part's interaction with the same link value). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
+    example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
+    topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator"],
+  },
+  {
+    name: "PartBuilder.still",
+    summary: "Nobody can use the part while walking, even though it has parked positions. Without it, a part with two or more positions that set values opens and closes with the use key.",
+    signature: "still(): PartBuilder",
+    example: part(`${FOLDING_POSITIONS}\n    b.still();\n    ctx.parts.define("example.folding-door", b.build());`),
+    topics: ["interactive parts", "not interactive", "locked", "walk"],
+  },
+  {
     name: "PartBuilder.planSymbol",
     summary: "In hidden-line floor plans, paper and minimum-paper symbols on native and linked wall faces print above overhead runs in symbol-only mode. See wall-symbol-under-run. Adds 2D plan symbol primitives (`circle`, `rect`, `line`, `arc`, `polyline`, `text`) with `units: \"paper\"` (pure annotative symbols like receptacles/switches), `units: \"model\"` (true 1:1 scale like 2×4 fixtures/equipment, with proportional text `heightMm / viewScale`), `minPaperMm` (hybrid floor that uniformly scales geometry + embedded text together on small-scale 1/8\" plans), `detailLevels`, `fill: \"mask\" | \"solid\"`, conditional `when` rules, `mask: true` text wipeouts, `orientation: \"upright\" | \"with_part\"` on `text` (so glyphs like wall-switch symbols can rotate with the element), and `upright` / `uprightOffset` wall-safe subscripts/superscripts. `polyline` defaults `closed` to `false` when omitted; `rect` also accepts `{ min: [x1, y1], max: [x2, y2] }` as a shorthand for `center` + `size`.",
     signature: "planSymbol(primitives: readonly PlanSymbolPrimitive[]): PartBuilder",
