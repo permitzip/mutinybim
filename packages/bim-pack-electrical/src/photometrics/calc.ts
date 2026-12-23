@@ -647,7 +647,8 @@ export function collectModelSpaces(
     if (!matchesLevelFilter(level, levelFilter)) continue;
     const areaMm2 = outlineAreaMm2(outline);
     if (areaMm2 < 10_000) continue;
-    const occHint = space.use?.useId ?? space.use?.name ?? (typeof space.values?.occupancy === "string" ? space.values.occupancy : undefined);
+    // A firm can use a different id for a built-in use or reuse one for another purpose.
+    const occHint = space.use?.builtinUseId ?? space.use?.useId ?? space.use?.name ?? (typeof space.values?.occupancy === "string" ? space.values.occupancy : undefined);
     out.push({
       id: space.id,
       name: space.name || space.number || space.id,
