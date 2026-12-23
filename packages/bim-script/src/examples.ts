@@ -1177,6 +1177,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["structural", "concrete", "ACI 318", "spread footing", "isolated footing", "pad footing", "footing design", "wall footing", "strip footing", "continuous footing", "punching shear", "two-way shear", "one-way shear", "soil bearing", "allowable bearing pressure", "rebar", "minimum steel", "development length", "concrete column", "tied column", "interaction diagram", "P-M", "strain compatibility", "slenderness", "precast", "parking garage", "foundation"],
   },
   {
+    name: "wood-wall-framing",
+    title: "Wood wall framing with a cut list",
+    builds: "Frames a 16 ft x 12 ft room's four 2x6 walls with a door and a window from the engineer's stated sizes: studs at 16 in., double top plates, kings, jacks, two-ply headers, a sill and cripples, with corner and tee assemblies. Reports each wall's cut list, the header geometry struct.wood_beam needs, and anything it could not frame. The framing is derived from the walls and is not saved; nothing is sized or checked for strength.",
+    topics: ["structural", "wood", "wall framing", "studs", "plates", "header", "king stud", "jack stud", "cripple", "sill", "cut list", "residential", "light frame"],
+  },
+  {
     name: "wood-header-check",
     title: "Wood header size check (NDS 2018)",
     builds: "Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.",
