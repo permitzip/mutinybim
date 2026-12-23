@@ -351,6 +351,21 @@ describe("lighting controls on a shared leg", () => {
     expect(labels.find(l => l.memberId === "left")).toMatchObject({ custom: true, atPaper: { x: -500, y: 1600 } });
   });
 
+  it("keeps an edited load span when only one controller remains visible", () => {
+    const m = lightingPlan();
+    const v = view(m);
+    const bend = { x: 4000, y: 2500 };
+    const hints = { "switch:g2": { bends: { "left|right": bend } } };
+    const edited = { ...v, props: { ...v.props, circuitGraphics: { hints } } };
+    const shown = shownParts(m);
+    shown.delete("z");
+    shown.delete("b");
+    // The middle sensor is closer to both lights than they are to each other.
+    const joins = circuitJoinsOnPaper(m, edited, shown, SCALE, p => p);
+    expect(joins).toHaveLength(2);
+    expect(joins.find(j => j.waypointsModel.length)).toMatchObject({ linkId: "switch:g2", waypointsModel: [bend] });
+  });
+
   it("prints and picks the letter clear of embedded fixture and sensor text at both scales", () => {
     const m = lightingPlan();
     const shown = shownParts(m);

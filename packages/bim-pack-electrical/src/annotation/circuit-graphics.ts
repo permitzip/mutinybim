@@ -1448,12 +1448,12 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     // Start the traveler chain at a physical end. IDs only break spatial ties.
     const spatial = [...ctrlNodes].sort((a, b) => a.point.x - b.point.x || a.point.y - b.point.y);
     let orderedCtrls = chain(spatial[0]!, spatial.slice(1));
-    const pinned = ctrlNodes.length > 1 && hint ? new Set([
+    const pinned = hint ? new Set([
       ...Object.keys(hint.bends ?? {}), ...Object.keys(hint.waypoints ?? {}),
       ...Object.keys(hint.flipArc ?? {}), ...Object.keys(hint.chamferRadiiMm ?? {}),
     ]) : undefined;
     const firstById = ctrlNodes[0];
-    if (pinned?.size && firstById) {
+    if (ctrlNodes.length > 1 && pinned?.size && firstById) {
       // Older plans began at the first ID. Keep that order if changing it
       // would drop an edited traveler between two controllers.
       const travelerKeys = (nodes: readonly Node[]) => nodes.flatMap((node, i) => {
