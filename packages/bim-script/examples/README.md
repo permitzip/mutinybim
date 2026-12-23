@@ -71,6 +71,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 | [`w-beam-strength-example.ts`](w-beam-strength-example.ts) | Creates or verifies a synthetic W-SYNTH beam and runs `struct.w_beam_strength_model` with an explicit property-verified catalogue payload, LRFD demands and restraint inputs. Synthetic software example only. |
 | [`w-beam-design-workflow.ts`](w-beam-design-workflow.ts) | Creates one synthetic beam, evaluates an explicit catalogue with `struct.w_beam_design`, and stages a section through the approval-controlled Structural command. Fabricated data only. |
 | [`beam-concrete-volume.ts`](beam-concrete-volume.ts) | Cast-in-place beams, an inverted tee drawn as a plain beam that names its section, and an unsized beam, then a beam concrete schedule (`qto.volume` in cubic yards with a total) read back with `documents.scheduleRows`. The tee is measured by its section, not its box; the unsized beam has no volume. |
+| [`roof-drains.ts`](roof-drains.ts) | A low-slope roof made of four slope zones, each falling 2 percent to one drain. Reads the underside back at the drain and toward each edge. |
 
 ## Run one with an assistant
 
