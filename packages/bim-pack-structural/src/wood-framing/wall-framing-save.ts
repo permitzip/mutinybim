@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, type BimElement, type Command, type PartTypeDefinition, type UnitSystem } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, type BimElement, type Command, type PartTypeDefinition, type UnitSystem } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { wallFramingOf, type PlacedMember, type WallFramingRead } from "./wall-framing-from-model";
 import { encodeSaved, FRAMING_KEYS, FRAMING_PART_KEYS } from "./wall-framing-settings";
@@ -34,8 +34,7 @@ export type WallFramingSavePlan =
 /** The ids of the parts saved from this framing set: every part tagged with its id. */
 export function savedFramingPartIds(elements: Elements, framingId: string): string[] {
   const out: string[] = [];
-  for (const el of Object.values(elements)) {
-    if (el.kind !== "part") continue;
+  for (const el of elementsOfKind(elements, "part")) {
     if ((el.values as Readonly<Record<string, unknown>> | undefined)?.[FRAMING_PART_KEYS.set] === framingId) out.push(el.id);
   }
   return out.sort();
