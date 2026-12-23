@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
+import { lengthText, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { printableCalcText } from "../calc-words";
@@ -16,19 +16,14 @@ import { isFloorFraming } from "./floor-framing-settings";
 
 export const FLOOR_FRAMING_SHEET_ID = "struct.floor_framing_schedule";
 
-const ftIn = (mm: number): string => {
-  const inches = Math.round((mm / 25.4) * 8) / 8;
-  const ft = Math.floor(inches / 12);
-  const rest = inches - ft * 12;
-  return `${ft}'-${Number.isInteger(rest) ? rest : rest.toFixed(3).replace(/0+$/, "")}"`;
-};
-
 export function floorFramingSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
   if (!el || !isFloorFraming(el)) return { refused: "Pick a floor framing set for this block." };
   const read = floorFramingOf(model.elements, el, unitSystemOf(model));
   if (!read) return { refused: "Pick a floor framing set for this block." };
   if (read.duplicateOf) return { refused: `${el.id} duplicates floor framing set ${read.duplicateOf} on the same floor and frames nothing.` };
+  const units = unitSystemOf(model);
+  const len = (mm: number): string => lengthText(mm, units);
   const schedule = floorSchedule(read.members);
   const cuts = floorCutList(read.members);
   const state = read.complete ? (read.stale ? "SAVED AND STALE: save it again" : read.saved ? "saved as parts" : "derived from the floor") : "INCOMPLETE: not every joist is framed";
@@ -42,8 +37,8 @@ export function floorFramingSheetSpec(model: ModelState, request: CalcSheetBuild
     lookups: [], steps: [], checks: [],
     citations: [{ section: "Framing layout only", note: "Nothing on this schedule is sized or checked for strength. Member designs are separate blocks, each needing licensed review." }],
     sections: [
-      { title: "Member schedule", headers: ["Role", "Size", "Count", "Total length"], rows: schedule.map((r) => [r.role.replace("_", " "), r.size, String(r.count), ftIn(r.totalLengthMm)]) },
-      { title: "Cut list (to the nearest 1/8 in.)", headers: ["Size", "Role", "Length", "Count"], rows: cuts.map((c) => [c.size, c.role.replace("_", " "), ftIn(c.lengthMm), String(c.count)]) },
+      { title: "Member schedule", headers: ["Role", "Size", "Count", "Total length"], rows: schedule.map((r) => [r.role.replace("_", " "), r.size, String(r.count), len(r.totalLengthMm)]) },
+      { title: units === "metric" ? "Cut list (to the nearest millimetre)" : "Cut list (to the nearest 1/8 in.)", headers: ["Size", "Role", "Length", "Count"], rows: cuts.map((c) => [c.size, c.role.replace("_", " "), len(c.lengthMm), String(c.count)]) },
       { title: "Openings", headers: ["Hole", "Header plies", "Trimmer plies"], rows: read.openings.map((o) => [o.id, String(o.headerPlies), String(o.trimmerPlies)]) },
       ...(read.findings.length ? [{ title: "Reported by the framing", headers: ["Severity", "Finding"], rows: read.findings.slice(0, 30).map((f) => [f.severity, printableCalcText(f.message)]) }] : []),
     ],

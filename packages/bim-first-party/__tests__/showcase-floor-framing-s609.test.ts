@@ -6,7 +6,7 @@
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { FLOOR_KEYS, floorFramingOf, floorFramingSheetSpec, floorSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -119,5 +119,27 @@ describe("Showcase S-609: wood floor framing", () => {
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, FLOOR_FRAMING_SHEET, { projectName: "Showcase" });
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });
+  });
+
+  it("prints no feet or inches once the model is metric: the schedule, cut list and checks follow the model's units", () => {
+    const r = executeCommand(model, commandSchema.parse({ type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" }));
+    if (!r.ok) throw new Error(r.error.message);
+    const proof = sheetProof(r.model, FLOOR_FRAMING_SHEET, { projectName: "Showcase" });
+    // The engineer's own words (load sources, the basis note) are theirs to write; the lengths the framing and the calc print are not.
+    expect(proof.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);
+    const spec = withModelStatePacks(r.model, () => floorFramingSheetSpec(r.model, { subjectId: ids.framing, options: {} } as Parameters<typeof floorFramingSheetSpec>[1]));
+    if ("refused" in spec) throw new Error(spec.refused);
+    expect(JSON.stringify(spec.sections)).toMatch(/ mm|\d m\b/);
+  });
+
+  it("its bearing walls follow the deck, one joist depth under it, so no partition-head gap is reported on them", () => {
+    const found = withModelStatePacks(model, () => {
+      const engine = new LintEngine();
+      engine.build(model, []);
+      return engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "wall-top-structure-gap" && f.elementIds.some((id) => (ids.walls as readonly string[]).includes(id)));
+    });
+    expect(found).toEqual([]);
+    const joist = read(model)?.members.find((m) => m.key === S609_JOIST);
+    expect(joist?.bearingMm?.[0]).toBeGreaterThan(0);
   });
 });

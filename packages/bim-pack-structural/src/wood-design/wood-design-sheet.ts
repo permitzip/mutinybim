@@ -3,7 +3,7 @@ import { unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-k
 import type { BlockDependencyDef } from "@permitzip/bim-pack/runtime";
 import type { CalcSheetBuildRequest, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { fmt, round } from "../aci-concrete";
-import { printableCalcText } from "../calc-words";
+import { inUnitSystem, printableCalcText } from "../calc-words";
 import { WOOD_BEAM_NOTICE } from "../wood-beam-calc";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
@@ -132,7 +132,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
   const floor = floorFramingOf(model.elements, framing)?.floorId ?? framingId;
   return {
     template: WOOD_DESIGN_SHEET_ID,
-    title: `Floor ${role} ${key}: ${d.beam.plies}-${d.beam.thickness_in}x${d.beam.depth_in} in.${stale}`,
+    title: `Floor ${role} ${key}: ${inUnitSystem(`${d.beam.plies} x ${d.beam.thickness_in} x ${d.beam.depth_in} in.`, unitSystemOf(model))}${stale}`,
     inputs: [
       typed("span", "Span, bearing centre to centre", "ft", num("span_ft"), `from the framing of ${floor}`),
       typed("bearing", "Bearing length", "in", num("bearing_length_in"), r.input.bearing_length_in === undefined ? "not stated" : "from the framing, or stated where hung"),
@@ -153,7 +153,7 @@ function floorSheet(model: ModelState, framing: BimElement, request: CalcSheetBu
         title: `Design status: ${r.status}${stale}`, headers: ["Item", "Value"],
         rows: [["Status", `${r.status}${stale}`], ...state.reasons.map((x) => ["Stale", printableCalcText(x)]), ["Code of Record", printableCalcText(`NDS ${r.codeOfRecord.edition} (${r.codeOfRecord.source})`)], ["Saved", `${r.savedAt}, revision ${r.revision}`]],
       },
-      { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(x.detail)]) },
+      { title: "Steps", headers: ["Step", "Working"], rows: d.output.steps.slice(0, 40).map((x) => [printableCalcText(x.label), printableCalcText(inUnitSystem(x.detail, unitSystemOf(model)))]) },
     ],
     result: { key: "max_utilisation", label: util <= 1 + 1e-9 ? "Largest demand / limit (within the limits listed; licensed review needed)" : "Largest demand / limit (OVER: a listed check exceeds its limit)" },
   };
