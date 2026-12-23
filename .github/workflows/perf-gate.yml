@@ -93,7 +93,7 @@ jobs:
           fi
           what="pull request"; [ "$EVENT" = "merge_group" ] && what="merge group"
           changed="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
-          scope='^(packages/bim-(calc|editor|first-party|formula|geometry|grid|ifc|kernel|library|lint|pack[^/]*|script|sheets|sync|units|viewer[^/]*)/|package(-lock)?\.json$|services/bim-authority/|scripts/perf/mutinybim/|docs/perf/mutinybim-budgets\.json$|tools/perf/|\.github/workflows/perf-gate\.yml$|\.github/scripts/report\.sh$)'
+          scope='^(packages/bim-(calc|editor|first-party|formula|geometry|grid|ifc|kernel|library|lint|pack[^/]*|script|sheets|sync|units|viewer[^/]*)/|package(-lock)?\.json$|services/bim-authority/|scripts/perf/mutinybim/|docs/perf/mutinybim-budgets\.json$|tools/perf/|jest\.config\.cjs$|tools/jest/|\.github/workflows/perf-gate\.yml$|\.github/scripts/(report\.sh|ci-report\.cjs)$)'
           hits="$(printf '%s\n' "$changed" | grep -E "$scope" || true)"
           if [ -n "$hits" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"

@@ -56,7 +56,10 @@ describe("a quick run of the perf gate", () => {
     const suites = runner.match(/packages\/[^"']+\.test\.ts/g) ?? [];
     expect(suites.length).toBeGreaterThan(0);
     const files = readdirSync(path.dirname(__dirname)).filter(file => file.endsWith(".ts"));
-    const inputs = new Set(["package.json", "package-lock.json", ...suites]);
+    const inputs = new Set([
+      "package.json", "package-lock.json", "jest.config.cjs", ".github/scripts/report.sh", ".github/scripts/ci-report.cjs",
+      "tools/jest/esbuild-transform.cjs", "tools/jest/sequencer.cjs", "tools/jest/setup.cjs", "tools/jest/polyfills.cjs", ...suites,
+    ]);
     for (const file of [...files.map(name => path.join(path.dirname(__dirname), name)), ...suites.map(name => path.join(REPO_ROOT, name))]) {
       for (const [, pkg] of readFileSync(file, "utf8").matchAll(/(?:@permitzip|packages)\/(bim-[\w-]+)/g)) {
         inputs.add(`packages/${pkg}/src/index.ts`);
