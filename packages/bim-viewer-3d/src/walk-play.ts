@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { isLineSegments, isMesh } from "./scene-objects";
 import {
   bounceSpeedMps,
   interactionAction,
@@ -126,7 +127,7 @@ class Rig {
     for (const mesh of this.meshes) {
       mesh.removeFromParent();
       mesh.traverse((o) => {
-        if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) o.geometry.dispose();
+        if (isMesh(o) || isLineSegments(o)) o.geometry.dispose();
       });
     }
   }
