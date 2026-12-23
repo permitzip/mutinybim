@@ -11,7 +11,8 @@ import { type BimElement, type Level, type ModelState, type ViewElement } from "
 import { kindRowOf, storedField } from "../kinds";
 import { elementKindTable } from "../registry/element-kind-point";
 import { isBuildingStoryLevel, isRoofDatumLevel } from "../routing/levels-across";
-import { elementLook } from "../categories/element";
+import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
+import { activeCategoryRegistry } from "../categories/registry";
 import { componentBaseMm, componentHeightMm, keepsOwnHeight } from "../elements/component-box";
 import { elementSolid, kindHasBody } from "./solids";
 import { columnVerticalSpan } from "../placement/top-tie";
@@ -157,7 +158,7 @@ export function ownFloor(model: ModelState, el: BimElement, fallbackMm: number):
  * - `viewTopRef: "unlimited"` -> no upper clip (`highMm: null`)
  * - `viewTopRef: "level_above"` -> next story/roof above + optional `viewTopMm` offset (default 0)
  * - `viewTopRef: "associated_level"` (or unset with `viewTopMm !== undefined`) -> `floorMm + viewTopMm`
- * - Both unset -> `highMm: null` (legacy plans draw everything on their level; `planReachRange` uses `planAutoTopLimit`).
+ * - Both unset -> `highMm: null` (no top: legacy plans draw everything on their level but what `planCutLeavesOut` names; `planReachRange` uses `planAutoTopLimit`).
  */
 export function planHeightRange(
   view: Pick<ViewElement, "viewType" | "props">,
@@ -186,34 +187,52 @@ export function planCutHeightMm(view: Pick<ViewElement, "viewType" | "props">): 
   return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? DEFAULT_RCP_CUT_HEIGHT_MM : DEFAULT_CUT_HEIGHT_MM);
 }
 
+/** The overhead framing classes a plan leaves out: not its own discipline's, nor any it asks for in `showReferenceDisciplines`. A plan with no discipline keeps them all. */
+function framingLeftOut(props: NonNullable<ViewElement["props"]>): ReadonlySet<string> {
+  const discipline = props.discipline;
+  if (!discipline) return new Set();
+  const asked = props.showReferenceDisciplines ?? [];
+  const kept = (own: string) => disciplineCovers(own, discipline) || disciplineCovers(discipline, own) || asked.some((d) => d === "all" || disciplineCovers(d, own));
+  return new Set([...classesHiddenAboveCut()].filter(([, own]) => !kept(own)).map(([id]) => id));
+}
+
 /**
- * Covers a plan leaves out (`ElementKindItem.hiddenAboveCut`: a roof): true when the whole body stands above the cut
- * plane, whichever level it is filed under. A cover the cut touches or that lies below it draws. A ceiling plan shows
+ * What a plan leaves out because it is overhead: true when the whole body stands above the cut plane, whichever level it
+ * is filed under. What the cut touches, or what lies below it, draws.
+ *
+ * Framing (`ObjectClass.hiddenAboveCut`: beams, posts, trusses) is left off a floor plan of another discipline. The
+ * framing's own discipline and its sub-disciplines keep it, as does a plan with no discipline or one that lists the
+ * framing's discipline in `showReferenceDisciplines`. Ceiling plans keep it.
+ *
+ * Covers (`ElementKindItem.hiddenAboveCut`: a roof) are left off every plan. A ceiling plan shows
  * the ceilings under the cover, so there the plane is never higher than an ordinary floor plan's cut: a roof its own
  * 9 ft cut passes through is still overhead. A floor plan of a roof level looks down on every roof filed there, a higher
- * one included. Null when no loaded kind asks, or the plan has no level to cut above.
+ * one included. Null when nothing loaded asks, or the plan has no level to cut above.
  */
 export function planCutLeavesOut(model: ModelState, rawView: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const ceiling = rawView.viewType === "ceiling_plan";
   if (rawView.viewType !== "floor_plan" && !ceiling) return null;
   const covers = new Set(elementKindTable().kinds.filter((k) => kindRowOf(k)?.hiddenAboveCut));
-  if (covers.size === 0) return null;
   const view = rawView.props?.viewTemplateId ? { ...rawView, props: resolveViewProps(model.elements, rawView).props } : rawView;
   if (!view.props?.level) return null;
+  const framing = ceiling ? new Set<string>() : framingLeftOut(view.props);
+  if (covers.size === 0 && framing.size === 0) return null;
   const level = viewModelLevel(model, view.props.level, view.props.levelElevationMm);
   if (!ceiling && level && isRoofDatumLevel(level)) return null;
   const cut = planCutHeightMm(view);
   const planeMm = viewFloor(model, view) + (ceiling ? Math.min(cut, DEFAULT_CUT_HEIGHT_MM) : cut);
+  const categories = activeCategoryRegistry();
+  const asks = (el: BimElement) => covers.has(el.kind) || (framing.size > 0 && framing.has(elementClass(model.elements, el, categories) ?? ""));
   return (el) => {
-    if (!covers.has(el.kind)) return false;
-    const z = cachedHeightRange(model, el, ownFloor(model, el, 0));
+    if (!asks(el)) return false;
+    const z = cachedHeightRange(model, el, ownFloor(model, el, 0)) ?? cachedMemberHeightRange(model, el);
     return z !== null && z[0] > planeMm + REACH_EPS_MM;
   };
 }
 
 /**
  * What a plan leaves out by height, as one test, shared by the printed plan, picking and the live
- * model so they always agree: outside its view range (`planHeightRangeExcludes`), or a cover above its cut (`planCutLeavesOut`).
+ * model so they always agree: outside its view range (`planHeightRangeExcludes`), or a cover or framing above its cut (`planCutLeavesOut`).
  */
 export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const range = planHeightRangeExcludes(model, view);
@@ -411,7 +430,7 @@ export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "view
  */
 const RANGE_CLIPPED_MEMBER_KINDS: ReadonlySet<string> = new Set(["beam", "column", "component"]);
 
-/** The plan and its script report suppress the same tags: a member's when the plan doesn't draw it, a cover's when it is above the cut. Other tags retain their independent display. */
+/** The plan and its script report suppress the same tags: a member's when the plan doesn't draw it, a cover's or framing's when it is above the cut. Other tags retain their independent display. */
 export function planTagDrawn(host: BimElement | undefined, hostsDrawn: ReadonlySet<string>, aboveCut: ReturnType<typeof planCutLeavesOut>): boolean {
   if (host && aboveCut?.(host)) return false;
   return !host || !RANGE_CLIPPED_MEMBER_KINDS.has(host.kind) || hostsDrawn.has(host.id);
