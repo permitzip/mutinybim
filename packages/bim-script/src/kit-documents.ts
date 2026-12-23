@@ -1550,6 +1550,7 @@ export interface PlanViewSpec {
    * Which vertical-view disciplines (`["architecture"]`, `["all"]`, …) display their section/elevation callout markers on this plan.
    * On a plan with a `discipline`, also which other disciplines' members (beams, columns, walls, slabs, footings) print their
    * automatic labels (`["structure"]` prints the beam sizes on a mechanical plan); absent, they print as reference without them.
+   * It also brings back beams, columns and trusses above the plan's cut, which another discipline's plan leaves out.
    */
   readonly showReferenceDisciplines?: readonly string[];
   /** Multiplier for annotative paper-space symbols and `minPaperMm` floors in this plan (0.5–3.0). Absent: 1. */

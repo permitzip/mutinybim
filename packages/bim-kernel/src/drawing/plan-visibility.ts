@@ -1,7 +1,7 @@
 import { cropIsOn } from "../crop";
 import { elementInCrop } from "./element-in-crop";
 import { keynoteTagFilter } from "../annotation/keynotes";
-import { elementLook } from "../categories/element";
+import { classesHiddenAboveCut, elementClass, elementLook } from "../categories/element";
 import { elementMarkText } from "../annotation/annotations";
 import { documentIndex } from "../commands/views";
 import { disciplineCovers } from "../disciplines/registry";
@@ -9,6 +9,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
+import { organizationDisplay, planCutHeightMm } from "./view-visibility";
 import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
@@ -49,7 +50,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -148,6 +149,24 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       severity: "setting",
       message: `${foreign.length} element${foreign.length === 1 ? "" : "s"} of other disciplines (${names}) print as halftone reference. A plan keeps another discipline's equipment on purpose, and leaves out only its runs.`,
       fix: "Hide those categories in the view (hiddenCategories) or hide single elements (hiddenElementIds).",
+    });
+  }
+  // Only what the setting would bring back: not framing off the crop, or hidden by a group or phase as well.
+  const shownAs = organizationDisplay(model, view);
+  const overhead = elements.flatMap((e) => {
+    const found = e.reason === "above the cut plane" ? model.elements[e.id] : undefined;
+    const el = found && inCrop?.(found) !== false && shownAs(found).visible ? found : undefined;
+    const own = el && classesHiddenAboveCut().get(elementClass(model.elements, el) ?? "");
+    return own ? [own] : [];
+  });
+  if (overhead.length > 0) {
+    const n = overhead.length;
+    const list = [...new Set([...(props.showReferenceDisciplines ?? []), ...(props.discipline ? [props.discipline] : []), ...overhead])];
+    findings.push({
+      code: "overhead_framing_left_out",
+      severity: "setting",
+      message: `${n} framing member${n === 1 ? " stands" : "s stand"} wholly above this plan's ${length(planCutHeightMm(view))} cut, so the plan leaves ${n === 1 ? "it" : "them"} out. Plans of the framing's own discipline keep it.`,
+      fix: `To show it here, set showReferenceDisciplines to ${JSON.stringify(list)}. That also prints the framing's sizes. The list decides whose section and elevation marks show too, so add every discipline whose marks the plan needs.`,
     });
   }
   if (suppressed > 0) {
