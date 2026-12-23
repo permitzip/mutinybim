@@ -59,6 +59,11 @@ const FOUNDATION_GRID = `    const g1 = building.grid(ctx, { level: "L1", label:
     const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
     const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });`;
 
+const KIT_STRUCT = KIT.replace("drafting,", "drafting, reinforcement,");
+const structLayout = (body: string) => layout(body).replace(KIT, KIT_STRUCT);
+const DETAIL = `    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });`;
+
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
@@ -4814,6 +4819,56 @@ export default defineScript({
     signature: "spline(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points: readonly PlanPoint[]; closed?: boolean; id?: string }): string",
     example: layout(`    const detail = drafting.view(ctx, { name: "Flex Path", scale: 16 });\n    drafting.spline(ctx, { view: detail, points: [{ x: units.in(0), y: units.in(0) }, { x: units.in(12), y: units.in(6) }, { x: units.in(24), y: units.in(2) }] });`),
     topics: ["spline", "freeform curve", "flex duct", "detail curve"],
+  },
+  {
+    name: "drafting.path",
+    summary: "A path as native lines and arcs in one detail group (select, move and copy together). It runs through `points`, bends at a stated centreline `bendRadius` (one length, or one per bent vertex; `units.mm(0)` is a sharp corner), can turn at either end (`startTurn`, `endTurn`: angle, bend radius, tail and side all stated), be drawn at a `width` (both edges, capped), be `closed` (points counter-clockwise, optional `cornerTails` at one vertex) and be `repeat`ed at a count and spacing. Trade-neutral: a reinforcing bar, a tie, a conduit or a duct centreline is a path. No radius, width, turn or spacing is assumed, and a missing or impossible one is refused in words. How it looks comes only from `style` or the item's own `weight` and `pattern`. Rotate, mirror or array the result with `drafting.modify`. Returns `{ group, items }`.",
+    signature: "path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(48, 0), p(48, 18)], bendRadius: units.in(3), width: units.in(0.625), endTurn: { angleDeg: 90, bendRadius: units.in(3), extension: units.in(6), side: "left" }, repeat: { count: 4, spacing: units.in(12), directionDeg: 90 } });`),
+    topics: ["path", "polyline", "bend radius", "rounded corner", "hook", "end turn", "closed path", "offset width", "rebar", "reinforcing bar", "tie", "stirrup", "conduit", "drafting", "detail"],
+  },
+  {
+    name: "drafting.distribute",
+    summary: "Round dots along a path of two or more points: a `count` spread end to end, or one every `spacing` measured along the path from the `align` end (\"start\", \"center\" or \"end\"). Give count or spacing, not both. The dot's `diameter` is stated as drawn (a symbol, not scaled from anything). Each dot is a filled polygon region that takes the `style`'s fill; with no style it is solid black.",
+    signature: "distribute(ctx: ScriptContext, spec: DraftDistributeSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.distribute(ctx, { view: detail, path: [p(0, 0), p(30, 0), p(30, 20)], spacing: units.in(8), align: "center", diameter: units.in(1.5) });`),
+    topics: ["dots", "distribute", "array along a path", "bar sections", "rebar dots", "spacing", "count", "drafting"],
+  },
+  {
+    name: "drafting.regionBelow",
+    summary: "A region from a line down `depth` below the line's lowest point (points run left to right): the earth under a grade, the fill under a slab, the insulation under a floor. `hatch` and `boundary` as `drafting.region`; with a `style` it takes the style's fill. No hatch or outline is chosen for you.",
+    signature: "regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.regionBelow(ctx, { view: detail, path: [p(-40, 0), p(0, -6), p(40, 0)], depth: units.in(24), hatch: "earth", boundary: false });`),
+    topics: ["region below", "earth", "soil", "fill", "grade", "hatch", "drafting"],
+  },
+  {
+    name: "drafting.elevationMarker",
+    summary: "An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. The elevation is the stated `elevation` or a model `level` (id or name): one, never both, never neither; it is never read from where the marker sits. The wording (`label`) and sizes on the sheet (`size`, `textHeight`) are yours. The marker, its line and its note share one detail group.",
+    signature: "elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced",
+    example: structLayout(`${DETAIL}
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), glyph: "triangle", label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40), size: units.in(0.1875), textHeight: units.in(0.09375) });`),
+    topics: ["elevation marker", "level marker", "datum", "top of concrete", "top of steel", "finished floor", "level line", "elevation callout", "drafting"],
+  },
+  {
+    name: "drafting.groups",
+    summary: "Lists the detail groups in a view: each group's item count, shapes and extent. Reads only; use it to check what `drafting.path`, `drafting.distribute`, `drafting.elevationMarker` and the other drawing functions made.",
+    signature: "groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[]",
+    example: structLayout(`${DETAIL}
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(24, 0)] });
+    ctx.report("groups", drafting.groups(ctx, detail).map((g) => ({ group: g.group, items: g.items })));`),
+    topics: ["inspect groups", "detail groups", "list items"],
+  },
+  {
+    name: "reinforcement.label",
+    summary: "The text of a bar callout from what the drawing states: `(4) #5 @ 12\" O.C. TOP`. `bar` is the bar's name as written; it is not looked up or checked. Spacing prints in the project's units. Pass the result to `drafting.calloutStack` or `drafting.note`.",
+    signature: "label(ctx: ScriptContext, spec: RebarLabelSpec): string",
+    example: structLayout(`${DETAIL}
+    const text = reinforcement.label(ctx, { count: 4, bar: "#5", spacing: units.in(12), note: "TOP" });
+    drafting.note(ctx, { view: detail, at: p(0, 40), text });`),
+    topics: ["rebar callout", "bar label", "reinforcement note", "quantity", "spacing"],
   },
   {
     name: "drafting.graphicStyle",

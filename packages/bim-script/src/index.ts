@@ -62,6 +62,7 @@ export type { BodySpot, Model3dTarget, ModelPoint3 } from "./view3d-targets";
 export type { DesignOptionBrief, DesignOptionEvidence } from "@permitzip/bim-kernel";
 export * from "./kit-markups";
 export * from "./kit-drafting";
+export * from "./kit-structural-drafting";
 export * from "./kit-workcells";
 export type { StraightSliderAttachment, SavedSliderStatus } from "@permitzip/bim-kernel";
 export * from "./kit-checks";

@@ -17,6 +17,11 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.arcTangent`](#draftingarctangent): Draws a circular arc tangent to `from -> start` ending at `end`.
 - [`drafting.circle`](#draftingcircle): Draws a 2D detail circle from `center` and `radius`.
 - [`drafting.spline`](#draftingspline): Draws a smooth Catmull-Rom detail spline through three or more points.
+- [`drafting.path`](#draftingpath): A path as native lines and arcs in one detail group (select, move and copy together).
+- [`drafting.distribute`](#draftingdistribute): Round dots along a path of two or more points: a `count` spread end to end, or one every `spacing` measured along the path from the `align` end ("start", "center" or "end").
+- [`drafting.regionBelow`](#draftingregionbelow): A region from a line down `depth` below the line's lowest point (points run left to right): the earth under a grade, the fill under a slab, the insulation under a floor. `hatch` and `boundary` as `drafting.region`; with a `style` it takes the style's fill.
+- [`drafting.elevationMarker`](#draftingelevationmarker): An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units.
+- [`drafting.groups`](#draftinggroups): Lists the detail groups in a view: each group's item count, shapes and extent.
 - [`drafting.graphicStyle`](#draftinggraphicstyle): Stores a reusable graphic style (an organization entry) and returns its id.
 - [`drafting.region`](#draftingregion): Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: "ink" | "halftone" | "screened"`.
 - [`drafting.structuralSymbol`](#draftingstructuralsymbol): Place a bare_deck, composite_deck or negative_moment annotation.
@@ -328,6 +333,147 @@ export default defineScript({
   run(ctx) {
     const detail = drafting.view(ctx, { name: "Flex Path", scale: 16 });
     drafting.spline(ctx, { view: detail, points: [{ x: units.in(0), y: units.in(0) }, { x: units.in(12), y: units.in(6) }, { x: units.in(24), y: units.in(2) }] });
+  },
+});
+```
+
+</details>
+
+## drafting.path
+
+A path as native lines and arcs in one detail group (select, move and copy together). It runs through `points`, bends at a stated centreline `bendRadius` (one length, or one per bent vertex; `units.mm(0)` is a sharp corner), can turn at either end (`startTurn`, `endTurn`: angle, bend radius, tail and side all stated), be drawn at a `width` (both edges, capped), be `closed` (points counter-clockwise, optional `cornerTails` at one vertex) and be `repeat`ed at a count and spacing. Trade-neutral: a reinforcing bar, a tie, a conduit or a duct centreline is a path. No radius, width, turn or spacing is assumed, and a missing or impossible one is refused in words. How it looks comes only from `style` or the item's own `weight` and `pattern`. Rotate, mirror or array the result with `drafting.modify`. Returns `{ group, items }`.
+
+```ts
+path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced
+```
+
+Topics: path, polyline, bend radius, rounded corner, hook, end turn, closed path, offset width, rebar, reinforcing bar, tie, stirrup, conduit, drafting, detail
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, reinforcement, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(48, 0), p(48, 18)], bendRadius: units.in(3), width: units.in(0.625), endTurn: { angleDeg: 90, bendRadius: units.in(3), extension: units.in(6), side: "left" }, repeat: { count: 4, spacing: units.in(12), directionDeg: 90 } });
+  },
+});
+```
+
+</details>
+
+## drafting.distribute
+
+Round dots along a path of two or more points: a `count` spread end to end, or one every `spacing` measured along the path from the `align` end ("start", "center" or "end"). Give count or spacing, not both. The dot's `diameter` is stated as drawn (a symbol, not scaled from anything). Each dot is a filled polygon region that takes the `style`'s fill; with no style it is solid black.
+
+```ts
+distribute(ctx: ScriptContext, spec: DraftDistributeSpec): DraftPlaced
+```
+
+Topics: dots, distribute, array along a path, bar sections, rebar dots, spacing, count, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, reinforcement, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+    drafting.distribute(ctx, { view: detail, path: [p(0, 0), p(30, 0), p(30, 20)], spacing: units.in(8), align: "center", diameter: units.in(1.5) });
+  },
+});
+```
+
+</details>
+
+## drafting.regionBelow
+
+A region from a line down `depth` below the line's lowest point (points run left to right): the earth under a grade, the fill under a slab, the insulation under a floor. `hatch` and `boundary` as `drafting.region`; with a `style` it takes the style's fill. No hatch or outline is chosen for you.
+
+```ts
+regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced
+```
+
+Topics: region below, earth, soil, fill, grade, hatch, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, reinforcement, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+    drafting.regionBelow(ctx, { view: detail, path: [p(-40, 0), p(0, -6), p(40, 0)], depth: units.in(24), hatch: "earth", boundary: false });
+  },
+});
+```
+
+</details>
+
+## drafting.elevationMarker
+
+An elevation marker: a `glyph` (`triangle` or `target`) at a point, an optional reference line (`lineLength`) and a note: `label` then `EL.` and the elevation in the project's units. The elevation is the stated `elevation` or a model `level` (id or name): one, never both, never neither; it is never read from where the marker sits. The wording (`label`) and sizes on the sheet (`size`, `textHeight`) are yours. The marker, its line and its note share one detail group.
+
+```ts
+elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced
+```
+
+Topics: elevation marker, level marker, datum, top of concrete, top of steel, finished floor, level line, elevation callout, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, reinforcement, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+    drafting.elevationMarker(ctx, { view: detail, at: p(0, 0), glyph: "triangle", label: "T.O. CONC.", elevation: units.ft(100), side: "right", lineLength: units.in(40), size: units.in(0.1875), textHeight: units.in(0.09375) });
+  },
+});
+```
+
+</details>
+
+## drafting.groups
+
+Lists the detail groups in a view: each group's item count, shapes and extent. Reads only; use it to check what `drafting.path`, `drafting.distribute`, `drafting.elevationMarker` and the other drawing functions made.
+
+```ts
+groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[]
+```
+
+Topics: inspect groups, detail groups, list items
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, reinforcement, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Footing", scale: 24, discipline: "structure" });
+    const p = (x: number, y: number) => ({ x: units.in(x), y: units.in(y) });
+    drafting.path(ctx, { view: detail, points: [p(0, 0), p(24, 0)] });
+    ctx.report("groups", drafting.groups(ctx, detail).map((g) => ({ group: g.group, items: g.items })));
   },
 });
 ```

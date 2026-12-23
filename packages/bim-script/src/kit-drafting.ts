@@ -1,3 +1,4 @@
+import { distribute, drawPath, elevationMarker, groupsOf, regionBelow, type DraftDistributeSpec, type DraftElevationMarkerSpec, type DraftGroupInfo, type DraftPathSpec, type DraftPlaced, type DraftRegionBelowSpec } from "./kit-drafting-paths";
 import {
   isReadonlyArray,
   DEFAULT_NOTE_SIZE_MM,
@@ -1524,6 +1525,31 @@ export const drafting = {
   },
 
   /** Assigns drafted items to a detail group so they select, move, and copy together. */
+  /** A path as native lines and arcs: through `points`, bent at a stated `bendRadius`, optionally turned at its ends, drawn at a `width`, closed, repeated. Trade-neutral; no radius, width or turn is assumed. Returns `{ group, items }`. */
+  path(ctx: ScriptContext, spec: DraftPathSpec): DraftPlaced {
+    return drawPath(drafting, ctx, spec);
+  },
+
+  /** Round dots along a path by `count` or `spacing`, as filled regions that take the style's fill. */
+  distribute(ctx: ScriptContext, spec: DraftDistributeSpec): DraftPlaced {
+    return distribute(drafting, ctx, spec);
+  },
+
+  /** A region from a line down `depth` below its lowest point: the earth under a grade, the fill under a slab. */
+  regionBelow(ctx: ScriptContext, spec: DraftRegionBelowSpec): DraftPlaced {
+    return regionBelow(drafting, ctx, spec);
+  },
+
+  /** An elevation marker: a glyph, an optional reference line and a note with the elevation (stated, or a named model level's). */
+  elevationMarker(ctx: ScriptContext, spec: DraftElevationMarkerSpec): DraftPlaced {
+    return elevationMarker(drafting, ctx, spec);
+  },
+
+  /** The detail groups in a view: item count, shapes and extent of each. Reads only. */
+  groups(ctx: ScriptContext, view: string): readonly DraftGroupInfo[] {
+    return groupsOf(ctx, view);
+  },
+
   group(ctx: ScriptContext, spec: DraftGroupSpec): void {
     const owner = ownerOf(ctx, spec.view, "drafting.group");
     const name = spec.group.trim();

@@ -1118,6 +1118,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "structural-reinforcement-details",
+    title: "Reinforced structural details",
+    builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",
+    topics: ["reinforcement", "rebar", "reinforcing bar", "dowel", "stirrup", "tie", "hook", "bend", "bar section", "grade line", "earth", "datum", "elevation marker", "top of concrete", "break line", "bar callout", "footing", "slab on grade", "structural details", "drafting.path", "drafting.distribute", "drafting.regionBelow", "drafting.elevationMarker"],
+  },
+  {
     name: "structural-detail-styles",
     title: "Structural details under graphic styles",
     builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
