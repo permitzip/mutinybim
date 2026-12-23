@@ -6,7 +6,7 @@
  * a whole inch, with nothing to show it: a level at 22'-7 3/8" printed
  * EL. 22'-7 1/2".
  */
-import { buildViewScene, dimensionLabels, elevationText, tagFieldValue, tagLines, type DrawingItem, type ModelState } from "../src";
+import { buildViewScene, DEFAULT_DIMENSION_STYLE, dimensionLabels, elevationText, formatLength, tagFieldValue, tagLines, type DrawingItem, type ModelState } from "../src";
 import { element, twoLevels, type Log } from "./a13a-fixtures";
 
 const IN = 25.4;
@@ -84,4 +84,10 @@ describe("printed on a drawing", () => {
     expect(elevation(metric(m.head))).toBe("2584");
     expect(tagLines(m.head, { elementId: "clg", template: "mark", leader: false })).toEqual([`8'-5 3/4"`]);
   });
+});
+
+// A dimension and an elevation on one sheet, set to the same 1/16 in., read alike: the zero inch stays in 5'-0 3/8".
+it.each([[at(5, 0.375), `5'-0 3/8"`], [at(5, 0.0625), `5'-0 1/16"`], [at(0, 0.375), `0'-0 3/8"`], [at(5, 0), `5'-0"`], [at(4, 11.99), `5'-0"`]])("prints %d mm as a dimension does", (mm, text) => {
+  expect(elevationText(mm)).toBe(text);
+  expect(formatLength(mm, { ...DEFAULT_DIMENSION_STYLE, roundTo: 1 / 16 })).toBe(text);
 });
