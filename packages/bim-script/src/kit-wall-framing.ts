@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { BimElement, ModelState } from "@permitzip/bim-kernel";
+import { unitSystemOf, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import {
   cutList, FRAMING_KEYS, openingOverrideValues, framingSetsByWall, headerOf, lumberOf, planWallFramingSave, planWallFramingUnsave, readFramingSettings, savedFramingPartIds,
   WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS, wallFramingOf, type FramingRole, type OpeningOverride,
@@ -112,6 +112,8 @@ const FRAME_OPTIONS = knownOptionKeys<FrameWallSpec>({
 const OVERRIDE_OPTIONS = knownOptionKeys<WallFramingOpeningOverride>({ headerSize: true, jacksPerSide: true, kingsPerSide: true, sillPlies: true, skip: true });
 
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
+/** The model's units for lengths in findings, when the script runs on a model. */
+const unitsOf = (ctx: ScriptContext): UnitSystem | undefined => onWorkingIfAny(ctx, (model) => unitSystemOf(model));
 const len = (mm: number): Measure => measure("length", mm, "mm");
 
 /** The model the script can see: the working copy when there is one, else the elements it read. */
@@ -166,14 +168,15 @@ function overridesOf(call: string, raw: Readonly<Record<string, WallFramingOpeni
   return out;
 }
 
-function info(elements: Readonly<Record<string, BimElement>>, el: BimElement): WallFramingInfo {
-  const read = wallFramingOf(elements, el)!;
+function info(call: string, elements: Readonly<Record<string, BimElement>>, el: BimElement, units: UnitSystem | undefined): WallFramingInfo {
+  const read = wallFramingOf(elements, el, units) ?? fail(call, `${el.id} is not a wall framing set.`);
   const headers: WallFramingHeaderInfo[] = [];
   const byOpening = new Map<string, typeof read.members[number][]>();
   for (const m of read.members) if (m.role === "header" && m.openingId) byOpening.set(m.openingId, [...(byOpening.get(m.openingId) ?? []), m]);
   for (const [openingId, plies] of byOpening) {
     const opening = elements[openingId];
-    const p = plies[0]!;
+    const [p] = plies;
+    if (!p) continue;
     const lumber = lumberOf(p.size);
     const width = opening?.kind === "opening" ? opening.width : 0;
     const jacks = read.members.filter((m) => m.role === "jack_stud" && m.openingId === openingId && m.key.includes("-jack-l")).length;
@@ -231,12 +234,10 @@ export const wallFraming = {
     const kings = whole(call, "kingsPerSide", spec.kingsPerSide, 1, 4);
     const sill = whole(call, "sillPlies", spec.sillPlies, 1, 3);
     let overrides: Record<string, string | null> | undefined;
-    if (spec.openings === null) overrides = openingOverrideValues({})!;
+    if (spec.openings === null) overrides = openingOverrideValues({}) ?? {};
     else if (spec.openings !== undefined) {
       const parsed = overridesOf(call, spec.openings);
-      const packed = openingOverrideValues(parsed);
-      if (!packed) fail(call, `the ${Object.keys(parsed).length} opening overrides don't fit in the framing set's four 400-character override fields. Override fewer openings, or split the wall.`);
-      overrides = packed!;
+      overrides = openingOverrideValues(parsed) ?? fail(call, `the ${Object.keys(parsed).length} opening overrides don't fit in the framing set's four 400-character override fields. Override fewer openings, or split the wall.`);
     }
     const values: Record<string, string | number | null> = {
       [FRAMING_KEYS.wall]: wall.id,
@@ -281,7 +282,7 @@ export const wallFraming = {
   /** A wall's framing as it is now: members with stable ids, the cut list, header inputs for struct.wood_beam, and findings. Give the framing set's id or the wall's. */
   wallFraming(ctx: ScriptContext, idOrWall: string): WallFramingInfo {
     const el = framingElement(ctx, "structural.wallFraming", idOrWall);
-    return info(elementsOf(ctx), el);
+    return info("structural.wallFraming", elementsOf(ctx), el, unitsOf(ctx));
   },
 
   /**
@@ -295,7 +296,7 @@ export const wallFraming = {
     const elements = elementsOf(ctx);
     const levelId = el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : (el as { levelId?: string }).levelId;
     if (!levelId) return fail(call, `${el.id} has no level.`);
-    const plan = planWallFramingSave(elements, el, levelId);
+    const plan = planWallFramingSave(elements, el, levelId, unitsOf(ctx));
     if (!plan.ok) return fail(call, plan.reason);
     for (const c of plan.commands) ctx.edit(c);
     return { parts: plan.placed, replaced: plan.replaced.length };

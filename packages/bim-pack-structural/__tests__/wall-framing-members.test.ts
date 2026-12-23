@@ -136,4 +136,11 @@ describe("frameWall", () => {
     expect(r.complete).toBe(false);
     expect(r.members.some((m) => m.role === "tee_backing")).toBe(false);
   });
+
+  it("prints lengths in the model's units", () => {
+    const short = wall({ heightMm: 100 });
+    expect(frameWall({ ...short, unitSystem: "metric" }).findings[0]!.message).toMatch(/the wall is 100 mm tall/);
+    expect(frameWall({ ...short, unitSystem: "imperial" }).findings[0]!.message).toContain(`the wall is 0'-3 15/16" tall`);
+    expect(frameWall({ ...short, unitSystem: "imperial" }).findings[0]!.message).not.toMatch(/mm/);
+  });
 });

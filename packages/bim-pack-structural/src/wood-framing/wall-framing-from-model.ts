@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, wallBodyProfile, type BimElement, type Vec2 } from "@permitzip/bim-kernel";
+import { derivedId, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { frameWall, isComplete, type FramingEnd, type FramingFinding, type FramingMember, type FramingOpeningInput, type FramingResult, type FramingSettings, type FramingTee } from "./wall-framing-members";
 import { isWallFraming, readFramingSettings, type ReadFramingSettings } from "./wall-framing-settings";
 
@@ -114,9 +114,10 @@ function wallOf(elements: Elements, id: string | null): (BimElement & { kind: "w
 function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }, own: FramingSettings): { start: FramingEnd; end: FramingEnd; tees: FramingTee[]; met: string[] } {
   const meetings = lineMeetingsOf(elements, wall.id);
   const met = [...(meetings?.atEnds ?? []), ...(meetings?.onFace ?? [])].map((m) => m.otherId);
-  const me = dirOf(wall)!;
-  const myDepth = own.studSize?.depthMm ?? wall.thickness;
   const ends: Record<"start" | "end", FramingEnd> = { start: { kind: "free" }, end: { kind: "free" } };
+  const me = dirOf(wall);
+  if (!me) return { ...ends, tees: [], met };
+  const myDepth = own.studSize?.depthMm ?? wall.thickness;
   for (const which of ["start", "end"] as const) {
     const at = (meetings?.atEnds ?? []).filter((m) => m.end === which);
     if (at.length === 0) continue;
@@ -124,7 +125,8 @@ function joinsOf(elements: Elements, wall: BimElement & { kind: "wall" }, own: F
       ends[which] = { kind: "unsupported", reason: `${at.length} walls meet there (${at.map((m) => m.otherId).join(", ")})` };
       continue;
     }
-    const m = at[0]!;
+    const [m] = at;
+    if (!m) continue;
     const other = wallOf(elements, m.otherId);
     const od = other ? dirOf(other) : null;
     if (!other || !od) {
@@ -198,19 +200,19 @@ function digest(text: string): string {
   return h.toString(16).padStart(8, "0");
 }
 
-const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly read: WallFramingRead }>();
+const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly units: UnitSystem | undefined; readonly read: WallFramingRead }>();
 
 /** The framing a framing set describes in this model, or null when `el` is not a framing set. Never throws. */
-export function wallFramingOf(elements: Elements, el: BimElement): WallFramingRead | null {
+export function wallFramingOf(elements: Elements, el: BimElement, units?: UnitSystem): WallFramingRead | null {
   if (!isWallFraming(el)) return null;
   const hit = memo.get(el);
-  if (hit && hit.elements === elements) return hit.read;
-  const read = computeWallFraming(elements, el);
-  memo.set(el, { elements, read });
+  if (hit && hit.elements === elements && hit.units === units) return hit.read;
+  const read = computeWallFraming(elements, el, units);
+  memo.set(el, { elements, units, read });
   return read;
 }
 
-function computeWallFraming(elements: Elements, el: BimElement): WallFramingRead {
+function computeWallFraming(elements: Elements, el: BimElement, units: UnitSystem | undefined): WallFramingRead {
   const settings = readFramingSettings(el);
   const base = { framingId: el.id, wallId: settings.wallId, settings, assumptions: [] as string[], saved: settings.saved !== null };
   const fail = (code: string, message: string, dependsOn: readonly string[] = settings.wallId ? [settings.wallId] : []): WallFramingRead => {
@@ -225,11 +227,12 @@ function computeWallFraming(elements: Elements, el: BimElement): WallFramingRead
   const placement = wall.placement;
   if (placement && placement.kind !== "line") return fail("unsupported-wall", `Wall ${wall.id} is not a straight wall placed on a line: not framed.`);
   const profile = wallBodyProfile(wall);
-  if (profile && profile.some((p) => Math.abs(p.baseMm - profile[0]!.baseMm) > 0.5 || Math.abs(p.topMm - profile[0]!.topMm) > 0.5)) {
+  const p0 = profile?.[0];
+  if (profile && p0 && profile.some((p) => Math.abs(p.baseMm - p0.baseMm) > 0.5 || Math.abs(p.topMm - p0.topMm) > 0.5)) {
     return fail("unsupported-profile", `Wall ${wall.id} has a sloped or stepped top or base: not framed yet. Frame it by hand.`);
   }
-  const baseMm = profile ? profile[0]!.baseMm : 0;
-  const heightMm = profile ? profile[0]!.topMm - profile[0]!.baseMm : wall.height;
+  const baseMm = p0 ? p0.baseMm : 0;
+  const heightMm = p0 ? p0.topMm - p0.baseMm : wall.height;
   const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored framing setting can't be read: ${p}.` }));
   const twins = setsByWall(elements).get(wall.id) ?? [];
   const first = twins[0];
@@ -244,7 +247,7 @@ function computeWallFraming(elements: Elements, el: BimElement): WallFramingRead
     if (!known.has(id)) findings.push({ code: "orphan-override", severity: "warning", openingId: id, message: `The override for opening ${id} names an opening that is no longer in wall ${wall.id}. Remove it or point it at the opening that replaced it.` });
   }
   const joins = joinsOf(elements, wall, settings.settings);
-  const input = { lengthMm: dir.l, heightMm, thicknessMm: wall.thickness, openings, start: joins.start, end: joins.end, tees: joins.tees, settings: settings.settings };
+  const input = { lengthMm: dir.l, heightMm, thicknessMm: wall.thickness, openings, start: joins.start, end: joins.end, tees: joins.tees, settings: settings.settings, ...(units ? { unitSystem: units } : {}) };
   const result: FramingResult = frameWall(input);
   const n = { x: -dir.y, y: dir.x };
   const at = (u: number, v: number): Vec2 => ({ x: wall.start.x + dir.x * u + n.x * v, y: wall.start.y + dir.y * u + n.y * v });

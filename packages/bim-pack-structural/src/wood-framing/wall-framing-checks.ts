@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
+import { unitSystemOf } from "@permitzip/bim-kernel";
 import { wallFramingOf } from "./wall-framing-from-model";
 import { isWallFraming } from "./wall-framing-settings";
 
@@ -21,7 +22,7 @@ const FT = 304.8;
 function runFor(severity: "error" | "warning", rule: string) {
   return (ctx: RuleContext, el: BimElement): void => {
     if (!isWallFraming(el)) return;
-    const read = wallFramingOf(ctx.model.elements, el);
+    const read = wallFramingOf(ctx.model.elements, el, unitSystemOf(ctx.model));
     if (!read) return;
     const wall = read.wallId ? ctx.model.elements[read.wallId] : undefined;
     const level = el.kind === "component" && el.placement?.kind === "point" ? el.placement.levelId : "";

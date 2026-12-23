@@ -10,12 +10,15 @@
  * framing, manual elements left alone, and clashes with services.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { serverProtocol } from "@permitzip/bim-sync";
-import { DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ClashReport, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import { cutList, readFramingSettings, WALL_FRAMING_BODY, FRAMING_KEYS, FRAMING_PART_KEYS, FRAMING_SAVED_MAX_LENGTH, savedFramingPartIds, wallFramingOf } from "../src";
 
 installFirstPartyAddOns();
+
+// What a current model server takes that these scripts use: drawn elements, values on them, parts saved by a script, and
+// pack values on parts.
+const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE];
 
 const { ft, in: inch, mm } = units;
 const READS = { all: true } as const;
@@ -36,7 +39,7 @@ function apply(model: ModelState, cmds: readonly Command[]): ModelState {
 
 async function run(model: ModelState, body: (ctx: ScriptContext) => void): Promise<{ readonly output: ScriptOutput; readonly model: ModelState }> {
   const script = defineScript({ kind: "layout", parameters: {}, reads: READS, run: body });
-  const slice = sliceModel(model, script.manifest.reads, [], serverProtocol().features);
+  const slice = sliceModel(model, script.manifest.reads, [], FEATURES);
   const output = await withUpgradePolicy(() => true, () => runScript(script, { slice, values: {}, scriptHash: "sha256:wall-framing" }));
   return { output, model: output.kind === "edits" ? apply(model, output.batches) : model };
 }

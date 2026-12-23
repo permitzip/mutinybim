@@ -34,28 +34,33 @@ export function showcaseWallFraming(): readonly Command[] {
   const views = WALL_FRAMING_VIEWS;
   const ids = WALL_FRAMING_IDS;
   const show = { groupDisplay: { [WALL_FRAMING_GROUP]: "show" as const } };
-  const corners: readonly [number, number][] = [[0, 0], [16, 0], [16, 12], [0, 12], [0, 0]];
-  const walls: Command[] = ids.walls.map((elementId, i) => ({
-    type: "create_element", elementId, levelId: "L1", kind: "wall",
-    placement: { kind: "line", start: at(...corners[i]!), end: at(...corners[i + 1]!) }, size: { thicknessMm: 5.5 * IN, heightMm: HEIGHT },
+  const [south, east, north, west] = ids.walls;
+  const [fSouth, fEast, fNorth, fWest] = ids.framing;
+  // Counter-clockwise round the room from its south-west corner, each wall with its framing set.
+  const sides = [
+    { wall: south, framing: fSouth, from: at(0, 0), to: at(16, 0) },
+    { wall: east, framing: fEast, from: at(16, 0), to: at(16, 12) },
+    { wall: north, framing: fNorth, from: at(16, 12), to: at(0, 12) },
+    { wall: west, framing: fWest, from: at(0, 12), to: at(0, 0) },
+  ];
+  const walls: Command[] = sides.map((side) => ({
+    type: "create_element", elementId: side.wall, levelId: "L1", kind: "wall",
+    placement: { kind: "line", start: side.from, end: side.to }, size: { thicknessMm: 5.5 * IN, heightMm: HEIGHT },
   }));
-  const [south = "", , north = ""] = ids.walls;
   const settings = {
     [FRAMING_KEYS.studSize]: "2x6", [FRAMING_KEYS.studSpacing]: 16 * IN, [FRAMING_KEYS.topPlates]: 2,
     [FRAMING_KEYS.bearing]: "bearing", [FRAMING_KEYS.headerSize]: "2-2x10", [FRAMING_KEYS.jacksPerSide]: 1,
   };
   const overrides = openingOverrideValues({ [ids.window]: { headerSize: "2-2x12", jacksPerSide: 2 } });
   if (!overrides) throw new Error("S-607: the window override does not fit");
-  const framing: Command[] = ids.framing.map((elementId, i) => {
-    const a = at(...corners[i]!);
-    const b = at(...corners[i + 1]!);
+  const framing: Command[] = sides.map(({ wall, framing: elementId, from: a, to: b }) => {
     return {
       type: "create_element", elementId, levelId: "L1", kind: "component", category: WALL_FRAMING_CATEGORY, classId: WALL_FRAMING_CLASS,
       placement: { kind: "point", position: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, rotationDeg: (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI },
       size: { widthMm: Math.round(Math.hypot(b.x - a.x, b.y - a.y)), depthMm: Math.round(5.5 * IN) },
       values: {
-        [FRAMING_KEYS.wall]: ids.walls[i]!, ...settings,
-        ...(ids.walls[i] === north ? Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== null)) : {}),
+        [FRAMING_KEYS.wall]: wall, ...settings,
+        ...(wall === north ? Object.fromEntries(Object.entries(overrides).filter(([, v]) => v !== null)) : {}),
       },
     } as Command;
   });

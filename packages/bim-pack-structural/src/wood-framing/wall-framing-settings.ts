@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BimElement } from "@permitzip/bim-kernel";
 import type { PackParameterSet } from "@permitzip/bim-pack/runtime";
+import { z } from "zod";
 import { lumberOf, type FramingSettings, type OpeningOverride } from "./wall-framing-members";
 
 /**
@@ -119,7 +120,11 @@ function readOverride(id: string, raw: unknown): OpeningOverride | string {
   const o = raw as Record<string, unknown>;
   const out: { -readonly [K in keyof OpeningOverride]: OpeningOverride[K] } = {};
   for (const k of Object.keys(o)) if (!["header_size", "jacks_per_side", "kings_per_side", "sill_plies", "skip"].includes(k)) return `the override for opening ${id} has an unknown field ${k}`;
-  if (o.header_size !== undefined) { if (!str(o.header_size)) return `opening ${id}: header_size must be text`; out.headerSize = str(o.header_size)!; }
+  if (o.header_size !== undefined) {
+    const header = str(o.header_size);
+    if (!header) return `opening ${id}: header_size must be text`;
+    out.headerSize = header;
+  }
   for (const [k, field, lo, hi] of [["jacks_per_side", "jacksPerSide", 0, 4], ["kings_per_side", "kingsPerSide", 1, 4], ["sill_plies", "sillPlies", 1, 3]] as const) {
     if (o[k] === undefined) continue;
     const n = whole(o[k], lo, hi);
@@ -160,10 +165,13 @@ function overrideRow(o: OpeningOverride): Record<string, unknown> {
   return row;
 }
 
+/** The entries in id order (code unit order, as `Array.prototype.sort` with no comparator), so the same overrides store the same text. */
+const byId = (overrides: Readonly<Record<string, OpeningOverride>>) => Object.entries(overrides).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
 /** The overrides as one compact JSON object in the stored field names, keys sorted so the same overrides store the same text. */
 export function encodeOpeningOverrides(overrides: Readonly<Record<string, OpeningOverride>>): string {
   const out: Record<string, Record<string, unknown>> = {};
-  for (const id of Object.keys(overrides).sort()) out[id] = overrideRow(overrides[id]!);
+  for (const [id, o] of byId(overrides)) out[id] = overrideRow(o);
   return JSON.stringify(out);
 }
 
@@ -174,8 +182,8 @@ export function encodeOpeningOverrides(overrides: Readonly<Record<string, Openin
 export function openingOverrideValues(overrides: Readonly<Record<string, OpeningOverride>>): Record<string, string | null> | null {
   const chunks: string[] = [];
   let cur: Record<string, Record<string, unknown>> = {};
-  for (const id of Object.keys(overrides).sort()) {
-    const row = overrideRow(overrides[id]!);
+  for (const [id, o] of byId(overrides)) {
+    const row = overrideRow(o);
     const next = { ...cur, [id]: row };
     if (JSON.stringify(next).length <= FRAMING_OPENINGS_MAX_LENGTH) { cur = next; continue; }
     if (Object.keys(cur).length === 0) return null; // one entry alone is too long
@@ -188,16 +196,20 @@ export function openingOverrideValues(overrides: Readonly<Record<string, Opening
   return Object.fromEntries(FRAMING_OPENINGS_KEYS.map((k, i) => [k, chunks[i] ?? null]));
 }
 
+/** The saved record as stored on the framing set. Stored text can hold anything: a record that doesn't match reads as damaged. */
+const SAVED_SCHEMA = z.looseObject({ signature: z.string(), count: z.number().int().nonnegative() });
+
 function readSaved(raw: unknown): SavedFraming | null {
   const s = str(raw);
   if (!s) return null;
+  let value: unknown;
   try {
-    const v = JSON.parse(s) as { signature?: unknown; count?: unknown };
-    if (typeof v.signature !== "string" || typeof v.count !== "number" || !Number.isInteger(v.count) || v.count < 0) return null;
-    return { signature: v.signature, count: v.count };
+    value = JSON.parse(s);
   } catch {
     return null;
   }
+  const parsed = SAVED_SCHEMA.safeParse(value);
+  return parsed.success ? { signature: parsed.data.signature, count: parsed.data.count } : null;
 }
 
 export function encodeSaved(saved: SavedFraming): string {

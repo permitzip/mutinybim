@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, type BimElement, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { derivedId, type BimElement, type Command, type PartTypeDefinition, type UnitSystem } from "@permitzip/bim-kernel";
 import { STRUCTURAL_MATERIAL } from "../materials";
 import { wallFramingOf, type PlacedMember, type WallFramingRead } from "./wall-framing-from-model";
 import { encodeSaved, FRAMING_KEYS, FRAMING_PART_KEYS } from "./wall-framing-settings";
@@ -56,7 +56,7 @@ function typeOf(framingId: string, m: PlacedMember): { readonly typeId: string; 
       typeName: name,
       category: "generic",
       hosting: "free",
-      description: `A ${m.size} wood framing member saved from wall framing, ${du} mm along the wall, ${dv} mm across it and ${dz} mm tall.`,
+      description: `A ${m.size} wood framing member saved from wall framing.`,
       typeParams: [],
       typeValues: {},
       instanceParams: [],
@@ -71,8 +71,8 @@ function typeOf(framingId: string, m: PlacedMember): { readonly typeId: string; 
 }
 
 /** The commands that save a framing set's members as parts, or why they can't be saved. Reads only; changes nothing. */
-export function planWallFramingSave(elements: Elements, framing: BimElement, levelId: string): WallFramingSavePlan {
-  const read = wallFramingOf(elements, framing);
+export function planWallFramingSave(elements: Elements, framing: BimElement, levelId: string, units?: UnitSystem): WallFramingSavePlan {
+  const read = wallFramingOf(elements, framing, units);
   if (!read) return { ok: false, reason: `${framing.id} is not a wall framing set.` };
   if (read.duplicateOf) return { ok: false, reason: `${framing.id} is a duplicate framing set: wall ${read.wallId} is framed by ${read.duplicateOf}. Save that one, and delete this one.` };
   if (!read.complete) {
