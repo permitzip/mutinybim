@@ -3712,6 +3712,8 @@ export interface ElementLayers {
     readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
+    /** Studs with space between them, where the clash checks let a post, pipe or box that fits stand. */
+    readonly studSpace: boolean;
   }[];
   /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
   readonly exteriorSide: "left" | "right" | null;
@@ -8425,6 +8427,8 @@ export interface RenderingProjectMaterialSpec {
 export interface RenderingProjectLayerSpec {
   readonly material: string; readonly thickness: Measure;
   readonly function?: "structure" | "substrate" | "insulation" | "membrane" | "air_gap" | "finish" | "air_barrier" | "vapor_retarder" | string;
+  /** true: studs with open or insulated space between them, where the clash checks let a post, pipe or box that fits stand. false: solid. Left out: true only for a layer 1 1/2 in. deep or more whose material's category is "framing". */
+  readonly studSpace?: boolean;
 }
 export interface RenderingProjectLayerSetSpec {
   /** "project." then lower case letters, digits or underscores. */
@@ -8514,6 +8518,7 @@ export interface RenderingLayerSetFilter { readonly query?: string; }
 export interface RenderingMaterialLayer {
   readonly materialId: string; readonly thicknessMm: number;
   readonly function?: "structure" | "substrate" | "insulation" | "membrane" | "air_gap" | "finish" | string;
+  readonly studSpace?: boolean;
 }
 export interface RenderingLayerSetInfo {
   readonly id: string; readonly name: string; readonly totalThicknessMm: number;

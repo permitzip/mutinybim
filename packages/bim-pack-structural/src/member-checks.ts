@@ -1,7 +1,7 @@
 import { clipPolygonToConvex, convexHullCcw, fineLengthText, isAnalyticalStandIn, lengthText, signedPolygonArea, unitSystemOf, wallSpan, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, Wall } from "@permitzip/bim-kernel/types";
 import { infer, nearly, reaches, reachTo, type AnalyticalSupport, type Reach } from "./analytical";
-import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
+import { deepestOverlap, distance, effectiveRuleParams, elementPlacementOf, elementTypeReadIssue, elementTypeValue, engagedInterval, fitInStudSpace, frameBox, framePoint, frameStations, growAabb, memberFrame, penetration, solidInWallOpening, stationRange, studOverrunWords, type BodyRecord, type Convex, type MemberAxis, type MemberFrame, type MemberRanges, type MissedWallOpening, type RuleContext, type RuleDef, type StudOverrun } from "@permitzip/bim-pack/runtime";
 import type { FrameSupportColumn } from "./frame";
 import { beamEndColumn, BEARING_SLACK_MM } from "./load-path";
 import { memberMaterial, type MemberMaterial } from "./member-material";
@@ -49,7 +49,10 @@ import { memberMaterial, type MemberMaterial } from "./member-material";
  * girder through a beam pocket, a column standing in one): the services'
  * clash rules read the same `solidInWallOpening`. One that clips the
  * pocket's rim still clashes, and the finding says the opening is too small
- * or off-centre. The seat a beam end finds on the wall below a pocket's sill
+ * or off-centre. Nor is a post, header or other member that stands wholly in
+ * the studs of a wall that states its layers (`fitInStudSpace`, the services'
+ * rules again); one too deep for them clashes, and the finding says into which
+ * layer. The seat a beam end finds on the wall below a pocket's sill
  * is unchanged: the bearing rules read the wall's solid. The measuring (`memberFrame`, `engagedInterval`) is
  * trade-neutral lint geometry; which engagement is a joint and what seat is
  * enough is this add-on's policy, in typed rule parameters.
@@ -192,8 +195,8 @@ function aboveSlab(slab: Member, liftMm: number): Convex[] {
 }
 
 type PairVerdict =
-  /** `missed`: the wall opening the member crosses the wall at but does not fit. */
-  | { readonly kind: "through"; readonly depthMm: number; readonly missed?: MissedWallOpening }
+  /** `missed`: the wall opening the member crosses the wall at but does not fit. `studs`: the member stands in the wall's studs but does not fit them. */
+  | { readonly kind: "through"; readonly depthMm: number; readonly missed?: MissedWallOpening; readonly studs?: { readonly memberId: string; readonly wallId: string; readonly over: StudOverrun } }
   | { readonly kind: "above_slab"; readonly beamId: string; readonly slabId: string; readonly riseMm: number }
   | null;
 
@@ -227,8 +230,10 @@ function measurePair(ctx: RuleContext, a: Member, b: Member, tolMm: number, endZ
   const wallEl = ctx.model.elements[wall.id];
   const memberEl = ctx.model.elements[member.id];
   const opening = wallEl?.kind === "wall" && memberEl ? solidInWallOpening(ctx.model, member.pieces, wallEl, wall.body.box, memberEl) : null;
-  if (opening && "fit" in opening) return null;
-  return opening ? { kind: "through", depthMm, missed: opening.missed } : { kind: "through", depthMm };
+  if (opening) return "fit" in opening ? null : { kind: "through", depthMm, missed: opening.missed };
+  const inStuds = wallEl?.kind === "wall" && memberEl ? fitInStudSpace(ctx.model, memberEl, member.pieces, wallEl, wall.body.box) : null;
+  if (!inStuds) return { kind: "through", depthMm };
+  return "fits" in inStuds ? null : { kind: "through", depthMm, studs: { memberId: member.id, wallId: wall.id, over: inStuds.over } };
 }
 
 /** A short length as a detailer says it (3", 3.875", 76 mm), to a sixteenth of an inch or a millimetre (`up` for a requirement); feet and inches past a foot. */
@@ -291,6 +296,11 @@ function runMemberClash(ctx: RuleContext, el: BimElement): void {
         message: clip(`${nameOf(ctx, first)} and ${nameOf(ctx, second)} overlap ${depth}: ${missed.why}`),
         fix: { tool: "bim_run_script", hint: clip(missed.hint, 120) },
       });
+      continue;
+    }
+    if (verdict.studs) {
+      const { message, hint } = studOverrunWords(verdict.studs.over, nameOf(ctx, verdict.studs.memberId), nameOf(ctx, verdict.studs.wallId), units);
+      ctx.emit({ rule: MEMBER_CLASH_RULE_ID, severity: "error", elementIds: [first, second], at, message: clip(message), fix: { tool: "bim_run_script", hint: clip(hint, 120) } });
       continue;
     }
     ctx.emit({
@@ -880,7 +890,7 @@ const SUPPORT_OBSTACLES = { ...MEMBER_OBSTACLES, paddingMm: CONNECTION_PADDING_M
 export function memberClashRule(pack: string): RuleDef {
   return {
     id: MEMBER_CLASH_RULE_ID,
-    version: 2,
+    version: 3,
     pack,
     coordinationGroup: "structure",
     hardClash: true,
@@ -894,7 +904,7 @@ export function memberClashRule(pack: string): RuleDef {
       end_zone_in: { type: "number", default: 1, unit: "in", min: 0, max: 12, description: "An overlap that reaches within this distance of a member's end is a joint at that end (a seat or a framed end), not a clash." },
       check_slabs: { type: "boolean", default: true, description: "Report a beam that rises above the top of a slab it crosses. A beam embedded in a slab from below is never reported." },
     },
-    limits: "The overlap depth is the check's clash tolerance (checks.clashReport `tolerance`, default 1/2 in.). A beam or column through a wall opening nothing fills (a beam pocket) meets no wall; a script sees the pocket only when its reads include opening.",
+    limits: "The overlap depth is the check's clash tolerance (checks.clashReport `tolerance`, default 1/2 in.). A beam or column through a wall opening nothing fills (a beam pocket) meets no wall; a script sees the pocket only when its reads include opening. A beam or column wholly in the studs of a wall isn't a clash either, when a layer of the wall's layer set says it is stud space (rendering.defineLayerSet `studSpace`, or a material of category framing); a script sees a wall type's layers only when its reads include element_type. Boring, notching and nailing of the studs and plates aren't checked.",
     run: runMemberClash,
   };
 }

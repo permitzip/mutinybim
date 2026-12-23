@@ -2582,7 +2582,7 @@ export default defineScript({
   },
   {
     name: "building.layers",
-    summary: "A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness and function, the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie). Its own layer set, else its type's; null when it names none.",
+    summary: "A wall's, slab's or roof's material layers, exterior (or top) layer first: each layer's material, its `color` and `opacity` (an IFC import keeps the file's), thickness, function and whether it is stud space (`studSpace`), the face a wall's first layer is on (`exteriorSide`), and `fits`: the layers add up to its thickness within 10 mm, or 2 % of a thicker element (the check an IFC import makes before keeping a file's layers, and an IFC export before saying where they lie). Its own layer set, else its type's; null when it names none.",
     signature: "layers(ctx: ScriptContext, elementId: string): ElementLayers | null",
     example: kitExampleSource("ifc-layers"),
     topics: ["layers", "material layers", "layer set", "assembly", "build-up", "ifc import", "ifc export", "exterior side", "wall layers", "slab layers", "material colour", "ifc colours"],
@@ -5946,10 +5946,11 @@ export default defineScript({
   },
   {
     name: "rendering.defineLayerSet",
-    summary: "Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). A built-in set's layers (`rendering.layerSets`) copy straight in. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.",
+    summary: "Saves (or changes) a layered wall, floor or roof assembly of the model's own, `project.<word>`: layers exterior (or top) first, each a material (an add-on's or a project one: every id must exist), a thickness and a function (structure, substrate, insulation, membrane, air_gap, finish, air_barrier, vapor_retarder or `<pack>.<word>`). `studSpace: true` on a layer says it is studs with open or insulated space between them: the clash checks then let a post, header, pipe or device box that fits stand there, and say by how much one that doesn't sticks out. Left out, only a layer 1 1/2 in. deep or more whose material's category is `\"framing\"` counts. Boring and notching aren't checked. See wall-stud-space. A built-in set's layers (`rendering.layerSets`) copy straight in. Assign it with `rendering.setLayerSet`; the outer layer is the rendered surface and the layers give R and U. Returns its id.",
     signature: "defineLayerSet(ctx: ScriptContext, spec: RenderingProjectLayerSetSpec): string",
     example: kitExampleSource("project-materials-assemblies"),
-    topics: ["project assembly", "layer set", "wall assembly", "roof assembly", "floor assembly", "wall type", "roof type", "continuous insulation", "ci", "air barrier", "r-value", "u-value", "energy code"],
+    topics: ["project assembly", "layer set", "wall assembly", "roof assembly", "floor assembly", "wall type", "roof type", "continuous insulation", "ci", "air barrier", "r-value", "u-value", "energy code", "stud wall", "stud space", "studs", "framing"],
+    searchPhrases: ["pipe in a stud wall clash", "post inside a stud wall", "receptacle box clashes with its own wall", "pipe does not fit in the studs"],
   },
   {
     name: "rendering.libraryEntry",
