@@ -145,6 +145,47 @@ describe("laptop controls in grounded Walk", () => {
 });
 
 describe("visible cursor Walk", () => {
+  it.each([true, false])("steers with one canvas finger while walking (movement first: %s)", movementFirst => {
+    const walk = new GameWalkController({ cursorMode: "visible" });
+    const camera = new THREE.PerspectiveCamera();
+    const canvas = document.createElement("canvas");
+    const touch = (type: string, pointerId: number, x: number, y: number) => {
+      canvas.dispatchEvent(Object.assign(new Event(type), {
+        pointerType: "touch", pointerId, isPrimary: !movementFirst && pointerId === 2,
+        clientX: x, clientY: y, buttons: 1, movementX: 0, movementY: 0,
+      }));
+    };
+    camera.position.set(0, 1.65, 0);
+    walk.start(camera, canvas, () => []);
+    try {
+      if (movementFirst) walk.holdDirection("forward", true);
+      touch("pointerdown", 2, 200, 100);
+      if (!movementFirst) walk.holdDirection("forward", true);
+      touch("pointerdown", 3, 600, 100);
+      touch("pointermove", 3, 100, 300);
+      touch("pointerup", 3, 100, 300);
+      expect(walk.pose()?.yaw).toBe(0);
+      touch("pointermove", 2, 240, 80);
+      walk.step(0.04);
+      expect(camera.position.z).toBeLessThan(0);
+      expect(camera.rotation.y).toBeLessThan(0);
+      expect(camera.rotation.x).toBeGreaterThan(0);
+
+      for (const stop of ["pointercancel", "lostpointercapture", "pointerup", "blur"]) {
+        const yaw = walk.pose()?.yaw;
+        if (stop === "blur") window.dispatchEvent(new Event("blur"));
+        else touch(stop, 2, 240, 80);
+        touch("pointermove", 2, 0, 0);
+        expect(walk.pose()?.yaw).toBe(yaw);
+        touch("pointerdown", 2, 300, 200);
+        touch("pointermove", 2, 315, 200);
+        expect(walk.pose()?.yaw).not.toBe(yaw);
+      }
+    } finally {
+      walk.stop();
+    }
+  });
+
   it.each([
     [20, 240, 1, 0], [820, 240, -1, 0], [420, 40, 0, 1], [420, 440, 0, -1], [20, 440, 1, -1],
   ])("continues at (%i, %i) without capture and stops on leave or blur", (x, y, yaw, pitch) => {
