@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaRingsProblem, elementsOfKind, lengthText, levelOf, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, beamTopZ, elementsOfKind, lengthText, levelOf, planHostHoles, quantityText, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { frameSupportsOf } from "../frame";
 import { foundationsUnder } from "../load-path";
-import { floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
+import { beamSectionBox, floorFramingOf, type PlacedFloorMember } from "../wood-floor/floor-framing-from-model";
 import { isFloorFraming, readFloorSettings } from "../wood-floor/floor-framing-settings";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
 import { roofFramingOf, type PlacedRoofMember } from "../wood-roof/roof-framing-from-model";
@@ -31,6 +31,11 @@ import { GRAVITY_TRANSFER_CLASS, isGravityTransfer, readTransferSettings, type G
  *   member; between two parallel members, it is shared by the lever rule, the
  *   deck spreading it), then a footing (the load path's footprint and
  *   elevation rules), then a steel or concrete beam or column (handed off).
+ *   A beam carries only what lands on its top: within its section's width
+ *   (its drawn outline's box, else its stated width) of its line, between its
+ *   ends, with its top at that point (a sloped beam's from its end heights)
+ *   no higher than the base and at most the floor zone below it. A beam with
+ *   no section size, or rolled, is refused as a support with the reason.
  *   Otherwise it bears on nothing: a missing support.
  * - The plies of a built-up member are one member.
  * - A joist's or rafter's own load is its stated area loads over its net
@@ -323,16 +328,30 @@ function wallIndex(elements: Elements) {
   return out;
 }
 
-const beamIndexes = new WeakMap<Elements, Grid<{ readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly topZ: number; readonly half: number }>>();
-function beamIndex(elements: Elements) {
+/**
+ * A beam as a support for what lands on it: its top in plan (its section's width about its line) and the top's height
+ * at each end (its level, offsets and vertical justification, as its body is drawn), or why it can't be read.
+ */
+interface BeamSupport {
+  readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly half: number; readonly top0: number; readonly top1: number;
+  readonly problem: string | null;
+}
+/** With no section to read, a beam's line is taken this far each side only to say its bearing can't be checked. */
+const UNREAD_BEAM_HALF_MM = 150;
+const beamIndexes = new WeakMap<Elements, Grid<BeamSupport>>();
+function beamIndex(elements: Elements): Grid<BeamSupport> {
   const hit = beamIndexes.get(elements);
   if (hit) return hit;
-  const grid = new Grid<{ readonly id: string; readonly a: Vec2; readonly b: Vec2; readonly topZ: number; readonly half: number }>(4000);
+  const grid = new Grid<BeamSupport>(4000);
   for (const b of elementsOfKind(elements, "beam")) {
     if (b.kind !== "beam") continue;
-    const z = (levelOf(elements, b)?.elevationMm ?? 0) + (b.placement?.kind === "line" ? (b.placement.startOffsetMm ?? 0) : 0);
-    const half = 150;
-    grid.add({ id: b.id, a: b.start, b: b.end, topZ: z, half }, { x: Math.min(b.start.x, b.end.x) - half, y: Math.min(b.start.y, b.end.y) - half }, { x: Math.max(b.start.x, b.end.x) + half, y: Math.max(b.start.y, b.end.y) + half });
+    const floor = levelOf(elements, b)?.elevationMm ?? 0;
+    const box = beamSectionBox(b);
+    const roll = b.placement?.kind === "line" ? (b.placement.rollDeg ?? 0) % 360 : 0;
+    const top = beamTopZ(b, floor, box?.depth ?? 0);
+    const problem = !box ? `beam ${b.id} has no section size, so what bears on it can't be checked` : roll !== 0 ? `beam ${b.id} is rolled ${roll}°, so its top is not level across: what bears on it is not checked here` : null;
+    const half = box && !problem ? box.width / 2 : UNREAD_BEAM_HALF_MM;
+    grid.add({ id: b.id, a: b.start, b: b.end, half, top0: top.start, top1: top.end, problem }, { x: Math.min(b.start.x, b.end.x) - half, y: Math.min(b.start.y, b.end.y) - half }, { x: Math.max(b.start.x, b.end.x) + half, y: Math.max(b.start.y, b.end.y) + half });
   }
   beamIndexes.set(elements, grid);
   return grid;
@@ -709,12 +728,15 @@ function readTransfer(elements: Elements, el: BimElement, units: UnitSystem): Gr
       return pads.map((p) => ({ target: { kind: "foundation", id: p.id } as Target, share: 1 / pads.length, via: "bearing" as TransferVia }));
     }
     // A steel or concrete member: another analysis carries it.
+    // Within its top in plan (its section's width), between its ends, and its top at that point (a sloped beam's rises
+    // along it) no higher than the base and at most the floor zone below it.
     for (const b of beamIndex(elements).at(at)) {
       const o = onSegment(b.a, b.b, at);
-      if (o.off <= b.half && o.s >= 0 && o.s <= o.length && z - b.topZ >= -PLAN_SLACK_MM && z - b.topZ <= FLOOR_ZONE_MM) {
-        dependsOn.add(b.id);
-        return [{ target: { kind: "handoff", id: b.id }, share: 1, via: "bearing" }];
-      }
+      if (o.off > b.half + PLAN_SLACK_MM || o.s < -PLAN_SLACK_MM || o.s > o.length + PLAN_SLACK_MM) continue;
+      dependsOn.add(b.id);
+      if (b.problem) return [{ target: { kind: "missing", why: b.problem }, share: 1, via: "bearing" }];
+      const topAt = o.length > 0 ? b.top0 + ((b.top1 - b.top0) * Math.min(Math.max(o.s, 0), o.length)) / o.length : b.top0;
+      if (z - topAt >= -PLAN_SLACK_MM && z - topAt <= FLOOR_ZONE_MM) return [{ target: { kind: "handoff", id: b.id }, share: 1, via: "bearing" }];
     }
     for (const c of supports.columns) {
       if (Math.hypot(c.position.x - at.x, c.position.y - at.y) <= c.radiusMm + PLAN_SLACK_MM && z - c.topZMm >= -PLAN_SLACK_MM && z - c.topZMm <= FLOOR_ZONE_MM) {

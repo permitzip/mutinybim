@@ -345,4 +345,42 @@ describe("gravity load transfer from the model", () => {
       expect(lb(twice.result.equilibrium.applied.dead)).toBe(0);
     });
   });
+
+  it("hands a post to a steel beam only on the beam's top: by its section's width, its height at the post, and its slope", async () => {
+    // A 16 ft x 12 ft floor on two walls, girder G1 (3-2x10 at y = 6 ft) on three 4x4 posts whose bases are at Level 1
+    // (z = 0). Under the middle post (8 ft, 6 ft), a W-shape stand-in: a 4 in. x 8 in. beam along x, its top at z = 0.
+    const floorOn = async (beam: Record<string, unknown>) => (await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(10) });
+      building.wall(ctx, { id: "wW", level: "L1", from: { x: inch(2.75), y: ft(0) }, to: { x: inch(2.75), y: ft(12) }, thickness: inch(5.5), height: inch(110) });
+      building.wall(ctx, { id: "wE", level: "L1", from: { x: inch(192 - 2.75), y: ft(0) }, to: { x: inch(192 - 2.75), y: ft(12) }, thickness: inch(5.5), height: inch(110) });
+      building.floor(ctx, { id: "FL2", level: "L2", points: [{ x: ft(0), y: ft(0) }, { x: ft(16), y: ft(0) }, { x: ft(16), y: ft(12) }, { x: ft(0), y: ft(12) }], thickness: inch(0.75) });
+      building.beam(ctx, { id: "SB1", level: "L1", from: { x: ft(4), y: ft(6) }, to: { x: ft(12), y: ft(6) }, width: inch(4), depth: inch(8), startOffset: units.mm(0), endOffset: units.mm(0), ...beam });
+      structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "wE-1"], id: "FF1",
+        girders: [{ id: "G1", through: { x: ft(8), y: ft(6) }, size: "3-2x10", posts: [ft(0), ft(6), ft(12)], postSize: "4x4", postBaseBelowJoists: inch(119.25) }] });
+      structural.gravityTransfer(ctx, { id: "GT", framing: ["FF1"], floorLoads: { dead: { psf: 10, source: "test" }, live: { psf: 40, source: "test" } } });
+    })).model;
+    const middle = (m: ModelState) => {
+      const r = readOf(m);
+      const post = r.result.posts.find((p) => p.label === "G1-post-2")!;
+      return { to: r.edges.filter((e) => e.from === post.id).map((e) => e.to), missing: r.result.missing.filter((x) => x.from === post.id).map((x) => x.why), handedOff: r.result.handoffs.map((h) => h.id) };
+    };
+    // Level, centred under the post: handed off to SB1.
+    expect(middle(await floorOn({}))).toEqual({ to: ["SB1"], missing: [], handedOff: ["SB1"] });
+    // 6 in. off the post's centre: past the 4 in. beam's top (2 in. each side, plus 1 in. slack), so on nothing.
+    const off = middle(await floorOn({ from: { x: ft(4), y: inch(78) }, to: { x: ft(12), y: inch(78) } }));
+    expect(off.handedOff).toEqual([]);
+    expect(off.missing).toEqual(["nothing is under it"]);
+    // Sloped, its top 0 at the post (start 400 mm below, end 400 mm above): it bears there.
+    expect(middle(await floorOn({ startOffset: units.mm(-400), endOffset: units.mm(400) })).to).toEqual(["SB1"]);
+    // Sloped the other way from a level start: its top is 200 mm above the post's base there, through the post, not under it.
+    expect(middle(await floorOn({ startOffset: units.mm(0), endOffset: units.mm(400) })).handedOff).toEqual([]);
+    // Rolled: its top is not level across, so what bears on it is refused, with the reason.
+    const level = await floorOn({});
+    const sb1 = level.elements.SB1!;
+    if (sb1.kind !== "beam" || sb1.placement?.kind !== "line") throw new Error("SB1 is not a line beam");
+    const rolled = middle({ ...level, elements: { ...level.elements, SB1: { ...sb1, placement: { ...sb1.placement, rollDeg: 15 } } } });
+    expect(rolled.handedOff).toEqual([]);
+    expect(rolled.missing).toEqual(["beam SB1 is rolled 15°, so its top is not level across: what bears on it is not checked here"]);
+  });
 });
