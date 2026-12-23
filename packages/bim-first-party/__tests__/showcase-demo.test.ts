@@ -1718,9 +1718,9 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
       } else if (sh.number === "A-204") {
-        // Three walls in plan, what stands in them, and what the check says.
+        // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
-        for (const mark of ["W-1", "W-2", "W-3", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2"]) expect(printed).toContain(mark);
+        for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);

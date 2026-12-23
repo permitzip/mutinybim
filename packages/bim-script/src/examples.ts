@@ -1777,8 +1777,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash"],
+    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. A box set 5 mm too far in is a hard clash that says how far it stands past its pocket, until it is seated on the face again. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash", "past its pocket", "box too deep", "seat on the face"],
   },
   {
     name: "window-trim-on-wall-face",

@@ -23561,7 +23561,7 @@ export default defineScript({
 
 ## Flush outlet in a one-sided wall recess
 
-Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.
+Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. A box set 5 mm too far in is a hard clash that says how far it stands past its pocket, until it is seated on the face again. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.
 
 Run it: `npm run example -- wall-recess`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-recess.ts`](../../packages/bim-script/examples/wall-recess.ts).
 
@@ -23630,6 +23630,13 @@ export default defineScript({
     const box = equipment.place(ctx, { type: "builtin:equipment-connection-2p@2", level, onWall: { wall, along: mm(3500), side: 1 }, height: mm(450), mark: "J1" });
     // Reducing the custom box's declared depth to 40 mm leaves a hard clash.
     ctx.report("Hard clashes", checks.clashes(ctx, { ids: [outlet.id, duplex.id, gfci.id, box.id], involving: true, types: ["hard"] }));
+    // Set 5 mm in from the face, the same outlet stands 5 mm past its pocket, and the finding says so.
+    // Up to 1/16 in. is let through: positions and wall thicknesses are saved rounded.
+    const deep = equipment.place(ctx, { type, level, onWall: { ...onWall, along: mm(1500), offset: mm(-5) }, height: mm(450), mark: "R3" });
+    const check = () => checks.clashReport(ctx, { ids: [deep.id], involving: true, types: ["hard"], detail: "full" });
+    ctx.report("Set too far in", check());
+    equipment.hostOnWall(ctx, deep.id, { ...onWall, along: mm(1500) });
+    ctx.report("Seated on the face", check());
     ctx.label("Check recessed outlet fit");
   },
 });
