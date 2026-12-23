@@ -87,7 +87,7 @@ export function showcaseFittingFinishSheet(model: ModelState): readonly Command[
       type: "set_view_properties", viewId: FITTING_FINISH_VIEW,
       props: { discipline: "mechanical", visualStyle: "realistic", detailLevel: "fine", groupDisplay: { [FITTING_FINISH_GROUP]: "show" } },
     },
-    { type: "create_sheet", sheetId: FITTING_FINISH_SHEET, number: "M-221", name: "FITTINGS TAKE THEIR RUNS' FINISH", discipline: "mechanical", group: "Mechanical", sortOrder: 423 },
+    { type: "create_sheet", sheetId: FITTING_FINISH_SHEET, number: "M-221", name: "FITTINGS TAKE THEIR RUNS' FINISH", discipline: "mechanical", group: "Mechanical", sortOrder: 422.5 },
     { type: "place_viewport", viewportId: FITTING_FINISH_VIEWPORT, sheetId: FITTING_FINISH_SHEET, viewId: FITTING_FINISH_VIEW, center: VIEW_AT, scale: SCALE, title: "none" },
     ...FITTING_FINISH_LS.map(({ label }, i): Command => ({
       type: "create_text_note", itemId: `note-m221-${"abcd"[i]}`, ownerId: FITTING_FINISH_SHEET, width: 110,
