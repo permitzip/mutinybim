@@ -4,6 +4,7 @@ import { WOOD_TRUSS_GROUP } from "./showcase-wood-trusses";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { STUD_SPACE_GROUP } from "./showcase-stud-space";
 import { INDOOR_DECKS_GROUP } from "./showcase-indoor-decks";
+import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
 import { CEILING_CLEARANCE_GROUP } from "./showcase-ceiling-clearance";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
@@ -50,6 +51,7 @@ export const EXCLUDE_SHOWCASE_STUDIES = {
     EXCLUDE_GENERIC_IMPORT_STUDY.value,
     EXCLUDE_RENOVATION_PHASES.value,
     EXCLUDE_STOREFRONT.value,
+    EXCLUDE_PLAYABLE_PARTS.value,
   ],
 } as const;
 
