@@ -62,6 +62,7 @@ export {
   type ServiceNetworkTotals,
   type NetworkSolveContext,
   type NetworkSolveProblem,
+  SPACES_BUILTIN_USE_FEATURE,
   SPACES_PARAMETER_RATES_FEATURE,
   evaluateParameterRates,
   gravityNetworkOf,
@@ -143,8 +144,8 @@ export { penetration, distance, growAabb, memberFrame, stationRange, frameBox, f
 // Calcs and code editions.
 export { CALC_POINT, CODE_EDITION_POINT, defineCalc, isCalcUnit, type CalcUnit, type CalcValue, type RunRequest, type RunResult, type CalcContext, type CalcOutput, type CalcPlugin, type CodeEdition, type CodeFamilyDef, type CodeRequest, type CodeResolution, type RegisteredCalc } from "@permitzip/bim-calc";
 
-// Library.
-export { SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, type SpaceUseRateTarget, type SpaceUseRateValue, type SpaceUseRow } from "@permitzip/bim-library";
+// Library. `matchBuiltinUse`: the built-in use a use from any library stands for, for an add-on that keeps defaults by use.
+export { SPACE_USE_POINT, SPACE_USE_RATE_POINT, SPACE_USE_RATE_VALUE_POINT, matchBuiltinUse, type BuiltinUseMatch, type SpaceUseRateTarget, type SpaceUseRateValue, type SpaceUseRow } from "@permitzip/bim-library";
 
 // Points an add-on declares for others (the conformance suite reads them).
 export { declaredPoint, type KnownPoint } from "./known-point";
@@ -153,7 +154,7 @@ export { declaredPoint, type KnownPoint } from "./known-point";
 export * from "@permitzip/bim-kernel/placement";
 export * from "@permitzip/bim-kernel/elements";
 
-export { CONNECTION_QUANTITY_CHECK_POINT, PIPE_RUN_CHECK_POINT, SERVES_RULE_POINT, SERVICE_BRANCH_POINT, SERVICE_OPEN_END_POINT, SERVICE_LINE_CODE_POINT, STARTER_CONNECTION_TYPE_POINT, SYSTEM_LABEL_POINT, type ConnectionQuantityCheckDef, type PipeRunCheckDef, type ServesRuleDef, type ServiceBranchDef, type ServiceOpenEndDef, type ServiceLineCodeDef, type SystemLabelDef } from "@permitzip/bim-kernel";
+export { CONNECTION_QUANTITY_CHECK_POINT, LOAD_SAVE_CHECK_POINT, PIPE_RUN_CHECK_POINT, SERVES_RULE_POINT, SERVICE_BRANCH_POINT, SERVICE_OPEN_END_POINT, SERVICE_LINE_CODE_POINT, STARTER_CONNECTION_TYPE_POINT, SYSTEM_LABEL_POINT, type ConnectionQuantityCheckDef, type LoadSaveCheckDef, type LoadSaveCheckInput, type PipeRunCheckDef, type ServesRuleDef, type ServiceBranchDef, type ServiceOpenEndDef, type ServiceLineCodeDef, type SystemLabelDef } from "@permitzip/bim-kernel";
 // Contract 1.9.0 (round 11 wave 1): one record registry (K11), copies (L11), the problem list (F11), stages and confidence (G11).
 export { type PackCommandClaim, claimedCommandCase, type HostedPlacementFace, type KindRecordRead, kindRowOf, KERNEL_KIND_ROWS } from "@permitzip/bim-kernel";
 export { type FindingRef, dispositionFromLintAcceptance } from "@permitzip/bim-kernel";
@@ -168,7 +169,7 @@ export { type KindSymbolFace, type KindSymbol, type KindTagTextFace, type KindPi
 export { FITTING_FAMILY_POINT, type FittingFamilyRow, type FittingSlotDefault, packFittingFamily, packFittingFamilies, packFittingDefault } from "@permitzip/bim-kernel";
 export { TYPICALS_MIRROR_FEATURE } from "@permitzip/bim-kernel";
 // Contract 1.11.0 (round 13 wave 0).
-export { type KindPlanGraphicsFace, type PlanGraphic, type PlanPen, type PlanGraphicsContext, type KindSectionGraphicsFace, type SectionGraphic, type SectionGraphicsContext } from "@permitzip/bim-kernel";
+export { type KindPlanGraphicsFace, type PlanGraphic, type PlanPen, type PlanGraphicsContext, type PhaseStanding, type KindSectionGraphicsFace, type SectionGraphic, type SectionGraphicsContext } from "@permitzip/bim-kernel";
 export { DATUM_POINT, type DatumRow, type DatumSnapLine, datumRow, datumSnapLines } from "@permitzip/bim-kernel";
 export { LINE_JOIN_POINT, type LineJoinRow, type JoinStyle, type EndCleanup, JOIN_STYLES, DISALLOW_JOIN_KEYS, lineJoinRow, endCleanupsOf } from "@permitzip/bim-kernel";
 export { HOST_VOID_POINT, type HostVoidRow, type HostVoid, hostVoidRow, voidsOf } from "@permitzip/bim-kernel";

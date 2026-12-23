@@ -1,6 +1,7 @@
 import type { ScriptContext } from "./context";
+import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import type { ScriptBranchRebaseResolution } from "./output";
-import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
+import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
@@ -97,6 +98,10 @@ export interface BranchMergeIntoSpec {
   readonly closeSource?: boolean;
 }
 
+const MERGE_INTO_OPTIONS = knownOptionKeys<BranchMergeIntoSpec>({
+  source: true, target: true, summary: true, resolutions: true, closeSource: true,
+});
+
 /** Said when `branches.mergeInto` names Main as its target. */
 export const MERGE_INTO_MAIN_SCRIPT_ERROR =
   "mergeInto only targets branches. For a proposal into Main, use branches.proposeMerge(ctx) from a branch whose parent is Main.";
@@ -145,7 +150,7 @@ function validateBranchText(raw: unknown, label: string, maxLen: number): string
 function validateResolutions(raw: readonly BranchRebaseResolution[] | undefined): BranchRebaseResolution[] | undefined {
   if (raw === undefined) return undefined;
   if (!isReadonlyArray(raw)) throw new ScriptBuildError("resolutions must be an array of { elementId, field?, choose, value? }.");
-  if (raw.length > 500) throw new ScriptBuildError(`resolutions supports at most 500 entries (got ${raw.length}).`);
+  if (raw.length > MAX_MERGE_RESOLUTIONS) throw new ScriptBuildError(`A branch merge or rebase accepts at most ${MAX_MERGE_RESOLUTIONS} resolutions (got ${raw.length}).`);
   return raw.map((entry, idx) => {
     if (!entry || typeof entry !== "object") throw new ScriptBuildError(`resolutions[${idx}] must be an object.`);
     const elementId = validateBranchText(entry.elementId, `resolutions[${idx}].elementId`, 200);
@@ -318,6 +323,7 @@ export const branches = {
    */
   mergeInto(ctx: ScriptContext, spec: BranchMergeIntoSpec): void {
     const target = validateBranchText(spec?.target, "Merge target", 80);
+    assertKnownOptions(spec, MERGE_INTO_OPTIONS, "branches.mergeInto");
     if (target.toLowerCase() === "main") throw new ScriptBuildError(MERGE_INTO_MAIN_SCRIPT_ERROR);
     const source = spec.source !== undefined ? validateBranchText(spec.source, "Merge source", 80) : undefined;
     if (source !== undefined && source.toLowerCase() === "main") {

@@ -94,6 +94,12 @@
     "viewport-off-sheet",
     "zero-flow-terminal"
   ],
+  "packages/bim-lint/__tests__/shell-crossings.test.ts": [
+    "ceiling-through-roof"
+  ],
+  "packages/bim-lint/__tests__/slab-opening-invalid.test.ts": [
+    "slab-opening-invalid"
+  ],
   "packages/bim-lint/__tests__/spatial-rules.test.ts": [
     "clearance-intrusion"
   ],
