@@ -820,12 +820,12 @@ export default defineScript({
 
 ## Read Structural Codes of Record
 
-Reads the independently recorded IBC, ASCE 7, AISC 360 and ACI 318 slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
+Reads the independently recorded IBC, ASCE 7, AISC 360, ACI 318 and NDS slots, including their saved source references. A missing recorded slot remains unresolved; the script supplies no defaults and makes no design check.
 
 Run it: `npm run example -- structural-code-of-record --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/structural-code-of-record.ts`](../../packages/bim-script/examples/structural-code-of-record.ts).
 
 ```ts
-/** Read the four independent Structural Code of Record slots without supplying defaults. */
+/** Read the five independent Structural Code of Record slots without supplying defaults. */
 import { defineScript } from "@permitzip/bim-script";
 
 const CODES = [
@@ -833,6 +833,7 @@ const CODES = [
   { key: "code_of_record.structural.asce7", label: "ASCE 7" },
   { key: "code_of_record.structural.aisc360", label: "AISC 360" },
   { key: "code_of_record.structural.aci318", label: "ACI 318" },
+  { key: "code_of_record.structural.nds", label: "NDS" },
 ] as const;
 
 export default defineScript({
