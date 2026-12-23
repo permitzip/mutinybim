@@ -39,14 +39,38 @@ export type LocalRunnerAvailability = { readonly ok: true } | { readonly ok: fal
 
 /** Node 22 or later: the permission model the child is started with. */
 const MIN_NODE_MAJOR = 22;
+/** An unused standby process shouldn't keep a loaded kit in memory indefinitely. */
+const STANDBY_IDLE_MS = 30_000;
+
+interface StandbySlot {
+  standby?: ReturnType<typeof prepareRun>;
+  timer?: NodeJS.Timeout;
+  untrack?: () => void;
+}
+
+/** Currently-alive standby disposers, killed if this process exits without `dispose()`. */
+const activeStandbys = new Set<() => void>();
+let exitHookRegistered = false;
+
+function trackStandby(stop: () => void): () => void {
+  activeStandbys.add(stop);
+  if (!exitHookRegistered) {
+    exitHookRegistered = true;
+    process.once("exit", () => {
+      for (const dispose of [...activeStandbys]) dispose();
+    });
+  }
+  return () => {
+    activeStandbys.delete(stop);
+  };
+}
 
 export class LocalScriptRunner implements ScriptRunner {
   readonly id = "local-process";
   readonly limits: RunnerLimits;
   private built: Promise<{ readonly runner: string; readonly child: string }> | null = null;
-  private runStandby: ReturnType<typeof prepareRun> | undefined;
-  private idleTimer: NodeJS.Timeout | undefined;
-  private discoveryStandby: ReturnType<typeof prepareRun> | undefined;
+  private readonly runStandby: StandbySlot = {};
+  private readonly discoveryStandby: StandbySlot = {};
   private ownedTempDir: string | null = null;
 
   constructor(private readonly options: LocalScriptRunnerOptions) {
@@ -55,11 +79,8 @@ export class LocalScriptRunner implements ScriptRunner {
 
   /** Remove the runner's temporary bundle directory (no-op when `outDir` was supplied by the caller). */
   dispose(): void {
-    clearTimeout(this.idleTimer);
-    this.runStandby?.dispose();
-    this.runStandby = undefined;
-    this.discoveryStandby?.dispose();
-    this.discoveryStandby = undefined;
+    this.clearStandby(this.runStandby);
+    this.clearStandby(this.discoveryStandby);
     this.built = null;
     if (this.ownedTempDir) {
       const dir = this.ownedTempDir;
@@ -101,10 +122,39 @@ export class LocalScriptRunner implements ScriptRunner {
     return this.built;
   }
 
-  private claimStandby(standby: ReturnType<typeof prepareRun> | undefined, spawnFresh: () => ReturnType<typeof prepareRun>) {
-    if (standby?.alive()) return standby;
-    standby?.dispose();
-    return spawnFresh();
+  private clearStandby(slot: StandbySlot): void {
+    clearTimeout(slot.timer);
+    slot.timer = undefined;
+    slot.untrack?.();
+    slot.untrack = undefined;
+    slot.standby?.dispose();
+    slot.standby = undefined;
+  }
+
+  private rotateStandby(slot: StandbySlot, spawnFresh: () => ReturnType<typeof prepareRun>) {
+    clearTimeout(slot.timer);
+    slot.timer = undefined;
+    slot.untrack?.();
+    slot.untrack = undefined;
+    const prev = slot.standby;
+    slot.standby = undefined;
+    const ready = prev?.alive() ? prev : (prev?.dispose(), spawnFresh());
+    const next = spawnFresh();
+    slot.standby = next;
+    const stop = () => {
+      if (slot.standby === next) this.clearStandby(slot);
+      else next.dispose();
+    };
+    slot.untrack = trackStandby(stop);
+    return {
+      ready,
+      armIdle: () => {
+        if (slot.standby === next) {
+          clearTimeout(slot.timer);
+          slot.timer = setTimeout(stop, STANDBY_IDLE_MS).unref();
+        }
+      },
+    };
   }
 
   private prepareDiscovery(childFile: string) {
@@ -115,10 +165,13 @@ export class LocalScriptRunner implements ScriptRunner {
     const files = this.files();
     const { child } = await files;
     if (files !== this.built) return { ok: false, code: "runner_error", message: "The script runner was closed.", ms: 0 };
-    const ready = this.claimStandby(this.discoveryStandby, () => this.prepareDiscovery(child));
-    this.discoveryStandby = this.prepareDiscovery(child);
+    const { ready, armIdle } = this.rotateStandby(this.discoveryStandby, () => this.prepareDiscovery(child));
     const { discover, offset, addOns } = request;
-    return toDiscoveryResult(RUNNER_RESULT_SCHEMA.parse(await ready.run({ discover, offset, addOns })));
+    try {
+      return toDiscoveryResult(RUNNER_RESULT_SCHEMA.parse(await ready.run({ discover, offset, addOns })));
+    } finally {
+      armIdle();
+    }
   }
 
   async run(request: ScriptRunRequest): Promise<ScriptRunResult> {
@@ -136,15 +189,13 @@ export class LocalScriptRunner implements ScriptRunner {
     // Claim once, before yielding. The next process loads only the bundle,
     // with no input or script deadline until a later run claims it.
     const options = { nodePath: this.options.nodePath ?? process.execPath, childFile, limits: this.limits };
-    clearTimeout(this.idleTimer);
-    const ready = this.claimStandby(this.runStandby, () => prepareRun(options));
-    this.runStandby = prepareRun(options);
-    // A one-off script shouldn't keep a loaded kit in memory indefinitely.
-    this.idleTimer = setTimeout(() => {
-      this.runStandby?.dispose();
-      this.runStandby = undefined;
-    }, 30_000).unref();
-    const supervised = await ready.run({ source: request.source, scriptHash: request.scriptHash, values: request.values, slice: request.slice });
+    const { ready, armIdle } = this.rotateStandby(this.runStandby, () => prepareRun(options));
+    let supervised;
+    try {
+      supervised = await ready.run({ source: request.source, scriptHash: request.scriptHash, values: request.values, slice: request.slice });
+    } finally {
+      armIdle();
+    }
     const line = RUNNER_RESULT_SCHEMA.safeParse(supervised);
     if (!line.success) {
       console.error("[script-runner] the supervisor's answer isn't a run result", { issues: line.error.issues.slice(0, 3) });

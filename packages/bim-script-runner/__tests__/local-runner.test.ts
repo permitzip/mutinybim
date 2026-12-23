@@ -153,12 +153,13 @@ describe("local-runner", () => {
     }
 
     const callerDir = mkdtempSync(join(os.tmpdir(), "mutinybim-caller-outdir-"));
+    const explicitRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, outDir: callerDir, limits: { memoryMb: 512, wallMs: 3_000, outputBytes: 2 * 1024 * 1024 } });
     try {
-      const explicitRunner = new LocalScriptRunner({ repoRoot: REPO_ROOT, outDir: callerDir, limits: { memoryMb: 512, wallMs: 3_000, outputBytes: 2 * 1024 * 1024 } });
       expect(await explicitRunner.availability()).toEqual({ ok: true });
       explicitRunner.dispose();
       expect(existsSync(callerDir)).toBe(true);
     } finally {
+      explicitRunner.dispose();
       rmSync(callerDir, { recursive: true, force: true });
     }
   }, 120_000);
