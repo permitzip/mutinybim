@@ -38,7 +38,10 @@ export class WalkNear<T extends WalkUsable> {
       const radius = item.span ? Math.max(CELL_M, 2 ** Math.ceil(Math.log2(item.span.half))) : 0;
       const size = radius || CELL_M;
       let cells = this.layers.get(radius);
-      if (!cells) this.layers.set(radius, cells = new Map());
+      if (!cells) {
+        cells = new Map<string, T[]>();
+        this.layers.set(radius, cells);
+      }
       const key = `${Math.floor(item.point.x / size)},${Math.floor(item.point.z / size)}`;
       const cell = cells.get(key);
       if (cell) cell.push(item);
