@@ -582,6 +582,21 @@ export class GameWalkController {
     return { x, y: this.footY, z, yaw: Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)), pitch: this.pitch, eyeHeight: this.currentEyeHeight };
   }
 
+  /** Test a nearby handle or control against the same visible geometry as movement. */
+  reachHit(target: THREE.Vector3): THREE.Intersection | undefined {
+    if (!this.camera || !this.getColliders) return;
+    if (this.collidersDirty) {
+      this.spatialIndex.rebuild(this.getColliders());
+      this.collidersDirty = false;
+    }
+    const origin = this.camera.position;
+    const direction = target.clone().sub(origin);
+    const distance = direction.length();
+    if (!distance || distance > 3) return;
+    const ray = new THREE.Raycaster(origin, direction.normalize(), 0, distance);
+    return ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0];
+  }
+
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */
   invalidateColliders(): void {
     this.collidersDirty = true;
