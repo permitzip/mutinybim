@@ -195,6 +195,7 @@ import { showcaseSpaceRegionReview } from "./showcase-space-region";
 import { showcaseAcoustics } from "./showcase-acoustics";
 import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
+import { showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
 import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
@@ -8396,6 +8397,8 @@ function buildShowcase(modelId: string): ModelState {
 
   m = runCmds(m, showcaseInverseTrigAngleSheet());
   m = runCmds(m, showcaseSavedSliderSheet());
+  // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
+  m = runCmds(m, showcasePlayablePartsSheet());
   // G-061: sheet edits a script makes with the kit: a viewport moved down the sheet, a static table's rows edited, a sheet note on the frame, a custom title block.
   m = runCmds(m, showcaseSheetScripting());
   m = runCmds(m, showcaseOpeningSills());

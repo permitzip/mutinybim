@@ -58,7 +58,7 @@ import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-ter
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
-import { codesOfRecord, projectJurisdiction, commandSchema, highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
+import { codesOfRecord, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
@@ -1235,6 +1235,7 @@ describe("createShowcaseDemoModel", () => {
       "G-075",
       "G-439",
       "G-440",
+      "G-441",
       "G-700",
       "G-704",
       "G-705",
@@ -1445,6 +1446,14 @@ describe("createShowcaseDemoModel", () => {
         expect(scene.primitives.length).toBeGreaterThanOrEqual(40);
         const svg = sceneToSvg(scene);
         for (const mark of ["RAIL-1", "SHUTTLE-1", "POST-1"]) expect(svg).toContain(mark);
+      } else if (sh.number === "G-441") {
+        // The play yard, in 3D and in plan. Each part can be used while walking.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["PLAY-1", "PLAY-2", "PLAY-3", "PLAY-4"]) expect(svg).toContain(mark);
+        for (const id of ["trampoline", "panel", "button", "gate"]) {
+          const type = model.elements[`showcase-play-${id}-type`];
+          expect(type?.kind === "part_type" ? playInteractions(type.definition).length : 0).toBeGreaterThan(0);
+        }
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {
