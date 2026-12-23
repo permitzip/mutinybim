@@ -880,7 +880,7 @@ const SUPPORT_OBSTACLES = { ...MEMBER_OBSTACLES, paddingMm: CONNECTION_PADDING_M
 export function memberClashRule(pack: string): RuleDef {
   return {
     id: MEMBER_CLASH_RULE_ID,
-    version: 1,
+    version: 2,
     pack,
     coordinationGroup: "structure",
     hardClash: true,
