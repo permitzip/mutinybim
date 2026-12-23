@@ -2087,7 +2087,8 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           ...(guide ? { guide: { name: guide.name, speedMmPerSec: (guide.speedMps ?? 1.4) * 1000 } } : {}),
         });
         if (!parsed.success) {
-          const issue = parsed.error.issues[0]!;
+          const issue = parsed.error.issues[0];
+          if (!issue) throw new ScriptRunError(path + " is invalid.");
           throw new ScriptRunError(path + " " + issue.path.join(".") + " " + issue.message);
         }
         walkCourse = parsed.data;
