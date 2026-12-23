@@ -22361,7 +22361,7 @@ export default defineScript({
       for (const [i, [name, x, y]] of ([["HALL", 6, 6], ["OFFICE", 30, 6], ["STORE", 30, 18], ["SHOP", 48, 6], ["KIOSK", 74, 6]] as const).entries()) {
         building.spaceInWalls(ctx, { id: `a204-room-${i + 1}`, level: "L1", number: `X${i + 1}`, name, inside: strip(x, y) });
       }
-      const ids = ctx.model.elements().map((el) => el.id).filter((id) => id.startsWith("a204-"));
+      const ids = (["wall", "slab", "opening"] as const).flatMap((kind) => ctx.model.ofKind(kind).map((el) => el.id)).filter((id) => id.startsWith("a204-"));
       ctx.report("Showcase A-204", check(ids));
       ctx.label("Place the rooms of A-204 and read the envelope check (decline this)");
       return;
