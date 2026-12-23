@@ -12,6 +12,16 @@ const MAX_CHUNK_LEVEL = 20;
 
 const cellKey = (cx: number, cz: number) => (cx + AXIS / 2) * AXIS + (cz + AXIS / 2);
 
+// Only interaction picks need an instance's owner. Keep the stand-in and its
+// world transform intact for motion sweeps, which use its local face normals.
+const instanceOwners = new WeakMap<THREE.Object3D, { object: THREE.InstancedMesh; instanceId: number }>();
+
+export function interactionHit(hit: THREE.Intersection | undefined): THREE.Intersection | undefined {
+  if (!hit) return;
+  const owner = instanceOwners.get(hit.object);
+  return owner ? { ...hit, ...owner } : hit;
+}
+
 /** One collider's plan bounds. Its raycast target is only made when a walker comes near it. */
 class Entry {
   minX = Infinity;
@@ -62,7 +72,9 @@ class Entry {
     if (instance >= 0 && isInstancedMesh(source)) {
       const world = new THREE.Matrix4();
       source.getMatrixAt(instance, world);
-      return standIn(source, source.geometry, source.material, world.premultiply(source.matrixWorld));
+      const collider = standIn(source, source.geometry, source.material, world.premultiply(source.matrixWorld));
+      instanceOwners.set(collider, { object: source, instanceId: instance });
+      return collider;
     }
     return source;
   }

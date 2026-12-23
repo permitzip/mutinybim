@@ -4855,7 +4855,7 @@ export class ModelViewer3D {
     return stepped;
   }
 
-  /** The person dismissed the "zoomed through" notice: keep the view, forget the way back. */
+  /** Keep the view and forget the way back. */
   dismissPassThrough() {
     this.controls.clearPassThrough();
     this.emitPassThrough(false);
