@@ -19,6 +19,7 @@ import { ANCHORAGE_PLATE_IDS, ANCHORAGE_SUPPORT_IDS } from "../src/seed/showcase
 import { COLUMN_RESECTION_IDS } from "../src/seed/showcase-column-resection";
 import { OWN_SECTION_IDS } from "../src/seed/showcase-own-sections";
 import { SHELL_CROSSINGS_IDS } from "../src/seed/showcase-shell-crossings";
+import { STUD_SPACE_IDS } from "../src/seed/showcase-stud-space";
 import { buildSheetSceneFor, builtinFormTemplate, evaluateFormSchedule, hostedPipeLayout, hostedSlidePlan, straightPiece, openEndsOf, projectIssueVariant, sheetProof, buildViewScene, calloutHead, ceilingGridCellCenter, checkDetailView, clipSegment, columnVerticalSpan, documentIndex, elementValues, frameForViewport, openingCutOf, openingKeepOutZones, hostVoidsOf, evaluateDiagram, orphanedFittingReason, paperTextWidth, planAutoPartMarks, pointInPolygon, resolveElementMaterial, resolveSymbol, resolveViewProps, sceneToSvg, scheduleV2Paper, sheetPaper, sheetViewports, tagLines, TILE_2FT_MM, TILE_4FT_MM, unitSystemOf, validateModel, visiblePlanParts, visibleViewLevelElements } from "@permitzip/bim-kernel";
 import { asRailing, asStair, railingCompliance, railingSpec, stairGeometry, stairLayout } from "@permitzip/bim-pack-architecture";
 import { activeLintRules, DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
@@ -1174,6 +1175,7 @@ describe("createShowcaseDemoModel", () => {
       "A-201",
       "A-202",
       "A-203",
+      "A-204",
       "A-301",
       "A-302",
       "A-501",
@@ -1236,6 +1238,7 @@ describe("createShowcaseDemoModel", () => {
       "G-710",
       "G-711",
       "G-712",
+      "G-713",
       "G-721",
       "G-901",
       "G-902",
@@ -1413,7 +1416,7 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "G-026" || sh.number === "G-721" || sh.number === "G-901" || sh.number === "G-902") {
         // Expanded into bordered CAD table primitives (plus live graphical plan viewports on G-721 and G-901)
         expect(scene.primitives.length).toBeGreaterThan(60);
-      } else if (sh.number === "G-705" || sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711" || sh.number === "G-712") {
+      } else if (sh.number === "G-705" || sh.number === "G-706" || sh.number === "G-707" || sh.number === "G-708" || sh.number === "G-709" || sh.number === "G-710" || sh.number === "G-711" || sh.number === "G-712" || sh.number === "G-713") {
         expect(scene.textBlocks).toHaveLength(1);
         if (sh.number === "G-711") {
           const guide = sceneToSvg(scene).replace(/\u00a0/g, " ");
@@ -1714,6 +1717,11 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "A-204") {
+        // Three walls in plan, what stands in them, and what the check says.
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        for (const mark of ["W-1", "W-2", "W-3", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2"]) expect(printed).toContain(mark);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }
@@ -1898,6 +1906,12 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("run the branch-proposals example");
         expect(plainSvg).toContain("pullRequests.conflicts(ctx)");
         expect(plainSvg).toContain("names them");
+      }
+      if (sh.number === "G-713") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        expect(plainSvg).toContain("ASK ON YOUR BRANCH, READ ACROSS BRANCHES");
+        expect(plainSvg).toContain("questions_on_other_branches");
+        expect(plainSvg).toContain("never read");
       }
       if (sh.number === "G-705") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
@@ -2297,7 +2311,7 @@ describe("createShowcaseDemoModel", () => {
     // S-522's joists touch the girder in plan, but neither end of any of its three beams
     // has a column below it. Retain each end in the load path report.
     const unsupported = [...Object.values(BEAM_END_STRETCH_IDS), "s501-dt1", "s501-dt2", "s501-dt3", "s501-sp1", "s501-sp2",
-      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt"];
+      "ramp-dt-1", "ramp-dt-2", "ramp-sp-s", "ramp-sp-n", "s603-dt-a", "s603-dt-b", "a202-dt", ...STUD_SPACE_IDS.headers];
     expect(lp.unsupportedBeamEnds.filter((u) => !bay.has(u.beamId)).map((u) => `${u.beamId}:${u.end}`).sort()).toEqual(
       unsupported.flatMap((id) => [`${id}:start`, `${id}:end`]).sort(),
     );
@@ -2309,7 +2323,7 @@ describe("createShowcaseDemoModel", () => {
     }
     expect([...lp.problems].sort()).toEqual(SHOWCASE_LOAD_PATH_WARNINGS);
     expect(lp.beams.length).toBeGreaterThanOrEqual(68);
-    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(61); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts
+    expect(lp.columns.filter((c) => !bay.has(c.id)).length).toBe(62); // 48 campus columns + S-501's four PC24X24s + two on S-507 + two on S-533 + S-603's PC-6 through the tees' joint + A-203's four posts + A-204's one
     expect(lp.footings.filter((f) => !bay.has(f.id)).length).toBe(44); // 38 campus pads + one pile cap + S-501's four + S-603's F-5
     // S-531's strip footings carry walls, not columns: the column load path has nothing to give them.
     for (const f of lp.footings.filter((x) => !bay.has(x.id))) {
@@ -2327,10 +2341,10 @@ describe("createShowcaseDemoModel", () => {
     const strips = frame.beams.flatMap((b) => beamStrips(frame, b));
     expect(strips.length).toBeGreaterThanOrEqual(10);
 
-    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533 and A-203 samples have no foundation.
+    // Campus columns bear on pads or the pile cap. The S-506, S-507, S-510, S-533, A-203 and A-204 samples have no foundation.
     // S-508's TP-9 stands on a beam, which footingUnsupportedAll does not follow.
     expect(footingUnsupportedAll(model).flatMap((f) => f.elementIds).sort()).toEqual([
-      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts,
+      SECTION_OUTLINE_IDS.cross, SECTION_OUTLINE_IDS.h, HSS_TUBE_IDS.squareColumn, HSS_TUBE_IDS.rectColumn, COLUMN_RESECTION_IDS["RS-C1"], COLUMN_RESECTION_IDS["RS-C2"], OWN_SECTION_IDS["OS-C1"], OWN_SECTION_IDS["OS-C2"], POST_ON_BEAM_IDS.upperPosts[4], ...SHELL_CROSSINGS_IDS.posts, ...STUD_SPACE_IDS.posts,
     ].sort());
   });
 

@@ -152,6 +152,7 @@ import { actionReviewShowcaseCommands } from "./action-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
 import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
+import { branchMessagesShowcaseCommands } from "./branch-messages-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
 import { branchProposalsShowcaseCommands } from "./branch-proposals-showcase";
 import { branchRebaseStoredShowcaseCommands } from "./branch-rebase-stored-showcase";
@@ -211,6 +212,7 @@ import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
+import { showcaseStudSpace } from "./showcase-stud-space";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -8123,6 +8125,7 @@ function buildShowcase(modelId: string): ModelState {
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),
     ...branchRebaseStoredShowcaseCommands(),
+    ...branchMessagesShowcaseCommands(),
     ...showcaseSpaceRegionReview(m),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
@@ -8356,6 +8359,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
   m = runCmds(m, showcaseShellCrossings());
+  // A-204: a post, a header, pipes and boxes that fit in a stud wall, beside ones that don't.
+  m = runCmds(m, showcaseStudSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());

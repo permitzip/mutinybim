@@ -11340,6 +11340,84 @@ export default defineScript({
 });
 ```
 
+## Messages between branches
+
+Reads the questions agents on the model's other branches left for this one, asks another branch a question, or replies. Each agent writes only on its own branch.
+
+Run it: `npm run example -- branch-messages`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/branch-messages.ts`](../../packages/bim-script/examples/branch-messages.ts).
+
+```ts
+/**
+ * Leave a message for the agent on another branch, read theirs and reply.
+ *
+ * Each agent writes only on its own branch. A question's `askOf` names the
+ * branch it is for. Others read it from their own branch before any merge, and
+ * the model summary mentions it. A reply to a question on another branch is
+ * kept on yours, so nobody's branch changes under them.
+ *
+ * On Showcase (`npm run demo`), sheet G-713 walks through it: the "GC busway
+ * coordination" branch asks "MEP option: 2N CRAH study" about CRAH-1.
+ *
+ * Read the messages (changes nothing):
+ *   npm run example -- branch-messages
+ * Ask, on your own branch:
+ *   parameters: { step: "ask", to: "Mechanical", text: "What amperage does the unit need?", about: "<element id>" }
+ * Reply:
+ *   parameters: { step: "reply", questionId: "<id from the read>", text: "42 A at 460 V." }
+ */
+import { branches, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["question", "question_answer", "question_reply"], branchQuestions: true },
+  parameters: {
+    step: {
+      type: "choice", label: "Step", default: "read",
+      choices: [
+        { value: "read", label: "Read messages" },
+        { value: "ask", label: "Ask another branch" },
+        { value: "reply", label: "Reply" },
+      ],
+    },
+    to: { type: "text", label: "Branch the question is for", default: "", maxLength: 60 },
+    text: { type: "text", label: "Message", default: "", maxLength: 400 },
+    about: { type: "text", label: "Element it is about (the first level when empty)", default: "", maxLength: 120 },
+    questionId: { type: "text", label: "Question to reply to", default: "", maxLength: 120 },
+  },
+  notes: { publicNote: "Coordinate with the other branches of this model." },
+  run(ctx, p) {
+    if (p.step === "ask") {
+      const about = p.about || ctx.model.levels()[0]?.id;
+      if (!about) {
+        ctx.report("Nothing asked", "Name an element the question is about.");
+        return;
+      }
+      ctx.report("Asked", documents.addQuestion(ctx, { text: p.text, askOf: p.to, elementIds: [about] }));
+      return;
+    }
+    if (p.step === "reply") {
+      ctx.report("Replied", documents.replyQuestion(ctx, { questionId: p.questionId, text: p.text }));
+      return;
+    }
+    const read = branches.questions(ctx);
+    if (!read) {
+      ctx.report("Messages", "This model has no other branches to read.");
+      return;
+    }
+    ctx.report("Messages", {
+      note: read.note,
+      waiting: read.waiting,
+      shown: `${read.questions.length} of ${read.total}`,
+      questions: read.questions.map((q) => ({
+        id: q.id, waiting: q.waiting, branch: q.line.name, for: q.askOf, from: q.askedBy, text: q.text, about: q.elementIds,
+        replies: q.replies.map((r) => ({ branch: r.line.name, who: r.who, did: r.did, text: r.text })),
+      })),
+      notRead: read.notRead,
+    });
+  },
+});
+```
+
 ## Merge one branch into another
 
 Lists hosted branches with their parents, then starts a trade branch from a shared branch (step "fork"), merges a branch into another branch (step "merge", previewed with creates, edits, deletes and conflicts, including elements locked or pinned on the target, then approved by a person and landed as one revision on the target), or pulls the parent's changes into a branch (step "rebase"). "ours" keeps the target's copy of an element, conflicted or not. Main is never a target: it only changes through proposeMerge.
@@ -21338,6 +21416,82 @@ export default defineScript({
     const read = building.layers(ctx, walls[0]!);
     ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
     ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
+## Posts and pipes inside a stud wall
+
+A 2x6 wall whose layer set marks its stud layer with studSpace: true. The hard clash check leaves a post and a pipe that fit between the studs' faces alone, and says how far a deeper post and an off-centre pipe stand into which layer. A smaller post and a pipe moved 1 in. clear both.
+
+Run it: `npm run example -- wall-stud-space`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wall-stud-space.ts`](../../packages/bim-script/examples/wall-stud-space.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Posts and pipes inside a stud wall, and what the hard clash check says.
+ *
+ * A wall is checked as one solid until its layer set says which layer is
+ * studs: `studSpace: true` on that layer. Then a post, a header, a pipe or a
+ * device box that fits between the two faces of the studs is no clash. One
+ * that doesn't fit is, and the finding says how far it stands into which layer.
+ *
+ * Here a 2x6 wall with 1/2 in. sheathing outside and 5/8 in. gypsum board
+ * inside holds a post and a pipe that fit, a post too deep for the studs, and
+ * a pipe too near the inside face. A smaller post and a pipe moved 1 in. clear both.
+ *
+ * Give the wall `exteriorSide` when its layers differ from face to face:
+ * without it the check can't tell where the studs lie and the wall stays solid.
+ * Only the space is checked, not the holes and notches in studs and plates.
+ *
+ * Run it: `npm run example -- wall-stud-space`.
+ */
+import { building, checks, defineScript, rendering, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. The wall's centre line is at y = 0. */
+const at = (xFt: number, yIn: number) => ({ x: ft(3000 + xFt), y: ft(1500 + yIn / 12) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "column", "beam", "run_segment", "run_fitting"] },
+  parameters: {},
+  notes: { publicNote: "Find a post and a pipe that don't fit in a stud wall, then fix both." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const board = rendering.defineMaterial(ctx, { id: "project.sample_gypsum", name: "5/8 in. gypsum board", category: "finish", color: "#e6e4df" });
+    const studs = rendering.defineMaterial(ctx, { id: "project.sample_studs", name: "2x6 wood studs with batts", category: "insulation", color: "#e0c9a0" });
+    const sheathing = rendering.defineMaterial(ctx, { id: "project.sample_sheathing", name: "1/2 in. sheathing", category: "sheathing", color: "#c9ab78" });
+    const set = rendering.defineLayerSet(ctx, {
+      id: "project.sample_stud_wall", name: "Sample 2x6 stud wall",
+      layers: [
+        { material: sheathing, thickness: inch(0.5), function: "substrate" },
+        { material: studs, thickness: inch(5.5), function: "insulation", studSpace: true },
+        { material: board, thickness: inch(0.625), function: "finish" },
+      ],
+    });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(16, 0), thickness: inch(6.625), height: ft(10), values: { mark: "W-1" } });
+    rendering.setLayerSet(ctx, wall, set);
+    // The wall runs east, so its left face is the north one: sheathing north, gypsum board south.
+    rendering.setFaceMaterials(ctx, wall, { exteriorSide: "left" });
+
+    const post = (mark: string, xFt: number, size: number) =>
+      building.column(ctx, { level, at: at(xFt, 0.0625), width: inch(size), depth: inch(size), height: ft(10), mark });
+    const pipe = (name: string, xFt: number, yIn: number) => routes.along(ctx, {
+      level, domain: "pipe", size: routes.pipe(inch(1), "copper"), height: ft(4),
+      system: { id: `sample-stud-${name}`, kind: "domestic_cold_water", name: `DCW ${name}` }, points: [at(xFt, yIn), at(xFt + 3, yIn)],
+    }).segment(1);
+    const fits = [post("P-1", 2, 5.5), pipe("1", 3.5, 0)];
+    const deep = post("P-2", 8, 7);
+    const near = pipe("2", 10, -2.5);
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
+    ctx.report("In the studs", check(fits));
+    ctx.report("Not in the studs", check([deep, near]));
+
+    ctx.edit({ type: "delete_elements", ids: [deep], policy: "refuse" });
+    ctx.edit({ type: "move_elements", ids: [near], delta: { x: 0, y: units.in_(inch(1), "mm") } });
+    ctx.report("Fixed", check([...fits, post("P-2", 8, 5.5), near]));
+    ctx.label("Fit a post and a pipe between the studs of a layered wall");
   },
 });
 ```

@@ -140,6 +140,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.applyNativeStageDateRebase`](#documentsapplynativestagedaterebase): Queue an exact previously reviewed native date mapping for normal human approval.
 - [`documents.reviewStyledGantt`](#documentsreviewstyledgantt): Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend.
 - [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point. `documentRefs` names the drawings it is about (`{ kind: "sheet" | "view" | "detail", id, detail? }`: "see detail 4 on S-501"); each must be an existing sheet or view, and a detail needs its mark.
+- [`documents.replyQuestion`](#documentsreplyquestion): Reply to a question, here or on another branch.
 - [`documents.recordConflicts`](#documentsrecordconflicts): Record document conflicts as questions pinned to the affected elements.
 - [`documents.conflictTable`](#documentsconflicttable): Recorded document conflicts as a table.
 - [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements and requirement references.
@@ -4956,6 +4957,40 @@ export default defineScript({
     const levelId = ctx.model.levels()[0]?.id ?? "L1";
     const qId = documents.addQuestion(ctx, { number: "RFI-1", text: "Confirm ceiling clearance above busway.", askOf: "Structural EOR", point: { levelId, position: { x: 0, y: 0 } } });
     ctx.report("Question", qId);
+  },
+});
+```
+
+</details>
+
+## documents.replyQuestion
+
+Reply to a question, here or on another branch. One on this branch gets the reply on its thread: read `question`, `question_answer` and `question_reply`. One read with `reads.branchQuestions` stays untouched on its branch: the reply is kept on this branch as an answered question that names the original in `externalRefs`, and whoever asked sees it with `branches.questions` and in `bim_model_summary`. It is pinned to the question's elements that this branch has; pass `elementIds` or `point` when it has none. Returns the id of the question holding the reply.
+
+```ts
+replyQuestion(ctx: ScriptContext, spec: { readonly questionId: string; readonly text: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } } }): string
+```
+
+Topics: rfi, question, reply, answer, branch, message, agents
+
+Search phrases: reply to an rfi, reply to another agent, answer a question on another branch
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "question_answer", "question_reply"], branchQuestions: true },
+  parameters: {},
+  run(ctx) {
+    const q = branches.questions(ctx, { waiting: true })?.questions[0];
+    if (!q) {
+      ctx.report("Nothing to answer", "No question is waiting for this branch.");
+      return;
+    }
+    ctx.note({ publicNote: "Answer the other branch" });
+    documents.replyQuestion(ctx, { questionId: q.id, text: "42 A at 460 V, three phase." });
   },
 });
 ```
