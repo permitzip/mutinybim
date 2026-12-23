@@ -271,6 +271,7 @@ Built in.
 | `duct-opposed-takeoffs` | warning | 1 | `default`, `issue` | none | Two branches leave opposite faces of a level duct close together (an opposed takeoff) |
 | `duct-tap-overhang` | error | 1 | `default`, `issue` | none | A takeoff rim projects beyond its duct |
 | `energy-code-option-missing` | warning | 1 | `default`, `issue` | limits: the project's energy code of record: mechanical.energyCode(ctx), changed with mechanical.saveEnergyCode | A unit is past an energy-code threshold without the option it requires |
+| `occupancy-below-table` | warning | 1 | `default`, `issue` | none | A room has fewer people than its use's table count, with no approval recorded |
 | `control-point-no-device` | error | 1 | `default`, `issue` | none | A control point whose device or equipment section is gone |
 | `control-point-no-controller` | error | 1 | `default`, `issue` | none | A control point with no controller |
 | `control-terminal-used-twice` | error | 1 | `default`, `issue` | none | Two control points on one controller terminal |
