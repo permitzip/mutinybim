@@ -375,6 +375,20 @@ describe("handoff manifest", () => {
     expect(normalizeSpecSectionCode("ß")).not.toBe("SS");
   });
 
+  it("keeps the final compact citation after a serial comma and conjunction", () => {
+    const entries = [...toc.entries, { code: "099100", title: "Painting" }];
+    for (const coverage of ["complete", "partial", "stale"] as const) {
+      const report = prose("Sections 087100, 099100, and 260500.", { ...toc, entries, coverage });
+      expect(report.status).toBe(coverage === "complete" ? "missing_sections" : "not_assessed");
+      expect(report.rows.find(row => row.normalizedCode === "260500")).toMatchObject({
+        status: coverage === "complete" ? "missing" : "not_assessed",
+        citations: [{ raw: "260500", anchor: "section:0:paragraph:0@29" }],
+      });
+    }
+    expect(prose("Sections 087100, 099100, or 260500.").summary.uniqueCitedCount).toBe(3);
+    expect(prose("See Section 087100, and 100000 cycles.").summary.uniqueCitedCount).toBe(1);
+  });
+
   it("keeps all-found incomplete sources unassessed and compares legacy pins", () => {
     const digest = "sha256:" + "a".repeat(64);
     expect(prose("Hardware", { ...toc, digest, expectedDigest: digest }).status).toBe("complete");

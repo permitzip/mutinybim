@@ -132,14 +132,20 @@ function collectInlineCitations(
   paragraphIndex?: number,
 ): void {
   let lastEnd = -1;
+  let listLength = 0;
   INLINE_SECTION_CODE_RE.lastIndex = 0;
   for (let match = INLINE_SECTION_CODE_RE.exec(text); match !== null; match = INLINE_SECTION_CODE_RE.exec(text)) {
     const raw = match[0];
     const prefix = text.slice(Math.max(0, match.index - 64), match.index);
-    const inList = lastEnd >= 0 && /^[\t\p{Zs}]*(?:[,;/]|and|or)[\t\p{Zs}]*$/iu.test(text.slice(lastEnd, match.index));
+    const separator = lastEnd < 0 ? "" : text.slice(lastEnd, match.index);
+    // A serial comma needs a list already in progress. A lone citation can
+    // be followed by an unrelated quantity ("Section 087100, and 100000 cycles").
+    const inList = /^[\t\p{Zs}]*(?:[,;/]|and|or)[\t\p{Zs}]*$/iu.test(separator)
+      || (listLength >= 2 && /^[\t\p{Zs}]*,[\t\p{Zs}]*(?:and|or)[\t\p{Zs}]*$/iu.test(separator));
     const explicit = /(?:\b(?:sections?|sec\.?|per|see|match)|§)[\t\p{Zs}:]*(?:\()?[\t\p{Zs}]*$/iu.test(prefix);
     if (!inList && /[,/]$/.test(prefix)) continue;
     if (!inList && !explicit && /^\d{6}/.test(raw) && text.trim() !== raw) continue;
+    listLength = inList ? listLength + 1 : 1;
     lastEnd = match.index + raw.length;
     const normalizedCode = normalizeSpecSectionCode(raw);
     addCitation(out, {
