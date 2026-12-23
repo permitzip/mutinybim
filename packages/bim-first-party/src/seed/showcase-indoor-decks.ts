@@ -2,7 +2,7 @@
 import type { Command } from "@permitzip/bim-kernel";
 
 /**
- * A-204: which slabs and doors face the outdoors. Three bays on Level 1, and
+ * A-205: which slabs and doors face the outdoors. Three bays on Level 1, and
  * what the envelope check (`envelope-missing-thermal-data`) says of each:
  *
  * - Bay 1: a hall open to its gable roof, with two low rooms at its east end.
@@ -38,29 +38,29 @@ const BAYS = [[0, 36], [42, 20], [68, 20]] as const;
 const WALL = Math.round(6 * IN);
 const DECK = Math.round(6 * IN);
 
-export const INDOOR_DECKS_SHEET = "sheet-a204-indoor-decks";
-export const INDOOR_DECKS_GROUP = "group-a204-indoor-decks";
+export const INDOOR_DECKS_SHEET = "sheet-a205-indoor-decks";
+export const INDOOR_DECKS_GROUP = "group-a205-indoor-decks";
 /** The strip's doors and window are not the building's: its schedules leave them out. */
 export const EXCLUDE_INDOOR_DECKS = { path: "group_id", op: "not_equals", value: INDOOR_DECKS_GROUP } as const;
 export const INDOOR_DECKS_IDS = {
-  floors: ["a204-floor-1", "a204-floor-2", "a204-floor-3"],
-  shell: ["a204-s1", "a204-e1", "a204-n1", "a204-w1", "a204-s2", "a204-e2", "a204-n2", "a204-w2", "a204-s3", "a204-e3", "a204-n3", "a204-w3"],
-  partitions: ["a204-shared", "a204-partition"],
-  doors: ["a204-door-1", "a204-door-2"],
-  window: ["a204-window"],
-  roofs: ["a204-roof-1", "a204-roof-2", "a204-roof-3"],
-  deck: ["a204-deck"],
-  atticFloor: ["a204-attic-floor"],
-  roofDeck: ["a204-roof-deck"],
+  floors: ["a205-floor-1", "a205-floor-2", "a205-floor-3"],
+  shell: ["a205-s1", "a205-e1", "a205-n1", "a205-w1", "a205-s2", "a205-e2", "a205-n2", "a205-w2", "a205-s3", "a205-e3", "a205-n3", "a205-w3"],
+  partitions: ["a205-shared", "a205-partition"],
+  doors: ["a205-door-1", "a205-door-2"],
+  window: ["a205-window"],
+  roofs: ["a205-roof-1", "a205-roof-2", "a205-roof-3"],
+  deck: ["a205-deck"],
+  atticFloor: ["a205-attic-floor"],
+  roofDeck: ["a205-roof-deck"],
 } as const;
 /** A place inside each room, in mm. Not saved in the Showcase (see above). */
 export const INDOOR_DECKS_ROOMS = ([["HALL", 6, 6], ["OFFICE", 30, 6], ["STORE", 30, 18], ["SHOP", 48, 6], ["KIOSK", 74, 6]] as const)
-  .map(([name, x, y], i) => ({ id: `a204-room-${i + 1}`, number: `X${i + 1}`, name, seed: { x: Math.round(X0 + x * FT), y: Math.round(Y0 + y * FT) } }));
+  .map(([name, x, y], i) => ({ id: `a205-room-${i + 1}`, number: `X${i + 1}`, name, seed: { x: Math.round(X0 + x * FT), y: Math.round(Y0 + y * FT) } }));
 /** What the envelope check reports on the strip once its rooms are placed: the element, and how its message starts. */
 export const INDOOR_DECKS_FINDINGS: readonly (readonly [id: string, says: string])[] = [
-  ["a204-attic-floor", "slab, under a roof with no room drawn between them, is missing material.layer_set"],
-  ["a204-roof-deck", "exterior slab is missing material.layer_set"],
-  ["a204-window", "exterior window EW-1 is missing numeric U-factor (u_value) and SHGC (shgc)"],
+  ["a205-attic-floor", "slab, under a roof with no room drawn between them, is missing material.layer_set"],
+  ["a205-roof-deck", "exterior slab is missing material.layer_set"],
+  ["a205-window", "exterior window EW-1 is missing numeric U-factor (u_value) and SHGC (shgc)"],
 ];
 
 const at = (xFt: number, yFt: number) => ({ x: Math.round(X0 + xFt * FT), y: Math.round(Y0 + yFt * FT) });
@@ -98,7 +98,7 @@ export function showcaseIndoorDecks(): readonly Command[] {
   });
   const [attic, atticW] = BAYS[1], [canopy, canopyW] = BAYS[2];
   const end = canopy + canopyW;
-  const planId = "view-a204-plan", sectionId = "view-a204-section";
+  const planId = "view-a205-plan", sectionId = "view-a205-section";
   const sheetId = INDOOR_DECKS_SHEET;
   const groupId = INDOOR_DECKS_GROUP;
   const line = (text: string, bold = false) => ({ runs: [{ text, ...(bold ? { bold } : {}) }] });
@@ -122,7 +122,7 @@ export function showcaseIndoorDecks(): readonly Command[] {
       type: "create_hosted", elementId: ids.window[0], kind: "opening", openingType: "window", hostId: ids.shell[3], s: Math.round(18 * FT), side: 1, mark: "EW-1",
       size: { widthMm: Math.round(4 * FT), heightMm: Math.round(4 * FT) }, values: { "opening.sill_mm": Math.round(3 * FT) },
     },
-    { type: "create_group", groupId, name: "A-204 Indoor Decks", description: "A deck inside a tall hall, an attic floor and a roof deck under a canopy, checked for thermal data; shown only on A-204.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "A-205 Indoor Decks", description: "A deck inside a tall hall, an attic floor and a roof deck under a canopy, checked for thermal data; shown only on A-205.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId, ids: Object.values(ids).flat() },
     {
       type: "create_view", viewId: planId, name: "Indoor Decks Plan", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(end + 3, DEPTH_FT + 3) },
@@ -135,16 +135,16 @@ export function showcaseIndoorDecks(): readonly Command[] {
       props: { scale: 64, discipline: "architecture", groupDisplay: { [groupId]: "show" }, section: { start: at(-3, 8), end: at(end + 3, 8), depthMm: Math.round(17 * FT), direction: 1 } },
     },
     ...([["HALL", 9, 5], ["OFFICE", 28.8, 5], ["SHOP", attic + 8.8, 5], ["KIOSK", canopy + 8.6, 5], ["DECK D-1", 28.2, 9.9], ["ATTIC FLOOR AF-1", attic + 5.5, 9.9], ["ROOF DECK RD-1", canopy + 6, 9.9]] as const).map(([text, x, y], i): Command => ({
-      type: "add_drawing_item", itemId: `tag-a204-${i + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (x + 3) * FT, y: y * FT }], text, textSize: 2.4,
+      type: "add_drawing_item", itemId: `tag-a205-${i + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (x + 3) * FT, y: y * FT }], text, textSize: 2.4,
     })),
     ...INDOOR_DECKS_ROOMS.map(({ id, name, seed }): Command => ({
       type: "add_drawing_item", itemId: `name-${id}`, ownerId: planId, shape: "text", points: [{ x: seed.x, y: Math.round(seed.y + 4 * FT) }], text: name, textSize: 2.4,
     })),
-    { type: "create_sheet", sheetId, number: "A-204", name: "DECKS INDOORS, UNDER AN ATTIC AND OUTDOORS", discipline: "architecture", group: "Architectural", sortOrder: 204 },
-    { type: "place_viewport", viewportId: "vp-a204-section", sheetId, viewId: sectionId, center: { x: 291, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-a204-plan", sheetId, viewId: planId, center: { x: 270, y: 320 } },
+    { type: "create_sheet", sheetId, number: "A-205", name: "DECKS INDOORS, UNDER AN ATTIC AND OUTDOORS", discipline: "architecture", group: "Architectural", sortOrder: 205 },
+    { type: "place_viewport", viewportId: "vp-a205-section", sheetId, viewId: sectionId, center: { x: 291, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-a205-plan", sheetId, viewId: planId, center: { x: 270, y: 320 } },
     {
-      type: "create_text_note", itemId: "note-a204-decks", ownerId: sheetId, at: { x: 560, y: 60 }, width: 220, textSize: 3,
+      type: "create_text_note", itemId: "note-a205-decks", ownerId: sheetId, at: { x: 560, y: 60 }, width: 220, textSize: 3,
       paragraphs: [
         { runs: [{ text: "WHICH SLABS AND DOORS FACE THE OUTDOORS", bold: true, size: 4.5 }] },
         line("Read the three bays from left to right in section."),

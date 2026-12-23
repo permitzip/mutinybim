@@ -1667,7 +1667,7 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "indoor-deck-envelope",
     title: "Which slabs and doors stand between a room and the outdoors",
-    builds: "Draws a 40 x 24 ft hall open to a gable roof, with two low rooms at one end, a deck over them and a door into each. The envelope check reports nothing: the deck and the doors are indoors. A slab laid over the whole hall closes it off from the roof, and the check asks for its thermal data as an attic floor; a layer set clears it. With showcase on, it reads the same check on Showcase A-204.",
+    builds: "Draws a 40 x 24 ft hall open to a gable roof, with two low rooms at one end, a deck over them and a door into each. The envelope check reports nothing: the deck and the doors are indoors. A slab laid over the whole hall closes it off from the roof, and the check asks for its thermal data as an attic floor; a layer set clears it. With showcase on, it reads the same check on Showcase A-205.",
     topics: ["envelope-missing-thermal-data", "envelope", "thermal envelope", "exterior slab", "interior deck", "mezzanine", "deck in a hall", "tall hall", "attic", "attic floor", "ceiling under attic", "exterior door", "interior door", "u-factor", "layer set", "material.layer_set", "outdoors"],
   },
   {

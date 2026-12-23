@@ -1758,13 +1758,13 @@ describe("examples: every showcase script runs through the core tools", () => {
       { label: "Under an attic", value: [{ ids: [expect.any(String)], message: expect.stringContaining("under a roof with no room drawn between them, is missing material.layer_set") }] },
       { label: "Attic floor with its layers", value: [] },
     ]);
-    // On the Showcase: the preview reads A-204's three bays, and the model keeps no rooms there.
+    // On the Showcase: the preview reads A-205's three bays, and the model keeps no rooms there.
     const { createShowcaseDemoModel } = await import("@permitzip/bim-first-party/seed");
     const { INDOOR_DECKS_FINDINGS } = await import("../../bim-first-party/src/seed/showcase-indoor-decks");
     const showcase = await runScriptThroughCoreTools(createShowcaseDemoModel("indoor-decks"), KIT_EXAMPLE_SOURCES["indoor-deck-envelope"] ?? "", { repoRoot: REPO_ROOT, apply: false, values: { showcase: true } });
     const rows = (showcase.preview?.report as { value: { ids: string[]; message: string }[] }[])[0]?.value ?? [];
     expect(rows.map((row) => row.ids[0]).sort()).toEqual(INDOOR_DECKS_FINDINGS.map(([id]) => id).sort());
-    expect(showcase.model.elements["a204-room-1"]).toBeUndefined();
+    expect(showcase.model.elements["a205-room-1"]).toBeUndefined();
     expect(searchReference("attic floor thermal data", 5).map((hit) => hit.name)).toContain("checks.clashes");
   }, 120_000);
 

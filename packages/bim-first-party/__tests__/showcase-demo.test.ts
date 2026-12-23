@@ -786,7 +786,7 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(22); // 19 parent spaces, the two sub-rooms in 219, and M-309's return plenum.
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof A-203's five bays and A-204's three.
+    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof A-203's five bays and A-205's three.
     expect(count("architecture.roof")).toBe(18);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
@@ -1174,7 +1174,7 @@ describe("createShowcaseDemoModel", () => {
       "A-201",
       "A-202",
       "A-203",
-      "A-204",
+      "A-205",
       "A-301",
       "A-302",
       "A-501",
@@ -1186,7 +1186,7 @@ describe("createShowcaseDemoModel", () => {
       "BA-201",
       "BA-202",
       "BA-203",
-      "BA-204",
+      "BA-205",
       "BA-205",
       "C-001",
       "C-100",
@@ -1694,7 +1694,7 @@ describe("createShowcaseDemoModel", () => {
           "BA-201": ["Ceiling plenum return, 1,300 CFM at the grilles.", "218 NOC / OPERATIONS CENTER", "1 served space.", "Position for 500 CFM", "HGR", "SMK", "DMP-C", "CO2", "19 of 19 terminals assigned", "DESIGN INTENT ONLY"],
           "BA-202": ["ELECTRIC HEAT", "HOT GAS REHEAT", "BAROMETRIC RELIEF", "SMOKE SHUTDOWN", "hold 500 CFM of outdoor air in 1,600 CFM of supply air", "Exhaust: EF-81 300 CFM."],
           "BA-203": ["Duct smoke detector in alarm", "1,300 ppm for 10 min", "NOT SIMULATED", "it covers gas heat, and this unit has electric heat"],
-          "BA-204": ["DEVICE 1081", "RTU-81 Electric heat", "HT1", "DMP-P", "RH-C"],
+          "BA-205": ["DEVICE 1081", "RTU-81 Electric heat", "HT1", "DMP-P", "RH-C"],
           "BA-205": ["STATE POINTS AND ENERGYPLUS PARTS", "HOT GAS REHEAT, ", "Room humidity control"],
         };
         // One space between lines, so a phrase is found where it wraps.

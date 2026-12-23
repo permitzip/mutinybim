@@ -8357,7 +8357,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
   m = runCmds(m, showcaseShellCrossings());
-  // A-204: a deck and doors inside a tall hall, an attic floor and a roof deck under a canopy, for the envelope check.
+  // A-205: a deck and doors inside a tall hall, an attic floor and a roof deck under a canopy, for the envelope check.
   m = runCmds(m, showcaseIndoorDecks());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));

@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Showcase A-204: with its rooms placed, the envelope check reports the attic floor, the roof deck
+ * Showcase A-205: with its rooms placed, the envelope check reports the attic floor, the roof deck
  * under a canopy and the outside window, and leaves the deck and the doors
  * inside the tall hall alone. The Showcase saves no rooms there, and no
  * building schedule lists the strip.
@@ -14,10 +14,10 @@ import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { INDOOR_DECKS_FINDINGS, INDOOR_DECKS_GROUP, INDOOR_DECKS_IDS, INDOOR_DECKS_ROOMS, INDOOR_DECKS_SHEET } from "../src/seed/showcase-indoor-decks";
 import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
 
-const model = createShowcaseDemoModel("showcase-a204");
+const model = createShowcaseDemoModel("showcase-a205");
 const strip = new Set<string>(Object.values(INDOOR_DECKS_IDS).flat());
 
-describe("Showcase A-204: decks indoors, under an attic and outdoors", () => {
+describe("Showcase A-205: decks indoors, under an attic and outdoors", () => {
   const log = new Log(model);
   for (const { id, ...room } of INDOOR_DECKS_ROOMS) log.ok({ type: "place_space_in_walls", spaceId: id, levelId: "L1", ...room });
   const withRooms = log.head;

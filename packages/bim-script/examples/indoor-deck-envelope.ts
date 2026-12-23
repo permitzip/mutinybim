@@ -17,7 +17,7 @@
  *
  * The walls, roof and ground floor have their layer sets from the start.
  *
- * With `showcase` on, it places the rooms of Showcase sheet A-204 in the
+ * With `showcase` on, it places the rooms of Showcase sheet A-205 in the
  * preview instead and reads the check there: the deck and both indoor doors are
  * clear, and the attic floor, the roof deck under a canopy and the window
  * in the outside wall are reported. Decline that preview: the building's loads would count
@@ -42,7 +42,7 @@ export default defineScript({
   kind: "layout",
   reads: { all: true },
   parameters: {
-    showcase: { type: "boolean", label: "Read the check on Showcase A-204 instead (preview it, then decline)", default: false },
+    showcase: { type: "boolean", label: "Read the check on Showcase A-205 instead (preview it, then decline)", default: false },
   },
   notes: { publicNote: "Check which slabs and doors stand between a room and the outdoors." },
   run(ctx, { showcase }) {
@@ -50,11 +50,11 @@ export default defineScript({
     if (showcase) {
       const strip = (x: number, y: number) => ({ x: units.mm(700_000 + x * 304.8), y: units.mm(520_000 + y * 304.8) });
       for (const [i, [name, x, y]] of ([["HALL", 6, 6], ["OFFICE", 30, 6], ["STORE", 30, 18], ["SHOP", 48, 6], ["KIOSK", 74, 6]] as const).entries()) {
-        building.spaceInWalls(ctx, { id: `a204-room-${i + 1}`, level: "L1", number: `X${i + 1}`, name, inside: strip(x, y) });
+        building.spaceInWalls(ctx, { id: `a205-room-${i + 1}`, level: "L1", number: `X${i + 1}`, name, inside: strip(x, y) });
       }
-      const ids = (["wall", "slab", "opening"] as const).flatMap((kind) => ctx.model.ofKind(kind).map((el) => el.id)).filter((id) => id.startsWith("a204-"));
-      ctx.report("Showcase A-204", check(ids));
-      ctx.label("Place the rooms of A-204 and read the envelope check (decline this)");
+      const ids = (["wall", "slab", "opening"] as const).flatMap((kind) => ctx.model.ofKind(kind).map((el) => el.id)).filter((id) => id.startsWith("a205-"));
+      ctx.report("Showcase A-205", check(ids));
+      ctx.label("Place the rooms of A-205 and read the envelope check (decline this)");
       return;
     }
     const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
