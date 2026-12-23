@@ -62,6 +62,32 @@ it('shows a storefront door as glazed until it is switched off, single or double
   expect(m.head.elements.d).toMatchObject({ values: { 'architecture.glazed_leaf': false } })
 })
 
+it.each(['door', 'window'] as const)('names the finish a storefront %s is drawn in, until it has its own', (openingType) => {
+  installFirstPartyAddOns()
+  const m = twoLevels('storefront-finish')
+  m.ok({ type: 'create_element', kind: 'wall', elementId: 'w', levelId: 'L1', size: { thicknessMm: 127, heightMm: 3000 },
+    placement: { kind: 'line', start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } })
+  m.ok({ type: 'create_hosted', elementId: 'd', kind: 'opening', openingType, hostId: 'w', s: 2500, side: 1, size: { widthMm: 1000, heightMm: 2100 } })
+  const panel = () => <ArchitectureProperties model={m.head} selectedIds={['d']} editBlocked={null} submit={command => { m.ok({ ...command }); return null }} notify={jest.fn()} />
+  const ui = render(panel())
+  const box = () => screen.getByTestId('material-swatch-trigger')
+  const set = (id: string, values: Record<string, string | null>) => {
+    m.ok({ type: 'set_element_values', elementIds: [id], values })
+    ui.rerender(panel())
+  }
+  expect(box()).toHaveTextContent('Default material')
+  set('w', { 'architecture.wall_function': 'CURTAIN' })
+  expect(box()).toHaveTextContent('Dark Bronze Anodized Aluminum')
+  expect(box()).toHaveTextContent('From its wall')
+  set('w', { 'architecture.mullion_material': 'architecture.wood_oak' })
+  expect(box()).toHaveTextContent('Oak')
+  set('d', { 'material.id': 'architecture.brick_red' })
+  expect(box()).toHaveTextContent('Brick')
+  expect(box()).toHaveTextContent('Instance override')
+  set('d', { 'material.id': null })
+  expect(box()).toHaveTextContent('Oak')
+})
+
 it.each([
   ['imperial', `0'-0 13/16"`, `0'-1 3/16"`],
   ['metric', '20 mm', '30 mm'],
