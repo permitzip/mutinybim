@@ -384,6 +384,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.repeatingAssembly",
+    summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
+    signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",
+    topics: ["quantity takeoff", "buy quantity", "repeating assembly", "soffit slats", "slat pitch", "stock pieces", "waste allowance", "full modules", "lineal metres", "linear footage", "slatted ceiling", "baffle", "member spacing", "board intervals", "order quantity"],
+    example: kitExampleSource("repeating-assembly"),
+  },
+  {
     name: "cost.takeoff",
     summary: "Compute native QTO totals from the working model grouped by classification code, stage, type/class, sizeGroup, and MEP system (`classId`, `systemId`, `systemKind` — separating e.g. domestic water vs refrigerant copper and sanitary vs condensate PVC). Electrical branch circuits also emit 3D Manhattan `qto.conductor_length` / `qto.ground_length` when explicit `lengthFt` is unset. Quantities only — never prices.",
     signature: "takeoff(ctx: ScriptContext, options?: TakeoffOptions): readonly TakeoffTotal[]",
