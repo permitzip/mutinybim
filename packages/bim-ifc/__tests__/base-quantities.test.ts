@@ -119,7 +119,7 @@ describe("IFC base quantities", () => {
     expect(warnings.some((w) => w.includes("slab: its 1 turned-down edge") && w.includes("NetVolume quantity counts"))).toBe(true);
   });
 
-  it("keeps an imported wall's own quantity until the wall is edited, then writes the takeoff's", () => {
+  it("keeps an imported wall's own set whole until the wall is edited, then writes the takeoff's", () => {
     const f = IfcText.start();
     f.storey("Level 1", 0);
     const wall = f.wall("Level 1", "Wall 1", [0, 0], 4000, 200, 3000);
@@ -129,10 +129,10 @@ describe("IFC base quantities", () => {
     const opts = { model: hostModel(), referenceId: "ref", sourceKey: "v1", sourceId: "ver-1", label: "Kept", disciplines: ["architecture"] };
     const model = landImport(opts.model, importIfc(f.text(), opts).records).model;
     const got = Object.values(model.elements).find((el) => el.kind === "wall" && !opts.model.elements[el.id])!;
-    expect(baseSets(model).sets(got.id)!.Qto_WallBaseQuantities).toEqual({ Length: 4000, Width: 200, Height: 3000, GrossSideArea: 12, NetSideArea: 11.5, NetVolume: expect.closeTo(2.4, 9) });
+    expect(baseSets(model).sets(got.id)!.Qto_WallBaseQuantities).toEqual({ NetSideArea: 11.5 });
 
     const taller = { ...got, height: 3500 } as BimElement;
     const after = { ...model, elements: { ...model.elements, [got.id]: taller } };
-    expect(baseSets(after).sets(got.id)!.Qto_WallBaseQuantities).toMatchObject({ Height: 3500, NetSideArea: 14 });
+    expect(baseSets(after).sets(got.id)!.Qto_WallBaseQuantities).toEqual({ Length: 4000, Width: 200, Height: 3500, GrossSideArea: 14, NetSideArea: 14, NetVolume: expect.closeTo(2.8, 9) });
   });
 });

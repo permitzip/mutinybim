@@ -1,4 +1,4 @@
-import { keptProperty, measureElement, wallBodyProfile, type BimElement, type IfcKeptSet, type Wall } from "@permitzip/bim-kernel";
+import { measureElement, wallBodyProfile, type BimElement, type IfcKeptSet, type Wall } from "@permitzip/bim-kernel";
 import type { PropertyBag } from "./properties";
 
 /**
@@ -32,15 +32,15 @@ function constantHeightMm(wall: Wall): number | undefined {
 }
 
 /**
- * Put an element's base quantities in `bag`. `kept` is the sets its own file gave it that still describe it: a quantity
- * among them stays as the file had it.
+ * Put an element's base quantities in `bag`. `kept` is the sets its own file gave it that still describe it: when this
+ * set is among them it stays whole, as the file had it, since a mix of two sources' measures wouldn't agree.
  */
 export function baseQuantities(bag: PropertyBag, elements: Elements, el: BimElement, entity: string, kept: readonly IfcKeptSet[]): void {
   const base = BASE_SETS.get(entity);
-  if (!base || el.kind !== base.kind) return;
+  if (!base || el.kind !== base.kind || kept.some((s) => s.name === base.set)) return;
   const values = measureElement(elements, el)?.values ?? {};
   const put = (name: string, value: number | undefined, unit: "mm" | "m" | "m2" | "m3"): void => {
-    if (value === undefined || !Number.isFinite(value) || value <= 0 || keptProperty(kept, base.set, name)) return;
+    if (value === undefined || !Number.isFinite(value) || value <= 0) return;
     bag.quantity(base.set, { kind: "number", name, value, unit });
   };
   const length = values["qto.length"];
