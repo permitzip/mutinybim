@@ -303,6 +303,29 @@ describe("floor member design under the NDS Code of Record", () => {
     expect(s?.staleReasons.join(" ")).toMatch(/has no member J1:wW-1>G1 now|span_ft was 7\.771/);
   });
 
+  it("keeps every finding on one framing set visible: two bad holes, and two designs stale at once, one also failing", async () => {
+    type Found = { readonly id: string; readonly severity: string; readonly message: string };
+    const found = async (mm: ModelState, rule: string) => report<readonly Found[]>((await run(mm, (ctx) => ctx.report("f", checks.clashes(ctx, { onlyRules: [rule] })))).output, "f");
+    const skew = (x: number) => [{ x: ft(x), y: ft(4) }, { x: ft(x + 1), y: ft(7) }, { x: ft(x + 3), y: ft(6) }, { x: ft(x + 2), y: ft(3) }];
+    const holes = (await run(await framed(), (ctx) => {
+      ctx.edit({ type: "delete_elements", ids: ["FL2"], policy: "disconnect" } as Command);
+      building.floor(ctx, FLOOR_SPEC([skew(2), skew(10)]));
+    })).model;
+    expect((await found(holes, "struct.floor_framing_inputs")).filter((f) => /is not framed: it is not a rectangle/.test(f.message)).map((f) => f.message.slice(0, 19)).sort())
+      .toEqual(["Floor opening hole1", "Floor opening hole2"]);
+    const m = recordNds(await framed(), "2018");
+    const saved = (await run(m, (ctx) => {
+      structural.saveWoodDesign(ctx, structural.designFloorMember(ctx, { framing: "FF1", member: "J1:wW-1>G1", ...JOIST_LOADS }), { revision: "A" });
+      structural.saveWoodDesign(ctx, structural.designFloorMember(ctx, { framing: "FF1", member: "J2:wW-1>G1", ...JOIST_LOADS, live_plf: 900 }), { revision: "A" });
+    })).model;
+    expect((await found(saved, "struct.wood_design_review")).map((f) => f.message.slice(0, 32))).toEqual(["The J2:wW-1>G1 design: 1-1.5x9.2"]);
+    const moved = (await run(saved, (ctx) => { structural.frameFloor(ctx, { ...FRAME, girders: [{ ...FRAME.girders[0], through: { x: ft(9), y: ft(6) } }] }); })).model;
+    const review = await found(moved, "struct.wood_design_review");
+    expect(review.map((f) => `${f.severity} ${f.message.slice(0, 15).trim()}${/is stale/.test(f.message) ? " stale" : ""}`).sort())
+      .toEqual(["error The J2:wW-1>G1", "warning The J1:wW-1>G1 stale", "warning The J2:wW-1>G1 stale"]);
+    expect(new Set(review.map((f) => f.id)).size).toBe(3);
+  });
+
   it("does not design an engineered joist from invented capacities", async () => {
     const m = recordNds(await framed({ joistSize: undefined, joistProduct: { kind: "i_joist", label: "TEST I-joist 9-1/2", manufacturer: "Test maker", width: inch(1.75), depth: inch(9.5) } }), "2018");
     await expect(design(m, "J1:wW-1>G1")).rejects.toThrow(/an engineered i-joist by Test maker: its capacities come from the maker's evaluation report, and it is not designed here/);
