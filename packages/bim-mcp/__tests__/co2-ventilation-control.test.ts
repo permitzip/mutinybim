@@ -115,7 +115,7 @@ describe("CO2 and outdoor airflow control", () => {
     // Exhausted rooms, with no outdoor air rate of their own.
     const dry = (minimum: number, maximum: number): ModelState => {
       const typed = retyped((t) => ({ ...t.definition, typeValues: { ...t.definition.typeValues, dcv_min_outdoor_cfm: minimum, dcv_max_outdoor_cfm: maximum } }));
-      return { ...typed, elements: Object.fromEntries(Object.entries(typed.elements).map(([id, e]) => [id, e.kind === "space" ? { ...e, use: { ...e.use, useId: "toilet_public", name: "Toilet rooms (public)" } } : e])) };
+      return { ...typed, elements: Object.fromEntries(Object.entries(typed.elements).map(([id, e]) => [id, e.kind === "space" && e.use ? { ...e, use: { ...e.use, useId: "toilet_public", name: "Toilet rooms (public)" } } : e])) };
     };
     const [unit] = compile({}, dry(0, 100)).ventilation!.units;
     expect(unit).toMatchObject({ areaFloorM3PerS: 0, minimumM3PerS: 0 });
