@@ -183,9 +183,9 @@ export function showcasePartsOnSide(): readonly Command[] {
     { type: "place_part", partId: "g909-sleeper-2", typeId: "g909-sleeper-type", levelId: "L1", position: at(2600, 3500), rotationDeg: 30, mount: "on_side", mark: "SL-2" },
     // In the L's open corner: on its middle line, 400 mm up; inside its box, clear of its foot and upstand.
     ...cappedPipe(PIPE, 400, at(200, 0), at(1800, 0)),
-    { type: "place_part", partId: PARTS_ON_SIDE_HOLLOW, typeId: "g909-hollow-type", partType: hollowBlock(), levelId: "L1", position: at(3300, 2400), mark: "HB-1" },
-    // Through the middle of the block's opening.
-    ...cappedPipe("g909-hollow-pipe", 450, at(2800, 2400), at(3800, 2400)),
+    { type: "place_part", partId: PARTS_ON_SIDE_HOLLOW, typeId: "g909-hollow-type", partType: hollowBlock(), levelId: "L1", position: at(4300, 2400), mark: "HB-1" },
+    // Through the middle of the block's opening. Past the end of the section along the parts, which would cut the block's top off.
+    ...cappedPipe("g909-hollow-pipe", 450, at(3800, 2400), at(4800, 2400)),
   ];
 }
 
@@ -216,7 +216,7 @@ export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] 
       viewId: PARTS_ON_SIDE_PLAN_VIEW,
       name: "Parts on their side plan",
       viewType: "floor_plan",
-      crop: { min: at(-1000, -1000), max: at(4000, 4500) },
+      crop: { min: at(-1000, -1000), max: at(5000, 4500) },
       props: { level: "Level 1", scale: 24, discipline: "plumbing", groupDisplay: show },
     },
     {
