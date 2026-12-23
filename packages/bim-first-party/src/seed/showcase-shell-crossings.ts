@@ -171,7 +171,8 @@ export function showcaseShellCrossings(): readonly Command[] {
     { type: "assign_elements_to_group", groupId, ids: Object.values(ids).flat() },
     {
       type: "create_view", viewId: planId, name: "Shell Crossings Plan", viewType: "floor_plan", crop: { min: at(-3, -3), max: at(end + 3, DEPTH_FT + 3) },
-      props: { level: "Level 1", scale: 64, discipline: "architecture", groupDisplay: { [groupId]: "show" } },
+      // The sheet is about this framing, so the plan shows it above its cut too.
+      props: { level: "Level 1", scale: 64, discipline: "architecture", showReferenceDisciplines: ["architecture", "structure"], groupDisplay: { [groupId]: "show" } },
     },
     // Along the five bays through the trusses, looking north.
     {
