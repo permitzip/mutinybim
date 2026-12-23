@@ -520,24 +520,13 @@ export class BranchService {
       throw new BranchRefusal(BRANCH_EDIT_REQUIRED);
     }
     const ancestor = commonAncestor(lineageLookup(rows.map((r) => r.lineage)), source.branchId, target.branchId);
-    const group = msg.resolutions?.find(r => "elementIds" in r);
-    const resolutions = msg.resolutions?.flatMap((r): MergeResolution[] => "elementIds" in r
-      ? r.elementIds.map(elementId => ({ elementId: asElementId(elementId), choose: "ours" }))
-      : [{ ...r, elementId: asElementId(r.elementId) }]);
     const [sourceLine, targetLine] = await Promise.all([host.line(source.branchId), host.line(target.branchId)]);
-    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, ...(resolutions && resolutions.length > 0 ? { resolutions } : {}) });
-    const { plan } = computed;
-    if (group) {
-      const kept = new Set(group.elementIds);
-      const missed = plan.resolutions.find(r => kept.has(r.elementId) && r.outcome !== "applied");
-      if (missed) throw new BranchRefusal(`Could not keep "${missed.elementId}". ${missed.words}`);
-      // An element conflict can be settled while a separate connection still changes.
-      for (const c of [...plan.addConnections, ...plan.removeConnections]) {
-        if (kept.has(c.a.elementId) || kept.has(c.b.elementId)) {
-          throw new BranchRefusal(`Keeping the listed targets would still change the connection between "${c.a.elementId}" and "${c.b.elementId}". Nothing was changed.`);
-        }
-      }
+    const computed = await computeBranchMergeInto({ source, target, ancestorRevision: ancestor.revision, sourceLine, targetLine, ...(msg.resolutions && msg.resolutions.length > 0 ? { resolutions: msg.resolutions } : {}) });
+    if (!msg.preview && msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead)) {
+      throw new BranchRefusal(MERGE_INTO_STALE);
     }
+    const { plan } = computed;
+    if (plan.groupedKeepRefusal) throw new BranchRefusal(plan.groupedKeepRefusal);
     const where = `"${source.name}" into "${target.name}"`;
     const counts = `${plan.creates.length} new, ${plan.edits.length} changed, ${plan.deletes.length} removed`;
     const answer = {
@@ -569,7 +558,6 @@ export class BranchService {
     if (msg.preview) {
       return { ...answer, status: "preview", message: `Merge ${where} would land one revision on "${target.name}": ${counts}.${msg.closeSource ? ` This would also close "${source.name}" and keep its history.` : ""} Nothing is saved until a person approves it.${resolved}` };
     }
-    if (msg.expect && (msg.expect.sourceHead !== computed.sourceHead || msg.expect.targetHead !== computed.targetHead)) throw new BranchRefusal(MERGE_INTO_STALE);
     const actor = { id: who.actorId, name: who.actorId, kind: who.actorId.startsWith("agent:") ? ("agent" as const) : ("human" as const) };
     const label = `Merge "${source.name}" into "${target.name}"${msg.summary ? `: ${msg.summary}` : ""}`.slice(0, 160);
     const landed = await host.land({ target, source, actor, plan, sourceRevision: computed.sourceHead, targetHead: computed.targetHead, label });

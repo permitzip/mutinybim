@@ -91,6 +91,22 @@ export interface MergeResolution {
   readonly value?: unknown;
 }
 
+/** Grouped whole-element target-keep entry accepted by branch-to-branch merges. */
+export interface MergeIntoKeepGroup {
+  readonly choose: "ours";
+  readonly elementIds: readonly string[];
+}
+
+/** One resolution entry accepted by branch-to-branch merges: either a single element/field choice or one grouped target-keep list. */
+export type MergeIntoResolutionInput =
+  | {
+      readonly elementId: string;
+      readonly field?: string;
+      readonly choose: "ours" | "theirs" | "custom";
+      readonly value?: unknown;
+    }
+  | MergeIntoKeepGroup;
+
 /** Whole-record null is an explicit deletion. An absent choice must never imply one. */
 export function hasMergeResolutionValue(r: Pick<MergeResolution, "choose" | "value">): boolean {
   return r.choose !== "custom" || r.value !== undefined;

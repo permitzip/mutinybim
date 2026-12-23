@@ -206,6 +206,33 @@ describe("merge a branch into another branch (#1339)", () => {
     expect(after.connections).toEqual(before.connections);
   });
 
+  it("returns MERGE_INTO_STALE before grouped-keep refusals when apply has a stale head pin", async () => {
+    const { main, a, b, aId, bId } = await unifiedSet();
+    b.client.submit({ type: "set_terminal_cfm", terminalId: "sd-1", cfm: 525 });
+    b.client.submit({ type: "set_terminal_cfm", terminalId: "sd-2", cfm: 430 });
+    await settle();
+    const resolutions = [{ choose: "ours" as const, elementIds: ["sd-2"] }];
+    const preview = expectAnswer(
+      await main.client.request({ type: "branch_merge_into", source: bId, target: aId, preview: true, resolutions }),
+      "branch_merge_into_result",
+    );
+    expect(preview.status).toBe("preview");
+    // Target advances so sd-2 now matches source (making the grouped keep unmatched) and targetHead is stale.
+    a.client.submit({ type: "set_terminal_cfm", terminalId: "sd-2", cfm: 430 });
+    await settle();
+    const stale = expectAnswer(
+      await main.client.request({
+        type: "branch_merge_into",
+        source: bId,
+        target: aId,
+        resolutions,
+        expect: { sourceHead: preview.sourceHead, targetHead: preview.targetHead },
+      }),
+      "request_refused",
+    );
+    expect(stale.reason).toBe(MERGE_INTO_STALE);
+  });
+
   it("reports a same-field conflict with element ids and fields, then settles it with resolutions", async () => {
     const { host, main, a, b, aId, bId, aModel } = await unifiedSet();
     a.client.submit({ type: "set_terminal_cfm", terminalId: "sd-1", cfm: 610 });

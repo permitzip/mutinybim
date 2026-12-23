@@ -1718,7 +1718,8 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
   }
   if (action.action === "merge_into") {
     const group = action.resolutions?.find(r => "elementIds" in r);
-    const keep = group ? `. Keep ${group.elementIds.length} listed target records and accept the whole source revision. Omitted changes will not return in the next merge` : "";
+    const count = group?.elementIds.length ?? 0;
+    const keep = group ? `. Keep ${count} listed target ${count === 1 ? "record" : "records"} and accept the whole source revision. Omitted changes will not return in the next merge` : "";
     return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
