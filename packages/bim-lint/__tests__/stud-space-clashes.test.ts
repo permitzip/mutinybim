@@ -119,6 +119,21 @@ describe("a pipe in a stud wall", () => {
     expect(w.found()).toEqual([expect.stringMatching(SOLID)]);
   });
 
+  it("runs past an opening that a demolished door leaves once it is gone", () => {
+    const gone = (demolished: boolean) => {
+      const w = wall();
+      w.m.ok({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "wall", s: 10 * FT, side: 1, size: { widthMm: 914, heightMm: 2134 } });
+      w.pipe("p", [[8, 0, 3], [12, 0, 3]]);
+      const had = (kinds: readonly string[]) => Object.values(w.m.head.elements).flatMap((e) => (kinds.includes(e.kind) ? [e.id] : []));
+      w.m.ok({ type: "set_element_phases", ids: had(["wall", "opening"]), phaseCreated: "phase-existing" });
+      if (demolished) w.m.ok({ type: "set_element_phases", ids: ["d"], phaseDemolished: "phase-new" });
+      w.m.ok({ type: "set_element_phases", ids: had(["run_segment"]), phaseCreated: "phase-new" });
+      return w.found();
+    };
+    expect(gone(false)).toEqual([expect.stringMatching(SOLID)]);
+    expect(gone(true)).toEqual([]);
+  });
+
   it("follows a sloped and a stepped top", () => {
     const sloped: readonly WallBodyPoint[] = [{ atMm: 0, baseMm: 0, topMm: 8 * FT }, { atMm: 20 * FT, baseMm: 0, topMm: 14 * FT }];
     const stepped: readonly WallBodyPoint[] = [{ atMm: 0, baseMm: 0, topMm: 8 * FT }, { atMm: 10 * FT, baseMm: 0, topMm: 8 * FT }, { atMm: 10 * FT, baseMm: 0, topMm: 12 * FT }, { atMm: 20 * FT, baseMm: 0, topMm: 12 * FT }];
