@@ -125,6 +125,7 @@ export class WalkDoor {
       const box = new THREE.Box3().setFromObject(this.group);
       const geometry = new THREE.BufferGeometry();
       geometry.boundingBox = box.expandByScalar(box.getSize(new THREE.Vector3()).length());
+      geometry.boundingSphere = geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
       const collider = new THREE.Mesh(geometry, this.hardware);
       for (const { mesh } of all) mesh.userData.walkDoorId = collision.id;
       collider.raycast = (ray, hits) => {

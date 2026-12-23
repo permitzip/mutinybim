@@ -39,7 +39,7 @@ function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional 
 it("blocks passage during the reach delay, then follows the leaf without reindexing the building", () => {
   const { walk, collisions } = fixture("SINGLE_SWING_LEFT");
   const index = new ColliderSpatialIndex();
-  index.rebuild([collisions]);
+  index.setMovers(collisions.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh));
   const travel = () => resolveHorizontalSlide(
     new THREE.Vector3(3, 1.65, 1), new THREE.Vector3(0, 0, -2), [collisions], .32, index,
   ).z;
