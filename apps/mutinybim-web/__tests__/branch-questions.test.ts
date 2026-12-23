@@ -172,6 +172,11 @@ test("two assistants ask and answer across branches, and a branch someone can't 
     unknown(await everything());
     // Not even that there is a branch Ben can't open: the summary and the general read name only Ben's own list.
     const quiet = JSON.stringify([await ben.call("bim_model_summary", { model_id: mechanical }), await ben.run(mechanical, READ, READS)]);
+    // Only the question Ben already answered counts. The private one, addressed to Ben, adds nothing to either number.
+    const counted = reported(await ben.run(mechanical, READ, READS))!;
+    expect(counted).toMatchObject({ total: 1, waiting: 0 });
+    expect(counted).not.toHaveProperty("notRead");
+    expect(reported(await ana.run(mechanical, READ, READS))).toMatchObject({ total: 2, waiting: 1 });
     expect(quiet).not.toContain("Undisclosed study");
     expect(quiet).not.toContain(secretId);
     expect(JSON.stringify(reported(await ana.run(electrical, READ, READS)))).toContain("Unannounced tenant change");

@@ -11,6 +11,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createBimToolServer, LOCAL_SCHEMAS } from "@permitzip/bim-mcp";
 import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, starterModel, type LocalModelServer } from "@permitzip/bim-mcp/local";
+import type { AgentSession } from "@permitzip/bim-sync";
 import { KIT_EXAMPLE_SOURCES } from "@permitzip/bim-script";
 import { readBranchQuestions } from "../src/branch-questions";
 
@@ -29,6 +30,8 @@ interface Fixture {
   /** Every line opened, and which of them now refuse. */
   readonly opened: string[];
   readonly refuse: Set<string>;
+  /** What a branch's server does with a read of it: never answer, or fail. */
+  readonly trouble: Map<string, "silent" | "fails">;
   /** Refuse `modelId` from its next opening after this many. */
   readonly refuseAfter: Map<string, number>;
   call(name: string, args: Body): Promise<Body>;
@@ -41,6 +44,20 @@ async function fixture(branches: boolean): Promise<Fixture> {
   const opened: string[] = [];
   const refuse = new Set<string>();
   const refuseAfter = new Map<string, number>();
+  const trouble = new Map<string, "silent" | "fails">();
+  const struggle = (id: string): Promise<never> | null => {
+    const kind = trouble.get(id);
+    return kind === undefined ? null : kind === "fails" ? Promise.reject(new Error("the branch's store failed")) : new Promise<never>(() => {});
+  };
+  // A read of another branch over the open session names it in the message.
+  const troubled = (session: AgentSession): AgentSession => {
+    const request = session.request.bind(session);
+    session.request = ((message: Parameters<typeof request>[0]) => {
+      const named = [...trouble.keys()].find((id) => JSON.stringify(message).includes(`"${id.split("~")[1]}"`));
+      return (named && struggle(named)) ?? request(message);
+    }) as typeof session.request;
+    return session;
+  };
   // The local server serves everyone alike. Refuse a branch as a hosted one refuses a caller it isn't shared with.
   const withModel: typeof local.withModel = (extra, args, work) => local.withModel(extra, args, async (session) => {
     const id = session.model().modelId;
@@ -48,9 +65,11 @@ async function fixture(branches: boolean): Promise<Fixture> {
     const left = refuseAfter.get(id);
     if (left !== undefined) refuseAfter.set(id, left - 1);
     if (refuse.has(id) || (left !== undefined && left <= 0)) throw new Error(`No access to ${id}`);
-    return work(session);
+    await struggle(id);
+    return work(troubled(session));
   });
-  const server = createBimToolServer({ host: { ...local, withModel }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
+  const withArea: typeof local.withArea = (extra, args, work) => local.withArea(extra, args, (session, ...rest) => work(troubled(session), ...rest));
+  const server = createBimToolServer({ host: { ...local, withModel, withArea }, schemas: LOCAL_SCHEMAS, runsWhere: LOCAL_RUNS_WHERE });
   const client = new Client({ name: "branch-questions", version: "1.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(b), client.connect(a)]);
@@ -59,7 +78,7 @@ async function fixture(branches: boolean): Promise<Fixture> {
     const text = result.content?.[0]?.text ?? "";
     return text.trimStart().startsWith("{") ? (JSON.parse(text) as Body) : { message: text };
   };
-  return { host: local, models, client, opened, refuse, refuseAfter, call };
+  return { host: local, models, client, opened, refuse, refuseAfter, trouble, call };
 }
 
 const reported = (body: Body) => (body.report as { label: string; value: Body }[] | undefined)?.find((r) => r.label === "read")?.value;
@@ -104,6 +123,21 @@ describe("questions on a model's other branches", () => {
       expect(JSON.stringify(await f.call("bim_model_summary", { model_id, branch: "Mechanical" }))).not.toContain("disconnect");
     } finally {
       f.refuse.clear();
+    }
+  }, 120_000);
+
+  it.each(["silent", "fails"] as const)("still answers the summary when a branch's server %s", async (kind) => {
+    f.trouble.set(ids.get("Plumbing")!, kind);
+    try {
+      const started = Date.now();
+      const summary = await f.call("bim_model_summary", { model_id, branch: "Mechanical" });
+      // Three seconds for the other branches, and the rest of the summary on a busy computer.
+      expect(Date.now() - started).toBeLessThan(20_000);
+      expect(summary).toMatchObject({ revision: expect.any(Number), questions_on_other_branches: { branches_not_read: { names: ["Plumbing"] } } });
+      // The question on a branch that does answer isn't lost to one that fails.
+      expect(summary.questions_on_other_branches).toMatchObject({ waiting_for_this_branch: 1, rows: [{ id: "q-1" }] });
+    } finally {
+      f.trouble.clear();
     }
   }, 120_000);
 

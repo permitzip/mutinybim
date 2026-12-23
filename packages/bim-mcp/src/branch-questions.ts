@@ -30,9 +30,9 @@ export interface BranchQuestionLimits {
 }
 
 /** What a script reads with `reads.branchQuestions`. */
-export const SCRIPT_BRANCH_QUESTION_LIMITS: BranchQuestionLimits = { branches: 60, questions: 50, replies: 3, opens: 20, waitMs: 20_000 };
+export const SCRIPT_BRANCH_QUESTION_LIMITS: BranchQuestionLimits = { branches: 100, questions: 50, replies: 3, opens: 20, waitMs: 20_000 };
 /** What every model summary carries. */
-export const SUMMARY_BRANCH_QUESTION_LIMITS: BranchQuestionLimits = { branches: 30, questions: 10, replies: 1, opens: 5, waitMs: 3_000 };
+export const SUMMARY_BRANCH_QUESTION_LIMITS: BranchQuestionLimits = { branches: 100, questions: 10, replies: 1, opens: 5, waitMs: 3_000 };
 
 /** Branches opened at once. */
 const AT_ONCE = 4;
@@ -95,15 +95,23 @@ async function changedQuestions(session: AgentSession, line: LineEnd, since: num
 
 /** Runs `work` over `items`, a few at a time, until `endsAt`. */
 async function someAtOnce<T>(items: readonly T[], endsAt: number, work: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
+  // The lanes share one iterator, so each item is taken once.
+  const waiting = items.values();
   const lane = async (): Promise<void> => {
-    while (next < items.length && Date.now() < endsAt) await work(items[next++]!);
+    for (const item of waiting) {
+      if (Date.now() >= endsAt) return;
+      await work(item);
+    }
   };
-  const lanes = Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, lane));
+  await inTime(Promise.all(Array.from({ length: Math.min(AT_ONCE, items.length) }, lane)), endsAt);
+}
+
+/** The answer if it comes by `endsAt`; undefined when it is late or fails. */
+async function inTime<T>(answer: Promise<T>, endsAt: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<void>((done) => { timer = setTimeout(done, Math.max(0, endsAt - Date.now())); });
+  const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), Math.max(0, endsAt - Date.now())); });
   try {
-    await Promise.race([lanes, late]);
+    return await Promise.race([answer.catch(() => undefined), late]);
   } finally {
     clearTimeout(timer);
   }
@@ -140,6 +148,8 @@ export async function readBranchQuestions(host: Reader, extra: unknown, target: 
   const here = session.branch?.() ?? null;
   const parentId = here ? (here.parentBranchId ?? known.find((b) => b.branchId === here.branchId)?.parentBranchId) : undefined;
   const endsAt = Date.now() + limits.waitMs;
+  // One branch that never answers must not use up the time to confirm the others.
+  const findBy = Date.now() + limits.waitMs * 0.5;
   const read = new Map<string, QuestionLine>();
   /** Lines opened as the caller: theirs to read. */
   const confirmed = new Set<string>();
@@ -153,7 +163,7 @@ export async function readBranchQuestions(host: Reader, extra: unknown, target: 
     read.set(line.id, { id: line.id, name: line.name, elements });
   };
   const toOpen: Line[] = [];
-  await someAtOnce(lines.slice(0, limits.branches), endsAt, async (line) => {
+  await someAtOnce(lines.slice(0, limits.branches), findBy, async (line) => {
     const ref = known.find((b) => b.branchId === line.id);
     // On a branch, the wire's "main" is the line it started from: Main itself only for a branch of Main.
     const since = ref ? ref.baseRevision : here && parentId === undefined ? here.baseRevision : null;
@@ -161,10 +171,10 @@ export async function readBranchQuestions(host: Reader, extra: unknown, target: 
     if (elements) read.set(line.id, { id: line.id, name: line.name, elements });
     else toOpen.push(line);
   });
-  await someAtOnce(toOpen, endsAt, open);
+  await someAtOnce(toOpen, findBy + limits.waitMs * 0.2, open);
 
   const mine = questionRecordsOf(model.elements);
-  const inherited = here ? new Set(Object.keys(await recordsAt(session, "main", Object.keys(mine).slice(0, STATE_AT_MAX_IDS)).catch(() => ({})))) : undefined;
+  const inherited = here ? new Set(Object.keys((await inTime(recordsAt(session, "main", Object.keys(mine).slice(0, STATE_AT_MAX_IDS)), findBy + limits.waitMs * 0.3)) ?? {})) : undefined;
   const reader = { id: here?.branchId ?? MAIN_LINE_ID, name: here?.name ?? "Main", elements: mine, ...(inherited ? { inherited } : {}) };
   /** A branch carries copies of what it started from: the older line first. */
   const others = (): QuestionLine[] => [...read.values()].sort((a, b) => (startedAt.get(a.id) ?? "").localeCompare(startedAt.get(b.id) ?? ""));
