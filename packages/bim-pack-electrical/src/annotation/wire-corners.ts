@@ -16,15 +16,16 @@ export function roundWireCorners(points: readonly Vec2[], radius: number): Vec2[
     if (Math.abs(cosine) > 0.25) return;
     const turn = Math.atan2(cross(incoming, outgoing), cosine);
     const tangent = Math.tan(Math.abs(turn) / 2);
-    const trim = Math.min(radius * tangent, distance(a, p), distance(p, b));
-    return { incoming, outgoing, turn, tangent, trim };
+    const incomingLength = distance(a, p);
+    const trim = Math.min(radius * tangent, incomingLength, distance(p, b));
+    return { incoming, outgoing, turn, tangent, incomingLength, trim };
   });
   // Split a short shared leg equally unless one bend needs less. A terminal leg
   // is available to its only bend in full, even on the shortest device stub.
   for (let i = 1; i < bends.length; i++) {
     const a = bends[i - 1], b = bends[i];
     if (!a || !b) continue;
-    const length = distance(pts[i - 1]!, pts[i]!);
+    const length = b.incomingLength;
     if (a.trim + b.trim <= length) continue;
     a.trim = Math.min(a.trim, Math.max(length / 2, length - b.trim));
     b.trim = length - a.trim;

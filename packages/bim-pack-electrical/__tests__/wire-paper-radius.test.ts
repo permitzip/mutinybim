@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { builtinPartType, withUpgradePolicy, type Vec2 } from "@permitzip/bim-kernel";
+import { VIEW_LINK_CORNER_RADIUS_FEATURE, builtinPartType, withUpgradePolicy, type Vec2 } from "@permitzip/bim-kernel";
 import { defineScript, documents, runScript, sliceModel } from "@permitzip/bim-script";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import {
@@ -70,6 +70,13 @@ it("shares a short run between bends without crossing or duplicating tangent poi
   }
 });
 
+it("leaves the unused part of a short shared leg for the next bend", () => {
+  const path = previewWireCurve({ x: -0.5, y: 0 }, [{ x: 0, y: 0 }, { x: 0, y: 2 }], { x: 5, y: 2 }, "chamfered", 1.5);
+  expect(path[0]).toEqual({ x: -0.5, y: 0 });
+  expect(path.at(-2)!.x).toBeCloseTo(1.5);
+  expect(path.filter(p => Math.abs(p.x) < 1e-8)).toHaveLength(1);
+});
+
 it("uses the same paper radius on switch legs", () => {
   const b = plan();
   for (const [partId, typeId, x, y] of [["sw", "builtin:switch-dimmer@1", 5000, 0], ["lt", "builtin:downlight-6-led@1", 8000, 3000]] as const) {
@@ -90,7 +97,7 @@ it("stores, preserves and resets the script option and refuses unsupported write
       documents.setCircuitGraphics(ctx, "v", { chamferRadiusMm: null });
     },
   });
-  const slice = { ...sliceModel(b.head, edit.manifest.reads), features: ["graphics:link_corner_radius"] };
+  const slice = { ...sliceModel(b.head, edit.manifest.reads), features: [VIEW_LINK_CORNER_RADIUS_FEATURE] };
   const result = await runScript(edit, { slice, values: {}, scriptHash: "wire-radius" });
   if (result.kind !== "edits") throw new Error("Expected graphics edits");
   expect(result.batches.flatMap(batch => batch.commands).map(c => c.type === "set_view_properties" && c.props.circuitGraphics)).toEqual([
