@@ -367,6 +367,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(printed).not.toContain("[specified]");
   }, 120_000);
 
+  it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
+    const { preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["hollow-part-clash"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, clashes: { scope: "touched", only_rules: ["clash-hard"], detail: "compact" },
+    });
+    const trial = expect.stringMatching(/^run-.*-s1$/);
+    expect(preview?.report).toEqual([
+      expect.objectContaining({ value: { count: 0, pairs: [] } }),
+      expect.objectContaining({ value: { count: 1, pairs: [["g909-hollow", trial]] } }),
+    ]);
+    const clashes = preview?.clashes as ClashReport;
+    expect(clashes.findings?.filter((f) => f.elementIds.includes("g909-hollow"))).toEqual([
+      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.stringContaining("Approximate (mesh hulls)") }),
+    ]);
+  }, 120_000);
+
   it("part-headroom checks the E-001 wheel without saving and uses a box on an empty model", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["part-headroom"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",

@@ -8582,6 +8582,8 @@ export interface RenderingRealisticViewSpec {
   readonly level?: string; readonly discipline?: string;
 }
 export interface RenderingWalkthroughPresetSpec {
+  /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
+  readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
   readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   readonly id?: string; readonly roomId?: string; readonly roomName?: string; readonly name?: string;

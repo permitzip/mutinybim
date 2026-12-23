@@ -3793,6 +3793,10 @@ export class ModelViewer3D {
           rel?.();
         },
         (direction) => this.setWalkSpeed(Math.pow(10, Math.log10(this.walk.speedScale) + direction * WALK_SPEED_WHEEL_LOG_STEP)),
+        (fovDeg, settle) => {
+          this.setFovDeg(fovDeg, { settle });
+          this.renderDirty = true;
+        },
       );
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
