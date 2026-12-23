@@ -109,9 +109,9 @@ function supportOf(elements: Elements, id: string, frame: Frame, undersideMm: nu
     return { id, footprint, bears: true };
   }
   if (el.kind === "beam") {
-    const outline = memberSectionOutline(el);
-    const box = outline ? sectionOutlineBox(outline) : null;
+    const box = beamSectionBox(el);
     if (!box) return { error: `beam ${id} has no section size to bear on` };
+    if ((el.placement?.kind === "line" ? (el.placement.rollDeg ?? 0) % 360 : 0) !== 0) return { id, footprint: rect(el.start, el.end, box.width), bears: false, why: `beam ${id} is rolled, so its top is not level across` };
     const z = beamTopZ(el, levelMm(elements, el), box.depth);
     const footprint = rect(el.start, el.end, box.width);
     if (Math.abs(z.start - z.end) > BEARING_TOLERANCE_MM) return { id, footprint, bears: false, why: `beam ${id} slopes` };
@@ -120,6 +120,18 @@ function supportOf(elements: Elements, id: string, frame: Frame, undersideMm: nu
     return { id, footprint, bears: false, why: `the top of beam ${id} is ${words(z.start - undersideMm)} the underside of the joists, and not at their top` };
   }
   return { error: `support ${id} is a ${el.kind}: only walls and beams carry floor joists here` };
+}
+
+/**
+ * A beam's section box, mm: its drawn outline's box, or else the plain rectangle its stated width and depth draw
+ * (`Beam.sectionOutline`: absent, the beam is a rectangle of widthMm x depthMm). Null when it states neither.
+ */
+export function beamSectionBox(el: BimElement): { readonly width: number; readonly depth: number } | null {
+  if (el.kind !== "beam") return null;
+  const outline = memberSectionOutline(el);
+  if (outline) return sectionOutlineBox(outline);
+  const ok = (v: number | undefined) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  return ok(el.widthMm) && ok(el.depthMm) ? { width: el.widthMm as number, depth: el.depthMm as number } : null;
 }
 
 const memo = new WeakMap<BimElement, { readonly elements: Elements; readonly units: UnitSystem | undefined; readonly read: FloorFramingRead }>();

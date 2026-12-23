@@ -97,6 +97,43 @@ describe("floor framing from the model", () => {
     for (const k of ["J1:wW-1>G1", "J2:G1>wE-1", "G1-p1-1", "G1-post-3", "rim1", "band2"]) expect(before.has(k) && after.has(k)).toBe(true);
   });
 
+  it("bears the joists on a beam by its section and its top: a plain narrow beam carries them, a high, sloped or rolled one is refused", async () => {
+    // The east wall replaced by a 3.5 in. x 11.25 in. dropped beam on Level 1, its top at the joists' underside (110 in.).
+    // A beam drawn as a plain rectangle has no section outline: its stated width and depth are its section.
+    const onBeam = async (beam: Record<string, unknown>) => (await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.level(ctx, { id: "L2", name: "Level 2", elevation: ft(10) });
+      building.wall(ctx, { id: "wW", level: "L1", from: { x: inch(2.75), y: ft(0) }, to: { x: inch(2.75), y: ft(12) }, thickness: inch(5.5), height: inch(110) });
+      building.beam(ctx, { id: "B1", level: "L1", from: { x: inch(192 - 1.75), y: ft(0) }, to: { x: inch(192 - 1.75), y: ft(12) }, width: inch(3.5), depth: inch(11.25), startOffset: inch(110), endOffset: inch(110), ...beam });
+      building.floor(ctx, FLOOR_SPEC([]));
+      structural.frameFloor(ctx, { floor: "FL2", joistSize: "2x10", spacing: inch(16), direction: 0, supports: ["wW-1", "B1"], id: "FF1" });
+    })).model;
+    const level = await onBeam({});
+    expect(errors(level)).toEqual([]);
+    const joists = read(level).members.filter((x) => x.role === "joist");
+    expect(joists.length).toBeGreaterThan(0);
+    expect(joists.every((j) => j.bearsOn?.[1] === "B1")).toBe(true);
+    const all = (m: ModelState) => read(m).findings.map((f) => `${f.severity}: ${f.message}`);
+    // 2 in. too high, sloped 2 in. end to end, rolled 10°: each refused with its reason, leaving the joists' east ends on nothing.
+    const b1 = level.elements.B1!;
+    if (b1.kind !== "beam" || b1.placement?.kind !== "line") throw new Error("B1 is not a line beam");
+    const rolled: ModelState = { ...level, elements: { ...level.elements, B1: { ...b1, placement: { ...b1.placement, rollDeg: 10 } } } };
+    const cases: [ModelState, RegExp][] = [
+      [await onBeam({ startOffset: inch(112), endOffset: inch(112) }), /^warning: the top of beam B1 is 0'-2" above the underside of the joists, and not at their top: it carries no joists/],
+      [await onBeam({ endOffset: inch(112) }), /^warning: beam B1 slopes: it carries no joists/],
+      [rolled, /^warning: beam B1 is rolled, so its top is not level across: it carries no joists/],
+    ];
+    for (const [m, why] of cases) {
+      expect(all(m).some((f) => why.test(f))).toBe(true);
+      expect(all(m).some((f) => /^error: No support under the joist ends at 16'-0"/.test(f))).toBe(true);
+      expect(read(m).members.some((x) => x.bearsOn?.includes("B1"))).toBe(false);
+    }
+    // Moved 1 ft east of the joists' ends: the narrow beam is not under them, so they are over nothing at that end.
+    const off = await onBeam({ from: { x: inch(192 + 12), y: ft(0) }, to: { x: inch(192 + 12), y: ft(12) } });
+    expect(all(off).some((f) => /^error: No support under the joist ends at 16'-0"/.test(f))).toBe(true);
+    expect(read(off).complete).toBe(false);
+  });
+
   it("reports a missing support and refuses to save the incomplete framing", async () => {
     const m = await framed({ supports: ["wW-1"] });
     expect(errors(m).join(" ")).toMatch(/No support under the joist ends at 16'-0"/);
