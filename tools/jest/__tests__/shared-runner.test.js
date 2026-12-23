@@ -21,3 +21,22 @@ it("publishes one complete runner for simultaneous suites and retries a failed b
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+it("canonicalizes a symlinked folder so returned paths match realpathSync", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "shared-runner-symlink-"));
+  try {
+    const realFolder = path.join(root, "real");
+    fs.mkdirSync(realFolder);
+    const linkFolder = path.join(root, "link");
+    fs.symlinkSync(realFolder, linkFolder, "dir");
+    const canonical = fs.realpathSync(realFolder);
+    const built = await sharedRunner(linkFolder, async (dir) => {
+      fs.writeFileSync(path.join(dir, "script-child.cjs"), "ok");
+    });
+    expect(built.runner).toBe(path.join(canonical, "script-runner", "script-runner.cjs"));
+    expect(built.child).toBe(path.join(canonical, "script-runner", "script-child.cjs"));
+    expect(built.inventory).toBe(path.join(canonical, "script-runner", "opt-in-addons.json"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

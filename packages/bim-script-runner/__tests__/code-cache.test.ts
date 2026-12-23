@@ -1,12 +1,13 @@
 /** @jest-environment node */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, SLICE_FORMAT } from "@permitzip/bim-script";
 import { buildScriptRunner } from "../src/build";
-import { childEnv, childNodeArgs, SCRIPT_RUNNER_CAPS } from "../src/protocol";
+import { OPT_IN_INVENTORY_FILE } from "../src/opt-in";
+import { childEnv, childNodeArgs, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_CAPS, SCRIPT_RUNNER_FILE } from "../src/protocol";
 
 it("runs the same part with a warm, rejected, stale or missing read-only cache", async () => {
   const dir = mkdtempSync(join(tmpdir(), "script-cache-"));
@@ -55,5 +56,36 @@ it("runs the same part with a warm, rejected, stale or missing read-only cache",
     expect(run("miss")).toBe(expected);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+it("canonicalizes a symlinked outDir so Node --permission allows reading the child", async () => {
+  const root = mkdtempSync(join(tmpdir(), "script-cache-symlink-"));
+  try {
+    const realDir = join(root, "real");
+    mkdirSync(realDir);
+    const linkDir = join(root, "link");
+    symlinkSync(realDir, linkDir, "dir");
+    const canonicalDir = realpathSync(realDir);
+    expect(linkDir).not.toBe(canonicalDir);
+
+    const built = await buildScriptRunner(linkDir, resolve(__dirname, "../../.."));
+    expect(built.runner).toBe(join(canonicalDir, SCRIPT_RUNNER_FILE));
+    expect(built.child).toBe(join(canonicalDir, SCRIPT_CHILD_FILE));
+    expect(built.inventory).toBe(join(canonicalDir, OPT_IN_INVENTORY_FILE));
+
+    const input = JSON.stringify({
+      source: KIT_ENTRIES.find(e => e.name === "PartBuilder.connector")?.example,
+      scriptHash: "sha256:symlink-test", values: {},
+      slice: { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] },
+    });
+    const result = spawnSync(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, built.child), "--cache-status"], {
+      env: childEnv(), input, encoding: "utf8",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("hit");
+    expect(result.stdout).toContain('"kind":"part_types"');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 }, 120_000);

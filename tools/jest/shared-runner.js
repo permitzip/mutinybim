@@ -8,7 +8,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const BUILD = "../../packages/bim-script-runner/src/build";
 
 export async function sharedRunner(folder, build) {
-  const dir = path.join(folder, "script-runner");
+  fs.mkdirSync(folder, { recursive: true });
+  const dir = path.join(fs.realpathSync(folder), "script-runner");
   const partial = dir + ".building";
   const deadline = Date.now() + 120_000;
   while (!fs.existsSync(dir)) {

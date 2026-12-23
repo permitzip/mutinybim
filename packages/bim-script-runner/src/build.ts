@@ -11,7 +11,7 @@
  */
 import { build, type Plugin } from "esbuild";
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
@@ -112,9 +112,10 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   // Checked before anything is written: a bad list leaves no half-built runner.
   const optInAddOns = await probeOptInAddOns(listed, childCommon, repoRoot);
   mkdirSync(outDir, { recursive: true });
-  const runner = join(outDir, SCRIPT_RUNNER_FILE);
-  const child = join(outDir, SCRIPT_CHILD_FILE);
-  const inventory = join(outDir, OPT_IN_INVENTORY_FILE);
+  const dir = realpathSync(outDir);
+  const runner = join(dir, SCRIPT_RUNNER_FILE);
+  const child = join(dir, SCRIPT_CHILD_FILE);
+  const inventory = join(dir, OPT_IN_INVENTORY_FILE);
   await build({ ...common, entryPoints: [entries.runner], outfile: runner });
   await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
   await build({
@@ -123,7 +124,7 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     footer: { js: "})" },
   });
   // Same flags and empty environment as a real run. Only the builder writes files.
-  const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, resolve(child)), "--warm-cache"], {
+  const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, child), "--warm-cache"], {
     env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
   });
   writeFileSync(child + ".cache", cache);
