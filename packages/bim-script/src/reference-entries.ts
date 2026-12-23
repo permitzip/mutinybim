@@ -5293,6 +5293,21 @@ export default defineScript({
     topics: ["mechanical", "hvac", "ventilation", "ashrae 62.1", "multi-zone", "ev", "vot", "outdoor air", "critical zone", "recirculation", "exhaust required", "note g", "art room", "science lab", "locker room"],
   },
   {
+    name: "mechanical.indoorAirQuality",
+    summary: "Engineered ventilation: tests a lower outdoor airflow by a steady contaminant balance over a unit's zones, with recirculated air, exhaust, Ez and air cleaners. Two results, never merged. `equivalence` is IMC 403.2's exception: each contaminant's highest zone at the proposed outdoor air against the 403.3 rate with the same sources and no cleaning, with `lowestOutdoorAirCfm` and what sets it (`leastText`). `iaqProcedure` compares with ASHRAE 62.1's design limits and mixtures for the `edition` you name; there is no default. `outcome` is `passes`, `fails` or `cannot_show`, and `text` says why. Nothing here is an approval: the code official has to accept an engineered design. Give `unitId` to read zones, people, areas, airflows and the 403.3 rate from the model, or `zones`. Outdoor levels, emission rates and cleaner removal are inputs with a `source`; MutinyBIM has no defaults for them, and a missing one is named in `missing`, never taken as zero. A cleaner with no `test` for a contaminant gets no credit, and unknown `ozone` can't pass. CO2 is an indicator, reported and not counted, unless `role: \"test\"`: only outdoor air or a tested CO2 removal device lowers it. `tables` go to `documents.staticTable`. Run a saved design with `{ saved: name }`. Limits aren't verified against the standard. Needs licensed review.",
+    signature: "indoorAirQuality(ctx: ScriptContext, spec: IndoorAirQualitySpec | { readonly saved: string }): IndoorAirQualityReport",
+    example: kitExampleSource("indoor-air-quality"),
+    searchPhrases: ["reduce outdoor air with an air cleaner", "does an ionizer reduce the outdoor air required", "indoor air quality procedure", "engineered ventilation exception", "can we use less outdoor air than the code rate"],
+    topics: ["indoor air quality", "IAQ", "IAQP", "IAQ procedure", "ASHRAE 62.1", "IMC 403.2", "engineered ventilation", "outdoor air reduction", "contaminant", "mass balance", "formaldehyde", "PM2.5", "ozone", "CO2", "design compounds", "air cleaner", "ionizer", "bipolar ionization", "sorbent", "filter efficiency", "gym", "dense occupancy"],
+  },
+  {
+    name: "mechanical.saveIndoorAirQualityDesign",
+    summary: "Keeps an indoor air quality design (the `mechanical.indoorAirQuality` input, sources included) in the project under `name`, and returns the name. Results aren't stored: run it again with `mechanical.indoorAirQuality(ctx, { saved: name })`, and a design with `unitId` reads the model as it is then. In a script that doesn't read everything, include `service_catalog` in reads.kinds. Saving the same name again replaces it. Only a model manager can apply it.",
+    signature: "saveIndoorAirQualityDesign(ctx: ScriptContext, name: string, design: IndoorAirQualitySpec): string",
+    example: kitExampleSource("indoor-air-quality"),
+    topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
