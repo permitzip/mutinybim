@@ -265,6 +265,42 @@ describe("power and switched lighting on the same plan", () => {
     expect(m.elements.power).toMatchObject({ members: expect.arrayContaining(["sw", "sw2", "f1", "f2", "f3"].map(elementId => expect.objectContaining({ elementId }))) });
   });
 
+  it("keeps reused letters on their own branches, including multi-way controls", () => {
+    const b = new Building();
+    b.place("panel", "panel480", { panel_name: "H1" }, "H1", { x: -5000, y: 0 });
+    for (const [id, typeId, x] of [
+      ["s1", "builtin:switch-three-way@1", -2000],
+      ["s2", "builtin:switch-three-way@1", 2000],
+      ["s3", "builtin:switch-dimmer@1", 4000],
+      ["lamp1", "builtin:downlight-6-led@1", 0],
+      ["lamp2", "builtin:downlight-6-led@1", 6000],
+    ] as const) {
+      const partType = builtinPartType(typeId)?.definition;
+      if (!partType) throw new Error(typeId);
+      b.ok({ type: "place_part", partId: id, typeId, ...(b.head.elements[typeId] ? {} : { partType }), levelId: "lvl-1", position: { x, y: 0 }, values: { switch_leg: "a" } });
+    }
+    for (const id of ["s1", "s3"]) b.ok({ type: "set_parameters", id, scope: "type", values: { voltage: 277 } });
+    b.ok({ type: "create_service_link", linkId: "first", sourceId: "panel", positions: [1], members: ["s1", "s2", "lamp1"].map(elementId => ({ elementId })) });
+    b.ok({ type: "create_service_link", linkId: "second", sourceId: "panel", positions: [3], members: ["s3", "lamp2"].map(elementId => ({ elementId })) });
+    plan(b, {});
+    const m = b.head;
+    const shown = shownParts(m);
+    const render = (showCircuits: boolean) => deriveCircuitGraphics(m, {
+      ...view(m), props: { ...view(m).props, circuitGraphics: { showCircuits } },
+    }, shown, SCALE);
+    for (const power of [true, false]) {
+      const legs = render(power).filter(g => g.kind === "switch_leg");
+      expect(legs.map(g => g.joins)).toEqual([[["s1", "s2"], ["s2", "lamp1"]], [["s3", "lamp2"]]]);
+      expect(legs.map(g => g.multiController)).toEqual([true, false]);
+      expect(legs.flatMap(g => g.numbers.map(n => n.text))).toEqual(Array(5).fill("a"));
+      expect(new Set(legs.map(g => g.key)).size).toBe(2);
+    }
+    expect(render(true).filter(g => g.kind === "circuit").flatMap(g => g.joins)).toEqual([["s1", "s2"]]);
+    shown.delete("s3");
+    expect(render(true).filter(g => g.kind === "switch_leg").flatMap(g => g.joins)).toEqual([["s1", "s2"], ["s2", "lamp1"]]);
+    expect(render(true).find(g => g.linkId === "second")?.homeRun?.memberId).toBe("lamp2");
+  });
+
   it("preserves other loads, power-only views, number tags and a manually pinned home run", () => {
     const m = row(true);
     const shown = shownParts(m);

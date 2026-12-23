@@ -1427,12 +1427,35 @@ function hasSymbolSubscript(model: ModelState, part: PartInstance): boolean {
   return type.definition.symbol.some((p) => p.kind === "text" && p.uprightOffset !== undefined);
 }
 
-/**
- * Dashed switch legs and low-voltage control loops: grouped by `switch_leg` letter
- * so 3-way/4-way switch pairs and occupancy/daylight sensors share one traveler
- * chain to their controlled fixtures and controlled receptacles, with ANSI/NECA 100
- * lowercase switch-leg designations ("a", "b") beside each device.
- */
+/** A switch letter can repeat on another circuit. Devices without a feed
+ * (such as a ceiling sensor) can join a unique branch, but cannot bridge two.
+ * Read actual membership even when solid lines and home runs are both off. */
+function switchGroups(model: ModelState, controllers: PartInstance[], loads: PartInstance[]) {
+  const groups = new Map<string, { ctrls: PartInstance[]; loads: PartInstance[] }>();
+  const unassigned = { ctrls: [] as PartInstance[], loads: [] as PartInstance[] };
+  function group(part: PartInstance) {
+    const served = part.served ?? {};
+    const branch = served.power ?? Object.entries(served).find(([port, id]) => {
+      const link = model.elements[id];
+      return port !== "unswitched" && link?.kind === "service_link" && link.role === "branch";
+    })?.[1];
+    if (!branch) return unassigned;
+    let g = groups.get(branch);
+    if (!g) {
+      g = { ctrls: [], loads: [] };
+      groups.set(branch, g);
+    }
+    return g;
+  }
+  for (const part of controllers) group(part).ctrls.push(part);
+  for (const part of loads) group(part).loads.push(part);
+  if (groups.size <= 1) return [{ ctrls: controllers, loads, split: false }];
+  return [...groups.entries()].sort(([a], [b]) => a < b ? -1 : 1).map(([, g]) => ({ ...g, split: true }))
+    .concat({ ...unassigned, split: true });
+}
+
+/** Dashed switch legs and low-voltage control loops retain the printed letter
+ * and chain multi-way controls within their own branch. */
 function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>, settings: ResolvedCircuitGraphics, scale: number, drawn: DrawnRuns, circuits: readonly CircuitGraphic[], detail: DetailLevel = "medium", symbolScale = 1): CircuitGraphic[] {
   const controllersByLeg = new Map<string, PartInstance[]>();
   const loadsByLeg = new Map<string, PartInstance[]>();
@@ -1463,13 +1486,15 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
       });
     }
   }
-  for (const leg of [...controllersByLeg.keys()].sort()) {
-    const ctrls = [...(controllersByLeg.get(leg) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
-    const loads = [...(loadsByLeg.get(leg) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
-    if (ctrls.length === 0 || loads.length === 0) continue;
-    const key = ctrls.length === 1 ? `switch:${ctrls[0]!.id}` : `switch:${leg}`;
+  const groups = [...controllersByLeg.keys()].sort().flatMap(leg =>
+    switchGroups(model, controllersByLeg.get(leg) ?? [], loadsByLeg.get(leg) ?? []).map(g => ({ ...g, leg })));
+  for (const { leg, ctrls, loads, split } of groups) {
+    if (!ctrls.length || !loads.length) continue;
+    ctrls.sort((a, b) => (a.id < b.id ? -1 : 1));
+    loads.sort((a, b) => (a.id < b.id ? -1 : 1));
+    const key = split || ctrls.length === 1 ? `switch:${ctrls[0]!.id}` : `switch:${leg}`;
     const byLetter = `switch:${leg}`;
-    const hintKey = !settings.hints[key] && settings.hints[byLetter] ? byLetter : key;
+    const hintKey = !split && !settings.hints[key] && settings.hints[byLetter] ? byLetter : key;
     const hint = settings.hints[hintKey];
     const ctrlNodes = ctrls.map((c) => nodeOf(model, c, "power", scale, detail, symbolScale));
     const loadNodes = loads.map((f) => nodeOf(model, f, "power", scale, detail, symbolScale));

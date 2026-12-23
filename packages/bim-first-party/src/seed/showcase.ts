@@ -1790,7 +1790,13 @@ function buildShowcase(modelId: string): ModelState {
           typeId: t.id,
           // Select the 277 V input of the dual-rated controls on HP-1.
           definition: t === sw1 || t === sw3 || t === swD
-            ? { ...t.definition, typeValues: { ...t.definition.typeValues, voltage: 277 } }
+            ? {
+                ...t.definition,
+                // Passive stations in this demo. Record the zero explicitly so the
+                // panel distinguishes them from equipment with an unknown load.
+                typeParams: [...t.definition.typeParams, { name: "load_va", label: "Station load", kind: "number" as const, unit: "va" as const, min: 0 }],
+                typeValues: { ...t.definition.typeValues, voltage: 277, load_va: 0 },
+              }
             : t.definition,
         })),
         ...showcaseCivilTypes(),
