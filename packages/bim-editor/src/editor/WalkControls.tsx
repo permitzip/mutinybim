@@ -48,7 +48,7 @@ export function WalkControls({ flying }: { readonly flying: boolean }) {
           <span><strong>Pinch</strong> Zoom</span>
           <span><strong>Wheel</strong> Speed</span>
           {flying ? (
-            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Space rise · Shift descend · Double-tap Space to land</span>
+            <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Shift boost · Space rise · Q descend · Double-tap Space to land</span>
           ) : (
             <>
               <span><strong>Space</strong> Jump · Double-tap to fly</span>

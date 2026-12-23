@@ -89,8 +89,9 @@ export class WalkUse {
     private clear: (target: WalkTarget) => boolean,
     private report: (message: string) => void,
     private parts?: WalkParts,
+    actorId?: string,
   ) {
-    this.hands = new WalkHands(scene);
+    this.hands = new WalkHands(scene, actorId);
     this.hands.group.visible = false;
     this.panel = new WalkThermostat(scene);
     this.markers = new WalkMarkers(scene);
