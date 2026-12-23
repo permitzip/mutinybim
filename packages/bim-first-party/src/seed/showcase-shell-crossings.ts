@@ -105,7 +105,7 @@ export function showcaseShellCrossings(): readonly Command[] {
   const ceiling = (i: number, id: string, fromFt: number) => ({ ceilingId: id, levelId: "L1", heightMm: Math.round(CEILING_FT * FT), form: "flat" as const, outline: rect(bay(i) + fromFt, 0.5, bay(i) + BAY_FT - 0.5, DEPTH_FT - 0.5) });
   /** A 4 x 12 in. beam across a bay on two posts, its square top edge `intoIn` past the slope where the slope is lowest over it. */
   const beam = (i: 0 | 1, intoIn: number): Command[] => {
-    const width = 4 * IN, depth = 12 * IN, x = bay(i) + BEAM_FT;
+    const width = Math.round(4 * IN), depth = Math.round(12 * IN), x = bay(i) + BEAM_FT;
     const top = Math.round(EAVE_FT * FT + 0.5 * (BEAM_FT * FT - width / 2) + intoIn * IN);
     // Out to the posts' far faces: 4 in. of bearing at each end.
     const start = at(x, 1 - 2 / 12), end = at(x, DEPTH_FT - 1 + 2 / 12);
