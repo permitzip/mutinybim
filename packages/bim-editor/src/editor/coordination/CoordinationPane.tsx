@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { BookOpen, CheckCircle2, ChevronRight, CircleHelp, RefreshCw, ShieldCheck, SlidersHorizontal, TriangleAlert, X } from 'lucide-react'
-import type { Command, ModelState, SampledCameraPose } from '@permitzip/bim-kernel'
+import { unitSystemOf, type Command, type ModelState, type SampledCameraPose } from '@permitzip/bim-kernel'
 import { requireAddOns } from '../../contracts/building-model/add-ons'
 import { InspectDecisionPanel } from './InspectDecisionPanel'
 import { Button as SharedButton, Input as SharedInput } from '@permitzip/bim-ui'
@@ -346,7 +346,7 @@ export function CoordinationPane({ actorName, onWitness, onPreviewDecision, proj
   const inspect: Inspect = inspectDecision && ((finding) => void inspectDecision(finding))
 
   if (review && onPreviewDecision) {
-    return <InspectDecisionPanel onWitness={onWitness} review={review.shot} onPreview={onPreviewDecision} onBack={() => setReview(null)}
+    return <InspectDecisionPanel onWitness={onWitness} review={review.shot} units={unitSystemOf(review.snapshot)} onPreview={onPreviewDecision} onBack={() => setReview(null)}
       submit={submit} blocked={acceptBlocked} stale={review.snapshot !== model || review.settings !== config} />
   }
 
