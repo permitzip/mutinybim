@@ -3773,6 +3773,7 @@ export interface OpeningHoleReach { start?: Measure; end?: Measure; below?: Meas
 export interface OpeningHole { readonly reach: { readonly start: number; readonly end: number; readonly below: number; readonly above: number }; readonly width: number; readonly height: number; readonly from: number; readonly to: number; readonly bottom: number; readonly top: number }
 export interface CasedOpeningSpec extends OpeningSpec { width: Measure; height: Measure }
 export interface WallOpeningSpec extends OpeningSpec { diameter?: Measure }
+export interface MullionSpec { readonly spacing?: Measure | null; readonly width?: Measure | null; readonly positions?: readonly Measure[] | null; readonly transoms?: readonly Measure[] | null }
 export interface GlazingDividers { readonly horizontal?: readonly number[]; readonly vertical?: readonly number[] }
 export interface WideFlangeSpec { readonly name: string; readonly depth: Measure; readonly flangeWidth: Measure; readonly webThickness: Measure; readonly flangeThickness: Measure; readonly weight: Measure; readonly area?: Measure; readonly ix?: Measure; readonly sx?: Measure; readonly source: string }
 export interface BeamBlockout { readonly along: Measure; readonly side: "left" | "right"; readonly length: Measure; readonly depth: Measure }
