@@ -24,12 +24,15 @@ import {
   segmentAxisLengthMm,
   sizeLabel,
   systemRules,
+  finishSteps,
   validateModel,
+  validateModelSteps,
   orphanedMarkups,
   type BimElement,
   type Discipline,
   type ElementKind,
   type ModelState,
+  type Steps,
   type ParamDef,
   type PartCategory,
   type PartTypeDefinition,
@@ -848,14 +851,21 @@ export function inspectNetwork(model: ModelState, elementId: string): NetworkIns
   };
 }
 
-export function validationIssues(model: ModelState, limit = 50, coverage: "whole-model" | "visible-slice" = "whole-model"): {
+export interface ValidationReport {
   readonly revision: number;
   readonly scope: "model_invariants";
   readonly note: string;
   readonly total: number;
   readonly issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[];
-} {
-  const invariantIssues = [...validateModel(model), ...orphanedMarkups(model, coverage)];
+}
+
+export function validationIssues(model: ModelState, limit?: number, coverage?: "whole-model" | "visible-slice"): ValidationReport {
+  return finishSteps(validationIssuesSteps(model, limit, coverage));
+}
+
+/** `validationIssues`, for a server with others to answer in between. */
+export function* validationIssuesSteps(model: ModelState, limit = 50, coverage: "whole-model" | "visible-slice" = "whole-model"): Steps<ValidationReport> {
+  const invariantIssues = [...(yield* validateModelSteps(model)), ...orphanedMarkups(model, coverage)];
   const routingZoneReport = evaluateRoutingZones(model);
   const issues: readonly { readonly code: string; readonly message: string; readonly elementIds: readonly string[] }[] =
     routingZoneReport.violations.length === 0

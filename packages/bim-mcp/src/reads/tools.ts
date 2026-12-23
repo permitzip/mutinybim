@@ -1,8 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { buildClassIndex, builtinRegistry, storybookIndex, summarizeLinkedModels, type Discipline, type LinkedSurfaceSource, type ModelState, type Registry } from "@permitzip/bim-kernel";
+import { inTurns } from "@permitzip/bim-script";
 import { draftQuestionsEmail } from "@permitzip/bim-editor/contracts/bim/questions/draft-email";
-import { elementKindRefusal, inspectNetwork, queryElements, summarizeModel, validationIssues } from "@permitzip/bim-sync";
+import { elementKindRefusal, inspectNetwork, queryElements, summarizeModel, validationIssuesSteps } from "@permitzip/bim-sync";
 import { explain, failure, text } from "../answers";
 import { READ_ONLY_TOOL } from "../annotations";
 import { validateBranchModelArgs, withBranchRouting } from "../branches";
@@ -279,7 +280,7 @@ export function registerBimNetworkReadTools(server: McpServer, rawHost: ReadTool
     async (args, extra) => {
       try {
         const targetArgs = validateBranchModelArgs(args);
-        return await host.withArea(extra, targetArgs, async (s) => text(validationIssues(s.model(), args.limit, args.level || args.zone ? "visible-slice" : "whole-model")));
+        return await host.withArea(extra, targetArgs, async (s) => text(await inTurns(validationIssuesSteps(s.model(), args.limit, args.level || args.zone ? "visible-slice" : "whole-model"), extra.signal)));
       } catch (err) {
         return explain(err, "bim_validation_issues");
       }

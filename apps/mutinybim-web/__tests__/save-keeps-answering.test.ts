@@ -6,7 +6,8 @@
  * saw the answer (it timed out while the server was busy) sends the same apply
  * again, from the same connection or a new one, and reads the saved result:
  * the script, the save and the check do not run twice. After a restart the
- * retry is refused and nothing lands twice.
+ * retry is refused and nothing lands twice. A clash check whose client hung up
+ * stops, once the time a retry has to join it is over.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,6 +18,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { LintEngine } from "@permitzip/bim-lint";
+import { ABANDONED_AFTER_MS } from "@permitzip/bim-mcp";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { createApp, type App } from "../src/app";
 import { HOSTED_PROJECT_ID } from "../src/assistant-tools";
@@ -186,3 +188,42 @@ test("an apply sent again reads the saved result, and a restart never lands it t
   expect((await app.models.head(modelId)).revision).toBe(saved.revision);
   await restarted.close();
 }, 180_000);
+
+test("a clash check stops after its client hangs up", async () => {
+  const client = await connect(token);
+  const started = Promise.withResolvers<void>();
+  let state: "waiting" | "running" | "stopped" = "waiting";
+  let give = true;
+  // A check that never ends by itself.
+  jest.spyOn(LintEngine.prototype, "runSteps").mockImplementation(function* () {
+    state = "running";
+    started.resolve();
+    try {
+      while (give) yield;
+      return [];
+    } finally {
+      if (give) state = "stopped";
+    }
+  });
+  // The ledger keeps the run for a retry this long. Here that time is over at once. Other waits are as long, so only from the hang-up on.
+  let hungUp = false;
+  const graces: number[] = [];
+  const later = globalThis.setTimeout;
+  jest.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms?: number, ...rest: []) => {
+    if (!hungUp || ms !== ABANDONED_AFTER_MS) return later(run, ms, ...rest);
+    graces.push(ms);
+    return later(run, 1, ...rest);
+  }) as typeof setTimeout);
+  try {
+    const waiting = call(client, "bim_run_script", { project_id: HOSTED_PROJECT_ID, model_id: modelId, branch: "main", script: { source: renameLevel.replace("Synthetic level", "Never applied") }, clashes: { scope: "all" } });
+    waiting.catch(() => undefined);
+    await started.promise;
+    hungUp = true;
+    await client.close();
+    for (const until = Date.now() + 10_000; state !== "stopped" && Date.now() < until;) await new Promise((resume) => later(resume, 20));
+    expect(graces).toEqual([ABANDONED_AFTER_MS]);
+    expect(state).toBe("stopped");
+  } finally {
+    give = false;
+  }
+}, 60_000);
