@@ -66,7 +66,7 @@ export interface ExecuteOk {
   readonly ok: true;
   /**
    * The elements the command wrote or removed itself, without the ones that only had a value worked out again
-   * (the airflow of a run elsewhere). Required, so no command can leave it out: a lock refuses an edit by these.
+   * (the flow of a run elsewhere). Required, so no command can leave it out: a lock refuses an edit by these.
    */
   readonly [directEdits]: readonly ElementId[];
   /** New state with derived values recomputed (revision not yet bumped). */
