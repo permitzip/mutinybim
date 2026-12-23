@@ -1392,6 +1392,47 @@ export default defineScript({
 });
 ```
 
+## Read every clash of a large model
+
+Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.
+
+Run it: `npm run example -- clash-pages --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/clash-pages.ts`](../../packages/bim-script/examples/clash-pages.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Read every hard clash of a model a page at a time, count them by element, then read one group's rows by id prefix. */
+import { checks, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    prefix: { type: "text", label: "Element ids that start with", default: "s604-" },
+  },
+  run(ctx, { prefix }) {
+    const named = new Map<string, number>();
+    let pages = 0;
+    let read = 0;
+    // The order is the same on every call, so each page carries on where the last one stopped.
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const page = checks.clashReport(ctx, { types: ["hard"], scope: "all", maxFindings: 100, offset });
+      pages += 1;
+      for (const finding of page.findings ?? []) {
+        read += 1;
+        for (const id of finding.elementIds) named.set(id, (named.get(id) ?? 0) + 1);
+      }
+      offset = page.next_offset;
+    }
+    const most = [...named].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5);
+    ctx.report("Every hard clash", { read, pages, most: most.map(([id, clashes]) => ({ id, clashes })) });
+
+    // The totals count only the rows that name one of these elements.
+    const group = checks.clashReport(ctx, { types: ["hard"], scope: "all", idPrefix: prefix });
+    ctx.report(`Naming ${prefix}...`, { total: group.total, pairs: group.findings?.map((f) => f.elementIds) });
+  },
+});
+```
+
 ## Check a pipe through a part's opening
 
 On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
@@ -10070,6 +10111,40 @@ export default defineScript({
       { report: budget, digest: cost.reportDigest(budget) });
     ctx.report("Funding scope review", { counts: result.counts, declaredEstimateTotals: result.declaredEstimateTotals,
       exactBudget: result.budgetComparison?.overall, receiptId: result.receiptId });
+  },
+});
+```
+
+## Slatted soffit takeoff
+
+Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.
+
+Run it: `npm run example -- repeating-assembly`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/repeating-assembly.ts`](../../packages/bim-script/examples/repeating-assembly.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// npm run example -- repeating-assembly
+import { building, cost, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const at = (x: number, y: number) => ({ x: units.mm(250000 + x), y: units.mm(260000 + y) });
+    const face = building.ceiling(ctx, {
+      level, form: "soffit", height: units.mm(2700),
+      outline: [at(0, 0), at(2000, 0), at(2000, 3000), at(0, 3000)],
+    });
+    const pattern = { across: "x", width: units.mm(60), stockLength: units.m(3), allowancePct: 10 } as const;
+    const full = { ...pattern, convention: "full_modules" } as const;
+    ctx.report("100 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(100) }));
+    ctx.report("125 mm pitch", cost.repeatingAssembly(ctx, face, { ...full, pitch: units.mm(125) }));
+    ctx.report("Missing pitch", cost.repeatingAssembly(ctx, face, full));
+    ctx.report("Missing convention", cost.repeatingAssembly(ctx, face, { ...pattern, pitch: units.mm(100) }));
+    ctx.label("Compare stock quantities for one synthetic slatted soffit");
+    ctx.note({ publicNote: "One full-length stock piece per slat. The two pitches are alternatives for the same face." });
   },
 });
 ```

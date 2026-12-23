@@ -98,6 +98,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "tapered-loft-clash", title: "Check a tapered loft inside its bounding box", fixture: "showcase",
     builds: "On G-909 the tapered transition TR-1 intersects only one of two probes inside its feature box. Preview the hard clashes and discard the probes.",
     topics: ["tapered loft", "loft envelopes", "feature boxes", "clash report", "checks.clashes", "checks.clashReport", "G-909"] },
+  { name: "clash-pages", title: "Read every clash of a large model", fixture: "showcase",
+    builds: "Reads every hard clash 100 at a time with offset, lists the elements named most, then reads only the rows that name S-604's elements by id prefix. It changes nothing.",
+    topics: ["next page of findings", "all findings", "more than 100 findings", "offset", "next_offset", "id prefix", "idPrefix", "max_findings", "clash report", "checks.clashReport", "S-604"] },
   { name: "hollow-part-clash", title: "Check a pipe through a part's opening", fixture: "showcase",
     builds: "On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.",
     topics: ["hollow part", "opening in a part", "cut", "modeled parts", "solid", "mesh hulls", "feature boxes", "clash report", "checks.clashReport", "G-909"] },
@@ -639,6 +642,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Funding scope and procurement-only evidence",
     builds: "Reviews a synthetic procurement-only estimate row beside an unmatched row and the exact approved budget. Reports declared estimate subtotals without allocating approved amounts or editing the model.",
     topics: ["funding", "eligibility", "quantity", "procurement", "report", "cost"],
+  },
+  {
+    name: "repeating-assembly",
+    title: "Slatted soffit takeoff",
+    builds: "Compares 100 and 125 mm pitches on one 6 m² soffit, adds a 10% allowance and rounds up to whole 3 m pieces. Shows why an incomplete pattern has no buy quantity.",
+    topics: ["repeating assembly", "quantity takeoff", "slats", "pitch", "stock pieces", "waste allowance"],
   },
   {
     name: "sized-delta-pricing",

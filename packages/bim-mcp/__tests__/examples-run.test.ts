@@ -104,6 +104,22 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]));
   });
 
+  it.each(["slat spacing", "linear feet of slats", "baffle ceiling count"])("repeating-assembly: find the takeoff for '%s'", (query) => {
+    expect(searchReference(query, 3).map((hit) => hit.name)).toContain("cost.repeatingAssembly");
+  });
+
+  it("repeating-assembly: two pitches on the same soffit and no stock for incomplete declarations", async () => {
+    const { model, report } = await run("repeating-assembly");
+    const [face] = ofKind(model, "ceiling");
+    expect(face?.kind).toBe("ceiling");
+    expect(report?.map((row) => row.value)).toMatchObject([
+      { faceId: face?.id, count: 20, installedLength: units.m(60), stockPieces: 22, buyLength: units.m(66) },
+      { faceId: face?.id, count: 16, installedLength: units.m(48), stockPieces: 18, buyLength: units.m(54) },
+      { status: "not_assessed", reason: expect.stringContaining("pitch") },
+      { status: "not_assessed", reason: expect.stringContaining("convention") },
+    ]);
+  });
+
   it("passage-widths identifies the 900 mm door as the limiting modeled section", async () => {
     const { report } = await run("passage-widths");
     expect(report?.[0]?.value).toMatchObject({
@@ -365,6 +381,20 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(printed).toContain("FP-02");
     expect(printed.match(/Not sprinklered \[drawn\]/g)).toHaveLength(2);
     expect(printed).not.toContain("[specified]");
+  }, 120_000);
+
+  it("clash-pages reads every hard clash once, then only S-604's", async () => {
+    const model = freshShowcase();
+    const { preview } = await runScriptThroughCoreTools(model, KIT_EXAMPLE_SOURCES["clash-pages"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, clashes: { scope: "all", types: ["hard"], max_findings: 100 },
+    });
+    const whole = preview?.clashes as ClashReport;
+    expect(whole.total).toBeGreaterThan(100);
+    expect(whole).toMatchObject({ shown: 100, next_offset: 100, filtered_by: ["types"] });
+    expect(preview?.report).toEqual([
+      expect.objectContaining({ value: expect.objectContaining({ read: whole.total, pages: Math.ceil(whole.total / 100) }) }),
+      expect.objectContaining({ value: { total: 2, pairs: expect.arrayContaining([["s604-br-1", "s604-sa-high-s1"], ["s604-fc-5", "s604-w-1"]]) } }),
+    ]);
   }, 120_000);
 
   it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
