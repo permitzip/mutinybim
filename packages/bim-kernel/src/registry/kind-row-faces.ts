@@ -265,7 +265,7 @@ export interface KindSolidContext {
   readonly whole?: boolean;
   /** What stands in the view's phase, as in `PlanGraphicsContext.standing`. */
   readonly standing?: PhaseStanding;
-  /** A printed view's detail level for this record. Absent: the full body. */
+  /** Contract 1.20.0. A printed view's detail level for this record. Absent: the full body. */
   readonly detail?: DetailLevel;
 }
 

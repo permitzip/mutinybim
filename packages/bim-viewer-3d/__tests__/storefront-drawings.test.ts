@@ -5,11 +5,11 @@
  * the door hosted in it. Before, each of them drew the wall's plain block with a hole in it, and a still made the whole
  * storefront one slab of glass.
  */
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { asElementId, drawView, DEFAULT_SETTINGS, type ModelState, type Primitive } from "@permitzip/bim-kernel";
 import { extractExportScene } from "@permitzip/bim-kernel/formats";
 import { elementSolid } from "../../bim-kernel/src/drawing/solids";
 import { element, twoLevels, type Log } from "../../bim-kernel/__tests__/a13a-fixtures";
-import { installFirstPartyAddOns } from "../src";
 
 installFirstPartyAddOns();
 
