@@ -986,10 +986,10 @@ export default defineScript({
   },
   {
     name: "routes.reviewSelection",
-    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
+    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report sizes, fitting families, disjoint components, intentionally open ports and missing inputs. Each segment’s axisLength follows its 3D centreline in metres, including the stored curve of a flex duct. This does not claim clearance, ratings, fabrication or valid export.",
     signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
     example: kitExampleSource("data-hall-route-review"),
-    topics: ["routing", "continuity", "system", "fittings", "data hall"],
+    topics: ["routing", "route review", "continuity", "system", "fittings", "data hall", "flex duct length", "axis length", "curved duct"],
   },
   {
     name: "routes.along",
