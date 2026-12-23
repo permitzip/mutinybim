@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { derivedId, elementsOfKind, elementTypeValue, lineMeetingsOf, OPENING_SILL_KEY, openingSillMm, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import { frameWall, isComplete, type FramingEnd, type FramingFinding, type FramingMember, type FramingOpeningInput, type FramingResult, type FramingSettings, type FramingTee } from "./wall-framing-members";
 import { isWallFraming, readFramingSettings, type ReadFramingSettings } from "./wall-framing-settings";
 
@@ -57,7 +57,8 @@ export function framingMemberId(framingId: string, key: string): string {
 /** Every framing set in the model by the wall it frames. A wall framed twice keeps both: a finding says so. */
 export function framingSetsByWall(elements: Elements): Map<string, BimElement[]> {
   const out = new Map<string, BimElement[]>();
-  for (const el of Object.values(elements)) {
+  // The kind index, reused across revisions: a pass over every element on each edit is 50-160 ms at 250k.
+  for (const el of elementsOfKind(elements, "component")) {
     if (!isWallFraming(el)) continue;
     const wallId = readFramingSettings(el).wallId;
     if (!wallId) continue;
@@ -78,8 +79,8 @@ function indexOf(elements: Elements): ModelIndex {
   let hit = index.get(elements);
   if (!hit) {
     const openingsByHost = new Map<string, BimElement[]>();
-    for (const el of Object.values(elements)) {
-      if (el.kind !== "opening" || !el.hostId) continue;
+    for (const el of elementsOfKind(elements, "opening")) {
+      if (!el.hostId) continue;
       const list = openingsByHost.get(el.hostId);
       if (list) list.push(el);
       else openingsByHost.set(el.hostId, [el]);
