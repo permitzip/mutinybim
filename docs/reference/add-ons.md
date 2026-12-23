@@ -117,8 +117,8 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Add-on library rows | 6 |
 | Block tables | 7 |
 | Built-in part types | 44 |
-| Calculations | 19 |
-| Catalog record types | 1 |
+| Calculations | 20 |
+| Catalog record types | 2 |
 | Clearance purposes | 1 |
 | Code provision sets | 1 |
 | Commands | 10 |

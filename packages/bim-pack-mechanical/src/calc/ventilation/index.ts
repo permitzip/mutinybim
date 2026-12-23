@@ -6,3 +6,4 @@ export * from "./plugin";
 export * from "./recirculation";
 export * from "./multi-zone";
 export * from "./multi-zone-plugin";
+export * from "./iaq";

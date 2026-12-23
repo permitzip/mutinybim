@@ -1288,6 +1288,7 @@ describe("createShowcaseDemoModel", () => {
       "M-311",
       "M-312",
       "M-313",
+      "M-314",
       "M-401",
       "M-402",
       "M-403",
@@ -1623,6 +1624,10 @@ describe("createShowcaseDemoModel", () => {
         // A text sheet: the return path and sides of a ceiling return plenum in the energy export, no views.
         expect(scene.primitives.length).toBeGreaterThan(30);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WHAT A NATIVE RUN REPORTS");
+      } else if (sh.number === "M-314") {
+        // Printed tables: the zones, the contaminants, the balance and the two indoor air quality tests, no views.
+        expect(scene.primitives.length).toBeGreaterThan(200);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("TEST 1: EQUIVALENCE TO THE 403.3 RATE");
       } else if (sh.number === "M-313") {
         // Three printed tables: unit types checked against IECC 2021 C403, the open items, and the values for COMcheck.
         expect(scene.primitives.length).toBeGreaterThan(200);
