@@ -1,17 +1,10 @@
 import { z } from "zod";
 import { readAnswer } from "@permitzip/bim-editor/contracts/read-answer";
 import { bannerSchema } from "../banner-schema.ts";
+import { poseSchema } from "../pose.ts";
 
 const ok = z.looseObject({ ok: z.literal(true) });
 const stage = z.string().max(100);
-const pose = z.looseObject({
-  x: z.number(),
-  y: z.number(),
-  z: z.number(),
-  pitch: z.number(),
-  yaw: z.number(),
-  eyeHeight: z.number(),
-});
 const responses = {
   config: z.looseObject({ requireCode: z.boolean() }),
   create: z.looseObject({ room: z.uuid(), host: z.uuid() }),
@@ -28,7 +21,7 @@ const responses = {
   sync: z.looseObject({
     stage,
     peers: z.array(
-      z.looseObject({ id: z.uuid(), name: z.string(), muted: z.boolean(), pose: pose.nullable() }),
+      z.looseObject({ id: z.uuid(), name: z.string(), muted: z.boolean(), pose: poseSchema.nullable().catch(null) }),
     ),
     chatSkipped: z.boolean().optional(),
     signals: z.array(

@@ -954,6 +954,7 @@ export class GameWalkController {
   private bindEvents(onLens?: (fovDeg: number, settle: boolean) => void): void {
     const dom = this.domElement;
     let dragged = false;
+    let steering: { id: number; x: number; y: number } | undefined;
     let hoverReady = this.config.cursorMode !== "visible";
     const pauseHover = () => { hoverReady = false; this.edge.set(0, 0); };
 
@@ -1006,6 +1007,7 @@ export class GameWalkController {
       };
 
       const onBlur = () => {
+        steering = undefined;
         pauseHover();
         this.spaceHeld = false;
         this.lastSpaceAt = -Infinity;
@@ -1142,11 +1144,32 @@ export class GameWalkController {
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
       if (this.config.cursorMode === "visible") {
-        const swipe = (e: PointerEvent) => {
-          if (e.pointerType === "touch" && e.isPrimary && e.buttons) this.applyLookDelta(e.movementX, e.movementY);
+        // The movement button can own the primary touch. Steer with the first
+        // touch that starts on this canvas, using its implicit touch capture.
+        const beginSwipe = (e: PointerEvent) => {
+          if (e.pointerType !== "touch" || steering) return;
+          pauseHover();
+          steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
         };
+        const swipe = (e: PointerEvent) => {
+          if (!steering || e.pointerId !== steering.id) return;
+          // Touch movementX/Y may be zero even when the finger moves.
+          this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
+          steering.x = e.clientX;
+          steering.y = e.clientY;
+        };
+        const endSwipe = (e: PointerEvent) => {
+          if (e.pointerId === steering?.id) steering = undefined;
+        };
+        const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+        dom.addEventListener("pointerdown", beginSwipe);
         dom.addEventListener("pointermove", swipe);
-        this.cleanupListeners.push(() => dom.removeEventListener("pointermove", swipe));
+        for (const type of ends) dom.addEventListener(type, endSwipe);
+        this.cleanupListeners.push(() => {
+          dom.removeEventListener("pointerdown", beginSwipe);
+          dom.removeEventListener("pointermove", swipe);
+          for (const type of ends) dom.removeEventListener(type, endSwipe);
+        });
       }
       dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);

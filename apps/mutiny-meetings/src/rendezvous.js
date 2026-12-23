@@ -1,4 +1,5 @@
 import { Box3, Ray, Triangle, Vector3 } from "three";
+import { BUILTIN_VIEW_M, readPose } from "../pose.ts";
 import { DEFAULT_GAME_WALK_CONFIG, resolveGroundHeight } from "@permitzip/bim-viewer-3d/game-runtime";
 
 const { eyeHeightM, crouchEyeHeightM, collisionRadiusM: radius } = DEFAULT_GAME_WALK_CONFIG;
@@ -47,17 +48,9 @@ function clearLanding(foot, target, colliders) {
 
 // Only a local user gesture calls this. A pose is a hint about which part of
 // the active collider index to search, never an instruction to set the camera.
-export function goToPeer(walk, camera, pose) {
-  if (
-    !walk.isActive() ||
-    !pose ||
-    ![pose.x, pose.y, pose.z, pose.yaw, pose.pitch, pose.eyeHeight].every(Number.isFinite) ||
-    Math.max(Math.abs(pose.x), Math.abs(pose.y), Math.abs(pose.z)) >= 200 ||
-    Math.abs(pose.yaw) > Math.PI ||
-    Math.abs(pose.pitch) > Math.PI / 2 ||
-    pose.eyeHeight < crouchEyeHeightM ||
-    pose.eyeHeight > eyeHeightM
-  )
+export function goToPeer(walk, camera, value, reach = BUILTIN_VIEW_M) {
+  const pose = readPose(value, reach);
+  if (!walk.isActive() || !pose || pose.eyeHeight < crouchEyeHeightM || pose.eyeHeight > eyeHeightM)
     return false;
 
   // One local query, at most eight candidates. Decline unusually dense areas

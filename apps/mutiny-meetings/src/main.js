@@ -2,6 +2,7 @@ import { GAME_WALK_HELP } from "@permitzip/bim-viewer-3d/walk-keys";
 import { mount, renderPeople } from "../shell.tsx";
 import { setupBanner } from "./banner.js";
 import { api } from "./api.js";
+import { readPose } from "../pose.ts";
 
 import { inspectBuilding, LIMIT, publishFile, receiveFile } from "./building.js";
 import { connections } from "./peers.js";
@@ -209,16 +210,12 @@ function micUI() {
   $("#mic").setAttribute("aria-pressed", String(!muted));
   list();
 }
-function receive(id, pose, place) {
-  if (place !== stage || !live || loading) return;
+function receive(id, rawPose, place) {
+  if (place !== stage || !live || !graphics || loading) return;
   const p = people.find((p) => p.id === id);
-  if (
-    !p ||
-    !["x", "y", "z", "eyeHeight", "pitch", "yaw"].every(
-      (k) => Number.isFinite(pose?.[k]) && Math.abs(pose[k]) < 200,
-    )
-  )
-    return;
+  if (!p) return;
+  const pose = readPose(rawPose, world.reach);
+  if (!pose) return;
   locations.set(id, pose);
   world.receive(id, { id, name: p.name, pose });
 }

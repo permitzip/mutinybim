@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { bannerSchema, defaultBanner } from "./banner-schema.ts";
+import { readPose, stageReach } from "./pose.ts";
 
 // Each room lives in one process. The invite, host key and connection tickets
 // are independent capabilities. Neither a display name nor a slot grants access.
@@ -13,15 +14,6 @@ const label = (limit: number) =>
     .trim()
     .max(limit)
     .regex(/^[^\p{Cc}\p{Cf}]*$/u);
-const coordinate = z.number().gt(-200).lt(200);
-const pose = z.object({
-  x: coordinate,
-  y: coordinate,
-  z: coordinate,
-  eyeHeight: coordinate,
-  yaw: coordinate,
-  pitch: coordinate,
-});
 // Only carry known signaling fields to another browser. The sender is
 // supplied by the server after validating the connection ticket.
 const generation = z.int().nonnegative().optional();
@@ -69,7 +61,7 @@ const command = z.discriminatedUnion("action", [
     muted: z.boolean().default(true),
     stage: z.string().max(100),
     // Flying outside the shared pose bounds must not disconnect a participant.
-    pose: pose.nullable().catch(null),
+    pose: z.unknown(),
   }),
 ]);
 
@@ -79,7 +71,7 @@ type Person = {
   slot: number;
   isHost: boolean;
   name: string;
-  pose: z.infer<typeof pose> | null;
+  pose: ReturnType<typeof readPose>;
   muted: boolean;
   seen: number;
   chatSent: Map<string, number[]>;
@@ -194,7 +186,7 @@ function sync(
   me.chatSent = chatSent;
   me.seen = now;
   me.muted = input.muted;
-  me.pose = input.stage === room.stage ? input.pose : null;
+  me.pose = input.stage === room.stage ? readPose(input.pose, stageReach(room.stage)) : null;
   return {
     stage: room.stage,
     ...(chatSkipped && { chatSkipped: true }),

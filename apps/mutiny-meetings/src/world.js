@@ -4,6 +4,7 @@ import { scene, cam, ren, soft, shell, out, ceiling, services } from "./studio.j
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { pavilion, setBanner } from "./lounge.js";
 import { goToPeer } from "./rendezvous.js";
+import { BUILTIN_VIEW_M, MAX_PROJECT_DIAGONAL_M, stageReach } from "../pose.ts";
 
 export { setBanner };
 export function updateBanner(banner) {
@@ -11,7 +12,8 @@ export function updateBanner(banner) {
   dirty = true;
 }
 
-let building = null;
+let building = null,
+  projectDiagonalM = 0;
 export function clearBuilding() {
   if (!building) return;
   building.removeFromParent();
@@ -22,6 +24,7 @@ export function clearBuilding() {
     }
   });
   building = null;
+  projectDiagonalM = 0;
 }
 export async function prepareBuilding(data) {
   // The loader must never fetch a secondary asset, even if its extension
@@ -40,14 +43,16 @@ export async function prepareBuilding(data) {
   const bounds = new T.Box3().setFromObject(root),
     size = bounds.getSize(new T.Vector3()),
     mid = bounds.getCenter(new T.Vector3());
-  if (!Number.isFinite(size.length()) || bounds.isEmpty() || size.length() > 5000)
+  const diagonalM = size.length();
+  if (!Number.isFinite(diagonalM) || !diagonalM || bounds.isEmpty() || diagonalM > MAX_PROJECT_DIAGONAL_M)
     throw Error("Choose a smaller building exported in metres.");
   root.position.set(-mid.x, -bounds.min.y, -bounds.max.z);
   root.updateMatrixWorld(true);
-  return root;
+  return { root, diagonalM };
 }
-export function installBuilding(root) {
+export function installBuilding({ root, diagonalM }) {
   clearBuilding();
+  projectDiagonalM = diagonalM;
   building = root;
   scene.add(root);
 }
@@ -97,7 +102,7 @@ function show(place) {
   const here = place === "lobby";
   for (const root of [shell, ceiling, services, out]) root.visible = place === "studio";
   if (building) building.visible = place === "project";
-  cam.far = place === "project" ? 5500 : 125;
+  cam.far = place === "project" ? MAX_PROJECT_DIAGONAL_M + 500 : BUILTIN_VIEW_M;
   lobby.visible = here;
   scene.background = here ? lobbySky : studioSky;
   scene.fog.density = here ? 0.023 : place === "project" ? 0.001 : 0.017;
@@ -139,6 +144,7 @@ export function enter(place, slotNo, events) {
     () => {},
   );
   const activeRoster = roster;
+  const reach = stageReach(place, projectDiagonalM);
   roster.group.visible = true;
   walk.invalidateColliders();
   const resume = () => {
@@ -161,9 +167,10 @@ export function enter(place, slotNo, events) {
   else resume();
   return {
     resume,
+    reach,
     pose: () => walk.pose(),
     goTo(pose) {
-      if (roster !== activeRoster || !goToPeer(walk, cam, pose)) return false;
+      if (roster !== activeRoster || !goToPeer(walk, cam, pose, reach)) return false;
       dirty = true;
       canvas.focus({ preventScroll: true });
       return true;
