@@ -135,7 +135,7 @@ export function showcaseMullionSettings(): readonly Command[] {
       crop: { min: { x: -300, y: -200 }, max: { x: 9000, y: 3600 } },
       props: { ...show, section: { start: placed(0, -1500), end: placed(7200, -1500), direction: 1, depthMm: 3000 }, scale: 48 },
     },
-    { type: "create_sheet", sheetId, number: "A-1112", name: "STOREFRONT MULLION SETTINGS", discipline: "architecture", group: "Architectural", sortOrder: 1112, titleBlock: "ansi_b_mutinybim" },
+    { type: "create_sheet", sheetId, number: "A-1112", name: "STOREFRONT MULLIONS", discipline: "architecture", group: "Architectural", sortOrder: 1112, titleBlock: "ansi_b_mutinybim" },
     {
       type: "create_text_note", itemId: "note-a1112-mullions", ownerId: sheetId, at: { x: 22, y: 20 }, width: 310, textSize: 3.4,
       paragraphs: [
@@ -148,6 +148,6 @@ export function showcaseMullionSettings(): readonly Command[] {
     },
     { type: "place_viewport", viewportId: "vp-a1112-mullions-plan", sheetId, viewId: planId, center: { x: 110, y: 105 }, scale: 48 },
     { type: "place_viewport", viewportId: "vp-a1112-mullions-elevation", sheetId, viewId: elevationId, center: { x: 126, y: 200 }, scale: 48 },
-    { type: "place_viewport", viewportId: "vp-a1112-mullions", sheetId, viewId, center: { x: 275, y: 150 }, scale: 60 },
+    { type: "place_viewport", viewportId: "vp-a1112-mullions", sheetId, viewId, center: { x: 283, y: 150 }, scale: 60 },
   ];
 }
