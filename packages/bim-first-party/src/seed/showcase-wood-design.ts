@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { commandSchema, OPENING_SILL_KEY, unitSystemOf, type Command, type ModelState } from "@permitzip/bim-kernel";
 import {
-  FRAMING_KEYS, headerGeometryOf, isRefused, openingOverrideValues, SAMPLE_SAWN_VALUES, saveWoodDesignCommand, studGeometryOf, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS,
+  FRAMING_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, openingOverrideValues, SAMPLE_SAWN_VALUES, saveWoodDesignCommand, studGeometryOf, WALL_FRAMING_CATEGORY, WALL_FRAMING_CLASS,
   WOOD_DESIGN_SHEET_ID,
 } from "@permitzip/bim-pack-structural";
 
@@ -81,6 +81,10 @@ export function showcaseWoodDesignSheet(model: ModelState): readonly Command[] {
   if (isRefused(header)) throw new Error(`S-608: ${header.refused}`);
   const studs = studGeometryOf(model.elements, framing, unitSystemOf(model));
   if (isRefused(studs)) throw new Error(`S-608: ${studs.refused}`);
+  // The Showcase's NDS 2018 Code of Record (the Data Hall code study's synthetic record): both designs run under it.
+  const code = ndsCodeOfRecord(model.elements);
+  if (!code.ok) throw new Error(`S-608: ${code.reason}`);
+  const nds = ndsBasisOf(code.record);
   // The design selects 2-2x10 (bending governs at 0.68; 2-2x8 fails bending at 1.01). Applied as W1's header override.
   const applied = openingOverrideValues({ [ids.window]: { headerSize: "2-2x10" } });
   if (!applied) throw new Error("S-608: the header override does not fit");
@@ -88,8 +92,8 @@ export function showcaseWoodDesignSheet(model: ModelState): readonly Command[] {
   const savedAt = "2026-12-23";
   return [
     // As a script sends them (structural.saveWoodDesign): the command runs each design again and keeps what it finds.
-    commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: ids.window, input: { ...S608_HEADER_LOADS, ...header.geometry }, savedAt, revision: "A" })),
-    commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: null, input: { mark: "S608 studs", ...S608_STUD_LOADS, ...studs.geometry }, savedAt, revision: "A" })),
+    commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: ids.window, input: { ...S608_HEADER_LOADS, ...header.geometry, nds }, savedAt, revision: "A" })),
+    commandSchema.parse(saveWoodDesignCommand({ framingId: ids.framing, openingId: null, input: { mark: "S608 studs", ...S608_STUD_LOADS, ...studs.geometry, nds }, savedAt, revision: "A" })),
     { type: "set_element_values", elementIds: [ids.framing], values: applied },
     { type: "create_group", groupId: WOOD_DESIGN_GROUP, name: "S-608 Wood Header and Stud Design", description: "A synthetic 2x6 bearing wall with a window, its framing and its saved header and stud designs; shown only on S-608.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId: WOOD_DESIGN_GROUP, ids: [ids.wall, ids.window, ids.framing] },

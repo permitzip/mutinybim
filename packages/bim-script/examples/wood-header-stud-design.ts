@@ -10,6 +10,12 @@
  * the header, the load duration factor, its own weight, the bracing, the
  * deflection limits, the ply count and the design values.
  *
+ * 0. Read the project's NDS Code of Record (structural.ndsCodeOfRecord). The
+ *    designs run under its confirmed edition and source, and only for NDS 2018:
+ *    a 2024 project is refused, not run with 2018 provisions. On a model with
+ *    no NDS record at all, this example records a SAMPLE NDS 2018 record so it
+ *    can run; on a real project the engineer confirms the edition and its
+ *    adoption source in Codes of Record instead.
  * 1. Design the header (structural.designWallHeader). Every size the values
  *    are given for is checked with struct.wood_beam, shallowest first, and the
  *    first one within every check is selected. The report shows why each
@@ -48,10 +54,28 @@ const SAMPLE_VALUES = {
 
 export default defineScript({
   kind: "layout",
-  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record"] },
+  reads: { levels: true, kinds: ["wall", "opening", "component", "part", "struct.wood_design_record", "determination"] },
   parameters: {},
   notes: { publicNote: "Design a residential window header and check the wall studs from a framed 2x6 wall, save both designs and apply the header size. Sample design values; needs licensed review." },
   run(ctx) {
+    // 0. The NDS edition. Only a model with no NDS record gets the SAMPLE one; a draft, 2024 or doubled record is left as it is.
+    const before = structural.ndsCodeOfRecord(ctx);
+    if (!before.ok && before.state === "missing") {
+      ctx.edit({
+        type: "record_determination", determinationId: "det-code-structural-nds-sample", subject: { kind: "model" }, key: "code_of_record.structural.nds",
+        title: "Structural Code of Record — NDS 2018 (SAMPLE)", value: "NDS 2018",
+        inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2018" }, { key: "source_reference", value: "SAMPLE record for the wood design example; replace with the project's adoption record" }],
+        reasoning: "SAMPLE record so the example runs on a model with no NDS Code of Record. Not an adoption finding.",
+        decidedBy: "Example script", decidedAt: "2026-12-23T00:00:00Z", edition: "2018", confidence: "low",
+      });
+    }
+    const code = structural.ndsCodeOfRecord(ctx);
+    ctx.report("0. NDS Code of Record", code);
+    if (!code.ok || !code.designed) {
+      ctx.label(`Wood design not run: ${code.reason ?? "the NDS Code of Record does not allow it"}`);
+      return;
+    }
+
     // Away from anything else, so it also runs on a model that already has a building (the Showcase).
     const at = (x: number) => ({ x: ft(950 + x), y: ft(-340) });
     const level = building.level(ctx, { name: "WD Level 1", elevation: ft(0) });
@@ -113,7 +137,7 @@ export default defineScript({
     structural.saveWoodDesign(ctx, stud, { revision: "A", savedAt: "2026-12-23" });
 
     // 5. The saved designs, and whether the framing still matches them.
-    ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, stale: d.stale, applied: d.applied })));
+    ctx.report("5. Saved designs", structural.woodDesigns(ctx, framing).map((d) => ({ id: d.id, member: d.member, status: d.status, selected: d.selected, codeOfRecord: d.codeOfRecord, stale: d.stale, applied: d.applied })));
     ctx.label(`Header ${header.selected ?? "none passes"} applied to W1; studs ${stud.status}. Sample values, needs licensed review.`);
   },
 });

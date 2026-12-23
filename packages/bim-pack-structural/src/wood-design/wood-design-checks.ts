@@ -4,7 +4,7 @@ import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
-import { woodDesignRecords, woodDesignState } from "./design-record";
+import { woodDesignDependencies, woodDesignState, woodDesignRecords } from "./design-record";
 
 /**
  * `struct.wood_design_review`: stored wood designs to look at again. A
@@ -42,15 +42,15 @@ function run(ctx: RuleContext, el: BimElement): void {
   }
 }
 
-/** The framing's own inputs and its design records: a change to either rechecks it. */
-const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => [...(wallFramingOf(model.elements, el)?.dependsOn ?? []), ...woodDesignRecords(model.elements, el.id).map((r) => r.id)];
+/** The framing's own inputs, its design records and the NDS Code of Record they ran under: a change to any rechecks it. */
+const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => [...(wallFramingOf(model.elements, el)?.dependsOn ?? []), ...woodDesignDependencies(model, el.id)];
 
 export const woodDesignReviewRule = (pack: string): RuleDef => ({
   id: WOOD_DESIGN_REVIEW_RULE_ID,
   version: 1,
   pack,
   severity: "warning",
-  title: "Stored wood header or stud designs to review: stale since the framing changed, no header size passing, a stud over a limit, or a selected header size the framing does not use",
+  title: "Stored wood header or stud designs to review: stale since the framing or the NDS Code of Record changed, no header size passing, a stud over a limit, or a selected header size the framing does not use",
   scope: "element",
   kinds: ["component"],
   dependencyIds,

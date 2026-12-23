@@ -12,7 +12,7 @@ import type { SawnValueSet } from "./wood-materials";
 type Citation = CalcValue["cite"][number];
 
 export const WOOD_DESIGN_REVIEW =
-  "Needs licensed review: this calculation and its rules are new and have not been reviewed by a licensed engineer. It checks only what it lists, to the 2018 NDS, and is not a finding of NDS compliance.";
+  "Needs licensed review: this calculation and its rules are new and have not been reviewed by a licensed engineer. It checks only what it lists, to the 2018 NDS, and is not a finding of NDS compliance. It runs only when the input names NDS 2018 as the project's Code of Record, with its source; any other edition is refused.";
 
 export const WOOD_HEADER_NOT_CHECKED =
   "Not checked: load combinations beyond dead plus one live load and dead alone, wind or seismic load on the header, uplift, the jack and king studs (use struct.wood_stud with the reaction), fastening between plies, connections, notches and holes, continuous or cantilevered headers, glulam.";
@@ -21,8 +21,20 @@ const stated = (code: string, detail: string): Citation => ({ source: "design_cr
 const v = (key: string, label: string, value: CalcValue["value"], unit: CalcValue["unit"], cite: CalcValue["cite"]): CalcValue => ({ key, label, value, unit, cite });
 const info = (message: string, cite: readonly Citation[] = []): CalcIssue => ({ severity: "info", message, cite });
 
+/** The NDS edition a design ran under, cited to the project's Code of Record. */
+const ndsCite = (n: { readonly edition: string; readonly source: string }): Citation => ({ source: "design_criteria", code: "NDS Code of Record", edition: n.edition, clause: "stated", detail: n.source.slice(0, 300), text: `NDS ${n.edition} Code of Record: ${n.source.slice(0, 300)}` });
+
 export function runHeaderDesign(i: HeaderDesignParsed): CalcOutput<HeaderDesignResult> {
   const r = designHeader(i);
+  if (r.status === "incomplete" || !r.nds) {
+    return {
+      values: [v("passes", "A size passes every check listed", false, null, []), v("status", "Design status", "incomplete", null, [])],
+      steps: [],
+      issues: [info(WOOD_DESIGN_REVIEW), ...r.missing.map((m) => ({ severity: "error" as const, message: m, cite: [] }))],
+      detail: r,
+    };
+  }
+  const edition = ndsCite(r.nds);
   const sel = r.selected;
   const source = stated("Stated design values", r.sources.join("; ").slice(0, 600));
   const beamClauses = [nds("3.3", "bending members, with beam stability"), nds("3.4.2", "shear"), nds("3.10.2", "bearing"), nds("3.5", "deflection")];
@@ -31,8 +43,9 @@ export function runHeaderDesign(i: HeaderDesignParsed): CalcOutput<HeaderDesignR
     v("passes", "A size passes every check listed", r.status === "selected", null, beamClauses),
     v("selected", "Selected size", sel?.size.label ?? "none", null, [source]),
     v("design_span", "Design span", round(r.designSpanFt ?? 0, 3), "ft", [nds("3.2.1", "design span: clear span plus half the bearing at each end")]),
-    v("candidates_checked", "Sizes checked", r.candidates.filter((c) => c.outcome === "passes" || c.outcome === "fails").length, "1", []),
-    v("candidates_rejected", "Sizes left out or over a limit", r.candidates.filter((c) => c.outcome !== "passes").length, "1", []),
+    v("nds_edition", "NDS edition (the project's Code of Record)", r.nds.edition, null, [edition]),
+    v("candidates_checked", "Sizes checked", r.candidates.filter((c) => c.outcome === "passes" || c.outcome === "fails").length, "1", [source, ...beamClauses]),
+    v("candidates_rejected", "Sizes left out or over a limit", r.candidates.filter((c) => c.outcome !== "passes").length, "1", [source, ...beamClauses]),
     ...(sel?.governing
       ? [
         v("governing", "Governing check of the selected size", sel.governing.label, null, beamClauses),
@@ -78,6 +91,7 @@ export function runWoodStud(i: WoodStudParsed): CalcOutput<WoodStudResult | null
   const applies = sawn ? nds("Table 4.3.1", "which factors apply to sawn lumber") : nds("Table 8.3.1", "which factors apply to structural composite lumber");
   const values: CalcValue[] = [
     v("status", "Design status", ok ? "passes" : "fails", null, citeOf("compression")),
+    v("nds_edition", "NDS edition (the project's Code of Record)", r.nds.edition, null, [ndsCite(r.nds)]),
     v("passes", "Every check listed is within its limit", ok, null, r.checks.flatMap((c) => c.cite)),
     v("size", "Size", r.size.label, null, [source]),
     v("area", "Gross area", round(r.areaIn2, 3), "in2", [nds("3.6.3", "gross section")]),
@@ -123,6 +137,7 @@ export const SAMPLE_SAWN_VALUES: SawnValueSet = {
 
 export const WOOD_HEADER_DESIGN_EXAMPLE: HeaderDesignInput = {
   mark: "W1 header",
+  nds: { edition: "2018", source_reference: "SAMPLE: the project's NDS Code of Record, for the worked example" },
   clear_span_in: 60,
   bearing_length_in: 3,
   max_depth_in: 11.25,
@@ -141,6 +156,7 @@ export const WOOD_HEADER_DESIGN_EXAMPLE: HeaderDesignInput = {
 
 export const WOOD_STUD_EXAMPLE: WoodStudInput = {
   mark: "Common stud",
+  nds: { edition: "2018", source_reference: "SAMPLE: the project's NDS Code of Record, for the worked example" },
   values: SAMPLE_SAWN_VALUES,
   nominal: "2x6",
   length_in: 104.625,

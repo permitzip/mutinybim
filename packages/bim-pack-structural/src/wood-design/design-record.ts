@@ -8,6 +8,7 @@ import type { PackCommandDef } from "@permitzip/bim-pack/runtime";
 import { wallFramingOf } from "../wood-framing/wall-framing-from-model";
 import { isWallFraming } from "../wood-framing/wall-framing-settings";
 import { designHeader, framingHeaderSize, WOOD_HEADER_DESIGN_CALC_ID, WOOD_HEADER_DESIGN_VERSION } from "./header-design";
+import { ndsCodeOfRecord, type NdsCodeOfRecord } from "./nds-edition";
 import { studPasses, WOOD_STUD_CALC_ID, WOOD_STUD_VERSION, woodStud } from "./stud-design";
 
 /**
@@ -22,6 +23,12 @@ import { studPasses, WOOD_STUD_CALC_ID, WOOD_STUD_VERSION, woodStud } from "./st
  * reader compares the framing's geometry with the stored one: when they
  * differ, the design is stale. Saving a design never changes the framing;
  * applying a header size is a separate, explicit change.
+ *
+ * The NDS edition is the project's: the save refuses a model with no
+ * confirmed NDS Code of Record, and an input that names another edition or
+ * source than that record. The record keeps which Code of Record it ran
+ * under; when that record is superseded, or its edition or source changes,
+ * the design is stale.
  */
 
 export const WOOD_DESIGN_RECORD = "struct.wood_design_record";
@@ -64,6 +71,8 @@ const stored = {
   rows: z.array(row).max(200),
   savedAt: z.string().max(40),
   revision: z.string().max(40),
+  /** The NDS Code of Record the design ran under. */
+  codeOfRecord: z.object({ determinationId: id, version: z.number().int().min(0), edition: z.string().max(20), source: z.string().max(300) }).strict(),
 };
 const record = z.object({ kind: z.literal(WOOD_DESIGN_RECORD), ...stored });
 export type WoodDesignRecord = z.output<typeof record>;
@@ -217,11 +226,26 @@ export interface WoodDesignState {
   readonly currentSize: string | null;
 }
 
-/** Whether a stored design still describes the framing. */
+const codeLine = (c: NdsCodeOfRecord | WoodDesignRecord["codeOfRecord"]) => `NDS ${c.edition} (${c.source})`;
+
+/** How the project's NDS Code of Record differs from the one a design ran under, or null when it is the same. */
+export function codeOfRecordChange(elements: Elements, ranUnder: WoodDesignRecord["codeOfRecord"]): string | null {
+  const now = ndsCodeOfRecord(elements);
+  if (!now.ok) return `The design ran under ${codeLine(ranUnder)}, and now: ${now.reason}`;
+  const n = now.record;
+  if (n.determinationId === ranUnder.determinationId && n.version === ranUnder.version && n.edition === ranUnder.edition && n.source === ranUnder.source) return null;
+  if (n.edition !== ranUnder.edition) return `The NDS Code of Record changed since the design: NDS ${ranUnder.edition}, now NDS ${n.edition}.`;
+  if (n.source !== ranUnder.source) return `The NDS Code of Record's source changed since the design: now ${n.source} (was ${ranUnder.source}).`;
+  return `The NDS Code of Record was replaced since the design: ${ranUnder.determinationId} v${ranUnder.version}, now ${n.determinationId} v${n.version}.`;
+}
+
+/** Whether a stored design still describes the framing and the project's NDS Code of Record. */
 export function woodDesignState(elements: Elements, r: WoodDesignRecord, units?: UnitSystem): WoodDesignState {
   const framing = elements[r.framingId];
   if (!framing || !isWallFraming(framing)) return { stale: true, reasons: [`The framing set ${r.framingId} is gone.`], applied: null, currentSize: null };
   const reasons: string[] = [];
+  const code = codeOfRecordChange(elements, r.codeOfRecord);
+  if (code) reasons.push(code);
   const version = r.member === "header" ? WOOD_HEADER_DESIGN_VERSION : WOOD_STUD_VERSION;
   if (r.calcVersion !== version) reasons.push(`The design was run with ${r.calcId} ${r.calcVersion}; this release is ${version}.`);
   const now = geometryNow(elements, framing, r.member, r.openingId, units);
@@ -292,6 +316,15 @@ export const SAVE_WOOD_DESIGN_COMMAND: PackCommandDef = {
       const geometry: Record<string, unknown> = { ...now };
       const differs = GEOMETRY_KEYS[c.member].filter((k) => JSON.stringify(c.input[k]) !== JSON.stringify(geometry[k]));
       if (differs.length > 0) refuse("invalid_value", `The design's ${differs.join(", ")} differ from the framing (${differs.map((k) => `${k} ${JSON.stringify(geometry[k])}`).join(", ")}). Design again from the framing as it is.`);
+      const code = ndsCodeOfRecord(model.elements);
+      if (!code.ok) return refuse("invalid_value", code.reason);
+      reader.get(asElementId(code.record.determinationId));
+      const named: unknown = c.input.nds;
+      const edition: unknown = isPlainRecord(named) ? named.edition : undefined;
+      const source: unknown = isPlainRecord(named) ? named.source_reference : undefined;
+      if (edition !== code.record.edition || source !== code.record.source) {
+        refuse("invalid_value", `The design names ${typeof edition === "string" ? `NDS ${edition}` : "no NDS edition"}${typeof source === "string" ? ` (${source})` : ""}, but the project's NDS Code of Record is ${codeLine(code.record)}. Design again under the project's record.`);
+      }
       const result = resultOf(c.member, c.input);
       if (isRefused(result)) return refuse("invalid_value", result.refused);
       const key = asElementId(c.id);
@@ -309,6 +342,7 @@ export const SAVE_WOOD_DESIGN_COMMAND: PackCommandDef = {
         geometry, geometryFingerprint: digest(geometry),
         ...result,
         savedAt: c.savedAt, revision: c.revision,
+        codeOfRecord: { ...code.record },
         ...(framing.partition && { partition: framing.partition }),
       };
       working[key] = storedElement.parse(el);
@@ -339,5 +373,9 @@ export const DELETE_WOOD_DESIGN_COMMAND: PackCommandDef = {
 
 /** The ids a framing set's designs depend on beyond the framing: for lint and calc blocks. */
 export function woodDesignDependencies(model: Pick<ModelState, "elements">, framingId: string): string[] {
-  return woodDesignRecords(model.elements, framingId).map((r) => r.id);
+  const records = woodDesignRecords(model.elements, framingId);
+  const codes = new Set(records.map((r) => r.codeOfRecord.determinationId));
+  const now = ndsCodeOfRecord(model.elements);
+  if (now.ok) codes.add(now.record.determinationId);
+  return [...records.map((r) => r.id), ...[...codes].filter((id) => model.elements[id])];
 }

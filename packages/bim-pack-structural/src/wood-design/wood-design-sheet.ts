@@ -41,10 +41,11 @@ export function woodDesignSheetSpec(model: ModelState, request: CalcSheetBuildRe
     ["Status", `${r.status}${stale}`],
     ...state.reasons.map((x) => ["Stale", printableCalcText(x)]),
     ...(r.member === "header" ? [["Framing uses", state.currentSize ?? "no header"], ["Applied", state.applied === null ? "n/a (no framing size)" : state.applied ? "yes" : "NO: the framing uses another size"]] : []),
+    ["Code of Record", printableCalcText(`NDS ${r.codeOfRecord.edition} (${r.codeOfRecord.source})`)],
     ["Saved", `${r.savedAt}, revision ${r.revision}`],
   ];
   const citations = [
-    { section: "NDS 3.3, 3.4, 3.5, 3.6, 3.7, 3.10 and Chapter 4 or 8", edition: "2018", note: "allowable stress design" },
+    { section: "NDS 3.3, 3.4, 3.5, 3.6, 3.7, 3.10 and Chapter 4 or 8", edition: r.codeOfRecord.edition, note: "allowable stress design, the project's NDS Code of Record" },
     { section: "Needs licensed review", note: WOOD_DESIGN_REVIEW },
     { section: "Engineer's review", note: WOOD_BEAM_NOTICE },
   ];

@@ -57,6 +57,22 @@ describe("Showcase S-608: wood header and stud design", () => {
     ]);
   });
 
+  it("ran under the Showcase's NDS 2018 Code of Record, and flags both designs when it moves to NDS 2024", () => {
+    for (const r of woodDesignRecords(model.elements, ids.framing)) expect(r.codeOfRecord).toMatchObject({ determinationId: "det-code-structural-nds", edition: "2018" });
+    const old = model.elements["det-code-structural-nds"];
+    if (old?.kind !== "determination") throw new Error("Missing the Showcase NDS Code of Record");
+    const to2024 = edit(model, {
+      type: "supersede_determination", determinationId: old.id, newDeterminationId: "det-code-structural-nds-2024",
+      title: "Structural Code of Record — NDS 2024", value: "NDS 2024",
+      inputs: [{ key: "instrument", value: "NDS" }, { key: "edition", value: "2024" }, { key: "jurisdiction", value: "US-VA" }, { key: "source_reference", value: "Synthetic Showcase Data Hall Code Study record; illustrative only" }],
+      reasoning: "Test: the project moves to NDS 2024.", decidedBy: "K. Example, PE", decidedAt: "2026-12-23T12:00:00Z", edition: "2024", confidence: "high",
+    } as Command);
+    expect([...findings(to2024)].sort()).toEqual([
+      "warning: The W1 header design is stale: The NDS Code of Record changed since the design: NDS 2018, now NDS 2024.",
+      "warning: The stud design is stale: The NDS Code of Record changed since the design: NDS 2018, now NDS 2024.",
+    ]);
+  });
+
   it("flags a header size set by hand that differs from the design's", () => {
     const values = openingOverrideValues({ [ids.window]: { headerSize: "2-2x12" } });
     if (!values) throw new Error("override does not fit");

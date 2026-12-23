@@ -3,6 +3,7 @@ import { z } from "zod";
 import { passes } from "../aci-concrete";
 import { woodBeam, woodBeamInputSchema, type WoodBeamParsed, type WoodBeamResult } from "../wood-beam";
 import { sizesOf, sourceLine, woodValueSetSchema, type WoodSize, type WoodValueSet } from "./wood-materials";
+import { ndsBasisSchema, ndsRuleFor } from "./nds-edition";
 
 /**
  * Header design and size selection: one header over one opening, simply
@@ -35,6 +36,8 @@ const pointLoad = z.object({
 
 export const headerDesignInputSchema = z.object({
   mark: z.string().trim().min(1).max(80).optional(),
+  /** The project's NDS Code of Record. The design runs only for an edition it implements (2018). */
+  nds: ndsBasisSchema,
   /** The opening's rough width: the header's clear span between its jack studs. */
   clear_span_in: z.number(needed("the clear span between the jack studs, in inches")).finite().positive().max(600),
   /** Each end's bearing on its jack studs: their number times their thickness. */
@@ -120,6 +123,8 @@ export interface HeaderDesignResult {
   /** Sizes or sets that could not be candidates (glulam, an unknown nominal size). */
   readonly skipped: readonly string[];
   readonly sources: readonly string[];
+  /** The NDS edition the design ran under, and its Code of Record source. Null when nothing ran. */
+  readonly nds: { readonly edition: string; readonly source: string } | null;
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -136,9 +141,11 @@ export function designHeader(input: unknown): HeaderDesignResult {
   const parsed = headerDesignInputSchema.safeParse(input);
   const markOf = (v: unknown) => (typeof v === "object" && v !== null && typeof Reflect.get(v, "mark") === "string" ? String(Reflect.get(v, "mark")) : "Header");
   if (!parsed.success) {
-    return { mark: markOf(input), status: "incomplete", selected: null, candidates: [], designSpanFt: null, missing: issuesOf(parsed.error), skipped: [], sources: [] };
+    return { mark: markOf(input), status: "incomplete", selected: null, candidates: [], designSpanFt: null, missing: issuesOf(parsed.error), skipped: [], sources: [], nds: null };
   }
   const i = parsed.data;
+  const edition = ndsRuleFor(i.nds, WOOD_HEADER_DESIGN_CALC_ID);
+  if (!edition.ok) return { mark: i.mark ?? "Header", status: "incomplete", selected: null, candidates: [], designSpanFt: null, missing: [`nds: ${edition.reason}`], skipped: [], sources: [], nds: null };
   // The clear span plus half the bearing at each end, as struct.wood_beam's design span (NDS 3.2.1).
   const spanFt = (i.clear_span_in + i.bearing_length_in) / 12;
   const skipped: string[] = [];
@@ -204,6 +211,7 @@ export function designHeader(input: unknown): HeaderDesignResult {
     status: selected ? "selected" : "none_passes",
     selected, candidates, designSpanFt: spanFt, missing: [], skipped,
     sources: i.value_sets.map(sourceLine),
+    nds: { edition: edition.edition, source: edition.source },
   };
 }
 

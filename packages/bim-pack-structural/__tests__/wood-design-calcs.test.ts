@@ -30,8 +30,11 @@ import {
   WOOD_HEADER_DESIGN_EXAMPLE, WOOD_STUD_EXAMPLE, headerDesignInputSchema, woodStudInputSchema, type HeaderDesignInput, type WoodStudInput,
 } from "../src";
 
+const NDS_2018 = { edition: "2018", source_reference: "Test project NDS Code of Record" } as const;
+
 const HEADER: HeaderDesignInput = {
   mark: "W1 header",
+  nds: NDS_2018,
   clear_span_in: 60,
   bearing_length_in: 3,
   max_depth_in: 11.25,
@@ -236,5 +239,43 @@ describe("stud design in axial compression", () => {
     expect(jacks.values.find((v) => v.key === "passes")?.value).toBe(false);
     expect(jacks.issues.some((i) => i.severity === "error")).toBe(true);
     expect(jacks.issues.some((i) => /Needs licensed review/.test(i.message))).toBe(true);
+  });
+});
+
+describe("the NDS edition: the project's Code of Record, 2018 only", () => {
+  const header = (nds: unknown) => designHeader({ ...HEADER, nds });
+  const stud = (nds: unknown) => woodStud({ ...STUD, nds });
+
+  it("runs for NDS 2018 with a source, and says so", () => {
+    const r = header(NDS_2018);
+    expect(r.status).toBe("selected");
+    expect(r.nds).toEqual({ edition: "2018", source: "Test project NDS Code of Record" });
+    const s = stud(NDS_2018);
+    expect(s.ok && s.result.nds.edition).toBe("2018");
+    const out = runHeaderDesign(headerDesignInputSchema.parse(HEADER));
+    expect(out.values.find((v) => v.key === "nds_edition")).toEqual(expect.objectContaining({ value: "2018", cite: [expect.objectContaining({ code: "NDS Code of Record", edition: "2018" })] }));
+  });
+
+  it("refuses NDS 2024: recorded in the catalogue, but no 2018 provisions are used in its place", () => {
+    const r = header({ edition: "2024", source_reference: "Test project" });
+    expect(r.status).toBe("incomplete");
+    expect(r.candidates).toEqual([]);
+    expect(r.missing.join(" ")).toMatch(/NDS 2024: struct\.wood_header_design has no verified calculation implementation.*NDS 2018 only/);
+    const s = stud({ edition: "2024", source_reference: "Test project" });
+    expect(s.ok ? "" : s.missing.join(" ")).toMatch(/NDS 2024: struct\.wood_stud has no verified calculation implementation/);
+    const out = runWoodStud(woodStudInputSchema.parse({ ...STUD, nds: { edition: "2024", source_reference: "Test project" } }));
+    expect(out.values.find((v) => v.key === "status")?.value).toBe("incomplete");
+    expect(out.issues.filter((i) => i.severity === "error").map((i) => i.message).join(" ")).toMatch(/NDS 2024/);
+  });
+
+  it("refuses an edition outside the catalogue, and names the ones it has", () => {
+    expect(header({ edition: "2015", source_reference: "Test project" }).missing.join(" ")).toMatch(/NDS 2015 is not in this release's edition catalogue \(2018, 2024\)\. No fallback edition was applied/);
+  });
+
+  it("refuses an input with no NDS edition, or one with no source", () => {
+    const { nds: _n, ...none } = HEADER;
+    expect(designHeader(none).missing.join(" ")).toMatch(/^nds: State nds/);
+    expect(header({ edition: "2018", source_reference: " " }).missing.join(" ")).toMatch(/State the source of the NDS Code of Record/);
+    expect(woodStudInputSchema.safeParse({ ...STUD, nds: { edition: "2018" } }).success).toBe(false);
   });
 });

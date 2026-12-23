@@ -4,6 +4,7 @@ import { passes, type Check } from "../aci-concrete";
 import { measure, say } from "../calc-words";
 import { nds, temperatureFactors } from "../wood-beam";
 import { issuesOf } from "./header-design";
+import { ndsBasisSchema, ndsRuleFor } from "./nds-edition";
 import { sizesOf, sourceLine, woodValueSetSchema, type WoodSize, type WoodValueSet } from "./wood-materials";
 
 /**
@@ -35,6 +36,8 @@ const SLENDERNESS_MAX = 50;
 
 export const woodStudInputSchema = z.object({
   mark: z.string().trim().min(1).max(80).optional(),
+  /** The project's NDS Code of Record. The design runs only for an edition it implements (2018). */
+  nds: ndsBasisSchema,
   values: woodValueSetSchema,
   /** Sawn lumber: the nominal size ("2x6"), dressed per PS 20. Composite lumber: give thickness_in and depth_in. */
   nominal: z.string().trim().max(20).optional(),
@@ -121,6 +124,8 @@ export interface WoodStudResult {
   readonly checks: readonly Check[];
   readonly source: string;
   readonly plateSource: string;
+  /** The NDS edition the design ran under, and its Code of Record source. */
+  readonly nds: { readonly edition: string; readonly source: string };
 }
 
 /** Column stability factor, Eq. 3.7-1. `c` is 0.8 for sawn lumber, 0.9 for structural composite lumber and glulam. */
@@ -147,6 +152,8 @@ export function woodStud(input: unknown): { readonly ok: true; readonly result: 
   const parsed = woodStudInputSchema.safeParse(input);
   if (!parsed.success) return { ok: false, missing: issuesOf(parsed.error) };
   const i = parsed.data;
+  const edition = ndsRuleFor(i.nds, WOOD_STUD_CALC_ID);
+  if (!edition.ok) return { ok: false, missing: [`nds: ${edition.reason}`] };
   const size = sizeOf(i);
   if (typeof size === "string") return { ok: false, missing: [`values: ${size}`] };
   const set: WoodValueSet = i.values;
@@ -205,6 +212,7 @@ export function woodStud(input: unknown): { readonly ok: true; readonly result: 
       mark: i.mark ?? "Stud", size, areaIn2: area, factors, axis, leIn: governs.le, dIn: governs.d, slenderness, eminAdjusted, fcE,
       cases, compression, fcPerp, fcPerpAllow, checks,
       source: sourceLine(set), plateSource: i.plate_values === "same_as_stud" ? "same as the studs" : sourceLine(plate),
+      nds: { edition: edition.edition, source: edition.source },
     },
   };
 }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  designHeader, GEOMETRY_KEYS, headerGeometryOf, isRefused, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
+  designHeader, GEOMETRY_KEYS, headerGeometryOf, isRefused, ndsBasisOf, ndsCodeOfRecord, ndsRuleFor, WOOD_HEADER_DESIGN_CALC_ID, openingOverrideValues, readFramingSettings, saveWoodDesignCommand, studGeometryOf,
   woodDesignRecordId, woodDesignRecords, woodDesignState, woodStud, type HeaderDesignResult, type OpeningOverride, type WoodStudResult,
 } from "@permitzip/bim-pack-structural";
 import { ScriptRunError, type ScriptContext } from "./context";
@@ -14,7 +14,9 @@ import { elementsOf, framingElement, unitsOf } from "./kit-wall-framing";
  * under the top plates and the wall depth; a stud's size and length), and everything else is the
  * engineer's: loads, load duration factor, own weight, bracing, deflection limits, ply counts and
  * the design values with their source. Nothing is assumed, and a design with a missing input
- * selects nothing. Designing changes nothing in the model; saving stores the design as its own
+ * selects nothing. The NDS edition is the project's confirmed NDS Code of Record, with its source;
+ * with none, a draft, or an edition the designs do not implement (anything but 2018), the design is
+ * incomplete and says why. Designing changes nothing in the model; saving stores the design as its own
  * record (the command runs the calc again and keeps what it finds); applying a selected header size
  * to the framing is a separate, explicit call.
  */
@@ -56,7 +58,7 @@ export interface WallHeaderDesignInfo {
   /** The header size the framing uses now. */
   readonly currentSize: string | null;
   readonly jacksPerSide: number | null;
-  /** The full struct.wood_header_design input: the framing's geometry and the engineer's inputs. */
+  /** The full struct.wood_header_design input: the framing's geometry, the engineer's inputs and the project's NDS Code of Record. */
   readonly input: Readonly<Record<string, unknown>>;
   /** The selected size as struct.wood_beam inputs, for its own calc block. */
   readonly woodBeamInputs: Readonly<Record<string, unknown>> | null;
@@ -94,6 +96,8 @@ export interface WoodDesignRecordInfo {
   readonly currentSize: string | null;
   readonly savedAt: string;
   readonly revision: string;
+  /** The NDS Code of Record the design ran under: "NDS 2018". */
+  readonly codeOfRecord: string;
 }
 
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
@@ -102,8 +106,15 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 function engineerInputs(call: string, spec: Readonly<Record<string, unknown>>, reserved: readonly string[]): Record<string, unknown> {
   const clash = reserved.filter((k) => spec[k] !== undefined);
   if (clash.length > 0) fail(call, `leave out ${clash.join(", ")}: the framing gives ${clash.length > 1 ? "them" : "it"}.`);
+  if (spec.nds !== undefined) fail(call, "leave out nds: the project's confirmed NDS Code of Record gives the edition and its source.");
   const { framing: _f, opening: _o, ...rest } = spec;
   return rest;
+}
+
+/** The `nds` input from the project's confirmed NDS Code of Record, or why there is none. */
+function ndsOf(ctx: ScriptContext): { readonly nds: Record<string, unknown> } | { readonly missing: string } {
+  const code = ndsCodeOfRecord(elementsOf(ctx));
+  return code.ok ? { nds: { ...ndsBasisOf(code.record) } } : { missing: `nds: ${code.reason}` };
 }
 
 function headerInfo(framing: string, opening: string, r: HeaderDesignResult, input: Record<string, unknown>, currentSize: string | null, jacksPerSide: number | null): WallHeaderDesignInfo {
@@ -132,7 +143,24 @@ function studInfo(framing: string, out: ReturnType<typeof woodStud>, input: Reco
   };
 }
 
+/** The project's NDS Code of Record as the wood designs read it. */
+export type NdsCodeOfRecordInfo =
+  | { readonly ok: true; readonly edition: string; readonly source: string; readonly determinationId: string; readonly designed: boolean; readonly reason: string | null }
+  | { readonly ok: false; readonly state: "missing" | "unconfirmed" | "ambiguous" | "incomplete"; readonly reason: string };
+
 export const woodDesign = {
+  /**
+   * The project's NDS Code of Record, as structural.designWallHeader and designWallStud read it: the one confirmed
+   * `code_of_record.structural.nds` record, its edition and its source. `designed` says whether the wood designs run
+   * for that edition (2018 only); `reason` says why not. A missing, draft or doubled record is `ok: false`. Reads only.
+   */
+  ndsCodeOfRecord(ctx: ScriptContext): NdsCodeOfRecordInfo {
+    const code = ndsCodeOfRecord(elementsOf(ctx));
+    if (!code.ok) return { ok: false, state: code.state, reason: code.reason };
+    const rule = ndsRuleFor(ndsBasisOf(code.record), WOOD_HEADER_DESIGN_CALC_ID);
+    return { ok: true, edition: code.record.edition, source: code.record.source, determinationId: code.record.determinationId, designed: rule.ok, reason: rule.ok ? null : rule.reason };
+  },
+
   /**
    * Design one opening's header from the framing: the span, bearing, room for the header and wall depth come from the
    * framing; give the loads, CD, own weight, bracing, deflection limits, ply counts and design value sets. Tries every
@@ -146,8 +174,11 @@ export const woodDesign = {
     const g = headerGeometryOf(elementsOf(ctx), framing, spec.opening, unitsOf(ctx));
     if (isRefused(g)) return fail(call, g.refused);
     const mine = engineerInputs(call, spec, GEOMETRY_KEYS.header);
-    const input = { ...mine, ...g.geometry, ...(typeof mine.mark === "string" ? { mark: mine.mark } : {}) };
-    return headerInfo(framing.id, spec.opening, designHeader(input), input, g.currentSize, g.jacksPerSide);
+    const code = ndsOf(ctx);
+    const input = { ...mine, ...g.geometry, ...(typeof mine.mark === "string" ? { mark: mine.mark } : {}), ...("nds" in code ? { nds: code.nds } : {}) };
+    const r = designHeader(input);
+    const result: HeaderDesignResult = "missing" in code ? { ...r, status: "incomplete", selected: null, candidates: [], missing: [code.missing], nds: null } : r;
+    return headerInfo(framing.id, spec.opening, result, input, g.currentSize, g.jacksPerSide);
   },
 
   /**
@@ -160,8 +191,9 @@ export const woodDesign = {
     const framing = framingElement(ctx, call, spec.framing);
     const g = studGeometryOf(elementsOf(ctx), framing, unitsOf(ctx));
     if (isRefused(g)) return fail(call, g.refused);
-    const input = { mark: `${framing.id} studs`, ...engineerInputs(call, spec, GEOMETRY_KEYS.stud), ...g.geometry };
-    return studInfo(framing.id, woodStud(input), input, g.spacingIn);
+    const code = ndsOf(ctx);
+    const input = { mark: `${framing.id} studs`, ...engineerInputs(call, spec, GEOMETRY_KEYS.stud), ...g.geometry, ...("nds" in code ? { nds: code.nds } : {}) };
+    return studInfo(framing.id, "missing" in code ? { ok: false, missing: [code.missing] } : woodStud(input), input, g.spacingIn);
   },
 
   /**
@@ -216,7 +248,7 @@ export const woodDesign = {
       return {
         id: r.id, framing: r.framingId, opening: r.openingId, member: r.member, status: r.status, selected: r.selected, framingSize: r.framingSize,
         governing: r.governing, maxUtilisation: r.maxUtilisation, stale: s.stale, staleReasons: s.reasons, applied: s.applied, currentSize: s.currentSize,
-        savedAt: r.savedAt, revision: r.revision,
+        savedAt: r.savedAt, revision: r.revision, codeOfRecord: `NDS ${r.codeOfRecord.edition}`,
       };
     });
   },
