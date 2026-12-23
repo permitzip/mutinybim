@@ -92,6 +92,14 @@ describe("CO2 and outdoor airflow control", () => {
     expect(unit!.notes.join(" ")).toMatch(/under what the rooms' floor area needs/);
   });
 
+  it("refuses a two-step control that cannot release or supply its heating minimum", () => {
+    const base = { control: "return_co2", setpointPpm: 900, releasePpm: 750, minimumM3PerS: 0.18, maximumM3PerS: 0.3 } as const;
+    expect(trial({ ...base, setpointPpm: 400, releasePpm: 350 })).toMatch(/must be above the outdoor level/);
+    expect(trial({ ...base, releasePpm: 410 })).toMatch(/release .*below the outdoor level/);
+    expect(trial({ ...base, heatingMinimumM3PerS: 0.4 })).toMatch(/heating minimum .*exceeds/);
+    expect(compile({ units: { [UNIT]: base } }).ventilation?.units[0]?.response).toBe("two_position");
+  });
+
   it("refuses a control with something missing, in words", () => {
     const flows = { minimumM3PerS: 0.18, maximumM3PerS: 0.3 };
     expect(trial({ control: "return_co2", ...flows })).toMatch(/has no CO2 settings/);

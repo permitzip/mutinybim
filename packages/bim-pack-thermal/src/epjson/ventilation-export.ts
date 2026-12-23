@@ -400,6 +400,11 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
       const linear = stated.lowDifferencePpm !== undefined;
       const low = linear ? stated.lowDifferencePpm : stated.releasePpm;
       const high = linear ? stated.highDifferencePpm : stated.setpointPpm;
+      if (!linear && high !== undefined && high <= options.outdoorCo2Ppm) {
+        problems.push(`${mark}: the setpoint (${high} ppm) must be above the outdoor level (${options.outdoorCo2Ppm} ppm).`);
+      } else if (!linear && low !== undefined && low < options.outdoorCo2Ppm) {
+        problems.push(`${mark}: the release (${low} ppm) is below the outdoor level (${options.outdoorCo2Ppm} ppm). Outdoor air cannot bring the sensor down to that level.`);
+      }
       const share = constant(`${loop.name}_OutdoorAirMinimum`, round(minimum / maximum, 6));
       const [reading, target, opened, x] = ["Reading", "Target", "Open", "Share"].map((n) => emsName(i, n)) as [string, string, string, string];
       const zones = stated.control === "room_co2" ? stated.sensorRoomIds.flatMap((id) => spaceToZone.get(id) ?? []) : [];
@@ -419,6 +424,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
         if (ratios === null || supply === undefined) notes.push("The unit runs at one airflow in the simulation, so its low fan speed minimum isn't used.");
         else {
           const lowMin = raised("The low fan speed minimum", stated.lowFanMinimumM3PerS);
+          if (lowMin > maximum + 1e-9) problems.push(`${mark}: the low fan speed minimum (${cfmWords(lowMin)}) exceeds the most outdoor airflow (${cfmWords(maximum)}).`);
           const fan = sensor(emsName(i, "Fan"), text(controller.mixed_air_node_name), VENTILATION_VARIABLES.nodeAirflow);
           // Halfway between the low and full airflows is where one speed ends and the next begins.
           lines.push(`IF ${fan} < ${round((supply * (1 + ratios)) / 2, 6)}`, `SET ${least} = ${round(lowMin, 8)}`, "ENDIF");
@@ -429,6 +435,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
         if (!coil) notes.push("The unit has no heating coil in the simulation, so its heating minimum isn't used.");
         else {
           const heatMin = raised("The heating minimum", stated.heatingMinimumM3PerS);
+          if (heatMin > maximum + 1e-9) problems.push(`${mark}: the heating minimum (${cfmWords(heatMin)}) exceeds the most outdoor airflow (${cfmWords(maximum)}).`);
           const heat = sensor(emsName(i, "Heating"), coil, "Heating Coil Heating Rate");
           lines.push(`IF ${heat} > 0`, `SET ${least} = ${round(heatMin, 8)}`, "ENDIF");
         }
