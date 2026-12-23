@@ -6,6 +6,7 @@ import { z } from "zod";
 import { paperTextWidth, readableAngleDeg } from "./text-layout";
 export { paperTextWidth, readableAngleDeg } from "./text-layout";
 import { sizeLabel } from "../routing/rules";
+import { segmentAxisLengthMm } from "../routing/geometry";
 import { pipeMaterialOf, pipeMaterialShortCode } from "../routing/pipe/material-rows";
 import { systemLineCode } from "../routing/service-line-code";
 import { insulatedSizeLabel, insulationLabel } from "../routing/run-insulation";
@@ -1187,7 +1188,7 @@ export function tagFieldValue(model: Pick<ModelState, "elements"> & { readonly s
       case "elevation":
         return feetInches((el.start.z + el.end.z) / 2);
       case "length":
-        return feetInches(Math.hypot(el.end.x - el.start.x, el.end.y - el.start.y, el.end.z - el.start.z));
+        return feetInches(segmentAxisLengthMm(el));
     }
   }
   if (el.kind === "run_fitting") {

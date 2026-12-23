@@ -117,6 +117,8 @@ export interface BranchProposeMergeSpec {
   readonly summary?: string;
 }
 
+const PROPOSE_MERGE_OPTIONS = knownOptionKeys<BranchProposeMergeSpec>({ summary: true });
+
 export interface BranchCloseSpec {
   /** Branch id, composite `<model>~<branch id>`, or exact branch name. Never `"main"`. */
   readonly target: string;
@@ -297,6 +299,7 @@ export const branches = {
    * `branches.current(ctx)?.proposal` may cover an older source revision.
    */
   proposeMerge(ctx: ScriptContext, spec?: BranchProposeMergeSpec): void {
+    if (spec) assertKnownOptions(spec, PROPOSE_MERGE_OPTIONS, "branches.proposeMerge");
     let summary: string | undefined;
     if (spec?.summary !== undefined) {
       summary = validateBranchText(spec.summary, "Merge summary", 400);
