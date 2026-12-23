@@ -5,7 +5,7 @@ import { footprintArea, sharedFootprintArea, type Footprint } from "../../geomet
 import { intersectsSlabVoid, measureSlabPair } from "../../geometry/slab-overlap";
 import { boxGap, measureBodyPair } from "../../measure-bodies";
 import type { BodyRecord } from "../../index-state";
-import { clashSize, boreEntries, convexHull2, isHollowBody, partApproximation, levelElevation } from "../../shapes";
+import { clashSize, boreEntries, convexHull2, isHollowBody, isHollowPart, partApproximation, levelElevation } from "../../shapes";
 import { clip, feet } from "../format";
 import type { RuleContext, RuleDef } from "../registry";
 import { linkedDrawingRules } from "./linked-drawings";
@@ -508,7 +508,7 @@ export function pairsOf(ctx: RuleContext, el: BimElement): PairResult[] {
     }
     const surface = isSurfaceKind(other, ctx);
     const obstacle = other.elementId ? ctx.model.elements[other.elementId] : undefined;
-    if (isPart && obstacle?.kind === "slab" && !isHollowBody(body.pieces())) continue;
+    if (el.kind === "part" && obstacle?.kind === "slab" && !isHollowPart(ctx.model.elements, el)) continue;
     const floor = surface && body.plumb && other.elementId ? ctx.model.elements[other.elementId] : undefined;
     // The native penetration rule can only pick up a native slab. A linked
     // deck has no native void record. Never discard a riser just for being plumb.

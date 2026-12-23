@@ -1394,7 +1394,8 @@ async function checked(
   const result = run.result;
   if (!result.ok) return { stopped: result };
   const output = withModelStatePacks(run.head, () => parseScriptOutput(result.output));
-  if (output.kind === "part_types") await drawingEngine(helpers);
+  // Before the edits are checked: without the engine a modeled part is its feature boxes, so the first check after a start would answer differently from the next.
+  if (output.kind === "part_types" || output.kind === "edits") await drawingEngine(helpers);
   let placement: ReturnType<typeof previewPlacementReport>;
   let clashLinkedSources: readonly LinkedSurfaceSource[] | undefined;
   let clashLinkedNote: string | undefined;
@@ -1514,13 +1515,13 @@ async function checked(
   };
 }
 
-/** Loads the part geometry engine for pictures; without it the checks still run and say there is no picture. */
+/** Loads the part geometry engine for pictures and checks (once per process); without it the checks still run, say there is no picture and mark findings on modeled parts approximate. */
 async function drawingEngine(helpers: ScriptToolHost): Promise<void> {
   try {
     if (helpers.drawingEngine) await helpers.drawingEngine();
     else await (await import("@permitzip/bim-editor/contracts/bim/part-geometry")).initPartGeometry();
   } catch (err) {
-    console.error("[mcp:bim-scripts] the part geometry engine didn't load; part checks run without pictures", err);
+    console.error("[mcp:bim-scripts] the part geometry engine didn't load; checks run without part pictures and read modeled parts as their feature boxes", err);
   }
 }
 
