@@ -3870,9 +3870,12 @@ export const documents = {
       const vp = documentIndex(model).viewportByView.get(view.id);
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const frame = vp ? frameForViewport(model, vp, view) : null;
-      const sheet = vp && model.elements[vp.sheetId];
       let placed: PrintedSize["placed"] = null;
-      if (vp && frame && sheet?.kind === "sheet") {
+      if (vp && frame) {
+        const sheet = model.elements[vp.sheetId];
+        if (sheet?.kind !== "sheet") {
+          throw new ScriptReadError(`documents.printedSize: viewport "${vp.id}" is placed on sheet "${vp.sheetId}". Include that sheet in reads.ids or add "sheet" to reads.kinds to measure it.`);
+        }
         const number = sheetViewports(model, sheet).find(row => row.viewport.id === vp.id)?.number ?? 1;
         const [first, ...rest] = viewportPrintBoxes(model, vp, view, number, frame);
         const box = paperBox(first);

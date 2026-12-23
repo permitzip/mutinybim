@@ -57,6 +57,22 @@ describe("documents.printedSize", () => {
     ).rejects.toThrow(/live diagram: it isn't drawn to a scale, so it can't print at 1 1\/2" = 1'-0"\. It prints at its own size, 12 7\/8" x 5 9\/16"/);
   });
 
+  it("distinguishes a missing sheet read from an unplaced view", async () => {
+    const script = defineScript({
+      kind: "layout", reads: { ids: ["view-plan-l1", "vp-plan-l1"] }, parameters: {},
+      run(ctx) { ctx.report("size", documents.printedSize(ctx, "view-plan-l1")); },
+    });
+    const slice = sliceModel(showcase, script.manifest.reads, []);
+    await expect(runScript(script, { slice, values: {}, scriptHash: "partial-printed-size" }))
+      .rejects.toThrow(/vp-plan-l1.*sheet-a101.*reads/);
+
+    await runOn((ctx) => {
+      expect(documents.printedSize(ctx, "view-plan-l1").placed).toMatchObject({ viewportId: "vp-plan-l1", sheetId: "sheet-a101" });
+      expect(documents.printedSize(ctx, "view-overlap-picks").placed).toBeNull();
+      ctx.report("size", documents.printedSize(ctx, "view-plan-l1"));
+    });
+  });
+
   it("is found by a search for fitting a schematic to a sheet", () => {
     for (const query of ["fit a schematic to a sheet", "diagram scale", "schematic printed size"]) {
       const hits = searchReference(query, 5).map((h) => h.name);
