@@ -2684,13 +2684,13 @@ export default defineScript({
 
 ## documents.setCircuitGraphics
 
-Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.
+Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: "chamfered"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.
 
 ```ts
 setCircuitGraphics(ctx: ScriptContext, viewRef: string, settings: CircuitGraphicsSettingsSpec): void
 ```
 
-Topics: circuit graphics, wire style, hash marks, tick marks, switch legs, home runs, controls plan
+Topics: circuit graphics, wire style, chamfered wire, wire corner radius, rounded wire corners, hash marks, tick marks, switch legs, home runs, controls plan
 
 <details><summary>Example script</summary>
 
@@ -2703,7 +2703,7 @@ export default defineScript({
   run(ctx) {
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
-    documents.setCircuitGraphics(ctx, plan, { style: "arcs", showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
+    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });
   },
 });
 ```

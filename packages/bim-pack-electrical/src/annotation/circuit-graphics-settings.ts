@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { VIEW_HASH_MARKS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_TYP_LABELS_FEATURE, peerReads, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { VIEW_HASH_MARKS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE, VIEW_LINK_ROUTING_FEATURE, VIEW_TYP_LABELS_FEATURE, peerReads, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 
 /**
  * A plan's circuit settings (moved from the kernel's `documents.ts` in round
@@ -58,6 +58,8 @@ export interface CircuitGraphicHint {
 
 export interface CircuitGraphicsProps {
   readonly style?: CircuitGraphicStyle;
+  /** Radius in paper mm for chamfered wire corners. Omit for automatic fillets. */
+  readonly chamferRadiusMm?: number;
   /** Draw branch circuit lines & home runs. Set `false` with `switchLegs: true` for a dedicated lighting controls schematic plan. Absent: on. */
   readonly showCircuits?: boolean;
   /** The arrow and `<panel>-<circuit>` tag on the device nearest the panel. Absent: on. */
@@ -101,6 +103,7 @@ const homeRunHintSchema = z
 export const circuitGraphicsSchema = z
   .object({
     style: z.enum(CIRCUIT_GRAPHIC_STYLES).optional(),
+    chamferRadiusMm: z.number().finite().positive().optional(),
     showCircuits: z.boolean().optional(),
     homeRuns: z.boolean().optional(),
     switchLegs: z.boolean().optional(),
@@ -153,6 +156,7 @@ export function circuitGraphicsRefusal(hints: object, viewType: ViewElement["vie
   // Mixed versions: an older peer's strict view schema would refuse these switches, so they are saved only when every peer reads them.
   if (p.hashMarks !== undefined && !peerReads(VIEW_HASH_MARKS_FEATURE)) return `Wire hash marks can't be saved yet: ${OLDER_SERVER}`;
   if (p.typLabelsOnce !== undefined && !peerReads(VIEW_TYP_LABELS_FEATURE)) return `"Label repeated typicals once" can't be saved yet: ${OLDER_SERVER}`;
+  if (p.chamferRadiusMm !== undefined && !peerReads(VIEW_LINK_CORNER_RADIUS_FEATURE)) return `Wire corner radius can't be saved yet: ${OLDER_SERVER}`;
   if (usesRoutingHints(p) && !peerReads(VIEW_LINK_ROUTING_FEATURE)) return `Spline wire vertices, editable home runs and switch-leg labels can't be saved yet: ${OLDER_SERVER}`;
   return null;
 }

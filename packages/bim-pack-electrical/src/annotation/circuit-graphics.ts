@@ -24,6 +24,7 @@ import {
   type ViewElement,
   type ViewGraphicsRow,
 } from "@permitzip/bim-kernel";
+import { roundWireCorners } from "./wire-corners";
 import { categoryLook } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
 import { distributionKindOf, distributionOf, distributionSupplyLink, electricalConnectorOf } from "../connections/systems";
@@ -80,6 +81,7 @@ export type CircuitHashMarkStyle = HashMarkStyle;
 
 export interface ResolvedCircuitGraphics {
   readonly style: CircuitGraphicStyle;
+  readonly chamferRadiusMm?: number;
   readonly showCircuits: boolean;
   readonly homeRuns: boolean;
   readonly switchLegs: boolean;
@@ -105,6 +107,8 @@ export function resolveCircuitGraphics(view: ViewElement): ResolvedCircuitGraphi
   const marksOn: unknown = p.hashMarksOn;
   return {
     style,
+    ...(style === "chamfered" && p.chamferRadiusMm !== undefined && Number.isFinite(p.chamferRadiusMm) && p.chamferRadiusMm > 0
+      ? { chamferRadiusMm: p.chamferRadiusMm } : {}),
     showCircuits: p.showCircuits ?? true,
     homeRuns: p.homeRuns ?? true,
     switchLegs: p.switchLegs ?? true,
@@ -648,6 +652,7 @@ export function previewWireCurve(
   waypoints: readonly Vec2[],
   end: Vec2,
   style: CircuitGraphicStyle = "arcs",
+  chamferRadiusMm?: number,
 ): Vec2[] {
   if (waypoints.length === 0) return [start, end];
   if (style === "orthogonal" || style === "chamfered") {
@@ -675,7 +680,8 @@ export function previewWireCurve(
       if (Math.abs(end.x - prev.x) > 0.2 && Math.abs(end.y - prev.y) > 0.2) corners.push({ x: prev.x, y: end.y });
     }
     const raw = [start, ...corners, end].filter((q, i, arr) => i === 0 || dist(q, arr[i - 1] ?? q) > 0.15);
-    return style === "chamfered" ? chamferOrthogonalPath(raw, 3.2, 0.5) : raw;
+    if (style !== "chamfered") return raw;
+    return chamferRadiusMm === undefined ? chamferOrthogonalPath(raw, 3.2, 0.5) : roundWireCorners(raw, chamferRadiusMm);
   }
   if (waypoints.length === 1) return arcThrough(start, waypoints[0]!, end);
   return splineThrough([start, ...waypoints, end]);
@@ -944,10 +950,11 @@ function chamferOrthogonalPath(pts: readonly Vec2[], radiusMm: number, minRadius
 }
 
 /** The orthogonal (or filleted) line a..b that stacks on the fewest drawn runs (then the shortest, then the first L). */
-function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, drawn: DrawnRuns, step: number, chamfer: boolean): Vec2[] {
-  // Filleted corner radius (~3.4 mm on paper, scaled cleanly with view scale so bends read unmistakably as rounded 90° corners).
-  const chamferMm = Math.max(220, step * 1.35);
-  const finish = (pts: Vec2[]) => (chamfer ? chamferOrthogonalPath(pts, chamferMm) : pts);
+function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, drawn: DrawnRuns, step: number, chamfer: boolean, radiusMm?: number): Vec2[] {
+  const finish = (pts: Vec2[]) => {
+    if (!chamfer) return pts;
+    return radiusMm === undefined ? chamferOrthogonalPath(pts, Math.max(220, step * 1.35)) : roundWireCorners(pts, radiusMm);
+  };
   if (waypoints && waypoints.length === 1) {
     const bend = waypoints[0]!;
     const dxSpan = Math.abs(b.point.x - a.point.x);
@@ -990,8 +997,11 @@ function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, dr
 }
 
 /** The joining line between two members in the view's style, trimmed cleanly at each symbol's rendered boundary. */
-function joinPath(style: CircuitGraphicStyle, a: Node, b: Node, waypoints: readonly Vec2[] | undefined, flip: boolean, drawn: DrawnRuns, step: number, powerArc?: readonly Vec2[]): Vec2[] {
-  if (style === "orthogonal" || style === "chamfered") return squareJoin(a, b, waypoints, drawn, step, style === "chamfered");
+function joinPath(style: CircuitGraphicStyle, a: Node, b: Node, waypoints: readonly Vec2[] | undefined, flip: boolean, drawn: DrawnRuns, scale: number, chamferRadiusMm?: number, powerArc?: readonly Vec2[]): Vec2[] {
+  const step = SQUARE_RUN_OFFSET_MM * scale;
+  if (style === "orthogonal" || style === "chamfered") {
+    return squareJoin(a, b, waypoints, drawn, step, style === "chamfered", chamferRadiusMm === undefined ? undefined : chamferRadiusMm * scale);
+  }
   if (waypoints && waypoints.length === 1) return trimPolylineEnds(arcThrough(a.point, waypoints[0]!, b.point), a.outline, b.outline);
   if (waypoints && waypoints.length > 1) return trimPolylineEnds(splineThrough([a.point, ...waypoints, b.point]), a.outline, b.outline);
   const pa = exitPoint(a.outline, a.point, b.point);
@@ -1283,7 +1293,7 @@ function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<st
   if (settings.style === "arcs" || settings.style === "orthogonal" || settings.style === "chamfered") {
     for (const [a, b] of joinPairs(settings.style, home, nodes.filter((n) => n !== home))) {
       const k = bendKey(a.id, b.id);
-      const path = joinPath(settings.style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, SQUARE_RUN_OFFSET_MM * scale);
+      const path = joinPath(settings.style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, settings.chamferRadiusMm);
       if (settings.style === "orthogonal" || settings.style === "chamfered") drawn.add(path);
       paths.push(path);
       joins.push([a.id, b.id]);
@@ -1404,7 +1414,7 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     const joins: Array<[string, string]> = [];
     const join = (a: Node, b: Node) => {
       const k = bendKey(a.id, b.id);
-      const path = joinPath(style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, SQUARE_RUN_OFFSET_MM * scale, powerArcs.get(k));
+      const path = joinPath(style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, settings.chamferRadiusMm, powerArcs.get(k));
       if (style === "orthogonal" || style === "chamfered") drawn.add(path);
       paths.push(path);
       joins.push([a.id, b.id]);
@@ -1679,6 +1689,7 @@ export interface CircuitJoinOnPaper {
   readonly kind: "circuit" | "switch_leg";
   /** Active drawing style for this wire span (`"arcs"`, `"orthogonal"`, or `"chamfered"`) so interactive drag previews match committed geometry. */
   readonly style: CircuitGraphicStyle;
+  readonly chamferRadiusMm?: number;
   /** The circuit or switch leg as drawings name it ("L1-1", "Switch leg a"). */
   readonly name: string;
   readonly a: string;
@@ -1717,6 +1728,7 @@ export function circuitJoinsOnPaper(model: ModelState, rawView: ViewElement, sho
         linkId: hintKey,
         kind: g.kind,
         style: settings.style === "chamfered" ? "chamfered" : settings.style === "orthogonal" ? "orthogonal" : "arcs",
+        ...(settings.chamferRadiusMm !== undefined ? { chamferRadiusMm: settings.chamferRadiusMm } : {}),
         name,
         a,
         b,

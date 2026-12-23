@@ -3247,10 +3247,10 @@ export default defineScript({
   },
   {
     name: "documents.setCircuitGraphics",
-    summary: "Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.",
+    summary: "Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact. With `style: \"chamfered\"`, set `chamferRadiusMm` to a positive radius in paper mm for rounded wire corners. Short legs limit the radius. Pass null to restore automatic rounding.",
     signature: "setCircuitGraphics(ctx: ScriptContext, viewRef: string, settings: CircuitGraphicsSettingsSpec): void",
-    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "arcs", showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });`),
-    topics: ["circuit graphics", "wire style", "hash marks", "tick marks", "switch legs", "home runs", "controls plan"],
+    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5, showCircuits: true, homeRuns: true, switchLegs: true, switchLegLabels: true, hashMarks: "hots_neutral_ground", hashMarksOn: "home_runs_and_switch_legs" });`),
+    topics: ["circuit graphics", "wire style", "chamfered wire", "wire corner radius", "rounded wire corners", "hash marks", "tick marks", "switch legs", "home runs", "controls plan"],
   },
   {
     name: "documents.setSwitchLegLabelOffset",

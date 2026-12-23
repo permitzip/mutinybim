@@ -757,6 +757,8 @@ export type TextStyleChanges = Omit<UpdateTextStyle, "type" | "styleId">;
 
 /** Plan-level circuit & control wiring display settings (`ViewProps.circuitGraphics`). */
 export interface CircuitGraphicsSettingsSpec {
+  /** Positive corner radius in paper mm for chamfered wires. Short runs limit the radius. Pass null to restore automatic rounding. */
+  readonly chamferRadiusMm?: number | null;
   readonly style?: "arcs" | "chamfered" | "orthogonal" | "numbers" | "off";
   /** Draw branch power circuits & home runs. Set `false` with `switchLegs: true` for a dedicated controls schematic plan. */
   readonly showCircuits?: boolean;
@@ -5310,6 +5312,8 @@ export const documents = {
       ...(settings.hashMarksOn !== undefined ? { hashMarksOn: settings.hashMarksOn } : {}),
       ...(settings.typLabelsOnce !== undefined ? { typLabelsOnce: settings.typLabelsOnce } : {}),
     };
+    if (settings.chamferRadiusMm === null) delete next.chamferRadiusMm;
+    else if (settings.chamferRadiusMm !== undefined) next.chamferRadiusMm = settings.chamferRadiusMm;
     ctx.edit({ type: "set_view_properties", viewId: view.id, props: { circuitGraphics: next } as ViewProps });
   },
   /**

@@ -1775,7 +1775,7 @@ export function ModelDrawingLayer({ backgrounds, model, view, bridge, paperOf, p
                     })
             return (
               <>
-                <polyline points={points(previewWireCurve(start, wps, end, drag.join.style))} fill="none" stroke={PRIMARY} strokeWidth={0.5} strokeDasharray="1.5 1" />
+                <polyline points={points(previewWireCurve(start, wps, end, drag.join.style, drag.join.chamferRadiusMm))} fill="none" stroke={PRIMARY} strokeWidth={0.5} strokeDasharray="1.5 1" />
                 {wps.map((wp, i) => (
                   <circle key={`dwp-${i}`} cx={wp.x} cy={wp.y} r={1.15} fill="#ffffff" stroke={PRIMARY} strokeWidth={0.45} />
                 ))}
