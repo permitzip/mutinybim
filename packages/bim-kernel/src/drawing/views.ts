@@ -128,7 +128,7 @@ import { fieldBlockTextBlock, type FrozenBlocks } from "../blocks/sheet-block";
 import { renderFieldBlock } from "../blocks/render";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
-import { ceilingForm, ceilingGrid, ceilingHeightAtPoint, ceilingRole, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
+import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
 import { openingSillMm } from "../hosting/rows";
 
 /**
@@ -907,8 +907,8 @@ function seedPartLabelObstacles(
       // A reflected ceiling plan prints each ceiling's height at its middle, on the baseline, masked.
       const at = centroidOf(el.outline);
       if (!inside(p, at)) continue;
-      const halfW = (paperTextWidth(ceilingPlanLabel(el, at, unitSystemOf(model)), 2.5) / 2 + 0.5) * frame.scale;
-      takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + 3 * frame.scale }, words: true });
+      const halfW = (paperTextWidth(ceilingHeightText(el, unitSystemOf(model)), 2.5) / 2 + 0.5) * frame.scale;
+      takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - (0.5 + slopeMarkDepthMm(el)) * frame.scale }, max: { x: at.x + halfW, y: at.y + 3 * frame.scale }, words: true });
     }
   }
   // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
@@ -1909,9 +1909,9 @@ function drawPlanConnections(
 }
 
 /**
- * A ceiling in a ceiling plan: its outline and openings, and its height at the
- * middle ("9'-0\"", a cloud or soffit by its role, "OPEN TO STRUCTURE"). A
- * sloped plane adds an arrow up its slope with the rise ("UP 3 IN 12"). A
+ * A ceiling in a ceiling plan: its outline and openings, and at the middle its
+ * height (`ceilingHeightText`). A sloped plane adds, under that, an arrow up
+ * its slope and under the arrow the rise ("UP 3 IN 12"). A
  * cloud and exposed structure draw dashed: they are not a closed lid.
  */
 function drawCeilingOnPlan(p: Painter, c: Ceiling, pen: Pen, tone: Tone, model?: ModelState, showLabel = true): void {
@@ -1974,13 +1974,17 @@ function drawCeilingOnPlan(p: Painter, c: Ceiling, pen: Pen, tone: Tone, model?:
     }
   }
   const mid = centroidOf(c.outline);
-  if (showLabel) textIn(p, mid, ceilingPlanLabel(c, mid, model ? unitSystemOf(model) : "imperial"), 2.5, "middle", tone, { mask: true });
+  if (showLabel) textIn(p, mid, ceilingHeightText(c, model ? unitSystemOf(model) : "imperial"), 2.5, "middle", tone, { mask: true });
   const slope = ceilingSlope(c);
   if (!slope) return;
   const a = (slope.directionDeg * Math.PI) / 180;
   const dir = { x: Math.cos(a), y: Math.sin(a) };
-  const len = 12 * p.scale;
-  const from = add(mid, scale(dir, -len / 2 - 4 * p.scale));
+  const len = SLOPE_ARROW_MM * p.scale;
+  // Down the paper from the height, whichever way the plan is turned.
+  const paperY = (d: Vec2) => (p.toPaper(add(mid, scale(d, p.scale))).y - p.toPaper(mid).y);
+  const down = { x: paperY({ x: 1, y: 0 }), y: paperY({ x: 0, y: 1 }) };
+  const half = (Math.abs(paperY(dir)) * SLOPE_ARROW_MM) / 2;
+  const from = add(add(mid, scale(down, (SLOPE_ARROW_GAP_MM + half) * p.scale)), scale(dir, -len / 2));
   const to = add(from, scale(dir, len));
   lineIn(p, from, to, "thin", tone);
   const back = scale(dir, -1.5 * p.scale);
@@ -1988,7 +1992,18 @@ function drawCeilingOnPlan(p: Painter, c: Ceiling, pen: Pen, tone: Tone, model?:
   lineIn(p, to, add(add(to, back), side), "thin", tone);
   lineIn(p, to, sub(add(to, back), side), "thin", tone);
   const rise = Math.round(Math.abs(slope.pitch) * 12 * 10) / 10;
-  textIn(p, add(to, scale(dir, 2 * p.scale)), `${slope.pitch > 0 ? "UP" : "DOWN"} ${rise} IN 12`, 2, "middle", tone);
+  textIn(p, add(mid, scale(down, (2 * SLOPE_ARROW_GAP_MM + 2 * half + SLOPE_TEXT_MM) * p.scale)), `${slope.pitch > 0 ? "UP" : "DOWN"} ${rise} IN 12`, SLOPE_TEXT_MM, "middle", tone);
+}
+
+const SLOPE_ARROW_MM = 12;
+/** Between the height and the slope arrow, and the arrow and its rise: the arrowhead reaches 1 mm to each side. */
+const SLOPE_ARROW_GAP_MM = 2;
+const SLOPE_TEXT_MM = 2;
+
+/** How far the slope arrow and its rise reach under a ceiling's height on an unturned plan, paper mm. */
+function slopeMarkDepthMm(c: Ceiling): number {
+  const slope = ceilingSlope(c);
+  return slope ? 2 * SLOPE_ARROW_GAP_MM + SLOPE_TEXT_MM + SLOPE_ARROW_MM * Math.abs(Math.sin((slope.directionDeg * Math.PI) / 180)) : 0;
 }
 
 /** Paper spacing of the water symbol: rows 3 mm apart, 3 mm dashes every 9 mm, alternate rows offset half a step. */
@@ -2093,19 +2108,6 @@ function polyScanIntersections(poly: readonly Vec2[], axis: "x" | "y", coord: nu
   }
   hits.sort((a, b) => a - b);
   return hits;
-}
-
-/** A ceiling's words on a ceiling plan, its height in the model's units. The drawing and its pick target must agree. */
-function ceilingPlanLabel(c: Ceiling, at: Vec2, units: UnitSystem): string {
-  if (isOpenToStructure(c)) return "OPEN TO STRUCTURE";
-  const role = ceilingRole(c);
-  const height = ceilingHeightAtPoint(c, at);
-  return `${role.id === "ceiling" ? "" : `${role.label.toUpperCase()} `}${units === "metric" ? lengthText(height, units) : ftInPlan(height)}`;
-}
-
-function ftInPlan(mm: number): string {
-  const totalIn = Math.round(Math.abs(mm) / 25.4);
-  return `${mm < 0 ? "-" : ""}${Math.floor(totalIn / 12)}'-${totalIn % 12}"`;
 }
 
 /** Drawing, label obstacles, picking and Print Proof must agree on the same
@@ -5066,7 +5068,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       pushHit(el.id, text, centroidOf(el.outline), rs?.textSizeMm ?? 2.5, "auto", false);
     } else if (el.kind === "ceiling" && ceilingView && el.outline.length >= 3) {
       const mid = centroidOf(el.outline);
-      pushHit(el.id, ceilingPlanLabel(el, mid, unitSystemOf(model)), mid, 2.5, "mark", false);
+      pushHit(el.id, ceilingHeightText(el, unitSystemOf(model)), mid, 2.5, "mark", false);
     }
   }
   return hits;
