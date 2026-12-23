@@ -111,6 +111,24 @@ describe("a deck standing inside a taller building", () => {
     expect(about(findings, "roof-slab")).toEqual(EXTERIOR);
   });
 
+  it.each(["roof", "roof-slab", "e"])("does not enclose a new deck with a demolished %s", (id) => {
+    const m = hall();
+    if (id === "roof-slab") slab(m, id, box(0, 0, 60, 40), EAVE + 0.2);
+    else roof(m);
+    slab(m, "low-deck", box(20, 10, 30, 20), 9);
+    m.ok({ type: "set_element_phases", ids: [id], phaseCreated: "phase-existing" });
+    expect(about(check(m), "low-deck")).toEqual([]);
+    const engine = new LintEngine(envelopeRules);
+    engine.build(m.head, []);
+    const before = m.head;
+    m.ok({ type: "set_element_phases", ids: [id], phaseDemolished: "phase-new" });
+    engine.advance(m.head, [id]);
+    const after = engine.run({ box: null, documents: [], changed: [id] }, { config: DEFAULT_LINT_CONFIG, previous: before });
+    expect(about(after.filter((f) => f.rule === RULE), "low-deck")).toEqual(EXTERIOR);
+    m.ok({ type: "set_element_phases", ids: [id], phaseDemolished: null });
+    expect(about(check(m), "low-deck")).toEqual([]);
+  });
+
   it("follows the roof: the deck is exterior again when the roof goes", () => {
     const m = hall();
     roof(m);

@@ -2,6 +2,8 @@
 import { ceilingHeightAt } from "../ceilings/ceiling-index";
 import { asCeiling, isOpenToStructure } from "../ceilings/read";
 import { lineJoinsOf } from "../joins/solve";
+import { organizationOf, phasesCoexist } from "../organization/model";
+import { phasePairKey } from "../organization/standing";
 import { segmentsTouch } from "../placement/area-holes";
 import { inSlabOpening } from "../placement/slab-top";
 import { sampleWallProfileMm } from "../placement/wall-span";
@@ -89,11 +91,12 @@ class Cover {
     /** The slab over the place, or null for the model's roofs. */
     private readonly slabId: ElementId | null,
     private readonly fromMm: number,
+    readonly coexists: (el: BimElement) => boolean,
   ) {}
 
   /** Its underside over a place. A slab's plane carries on past its edge, for a wall just outside it. */
   undersideAt(p: Vec2): number | null {
-    if (this.slabId === null) return structureAboveAt({ elements: this.elements }, p, this.fromMm, isRoof)?.elevationMm ?? null;
+    if (this.slabId === null) return structureAboveAt({ elements: this.elements }, p, this.fromMm, (el) => isRoof(el) && this.coexists(el))?.elevationMm ?? null;
     const el = this.elements[this.slabId];
     return el ? (surfaceFaceRow(el.kind)?.faceAt(el, this.elements, p)?.underside ?? null) : null;
   }
@@ -114,7 +117,7 @@ class Cover {
 
   private reads(id: ElementId): boolean {
     const wall = this.elements[id];
-    if (!wall || wall.kind === "space_separator") return false;
+    if (!wall || wall.kind === "space_separator" || !this.coexists(wall)) return false;
     // An add-on's bounding element states no height: take it as full height.
     if (wall.kind !== "wall") return true;
     const level = elementLevel(this.elements, wall);
@@ -139,11 +142,13 @@ export class OverheadReader {
 
   over(slab: Slab): SlabOverhead {
     const row = surfaceFaceRow(slab.kind);
+    const org = organizationOf({ elements: this.elements, connections: [] });
+    const coexists = (el: BimElement) => phasesCoexist(org, slab, el);
     let answer: SlabOverhead | null = null;
     for (const p of placesOn(slab)) {
       const face = row?.faceAt(slab, this.elements, p);
       if (!face) return OUTSIDE;
-      const at = this.overPlace(slab, p, face.top);
+      const at = this.overPlace(slab, p, face.top, coexists);
       if (at?.kind === "outside") return OUTSIDE;
       // Part of it under an attic: the slab is still that attic's floor.
       if (at && (!answer || at.kind === "unroomed")) answer = at;
@@ -152,13 +157,13 @@ export class OverheadReader {
   }
 
   /** Null for a place inside a wall that runs up past the slab: the slab bears there. */
-  private overPlace(slab: Slab, p: Vec2, topMm: number): SlabOverhead | null {
+  private overPlace(slab: Slab, p: Vec2, topMm: number, coexists: (el: BimElement) => boolean): SlabOverhead | null {
     let answer: SlabOverhead = OUTSIDE;
     let from = topMm;
     for (let i = 0; i < MAX_COVERS; i++) {
-      const found = structureAboveAt({ elements: this.elements }, p, from, (el) => el.id !== slab.id);
+      const found = structureAboveAt({ elements: this.elements }, p, from, (el) => el.id !== slab.id && coexists(el));
       if (!found) return answer;
-      const cover = this.cover(found, topMm);
+      const cover = this.cover(found, topMm, slab, coexists);
       const under = this.under(cover, p, found.elevationMm);
       if (under === null || under.kind === "space") return under;
       if (under.kind === "unroomed") answer = under;
@@ -169,12 +174,13 @@ export class OverheadReader {
     return answer;
   }
 
-  private cover(found: StructureAbove, topMm: number): Cover {
+  private cover(found: StructureAbove, topMm: number, slab: Slab, coexists: (el: BimElement) => boolean): Cover {
     const slabId = found.role === "roof" ? null : found.element.id;
-    const key = `${slabId ?? ""}|${Math.round(topMm)}`;
+    // Two decks at the same height can have different roofs and enclosing walls.
+    const key = `${slabId ?? ""}|${Math.round(topMm)}|${phasePairKey(slab)}`;
     let cover = this.covers.get(key);
     if (!cover) {
-      cover = new Cover(this.elements, slabId, topMm);
+      cover = new Cover(this.elements, slabId, topMm, coexists);
       this.covers.set(key, cover);
     }
     return cover;
@@ -240,7 +246,7 @@ export class OverheadReader {
 
   private runsUpTo(cover: Cover, room: { readonly level: Level; readonly statedMm: number | undefined }, p: Vec2, underside: number, eave: number): boolean {
     const floor = room.level.elevationMm;
-    const first = structureAboveAt({ elements: this.elements }, p, floor);
+    const first = structureAboveAt({ elements: this.elements }, p, floor, cover.coexists);
     if (!first || !cover.is(first)) return false;
     const ceiling = ceilingHeightAt(this.elements, room.level.id, p);
     const drawn = asCeiling(ceiling ? this.elements[ceiling.ceilingId] : undefined);

@@ -233,7 +233,7 @@ interface ExteriorEnvelopeIndex {
 function envelopeReads(): readonly LintElementKind[] {
   const set = activePackSet();
   return set.memo("lint.envelope-missing-thermal-data.reads", () =>
-    [...new Set(["space", "wall", "element_type", "zone", "level", ...surfaceFaceKinds(set)])] as LintElementKind[]);
+    [...new Set(["space", "wall", "element_type", "zone", "level", "organization", ...surfaceFaceKinds(set)])] as LintElementKind[]);
 }
 
 const exteriorEnvelopeCache = new WeakMap<Elements, ExteriorEnvelopeIndex>();
