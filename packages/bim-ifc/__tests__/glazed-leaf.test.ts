@@ -193,7 +193,8 @@ describe("a door drawn with glass, whatever its operation", () => {
     const parts = classSolidsOf(elements.door!, { elements, floorMm: 0 }, activeClassRegistry())!;
     return { parts, ...exported(m.head) };
   };
-  const heights = (parts: readonly ClassSolidPart[]) => parts.map(({ shape, look }) => [Math.round(shape.z1 - shape.z0), look === "glazing" ? 0.72 : 0]);
+  const heights = (parts: readonly ClassSolidPart[]) =>
+    parts.map(({ shape, look }) => [shape.form === "prism" ? Math.round(shape.z1 - shape.z0) : null, look === "glazing" ? 0.72 : 0]);
 
   // [operation, parts drawn in a storefront, panes among them]
   it.each([
@@ -204,7 +205,7 @@ describe("a door drawn with glass, whatever its operation", () => {
     const { parts, file, text: output } = hosted(operation, true);
     expect([parts.length, parts.filter((p) => p.look === "glazing").length]).toEqual([count, panes]);
     const body = doorBody(file, operation);
-    expect(body.map(([, , height, clear]) => [Math.round(height), clear])).toEqual(heights(parts));
+    expect(body.map(([, , height, clear]) => [Math.round(height ?? NaN), clear])).toEqual(heights(parts));
     const back = convert(output);
     expect(back.door.values?.["architecture.door_operation"]).toBe(operation);
     expect(heights(back.parts)).toEqual(heights(parts));
@@ -214,7 +215,7 @@ describe("a door drawn with glass, whatever its operation", () => {
 
   it("keeps the glass beside a solid leaf in an ordinary wall, and doesn't read the leaf back as glazed", () => {
     const { parts, file, text: output } = hosted("SWING_FIXED_LEFT", false);
-    expect(doorBody(file, "SWING_FIXED_LEFT").filter(([, , , clear]) => clear > 0)).toHaveLength(1);
+    expect(doorBody(file, "SWING_FIXED_LEFT").filter(([, , , clear]) => clear === 0.72)).toHaveLength(1);
     const back = convert(output);
     expect(back.door.values?.[KEY]).toBeUndefined();
     expect(heights(back.parts)).toEqual(heights(parts));
