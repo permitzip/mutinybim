@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ceilingHeightAt } from "../ceilings/ceiling-index";
+import { ceilingsAt } from "../ceilings/ceiling-index";
 import { asCeiling, isOpenToStructure } from "../ceilings/read";
 import { lineJoinsOf } from "../joins/solve";
 import { organizationOf, phasesCoexist } from "../organization/model";
@@ -32,6 +32,9 @@ import { spaceAt } from "./space-index";
  *   Nobody has said if that space is conditioned. Energy codes count the
  *   ceiling under an unconditioned attic as building envelope, so a caller
  *   must not read this as an interior floor.
+ *
+ * Roofs, walls, rooms and ceilings count only if they ever stand at the same
+ * time as the slab: a roof demolished before it is built never covers it.
  */
 export type SlabOverhead = { readonly kind: "outside" } | { readonly kind: "space"; readonly spaceId: ElementId } | { readonly kind: "unroomed" };
 
@@ -226,7 +229,7 @@ export class OverheadReader {
         if (!containsPoint(region, p)) continue;
         const underside = cover.undersideAt(p);
         if (underside === null) continue;
-        const room = this.roomUnder(p, underside);
+        const room = this.roomUnder(cover, p, underside);
         if (!room || !this.runsUpTo(cover, room, p, underside, eave)) continue;
         // A shaft walled up to the roof inside the region has its own air.
         const own = roomAt(this.elements, levelId, p, undefined, cover.closedBy);
@@ -236,9 +239,10 @@ export class OverheadReader {
     return null;
   }
 
-  private roomUnder(p: Vec2, underMm: number): { readonly spaceId: ElementId; readonly level: Level; readonly statedMm: number | undefined } | null {
+  private roomUnder(cover: Cover, p: Vec2, underMm: number): { readonly spaceId: ElementId; readonly level: Level; readonly statedMm: number | undefined } | null {
     for (const level of this.levelsBelow(underMm)) {
-      const space = spaceAt(this.elements, level.id, p);
+      // Filtered before the smallest is chosen, so a demolished room can't hide the one that replaces it.
+      const space = spaceAt(this.elements, level.id, p, cover.coexists);
       if (space) return { spaceId: space.id, level, statedMm: space.ceilingHeightMm };
     }
     return null;
@@ -248,7 +252,10 @@ export class OverheadReader {
     const floor = room.level.elevationMm;
     const first = structureAboveAt({ elements: this.elements }, p, floor, cover.coexists);
     if (!first || !cover.is(first)) return false;
-    const ceiling = ceilingHeightAt(this.elements, room.level.id, p);
+    const ceiling = ceilingsAt(this.elements, room.level.id, p).find((c) => {
+      const el = this.elements[c.ceilingId];
+      return el !== undefined && cover.coexists(el);
+    }) ?? null;
     const drawn = asCeiling(ceiling ? this.elements[ceiling.ceilingId] : undefined);
     if (ceiling && drawn && !isOpenToStructure(drawn) && floor + ceiling.heightMm < underside - CLOSES_MM) return false;
     // A room open to a sloped roof often states the height at its eave.

@@ -227,6 +227,137 @@ describe("a slab under an attic", () => {
   });
 });
 
+describe("a deck and what stands round it in other phases", () => {
+  /** The deck in the hall, built in one phase. */
+  function phased(deckPhase?: string): Log {
+    const m = hall();
+    roof(m);
+    slab(m, "low-deck", box(20, 10, 30, 20), 9);
+    if (deckPhase) m.ok({ type: "set_element_phases", ids: ["low-deck"], phaseCreated: deckPhase });
+    return m;
+  }
+  const demolish = (m: Log, ids: readonly string[], phase = "phase-new") => m.ok({ type: "set_element_phases", ids: [...ids], phaseCreated: "phase-existing", phaseDemolished: phase });
+
+  it("is outdoors when the roof is demolished in the phase that builds it", () => {
+    const m = phased("phase-new");
+    expect(about(check(m), "low-deck")).toEqual([]);
+    demolish(m, ["roof"]);
+    expect(about(check(m), "low-deck")).toEqual(EXTERIOR);
+  });
+
+  it("is outdoors when an outside wall is demolished in the phase that builds it, until a new wall replaces it", () => {
+    const m = phased("phase-new");
+    demolish(m, ["e"]);
+    expect(about(check(m), "low-deck")).toEqual(EXTERIOR);
+    wall(m, "new-e", [60, 0], [60, 40], EAVE);
+    m.ok({ type: "set_element_phases", ids: ["new-e"], phaseCreated: "phase-new" });
+    expect(about(check(m), "low-deck")).toEqual([]);
+  });
+
+  it("is indoors when the roof is demolished in a later phase", () => {
+    const m = phased("phase-existing");
+    demolish(m, ["roof"]);
+    expect(about(check(m), "low-deck")).toEqual([]);
+  });
+
+  it("is indoors when nothing round it is demolished, with or without phases", () => {
+    expect(about(check(phased()), "low-deck")).toEqual([]);
+    expect(about(check(phased("phase-new")), "low-deck")).toEqual([]);
+  });
+
+  it("reads two decks of different phases under one roof each in its own phase", () => {
+    const m = phased("phase-new");
+    slab(m, "old-deck", box(30, 10, 40, 20), 9);
+    m.ok({ type: "set_element_phases", ids: ["old-deck"], phaseCreated: "phase-existing" });
+    demolish(m, ["roof"]);
+    const findings = check(m);
+    expect(about(findings, "old-deck")).toEqual([]);
+    expect(about(findings, "low-deck")).toEqual(EXTERIOR);
+  });
+
+  it("is open to the hall once the hall's old ceiling is gone, and shut off once the hall is", () => {
+    const m = phased("phase-new");
+    m.ok({ type: "create_ceiling", ceilings: [{ ceilingId: "clg", levelId: "L1", heightMm: 12 * FT, form: "flat", outline: box(0, 0, 60, 40) }] });
+    expect(about(check(m), "low-deck")).toEqual(UNROOMED);
+    demolish(m, ["clg"]);
+    expect(about(check(m), "low-deck")).toEqual([]);
+    // A deck over room b too, so no room but the hall is open to the roof.
+    slab(m, "next-deck", box(30, 10, 40, 20), 9);
+    expect(about(check(m), "low-deck")).toEqual([]);
+    demolish(m, ["hall"]);
+    expect(about(check(m), "low-deck")).toEqual(UNROOMED);
+  });
+
+  it("follows a phase change to the roof without a full check", () => {
+    const m = phased("phase-new");
+    const engine = new LintEngine(envelopeRules);
+    engine.build(m.head, []);
+    const before = m.head;
+    demolish(m, ["roof"]);
+    engine.advance(m.head, ["roof"]);
+    const after = engine.run({ box: null, documents: [], changed: ["roof"] }, { config: DEFAULT_LINT_CONFIG, previous: before });
+    expect(about(after.filter((f) => f.rule === RULE), "low-deck")).toEqual(EXTERIOR);
+  });
+
+  it("follows a change to the order of the phases without a full check", () => {
+    const m = hall();
+    roof(m);
+    slab(m, "low-deck", box(20, 10, 30, 20), 9);
+    m.ok({ type: "create_phase", phaseId: "phase-fitout", name: "Fit-out", after: "phase-new" });
+    m.ok({ type: "set_element_phases", ids: ["low-deck"], phaseCreated: "phase-fitout" });
+    demolish(m, ["roof"]);
+    const engine = new LintEngine(envelopeRules);
+    engine.build(m.head, []);
+    expect(about(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === RULE), "low-deck")).toEqual(EXTERIOR);
+    const before = m.head;
+    m.ok({ type: "update_phase", phaseId: "phase-fitout", after: "phase-existing" });
+    const changed = Object.keys(m.head.elements).filter((id) => m.head.elements[id] !== before.elements[id]);
+    engine.advance(m.head, changed);
+    engine.run({ box: null, documents: [], changed }, { config: DEFAULT_LINT_CONFIG, previous: before });
+    expect(about(engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === RULE), "low-deck")).toEqual([]);
+    // What a rerun after the edit covers: the rule must name the phases among what it reads.
+    expect(envelopeRules.find((r) => r.id === RULE)?.reads).toContain("organization");
+  });
+
+  it("is indoors under a temporary roof of its own phase only", () => {
+    const m = phased("phase-new");
+    m.ok({ type: "set_element_phases", ids: ["roof"], phaseCreated: "phase-new", phaseDemolished: "phase-new" });
+    expect(about(check(m), "low-deck")).toEqual([]);
+    m.ok({ type: "create_phase", phaseId: "phase-fitout", name: "Fit-out", after: "phase-new" });
+    m.ok({ type: "set_element_phases", ids: ["low-deck"], phaseCreated: "phase-fitout" });
+    expect(about(check(m), "low-deck")).toEqual(EXTERIOR);
+  });
+
+  it("is outdoors when it is demolished before the roof is built", () => {
+    const m = phased();
+    demolish(m, ["low-deck"]);
+    m.ok({ type: "set_element_phases", ids: ["roof"], phaseCreated: "phase-new" });
+    expect(about(check(m), "low-deck")).toEqual(EXTERIOR);
+  });
+
+  // Where rooms overlap the smallest is read, so a smaller demolished room must not hide the one that replaces it.
+  it.each([
+    ["the same outline", box(0, 0, 60, 40)],
+    ["a smaller one", box(1, 1, 59, 39)],
+    ["a larger one", box(-1, -1, 61, 41)],
+  ])("is open to the room that replaces the demolished hall in %s", (_, outline) => {
+    for (const oldFirst of [true, false]) {
+      const m = hall({ rooms: ["a", "b"] });
+      roof(m);
+      slab(m, "low-deck", box(20, 10, 30, 20), 9);
+      slab(m, "next-deck", box(30, 10, 40, 20), 9);
+      const old = { spaceId: "old-hall", levelId: "L1", number: "1", name: "Old hall", outline: box(0, 0, 60, 40) };
+      const next = { spaceId: "new-hall", levelId: "L1", number: "2", name: "New hall", outline };
+      for (const sp of oldFirst ? [old, next] : [next, old]) m.ok({ type: "create_space", spaces: [sp] });
+      m.ok({ type: "set_element_phases", ids: ["low-deck", "next-deck", "new-hall"], phaseCreated: "phase-new" });
+      demolish(m, ["old-hall"]);
+      expect(about(check(m), "low-deck")).toEqual([]);
+      m.ok({ type: "delete_elements", ids: ["new-hall"], policy: "disconnect" });
+      expect(about(check(m), "low-deck")).toEqual(UNROOMED);
+    }
+  });
+});
+
 describe("a wall and the doors in it", () => {
   /** One long room south of a wall. North of it, two rooms split by a partition that meets the wall at its middle. */
   function split(northRooms: readonly string[] = ["west", "east"]): Log {
