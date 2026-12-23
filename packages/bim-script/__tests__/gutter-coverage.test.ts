@@ -268,3 +268,29 @@ it.each([
   hang(roof, 0, change(trough(1000, 3000)));
   expect(await check({ ...roof.spec, gutterIds: ["hung"], rim }, { all: true }, roof.m.head)).toMatchObject(unknown);
 });
+
+const floorPlate = (from: number, to: number): Geometry[number] => ({ kind: "box", center: [(from + to) / 2, 0, 1], size: [to - from, 180, 2] });
+
+it.each([
+  ["a 1 m hole evened out by overlapping plates", [floorPlate(-1000, 1500), floorPlate(500, 1500), floorPlate(2500, 3000)]],
+  ["a slot no larger than the outlet, but away from it", [floorPlate(-1000, 2000), floorPlate(2025, 3000)]],
+])("withholds a verdict for a trough floor with %s", async (_, floor) => {
+  const walls = trough(1000, 3000).filter(s => s.kind === "box");
+  const roof = turned(0);
+  hang(roof, 0, [...walls, ...floor]);
+  hang(roof, 0, [...walls, floorPlate(-1000, 1000), floorPlate(1000, 3000)], -90, "tiled");
+  const read = (id: string) => check({ ...roof.spec, gutterIds: [id], rim }, { all: true }, roof.m.head);
+  expect(await read("hung")).toMatchObject(unknown);
+  expect(await read("tiled")).toMatchObject({ status: "pass", uncovered: [] });
+});
+
+it.each([1.5, 30, 61])("takes an exclusion to the designed end of an eave turned %s degrees and read back from the model", async deg => {
+  const roof = turned(deg);
+  hang(roof, deg, trough(1000, 2000));
+  const [a, b] = asRoof(roof.m.head.elements.roof as BimElement)?.outline ?? [];
+  if (!a || !b) throw new Error("Missing roof corner");
+  const spec = { ...roof.spec, eave: { start: point(a.x, a.y), end: point(b.x, b.y) }, gutterIds: ["hung"], rim };
+  const read = (to: number) => check({ ...spec, exclusions: [interval(3000, to)] }, { all: true }, roof.m.head);
+  expect(await read(4000)).toMatchObject({ status: "pass" });
+  expect(await read(4000.01)).toMatchObject(unknown);
+});

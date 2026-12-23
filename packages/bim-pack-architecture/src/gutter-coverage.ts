@@ -139,12 +139,12 @@ function plateRim(def: PartTypeDefinition, values: Parameters<typeof resolveGeom
   const plates = resolveGeometry(def, values).flatMap(body => {
     if (body.kind === "box") {
       const [x, y, z] = body.center, [dx, dy, dz] = body.size;
-      return [{ box: true, x0: x - dx / 2, x1: x + dx / 2, y0: y - dy / 2, y1: y + dy / 2, z0: z - dz / 2, z1: z + dz / 2, area: dx * dy }];
+      return [{ box: true, x0: x - dx / 2, x1: x + dx / 2, y0: y - dy / 2, y1: y + dy / 2, z0: z - dz / 2, z1: z + dz / 2, area: dx * dy, corners: [] }];
     }
     if (body.kind !== "extrusion") return [];
     const xs = body.profile.map(p => p.x), ys = body.profile.map(p => p.y);
     return [{ box: false, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys),
-      z0: body.z, z1: body.z + body.height, area: Math.abs(signedPolygonArea(body.profile)) }];
+      z0: body.z, z1: body.z + body.height, area: Math.abs(signedPolygonArea(body.profile)), corners: body.profile }];
   });
   if (plates.length !== def.geometry.length || !plates.every(p => p.x1 - p.x0 > EPS && p.y1 - p.y0 > EPS && p.z1 - p.z0 > EPS)) return;
   const same = (p: number, q: number) => Math.abs(p - q) <= EPS;
@@ -159,9 +159,20 @@ function plateRim(def: PartTypeDefinition, values: Parameters<typeof resolveGeom
       p.y0 >= left.y1 - EPS && p.y1 <= right.y0 + EPS)) return;
   if (!floor.length || !floor.every(p => same(p.z1, left.z0))) return;
   const y0 = Math.min(...floor.map(p => p.y0)), y1 = Math.max(...floor.map(p => p.y1));
-  const open = (x1 - x0) * (y1 - y0) - floor.reduce((n, p) => n + p.area, 0);
-  const outlets = (Array.isArray(def.connectors) ? def.connectors : []).reduce((n, c) =>
-    c.shape === "round" && c.direction?.[2] === -1 && typeof c.diameter === "number" ? n + Math.PI * (c.diameter / 2) ** 2 : n, 0);
+  const whole = (x1 - x0) * (y1 - y0), open = whole - floor.reduce((n, p) => n + p.area, 0);
+  const drains = (Array.isArray(def.connectors) ? def.connectors : []).flatMap(c => {
+    const [x, y] = c.position ?? [];
+    return c.shape === "round" && c.direction?.[2] === -1 && typeof c.diameter === "number" && typeof x === "number" && typeof y === "number"
+      ? [{ x, y, r: c.diameter / 2 }] : [];
+  });
+  const outlets = drains.reduce((n, d) => n + Math.PI * d.r ** 2, 0);
+  // Area alone can't place an opening. The plates' rectangles must tile the
+  // floor, and a plate may leave its rectangle only inside a round outlet.
+  const apart = floor.every((p, i) => floor.slice(i + 1).every(q =>
+    p.x1 <= q.x0 + EPS || q.x1 <= p.x0 + EPS || p.y1 <= q.y0 + EPS || q.y1 <= p.y0 + EPS));
+  const tiled = Math.abs(whole - floor.reduce((n, p) => n + (p.x1 - p.x0) * (p.y1 - p.y0), 0)) <= 1;
+  if (!apart || !tiled || !floor.every(p => p.corners.every(c => drains.some(d => distance(c, d) <= d.r + EPS) ||
+      ((same(c.x, p.x0) || same(c.x, p.x1)) && (same(c.y, p.y0) || same(c.y, p.y1)))))) return;
   if (!same(Math.min(...floor.map(p => p.x0)), x0) || !same(Math.max(...floor.map(p => p.x1)), x1) ||
       y0 > left.y1 + EPS || y1 < right.y0 - EPS || open < -1 || open > outlets + 1) return; // Areas to 1 mm2.
   const y = (left.y1 + right.y0) / 2;
@@ -196,15 +207,15 @@ export function checkGutterCoverage(elements: Elements, spec: GutterCoverageSpec
   const { a, dir, outward, total, z } = edge;
 
   const exclusions = spec.exclusions === undefined ? [] : spec.exclusions;
-  if (!Array.isArray(exclusions) || exclusions.length > 64) return unknown("Give at most 64 exclusion intervals.");
+  if ((spec.exclusions !== undefined && !Array.isArray(spec.exclusions)) || exclusions.length > 64) return unknown("Give at most 64 exclusion intervals.");
   const excluded: Span[] = [];
   for (const interval of exclusions) {
     const from = mm(interval?.from), to = mm(interval?.to);
-    if (!(from >= 0 && from < total && to > from && to <= total + EPS)) return unknown("Give increasing exclusion distances within the eave, measured from its start.");
+    if (!(from >= 0 && from < total && to > from && to <= total + JOIN)) return unknown("Give increasing exclusion distances within the eave, measured from its start.");
     excluded.push({ from, to: Math.min(total, to) });
   }
 
-  const gutterIds = [...new Set(spec.gutterIds)].sort();
+  const gutterIds = [...new Set<string>(spec.gutterIds)].sort();
   const ignoredGutterIds: string[] = [];
   const pieces: Span[] = [];
   for (const id of gutterIds) {
