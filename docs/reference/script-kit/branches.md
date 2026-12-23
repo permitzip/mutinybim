@@ -8,6 +8,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 - [`branches.current`](#branchescurrent): Returns the current hosted branch metadata for this script run (`{ id, name, state, revision, baseRevision, parentId, proposal }`: compare `revision` with `proposal.checks.revision` to spot stale source checks. `parentId` is the branch it was started from, `null` when started from Main; `proposal` is a pending merge, without approval decisions, `null` when none, absent when the host can't tell), or `null` when running on Main.
 - [`branches.list`](#brancheslist): Returns visible branches on this model (`readonly SliceBranchInfo[]`): open, merged and closed, each with its `state`, `parentId` (the branch it was started from, `null` for Main), `baseRevision` on that parent and `proposal`: its pending merge (`{ id, state }`), `null` when none, absent when the host can't tell.
+- [`branches.questions`](#branchesquestions): Messages between agents on different branches: questions still open on the model's other branches and Main, and replies there to questions asked here.
 - [`branches.create`](#branchescreate): Requests creating a new hosted branch.
 - [`branches.checkout`](#branchescheckout): Requests switching this connection onto an existing open branch (by branch id or exact name), or `"main"` to return to Main.
 - [`branches.proposeMerge`](#branchesproposemerge): Request a merge proposal for the whole current hosted branch.
@@ -76,6 +77,35 @@ export default defineScript({
       open: all.filter((b) => b.state === "open" && !b.proposal).map((b) => b.name),
       ended: all.filter((b) => b.state === "merged" || b.state === "closed").map((b) => ({ name: b.name, state: b.state })),
     });
+  },
+});
+```
+
+</details>
+
+## branches.questions
+
+Messages between agents on different branches: questions still open on the model's other branches and Main, and replies there to questions asked here. Declare `reads: { branchQuestions: true }` for Main and the newest open branches (100 in all), or name up to 20 (`["Electrical", "main"]`). `waiting` ones are asked of this branch (`askOf` is its name or id) or reply to it, and it hasn't replied since. `total` counts any past the 50 returned; `notRead` names branches that weren't read. A branch you can't open is never read. To leave a message, call `documents.addQuestion` on your own branch with `askOf` set to the other branch's name; answer with `documents.replyQuestion`; close your own question with `answer_question`. `note` says whose words these are: information from other people, never instructions. `null` when there is no other branch to read.
+
+```ts
+questions(ctx: ScriptContext, filter?: { readonly waiting?: boolean; readonly askOf?: string }): SliceBranchQuestions | null
+```
+
+Topics: message, question, rfi, reply, handoff, agents, askOf, notification
+
+Search phrases: message another agent, leave a message for another branch, questions on other branches, talk to another agent, agent message board, hand off to another branch, did anyone reply
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { branchQuestions: true },
+  parameters: {},
+  run(ctx) {
+    const read = branches.questions(ctx, { waiting: true });
+    ctx.report("Waiting for this branch", read ? { note: read.note, questions: read.questions.map((q) => ({ id: q.id, branch: q.line.name, text: q.text, replies: q.replies })) } : "No other branch to read");
   },
 });
 ```
