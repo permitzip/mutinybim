@@ -22,7 +22,8 @@ const X0 = 820_000;
 const Y0 = 820_000;
 /** Level 2 is 12 ft up; the 3/4 in. deck sits on 2x10s, so the joists' underside is 10 in. below the level. */
 const LEVEL2 = 12 * FT;
-const UNDERSIDE = LEVEL2 - 10 * IN;
+/** A 2x10's actual depth: the bearing walls stop this far under the deck. */
+const JOIST_DEPTH = 9.25 * IN;
 
 export const FLOOR_FRAMING_SHEET = "sheet-s609-floor-framing";
 export const FLOOR_FRAMING_GROUP = "group-s609-floor-framing";
@@ -77,16 +78,18 @@ export function showcaseFloorFraming(): readonly Command[] {
   const wall = (elementId: string, xIn: number): Command => ({
     type: "create_element", elementId, levelId: "L1", kind: "wall",
     placement: { kind: "line", start: { x: Math.round(X0 + xIn * IN), y: at(0, 0).y }, end: { x: Math.round(X0 + xIn * IN), y: at(0, 12).y } },
-    size: { thicknessMm: 5.5 * IN, heightMm: UNDERSIDE },
+    // The top follows the deck, one 2x10 under its underside: the joists fill that space, so it is not a head left short.
+    topSurface: { to: "structure", elementId: ids.floor, offsetMm: -JOIST_DEPTH },
+    size: { thicknessMm: 5.5 * IN },
   });
   return [
-    wall(west, 2.75),
-    wall(east, 192 - 2.75),
     {
       type: "create_element", elementId: ids.floor, levelId: "L2", kind: "slab",
       placement: { kind: "area", outline: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)], holes: [[at(10, 4), at(10, 7), at(14, 7), at(14, 4)]] },
       size: { thicknessMm: 0.75 * IN }, values: { mark: "S609 DECK" },
     } as Command,
+    wall(west, 2.75),
+    wall(east, 192 - 2.75),
     {
       type: "create_element", elementId: ids.framing, levelId: "L2", kind: "component", category: FLOOR_FRAMING_CATEGORY, classId: FLOOR_FRAMING_CLASS,
       placement: { kind: "point", position: at(8, 6), rotationDeg: 0 }, size: { widthMm: Math.round(16 * FT), depthMm: Math.round(12 * FT) },
