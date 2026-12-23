@@ -1,8 +1,21 @@
-import { mount } from "../shell.tsx";
+import { mount, renderPeople } from "../shell.tsx";
 import { setupBanner } from "./banner.js";
 import { api } from "./api.js";
 
+import { inspectBuilding, LIMIT, publishFile, receiveFile } from "./building.js";
+import { connections } from "./peers.js";
+const $ = (q) => document.querySelector(q);
+let room = location.hash.slice(1);
+
 mount();
+// Read the invite before creating a WebGL context. Software rendering can
+// block the main thread long enough to time out even a local HTTP response.
+let preview, previewError;
+try {
+  preview = room ? await api("info", { room }) : await api("config", {});
+} catch (error) {
+  previewError = error;
+}
 let graphics = true;
 const { enter, clearBuilding, prepareBuilding, installBuilding, updateBanner } = await import(
   "./world.js"
@@ -22,10 +35,6 @@ const { enter, clearBuilding, prepareBuilding, installBuilding, updateBanner } =
     updateBanner: unavailable,
   };
 });
-import { inspectBuilding, LIMIT, publishFile, receiveFile } from "./building.js";
-import { connections } from "./peers.js";
-const $ = (q) => document.querySelector(q);
-let room = location.hash.slice(1);
 let host;
 try {
   if (room) host = sessionStorage.getItem("host." + room);
@@ -62,28 +71,32 @@ if (room) {
   $("#intro").textContent =
     "Enter as an avatar. Everyone can see your name and movement. Voice is shared across the room.";
 }
-$("#go").disabled = true;
-try {
+if (preview) {
   if (room) {
-    const info = await api("info", { room });
-    banner.show(info.banner);
-    if (graphics && info.stage !== "lobby")
+    banner.show(preview.banner);
+    if (graphics && preview.stage !== "lobby")
       $("#intro").textContent =
-        info.stage === "studio"
+        preview.stage === "studio"
           ? "Everyone is in Northline Studio. Join them in the sample building."
           : "Join directly in the shared building. You’ll receive the full model file from the host.";
   } else {
-    const config = await api("config", {});
-    $("#host-code").hidden = !config.requireCode;
-    $("#code").required = config.requireCode;
+    $("#host-code").hidden = !preview.requireCode;
+    $("#code").required = preview.requireCode;
   }
   $("#go").disabled = false;
-} catch (err) {
+} else {
+  const err = previewError;
   $("#error").hidden = false;
   $("#error").textContent = err.message;
   const retry = document.createElement("a");
-  retry.href = "/";
-  retry.textContent = "Return to start";
+  const expired = err.status === 410 || err.status === 400;
+  retry.href = expired ? "/" : location.href;
+  retry.textContent = expired ? "Return to start" : "Try again";
+  if (!expired)
+    retry.onclick = (e) => {
+      e.preventDefault();
+      location.reload();
+    };
   $("#error").append(retry);
 }
 if (!graphics) {
@@ -100,12 +113,20 @@ function note(text) {
   clearTimeout(tipTimer);
   tipTimer = setTimeout(() => (el.hidden = true), 4600);
 }
+let unread = 0;
+const receivedChat = new Set();
+const locations = new Map();
 function panel(id = "", title = "") {
   $("#panel").hidden = !id;
   $("#panel h2").textContent = title;
   for (const section of document.querySelectorAll("aside section")) section.hidden = section.id !== id;
   if (!id) canvas.focus();
-  else if (id === "messages") $("#draft").focus();
+  else if (id === "messages") {
+    unread = 0;
+    $("#unread").hidden = true;
+    $("#history").scrollTop = $("#history").scrollHeight;
+    $("#draft").focus();
+  } else if (id === "list") list();
 }
 function screen(id, stream, who) {
   if (!stream && sharing !== id) return;
@@ -124,43 +145,60 @@ function message(user, text) {
   list.append(row);
   list.scrollTop = list.scrollHeight;
   if (list.children.length > 120) list.firstChild.remove();
-  if ($("#messages").hidden || $("#panel").hidden) note(user + " · " + text.slice(0, 90));
+  if ($("#messages").hidden || $("#panel").hidden) {
+    $("#unread").hidden = false;
+    $("#unread").textContent = String(++unread);
+    note(user + " · " + text.slice(0, 90));
+  }
+}
+function visit(id) {
+  const peer = people.find((p) => p.id === id);
+  const target = locations.get(id);
+  if (!peer || !target || loading || !graphics || !world.goTo(target)) {
+    return note("No clear landing nearby. Ask them to stand on an open floor and try again.");
+  }
+  panel();
+  note("You’re next to " + peer.name + ".");
 }
 function list() {
-  const active = people.filter((p) => rtc.connected(p.id)).length;
+  const linked = people.filter((p) => rtc.connected(p.id)).length;
+  const failed = people.some((p) => rtc.state(p.id) === "failed");
   $("#count").textContent = people.length + 1 + " here";
-  $("#myrole").textContent = [
-    me.isHost ? "Host" : "Guest",
-    rtc.muted() ? "Muted" : "Mic on",
-    people.length
-      ? active === people.length
-        ? "Connected"
-        : people.some((p) => rtc.state(p.id) === "failed")
-          ? "Walk only"
-          : "Connecting"
-      : "",
-  ]
+  $("#people").setAttribute("aria-label", "People and locations, " + $("#count").textContent);
+  const voice = !people.length
+    ? ""
+    : linked === people.length
+      ? "Connected"
+      : failed
+        ? "Check connections"
+        : "Connecting";
+  $("#myrole").textContent = [me.isHost ? "Host" : "Guest", rtc.muted() ? "Muted" : "Mic on", voice]
     .filter(Boolean)
     .join(" · ");
+  $("#chat-route").textContent = !people.length
+    ? "Invite someone to start chatting."
+    : linked === people.length
+      ? "Direct chat. If a connection drops, messages can pass through the meeting server."
+      : "The meeting server relays messages to anyone without a direct connection.";
+  if ($("#panel").hidden || $("#list").hidden) return;
+  $("#alone").hidden = !!people.length;
+  $("#reconnect").hidden = !failed;
   const rows = [{ id: me.id, name: name + " (you)", muted: rtc.muted() }, ...people];
-  $("#list").replaceChildren(
-    ...rows.map((p) => {
-      const row = document.createElement("div"),
-        label = document.createElement("b"),
-        status = document.createElement("small");
-      row.className = "row";
-      label.textContent = p.name;
-      status.textContent =
+  renderPeople(
+    rows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      status:
         p.id !== me.id && !rtc.connected(p.id)
           ? rtc.state(p.id) === "failed"
             ? "Voice unavailable"
             : "Connecting"
           : p.muted
             ? "Muted"
-            : "Mic on";
-      row.append(label, status);
-      return row;
-    }),
+            : "Mic on",
+      canVisit: graphics && !loading && locations.has(p.id),
+    })),
+    visit,
   );
 }
 function micUI() {
@@ -180,6 +218,7 @@ function receive(id, pose, place) {
     )
   )
     return;
+  locations.set(id, pose);
   world.receive(id, { id, name: p.name, pose });
 }
 function walk(place) {
@@ -198,6 +237,7 @@ function walk(place) {
   });
 }
 function move(place) {
+  locations.clear();
   stage = place;
   loading = false;
   requestedAt = 0;
@@ -295,6 +335,8 @@ function getBuilding(id, channel) {
 }
 const details = () => ({ room, id: me.id, ticket: me.ticket });
 function queue(packet) {
+  if (packet.data.sdp?.length > 18400 || new TextEncoder().encode(JSON.stringify(packet)).length >= 23 * 1024)
+    return note("Voice setup was too large. You can still walk and chat.");
   awaiting.push(packet);
   if (!syncing) {
     clearTimeout(timer);
@@ -304,12 +346,14 @@ function queue(packet) {
 async function sync() {
   if (!live || syncing) return;
   syncing = true;
-  let batch = [],
-    size = 0;
-  while (awaiting.length && batch.length < 12 && size + JSON.stringify(awaiting[0]).length < 18400) {
-    const packet = awaiting.shift();
-    size += JSON.stringify(packet).length;
-    batch.push(packet);
+  const batch = [];
+  // Leave 1 KiB of the 24 KiB request for the ticket, ack and current pose.
+  let size = 0;
+  while (awaiting.length && batch.length < 12) {
+    const bytes = new TextEncoder().encode(JSON.stringify(awaiting[0])).length + 1;
+    if (size + bytes > 23 * 1024) break;
+    size += bytes;
+    batch.push(awaiting.shift());
   }
   try {
     const result = await api("sync", {
@@ -326,18 +370,32 @@ async function sync() {
       move(result.stage);
       note("Everyone moved to " + $("#place").textContent);
     }
-    for (const old of people) if (!result.peers.some((p) => old.id === p.id)) world.receive(old.id, null);
+    for (const old of people) {
+      if (!result.peers.some((p) => old.id === p.id)) {
+        world.receive(old.id, null);
+        locations.delete(old.id);
+      }
+    }
     for (const p of result.peers)
       if (!people.some((old) => old.id === p.id)) note(p.name + " joined the meeting");
     people = result.peers;
     rtc.update(people);
     requestBuilding();
     for (const p of people) if (p.pose && (!rtc.connected(p.id) || loading)) receive(p.id, p.pose, stage);
+    if (result.chatSkipped) note("Some messages could not be delivered. Try again in a moment.");
     for (const signal of result.signals) {
       try {
-        await rtc.receive(signal);
+        if (signal.payload.type === "chat") {
+          const sender = people.find((p) => p.id === signal.sender);
+          const key = signal.sender + "/" + (signal.payload.messageId ?? signal.id);
+          if (sender && !receivedChat.has(key)) {
+            receivedChat.add(key);
+            if (receivedChat.size > 256) receivedChat.delete(receivedChat.values().next().value);
+            message(sender.name, signal.payload.text);
+          }
+        } else await rtc.receive(signal);
       } catch {
-        note("Couldn’t connect voice. Rejoin or use your usual call for audio.");
+        note("Couldn’t connect voice. Open People to retry.");
       }
       ack = signal.id;
     }
@@ -499,6 +557,10 @@ $("#invite").onclick = async () => {
   }
 };
 $("#people").onclick = () => panel("list", "In this meeting");
+$("#retry").onclick = () => {
+  if (rtc.retry()) note("Reconnecting voice and shared content…");
+  list();
+};
 $("#mic").onclick = toggleMic;
 $("#listen").onclick = () => {
   $("#listen").hidden = true;
@@ -509,8 +571,12 @@ $("#send").onsubmit = (e) => {
   e.preventDefault();
   const chat = $("#draft").value.trim();
   if (!chat) return;
-  if (!people.some((p) => rtc.connected(p.id))) return note("Waiting for another person to connect.");
-  rtc.send({ chat });
+  if (!people.length) return note("Waiting for another person to join.");
+  if (awaiting.length > 32) return note("Chat is catching up. Try again in a moment.");
+  const messageId = crypto.randomUUID();
+  const direct = rtc.send({ chat });
+  for (const p of people)
+    if (!direct.has(p.id)) queue({ to: p.id, data: { type: "chat", messageId, text: chat } });
   message("You", chat);
   $("#draft").value = "";
 };

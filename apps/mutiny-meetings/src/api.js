@@ -30,11 +30,22 @@ const responses = {
     peers: z.array(
       z.looseObject({ id: z.uuid(), name: z.string(), muted: z.boolean(), pose: pose.nullable() }),
     ),
+    chatSkipped: z.boolean().optional(),
     signals: z.array(
       z.looseObject({
         id: z.int(),
         sender: z.uuid(),
-        payload: z.looseObject({ type: z.enum(["offer", "answer", "ice"]) }),
+        payload: z.union([
+          z.looseObject({
+            type: z.literal("chat"),
+            text: z.string().max(300),
+            messageId: z.uuid().optional(),
+          }),
+          z.looseObject({
+            type: z.enum(["offer", "answer", "ice", "retry"]),
+            generation: z.int().nonnegative().optional(),
+          }),
+        ]),
       }),
     ),
   }),

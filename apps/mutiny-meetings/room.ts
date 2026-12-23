@@ -24,13 +24,21 @@ const pose = z.object({
 });
 // Only carry known signaling fields to another browser. The sender is
 // supplied by the server after validating the connection ticket.
+const generation = z.int().nonnegative().optional();
 const signal = z.object({
   to: z.uuid(),
   data: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("offer"), sdp: z.string().max(18_400) }),
-    z.object({ type: z.literal("answer"), sdp: z.string().max(18_400) }),
+    z.object({
+      type: z.literal("chat"),
+      text: z.string().trim().min(1).max(300),
+      messageId: z.uuid().optional(),
+    }),
+    z.object({ type: z.literal("retry"), generation }),
+    z.object({ type: z.literal("offer"), generation, sdp: z.string().max(18_400) }),
+    z.object({ type: z.literal("answer"), generation, sdp: z.string().max(18_400) }),
     z.object({
       type: z.literal("ice"),
+      generation,
       candidate: z.object({
         candidate: z.string().max(2048),
         sdpMid: z.string().max(128).nullish(),
@@ -74,6 +82,7 @@ type Person = {
   pose: z.infer<typeof pose> | null;
   muted: boolean;
   seen: number;
+  chatSent: Map<string, number[]>;
 };
 type Signal = {
   id: number;
@@ -115,6 +124,9 @@ function move(room: Room, stage: string) {
 function prune(room: Room, now: number, remove?: string) {
   room.people = room.people.filter((person) => person.id !== remove && now - person.seen < 45_000);
   const active = new Set(room.people.map((person) => person.id));
+  for (const person of room.people) {
+    for (const id of person.chatSent.keys()) if (!active.has(id)) person.chatSent.delete(id);
+  }
   room.signals = room.signals.filter(
     (s) => now - s.sent < 30_000 && active.has(s.sender) && active.has(s.recipient),
   );
@@ -129,16 +141,46 @@ function sync(
   now: number,
 ) {
   const pending = room.signals.filter((s) => s.recipient !== me.id || s.id > input.ack);
-  const outgoing = pending.filter((s) => s.sender === me.id);
+  const outgoing = pending.filter((s) => s.sender === me.id && s.payload.type !== "chat");
+  const chatSent = new Map(me.chatSent);
   let count = outgoing.length;
   let bytes = outgoing.reduce((total, s) => total + s.bytes, 0);
-  for (const { to, data } of input.signals) {
-    if (to === me.id || !room.people.some((p) => p.id === to)) continue;
+  let chatSkipped = false;
+  // Allocate IDs to negotiation packets first. Preserve relative order within
+  // each stream and never reorder an existing queue (acks are cumulative).
+  const batch = [
+    ...input.signals.filter((s) => s.data.type !== "chat"),
+    ...input.signals.filter((s) => s.data.type === "chat"),
+  ];
+  for (const { to, data } of batch) {
+    if (to === me.id || !room.people.some((p) => p.id === to)) {
+      if (data.type === "chat") chatSkipped = true;
+      continue;
+    }
     const size = Buffer.byteLength(JSON.stringify(data));
-    bytes += size;
-    // Per-sender caps keep one stalled peer from filling the room's entire queue.
-    if (++count > 128 || bytes > 131_072)
-      throw new MeetingError(429, "Too many pending connection messages.");
+    if (data.type === "chat") {
+      // Chat is best effort. A full room can put at most 7 × 3 chats in one
+      // inbox, leaving space for WebRTC negotiation in every 24-packet poll.
+      const recent = (chatSent.get(to) ?? []).filter((time) => now - time < 2_000);
+      const waiting = pending.filter(
+        (s) => s.sender === me.id && s.recipient === to && s.payload.type === "chat",
+      );
+      if (
+        data.messageId &&
+        waiting.some((s) => s.payload.type === "chat" && s.payload.messageId === data.messageId)
+      )
+        continue;
+      if (waiting.length >= 3 || recent.length >= 4) {
+        chatSkipped = true;
+        continue;
+      }
+      chatSent.set(to, [...recent, now]);
+    } else {
+      bytes += size;
+      // Per-sender caps keep one stalled peer from filling the room's entire queue.
+      if (++count > 128 || bytes > 131_072)
+        throw new MeetingError(429, "Too many pending connection messages.");
+    }
     pending.push({
       id: ++room.sequence,
       sender: me.id,
@@ -149,11 +191,13 @@ function sync(
     });
   }
   room.signals = pending;
+  me.chatSent = chatSent;
   me.seen = now;
   me.muted = input.muted;
   me.pose = input.stage === room.stage ? input.pose : null;
   return {
     stage: room.stage,
+    ...(chatSkipped && { chatSkipped: true }),
     peers: room.people
       .filter((p) => p.id !== me.id && now - p.seen < 16_000)
       .map(({ id, name, pose, muted }) => ({ id, name, pose, muted })),
@@ -216,7 +260,17 @@ export function createRooms(clock = Date.now) {
       while (room.people.some((p) => p.slot === slot)) slot++;
       const id = randomUUID();
       const ticket = randomUUID();
-      room.people.push({ id, ticket, slot, isHost, name: input.name, seen: now, muted: true, pose: null });
+      room.people.push({
+        id,
+        ticket,
+        slot,
+        isHost,
+        name: input.name,
+        seen: now,
+        muted: true,
+        pose: null,
+        chatSent: new Map(),
+      });
       return { id, ticket, slot, isHost, stage: room.stage, banner: room.banner, expires: room.expires };
     }
 

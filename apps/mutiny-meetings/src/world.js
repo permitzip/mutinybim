@@ -3,6 +3,7 @@ import { GameWalkController, WalkTogether } from "@permitzip/bim-viewer-3d/game-
 import { scene, cam, ren, soft, shell, out, ceiling, services } from "./studio.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { pavilion, setBanner } from "./lounge.js";
+import { goToPeer } from "./rendezvous.js";
 
 export { setBanner };
 export function updateBanner(banner) {
@@ -137,6 +138,7 @@ export function enter(place, slotNo, events) {
     },
     () => {},
   );
+  const activeRoster = roster;
   roster.group.visible = true;
   walk.invalidateColliders();
   const resume = () => {
@@ -160,6 +162,12 @@ export function enter(place, slotNo, events) {
   return {
     resume,
     pose: () => walk.pose(),
+    goTo(pose) {
+      if (roster !== activeRoster || !goToPeer(walk, cam, pose)) return false;
+      dirty = true;
+      canvas.focus({ preventScroll: true });
+      return true;
+    },
     receive: (id, other) => {
       roster.receive(id, other);
       dirty = true;

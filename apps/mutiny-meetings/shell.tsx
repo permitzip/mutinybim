@@ -41,7 +41,7 @@ export function mount() {
           </div>
           <div className="spacer"></div>
           <div className="actions" hidden>
-            <Button id="people">
+            <Button id="people" title="People and locations">
               <Users />
               <span id="count">1 here</span>
             </Button>
@@ -100,7 +100,7 @@ export function mount() {
                 <label htmlFor="code">Host code</label>
                 <Input id="code" type="password" autoComplete="off" maxLength={256} />
               </div>
-              <Button id="go" className="primary" type="submit">
+              <Button id="go" className="primary" type="submit" disabled>
                 Start meeting
               </Button>
               <small id="privacy">
@@ -153,6 +153,7 @@ export function mount() {
               <Button id="chat">
                 <MessageSquare />
                 <span>Chat</span>
+                <b id="unread" hidden aria-live="polite" />
               </Button>
               <Button id="leave" className="danger">
                 <PhoneOff />
@@ -172,9 +173,21 @@ export function mount() {
                   <X />
                 </Button>
               </div>
-              <section id="list" hidden></section>
+              <section id="list" hidden>
+                <div id="attendees" />
+                <p id="alone" hidden>
+                  Copy the invite link to bring someone into this room.
+                </p>
+                <div id="reconnect" hidden>
+                  <p>Voice or sharing unavailable. You can still walk and chat.</p>
+                  <Button id="retry" className="soft">
+                    Retry connection
+                  </Button>
+                </div>
+              </section>
               <section id="messages" hidden>
-                <div id="history"></div>
+                <small id="chat-route"></small>
+                <div id="history" role="log" aria-label="Meeting messages"></div>
                 <form id="send">
                   <Input
                     id="draft"
@@ -230,5 +243,35 @@ export function mount() {
         </main>
       </>,
     ),
+  );
+}
+
+type Attendee = {
+  id: string;
+  name: string;
+  status: string;
+  canVisit: boolean;
+};
+let roster: ReturnType<typeof createRoot> | undefined;
+
+// Keep the participant buttons mounted across position updates, including keyboard focus.
+export function renderPeople(rows: Attendee[], visit: (id: string) => void) {
+  roster ??= createRoot(document.getElementById("attendees")!);
+  roster.render(
+    <>
+      {rows.map((person) => (
+        <div className="row" key={person.id}>
+          <div>
+            <b>{person.name}</b>
+            <small>{person.status}</small>
+          </div>
+          {person.canVisit && (
+            <Button className="soft" aria-label={"Go to " + person.name} onClick={() => visit(person.id)}>
+              <MapPin /> Go to
+            </Button>
+          )}
+        </div>
+      ))}
+    </>,
   );
 }

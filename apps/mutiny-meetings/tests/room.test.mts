@@ -155,3 +155,105 @@ test("per-sender queue budget and the room limit release on expiry", () => {
   advance(7_200_000);
   post("create", {});
 });
+
+test("fallback chat is directed, attributed to the ticket, and removed on acknowledgement or timeout", () => {
+  const { join, sync, advance } = fixture();
+  const a = join("Sender"),
+    b = join("Recipient"),
+    c = join("Other");
+  const send = (text: string) =>
+    sync(a, {
+      signals: [{ to: b.id, sender: c.id, data: { type: "chat", text, sender: c.id, name: "Other" } }],
+    });
+  assert.throws(() => send("  "), status(400));
+  assert.throws(() => send("x".repeat(301)), status(400));
+  const text = "x".repeat(300);
+  send(text);
+  assert.deepEqual(sync(c).signals, []);
+  assert.deepEqual(sync(a).signals, []);
+  const inbox = sync(b).signals;
+  assert.deepEqual(inbox, [{ id: 1, sender: a.id, payload: { type: "chat", text } }]);
+  assert.deepEqual(sync(b).signals, inbox);
+  assert.deepEqual(sync(b, { ack: 1 }).signals, []);
+  assert.deepEqual(sync(b).signals, []);
+  send("No replay after expiry");
+  advance(30_000);
+  assert.deepEqual(sync(b).signals, []);
+});
+
+test("chat bursts never starve signaling, including in an eight-person room", () => {
+  const { join, sync, advance } = fixture();
+  const recipient = join();
+  const senders = Array.from({ length: 7 }, () => join());
+  const first = senders[0];
+  assert.ok(first);
+  const chat = { to: recipient.id, data: { type: "chat", text: "hello" } };
+  for (const sender of senders) sync(sender, { signals: Array(12).fill(chat) });
+  const retry = { type: "retry", generation: 2 };
+  assert.equal(sync(first, { signals: [chat, { to: recipient.id, data: retry }] }).chatSkipped, true);
+  const inbox = sync(recipient).signals;
+  assert.equal(inbox.length, 22);
+  assert.deepEqual(inbox.at(-1)?.payload, retry);
+  sync(recipient, { ack: 22 });
+  // The rate limit is independent of acknowledgements.
+  assert.equal(sync(first, { signals: Array(5).fill(chat) }).chatSkipped, true);
+  assert.equal(sync(recipient).signals.length, 1);
+  advance(2_000);
+  sync(first, { signals: [chat] });
+  assert.equal(sync(recipient).signals.length, 2);
+});
+
+test("connection retry and generation fields survive forwarding, invalid generations are rejected", () => {
+  const { join, sync } = fixture();
+  const a = join(),
+    b = join();
+  const messages = [
+    { type: "retry", generation: 1 },
+    { type: "offer", generation: 2, sdp: "offer" },
+    { type: "answer", generation: 2, sdp: "answer" },
+    { type: "ice", generation: 2, candidate: { candidate: "ice" } },
+  ];
+  for (const data of messages) {
+    assert.throws(() => sync(a, { signals: [{ to: b.id, data: { ...data, generation: -1 } }] }), status(400));
+  }
+  sync(a, { signals: messages.map((data) => ({ to: b.id, data })) });
+  assert.deepEqual(
+    sync(b).signals.map((packet) => packet.payload),
+    messages,
+  );
+});
+
+test("queued chat retries are deduplicated per sender and recipient, with negotiation first", () => {
+  const { join, sync, post } = fixture();
+  const a = join(),
+    b = join(),
+    c = join();
+  const messageId = "11111111-2222-4333-b444-555555555555";
+  const data = { type: "chat", text: "Lobby", messageId };
+  const chat = { to: b.id, data };
+  const retry = { type: "retry" };
+  assert.throws(
+    () => sync(a, { signals: [{ to: b.id, data: { ...data, messageId: "invalid" } }] }),
+    status(400),
+  );
+  assert.equal(
+    sync(a, { signals: [chat, { to: b.id, data: retry }, { to: c.id, data }] }).chatSkipped,
+    undefined,
+  );
+  assert.equal(sync(a, { signals: [chat] }).chatSkipped, undefined);
+  sync(c, { signals: [chat] });
+  assert.deepEqual(
+    sync(b).signals.map(({ sender, payload }) => [sender, payload]),
+    [
+      [a.id, retry],
+      [a.id, data],
+      [c.id, data],
+    ],
+  );
+  assert.deepEqual(
+    sync(c).signals.map((s) => s.payload),
+    [data],
+  );
+  post("leave", b);
+  assert.equal(sync(a, { signals: [chat] }).chatSkipped, true);
+});

@@ -17,7 +17,8 @@ npm run meetings
 2. **Invite** copies the guest link. Paste it into a fresh tab and join with another name. A loopback address works only on the same computer. See [Hosting](#hosting) to test across devices.
 3. Use **WASD** or the **arrow keys** to walk. Move your mouse to look. Hold it near any edge to keep turning. Double-tap **Space** to fly or land. In flight, hold **Space** to rise and **Shift** to descend. On touchscreens, swipe to look and hold the arrows to move.
 4. **Try sample** takes everyone into Northline Studio. **Return to lobby** brings them back. **Open model** loads a local Mutiny geometry export. Anyone joining late goes to the group's current space.
-5. **Leave → End for everyone** closes the invite. Keep the host tab open during file sharing. Reloading the host tab restores host controls if session storage is available, but drops the shared file.
+5. Select the people count, then **Go to** beside a name. Only your avatar moves. If the other person is flying or surrounded by obstacles, ask them to stand on an open floor and try again.
+6. **Leave → End for everyone** closes the invite. Keep the host tab open during file sharing. Reloading the host tab restores host controls if session storage is available, but drops the shared file.
 
 ![A guest sees the host avatar, walking tips and meeting controls](images/guest.jpg)
 
@@ -53,7 +54,9 @@ For a managed host such as Fly.io, run one always-on machine with internal port 
 
 ### Voice and network behavior
 
-Browsers need a secure context for microphones and screen capture. WebRTC carries audio, screen video, chat, movement and files between peers. The server sees connection metadata, including possible network addresses, and recent positions. No recording is built in. The meeting server does not relay media. Without a peer connection, people can still move together using the server, but voice, chat, screens and file transfers are unavailable.
+Browsers need a secure context for microphones and screen capture. WebRTC carries audio, screen video, chat, movement and files between peers. The server sees connection metadata, including possible network addresses, and recent positions. No recording is built in. The meeting server does not relay media. If a direct connection is lost the browser retries once. Open the people count and choose **Retry connection** for another attempt. Voice, screen sharing and model transfers need a working peer connection.
+
+You can still walk and chat when WebRTC is unavailable. For each recipient without a usable direct channel, the meeting server relays the message as readable text. It keeps pending messages in memory for up to 30 seconds and limits bursts. Delivery is best effort. A late arrival receives no chat history. Each tab shows up to 120 messages.
 
 Configure STUN and a TURN relay for different networks. Joined browsers receive the ICE settings, including any supplied TURN credentials. Only supply credentials safe to disclose to participants. Never paste provider API keys or long-lived relay secrets. For a durable service, integrate short-lived credential issuance and monitor relay usage. Test across two different networks before a real meeting.
 

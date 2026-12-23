@@ -552,3 +552,40 @@ aside {
     display: none;
   }
 }
+
+#attendees small,
+#chat-route {
+  display: block;
+  line-height: 1.45;
+}
+#attendees button {
+  flex: none;
+  font-size: 13px;
+  padding: 8px 10px;
+}
+#attendees b {
+  display: block;
+  margin-bottom: 3px;
+}
+#chat-route {
+  margin: 4px 0 12px;
+}
+#reconnect p,
+#alone {
+  font-size: 14px;
+  margin: 10px 0;
+}
+#chat {
+  position: relative;
+}
+#unread {
+  position: absolute;
+  top: -5px;
+  right: 1px;
+  min-width: 19px;
+  font-size: 12px;
+  line-height: 19px;
+  border-radius: 10px;
+  background: var(--mutiny-accent);
+  color: var(--mutiny-accent-foreground);
+}
