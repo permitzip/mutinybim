@@ -1591,7 +1591,7 @@ export interface ViewChanges {
   readonly viewTop?: Measure | null;
   /** Plans: reference datum for `viewTop` (`"associated_level"`, `"level_above"`, `"unlimited"`, or `null` to reset). */
   readonly viewTopRef?: "associated_level" | "level_above" | "unlimited" | null;
-  /** Optional Project Browser folder/group label (`null` clears). */
+  /** Optional Project Browser folder/group label (`null` clears). Changing only the folder or sort order preserves the placed viewport. */
   readonly browserGroup?: string | null;
   /** Optional numeric sort key for ordering views in the Project Browser (`null` clears). */
   readonly sortOrder?: number | null;

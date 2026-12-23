@@ -5564,6 +5564,9 @@ function buildShowcase(modelId: string): ModelState {
   });
   const handingDiffs = doorRegister.differences.map((d) => `${d.key} (${d.a ?? "blank"} vs ${d.b ?? "blank"})`);
   m = runCmds(m, [{
+    // Order the placed A-103 schedule in the browser without re-anchoring it on paper.
+    type: "set_view_properties", viewId: "view-sched-doors", props: { sortOrder: 103 },
+  }, {
     type: "create_text_note", itemId: "note-a103-registers", ownerId: "sheet-a103",
     at: { x: 125, y: 335 }, width: 215, textSize: 2.5,
     paragraphs: [
