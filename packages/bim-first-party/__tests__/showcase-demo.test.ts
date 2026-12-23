@@ -1292,6 +1292,7 @@ describe("createShowcaseDemoModel", () => {
       "M-312",
       "M-313",
       "M-314",
+      "M-315",
       "M-401",
       "M-402",
       "M-403",
@@ -1725,11 +1726,11 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["W-1", "W-2", "W-3", "W-4", "BUP-1", "HDR-1", "CD-1", "CD-2", "CD-3", "BX-1", "BX-2", "BX-3", "BX-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-a204-studs")).toBe(true);
-      } else if (sh.number === "M-315") {
+      } else if (sh.number === "M-316") {
         // Four ducts in one section, the ceilings over them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["SA-1", "SA-2", "SA-3", "SA-4"]) expect(printed).toContain(mark);
-        expect(scene.textBlocks?.some((block) => block.itemId === "note-m315-ceilings")).toBe(true);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-m316-ceilings")).toBe(true);
       } else if (sh.number !== "Q-211") {
         expect(scene.primitives.length).toBeGreaterThan(200);
       }

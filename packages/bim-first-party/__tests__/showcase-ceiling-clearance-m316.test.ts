@@ -2,7 +2,7 @@
 /**
  * @jest-environment node
  *
- * Showcase M-315: ducts under sloped and stepped ceilings. The clearance check
+ * Showcase M-316: ducts under sloped and stepped ceilings. The clearance check
  * reports the level duct at the low end it goes out through and the one 1 in.
  * under a step, and leaves the one that falls with its ceiling and the one
  * that goes through an opening alone.
@@ -14,10 +14,10 @@ import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { CEILING_CLEARANCE_FINDINGS, CEILING_CLEARANCE_GROUP, CEILING_CLEARANCE_IDS, CEILING_CLEARANCE_SHEET } from "../src/seed/showcase-ceiling-clearance";
 import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
 
-const model = createShowcaseDemoModel("showcase-m315");
+const model = createShowcaseDemoModel("showcase-m316");
 const strip = new Set<string>([...CEILING_CLEARANCE_IDS.ceilings, ...CEILING_CLEARANCE_IDS.ducts]);
 
-describe("Showcase M-315: ducts under sloped and stepped ceilings", () => {
+describe("Showcase M-316: ducts under sloped and stepped ceilings", () => {
   const found = withModelStatePacks(model, () => {
     const engine = new LintEngine();
     engine.build(model, []);
@@ -28,10 +28,10 @@ describe("Showcase M-315: ducts under sloped and stepped ceilings", () => {
     expect(found.map((f) => [f.rule, ...f.elementIds].sort())).toEqual(CEILING_CLEARANCE_FINDINGS.map((ids) => ["duct-ceiling-clearance", ...ids].sort()));
     const about = (duct: string) => found.find((f) => f.elementIds.some((id) => id === duct))?.message ?? "";
     // The one that falls with its ceiling really slopes.
-    const falls = model.elements["m315-duct-2-s2"];
+    const falls = model.elements["m316-duct-2-s2"];
     expect(falls?.kind === "run_segment" && Math.round(falls.start.z - falls.end.z)).toBeGreaterThan(900);
-    expect(about("m315-duct-1-s1")).toMatch(/^At the worst place the ceiling is at 9'-1 1\/2", 0'-10 1\/2" below the run's top: drop the run to 8'-11 1\/2" or lower here/);
-    expect(about("m315-duct-4-s1")).toMatch(/^The run's top is 0'-1" under the ceiling at 10'-1"/);
+    expect(about("m316-duct-1-s1")).toMatch(/^At the worst place the ceiling is at 9'-1 1\/2", 0'-10 1\/2" below the run's top: drop the run to 8'-11 1\/2" or lower here/);
+    expect(about("m316-duct-4-s1")).toMatch(/^The run's top is 0'-1" under the ceiling at 10'-1"/);
   });
 
   it("stays out of the building's schedules", () => {

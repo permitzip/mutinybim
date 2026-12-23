@@ -2,7 +2,7 @@
 import type { Command } from "@permitzip/bim-kernel";
 
 /**
- * M-315: ducts under ceilings that slope and step. Four bays side by side, an
+ * M-316: ducts under ceilings that slope and step. Four bays side by side, an
  * 18 x 10 in. duct in each, and what `checks.clashes` says of its clearance
  * (`duct-ceiling-clearance`, 2 in. unless a design limit says otherwise):
  *
@@ -29,20 +29,20 @@ const PITCH = 1.5 / 12;
 const TOP_FT = 10;
 const DEPTH_IN = 10;
 
-export const CEILING_CLEARANCE_SHEET = "sheet-m315-ceilings";
-export const CEILING_CLEARANCE_GROUP = "group-m315-ceilings";
-const CEILINGS = ["m315-ceiling-1", "m315-ceiling-2", "m315-ceiling-3", "m315-ceiling-4", "m315-step-4"] as const;
-const DUCTS = ["m315-duct-1-s1", "m315-duct-2-s1", "m315-duct-2-s2", "m315-duct-2-s3", "m315-duct-2-f1", "m315-duct-2-f2", "m315-duct-3-s1", "m315-duct-4-s1"] as const;
+export const CEILING_CLEARANCE_SHEET = "sheet-m316-ceilings";
+export const CEILING_CLEARANCE_GROUP = "group-m316-ceilings";
+const CEILINGS = ["m316-ceiling-1", "m316-ceiling-2", "m316-ceiling-3", "m316-ceiling-4", "m316-step-4"] as const;
+const DUCTS = ["m316-duct-1-s1", "m316-duct-2-s1", "m316-duct-2-s2", "m316-duct-2-s3", "m316-duct-2-f1", "m316-duct-2-f2", "m316-duct-3-s1", "m316-duct-4-s1"] as const;
 export const CEILING_CLEARANCE_IDS: { readonly ceilings: readonly string[]; readonly ducts: readonly string[] } = { ceilings: CEILINGS, ducts: DUCTS };
 /** What the clearance check reports on the strip: the duct, then the ceiling. */
-export const CEILING_CLEARANCE_FINDINGS: readonly (readonly [duct: string, ceiling: string])[] = [["m315-duct-1-s1", CEILINGS[0]], ["m315-duct-4-s1", CEILINGS[4]]];
+export const CEILING_CLEARANCE_FINDINGS: readonly (readonly [duct: string, ceiling: string])[] = [["m316-duct-1-s1", CEILINGS[0]], ["m316-duct-4-s1", CEILINGS[4]]];
 
 const at = (bay: number, xFt: number, yFt = 0) => ({ x: Math.round(X0 + (bay * PITCH_FT + xFt) * FT), y: Math.round(Y0 + yFt * FT) });
 const rect = (bay: number, x0: number, x1: number, half = HALF_FT) => [at(bay, x0, -half), at(bay, x1, -half), at(bay, x1, half), at(bay, x0, half)];
 
 export function showcaseCeilingClearance(): readonly Command[] {
   const groupId = CEILING_CLEARANCE_GROUP, sheetId = CEILING_CLEARANCE_SHEET;
-  const sectionId = "view-m315-section", threeDId = "view-m315-3d";
+  const sectionId = "view-m316-section", threeDId = "view-m316-3d";
   /** Falls east from 11 ft to 9 ft. */
   const sloped = (bay: number, hole?: readonly [number, number]) => ({
     ceilingId: CEILINGS[bay] ?? "", levelId: "L1", form: "sloped" as const, heightMm: Math.round(HIGH_FT * FT), slope: { directionDeg: 180, pitch: PITCH },
@@ -51,8 +51,8 @@ export function showcaseCeilingClearance(): readonly Command[] {
   const flat = (ceilingId: string, x0: number, x1: number, heightFt: number) => ({ ceilingId, levelId: "L1", form: "flat" as const, heightMm: Math.round(heightFt * FT), outline: rect(3, x0, x1) });
   /** From 1 ft in to 1 ft short of the far edge. */
   const duct = (bay: number, centreFt: number, fall?: { readonly atFt: number; readonly toFt: number }): Command => ({
-    type: "route_run", idPrefix: `m315-duct-${bay + 1}`, levelId: "L1", domain: "duct", size: { shape: "rect", width: Math.round(18 * IN), height: Math.round(DEPTH_IN * IN) },
-    elevationMm: Math.round(centreFt * FT), system: { id: "sys-m315-sa", kind: "supply_air", name: "M-315 supply" },
+    type: "route_run", idPrefix: `m316-duct-${bay + 1}`, levelId: "L1", domain: "duct", size: { shape: "rect", width: Math.round(18 * IN), height: Math.round(DEPTH_IN * IN) },
+    elevationMm: Math.round(centreFt * FT), system: { id: "sys-m316-sa", kind: "supply_air", name: "M-316 supply" },
     ...(fall ? { riseStyle: "22.5" as const } : {}),
     points: [at(bay, 1), ...(fall ? [{ ...at(bay, fall.atFt), elevationMm: Math.round(fall.toFt * FT) }] : []), at(bay, BAY_FT - 1)],
   });
@@ -70,7 +70,7 @@ export function showcaseCeilingClearance(): readonly Command[] {
     duct(1, highFt, { atFt: fallFromFt, toFt: highFt - 4 }),
     duct(2, level),
     duct(3, level),
-    { type: "create_group", groupId, name: "M-315 Ceiling Clearance", description: "Ducts under sloped, open and stepped ceilings, checked for clearance along their whole length; shown only on M-315.", defaultVisibility: "hide" },
+    { type: "create_group", groupId, name: "M-316 Ceiling Clearance", description: "Ducts under sloped, open and stepped ceilings, checked for clearance along their whole length; shown only on M-316.", defaultVisibility: "hide" },
     { type: "assign_elements_to_group", groupId, ids: [...CEILINGS, ...DUCTS] },
     // Along the four bays down the middle of the ducts, looking north.
     {
@@ -84,13 +84,13 @@ export function showcaseCeilingClearance(): readonly Command[] {
     },
     { type: "set_3d_crop_box", viewId: threeDId, box: { center: { ...at(0, end / 2), z: 9 * FT }, halfSize: { x: (end / 2 + 2) * FT, y: 6 * FT, z: 4 * FT }, rotationDeg: 0 } },
     ...([["SA-1", 0, 3], ["SA-2", 1, 3], ["SA-3", 2, 3], ["SA-4", 3, 3]] as const).map(([text, bay, x]): Command => ({
-      type: "add_drawing_item", itemId: `tag-m315-section-${bay + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (bay * PITCH_FT + x + 2) * FT, y: 5.6 * FT }], text, textSize: 2.4,
+      type: "add_drawing_item", itemId: `tag-m316-section-${bay + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (bay * PITCH_FT + x + 2) * FT, y: 5.6 * FT }], text, textSize: 2.4,
     })),
-    { type: "create_sheet", sheetId, number: "M-315", name: "DUCTS UNDER SLOPED AND STEPPED CEILINGS", discipline: "mechanical", group: "Mechanical", sortOrder: 315 },
-    { type: "place_viewport", viewportId: "vp-m315-section", sheetId, viewId: sectionId, center: { x: 400, y: 120 } },
-    { type: "place_viewport", viewportId: "vp-m315-3d", sheetId, viewId: threeDId, center: { x: 610, y: 340 } },
+    { type: "create_sheet", sheetId, number: "M-316", name: "DUCTS UNDER SLOPED AND STEPPED CEILINGS", discipline: "mechanical", group: "Mechanical", sortOrder: 316 },
+    { type: "place_viewport", viewportId: "vp-m316-section", sheetId, viewId: sectionId, center: { x: 400, y: 120 } },
+    { type: "place_viewport", viewportId: "vp-m316-3d", sheetId, viewId: threeDId, center: { x: 610, y: 340 } },
     {
-      type: "create_text_note", itemId: "note-m315-ceilings", ownerId: sheetId, at: { x: 50, y: 270 }, width: 340, textSize: 3,
+      type: "create_text_note", itemId: "note-m316-ceilings", ownerId: sheetId, at: { x: 50, y: 270 }, width: 340, textSize: 3,
       paragraphs: [
         { runs: [{ text: "DUCTS UNDER SLOPED AND STEPPED CEILINGS", bold: true, size: 4.5 }] },
         line("SA-1   WARNING   LEVEL, UNDER A CEILING THAT FALLS 2 FT. IT STARTS WELL UNDER IT AND GOES OUT THROUGH THE LOW END. THE FINDING NAMES THE WORST PLACE AND HOW FAR."),
