@@ -27,7 +27,7 @@ function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional 
   const glass = new THREE.MeshBasicMaterial();
   const collisions = new THREE.Group();
   const walk = new WalkDoor(scene, { operation, sectional, sweeps, along: { x: 1, y: 0 } }, solids,
-    s => s.group === "glazing" ? glass : metal, { root: collisions, id: "d" });
+    s => s.group === "glazing" ? glass : metal, [], { root: collisions, id: "d" });
   const hit = (x: number, y = 1.4) => {
     scene.updateMatrixWorld(true);
     return new THREE.Raycaster(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1), 0, 1.2)

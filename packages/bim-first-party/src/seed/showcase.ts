@@ -3960,11 +3960,13 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_view", viewId: "view-sec-print-cloud", name: "Print 105 finish", viewType: "section",
       crop: { min: pt(0, 1700), max: pt(2400, 3900) },
       props: { scale: 24, levelRightExtMm: 3, discipline: "architecture", section: { start: pt(14500, 7300), end: pt(17000, 7300), depthMm: 200, direction: 1 } } },
+    { type: "add_drawing_item", itemId: "spot-print-cloud", ownerId: "view-sec-print-cloud", shape: "dimension", points: [pt(1200, 2700), pt(900, 3000)], dim: { kind: "spot_elevation", refs: [{ elementId: "clg-print-cloud", anchor: "center" }], offsetMm: 0 } },
     { type: "create_sheet", sheetId: "sheet-a201", number: "A-201", name: "BUILDING SECTIONS", discipline: "architecture", group: "Architectural", sortOrder: 201 },
     { type: "create_text_note", itemId: "note-print-cloud", ownerId: "sheet-a201", at: { x: 65, y: 245 }, width: 120, textSize: 2.8,
       paragraphs: [
         { runs: [{ text: "PRINT 105   |   HOSTED FINISH", bold: true }] },
         { runs: [{ text: "1800 mm cut at 2700 mm above Level 1." }] },
+        { runs: [{ text: "Its elevation prints to 1/16 in., as a level head's does." }] },
         { runs: [{ text: "Finish only. Supports require separate design." }] },
         { runs: [{ text: "Run hosted-finish for an isolated review." }] },
       ] },
