@@ -7,7 +7,7 @@
  * as Other (its row's look and discipline were never read), every run stored
  * one of six disciplines, and a pack material printed as its fallback ("PE").
  */
-import { asElementId, PARTITION_DISCIPLINES_FEATURE, sizeLabel, systemKindLook, systemRules, SYSTEM_KINDS, type MepSystem, type ModelState, type SystemKind } from "../src";
+import { asElementId, PARTITION_DISCIPLINES_FEATURE, reviewRouteSelection, sizeLabel, systemKindLook, systemRules, SYSTEM_KINDS, type MepSystem, type ModelState, type SystemKind } from "../src";
 import { bindModelPacks, unbindModelPacks, withModelPacks, withPackSet } from "../src/packs";
 import { CIVTEST_SET, commit, site, tryCommit } from "./c5e-r3-fixtures";
 
@@ -47,6 +47,8 @@ describe("class disciplines in the stored partition", () => {
   it("a pack's storm run is stored as civil when the peers read class disciplines", () => {
     const m = commit(site(MODEL), storm);
     expect(segment(m).partition?.discipline).toBe("civil");
+    const review = withModelPacks(MODEL, () => reviewRouteSelection(m, { system: "sys-storm", members: [segment(m).id] }));
+    expect(review.system).toMatchObject({ discipline: "mechanical", reviewDiscipline: "civil" });
   });
 
   it("an older peer gets one of the six (the routing rules' discipline)", () => {

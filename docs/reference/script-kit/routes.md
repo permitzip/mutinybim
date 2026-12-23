@@ -20,7 +20,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`routes.setSupport`](#routessetsupport): Attach a support declaration to one straight run on the same level.
 - [`routes.supportedRun`](#routessupportedrun): Read the declared segment id on a support part, or null.
 - [`routes.serviceRuns`](#routesserviceruns): Read the run segment IDs assigned to a service link, including edits in this script.
-- [`routes.reviewSelection`](#routesreviewselection): Review explicit native route pieces on a system using the kernel's existing connection checks.
+- [`routes.reviewSelection`](#routesreviewselection): Review native route connections.
 - [`routes.along`](#routesalong): A duct, pipe or conduit run through the points in order; the kernel places elbows (conduit: bends at the trade size's minimum radius), and `slope` makes a drain fall along it.
 - [`routes.conduit`](#routesconduit): A conduit size: trade size and type (`"emt" | "rmc" | "imc" | "pvc" | "fmc"`).
 - [`routes.ductBank`](#routesductbank): A duct bank: `rows` x `columns` conduits of one size at `spacing` centre to centre, routed side by side along a level centreline at `height` (negative: below grade).
@@ -241,8 +241,9 @@ export default defineScript({
         system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
         points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
       });
-      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
-        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+      const review = routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] });
+      ctx.report(`${spec.name} · ${review.system.reviewDiscipline}`, review);
     }
     const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,
@@ -595,13 +596,13 @@ export default defineScript({
 
 ## routes.reviewSelection
 
-Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.
+Review native route connections. The system reports its drawing discipline (discipline) and the trade used for queries and merge review (reviewDiscipline). Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.
 
 ```ts
 reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview
 ```
 
-Topics: routing, continuity, system, fittings, data hall
+Topics: routing, continuity, system, fittings, data hall, system discipline, route discipline, review discipline, system reviewer, route review
 
 <details><summary>Example script</summary>
 
@@ -630,8 +631,9 @@ export default defineScript({
         system: { id: system, kind: spec.kind, name: spec.name }, height: units.ft(11),
         points: [{ x: units.ft(60), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y) }, { x: units.ft(80), y: units.ft(spec.y + 12) }],
       });
-      ctx.report(spec.name, routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
-        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] }));
+      const review = routes.reviewSelection(ctx, { system, members: [route.segment(1), `${route.prefix}-f1`, route.segment(2)],
+        expectedOpen: [{ elementId: route.segment(1), port: "start" }, { elementId: route.segment(2), port: "end" }] });
+      ctx.report(`${spec.name} · ${review.system.reviewDiscipline}`, review);
     }
     const sheet = documents.sheet(ctx, { number: "M-151", name: "DATA HALL ROUTING — SYNTHETIC", discipline: "mechanical" });
     ctx.edit({ type: "create_text_note", itemId: ctx.id("route-proof"), ownerId: sheet, at: { x: 41, y: 58 }, width: 650,

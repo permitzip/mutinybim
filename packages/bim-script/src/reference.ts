@@ -3590,7 +3590,7 @@ export interface Slope { readonly rise: Measure; readonly per: Measure }
 export interface RouteSelectionReview {
   readonly kind: "native_route_review";
   readonly revision: number;
-  readonly system: { readonly id: string; readonly name: string; readonly kind: string; readonly domain: string; readonly discipline: string };
+  readonly system: { readonly id: string; readonly name: string; readonly kind: string; readonly domain: string; readonly discipline: string; readonly reviewDiscipline: string };
   readonly standing: "incomplete" | "continuous_selection";
   readonly members: readonly { readonly id: string; readonly kind: "run_segment" | "run_fitting"; readonly levelId: string; readonly size?: unknown; readonly axisLength?: Measure; readonly fitting?: string; readonly family?: string | null; readonly ports?: readonly unknown[]; readonly turnDegrees?: number | null }[];
   readonly components: readonly (readonly string[])[];

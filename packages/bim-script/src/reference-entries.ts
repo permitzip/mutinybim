@@ -986,10 +986,10 @@ export default defineScript({
   },
   {
     name: "routes.reviewSelection",
-    summary: "Review explicit native route pieces on a system using the kernel's existing connection checks. Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
+    summary: "Review native route connections. The system reports its drawing discipline (discipline) and the trade used for queries and merge review (reviewDiscipline). Report tracked sizes, fitting families, disjoint components, intentionally open ports and missing inputs. This does not claim clearance, ratings, fabrication or valid export.",
     signature: "reviewSelection(ctx: ScriptContext, input: { system: string; members: readonly string[]; expectedOpen?: readonly { elementId: string; port: string }[] }): RouteSelectionReview",
     example: kitExampleSource("data-hall-route-review"),
-    topics: ["routing", "continuity", "system", "fittings", "data hall"],
+    topics: ["routing", "continuity", "system", "fittings", "data hall", "system discipline", "route discipline", "review discipline", "system reviewer", "route review"],
   },
   {
     name: "routes.along",
