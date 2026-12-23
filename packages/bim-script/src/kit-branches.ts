@@ -1,7 +1,7 @@
 import type { ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
-import type { ScriptBranchRebaseResolution } from "./output";
-import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
+import type { ScriptBranchMergeIntoResolution, ScriptBranchRebaseResolution } from "./output";
+import { isReadonlyArray, branchApprovalsOf, hasMergeResolutionValue, mergeIntoResolutionsInputSchema, MAX_MERGE_RESOLUTIONS, undoneRevisions, type BranchApprovals } from "@permitzip/bim-kernel";
 import type { ScriptUndoHistory, SliceBranchInfo } from "./slice";
 import { ScriptBuildError, onWorkingIfAny, recordBranchAction, workingSlice } from "./working";
 
@@ -92,8 +92,10 @@ export interface BranchMergeIntoSpec {
    * Conflict resolutions (`ours` = target, `theirs` = source, `custom` = `value`). `ours` on the whole element also
    * keeps the target's copy of an element without a conflict (an auto-merged or plain incoming change), for example one
    * locked or pinned on the target (`locked_on_target`). The preview reports each as applied, not applied or unmatched.
+   * A single `{ choose: "ours", elementIds: [...] }` keeps those whole target records. A saved merge accepts the
+   * entire source revision, so the omitted changes will not be proposed again on the next merge.
    */
-  readonly resolutions?: readonly BranchRebaseResolution[];
+  readonly resolutions?: readonly ScriptBranchMergeIntoResolution[];
   /** Close the source after the merge lands (its history is kept). Requires edit access to the source. */
   readonly closeSource?: boolean;
 }
@@ -147,20 +149,31 @@ function validateBranchText(raw: unknown, label: string, maxLen: number): string
   return trimmed;
 }
 
+function validateResolution(entry: BranchRebaseResolution, idx: number): BranchRebaseResolution {
+  if (!entry || typeof entry !== "object") throw new ScriptBuildError(`resolutions[${idx}] must be an object.`);
+  const elementId = validateBranchText(entry.elementId, `resolutions[${idx}].elementId`, 200);
+  const field = entry.field !== undefined ? validateBranchText(entry.field, `resolutions[${idx}].field`, 200) : undefined;
+  if (entry.choose !== "ours" && entry.choose !== "theirs" && entry.choose !== "custom") {
+    throw new ScriptBuildError(`resolutions[${idx}].choose must be "ours", "theirs", or "custom".`);
+  }
+  if (!hasMergeResolutionValue(entry)) throw new ScriptBuildError(`resolutions[${idx}].value is required for a custom resolution.`);
+  return { elementId, ...(field !== undefined ? { field } : {}), choose: entry.choose, ...(entry.value !== undefined ? { value: entry.value } : {}) };
+}
+
 function validateResolutions(raw: readonly BranchRebaseResolution[] | undefined): BranchRebaseResolution[] | undefined {
   if (raw === undefined) return undefined;
   if (!isReadonlyArray(raw)) throw new ScriptBuildError("resolutions must be an array of { elementId, field?, choose, value? }.");
   if (raw.length > MAX_MERGE_RESOLUTIONS) throw new ScriptBuildError(`A branch merge or rebase accepts at most ${MAX_MERGE_RESOLUTIONS} resolutions (got ${raw.length}).`);
-  return raw.map((entry, idx) => {
-    if (!entry || typeof entry !== "object") throw new ScriptBuildError(`resolutions[${idx}] must be an object.`);
-    const elementId = validateBranchText(entry.elementId, `resolutions[${idx}].elementId`, 200);
-    const field = entry.field !== undefined ? validateBranchText(entry.field, `resolutions[${idx}].field`, 200) : undefined;
-    if (entry.choose !== "ours" && entry.choose !== "theirs" && entry.choose !== "custom") {
-      throw new ScriptBuildError(`resolutions[${idx}].choose must be "ours", "theirs", or "custom".`);
-    }
-    if (!hasMergeResolutionValue(entry)) throw new ScriptBuildError(`resolutions[${idx}].value is required for a custom resolution.`);
-    return { elementId, ...(field !== undefined ? { field } : {}), choose: entry.choose, ...(entry.value !== undefined ? { value: entry.value } : {}) };
-  });
+  return raw.map(validateResolution);
+}
+
+function validateMergeIntoResolutions(raw: BranchMergeIntoSpec["resolutions"]) {
+  if (!raw || !isReadonlyArray(raw) || !raw.some(r => r && typeof r === "object" && "elementIds" in r)) {
+    return validateResolutions(raw as readonly BranchRebaseResolution[] | undefined);
+  }
+  const parsed = mergeIntoResolutionsInputSchema.safeParse(raw);
+  if (!parsed.success) throw new ScriptBuildError(`Invalid merge resolutions. ${parsed.error.issues[0]?.message}`);
+  return parsed.data.map((r, idx) => "elementIds" in r ? r : validateResolution(r, idx));
 }
 
 export const branches = {
@@ -332,7 +345,7 @@ export const branches = {
     if (source !== undefined && source === target) throw new ScriptBuildError("A branch can't be merged into itself. Pick a different target branch.");
     const summary = spec.summary !== undefined ? validateBranchText(spec.summary, "Merge summary", 400) : undefined;
     if (spec.closeSource !== undefined && typeof spec.closeSource !== "boolean") throw new ScriptBuildError("closeSource must be true or false.");
-    const resolutions = validateResolutions(spec.resolutions);
+    const resolutions = validateMergeIntoResolutions(spec.resolutions);
     recordBranchAction(ctx, "branches.mergeInto", {
       action: "merge_into",
       target,

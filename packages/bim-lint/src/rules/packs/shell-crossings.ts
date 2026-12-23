@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   areaConvexPieces, asCeiling, ceilingHeightAtPoint, clipPolygonToConvex, elementMarkText, isAnalyticalStandIn, isOpenToStructure,
-  lengthText, sampleWallProfileMm, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallBaseAtMm,
+  lengthText, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf,
   type BimElement, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
 import { aabbOfPoints, aabbOverlap, loftConvex, p3, penetration, pointsInBand, type Aabb, type Convex, type P3 } from "../../geometry/convex";
 import type { BodyRecord, Surface } from "../../index-state";
-import { convexHull2, partApproximation, roofRegions } from "../../shapes";
+import { convexHull2, partApproximation, roofRegions, wallHeightsAt } from "../../shapes";
 import { clip, feet } from "../format";
 import type { LintElementKind, RuleContext, RuleDef } from "../registry";
 import type { solidInWallOpening } from "./coordination";
@@ -370,12 +370,6 @@ function framingThroughWall(ctx: RuleContext, el: BimElement, body: BodyRecord, 
   const half = wall.thickness / 2;
   const tol = toleranceMm(ctx) + CONTACT_MM;
   const across = (p: P3) => ((p.x - wall.start.x) * -dy + (p.y - wall.start.y) * dx) / length;
-  const level = wallBody.box.min.z - wallBaseAtMm(wall, length / 2);
-  // The clash body is one prism. A wall under a sloped roof has a different top at each station.
-  const heightAt = (station: number) => {
-    const { baseMm, topMm } = sampleWallProfileMm(wall, station, wallBody.box.max.z - wallBody.box.min.z);
-    return { base: level + baseMm, top: level + topMm };
-  };
   const through: Convex[] = [];
   let at: { readonly station: number; readonly z: number } | null = null;
   const past = { left: 0, right: 0 };
@@ -390,12 +384,12 @@ function framingThroughWall(ctx: RuleContext, el: BimElement, body: BodyRecord, 
     const seen = convexHull2(pointsInBand(solid, across, half, CONTACT_MM).map((p) => ({ x: ((p.x - wall.start.x) * dx + (p.y - wall.start.y) * dy) / length, y: p.z })));
     const x0 = Math.max(0, Math.min(...seen.map((p) => p.x))), x1 = Math.min(length, Math.max(...seen.map((p) => p.x)));
     if (seen.length < 3 || x1 - x0 <= CONTACT_MM) continue;
-    const h0 = heightAt(x0), h1 = heightAt(x1);
-    const met = clipPolygonToConvex(seen, [{ x: x0, y: h0.base }, { x: x1, y: h1.base }, { x: x1, y: h1.top }, { x: x0, y: h0.top }]);
+    const h0 = wallHeightsAt(wall, wallBody, x0), h1 = wallHeightsAt(wall, wallBody, x1);
+    const met = clipPolygonToConvex(seen, [{ x: x0, y: h0.baseMm }, { x: x1, y: h1.baseMm }, { x: x1, y: h1.topMm }, { x: x0, y: h0.topMm }]);
     if (met.length < 3) continue;
     const u = (p: Vec2) => (p.x - x0) / (x1 - x0);
-    const belowTop = Math.max(...met.map((p) => h0.top + (h1.top - h0.top) * u(p) - p.y));
-    const aboveBase = Math.max(...met.map((p) => p.y - h0.base - (h1.base - h0.base) * u(p)));
+    const belowTop = Math.max(...met.map((p) => h0.topMm + (h1.topMm - h0.topMm) * u(p) - p.y));
+    const aboveBase = Math.max(...met.map((p) => p.y - h0.baseMm - (h1.baseMm - h0.baseMm) * u(p)));
     if (belowTop <= SEAT_MM + CONTACT_MM || aboveBase <= tol) continue;
     through.push(solid);
     past.left = Math.max(past.left, hi - half);

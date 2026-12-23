@@ -1141,6 +1141,7 @@ describe("createShowcaseDemoModel", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     const doorHoleSheet = "A-1098";
     const storefrontSheet = "A-1111";
+    const mullionSheet = "A-1112";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -1252,6 +1253,7 @@ describe("createShowcaseDemoModel", () => {
       "G-917",
       "G-918",
       "G-921",
+      "G-922",
       "G-923",
       "M-101",
       "M-152",
@@ -1307,6 +1309,7 @@ describe("createShowcaseDemoModel", () => {
       "P-111",
       "P-112",
       "P-113",
+      "P-114",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1351,6 +1354,7 @@ describe("createShowcaseDemoModel", () => {
       "S-606",
       doorHoleSheet,
       storefrontSheet,
+      mullionSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
@@ -1582,6 +1586,12 @@ describe("createShowcaseDemoModel", () => {
         // Three small imported meshes in a plan and a section, their table and the note: a sparse sheet.
         expect(scene.primitives.length).toBeGreaterThan(50);
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("MESH FILE");
+      } else if (sh.number === "G-922") {
+        // One table of every object of a linked file as a script on the local demo reads it, plus the note: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(50);
+        const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(text).toContain("NAME IN THE FILE");
+        expect(text).toContain("Floor:Concrete 200:9000");
       } else if (sh.number === "G-923") {
         // One table of what the advice for a linked element with no properties says, file by file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
@@ -1635,6 +1645,13 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");
         expect(text).toContain("Hidden by GlobalId");
+      } else if (sh.number === "P-114") {
+        // One small plan of the two linked PDFs beside the table of what the reads return, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("FIXTURE TAGS READ FROM THE LINKED P-101 AND P-601");
+        const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        // Each tag prints on the linked plan and in the table.
+        for (const mark of ["WC-1", "WC-2", "LAV-1", "SK-1"]) expect(labels.filter((label) => label === mark)).toHaveLength(2);
       } else if (sh.number === "G-917") {
         // One small plan (three walls and a slab) beside the layers read from the model and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);
