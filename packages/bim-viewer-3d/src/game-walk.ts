@@ -57,6 +57,8 @@ export const DEFAULT_GAME_WALK_CONFIG: GameWalkConfig = {
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(82);
 const MAX_STEP_DELTA_SEC = 0.1;
 const MAX_SUPPORT_STEPS = 8;
+const TREAD_SAMPLE_M = 0.2;
+const SOLE_RADIUS_M = 0.12;
 const MAX_GROUND_DROP_M = 24;
 const RAY_EPS = 1e-3;
 const GROUND_SMOOTH_RATE = 18;
@@ -535,6 +537,8 @@ export class GameWalkController {
   private lookDirty = false;
   private footY = 0;
   private supportY = 0;
+  private hasSupport = false;
+  private readonly supportProbe = new THREE.Vector3();
   private currentEyeHeight: number;
   private readonly velocity = new THREE.Vector3();
   private readonly heldKeys = new Set<WalkKey>();
@@ -650,7 +654,26 @@ export class GameWalkController {
       camera.position.y = this.footY + this.currentEyeHeight;
     }
     this.supportY = this.footY;
+    this.hasSupport = snappedGround !== null;
     this.groundSettled = true;
+  }
+
+  /** Only probe the footprint when the centre sees a void or a distant floor.
+   * A narrow seam can have a tread on one side and a landing on the other.
+   * Require both sides so one lip alone cannot carry us out over a shaft. */
+  private spansSeam(at: THREE.Vector3, colliders: readonly THREE.Object3D[]): boolean {
+    const radius = Math.min(SOLE_RADIUS_M, this.config.collisionRadiusM);
+    const minY = this.supportY - this.config.maxStepUpM - RAY_EPS;
+    for (const axis of ["x", "z"] as const) {
+      this.supportProbe.copy(at);
+      this.supportProbe[axis] -= radius;
+      const left = resolveGroundHeight(this.supportProbe, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
+      if (left === null || left < minY) continue;
+      this.supportProbe[axis] += 2 * radius;
+      const right = resolveGroundHeight(this.supportProbe, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
+      if (right !== null && right >= minY && Math.abs(left - right) <= this.config.maxStepUpM + RAY_EPS) return true;
+    }
+    return false;
   }
 
   /** Exit walkthrough mode, release pointer lock, and unbind all listeners. */
@@ -761,15 +784,15 @@ export class GameWalkController {
       this.collidersDirty = false;
     }
 
-    // Foot-relative probes need the actual surface. Camera smoothing can lag
-    // farther behind a rising ramp than the entire step allowance.
-    let probeFootY = this.config.resolveHorizontal ? this.supportY : this.footY;
+    // Measure each step from the actual support. The smoothed eye can lag
+    // several risers behind while sprinting or on a slow frame.
+    let groundY: number | null = null;
     let movedHoriz = false;
     if (this.velocity.lengthSq() > 0) {
       this.scratchStepDelta.copy(this.velocity).multiplyScalar(dt);
       const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
-      const interval = this.config.resolveHorizontal?.supportIntervalM;
-      const steps = interval !== undefined && interval > 0
+      const interval = this.config.resolveHorizontal?.supportIntervalM ?? TREAD_SAMPLE_M;
+      const steps = interval > 0
         ? Math.min(MAX_SUPPORT_STEPS, Math.max(1, Math.ceil(this.scratchStepDelta.length() / interval)))
         : 1;
       if (steps > 1) this.scratchStepDelta.divideScalar(steps);
@@ -780,33 +803,41 @@ export class GameWalkController {
           colliders,
           this.config.collisionRadiusM,
           this.spatialIndex,
-          probeFootY,
+          this.supportY,
         );
         if (Math.abs(safeDelta.x) <= 1e-6 && Math.abs(safeDelta.z) <= 1e-6) break;
+        const oldX = camera.position.x;
+        const oldZ = camera.position.z;
         camera.position.x += safeDelta.x;
         camera.position.z += safeDelta.z;
+        let support = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
+        if (this.hasSupport && (support === null || support < this.supportY - this.config.maxStepUpM - RAY_EPS)) {
+          if (!this.spansSeam(camera.position, colliders)) {
+            camera.position.x = oldX;
+            camera.position.z = oldZ;
+            break;
+          }
+          support = this.supportY;
+        }
+        if (support !== null) {
+          this.hasSupport = true;
+          this.supportY = support;
+        }
+        groundY = support;
         movedHoriz = true;
         this.groundSettled = false;
-        // Only the probes follow intermediate support. Ease the camera once per frame below.
-        if (i + 1 < steps) {
-          const support = resolveGroundHeight(camera.position, probeFootY, colliders, this.config.maxStepUpM, this.spatialIndex);
-          if (support !== null) {
-            probeFootY = support;
-            this.supportY = support;
-          }
-        }
       }
     }
 
-    // Snap foot elevation to floors, slabs, and stairs only when moving or still settling onto a step
+    // Ease the camera once per frame. A pause over a seam must keep the
+    // accepted support rather than reselect the lower floor through it.
     if (movedHoriz || !this.groundSettled) {
-      const groundY = resolveGroundHeight(
-        camera.position,
-        probeFootY,
-        colliders,
-        this.config.maxStepUpM,
-        this.spatialIndex,
-      );
+      if (!movedHoriz) {
+        groundY = resolveGroundHeight(camera.position, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
+        if (this.hasSupport && (groundY === null || groundY < this.supportY - this.config.maxStepUpM - RAY_EPS)
+          && this.spansSeam(camera.position, colliders)) groundY = this.supportY;
+        this.hasSupport = groundY !== null;
+      }
       if (groundY !== null) {
         this.supportY = groundY;
         const groundAlpha = 1 - Math.exp(-dt * GROUND_SMOOTH_RATE);
