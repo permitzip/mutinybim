@@ -22,6 +22,7 @@
     "./wheel-zoom": "./src/wheel-zoom.ts",
     "./realistic-pipeline": "./src/realistic-pipeline.ts",
     "./visual-assets": "./src/visual-assets.ts",
+    "./game-runtime": "./src/game-runtime.ts",
     "./render-style-point": "./src/render-style-point.ts"
   },
   "scripts": {

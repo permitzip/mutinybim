@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { readAnswer } from "@permitzip/bim-editor/contracts/read-answer";
+import { bannerSchema } from "../banner-schema.ts";
+
+const ok = z.looseObject({ ok: z.literal(true) });
+const stage = z.string().max(100);
+const pose = z.looseObject({
+  x: z.number(),
+  y: z.number(),
+  z: z.number(),
+  pitch: z.number(),
+  yaw: z.number(),
+  eyeHeight: z.number(),
+});
+const responses = {
+  config: z.looseObject({ requireCode: z.boolean() }),
+  create: z.looseObject({ room: z.uuid(), host: z.uuid() }),
+  info: z.looseObject({ banner: bannerSchema, stage }),
+  join: z.looseObject({
+    id: z.uuid(),
+    ticket: z.uuid(),
+    slot: z.int().min(0).max(7),
+    isHost: z.boolean(),
+    stage,
+    banner: bannerSchema,
+    iceServers: z.array(z.looseObject({ urls: z.union([z.string(), z.array(z.string())]) })),
+  }),
+  sync: z.looseObject({
+    stage,
+    peers: z.array(
+      z.looseObject({ id: z.uuid(), name: z.string(), muted: z.boolean(), pose: pose.nullable() }),
+    ),
+    signals: z.array(
+      z.looseObject({
+        id: z.int(),
+        sender: z.uuid(),
+        payload: z.looseObject({ type: z.enum(["offer", "answer", "ice"]) }),
+      }),
+    ),
+  }),
+  stage: ok,
+  leave: ok,
+};
+
+export async function api(action, data, keepalive = false) {
+  const response = await fetch("/api/" + action, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+    cache: "no-store",
+    redirect: "error",
+    keepalive,
+    signal: AbortSignal.timeout(9500),
+  });
+  try {
+    return await readAnswer(response, responses[action], action + " the meeting");
+  } catch (error) {
+    throw Object.assign(error, { status: response.status });
+  }
+}

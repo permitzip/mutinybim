@@ -132,3 +132,38 @@ describe("laptop controls in grounded Walk", () => {
     expect(camera.rotation.y).toBeGreaterThan(0);
   });
 });
+
+describe("visible cursor Walk", () => {
+  it.each([
+    [20, 240, 1, 0], [820, 240, -1, 0], [420, 40, 0, 1], [420, 440, 0, -1], [20, 440, 1, -1],
+  ])("continues at (%i, %i) without capture and stops on leave or blur", (x, y, yaw, pitch) => {
+    const walk = new GameWalkController({ cursorMode: "visible" });
+    const camera = new THREE.PerspectiveCamera();
+    const canvas = document.createElement("canvas");
+    canvas.requestPointerLock = jest.fn();
+    canvas.getBoundingClientRect = () => new DOMRect(20, 40, 800, 400);
+    const hover = () => canvas.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y }));
+    document.body.append(canvas);
+    try {
+      walk.start(camera, canvas, () => []);
+      canvas.click();
+      expect(canvas.requestPointerLock).not.toHaveBeenCalled();
+      for (const stop of [() => canvas.dispatchEvent(new MouseEvent("mouseleave")), () => window.dispatchEvent(new Event("blur")),
+        () => canvas.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 420, clientY: 240 }))]) {
+        hover();
+        walk.step(0.02);
+        const before = walk.pose()!;
+        walk.step(0.02);
+        const after = walk.pose()!;
+        expect(Math.sign(after.yaw - before.yaw)).toBe(yaw);
+        expect(Math.sign(after.pitch - before.pitch)).toBe(pitch);
+        stop();
+        walk.step(0.02);
+        expect(walk.pose()).toEqual(after);
+      }
+    } finally {
+      walk.stop();
+      canvas.remove();
+    }
+  });
+});
