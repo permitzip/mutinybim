@@ -9140,6 +9140,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SERVICE CHASE   /   TWO-WALL OPTION FOR THE SAME HEADER", bold: true }] },
         { runs: [{ text: `${chaseCheck.checkedSegments === 0 ? "Unchecked" : chaseCheck.violations.length ? "Review route" : "Fits"}   •   Hypothetical walls centered around the header, 150 mm clear between faces, with 10 mm reserved around the pipe.` }] },
         { runs: [{ text: "Use the service-chase script example to compare centered and offset insulated pipes." }] },
+        { runs: [{ text: "For a 127 mm rise after 100 mm of straight pipe, run pipe-plan-offset with rise on. Check the elbow takeouts." }] },
       ],
     },
   ]);

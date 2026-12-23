@@ -62,6 +62,45 @@ function partType(name: string, category: PartTypeDefinition["category"], system
   };
 }
 
+describe("short straight pieces beside an offset", () => {
+  const jog = { type: "offset_run", idPrefix: "jog", segmentId: "run-s1", atMm: 100, offset: { x: 0, y: 0, z: 127 }, style: "90" } as const;
+  const run = {
+    type: "route_run" as const, levelId: "lvl-1", idPrefix: "run", elevationMm: 1500,
+    points: [{ x: 0, y: 0 }, { x: 200, y: 0 }],
+  };
+  const pipe = () => commit(emptyModel(), {
+    ...run, domain: "pipe", size: { shape: "pipe", nominalMm: IN / 2, material: "pex", spec: "sdr9" },
+    system: { id: "cold", kind: "domestic_cold_water", name: "Cold water" },
+  });
+
+  it("accepts 100 mm each side of a 127 mm rise for both commands", () => {
+    const start = pipe();
+    const offset = commit(start, jog);
+    const raised = commit(start, { type: "change_elevation", segmentId: "run-s1", idPrefix: "jog", fromMm: 100, elevationMm: 1627, style: "90" });
+    for (const model of [offset, raised]) {
+      expect(seg(model, "run-s1").end).toEqual({ x: 100, y: 0, z: 1500 });
+      expect(seg(model, "jog-s1").start).toEqual({ x: 100, y: 0, z: 1627 });
+      expect(seg(model, "jog-s1").end).toEqual({ x: 200, y: 0, z: 1627 });
+      expect(validateModel(model)).toEqual([]);
+    }
+  });
+
+  it("still refuses less than one outside diameter or too little room for the elbows", () => {
+    const start = pipe();
+    expect(refusal(start, { ...jog, atMm: 15 })).toMatch(/straight pipe/);
+    expect(refusal(start, { ...jog, atMm: 185 })).toMatch(/The offset needs/);
+    expect(refusal(start, { ...jog, offset: { x: 0, y: 0, z: 20 } })).toMatch(/fittings/);
+  });
+
+  it("keeps the project minimum on duct", () => {
+    const duct = commit(emptyModel(), {
+      ...run, domain: "duct", size: { shape: "round", diameter: 100 },
+      system: { id: "air", kind: "supply_air", name: "Supply" },
+    });
+    expect(refusal(duct, jog)).toMatch(/straight duct/);
+  });
+});
+
 // ------------------------------------------------------------------ dimension data
 
 describe("pipe dimension data (published dimensional standards)", () => {
