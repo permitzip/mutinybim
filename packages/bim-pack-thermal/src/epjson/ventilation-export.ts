@@ -150,7 +150,24 @@ export interface VentilationExport {
   readonly watchedElementIds: readonly ElementId[];
 }
 
-function optionProblems(o: VentilationRunOptions): string[] {
+const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The options come from a script or a host, so their shape is checked before their values are read. */
+function shapeProblems(value: unknown): readonly string[] {
+  if (!isRecord(value)) return ["The ventilation options are an object."];
+  const { contaminant, units } = value;
+  const out: string[] = [];
+  if (contaminant !== undefined) {
+    if (!isRecord(contaminant) || typeof contaminant.name !== "string" || !Array.isArray(contaminant.rooms)) out.push("The contaminant is an object with its name, outdoorPpm and rooms.");
+    else if (!contaminant.rooms.every((r) => isRecord(r) && typeof r.spaceId === "string" && [undefined, "always_on", "occupancy"].includes(r.follows as undefined))) out.push('Each of the contaminant\'s rooms has a spaceId, its generation, and follows "always_on" or "occupancy".');
+  }
+  if (units !== undefined && !(isRecord(units) && Object.values(units).every(isRecord))) out.push("units is an object: a control for each unit's mark or id.");
+  return out;
+}
+
+function optionProblems(o: VentilationRunOptions): readonly string[] {
+  const shape = shapeProblems(o);
+  if (shape.length > 0) return shape;
   const out: string[] = [];
   const within = (v: unknown, min: number, max: number): boolean => typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
   if (!within(o.outdoorCo2Ppm, 1, 5000)) out.push("Give the outdoor CO2 (outdoorCo2Ppm), measured or from a named source, in ppm.");
@@ -177,7 +194,8 @@ const emsName = (index: number, what: string): string => `OA${index + 1}_${what}
 export function applyVentilation(input: VentilationExportInput): VentilationExport {
   const { model, options, topology, zoneNameToSpaceId } = input;
   const elements = model.elements;
-  const problems = optionProblems(options);
+  const problems = [...optionProblems(options)];
+  if (problems.length > 0) throw new VentilationControlRefusal(problems);
   const warnings: string[] = [];
   const watched = new Set<ElementId>();
   // Copies each class it adds to. Objects it changes are replaced, never written to.
@@ -457,6 +475,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
             : { carbon_dioxide_control_availability_schedule_name: constant("Ventilation_Off", 0), carbon_dioxide_setpoint_schedule_name: constant("Ventilation_CO2Unused", 2000), generic_contaminant_control_availability_schedule_name: "AlwaysOn", generic_contaminant_setpoint_schedule_name: schedule }),
         });
       }
+      if (rooms.length > 1) notes.push("EnergyPlus adds up what each room needs and sends it through one supply, so a room with more source for its supply air than the others can stay above the setpoint. Read each room's own result.");
       const outdoors = stated.control === "iaq_co2" ? options.outdoorCo2Ppm : (contaminant?.outdoorPpm ?? 0);
       if (!(setpoint > outdoors)) problems.push(`${mark}: the setpoint (${setpoint} ppm) must be above the outdoor level (${outdoors} ppm). No amount of outdoor air holds it.`);
     }

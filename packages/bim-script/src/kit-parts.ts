@@ -720,7 +720,10 @@ export interface VentilationControlData {
   readonly lowFanMinimumCfm?: number;
   readonly heatingMinimumCfm?: number;
 }
-const VENTILATION_CONTROL_OPTIONS = knownOptionKeys<VentilationControlData>(Object.fromEntries(Object.keys(VENTILATION_CONTROL_PARAMS).map((k) => [k, true])) as Record<keyof VentilationControlData, true>);
+const VENTILATION_CONTROL_OPTIONS = knownOptionKeys<VentilationControlData>({
+  control: true, lowDifferencePpm: true, highDifferencePpm: true, setpointPpm: true, releasePpm: true, contaminantSetpointPpm: true,
+  minimumCfm: true, maximumCfm: true, lowFanMinimumCfm: true, heatingMinimumCfm: true,
+});
 
 /** `EnergyCodeData` and `HvacRatings` keys as the stored parameter values, each checked. */
 export function energyCodeValues(data: EnergyCodeData & Omit<Partial<HvacRatings>, keyof EnergyCodeData>, where: string): Record<string, ParamValue> {
@@ -1242,9 +1245,9 @@ export class PartBuilder {
    */
   ventilationControl(data: VentilationControlData): this {
     assertKnownOptions(data, VENTILATION_CONTROL_OPTIONS, "PartBuilder.ventilationControl");
-    const given = data as unknown as Readonly<Record<string, unknown>>;
+    const given = new Map<string, unknown>(Object.entries(data));
     for (const [key, name] of Object.entries(VENTILATION_CONTROL_PARAMS)) {
-      const value = given[key];
+      const value = given.get(key);
       const def = VENTILATION_CONTROL_PARAM_DEFS.find((d) => d.name === name);
       if (value === undefined || !def) continue;
       const max = def.max ?? Number.MAX_VALUE;

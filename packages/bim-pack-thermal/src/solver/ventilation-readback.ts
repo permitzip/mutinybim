@@ -58,6 +58,7 @@ export interface VentilationUnitResult {
   readonly response: CompiledUnitVentilation["response"];
   readonly from: string;
   readonly designDay: string;
+  /** While it brings in any: hours without are in `hoursSetBy.noOutdoorAir`. */
   readonly outdoorAir: { readonly leastM3PerS: number; readonly mostM3PerS: number; readonly meanM3PerS: number };
   /** Against Σ (Rp·people + Ra·area) / Ez of its rooms, while anyone is in them. Null when a room has no rates. */
   readonly required: {
@@ -75,8 +76,8 @@ export interface VentilationUnitResult {
     readonly worstRoomId: ElementId;
     readonly worstRoom: string;
   } | null;
-  /** Hours the outdoor airflow was set by each: the minimum, free cooling, exhaust make-up, or something else. */
-  readonly hoursSetBy: { readonly minimum: number; readonly freeCooling: number; readonly exhaust: number; readonly other: number };
+  /** Hours the outdoor airflow was set by each: the minimum, free cooling, exhaust make-up, or something else. `noOutdoorAir`: hours with none, as with the fan off. */
+  readonly hoursSetBy: { readonly minimum: number; readonly freeCooling: number; readonly exhaust: number; readonly other: number; readonly noOutdoorAir: number };
   readonly hours: readonly VentilationUnitHour[];
   readonly reason?: string;
 }
@@ -216,7 +217,8 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
     return days.map((d): VentilationUnitResult => {
       const at = range(d);
       const flow = (i: number): number => airflow[i] ?? 0;
-      const setBy = (...codes: readonly number[]): number => hoursWhere(at, (i) => codes.includes(Math.round(limitedBy[i] ?? 0)));
+      const running = at.filter((i) => flow(i) > 1e-9);
+      const setBy = (...codes: readonly number[]): number => hoursWhere(running, (i) => codes.includes(Math.round(limitedBy[i] ?? 0)));
       const [minimum, freeCooling, exhaust] = [setBy(LIMIT.minimum, LIMIT.demandControl), setBy(LIMIT.economizer), setBy(LIMIT.exhaust)];
       const present = at.filter(occupied);
       const short = required ? present.filter((i) => flow(i) < required(i) * SHORT) : [];
@@ -225,7 +227,7 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
       const worstAtGap = gap === null ? undefined : worstRoom(gap);
       return {
         equipmentId: u.equipmentId, equipmentMark: u.equipmentMark, control: u.control, response: u.response, from: u.from, designDay: d.name,
-        outdoorAir: { leastM3PerS: round(Math.min(...at.map(flow)), 6), mostM3PerS: round(Math.max(...at.map(flow)), 6), meanM3PerS: round(mean(at, flow), 6) },
+        outdoorAir: running.length === 0 ? { leastM3PerS: 0, mostM3PerS: 0, meanM3PerS: 0 } : { leastM3PerS: round(Math.min(...running.map(flow)), 6), mostM3PerS: round(Math.max(...running.map(flow)), 6), meanM3PerS: round(mean(running, flow), 6) },
         required: required
           ? {
               mostM3PerS: round(present.length > 0 ? Math.max(...present.map(required)) : 0, 6),
@@ -236,7 +238,7 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
         sensor: reads && gap !== null && worstAtGap
           ? { place: roomSensors.length > 0 ? "rooms" : "return", at: labelAt(gap), readingPpm: round(reads(gap), 1), worstRoomPpm: round(worstAtGap.co2?.[gap] ?? 0, 1), worstRoomId: worstAtGap.room.spaceId, worstRoom: worstAtGap.room.label }
           : null,
-        hoursSetBy: { minimum, freeCooling, exhaust, other: round(Math.max(0, hoursWhere(at, () => true) - minimum - freeCooling - exhaust), 2) },
+        hoursSetBy: { minimum, freeCooling, exhaust, other: round(Math.max(0, hoursWhere(running, () => true) - minimum - freeCooling - exhaust), 2), noOutdoorAir: round(hoursWhere(at, () => true) - hoursWhere(running, () => true), 2) },
         hours: hourGroups(d).map((group) => ({
           at: labelAt(group.at(-1) ?? d.from),
           outdoorAirM3PerS: round(mean(group, flow), 6),

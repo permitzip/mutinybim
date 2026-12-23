@@ -59,6 +59,7 @@ function unitValues(u: VentilationUnitResult, mode: string): readonly AnalysisVa
     day("hours_at_minimum", u.hoursSetBy.minimum, "h"),
     day("hours_free_cooling", u.hoursSetBy.freeCooling, "h"),
     day("hours_exhaust", u.hoursSetBy.exhaust, "h"),
+    day("hours_no_outdoor_air", u.hoursSetBy.noOutdoorAir, "h"),
     ...(u.sensor
       ? [day("gap_sensor", u.sensor.readingPpm, "ppm"), day("gap_worst_room", u.sensor.worstRoomPpm, "ppm"), day("gap_clock", clock(u.sensor.at), "h")]
       : [day("gap_sensor", null, "ppm")]),
@@ -183,7 +184,8 @@ export const VENTILATION_CHART_SHOWS = ["co2", "outdoor_air"] as const;
 export type VentilationChartShows = (typeof VENTILATION_CHART_SHOWS)[number];
 
 function axis(values: readonly number[], steps: readonly number[]): { readonly max: number; readonly step: number } {
-  const top = Math.max(1e-9, ...values) * 1.05;
+  // Room above the lines for the legend.
+  const top = Math.max(1e-9, ...values) * 1.25;
   const step = steps.find((s) => top / s <= 8) ?? top / 8;
   return { max: Math.ceil(top / step) * step, step };
 }

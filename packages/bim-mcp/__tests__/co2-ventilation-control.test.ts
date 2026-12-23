@@ -1,0 +1,159 @@
+/**
+ * @jest-environment node
+ *
+ * CO2 and outdoor airflow control without EnergyPlus: what each unit's control
+ * is read from, what the export writes, what it refuses, and what a saved run
+ * reads back as. energyplus-ventilation.test.ts runs the real program.
+ */
+import { resolve } from "node:path";
+import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
+import { createShowcaseDemoModel, SHOWCASE_CO2_RUN } from "@permitzip/bim-first-party/seed";
+import { asElementId, evaluateFigure, type ModelState, type PartTypeElement } from "@permitzip/bim-kernel";
+import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import {
+  AnalyticalDesignDaySolver, compileModelToEpJson, savedVentilation, UNIT_VENTILATION_CHART_ID, validateEpJsonDocument, VentilationControlRefusal,
+  type UnitVentilationControlInput, type VentilationRunOptions,
+} from "@permitzip/bim-pack-thermal";
+import { KIT_EXAMPLE_SOURCES, parts, RUNNER_CONTRACT } from "@permitzip/bim-script";
+import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
+import { runExample } from "../src/examples";
+import { createEnergyPlusAnalysisHandler } from "../src/scripts/analysis-runner";
+
+const REPO_ROOT = resolve(__dirname, "../../..");
+type Doc = Record<string, Record<string, Record<string, unknown>>>;
+const UNIT = "RTU-G1";
+const CFM = 0.000471947;
+
+describe("CO2 and outdoor airflow control", () => {
+  let model: ModelState;
+  beforeAll(async () => {
+    installFirstPartyAddOns();
+    const runner = new LocalScriptRunner({ repoRoot: REPO_ROOT, limits: RUNNER_CONTRACT });
+    try {
+      model = (await runExample(KIT_EXAMPLE_SOURCES["co2-outdoor-air-control"] ?? "", { repoRoot: REPO_ROOT, modelId: "co2-control", runner })).model;
+    } finally {
+      runner.dispose();
+    }
+  }, 120_000);
+
+  const compile = (ventilation?: Partial<VentilationRunOptions>, from = model) => compileModelToEpJson(from, { hvacMode: "auto", ...(ventilation ? { ventilation: { outdoorCo2Ppm: 420, ...ventilation } } : {}) });
+  const refusal = (ventilation: Partial<VentilationRunOptions>, from = model): string => {
+    try {
+      compile(ventilation, from);
+    } catch (error) {
+      if (error instanceof VentilationControlRefusal) return error.message;
+      throw error;
+    }
+    throw new Error("the run was not refused");
+  };
+  const trial = (control: UnitVentilationControlInput): string => refusal({ units: { [UNIT]: control } });
+  /** The model with its unit type changed. */
+  const retyped = (change: (t: PartTypeElement) => PartTypeElement["definition"]): ModelState => {
+    const type = Object.values(model.elements).find((e): e is PartTypeElement => e.kind === "part_type" && String(e.id).includes("rtu-co2-control"));
+    if (!type) throw new Error("the example has no unit type");
+    return { ...model, elements: { ...model.elements, [type.id]: { ...type, definition: change(type) } } };
+  };
+  const without = (...names: readonly string[]) => (t: PartTypeElement): PartTypeElement["definition"] => ({ ...t.definition, typeValues: Object.fromEntries(Object.entries(t.definition.typeValues ?? {}).filter(([k]) => !names.includes(k))), typeParams: (t.definition.typeParams ?? []).filter((p) => !names.includes(p.name)) });
+
+  it("leaves an export that didn't ask for it as it was", () => {
+    const doc = compile().epJson as Doc;
+    expect(Object.keys(doc).filter((k) => /Contaminant|EnergyManagementSystem|MechanicalVentilation/.test(k))).toEqual([]);
+    expect(Object.values(doc.People ?? {}).some((p) => "carbon_dioxide_generation_rate" in p)).toBe(false);
+    // A fixed unit's controller is the same object with CO2 in the run.
+    const fixed = compile({ units: { [UNIT]: { control: "fixed" } } });
+    expect((fixed.epJson as Doc)["Controller:OutdoorAir"]).toEqual(doc["Controller:OutdoorAir"]);
+    expect(fixed.ventilation?.units).toMatchObject([{ control: "fixed", response: "fixed", minimumM3PerS: null }]);
+  });
+
+  it("writes the unit's own return air reset, and people's CO2", () => {
+    const { epJson, ventilation, jsonText } = compile();
+    expect(ventilation).toBeUndefined();
+    expect(jsonText).toBe(compile().jsonText);
+    const run = compile({ co2LimitPpm: 1000 });
+    const doc = run.epJson as Doc;
+    expect(validateEpJsonDocument(run.epJson).errors).toEqual([]);
+    expect(run.ventilation?.units).toMatchObject([{ equipmentMark: UNIT, control: "return_co2", response: "linear_reset", from: "RTU-G1's data", lowPpm: 100, highPpm: 600, notes: [] }]);
+    const [unit] = run.ventilation!.units;
+    expect(unit!.minimumM3PerS! / CFM).toBeCloseTo(380, 0);
+    expect(unit!.maximumM3PerS! / CFM).toBeCloseTo(700, 0);
+    // 0.18 × 1,712 ft² of gym and 0.06 × 600 ft² of office: what the floor needs with nobody in, by the rooms' areas.
+    expect(unit!.areaFloorM3PerS).toBeCloseTo(unit!.rooms.reduce((a, r) => a + r.areaM3PerS, 0), 9);
+    expect(unit!.rooms.map((r) => Math.round(r.perPersonM3PerS / CFM))).toEqual([20, 5]);
+    expect(Object.values(doc.People ?? {}).every((p) => p.carbon_dioxide_generation_rate === 3.82e-8)).toBe(true);
+    const [control] = Object.entries(doc["EnergyManagementSystem:Program"] ?? {}).filter(([n]) => n.endsWith("_Control"));
+    expect(JSON.stringify(control)).toMatch(/- 420 - 100\) \/ 500/);
+    expect((epJson as Doc)["EnergyManagementSystem:Program"]).toBeUndefined();
+  });
+
+  it("raises a least airflow the floor area needs more than, and says so", () => {
+    const run = compile({ units: { [UNIT]: { control: "return_co2", lowDifferencePpm: 100, highDifferencePpm: 600, minimumM3PerS: 0.01, maximumM3PerS: 0.3 } } });
+    const [unit] = run.ventilation!.units;
+    expect(unit!.minimumM3PerS).toBeCloseTo(unit!.areaFloorM3PerS ?? 0, 9);
+    expect(unit!.notes.join(" ")).toMatch(/under what the rooms' floor area needs/);
+  });
+
+  it("refuses a control with something missing, in words", () => {
+    const flows = { minimumM3PerS: 0.18, maximumM3PerS: 0.3 };
+    expect(trial({ control: "return_co2", ...flows })).toMatch(/has no CO2 settings/);
+    expect(trial({ control: "return_co2", lowDifferencePpm: 100, ...flows })).toMatch(/needs both its low and its high point/);
+    expect(trial({ control: "return_co2", lowDifferencePpm: 600, highDifferencePpm: 100, ...flows })).toMatch(/must be above its low point/);
+    expect(trial({ control: "return_co2", setpointPpm: 900, ...flows })).toMatch(/needs the level that releases it/);
+    expect(trial({ control: "return_co2", setpointPpm: 900, releasePpm: 750, maximumM3PerS: 0.3 })).toMatch(/give the least outdoor airflow/);
+    expect(trial({ control: "room_co2", setpointPpm: 900, releasePpm: 750, ...flows })).toMatch(/none is placed in the rooms it serves/);
+    expect(trial({ control: "return_co2", setpointPpm: 900, releasePpm: 750, minimumM3PerS: 0.18, maximumM3PerS: 5 })).toMatch(/over its supply airflow/);
+    expect(trial({ control: "iaq_co2" })).toMatch(/needs a CO2 setpoint/);
+    expect(trial({ control: "iaq_co2", setpointPpm: 400 })).toMatch(/must be above the outdoor level/);
+    expect(trial({ control: "iaq_contaminant", contaminantSetpointPpm: 0.1 })).toMatch(/this run has none/);
+    expect(refusal({ units: { "RTU-X": { control: "fixed" } } })).toMatch(/isn't a unit in this simulation/);
+    expect(refusal({ outdoorCo2Ppm: Number.NaN })).toMatch(/outdoorCo2Ppm/);
+    expect(refusal({ units: { [UNIT]: "return_co2" as never } })).toMatch(/a control for each unit's mark or id/);
+    expect(refusal({ contaminant: { outdoorPpm: 0 } as never })).toMatch(/its name, outdoorPpm and rooms/);
+    expect(refusal({ contaminant: { name: "Test", outdoorPpm: 0, rooms: [{ spaceId: "no-such-room", generationM3PerS: 1e-8 }] } })).toMatch(/isn't a room in this simulation/);
+  });
+
+  it("refuses a unit whose type says it follows CO2 without a sensor or without saying how", () => {
+    expect(refusal({}, retyped((t) => ({ ...t.definition, sections: (t.definition.sections ?? []).filter((s) => s.id !== "co2") })))).toMatch(/return air CO2 sensor, but it has none/);
+    expect(refusal({}, retyped(without("co2_reset_low_difference_ppm", "co2_reset_high_difference_ppm")))).toMatch(/has no CO2 settings/);
+    // A sensor alone moves nothing: the unit runs fixed, and the result says why.
+    const run = compile({}, retyped(without("ventilation_control")));
+    expect(run.ventilation?.units).toMatchObject([{ control: "fixed", from: "it has a CO2 sensor, but no CO2 settings" }]);
+  });
+
+  it("refuses on the analysis host before any run, and the quick estimate says it has no CO2", async () => {
+    const handler = createEnergyPlusAnalysisHandler({ workerUrl: "https://thermal-worker.example.test", fetchImpl: () => Promise.reject(new Error("the worker was called")) });
+    const result = await handler.execute({ extra: undefined, projectId: "p", model, dryRun: false, request: { engine: "energyplus_native", options: { hvacMode: "auto", ventilation: { outdoorCo2Ppm: 420, units: { [UNIT]: { control: "room_co2" } } } }, writeback: true } });
+    expect(result).toMatchObject({ status: "failed", error: expect.stringMatching(/none is placed in the rooms it serves/) });
+    const quick = await new AnalyticalDesignDaySolver().solve({ model, compileOptions: { ventilation: { outdoorCo2Ppm: 420 } } });
+    expect(quick.warnings.join(" ")).toMatch(/quick estimate does not simulate CO2/);
+    expect(quick.ventilation).toBeUndefined();
+  });
+
+  it("checks what a script puts on a unit type", () => {
+    const part = parts.part("Test unit", { type: "Test", category: "mechanical_equipment" });
+    expect(() => part.ventilationControl({ control: "co2" as "fixed" })).toThrow(/control is one of fixed, occupancy_schedule/);
+    expect(() => part.ventilationControl({ control: "return_co2", setpointPpm: 9000 })).toThrow(/setpointPpm is a number from 0 to 2,000/);
+    expect(() => part.ventilationControl({ control: "fixed", minCfm: 100 } as never)).toThrow(/minCfm/);
+  });
+
+  it("reads the Showcase units' control from their sequences, and its recorded run back", () => {
+    const showcase = createShowcaseDemoModel("co2-showcase");
+    const run = compile(SHOWCASE_CO2_RUN, showcase);
+    const at = (mark: string) => run.ventilation?.units.find((u) => u.equipmentMark === mark);
+    expect(at("RTU-1")).toMatchObject({ control: "room_co2", response: "two_position", from: "RTU-1's sequence of operation" });
+    expect(at("RTU-81")).toMatchObject({ control: "return_co2", response: "two_position", from: "RTU-81's sequence of operation" });
+    const saved = savedVentilation(showcase, asElementId("rtu-1"));
+    expect(saved).toMatchObject({ status: "current", days: [{ designDay: "SUMMER-0.4-DB" }] });
+    expect(saved.days[0]?.hours).toHaveLength(24);
+    expect(saved.days[0]?.values.gap_worst_room).toBeGreaterThan((saved.days[0]?.values.gap_sensor ?? 0) + 300);
+    expect(savedVentilation(showcase, asElementId("sp-201")).days[0]?.values.co2_hours_above_limit).toBeGreaterThan(5);
+    const chart = (from: ModelState, params: Record<string, string>) => withModelStatePacks(from, () => evaluateFigure(from, { kind: "chart", chart: UNIT_VENTILATION_CHART_ID, params }));
+    expect(chart(showcase, { unit: "rtu-1", show: "outdoor_air" })).toMatchObject({ title: "RTU-1: OUTDOOR AIR, SUMMER-0.4-DB", y: { label: "Outdoor air (cfm)" }, series: [{ id: "outdoor_air" }, { id: "required" }, { id: "control_minimum" }] });
+    expect(chart(showcase, { unit: "rtu-1", show: "co2", designDay: "NO-DAY" })).toMatchObject({ reason: expect.stringMatching(/no design day NO-DAY/) });
+    const unit = Object.values(model.elements).find((e) => e.kind === "part" && e.mark === UNIT)!;
+    expect(chart(model, { unit: unit.id, show: "co2" })).toMatchObject({ reason: expect.stringMatching(/No CO2 run is saved for RTU-G1/) });
+    // A setpoint changed after the run puts it out of date.
+    const room = showcase.elements[asElementId("sp-201")]!;
+    const changed: ModelState = { ...showcase, elements: { ...showcase.elements, [room.id]: { ...room, occupants: 40 } as typeof room } };
+    expect(savedVentilation(changed, asElementId("rtu-1")).status).toBe("out_of_date");
+  }, 200_000);
+});

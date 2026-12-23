@@ -1919,7 +1919,8 @@ export function resolveEpJsonCompileOptions(input: ExportTargetInput): EpJsonCom
       : undefined;
   const hvacOptions = isOptionRecord(opts.hvacOptions) ? (opts.hvacOptions as HvacTopologyOptions) : undefined;
   const annual = isOptionRecord(opts.annual) ? (opts.annual as AnnualRunPeriodOptions) : undefined;
-  const ventilation = isOptionRecord(opts.ventilation) ? (opts.ventilation as unknown as VentilationRunOptions) : undefined;
+  // Checked where it is compiled, so a missing input is refused in words.
+  const ventilation = typeof opts.ventilation === "object" && opts.ventilation !== null ? (opts.ventilation as VentilationRunOptions) : undefined;
 
   return {
     ...(opts.infiltrationAch !== undefined ? { infiltrationAch: opts.infiltrationAch } : {}),
