@@ -13,6 +13,7 @@ import { KIT_ENTRIES } from "@permitzip/bim-script";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { SLICE_FORMAT, type ModelSlice } from "@permitzip/bim-script";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
+import * as build from "../src/build";
 import { NEVER_FINISHED_WORDS, UNAWAITED_WORDS } from "../src/protocol";
 
 const REPO_ROOT = resolve(__dirname, "../../..");
@@ -24,6 +25,26 @@ describe("local-runner", () => {
 
   it("is available on this Node", async () => {
     expect(await runner.availability()).toEqual({ ok: true });
+  }, 120_000);
+
+  it("keeps a new build when a disposed build fails late", async () => {
+    const local = new LocalScriptRunner({ repoRoot: REPO_ROOT });
+    let failOld!: (error: Error) => void;
+    const oldBuild = new Promise<never>((_, reject) => { failOld = reject; });
+    const builds = jest.spyOn(build, "buildScriptRunner").mockReturnValueOnce(oldBuild);
+    try {
+      const first = local.discover({ discover: 'k => k.signature("ctx.edit")', offset: 0, addOns: [] });
+      local.dispose();
+      const restarted = local.run({ source: PART, scriptHash: "sha256:restart", values: {}, slice: EMPTY });
+      failOld(new Error("old build failed"));
+      await expect(first).rejects.toThrow("old build failed");
+      expect(await restarted).toMatchObject({ ok: true });
+      expect(await local.availability()).toEqual({ ok: true });
+      expect(builds).toHaveBeenCalledTimes(2);
+    } finally {
+      builds.mockRestore();
+      local.dispose();
+    }
   }, 120_000);
 
   it("starts no standby until the first discovery, then claims and replaces it", async () => {
