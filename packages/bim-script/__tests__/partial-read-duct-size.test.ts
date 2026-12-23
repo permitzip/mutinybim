@@ -93,6 +93,14 @@ describe("a script that reads part of a duct system", () => {
     })).rejects.toThrow(/mechanical\.sizeDucts can't size Supply Air.*read only part/);
   });
 
+  test.each<[string, (ctx: ScriptContext, cfm: number) => void, RegExp]>([
+    ["the duct size read", (ctx, cfm) => void ctx.read("mechanical.duct_size", { element_id: main, cfm }), /inputs don't fit: cfm/],
+    ["connectDiffusers", (ctx, cfm) => void mechanical.connectDiffusers(ctx, { from: [{ elementId: diffusers[0]!, cfm }], into: main }), /cfm is null/],
+    ["setTerminalAirflow", (ctx, cfm) => void mechanical.setTerminalAirflow(ctx, { terminals: [{ id: diffusers[0]!, cfm }] }), /cfm is null|include part, part_type/],
+  ])("%s refuses a null airflow instead of falling back to another one", async (_name, body, words) => {
+    for (const reads of [oneBranch(), WHOLE_RUNS]) await expect(run(model, reads, (ctx) => body(ctx, null as unknown as number))).rejects.toThrow(words);
+  });
+
   test("the duct size read refuses too, and an airflow given by hand still sizes", async () => {
     await expect(run(model, oneBranch(), (ctx) => void ctx.read("mechanical.duct_size", { element_id: main }))).rejects.toThrow(/read only part of the system/);
     const { reports } = await run(model, oneBranch(), (ctx) => ctx.report("sized", mechanical.sizeDucts(ctx, { segments: [main], cfm: 1200 }).segments.length));
