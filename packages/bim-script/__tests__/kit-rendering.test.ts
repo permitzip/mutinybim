@@ -585,6 +585,14 @@ describe("bim-script rendering kit", () => {
             lightingPreset: "morning",
           });
 
+          r.walkthroughPreset({
+            id: "v-walk-partner", name: "Walk together", roomName: "Lobby",
+            startOffset: [units.m(3), units.m(-1)], lookDirectionDeg: 180,
+          });
+          expect(() => r.walkthroughPreset({
+            roomName: "Lobby", startOffset: [units.m(6), units.m(0)],
+          })).toThrow(/outside the room/);
+
           const studioWalkId = r.walkthroughPreset({
             id: "v-walk-studio",
             roomId: spaceId,
@@ -629,6 +637,9 @@ describe("bim-script rendering kit", () => {
       expect(lobbyWalk.props?.camera3d?.target.y).toBeCloseTo(3000, 3);
       expect(lobbyWalk.props?.camera3d?.target.z).toBe(1680);
 
+      const partner = model.elements["v-walk-partner"] as ViewElement;
+      expect(partner.props?.camera3d?.eye).toEqual({ x: 8000, y: 2000, z: 1680 });
+      expect(partner.props?.camera3d?.target.x).toBeLessThan(8000);
       const studioWalk = model.elements["v-walk-studio"] as ViewElement;
       expect(lobbyWalk.props?.walkProfile).toBeUndefined();
       expect(studioWalk.props?.walkProfile).toEqual({ eyeHeightMm: 1750, bandsMm: [50, 1100], maxStepMm: 13 });
