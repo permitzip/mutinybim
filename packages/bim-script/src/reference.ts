@@ -5077,19 +5077,16 @@ export interface ReloadCadSpec {
   readonly vectors: UnderlayVectorData;
 }
 
-export interface LinkCadUnderlaySpec {
+export type LinkCadUnderlaySpec = {
   /** Opaque uploaded file id. Never pass a signed URL. */
   readonly modelFileId?: string;
   readonly id?: string;
   readonly name: string;
-  readonly format?: "dwg" | "dxf" | "pdf";
   readonly ref?: string;
   readonly sourceFileDigest?: string;
   readonly page?: number;
   readonly host: CadUnderlayHostSpec;
   readonly vectors: UnderlayVectorData | LinkCadVectorInput;
-  readonly cadUnit?: CadUnit;
-  readonly paperScale?: string;
   readonly modelAt?: { readonly x: Measure; readonly y: Measure };
   readonly rotationDeg?: number;
   readonly viewOnly?: string;
@@ -5098,7 +5095,22 @@ export interface LinkCadUnderlaySpec {
   readonly hiddenLayers?: readonly string[];
   readonly opacityPct?: number;
   readonly locked?: boolean;
-}
+  /** Drawing units for CAD. A PDF uses its calibration even if a unit is also supplied. */
+  readonly cadUnit?: CadUnit;
+} & (
+  | { readonly format?: "dwg" | "dxf"; readonly paperScale?: never; readonly twoPoints?: never }
+  | { readonly format: "pdf"; readonly paperScale: string; readonly twoPoints?: never }
+  | {
+      readonly format: "pdf";
+      readonly paperScale?: never;
+      /** Two positions in source PDF points and the real length between them. */
+      readonly twoPoints: {
+        readonly a: { readonly x: number; readonly y: number };
+        readonly b: { readonly x: number; readonly y: number };
+        readonly distance: Measure;
+      };
+    }
+);
 export interface EditCadUnderlayPatch {
   readonly host?: CadUnderlayHostSpec;
   readonly viewOnly?: string | null;

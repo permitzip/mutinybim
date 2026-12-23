@@ -3765,8 +3765,8 @@ export class ModelViewer3D {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     this.resolveWalkDoor = resolve;
-    const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, t => {
-      const hit = this.gameWalk.reachHit(t.point);
+    const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
+      const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
       return !hit || id === t.id || (!!id && !!t.owns?.(this.solidsById.get(id) ?? []));
     }, report, {
