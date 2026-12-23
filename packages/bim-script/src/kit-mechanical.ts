@@ -75,7 +75,7 @@ import { energyCodeValues, type EnergyCodeData, type HvacRatings } from "./kit-p
 import { levelOf } from "./levels";
 import { resolveSheetElement } from "./sheet-reference";
 import { airLinkMembers, isAirSource } from "./link-members";
-import { onCompleteWorking, onWorking, sliceOf, withWorkingEdits } from "./working";
+import { onCompleteWorking, onWorking, requireWholeRuns, sliceOf, withWorkingEdits } from "./working";
 import { ScriptReadError, sliceHoldsAll } from "./slice";
 import { ductAcoustics, roomCrosstalk, type DuctAcousticsResult, type DuctAcousticsSpec, type RoomCrosstalkResult, type RoomCrosstalkSpec } from "./kit-duct-acoustics";
 import { indoorAirQuality, saveIndoorAirQualityDesign, type IndoorAirQualityReport, type IndoorAirQualitySpec } from "./kit-indoor-air-quality";
@@ -1537,6 +1537,10 @@ export const mechanical = {
    * Sizes one or more duct segments (or a standalone CFM lookup) using the Mechanical
    * pack's `mechanical.duct_size` criteria read. When `apply: true`, resizes changed
    * duct segments via `resize_stretch`.
+   *
+   * Sizing from the airflow a drawn duct carries needs its whole system: read
+   * `run_segment`, `run_fitting` and `part`, on the whole model rather than one
+   * level or zone. A partial read is refused, unless `cfm` is given.
    */
   sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult {
     const holdHeightMm = spec.holdHeight !== undefined ? lengthMm(spec.holdHeight, "Duct holdHeight") : undefined;
@@ -1593,6 +1597,8 @@ export const mechanical = {
         skipped: [],
       };
     }
+
+    if (spec.cfm === undefined) requireWholeRuns(ctx, "mechanical.sizeDucts", target.segmentIds);
 
     const proposals: Array<{
       segmentId: string;
