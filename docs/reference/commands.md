@@ -723,7 +723,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## create_space
 
-- spaces: { spaceId: string; number: string; name: string; levelId?: string; outline?: { x: number; y: number }[]; origin?: { kind: "drawn" } | { kind: "traced"; underlayId: string } | { kind: "from_linked_room"; linkId: string; roomRef: string } | { kind: "detected"; detector: string; confidence: number; underlayId?: string; accepted?: true }; use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: {…}[]; parameterRates?: {…}[]; builtinUseId?: string }; occupants?: number; ceilingHeightMm?: number; slabToSlabMm?: number; block?: boolean; note?: string }[]
+- spaces: { spaceId: string; number: string; name: string; levelId?: string; outline?: { x: number; y: number }[]; origin?: { kind: "drawn" } | { kind: "traced"; underlayId: string } | { kind: "from_linked_room"; linkId: string; roomRef: string } | { kind: "detected"; detector: string; confidence: number; underlayId?: string; accepted?: true }; use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: {…}[]; parameterRates?: {…}[]; builtinUseId?: string }; occupants?: number; occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: {…} }; ceilingHeightMm?: number; slabToSlabMm?: number; block?: boolean; note?: string }[]
 
 ## create_tag_style
 
@@ -1050,6 +1050,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - tracedOver?: string
 - use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[]; builtinUseId?: string } | null
 - occupants?: number | null
+- occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: { status: "not_required"|"required"|"requested"|"approved"; by?: string; date?: string; tablePeople?: number } } | null
 - ceilingHeightMm?: number | null
 - slabToSlabMm?: number | null
 - block?: boolean|null
