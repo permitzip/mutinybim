@@ -3760,7 +3760,7 @@ export class ModelViewer3D {
     return () => this.walkSpeedListeners.delete(listener);
   }
 
-  startWalkUse(resolve: ResolveWalkDoor, report: (message: string) => void) {
+  startWalkUse(resolve: ResolveWalkDoor, report: (message: string) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     this.resolveWalkDoor = resolve;
@@ -3771,7 +3771,7 @@ export class ModelViewer3D {
       facing: () => this.walkPlay.current(),
       use: () => this.walkPlay.use(this.gameWalk, this.perspective),
       receive: (id, interactionId, state, eye) => this.walkPlay.receive(id, interactionId, state, eye),
-    });
+    }, actorId);
     this.walkUse = use;
     this.refreshWalkTargets();
     return () => {
