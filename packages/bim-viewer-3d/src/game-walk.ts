@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { isInstancedMesh } from "./scene-objects";
+import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
@@ -44,6 +45,8 @@ export interface GameWalkConfig {
   readonly resolveHorizontal?: HorizontalResolver;
   /** Mouse look angular sensitivity in radians per CSS pixel (default 0.0022). */
   readonly lookSensitivity: number;
+  /** Keep the cursor visible and continue looking at the edges. Default Walk binds click to pointer lock. */
+  readonly cursorMode?: "visible" | "capture";
 }
 
 export const DEFAULT_GAME_WALK_CONFIG: GameWalkConfig = {
@@ -55,6 +58,14 @@ export const DEFAULT_GAME_WALK_CONFIG: GameWalkConfig = {
   maxStepUpM: 0.45,
   lookSensitivity: 0.0022,
 };
+
+/** Scale each axis independently so a stationary cursor can keep turning even in a corner. */
+function edgeRate(offset: number, size: number): number {
+  const band = Math.min(92, size * 0.12);
+  if (band <= 0) return 0;
+  const depth = 1 - Math.min(offset, size - offset) / band;
+  return 720 * Math.sign(offset - size / 2) * THREE.MathUtils.clamp(depth, 0, 1);
+}
 
 const MAX_PITCH_RAD = THREE.MathUtils.degToRad(82);
 const MAX_STEP_DELTA_SEC = 0.1;
@@ -407,6 +418,7 @@ export class GameWalkController {
   private yaw = 0;
   private pitch = 0;
   private lookDirty = false;
+  private readonly edge = new THREE.Vector2();
   private footY = 0;
   private supportY = 0;
   private hasSupport = false;
@@ -516,6 +528,7 @@ export class GameWalkController {
   resetFromCamera(): void {
     const { camera, getColliders } = this;
     if (!this.active || !camera || !getColliders) return;
+    this.edge.set(0, 0);
     this.resetAir();
     this.crouched = false;
     this.sprinting = false;
@@ -703,6 +716,12 @@ export class GameWalkController {
     return this.pointerLocked;
   }
 
+  /** Touch controls use the same movement and look paths as keyboard and mouse. */
+  holdDirection(key: WalkKey, pressed: boolean): void {
+    if (pressed && this.active) this.heldKeys.add(key);
+    else this.heldKeys.delete(key);
+  }
+
   setCrouch(crouched: boolean): void {
     this.crouched = Boolean(crouched);
   }
@@ -728,6 +747,7 @@ export class GameWalkController {
 
     let moved = false;
 
+    this.applyLookDelta(this.edge.x * dt, this.edge.y * dt);
     if (this.lookDirty) {
       this.scratchEuler.set(this.pitch, this.yaw, 0, "YXZ");
       camera.quaternion.setFromEuler(this.scratchEuler);
@@ -895,8 +915,8 @@ export class GameWalkController {
   private bindEvents(onLens?: (fovDeg: number, settle: boolean) => void): void {
     const dom = this.domElement;
     let dragged = false;
-    let hoverReady = true;
-    const pauseHover = () => { hoverReady = false; };
+    let hoverReady = this.config.cursorMode !== "visible";
+    const pauseHover = () => { hoverReady = false; this.edge.set(0, 0); };
 
     if (typeof window !== "undefined") {
       const onKeyDown = (e: KeyboardEvent) => {
@@ -929,7 +949,7 @@ export class GameWalkController {
         const dir = movementKeyFromCode(e.code);
         if (dir) {
           e.preventDefault();
-          this.heldKeys.add(dir);
+          this.holdDirection(dir, true);
         }
       };
 
@@ -942,7 +962,7 @@ export class GameWalkController {
         }
         const dir = movementKeyFromCode(e.code);
         if (dir) {
-          this.heldKeys.delete(dir);
+          this.holdDirection(dir, false);
         }
       };
 
@@ -989,6 +1009,10 @@ export class GameWalkController {
           // Free look over the model only. Ignore the jump from a menu, another tab or lock release.
           if (hoverReady) this.applyLookDelta(e.movementX, e.movementY);
           hoverReady = true;
+          if (this.config.cursorMode === "visible") {
+            const rect = dom.getBoundingClientRect();
+            this.edge.set(edgeRate(e.clientX - rect.left, rect.width), edgeRate(e.clientY - rect.top, rect.height));
+          }
         }
       };
 
@@ -1008,7 +1032,7 @@ export class GameWalkController {
 
     if (dom) {
       const onClick = () => {
-        if (!this.active || this.pointerLocked || dragged) return;
+        if (!this.active || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
           try {
@@ -1027,6 +1051,7 @@ export class GameWalkController {
       const onMouseDown = (e: MouseEvent) => {
         if (!this.active || this.pointerLocked) return;
         if (e.button !== 0) return;
+        this.edge.set(0, 0);
         dragged = false;
         this.draggingLook = true;
         this.lastDragX = e.clientX;
@@ -1057,7 +1082,9 @@ export class GameWalkController {
         } else if (sources.classify(e, e.timeStamp) === "trackpad") {
           this.applyLookDelta(-e.deltaX, -e.deltaY);
         } else if (e.deltaY !== 0) {
-          this.onSpeedStep?.(e.deltaY < 0 ? 1 : -1);
+          const direction = e.deltaY < 0 ? 1 : -1;
+          if (this.onSpeedStep) this.onSpeedStep(direction);
+          else this.setSpeedScale(this.speedScale * 10 ** (direction * WALK_SPEED_WHEEL_LOG_STEP));
         }
       };
       // Safari reports cumulative pinch scale rather than Ctrl-wheel deltas.
@@ -1075,6 +1102,13 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
+      if (this.config.cursorMode === "visible") {
+        const swipe = (e: PointerEvent) => {
+          if (e.pointerType === "touch" && e.isPrimary && e.buttons) this.applyLookDelta(e.movementX, e.movementY);
+        };
+        dom.addEventListener("pointermove", swipe);
+        this.cleanupListeners.push(() => dom.removeEventListener("pointermove", swipe));
+      }
       dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);
       dom.addEventListener("mousedown", onMouseDown);
