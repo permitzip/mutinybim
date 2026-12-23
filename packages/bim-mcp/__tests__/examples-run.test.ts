@@ -1728,14 +1728,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
-  it("shell-crossings reports the ceiling through the roof and the truss through the brick, and nothing once both end inside", async () => {
+  it("shell-crossings reports the ceiling through the roof, the truss through the brick and the tray through the sloped wall, and nothing once all three are fixed", async () => {
     const { report } = await run("shell-crossings");
     expect(report).toEqual([
-      { label: "As drawn", value: expect.objectContaining({ total: 2, by_rule: { "ceiling-through-roof": 1, "clash-hard": 1 } }) },
-      { label: "Ended inside the shell", value: expect.objectContaining({ total: 0 }) },
+      { label: "As drawn", value: expect.objectContaining({ total: 3, by_rule: { "ceiling-through-roof": 1, "clash-hard": 2 } }) },
+      { label: "All three fixed", value: expect.objectContaining({ total: 0 }) },
     ]);
     const messages = ((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message).join("\n");
     expect(messages).toContain("Ceiling shell-ceiling comes out through roof R-1");
+    expect(messages).toMatch(/CT-1 passes .* into wall/);
     expect(messages).toContain(`T-1 runs through exterior wall BRICK, ${lengthText(20 * 25.4, "imperial")} past its outside face`);
   }, 120_000);
 

@@ -1642,8 +1642,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "shell-crossings",
     title: "Ceilings and framing that come out of the building",
-    builds: "Draws a 24 x 16 ft room under a shed roof with two mistakes: a flat ceiling that comes out of the low side of the roof, and a truss drawn as a part that runs 1'-8\" out past the brick. The hard clash check reports both (ceiling-through-roof and clash-hard); ending the ceiling at the slope and moving the truss inside the brick clears them.",
-    topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
+    builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
+    topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "sloped wall top", "stepped wall", "part over a low wall", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
   },
   {
     name: "wall-top-structure-gap",
