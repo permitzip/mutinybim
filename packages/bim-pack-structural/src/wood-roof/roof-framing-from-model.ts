@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { derivedId, elementsOfKind, lengthText, levelOf, planRings, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
+import { areaRingsProblem, derivedId, elementsOfKind, hostVoidsOf, lengthText, levelOf, planHostHoles, signedPolygonArea, surfaceFaceRow, wallBodyProfile, type BimElement, type UnitSystem, type Vec2 } from "@permitzip/bim-kernel";
 import type { PartTypeDefinition } from "@permitzip/bim-kernel";
 import { isComplete, type FramingFinding } from "../wood-framing/wall-framing-members";
 import { readWoodTruss } from "../wood-truss-part";
@@ -194,8 +194,13 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     facets.push({ id: `f${i}`, outline: ring, plane });
   }
   const facetInfo = facets.map((f) => ({ id: f.id, slope: Math.round(Math.hypot(f.plane.rise.x, f.plane.rise.y) * 10000) / 10000, uphillDeg: Math.round((Math.atan2(f.plane.rise.y, f.plane.rise.x) * 180) / Math.PI * 10) / 10 }));
-  const holes = planRings(roof)?.holes ?? [];
+  // Its drawn holes and the voids of what it hosts (a skylight add-on's), in plan: each is framed around.
+  const holes = planHostHoles(elements, roof);
+  const hosted = hostVoidsOf(elements, roof.id).map((v) => v.elementId as string);
   const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored roof framing setting can't be read: ${p}.`, incomplete: true }));
+  // A hosted void may overlap a drawn hole or another void, or leave the roof: framing round both would frame the overlap twice.
+  const ringsProblem = hosted.length > 0 ? areaRingsProblem(footprint, holes) : null;
+  if (ringsProblem) findings.push({ code: "openings-overlap", severity: "error", message: `Roof ${roof.id}'s openings can't be framed as drawn (its holes and the voids of ${hosted.join(", ")}): ${ringsProblem}. Move or resize the openings so each is separate and inside the roof.`, incomplete: true });
   // What the roof needs stated: a ridge where facets meet level, hips where they meet sloped.
   let needsRidge = false;
   let needsHips = false;
@@ -225,7 +230,7 @@ function compute(elements: Elements, el: BimElement, units: UnitSystem | undefin
     if (settings.savedDamaged) all.push({ code: "saved-damaged", severity: "warning", message: "The roof framing's saved-as-parts record can't be read. Save the framing again to replace its parts." });
     else if (stale) all.push({ code: "saved-stale", severity: "warning", message: "The roof framing was saved as parts, and the roof, its openings, its supports or the settings have changed since. Save the framing again to replace the parts." });
     if (twins.length > 1) all.push({ code: "framed-twice", severity: "warning", message: `Roof ${roof.id} also has roof framing set(s) ${twins.slice(1).map((t) => t.id).join(", ")}, which frame nothing. Delete them.` });
-    const dependsOn = [...new Set([roof.id, ...s.supports, ...s.trusses, ...twins.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
+    const dependsOn = [...new Set([roof.id, ...hosted, ...s.supports, ...s.trusses, ...twins.map((t) => t.id)])].filter((id) => id !== el.id && !!elements[id]);
     return { ...base, facets: facetInfo, members, findings: all, complete: isComplete(all), duplicateOf: null, stale, dependsOn, signature, ...extra };
   };
 

@@ -14,6 +14,8 @@ import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, execu
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import { ROOF_FRAMING_BODY, ROOF_FRAMING_CLASH_RULE_ID, roofFramingOf, roofMemberId, readRoofSettings, savedRoofPartIds, WOOD_DESIGN_REVIEW_RULE_ID } from "../src";
 
+import { skylightCommand, withSkylights } from "./fixtures/roof-skylight-pack";
+
 installFirstPartyAddOns();
 
 // The roof is an add-on kind with a shape, and a truss type has unit codes: the peers must store both.
@@ -168,6 +170,34 @@ describe("roof framing from the model", () => {
     expect(tails.filter((t) => t.key.endsWith("-hi")).every((t) => t.bearsOn?.[0] === "hole1-header-hi" && t.bearsOn?.[1] === "wHi-1")).toBe(true);
     // A shed rafter seats on both walls.
     expect(member(m, "R1-f0")?.bearsOn).toEqual(["wLo-1", "wHi-1"]);
+  });
+
+  it("frames a hosted skylight as it frames a drawn hole, and refuses openings that overlap", async () => {
+    // The shed roof above with no drawn hole, and a test add-on's 32 in. x 48 in. skylight in the same place.
+    const plain = (await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.wall(ctx, { id: "wLo", level: "L1", from: { x: ft(0), y: inch(1.75) }, to: { x: ft(16), y: inch(1.75) }, thickness: inch(3.5), height: inch(96) });
+      const dv = 9.25 * Math.sqrt(1 + 0.25 ** 2);
+      const base = 96 + dv - 1.5 - 0.25 * 12;
+      building.wall(ctx, { id: "wHi", level: "L1", from: { x: ft(0), y: inch(144 - 1.75) }, to: { x: ft(16), y: inch(144 - 1.75) }, thickness: inch(3.5), height: inch(base + 0.25 * (144 - 3.5 + 12) - dv + 1.5) });
+      building.roof(ctx, { id: "RF", level: "L1", points: [{ x: ft(0), y: ft(-1) }, { x: ft(16), y: ft(-1) }, { x: ft(16), y: ft(12) }, { x: ft(0), y: ft(12) }], form: "shed", slopeRise: 0.25, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(base) });
+      structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x10", spacing: inch(16), supports: ["wLo-1", "wHi-1"], headerPlies: 2, trimmerPlies: 2, id: "RFF" });
+    })).model;
+    withSkylights(() => {
+      expect(read(plain).openings).toEqual([]);
+      const m = apply(plain, [skylightCommand("SK1", "RF", "L1", { x: 80 * IN, y: 72 * IN }, 32 * IN, 48 * IN) as unknown as Command]);
+      expect(errors(m)).toEqual([]);
+      const r = read(m);
+      expect(r.openings).toEqual([{ id: "hole1", headerPlies: 2, trimmerPlies: 2 }]);
+      expect(r.dependsOn).toContain("SK1");
+      const count = (role: string) => r.members.filter((x) => x.role === role).length;
+      expect([count("trimmer"), count("header"), count("tail_rafter") > 0]).toEqual([4, 4, true]);
+      // A second skylight over the first: framing round both would frame the overlap twice.
+      const twice = apply(m, [skylightCommand("SK2", "RF", "L1", { x: 84 * IN, y: 72 * IN }, 32 * IN, 48 * IN) as unknown as Command]);
+      expect(read(twice).complete).toBe(false);
+      expect(read(twice).findings.find((f) => f.code === "openings-overlap")?.message).toMatch(/^Roof RF's openings can't be framed as drawn \(its holes and the voids of SK1, SK2\): holes 1 and 2 overlap/);
+      expect(read(twice).members).toEqual([]);
+    });
   });
 
   it("saves as parts, saves again to the same parts, goes stale when the roof moves, and unsaves", async () => {
