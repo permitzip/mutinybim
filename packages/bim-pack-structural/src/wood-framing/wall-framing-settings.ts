@@ -36,8 +36,21 @@ export const FRAMING_KEYS = {
   saved: "struct.framing_saved",
 } as const;
 
-export const FRAMING_OPENINGS_MAX_LENGTH = 4000;
+/**
+ * The fields the per-opening overrides are stored in. A component's text value holds at most 400 characters, so the
+ * overrides are split by whole entries across these fields, each one a complete JSON object of its own: about twenty
+ * overrides with the model's usual opening ids. More is refused in words, never cut short.
+ */
+export const FRAMING_OPENINGS_KEYS = [FRAMING_KEYS.openings, "struct.framing_openings_2", "struct.framing_openings_3", "struct.framing_openings_4"] as const;
+export const FRAMING_OPENINGS_MAX_LENGTH = 400;
+/** The saved record is a fixed-size digest and a count, never a list of part ids, so it fits the 400-character short-text limit on any wall. */
 export const FRAMING_SAVED_MAX_LENGTH = 400;
+
+/** The values a saved member part carries back to its framing set: which set, and which member. */
+export const FRAMING_PART_KEYS = {
+  set: "struct.framing_set_id",
+  member: "struct.framing_member_key",
+} as const;
 export const DEFAULT_KINGS_PER_SIDE = 1;
 export const DEFAULT_SILL_PLIES = 1;
 
@@ -59,8 +72,17 @@ export function wallFramingParameters(): PackParameterSet["parameters"] {
     count(FRAMING_KEYS.kingsPerSide, "King studs per side", `Full-height studs each side of an opening. Unset: ${DEFAULT_KINGS_PER_SIDE}.`, "KingsPerSide"),
     count(FRAMING_KEYS.sillPlies, "Sill plates", `Flat sill plates under a window. Unset: ${DEFAULT_SILL_PLIES}.`, "SillPlies"),
     { key: FRAMING_KEYS.layoutFrom, label: "Layout from", classes: CLASSES, valueType: "choice", choices: ["start", "end"], group: "Wall framing", description: "Which end of the wall the common stud layout is counted from. Unset: start.", ifc: pset("LayoutFrom") },
-    text(FRAMING_KEYS.openings, "Opening overrides", "Per-opening changes as compact JSON keyed by opening id: header_size, jacks_per_side, kings_per_side, sill_plies, skip.", "OpeningOverrides", FRAMING_OPENINGS_MAX_LENGTH),
-    text(FRAMING_KEYS.saved, "Saved as parts", "Written when the framing is saved as parts: the wall's signature then and the part ids. The parts are then the framing.", "SavedAsParts", FRAMING_SAVED_MAX_LENGTH),
+    ...FRAMING_OPENINGS_KEYS.map((key, i) => text(key, i === 0 ? "Opening overrides" : `Opening overrides (${i + 1})`, i === 0 ? "Per-opening changes as compact JSON keyed by opening id: header_size, jacks_per_side, kings_per_side, sill_plies, skip. Overrides that don't fit continue in the next opening overrides field." : "More per-opening changes, as in the first opening overrides field.", i === 0 ? "OpeningOverrides" : `OpeningOverrides${i + 1}`, FRAMING_OPENINGS_MAX_LENGTH)),
+    text(FRAMING_KEYS.saved, "Saved as parts", "Written when the framing is saved as parts: a digest of what it was worked out from and how many parts were saved. The parts are then the framing.", "SavedAsParts", FRAMING_SAVED_MAX_LENGTH),
+  ];
+}
+
+/** The values on a saved member part, under the Structural framing parts class. */
+export function framingPartParameters(partClassId: string): PackParameterSet["parameters"] {
+  const classes = [partClassId];
+  return [
+    { key: FRAMING_PART_KEYS.set, label: "Wall framing set", classes, valueType: "text", maxLength: 80, group: "Wall framing", description: "Element id of the wall framing set this part was saved from.", ifc: pset("FramingSet"), copyReference: "elementId" },
+    { key: FRAMING_PART_KEYS.member, label: "Framing member", classes, valueType: "text", maxLength: 120, group: "Wall framing", description: "Which member of the framing set this part is (its stable key: stud-3, D1-king-l1, top-1).", ifc: pset("FramingMember") },
   ];
 }
 
@@ -77,7 +99,8 @@ export function isWallFraming(el: BimElement | undefined): boolean {
 
 export interface SavedFraming {
   readonly signature: string;
-  readonly partIds: readonly string[];
+  /** How many parts were saved. */
+  readonly count: number;
 }
 
 export interface ReadFramingSettings {
@@ -86,6 +109,8 @@ export interface ReadFramingSettings {
   /** Stored values that could not be read, in words (a bad JSON, an out-of-range count). */
   readonly problems: readonly string[];
   readonly saved: SavedFraming | null;
+  /** A saved record is stored and can't be read: read as saved and out of date. */
+  readonly savedDamaged: boolean;
 }
 
 /** One opening override from its stored JSON object, or the reason it can't be read. */
@@ -125,36 +150,58 @@ export function readOpeningOverrides(raw: unknown): { readonly overrides: Readon
   return { overrides, problems };
 }
 
-/** The overrides as stored: compact JSON in the stored field names, keys sorted so the same overrides store the same text. */
+function overrideRow(o: OpeningOverride): Record<string, unknown> {
+  const row: Record<string, unknown> = {};
+  if (o.headerSize !== undefined) row.header_size = o.headerSize;
+  if (o.jacksPerSide !== undefined) row.jacks_per_side = o.jacksPerSide;
+  if (o.kingsPerSide !== undefined) row.kings_per_side = o.kingsPerSide;
+  if (o.sillPlies !== undefined) row.sill_plies = o.sillPlies;
+  if (o.skip !== undefined) row.skip = o.skip;
+  return row;
+}
+
+/** The overrides as one compact JSON object in the stored field names, keys sorted so the same overrides store the same text. */
 export function encodeOpeningOverrides(overrides: Readonly<Record<string, OpeningOverride>>): string {
   const out: Record<string, Record<string, unknown>> = {};
-  for (const id of Object.keys(overrides).sort()) {
-    const o = overrides[id]!;
-    const row: Record<string, unknown> = {};
-    if (o.headerSize !== undefined) row.header_size = o.headerSize;
-    if (o.jacksPerSide !== undefined) row.jacks_per_side = o.jacksPerSide;
-    if (o.kingsPerSide !== undefined) row.kings_per_side = o.kingsPerSide;
-    if (o.sillPlies !== undefined) row.sill_plies = o.sillPlies;
-    if (o.skip !== undefined) row.skip = o.skip;
-    out[id] = row;
-  }
+  for (const id of Object.keys(overrides).sort()) out[id] = overrideRow(overrides[id]!);
   return JSON.stringify(out);
+}
+
+/**
+ * The overrides as the values of {@link FRAMING_OPENINGS_KEYS}: whole entries packed in id order, each field a JSON
+ * object of at most 400 characters, unused fields null (cleared). Null when they don't fit in the four fields.
+ */
+export function openingOverrideValues(overrides: Readonly<Record<string, OpeningOverride>>): Record<string, string | null> | null {
+  const chunks: string[] = [];
+  let cur: Record<string, Record<string, unknown>> = {};
+  for (const id of Object.keys(overrides).sort()) {
+    const row = overrideRow(overrides[id]!);
+    const next = { ...cur, [id]: row };
+    if (JSON.stringify(next).length <= FRAMING_OPENINGS_MAX_LENGTH) { cur = next; continue; }
+    if (Object.keys(cur).length === 0) return null; // one entry alone is too long
+    chunks.push(JSON.stringify(cur));
+    cur = { [id]: row };
+    if (JSON.stringify(cur).length > FRAMING_OPENINGS_MAX_LENGTH) return null;
+  }
+  if (Object.keys(cur).length > 0) chunks.push(JSON.stringify(cur));
+  if (chunks.length > FRAMING_OPENINGS_KEYS.length) return null;
+  return Object.fromEntries(FRAMING_OPENINGS_KEYS.map((k, i) => [k, chunks[i] ?? null]));
 }
 
 function readSaved(raw: unknown): SavedFraming | null {
   const s = str(raw);
   if (!s) return null;
   try {
-    const v = JSON.parse(s) as { signature?: unknown; parts?: unknown };
-    if (typeof v.signature !== "string" || !Array.isArray(v.parts) || !v.parts.every((p) => typeof p === "string")) return null;
-    return { signature: v.signature, partIds: v.parts as string[] };
+    const v = JSON.parse(s) as { signature?: unknown; count?: unknown };
+    if (typeof v.signature !== "string" || typeof v.count !== "number" || !Number.isInteger(v.count) || v.count < 0) return null;
+    return { signature: v.signature, count: v.count };
   } catch {
     return null;
   }
 }
 
 export function encodeSaved(saved: SavedFraming): string {
-  return JSON.stringify({ signature: saved.signature, parts: saved.partIds });
+  return JSON.stringify({ signature: saved.signature, count: saved.count });
 }
 
 /** A framing set's settings as the framing reads them. Required values that are absent stay null; the framing then says what to state. */
@@ -183,8 +230,23 @@ export function readFramingSettings(el: BimElement): ReadFramingSettings {
   if (sillRaw !== undefined && sill === null) problems.push("sill plates must be a whole number from 1 to 3");
   const layout = str(v[FRAMING_KEYS.layoutFrom]);
   if (layout && layout !== "start" && layout !== "end") problems.push(`layout from "${layout}" must be start or end`);
-  const ov = readOpeningOverrides(v[FRAMING_KEYS.openings]);
-  problems.push(...ov.problems);
+  const merged: Record<string, OpeningOverride> = {};
+  for (const key of FRAMING_OPENINGS_KEYS) {
+    const part = readOpeningOverrides(v[key]);
+    problems.push(...part.problems);
+    for (const [id, o] of Object.entries(part.overrides)) {
+      if (id in merged) problems.push(`opening ${id} has two overrides`);
+      else merged[id] = o;
+    }
+  }
+  const ov = { overrides: merged };
+  // A saved record that can't be read still means the framing was saved: read it as saved and out of date, so the
+  // derived members are never drawn over saved parts, and say so.
+  const savedRaw = v[FRAMING_KEYS.saved];
+  let saved = readSaved(savedRaw);
+  if (!saved && str(savedRaw)) {
+    saved = { signature: "", count: 0 };
+  }
   return {
     wallId: str(v[FRAMING_KEYS.wall]),
     settings: {
@@ -200,6 +262,7 @@ export function readFramingSettings(el: BimElement): ReadFramingSettings {
       openings: ov.overrides,
     },
     problems,
-    saved: readSaved(v[FRAMING_KEYS.saved]),
+    saved,
+    savedDamaged: saved !== null && saved.signature === "",
   };
 }

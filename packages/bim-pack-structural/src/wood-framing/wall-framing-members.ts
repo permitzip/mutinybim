@@ -22,6 +22,10 @@
  * - A corner of two framed walls at a right angle: the through wall runs to the other's outer framing face and doubles
  *   its end stud; the butting wall stops at the through wall's inner face. With two top plates the butting wall's upper
  *   plate laps over the through wall. A tee works the same way, with two backing studs in the through wall.
+ * - Every opening's rough opening stays clear of common studs, whether it is framed, skipped or refused, and a door's
+ *   cuts the bottom plate. An opening that is not framed makes the result incomplete, and incomplete framing is never
+ *   saved as complete framing.
+ * - A header of several plies is that many members, one per ply, so a cut list counts the pieces to cut.
  */
 
 /** Dressed lumber in mm: thickness (the narrow face) and depth (the wide face). */
@@ -52,6 +56,9 @@ export interface FramingMember {
   readonly size: string;
   /** The opening it frames, when it frames one. */
   readonly openingId?: string;
+  /** A ply of a built-up member: the whole ("2-2x10"), and which ply this is (1-based). */
+  readonly assembly?: string;
+  readonly ply?: number;
   /** Cut length along the member's own axis, mm. */
   readonly lengthMm: number;
   readonly u0: number;
@@ -69,6 +76,13 @@ export interface FramingFinding {
   readonly severity: FindingSeverity;
   readonly message: string;
   readonly openingId?: string;
+  /** True when what it reports leaves framing out (an opening, a corner, a backing): the framing is then incomplete. Every error does too. */
+  readonly incomplete?: boolean;
+}
+
+/** Framing is complete when nothing reported left any of it out. */
+export function isComplete(findings: readonly FramingFinding[]): boolean {
+  return !findings.some((f) => f.severity === "error" || f.incomplete === true);
 }
 
 export interface FramingOpeningInput {
@@ -105,6 +119,8 @@ export interface FramingTee {
   readonly otherDepthMm: number;
   /** False when the other wall has no framing settings: no backing, a note. */
   readonly otherFramed: boolean;
+  /** Set when the other wall meets at something other than a right angle: no backing, the framing is incomplete. */
+  readonly unsupported?: string;
 }
 
 export interface OpeningOverride {
@@ -112,7 +128,7 @@ export interface OpeningOverride {
   readonly jacksPerSide?: number;
   readonly kingsPerSide?: number;
   readonly sillPlies?: number;
-  /** Leave this opening unframed: no members, the common studs run through it (a finding says so). */
+  /** Leave this opening unframed: no members of its own, its rough opening kept clear, and the framing reported incomplete. */
   readonly skip?: boolean;
 }
 
@@ -144,6 +160,8 @@ export interface FramingInput {
 export interface FramingResult {
   readonly members: readonly FramingMember[];
   readonly findings: readonly FramingFinding[];
+  /** False when any finding left framing out: see {@link isComplete}. */
+  readonly complete: boolean;
   /** The conventions this result rests on, in words, for the read and the PR reviewer. */
   readonly assumptions: readonly string[];
 }
@@ -208,10 +226,11 @@ export function frameWall(input: FramingInput): FramingResult {
     "Sizes, spacing, plate count, jack count and the bearing classification are the engineer's inputs. This framing is geometry only; it states nothing about strength.",
   ];
 
+  const done = (): FramingResult => ({ members, findings, complete: isComplete(findings), assumptions });
   const missing = missingSettings(s, input.openings.length > 0);
   if (missing.length > 0) {
     findings.push({ code: "missing-settings", severity: "error", message: `Not framed: state the ${missing.join("; ")}.` });
-    return { members, findings, assumptions };
+    return done();
   }
   const stud = s.studSize!;
   const t = stud.thicknessMm;
@@ -222,15 +241,15 @@ export function frameWall(input: FramingInput): FramingResult {
   const plateZ1 = H - nTop * t; // underside of the lowest top plate
   if (!(input.lengthMm > 0) || !(H > 0)) {
     findings.push({ code: "no-geometry", severity: "error", message: "Not framed: the wall has no length or no height." });
-    return { members, findings, assumptions };
+    return done();
   }
   if (plateZ1 - plateZ0 < t * 2) {
     findings.push({ code: "too-short", severity: "error", message: `Not framed: the wall is ${r1(H)} mm tall, too short for its plates and a stud.` });
-    return { members, findings, assumptions };
+    return done();
   }
   if (spacing < t * 2) {
     findings.push({ code: "spacing-too-small", severity: "error", message: `Not framed: a stud spacing of ${r1(spacing)} mm leaves no room between ${stud.label} studs.` });
-    return { members, findings, assumptions };
+    return done();
   }
   if (stud.depthMm > input.thicknessMm + EPS) {
     findings.push({ code: "stud-deeper-than-wall", severity: "warning", message: `The ${stud.label} studs (${r1(stud.depthMm)} mm deep) are deeper than the wall (${r1(input.thicknessMm)} mm): the framing stands proud of the wall's faces.` });
@@ -241,19 +260,23 @@ export function frameWall(input: FramingInput): FramingResult {
   const uStart = input.start.kind === "through" ? -input.start.extendMm : input.start.kind === "butt" ? input.start.trimMm : 0;
   const uEnd = input.end.kind === "through" ? input.lengthMm + input.end.extendMm : input.end.kind === "butt" ? input.lengthMm - input.end.trimMm : input.lengthMm;
   for (const [which, e] of [["start", input.start], ["end", input.end]] as const) {
-    if (e.kind === "unsupported") findings.push({ code: "unsupported-end", severity: "warning", message: `The wall's ${which} is framed to its end point with no corner or tee assembly: ${e.reason}.` });
+    if (e.kind === "unsupported") findings.push({ code: "unsupported-end", severity: "warning", incomplete: true, message: `The wall's ${which} is framed to its end point with no corner or tee assembly: ${e.reason}.` });
     if (e.kind === "butt" && !e.otherFramed) findings.push({ code: "meets-unframed", severity: "info", message: `The wall's ${which} butts into ${e.otherId}, which has no framing settings: it stops at that wall's face with no backing modelled.` });
   }
   if (uEnd - uStart < t * 2) {
     findings.push({ code: "too-short-after-joins", severity: "error", message: "Not framed: after its corners the wall is too short for two end studs." });
-    return { members, findings, assumptions };
+    return done();
   }
 
-  const put = (key: string, role: FramingRole, size: string, b: Box, v0: number, v1: number, openingId?: string) => {
+  // How much of each end the end assemblies take: the end stud, and at a through corner the corner stud too.
+  const endTake = (e: FramingEnd) => (e.kind === "through" ? 2 * t : t);
+  const clearLo = uStart + endTake(input.start);
+  const clearHi = uEnd - endTake(input.end);
+  const put = (key: string, role: FramingRole, size: string, b: Box, v0: number, v1: number, openingId?: string, built?: { readonly assembly: string; readonly ply: number }) => {
     if (b.u1 - b.u0 < EPS || b.z1 - b.z0 < EPS) return;
     const vertical = role === "stud" || role === "end_stud" || role === "corner_stud" || role === "tee_backing" || role === "king_stud" || role === "jack_stud" || role === "cripple";
     members.push({
-      key, role, size, ...(openingId ? { openingId } : {}),
+      key, role, size, ...(openingId ? { openingId } : {}), ...(built ?? {}),
       lengthMm: r1(vertical ? b.z1 - b.z0 : b.u1 - b.u0),
       u0: r1(b.u0), u1: r1(b.u1), v0: r1(v0), v1: r1(v1), z0: r1(b.z0), z1: r1(b.z1),
     });
@@ -264,14 +287,22 @@ export function frameWall(input: FramingInput): FramingResult {
   // ---- openings: zones along the wall that common studs keep out of ----
   interface Zone { readonly id: string; readonly lo: number; readonly hi: number }
   const zones: Zone[] = [];
-  const doorGaps: [number, number][] = [];
+  const doorGaps: [number, number, string][] = [];
+  const roughOpenings: [number, number][] = [];
   const studsAt: { u: number; key: string }[] = [];
   const sorted = [...input.openings].sort((a, b) => a.centerMm - b.centerMm);
   for (const o of sorted) {
     const ov = s.openings[o.id] ?? {};
     const name = o.mark ? `${o.type} ${o.mark}` : `${o.type} ${o.id}`;
+    // Whatever happens below, the rough opening itself stays clear of common studs, and a door's cuts the bottom plate.
+    const roLo = o.centerMm - o.widthMm / 2;
+    const roHi = o.centerMm + o.widthMm / 2;
+    if (o.widthMm > 0 && o.heightMm > 0) {
+      roughOpenings.push([roLo, roHi]);
+      if (o.sillMm <= plateZ0 + EPS) doorGaps.push([Math.max(roLo, uStart), Math.min(roHi, uEnd), o.id]);
+    }
     if (ov.skip) {
-      findings.push({ code: "opening-skipped", severity: "warning", openingId: o.id, message: `The ${name} is left unframed by its override: common studs run through its rough opening.` });
+      findings.push({ code: "opening-skipped", severity: "warning", incomplete: true, openingId: o.id, message: `The ${name} is left unframed by its override: its rough opening is kept clear, with no kings, jacks or header. Frame it by hand.` });
       continue;
     }
     const jacks = ov.jacksPerSide ?? s.jacksPerSide!;
@@ -285,8 +316,8 @@ export function frameWall(input: FramingInput): FramingResult {
       findings.push({ code: "opening-no-size", severity: "error", openingId: o.id, message: `The ${name} has no width or height: not framed.` });
       continue;
     }
-    if (zoneLo < uStart + t - EPS || zoneHi > uEnd - t + EPS) {
-      findings.push({ code: "opening-at-end", severity: "error", openingId: o.id, message: `The ${name} and its ${kings} king and ${jacks} jack stud(s) a side do not fit between the wall's end studs: move it or frame it by hand.` });
+    if (zoneLo < clearLo - EPS || zoneHi > clearHi + EPS) {
+      findings.push({ code: "opening-at-end", severity: "error", openingId: o.id, message: `The ${name} and its ${kings} king and ${jacks} jack stud(s) a side do not fit between the wall's end ${input.start.kind === "through" || input.end.kind === "through" ? "and corner studs" : "studs"}: not framed. Move it or frame it by hand.` });
       continue;
     }
     const clash = zones.find((z) => zoneLo < z.hi - EPS && zoneHi > z.lo + EPS);
@@ -307,7 +338,12 @@ export function frameWall(input: FramingInput): FramingResult {
         findings.push({ code: "header-too-deep", severity: "error", openingId: o.id, message: `The ${name}'s ${header.label} header (${r1(header.lumber.depthMm)} mm deep) does not fit between its head at ${r1(head)} mm and the top plates at ${r1(plateZ1)} mm. Framed without a header.` });
       } else {
         headerTop = head + header.lumber.depthMm;
-        put(`${o.id}-header`, "header", header.label, { u0: lo - jacks * t, u1: hi + jacks * t, z0: head, z1: headerTop }, -width / 2, width / 2, o.id);
+        // One member per ply, side by side across the wall, so a cut list counts each piece.
+        const pt = header.lumber.thicknessMm;
+        for (let p = 0; p < header.plies; p++) {
+          const v0 = -width / 2 + p * pt;
+          put(`${o.id}-header-p${p + 1}`, "header", header.lumber.label, { u0: lo - jacks * t, u1: hi + jacks * t, z0: head, z1: headerTop }, v0, v0 + pt, o.id, header.plies > 1 ? { assembly: header.label, ply: p + 1 } : undefined);
+        }
       }
     }
     if (head > plateZ1 + EPS) {
@@ -326,12 +362,10 @@ export function frameWall(input: FramingInput): FramingResult {
     // Sill and cripples below it (a window, or anything with a sill above the bottom plate).
     const sillTop = o.sillMm;
     const isDoor = sillTop <= plateZ0 + EPS;
-    if (isDoor) {
-      doorGaps.push([lo, hi]);
-    } else {
+    if (!isDoor) {
       const sillBottom = sillTop - sillPlies * t;
       if (sillBottom < plateZ0 - EPS) {
-        findings.push({ code: "sill-too-low", severity: "warning", openingId: o.id, message: `The ${name}'s sill at ${r1(sillTop)} mm leaves no room for ${sillPlies} sill plate(s) over the bottom plate: no sill framed.` });
+        findings.push({ code: "sill-too-low", severity: "warning", incomplete: true, openingId: o.id, message: `The ${name}'s sill at ${r1(sillTop)} mm leaves no room for ${sillPlies} sill plate(s) over the bottom plate: no sill framed.` });
       } else {
         for (let p = 0; p < sillPlies; p++) put(`${o.id}-sill-${p + 1}`, "sill", stud.label, { u0: lo, u1: hi, z0: sillTop - (p + 1) * t, z1: sillTop - p * t }, -halfV, halfV, o.id);
         layoutIn(lo, hi, (u, k) => vStud(`${o.id}-cripple-b${k}`, "cripple", u, plateZ0, sillBottom, o.id));
@@ -356,7 +390,7 @@ export function frameWall(input: FramingInput): FramingResult {
   }
 
   // ---- ends, corners and tees ----
-  const keepOut: [number, number][] = zones.map((z) => [z.lo, z.hi]);
+  const keepOut: [number, number][] = [...zones.map((z): [number, number] => [z.lo, z.hi]), ...roughOpenings];
   const endStud = (which: "start" | "end", e: FramingEnd) => {
     const atStart = which === "start";
     const u = atStart ? uStart + t / 2 : uEnd - t / 2;
@@ -371,8 +405,12 @@ export function frameWall(input: FramingInput): FramingResult {
   endStud("start", input.start);
   endStud("end", input.end);
   for (const tee of input.tees) {
-    if (tee.atMm - tee.otherDepthMm / 2 - t < uStart + 2 * t || tee.atMm + tee.otherDepthMm / 2 + t > uEnd - 2 * t) {
-      findings.push({ code: "tee-near-end", severity: "warning", message: `Wall ${tee.otherId} meets this wall too near its end for backing studs: not modelled; detail it by hand.` });
+    if (tee.atMm - tee.otherDepthMm / 2 - t < clearLo || tee.atMm + tee.otherDepthMm / 2 + t > clearHi) {
+      findings.push({ code: "tee-near-end", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall too near its end for backing studs: not modelled; detail it by hand.` });
+      continue;
+    }
+    if (tee.unsupported) {
+      findings.push({ code: "tee-unsupported", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall's face ${tee.unsupported}: no backing modelled. Detail it by hand.` });
       continue;
     }
     if (!tee.otherFramed) {
@@ -382,8 +420,9 @@ export function frameWall(input: FramingInput): FramingResult {
     const a = tee.atMm - tee.otherDepthMm / 2 - t / 2;
     const b = tee.atMm + tee.otherDepthMm / 2 + t / 2;
     const inZone = zones.find((z) => b + t / 2 > z.lo && a - t / 2 < z.hi);
-    if (inZone) {
-      findings.push({ code: "tee-at-opening", severity: "warning", message: `Wall ${tee.otherId} meets this wall at opening ${inZone.id}'s framing: no backing modelled; detail it by hand.` });
+    const inRough = roughOpenings.some(([lo, hi]) => b + t / 2 > lo && a - t / 2 < hi);
+    if (inZone || inRough) {
+      findings.push({ code: "tee-at-opening", severity: "warning", incomplete: true, message: `Wall ${tee.otherId} meets this wall at ${inZone ? `opening ${inZone.id}'s framing` : "an opening"}: no backing modelled; detail it by hand.` });
       continue;
     }
     vStud(`tee-${tee.otherId}-a`, "tee_backing", a, plateZ0, plateZ1);
@@ -398,7 +437,7 @@ export function frameWall(input: FramingInput): FramingResult {
     const span = Math.max(Math.abs(uEnd - origin), Math.abs(uStart - origin));
     for (let k = 1; k * spacing <= span + EPS; k++) {
       const u = origin + dir * k * spacing;
-      if (u - t / 2 < uStart + t - EPS || u + t / 2 > uEnd - t + EPS) continue;
+      if (u - t / 2 < clearLo - EPS || u + t / 2 > clearHi + EPS) continue;
       if (keepOut.some(([lo, hi]) => u + t / 2 > lo + EPS && u - t / 2 < hi - EPS)) continue;
       studsAt.push({ u, key: `stud-${k}` });
     }
@@ -407,35 +446,37 @@ export function frameWall(input: FramingInput): FramingResult {
 
   // ---- plates ----
   const gaps = doorGaps.sort((a, b) => a[0] - b[0]);
+  // Each piece is keyed by what it starts from (the wall's start, or the door it follows), so adding a door
+  // elsewhere does not rename the pieces it doesn't touch.
   let from = uStart;
-  let n = 1;
-  for (const [lo, hi] of gaps) {
-    put(`bottom-${n++}`, "bottom_plate", stud.label, { u0: from, u1: lo, z0: 0, z1: plateZ0 }, -halfV, halfV);
-    from = hi;
+  let after = "start";
+  for (const [lo, hi, id] of gaps) {
+    if (lo > from + EPS) put(`bottom-${after}`, "bottom_plate", stud.label, { u0: from, u1: lo, z0: 0, z1: plateZ0 }, -halfV, halfV);
+    if (hi > from) { from = hi; after = `after-${id}`; }
   }
-  put(`bottom-${n}`, "bottom_plate", stud.label, { u0: from, u1: uEnd, z0: 0, z1: plateZ0 }, -halfV, halfV);
+  put(`bottom-${after}`, "bottom_plate", stud.label, { u0: from, u1: uEnd, z0: 0, z1: plateZ0 }, -halfV, halfV);
   // Lower top plate runs the framing's length. The upper one (two plates) leaves a gap where a butting wall's
   // upper plate laps over this wall, and runs on past this wall's butt ends to lap over the other.
   put("top-1", "top_plate", stud.label, { u0: uStart, u1: uEnd, z0: plateZ1, z1: plateZ1 + t }, -halfV, halfV);
   if (nTop === 2) {
     let a = input.start.kind === "butt" ? uStart - input.start.lapMm : uStart;
     const b = input.end.kind === "butt" ? uEnd + input.end.lapMm : uEnd;
-    const cuts: [number, number][] = [];
-    if (input.start.kind === "through") cuts.push([uStart, uStart + input.start.lapGapMm]);
-    if (input.end.kind === "through") cuts.push([uEnd - input.end.lapGapMm, uEnd]);
-    for (const tee of input.tees) if (tee.otherFramed && tee.atMm > uStart && tee.atMm < uEnd) cuts.push([tee.atMm - tee.otherDepthMm / 2, tee.atMm + tee.otherDepthMm / 2]);
+    const cuts: [number, number, string][] = [];
+    if (input.start.kind === "through") cuts.push([uStart, uStart + input.start.lapGapMm, input.start.otherId]);
+    if (input.end.kind === "through") cuts.push([uEnd - input.end.lapGapMm, uEnd, input.end.otherId]);
+    for (const tee of input.tees) if (tee.otherFramed && !tee.unsupported && tee.atMm > uStart && tee.atMm < uEnd) cuts.push([tee.atMm - tee.otherDepthMm / 2, tee.atMm + tee.otherDepthMm / 2, tee.otherId]);
     cuts.sort((x, y) => x[0] - y[0]);
-    let m = 1;
-    for (const [lo, hi] of cuts) {
-      if (lo > a + EPS) put(`top-2-${m++}`, "top_plate", stud.label, { u0: a, u1: lo, z0: H - t, z1: H }, -halfV, halfV);
-      a = Math.max(a, hi);
+    let after = "start";
+    for (const [lo, hi, id] of cuts) {
+      if (lo > a + EPS) put(`top-2-${after}`, "top_plate", stud.label, { u0: a, u1: lo, z0: H - t, z1: H }, -halfV, halfV);
+      if (hi > a) { a = hi; after = `after-${id}`; }
     }
-    if (b > a + EPS) put(`top-2-${m}`, "top_plate", stud.label, { u0: a, u1: b, z0: H - t, z1: H }, -halfV, halfV);
+    if (b > a + EPS) put(`top-2-${after}`, "top_plate", stud.label, { u0: a, u1: b, z0: H - t, z1: H }, -halfV, halfV);
   } else if (input.start.kind !== "free" || input.end.kind !== "free" || input.tees.length > 0) {
     findings.push({ code: "single-top-plate-joints", severity: "info", message: "One top plate: the ties across corners and tees are not modelled; detail them." });
   }
 
-  return { members, findings, assumptions };
+  return done();
 }
 
 /** One cut-list row: every member of one size and cut length. */
