@@ -124,6 +124,41 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     signature: "unsaveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly deleted: number }",
     example: kitExampleSource("wood-wall-framing"),
   },
+  {
+    name: "structural.designWallHeader",
+    summary: "Design one opening's header from the wall framing (struct.wood_header_design, 2018 NDS ASD, needs licensed review). The framing gives the clear span, bearing on the jacks, room under the top plates and wall depth; give the loads (dead_plf, live_plf, point_loads), load_duration_factor, self_weight, compression_edge bracing, deflection limits, ply counts and design value sets, each with its source (no design values are bundled). Every size the sets are made in is checked with struct.wood_beam for bending, shear, bearing and deflection, shallowest first: returns the selected size, its governing check, each rejected size and why, or none_passes, or incomplete with what is missing. Changes nothing in the model.",
+    topics: ["structural", "wood", "header", "design", "size", "select", "member selection", "NDS", "bending", "shear", "bearing", "deflection", "LVL", "PSL", "sawn lumber", "wall framing", "struct.wood_header_design", "needs licensed review"],
+    signature: "designWallHeader(ctx: ScriptContext, spec: WallHeaderDesignSpec): WallHeaderDesignInfo",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.designWallStud",
+    summary: "Check the wall framing's common studs in axial compression (struct.wood_stud, 2018 NDS ASD 3.6 to 3.7 and 3.10, needs licensed review): their size and length come from the framing; give the load per stud (dead_lbf, live_lbf), load_duration_factor, ke, weak_axis bracing, bending: \"none\", plate_values, bearing_clear_of_plate_end and the design value set with its source. Reports compression with CP, le/d against 50 and plate bearing with Cb. Bending with axial load (NDS 3.9) and unbraced built-up studs (NDS 15.3) are refused, not ignored. Changes nothing in the model.",
+    topics: ["structural", "wood", "stud", "column", "compression", "column stability", "CP", "slenderness", "bearing", "plate", "NDS", "wall framing", "struct.wood_stud", "needs licensed review"],
+    signature: "designWallStud(ctx: ScriptContext, spec: WallStudDesignSpec): WallStudDesignInfo",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.saveWoodDesign",
+    summary: "Save a header or stud design as a struct.wood_design_record beside the framing. The command runs the calc again on the stored input and keeps what it finds, refuses an incomplete design and one whose geometry no longer matches the framing, and replaces an earlier record for the same member. It never changes the framing. Give a revision label. Returns the record id.",
+    topics: ["structural", "wood", "header", "stud", "design", "save", "record", "stale", "revision"],
+    signature: "saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.applyHeaderDesign",
+    summary: "Write a saved header design's selected size into the framing as that opening's header override, keeping every other override and the header's member ids. Refused for a stale design, one where no size passed, a composite lumber size (the framing draws sawn lumber only) and, unless replaceOverride, a header size the engineer set by hand. Returns whether the framing changed.",
+    topics: ["structural", "wood", "header", "apply", "framing", "override", "member ids"],
+    signature: "applyHeaderDesign(ctx: ScriptContext, framing: string, opening: string, opts?: { readonly replaceOverride?: boolean }): { readonly changed: boolean; readonly size: string }",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
+  {
+    name: "structural.woodDesigns",
+    summary: "List the saved wood designs, for one framing set (its id or its wall's) or all, each with its status, selected size, governing check, whether the framing changed since it was saved (stale, with reasons) and, for a header, whether the framing uses the selected size. Read only.",
+    topics: ["structural", "wood", "header", "stud", "design", "stale", "applied", "records"],
+    signature: "woodDesigns(ctx: ScriptContext, framing?: string): readonly WoodDesignRecordInfo[]",
+    example: kitExampleSource("wood-header-stud-design"),
+  },
 ];
 
 const EXTRA_BUILDING_ENTRIES: readonly KitEntry[] = [
@@ -2059,6 +2094,25 @@ export interface WallFramingInfo {
   readonly members: readonly WallFramingMemberInfo[]; readonly cutList: readonly WallFramingCutRow[]; readonly headers: readonly WallFramingHeaderInfo[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly openingId?: string }[];
   readonly assumptions: readonly string[];
+}
+export type WallHeaderDesignSpec = { readonly framing: string; readonly opening: string } & Readonly<Record<string, unknown>>;
+export type WallStudDesignSpec = { readonly framing: string } & Readonly<Record<string, unknown>>;
+export interface WoodDesignCandidateInfo { readonly size: string; readonly outcome: string; readonly reason: string; readonly utilisation: number | null }
+export interface WallHeaderDesignInfo {
+  readonly framing: string; readonly opening: string; readonly status: "selected" | "none_passes" | "incomplete";
+  readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null; readonly reactionLbf: number | null;
+  readonly candidates: readonly WoodDesignCandidateInfo[]; readonly missing: readonly string[]; readonly skipped: readonly string[];
+  readonly currentSize: string | null; readonly jacksPerSide: number | null; readonly input: Readonly<Record<string, unknown>>; readonly woodBeamInputs: Readonly<Record<string, unknown>> | null;
+}
+export interface WallStudDesignInfo {
+  readonly framing: string; readonly status: "passes" | "fails" | "incomplete"; readonly size: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
+  readonly checks: readonly { readonly key: string; readonly label: string; readonly utilisation: number; readonly words: string }[];
+  readonly missing: readonly string[]; readonly spacingIn: number | null; readonly input: Readonly<Record<string, unknown>>;
+}
+export interface WoodDesignRecordInfo {
+  readonly id: string; readonly framing: string; readonly opening: string | null; readonly member: "header" | "stud"; readonly status: string;
+  readonly selected: string | null; readonly framingSize: string | null; readonly governing: string | null; readonly maxUtilisation: number | null;
+  readonly stale: boolean; readonly staleReasons: readonly string[]; readonly applied: boolean | null; readonly currentSize: string | null; readonly savedAt: string; readonly revision: string;
 }
 export interface IssueVariantViewSelection { readonly viewportId: string; readonly title: string; readonly wallIds: readonly string[] }
 export interface IssueVariantSheetSelection {
