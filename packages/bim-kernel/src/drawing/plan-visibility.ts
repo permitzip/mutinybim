@@ -9,7 +9,7 @@ import { lengthText, unitSystemOf } from "../display-units";
 import { resolveViewElement } from "../documents";
 import { viewLevelNames } from "../levels";
 import { DEFAULT_PARTITION, type BimElement, type ModelState, type ViewElement } from "../types";
-import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
+import { planTagAnnotationFilter, planTagDrawn, planToneResolver, planAutoTopDescription, planCutLeavesOut, planElements, planHeightRange, planReachRange, planViewRangeExcludes, leftOutOfDisciplineView, visibleViewLevelElements } from "./views";
 
 /**
  * Why a plan draws what it draws: a read-only report for a person asking "why is roof bracing, or an MEP tag, on my
@@ -23,6 +23,7 @@ export type PlanVisibilityReason =
   | "another discipline's run, left out of this discipline's plan"
   | "its category is hidden in this view"
   | "outside the view range"
+  | "above the cut plane"
   | "outside the view crop"
   | "hidden by a group, phase or hidden-element setting";
 
@@ -76,6 +77,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
   const inCrop = cropIsOn(view) ? elementInCrop(model, view) : null;
   const drawn = new Set<string>();
   const outside = planViewRangeExcludes(model, view);
+  const aboveCut = planCutLeavesOut(model, view);
   const reach = planReachRange(model, view);
   const candidates = planElements(model, view);
   const names = viewLevelNames(model, props.level, props.levelElevationMm);
@@ -98,7 +100,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
       drawn: isDrawn,
       tone: isDrawn ? tone(el) : null,
       fromOtherLevel,
-      reason: isDrawn ? "drawn" : passesFilters ? "outside the view crop" : hiddenReason(model, view, el, outside, fromOtherLevel),
+      reason: isDrawn ? "drawn" : passesFilters ? "outside the view crop" : hiddenReason(model, view, el, outside, aboveCut, fromOtherLevel),
     });
   }
 
@@ -110,7 +112,7 @@ export function explainPlanVisibility(model: ModelState, viewId: string): PlanVi
     if (!item.tag || item.deleted) continue;
     const host = model.elements[item.tag.elementId];
     const hostDrawn = drawn.has(item.tag.elementId);
-    const hostAllowsTag = planTagDrawn(host, eligible);
+    const hostAllowsTag = planTagDrawn(host, eligible, aboveCut);
     if (!hostAllowsTag) suppressed++;
     annotationShown ??= planTagAnnotationFilter(model, view);
     tags.push({ itemId: item.id, hostId: item.tag.elementId, hostDrawn, drawn: hostAllowsTag && showKeynote(item.tag) && annotationShown(item) });
@@ -168,9 +170,10 @@ function markOf(el: BimElement): string | null {
   return m ? m : null;
 }
 
-function hiddenReason(model: ModelState, view: ViewElement, el: BimElement, outside: ((el: BimElement) => boolean) | null, fromOtherLevel: boolean): PlanVisibilityReason {
+function hiddenReason(model: ModelState, view: ViewElement, el: BimElement, outside: ((el: BimElement) => boolean) | null, aboveCut: ((el: BimElement) => boolean) | null, fromOtherLevel: boolean): PlanVisibilityReason {
   if (leftOutOfDisciplineView(view, el)) return "another discipline's run, left out of this discipline's plan";
   if (!elementLook(model, view, el).visible) return "its category is hidden in this view";
+  if (aboveCut?.(el)) return "above the cut plane";
   if (!fromOtherLevel && outside?.(el)) return "outside the view range";
   return "hidden by a group, phase or hidden-element setting";
 }
