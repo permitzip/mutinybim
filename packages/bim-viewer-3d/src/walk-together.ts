@@ -33,7 +33,7 @@ function nameTag(name: string, accent: THREE.Color) {
 }
 
 /** A small, articulated site robot. Local forward is -Z, just like the walk camera. */
-function avatar(person: Walker, now: number) {
+export function avatar(person: Walker, now: number) {
   let hue = 0;
   for (const c of person.id) hue = (hue * 31 + c.charCodeAt(0)) % 360;
   const shell = new THREE.MeshStandardMaterial({ color: new THREE.Color().setHSL(hue / 360, 0.82, 0.49) });

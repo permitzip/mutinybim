@@ -121,6 +121,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "school-ventilation", title: "School rooms by space use", fixture: "showcase",
     builds: "Lists the Education space uses with their people, outdoor air, exhaust and code citation from building.spaceUses, draws the three school rooms of sheet M-306 (classroom for ages 5 to 8, art room, gym) on one rooftop unit, reads the recirculation check for the art room with mechanical.ventilationMultiZone, then raises exhaust fan EF-S1 from 700 to 900 cfm so the air that can return falls from 10.8% to 8.1% of the unit's supply.",
     topics: ["space use", "space uses", "school", "K-8", "classroom", "art room", "art classroom", "science lab", "gym", "locker room", "IMC Table 403.3.1.1", "outdoor air", "exhaust rate", "recirculation", "note g", "ventilation", "building.spaceUses", "mechanical.ventilationMultiZone", "M-306"] },
+  { name: "room-occupancy-basis", title: "Occupant counts beside the code table's",
+    builds: "Draws three rooms on one rooftop unit: an office at the table's count, a classroom where the owner expects more people than the table, and a 5,000 sq ft gym where the owner limits classes to 12 people against the table's 35, each override with its source and justification. Reads both counts, the reason and what still needs approval with building.occupancy, then stores the gym's Ez for heating and the unit's occupant diversity with their reasons and reads the system outdoor air.",
+    topics: ["occupancy", "occupant count", "occupant density", "table count", "owner count", "override", "justification", "approval", "IMC 403.3.1.1", "gym", "Ez", "occupant diversity", "outdoor air", "ventilation", "building.occupancy", "building.editSpace", "mechanical.setAirDistribution", "mechanical.setOccupantDiversity", "mechanical.ventilationMultiZone"] },
   { name: "air-terminal-design-airflow", title: "Air terminal design airflow",
     builds: "Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.",
     topics: ["air terminal", "grille", "exhaust grille", "diffuser", "design airflow", "cfm", "mechanical.airflow", "connectDiffusers", "setTerminalAirflow", "already connected", "bath exhaust", "ERV", "airflow parameter", "flow propagation", "sizeDucts", "mep.air_terminal"] },
@@ -1333,6 +1336,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["energy code", "local amendment", "state amendment", "code edition", "jurisdiction", "custom rule", "custom provision", "energyCode", "saveEnergyCode", "energyCodeCheck", "IECC", "C403", "ASHRAE 90.1", "Title 24", "code as data", "economizer", "M-313"],
   },
   {
+    name: "co2-outdoor-air-control",
+    title: "A rooftop unit that sets its outdoor air from CO2",
+    builds: "A gym and an office on one synthetic 5 ton rooftop unit whose type says how it controls outdoor air (PartBuilder.ventilationControl): a linear reset on its return air CO2 sensor. Compiles CO2 and that control for EnergyPlus (thermal.compileEpJson with ventilation), reports the least and most airflow with where each was read, queues the run and a trial on the occupancy schedule, and places two charts that fill in when a run is saved: the sensor against the most crowded room, and outdoor air against what the rooms need.",
+    topics: ["CO2", "carbon dioxide", "demand control ventilation", "DCV", "return air sensor", "room sensor", "outdoor air reset", "indoor air quality procedure", "IAQ procedure", "contaminant", "formaldehyde", "ventilation", "gym", "EnergyPlus", "ZoneAirContaminantBalance", "Controller:MechanicalVentilation", "ventilationControl", "ventilationResult", "M-614", "BA-106"],
+  },
+  {
     name: "return-plenum",
     title: "A ceiling return plenum in the energy model",
     builds: "Two offices and a file room under one flat roof, with a ceiling return plenum over all three (thermal.returnPlenum) and a rooftop unit with diffusers. The offices' return air passes through the plenum on its way to the unit and the file room's returns in duct. Reports which rooms return through the plenum from thermal.compileEpJson, then queues an EnergyPlus run whose result gives the heat the return air picks up there. The unit's numbers are synthetic.",
@@ -1786,8 +1795,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "wall-recess",
     title: "Flush outlet in a one-sided wall recess",
-    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
-    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash"],
+    builds: "Check a custom centred box and the duplex and GFCI starter outlets. The starters declare a 20 mm deep recess centred 60 mm above insertion with wall_recess_offset. The recess records fit without cutting a hole through the wall. A box set 5 mm too far in is a hard clash that says how far it stands past its pocket, until it is seated on the face again. Preview with showcase=true and the Studio IFC to review a linked wall clash even when the native recess fits.",
+    topics: ["wall recess", "recessed box", "flush outlet", "recessed device", "wall pocket", "back box", "flush receptacle", "duplex outlet", "GFCI outlet", "wall_recess_offset", "wall_recess_depth", "linked wall recess", "linked wall clash", "past its pocket", "box too deep", "seat on the face"],
   },
   {
     name: "window-trim-on-wall-face",
