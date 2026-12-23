@@ -140,7 +140,7 @@ export function showcaseIndoorDecks(): readonly Command[] {
     ...INDOOR_DECKS_ROOMS.map(({ id, name, seed }): Command => ({
       type: "add_drawing_item", itemId: `name-${id}`, ownerId: planId, shape: "text", points: [{ x: seed.x, y: Math.round(seed.y + 4 * FT) }], text: name, textSize: 2.4,
     })),
-    { type: "create_sheet", sheetId, number: "A-205", name: "DECKS INDOORS, UNDER AN ATTIC AND OUTDOORS", discipline: "architecture", group: "Architectural", sortOrder: 205 },
+    { type: "create_sheet", sheetId, number: "A-205", name: "INDOOR AND OUTDOOR DECKS", discipline: "architecture", group: "Architectural", sortOrder: 205 },
     { type: "place_viewport", viewportId: "vp-a205-section", sheetId, viewId: sectionId, center: { x: 291, y: 120 } },
     { type: "place_viewport", viewportId: "vp-a205-plan", sheetId, viewId: planId, center: { x: 270, y: 320 } },
     {
