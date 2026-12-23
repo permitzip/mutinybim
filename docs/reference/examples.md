@@ -1392,6 +1392,45 @@ export default defineScript({
 });
 ```
 
+## Check a pipe through a part's opening
+
+On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
+
+Run it: `npm run example -- hollow-part-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/hollow-part-clash.ts`](../../packages/bim-script/examples/hollow-part-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check the pipe through the opening of block HB-1 on G-909, and a trial pipe through the block's side. */
+import { checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const block = ctx.model.find("g909-hollow");
+    if (block?.kind !== "part") {
+      ctx.report("Open Showcase", "Use block HB-1 on G-909 for this check.");
+      return;
+    }
+    const clashes = () => {
+      const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids: [block.id], involving: true });
+      return { count: report.total, pairs: report.findings?.map(f => f.elementIds) };
+    };
+    ctx.note({ publicNote: "Check a trial pipe through the side of block HB-1 on G-909." });
+    ctx.report("HB-1 with the pipe through its opening", clashes());
+    // The opening is 1000 mm wide in a 1400 mm block: 600 mm off its middle line is in its side.
+    routes.along(ctx, {
+      level: block.levelId, domain: "pipe", size: routes.pipe(units.in(2), "copper"), height: units.mm(450),
+      system: { id: ctx.id("trial"), kind: "domestic_cold_water", name: "Trial pipe" },
+      points: [-500, 500].map(x => ({ x: units.mm(block.position.x + x), y: units.mm(block.position.y + 600) })),
+    });
+    ctx.report("With a trial pipe through its side", clashes());
+    ctx.label("Discard this trial pipe after checking the block");
+  },
+});
+```
+
 ## Check a sloping bar over a sleeper
 
 On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.
@@ -1748,6 +1787,118 @@ export default defineScript({
 
     const balance = mechanical.airBalance(ctx, { scope: "zone", zoneId: ART_ZONE });
     ctx.report("Art room air balance", { zones: balance.zones, issues: balance.issues });
+  },
+});
+```
+
+## Occupant counts beside the code table's
+
+Draws three rooms on one rooftop unit: an office at the table's count, a classroom where the owner expects more people than the table, and a 5,000 sq ft gym where the owner limits classes to 12 people against the table's 35, each override with its source and justification. Reads both counts, the reason and what still needs approval with building.occupancy, then stores the gym's Ez for heating and the unit's occupant diversity with their reasons and reads the system outdoor air.
+
+Run it: `npm run example -- room-occupancy-basis`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/room-occupancy-basis.ts`](../../packages/bim-script/examples/room-occupancy-basis.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Occupant counts beside the code table's. A room's use has a table density,
+ * and the table count (area × density, rounded) is what it is designed for
+ * until someone enters another number. This draws three rooms on one rooftop
+ * unit and shows the three cases:
+ *
+ * - an office at the table's count, nothing entered;
+ * - a classroom where the owner expects more people than the table;
+ * - a gym where the owner limits classes to 12 people. The table gives
+ *   5,000 sq ft × 7 per 1,000 sq ft = 35, so 12 needs approval.
+ *
+ * `building.occupancy` reads both counts, the reason and what still needs
+ * approval; the ventilation table prints the same words as footnotes. The
+ * gym's Ez for warm supply air and the unit's occupant diversity D are stored
+ * with their reasons too, so the system outdoor air doesn't depend on numbers
+ * typed into a calculation. D and a count below the table can both take off the
+ * same absent people, so the result warns of it. The counts, reasons and D here
+ * are made up.
+ *
+ * On a room of your own:
+ * `building.editSpace(ctx, id, { occupants: 12, occupantsBasis: { source: "owner_count", justification: "..." } })`.
+ */
+import { building, defineScript, mechanical, parts, units } from "@permitzip/bim-script";
+
+const UNIT = "occ-rtu-1";
+const ROOMS = ["sp-occ-office", "sp-occ-class", "sp-occ-gym"];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["part", "part_type", "space", "zone"], calc: ["mech.ventilation_multi_zone"] },
+  notes: { publicNote: "Drew an office, a classroom and a gym on one rooftop unit, each occupant count with its reason." },
+  parameters: {
+    gym_people: { type: "number", label: "People the owner expects in the gym (the table gives 35)", default: 12 },
+  },
+  run(ctx, { gym_people }) {
+    // Drawn once: a second run finds the rooms and only edits the gym's count.
+    if (!ctx.model.find(UNIT)) {
+      const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+      // Beside a building that is already there, not on top of it.
+      const clear = ctx.model.ofKind("space").length > 0;
+      const mmAt = (xFt: number, yFt: number) => ({ x: Math.round((clear ? 700_000 : 0) + xFt * 304.8), y: Math.round((clear ? 300_000 : 0) + yFt * 304.8) });
+      const at = (xFt: number, yFt: number) => ({ x: units.mm(mmAt(xFt, yFt).x), y: units.mm(mmAt(xFt, yFt).y) });
+      const outline = (x: number, w: number, d: number) => [at(x, 0), at(x + w, 0), at(x + w, d), at(x, d)];
+
+      const office = building.space(ctx, { id: "sp-occ-office", level, number: "T101", name: "OFFICE", use: "office_space", outline: outline(0, 40, 25) });
+      const classroom = building.space(ctx, {
+        id: "sp-occ-class", level, number: "T102", name: "CLASSROOM", use: "classroom_9_plus", outline: outline(50, 30, 30),
+        occupants: 36,
+        occupantsBasis: { source: "owner_count", justification: "Two sections share the room for testing", reference: "Owner's program" },
+      });
+      const gym = building.space(ctx, { id: "sp-occ-gym", level, number: "T103", name: "GYM", use: "gym_play_area", outline: outline(90, 100, 50) });
+
+      const box = parts.part("Occupancy example", { type: "Rooftop unit", category: "mechanical_equipment" });
+      box.box({ length: units.mm(2000), width: units.mm(2000), height: units.mm(1000) });
+      box.instanceParam("supply_cfm", { kind: "number", label: "Supply airflow", unit: "cfm", min: 0 });
+      box.instanceParam("outdoor_cfm", { kind: "number", label: "Outdoor airflow", unit: "cfm", min: 0 });
+      ctx.edit({ type: "place_part", partId: UNIT, typeId: "example.occupancy-rtu", partType: box.build(), levelId: level, position: mmAt(-12, 12), mark: "RTU-T1", values: { supply_cfm: 8000, outdoor_cfm: 2400 } });
+      for (const [spaceId, name, supply_cfm] of [[office, "Office", 1000], [classroom, "Classroom", 2000], [gym, "Gym", 5000]] as const) {
+        const zoneId = `zone-${spaceId}`;
+        ctx.edit({ type: "create_zone", zoneId, name: `Occupancy · ${name}`, purpose: "ventilation", spaceIds: [spaceId], servedBy: UNIT });
+        ctx.edit({ type: "set_element_values", elementIds: [zoneId], values: { supply_cfm } });
+      }
+    }
+
+    building.editSpace(ctx, "sp-occ-gym", {
+      occupants: gym_people,
+      occupantsBasis: {
+        source: "owner_count",
+        justification: `Classes are limited to ${gym_people} people`,
+        reference: "Owner's class schedule",
+        approval: { status: "requested", by: "Building official" },
+      },
+    });
+
+    ctx.report(
+      "Occupant counts",
+      building.occupancy(ctx, ROOMS).map((o) => ({
+        room: o.label,
+        category: o.category?.name ?? null,
+        per1000Ft2: o.density?.per1000Ft2 ?? null,
+        cite: o.density?.cite?.text ?? null,
+        table: o.tablePeople,
+        design: o.designPeople,
+        relation: o.relation,
+        needsApproval: o.needsApproval,
+        statement: o.statement,
+      })),
+    );
+
+    const system = (label: string) => {
+      const r = mechanical.ventilationMultiZone(ctx, { unitId: UNIT, standard: "imc" });
+      ctx.report(label, { ev: r.ev, vouCfm: r.vouCfm, votCfm: r.votCfm, diversity: r.occupantDiversity, supplyCases: r.supplyCases, warnings: r.issues.filter((i) => i.severity !== "info").map((i) => i.message) });
+    };
+    system("System outdoor air, Ez 1.0 and D 1.0");
+    mechanical.setAirDistribution(ctx, "sp-occ-gym", {
+      cooling: { value: 1, reason: "Ceiling supply of cool air" },
+      heating: { value: 0.8, reason: "Ceiling supply of warm air with ceiling return" },
+    });
+    mechanical.setOccupantDiversity(ctx, UNIT, { value: 0.8, reason: "The gym classes come from the classroom, so both are never full at once" });
+    system("System outdoor air with the stored Ez and D");
   },
 });
 ```
@@ -4969,7 +5120,7 @@ export default defineScript({
 
 ## Why a plan draws what it draws
 
-Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result.
+Draws a column and two braces on Level 1 (one raised to 24 ft), a structure foundation plan with a bounded view range (cut 600 mm, bottom -1500 mm, top 1200 mm) and a tag on each brace, then reads documents.planVisibility: the raised brace and its tag are left off because they lie above the view range, and the report names the view setting that changes each result. A power plan of the same bay leaves the raised brace out because it is above the 4 ft cut, and the report says how to show it.
 
 Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/plan-visibility-explainer.ts`](../../packages/bim-script/examples/plan-visibility-explainer.ts).
 
@@ -4985,6 +5136,10 @@ Run it: `npm run example -- plan-visibility-explainer`, or paste it to an assist
  * "foundation" plan with a bounded view range (cut 600 mm, bottom -1500 mm,
  * top 1200 mm, structure discipline). The raised brace (PV-BR2) is above that range and
  * is left off, and its tag with it; the column, PV-BR1 and its tag stay.
+ *
+ * A power plan of the same bay is cut at 4 ft. PV-BR2 is above the cut and is
+ * another discipline's framing, so the plan leaves it out. The report names
+ * the setting that shows it: `showReferenceDisciplines`.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- plan-visibility-explainer`.
@@ -5025,6 +5180,10 @@ export default defineScript({
       tags: report.tags.map((t) => ({ host: t.hostId, drawn: t.drawn })),
       findings: report.findings.map((f) => ({ code: f.code, fix: f.fix })),
     });
+
+    const power = documents.planView(ctx, { level: l1, name: "Visibility Example Power Plan", discipline: "electrical", cutHeight: ft(4) });
+    const overhead = documents.planVisibility(ctx, power).findings.find((f) => f.code === "overhead_framing_left_out");
+    ctx.report("Power plan", { message: overhead?.message, fix: overhead?.fix });
   },
 });
 ```
@@ -20157,6 +20316,20 @@ export default defineScript({
       walkProfile: { bands: [units.mm(50), units.mm(450), units.mm(740), units.m(1.1)], maxStep: units.mm(13) },
     });
 
+    // Open one view per person on the same branch, then choose Walk together.
+    const partnerWalk = rendering.walkthroughPreset(ctx, {
+      roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
+      course: {
+        radius: units.m(0.8),
+        guide: { name: "Deck guide", speedMps: 1.4 },
+        checkpoints: [
+          { label: "West gate", offset: [units.m(-2), units.m(0)] },
+          { label: "Midpoint", offset: [units.m(0), units.m(2)] },
+          { label: "East gate", offset: [units.m(3), units.m(0)] },
+        ],
+      },
+    });
+
     // Five realistic shots. Each is a saved 3D view on its own, too.
     const aerial = rendering.realisticView(ctx, { name: "Shot 1 — Aerial", eye: xyz(-140, -160, 150), target: xyz(70, 30, 10), fovDeg: 40, lightingPreset: "afternoon" });
     const homes = rendering.realisticView(ctx, { name: "Shot 2 — Homes above the shops", eye: xyz(40, -90, 45), target: xyz(60, 30, 30), fovDeg: 45, lightingPreset: "afternoon" });
@@ -20186,7 +20359,7 @@ export default defineScript({
     const saved = rendering.flythroughs(ctx).find((f) => f.id === flythrough);
     ctx.report("Flythrough", {
       id: flythrough,
-      deckWalk,
+      deckWalk, partnerWalk,
       durationSec: saved?.durationSec,
       shots: saved?.shots.map((s) => `${s.label}: ${s.caption}`),
       unitMix: UNIT_MIX,
@@ -24428,7 +24601,7 @@ function report(ctx: ScriptContext): void {
 
 ## Printed 3D views of floors, roofs and ceilings
 
-Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it.
+Draws a two-storey building with a Level 2 floor that overhangs the walls and has a stair hole, a gable roof, a Level 1 ceiling and two partitions, then saves and renders two 3D views: from the south-west, and Level 2 cut 4 ft above its floor from above. The floor, roof and ceiling print as solids: their edges print and they hide what is behind them, so the partition under the floor is hidden and the one under the stair hole shows through it. The Level 2 walls run up to the roof and the south wall has a door and a window: each wall face prints as one, with no line over or under an opening or down from the ridge.
 
 Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/printed-3d-floors.ts`](../../packages/bim-script/examples/printed-3d-floors.ts).
 
@@ -24445,6 +24618,10 @@ Run it: `npm run example -- printed-3d-floors`, or paste it to an assistant conn
  * its floor, seen from above. In the cut, the floor and its stair hole print,
  * the partition under the hole shows through it, and the partition under the
  * floor and the ceiling are hidden.
+ *
+ * The Level 2 walls run up to the roof, and the south wall has a door and a
+ * window. Each wall face prints as one: the openings' outlines show, with no
+ * line over or under them and none down a gable end from its ridge.
  *
  * Run it: paste it to an assistant connected to the MutinyBIM tool server
  * ("run this script"), or `npm run example -- printed-3d-floors`.
@@ -24467,13 +24644,15 @@ export default defineScript({
     const l2 = building.level(ctx, { name: "Level 2", elevation: ft(12) });
     const roofLevel = building.level(ctx, { name: "Roof", elevation: ft(22) });
     const outline = rect(0, 0, 32, 24);
-    building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
-    building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), height: ft(10) });
+    const level1 = building.walls(ctx, { level: l1, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.door(ctx, { wall: level1.element(1), along: ft(13), width: inch(36), height: inch(84), id: "entry-door" });
+    building.window(ctx, { wall: level1.element(1), along: ft(25), width: ft(4), height: ft(4), sill: ft(3), id: "south-window" });
 
     // The Level 2 floor, 1 ft past the walls, with an 8 x 8 ft stair hole.
     const floor = building.floor(ctx, { level: l2, points: rect(-1, -1, 33, 25), holes: [rect(21, 13, 29, 21)], thickness: inch(10), id: "floor-l2" });
     // A gable roof overhanging 2 ft, its ridge running east-west.
     const roof = building.roof(ctx, { level: roofLevel, points: rect(-2, -2, 34, 26), form: "gable", slopeDirectionDeg: 90, slopeRise: 0.25, thickness: inch(10), id: "roof" });
+    building.walls(ctx, { level: l2, points: outline, closed: true, thickness: inch(8), top: { to: "roof", elementId: roof } });
     const ceiling = building.ceiling(ctx, { level: l1, outline: rect(1, 1, 15, 23), height: ft(9), id: "ceiling-l1" });
     // Two 10 ft partitions on Level 1: one under the floor, one under the stair hole.
     const underFloor = building.wall(ctx, { level: l1, from: at(17, 3), to: at(17, 11), thickness: inch(5), height: ft(10), id: "partition-under-floor" });

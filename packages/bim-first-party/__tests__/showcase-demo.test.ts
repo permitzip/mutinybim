@@ -1486,7 +1486,10 @@ describe("createShowcaseDemoModel", () => {
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("WALK PROFILE");
         expect(model.elements["vp-a1100"]).toMatchObject({ viewId: "view-3d-walkthrough-low-body", sheetId: sh.id });
         expect(model.elements["view-3d-walkthrough-low-body"]).toMatchObject({
-          props: { walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13 } },
+          props: {
+            walkProfile: { eyeHeightMm: 1200, bandsMm: [50, 250, 450, 740, 1100], maxStepMm: 13 },
+            walkCourse: { version: 1, guide: { name: "Scout" }, checkpoints: [{ label: "Approach" }, { label: "First riser" }] },
+          },
         });
       } else if (sh.number === "A-1097") {
         // Two 3D views of one small pavilion, its floors, roof and ceiling printed as solids, plus the note.

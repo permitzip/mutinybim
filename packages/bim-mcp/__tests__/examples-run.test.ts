@@ -367,6 +367,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(printed).not.toContain("[specified]");
   }, 120_000);
 
+  it("hollow-part-clash finds HB-1's opening clear and a pipe through its side, as the clashes option does", async () => {
+    const { preview } = await runScriptThroughCoreTools(freshShowcase(), KIT_EXAMPLE_SOURCES["hollow-part-clash"] ?? "", {
+      repoRoot: REPO_ROOT, apply: false, clashes: { scope: "touched", only_rules: ["clash-hard"], detail: "compact" },
+    });
+    const trial = expect.stringMatching(/^run-.*-s1$/);
+    expect(preview?.report).toEqual([
+      expect.objectContaining({ value: { count: 0, pairs: [] } }),
+      expect.objectContaining({ value: { count: 1, pairs: [["g909-hollow", trial]] } }),
+    ]);
+    const clashes = preview?.clashes as ClashReport;
+    expect(clashes.findings?.filter((f) => f.elementIds.includes("g909-hollow"))).toEqual([
+      expect.objectContaining({ elementIds: ["g909-hollow", trial], message: expect.stringContaining("Approximate (mesh hulls)") }),
+    ]);
+  }, 120_000);
+
   it("part-headroom checks the E-001 wheel without saving and uses a box on an empty model", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["part-headroom"] ?? "", {
       repoRoot: REPO_ROOT, modelId: "showcase-demo", start: "showcase",
@@ -984,6 +999,21 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(unit?.value).not.toHaveProperty("ratedBtuh");
     expect(unit?.value).not.toHaveProperty("totalBtuh");
     expect(result.model.elements).toEqual(start.elements);
+  }, 120_000);
+
+  it("room-occupancy-basis reads the table count beside each design count and uses the stored Ez and D", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["room-occupancy-basis"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    const [counts, plain, stored] = result.report as readonly { label: string; value: unknown }[];
+    // Office 1,000 ft² × 5 / 1,000 = 5; classroom 900 × 35 / 1,000 = 31.5 → 32; gym 5,000 × 7 / 1,000 = 35.
+    expect(counts?.value).toMatchObject([
+      { room: "T101 OFFICE", per1000Ft2: 5, table: 5, design: 5, relation: "table", needsApproval: false },
+      { room: "T102 CLASSROOM", per1000Ft2: 35, table: 32, design: 36, relation: "above", needsApproval: false },
+      { room: "T103 GYM", per1000Ft2: 7, table: 35, design: 12, relation: "below", needsApproval: true, statement: expect.stringMatching(/^12 people entered, 23 fewer than the table's 35\. Owner's count: Classes are limited to 12 people\..*Approval requested from Building official, not granted yet \(IMC 2021 403\.3\.1\.1, Exception/) },
+    ]);
+    // Vou = Σ Rp·Pz + Σ Ra·Az = (25 + 360 + 240) + (60 + 108 + 900) = 1,693 cfm, then 0.8 × 625 + 1,068 = 1,568 cfm.
+    expect(plain?.value).toMatchObject({ vouCfm: 1693, diversity: null, supplyCases: null });
+    expect(stored?.value).toMatchObject({ vouCfm: 1568, diversity: { value: 0.8, stored: 0.8, used: true }, supplyCases: { governing: "heating" }, warnings: [expect.stringMatching(/^This outdoor air counts fewer people than the table in T103 GYM\./), expect.stringMatching(/^The same absent people may be credited twice: D = 0\.8/)] });
+    expect(result.model.elements["sp-occ-gym"]).toMatchObject({ occupants: 12, occupantsBasis: { source: "owner_count", approval: { status: "requested" } } });
   }, 120_000);
 
   it("school-ventilation draws the M-306 school rooms clear of the Showcase and brings the art room within its recirculation limit", async () => {

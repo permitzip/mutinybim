@@ -15,6 +15,7 @@ import {
   FIELD_PROVIDER_POINT,
   LINT_RULE_POINT,
   NETWORK_ADAPTER_POINT,
+  OCCUPANT_DENSITY_SOURCE_POINT,
   OUTDOOR_AIR_READER_POINT,
   PACK_READ_POINT,
   PRESSURE_TARGET_POINT,
@@ -50,6 +51,7 @@ describe("the Mechanical add-on", () => {
     expect(count(BLOCK_TABLE_POINT)).toBe(7);
     expect(count(OUTDOOR_AIR_READER_POINT)).toBe(1);
     expect(count(PRESSURE_TARGET_POINT)).toBe(1);
+    expect(count(OCCUPANT_DENSITY_SOURCE_POINT)).toBe(1);
     expect(count(CALC_POINT)).toBeGreaterThanOrEqual(4);
     // Round 14 M14: the rated-crossing and ceiling-clearance route checks join the four balance rules.
     // #1247: the opposed-takeoff advice on a level duct.
@@ -57,7 +59,8 @@ describe("the Mechanical add-on", () => {
     // Five control point checks: no device, no controller, a terminal used twice, a missing interlock source, a device with no point.
     // Six more: a network object used twice, and the sequence's missing references, missing values, alarms with no value, exhaust over outdoor air and humidity setpoint. One more: an economizer limit the energy model does not share.
     // One energy-code rule identifies missing equipment options.
-    expect(lint).toHaveLength(21);
+    // One occupancy rule: fewer people than the table with no approval recorded.
+    expect(lint).toHaveLength(22);
     expect(lint).toContainEqual(expect.objectContaining({ id: "duct-tap-overhang", version: 1, severity: "error" }));
     expect(lint).toContainEqual(expect.objectContaining({ id: "energy-code-option-missing", version: 1, severity: "warning" }));
     // Round 14 M14: air schematic; Wave 3: composable hydronic_schematic and hvac_system_schematic diagrams.

@@ -1825,7 +1825,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -3168,6 +3168,34 @@ export type ScheduleCategory = "mechanical_equipment" | "air_terminal" | "duct_a
 export type TagTemplate = NonNullable<Extract<EditCommand, { type: "add_drawing_item" }>["tag"]>["template"];
 export type PinnedSpaceUse = NonNullable<Extract<EditCommand, { type: "create_space" }>["spaces"][number]["use"]>;
 export type SpaceUseInput = string | PinnedSpaceUse;
+export interface OccupantsBasis {
+  readonly source: "owner_count" | "statistical_data" | "fixed_seats" | "code_official" | "engineer";
+  readonly justification: string;
+  readonly reference?: string;
+  readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string; readonly date?: string; /** Filled in when an approval is recorded: the table count it was for. A value you send is ignored. */ readonly tablePeople?: number };
+}
+export interface OccupancyCite { readonly text: string; readonly verified: boolean }
+/** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. statement is the footnote the ventilation table prints. */
+export interface SpaceOccupancy {
+  readonly spaceId: string;
+  readonly label: string;
+  readonly category: { readonly name: string; readonly libraryId: string; readonly useId: string } | null;
+  readonly areaM2: number | null;
+  readonly density: { readonly perM2: number; readonly per1000Ft2: number; readonly cite: OccupancyCite | null; readonly note: string | null } | null;
+  readonly tablePeople: number | null;
+  readonly designPeople: number | null;
+  readonly typed: boolean;
+  readonly relation: "table" | "above" | "equal" | "below" | "unknown";
+  readonly unknownReason: string | null;
+  readonly basis: OccupantsBasis | null;
+  readonly justification: string | null;
+  readonly approval: "not_required" | "required" | "requested" | "approved";
+  /** Why a recorded approval doesn't cover the count: the table's count grew past the one approved, or none was recorded with it. */
+  readonly approvalLapse: "outgrown" | "unconfirmed" | null;
+  readonly needsApproval: boolean;
+  readonly approvalClause: OccupancyCite | null;
+  readonly statement: string;
+}
 export interface SpaceUseSummary { readonly id: string; readonly name: string; readonly category: string; readonly occupantsPer1000Ft2?: number; readonly lpdWPerFt2?: number; readonly plugLoadWPerFt2?: number; readonly outdoorAirCfmPerPerson?: number; readonly outdoorAirCfmPerFt2?: number; readonly exhaustCfmPerFt2?: number; readonly recirculation?: { readonly maxSupplyFraction: number; readonly why: string; readonly cite: string }; readonly ventilationCite?: string; readonly note?: string }
 export interface SpaceRegionRedraw {
   readonly levelId: string;
@@ -3217,7 +3245,7 @@ export type SpaceRegionLayoutReport =
     readonly rejected: readonly { readonly id: string; readonly reason: string }[]; readonly selectedId?: string;
     readonly editBasis?: SpaceRegionEditBasis;
     readonly carried?: { readonly adoptedSpaceIds: readonly string[]; readonly fromRevision: number; readonly toRevision: number } };
-export interface SpaceEditSpec { readonly retrace?: true; readonly number?: string; readonly name?: string; readonly level?: string; readonly outline?: readonly PlanPoint[]; readonly use?: SpaceUseInput | null; readonly occupants?: number | null; readonly ceilingHeight?: Measure | null; readonly slabToSlab?: Measure | null; readonly note?: string | null }
+export interface SpaceEditSpec { readonly retrace?: true; readonly number?: string; readonly name?: string; readonly level?: string; readonly outline?: readonly PlanPoint[]; readonly use?: SpaceUseInput | null; readonly occupants?: number | null; readonly occupantsBasis?: OccupantsBasis | null; readonly ceilingHeight?: Measure | null; readonly slabToSlab?: Measure | null; readonly note?: string | null }
 export type CreateTagStyleFields = Omit<Extract<EditCommand, { type: "create_tag_style" }>, "type" | "styleId">;
 export type TagStyleSpec = (CreateTagStyleFields & { readonly preset?: undefined; readonly id?: string }) | (Partial<CreateTagStyleFields> & { readonly preset: string; readonly id?: string });
 export interface TagStylePresetSummary {
@@ -6640,6 +6668,8 @@ export interface VentilationMultiZoneResult {
   readonly vpsCfm: number | null;
   readonly votCfm: number | null;
   readonly criticalZoneName: string | null;
+  readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
+  readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
   readonly unitComparison: string;
   readonly conflicts: readonly string[];
   readonly recirculation: VentilationRecirculationCheck | null;
@@ -6647,6 +6677,11 @@ export interface VentilationMultiZoneResult {
   readonly detail: unknown;
   readonly raw: unknown;
 }
+export interface VentilationSupplyCase { readonly ev: number | null; readonly votCfm: number | null; readonly criticalZoneName: string | null }
+/** A value kept with the reason it stands. */
+export interface JustifiedValue { readonly value: number; readonly reason: string }
+/** Ez for cool and for warm supply air, 0.5 to 1.2. null clears one. */
+export interface AirDistributionSpec { readonly cooling?: JustifiedValue | null; readonly heating?: JustifiedValue | null }
 export interface VentilationRecirculationCheck {
   readonly status: "not_applicable" | "within" | "over";
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
@@ -7669,7 +7704,10 @@ export interface PricedTakeoff {
   readonly source: { readonly id: string; readonly party: CostParty; readonly basis: string; readonly basisLevel?: string; readonly currency: string; readonly effectiveDate: string };
   readonly lines: readonly Record<string, unknown>[]; readonly unpriced: readonly Record<string, unknown>[];
   readonly noRate: readonly Record<string, unknown>[]; readonly total: Money; readonly coverage: PricingCoverage;
-  readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[]; readonly totalProvenance: Record<string, unknown>;
+  readonly breakdownTotals?: PricedBreakdownTotals; readonly breakdownGaps?: readonly RateBreakdownGap[];
+  /** Objects one code prices by two measures, such as length and count. Both amounts are in the total. An object coded in two systems the book rates is in neither: unpriced names it, with its elementIds. */
+  readonly pricedTwice?: readonly { readonly system: string; readonly code: string; readonly classId: string | null; readonly measures: readonly string[]; readonly elementIds: readonly string[]; readonly message: string }[];
+  readonly totalProvenance: Record<string, unknown>;
 }
 export type ProFormaColumnBy = "phase" | "stage" | "building" | "none";
 /** amount per area unit ("ft2", "m2"), per dwelling "unit" or per parking "stall". */
@@ -7701,7 +7739,7 @@ export interface ProFormaSource {
   readonly elementIds?: readonly string[]; readonly elementCount?: number; readonly note?: string;
 }
 export interface ProFormaWarning {
-  readonly code: "missing_occupancy" | "unmapped_occupancy" | "zero_area" | "count_conflict" | "missing_count" | "unassigned_count" | "demolished" | "unknown_column" | "no_target_profit" | "negative_count";
+  readonly code: "missing_occupancy" | "unmapped_occupancy" | "zero_area" | "count_conflict" | "missing_count" | "unassigned_count" | "demolished" | "unknown_column" | "no_target_profit" | "negative_count" | "no_opex" | "no_vacancy" | "no_soft_cost";
   readonly message: string; readonly ids?: readonly string[];
 }
 export interface ProFormaAreaRow {
@@ -8579,6 +8617,15 @@ export interface RenderingRealisticViewSpec {
   readonly level?: string; readonly discipline?: string;
 }
 export interface RenderingWalkthroughPresetSpec {
+  /** Reach checkpoints in order. Offsets are east and north from the same interior point as startOffset.
+   * Check paths for obstructions. The optional guide moves in straight lines, independently of live participants. */
+  readonly course?: {
+    readonly checkpoints: readonly { readonly label: string; readonly offset: readonly [Measure, Measure] }[];
+    readonly radius?: Measure;
+    readonly guide?: { readonly name: string; readonly speedMps?: number };
+  };
+  /** Offset east and north from the interior point. Use opposite offsets for Walk together. */
+  readonly startOffset?: readonly [Measure, Measure];
   /** Up to 16 probe heights above the floor. Obstacles between samples may be missed. */
   readonly walkProfile?: { readonly bands: readonly Measure[]; readonly maxStep: Measure };
   readonly id?: string; readonly roomId?: string; readonly roomName?: string; readonly name?: string;

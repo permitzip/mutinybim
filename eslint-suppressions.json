@@ -1258,7 +1258,7 @@
   },
   "packages/bim-kernel/src/drawing/projection.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
+      "count": 5
     }
   },
   "packages/bim-kernel/src/drawing/runs.ts": {
