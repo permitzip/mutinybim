@@ -976,6 +976,13 @@ function squareJoin(a: Node, b: Node, waypoints: readonly Vec2[] | undefined, dr
   let bestLength = Infinity;
   for (const corners of squareCandidates(a, b, step, chamfer)) {
     const path = squarePath(a, b, corners);
+    // An L between wall stubs can double back over either stub. Try the other
+    // turn before scoring against other wires, even when the plan is empty.
+    if (chamfer && path.some((p, i) => {
+      const prev = path[i - 1];
+      const next = path[i + 1];
+      return prev && next && collinearOverlap(prev, p, p, next, 1e-6) > 0;
+    })) continue;
     const over = drawn.overlap(path);
     const length = pathLength(path);
     if (over < bestOverlap - 1e-6 || (Math.abs(over - bestOverlap) <= 1e-6 && length < bestLength - 1e-6)) {
