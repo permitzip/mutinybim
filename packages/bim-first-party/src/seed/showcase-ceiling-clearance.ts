@@ -31,6 +31,8 @@ const DEPTH_IN = 10;
 
 export const CEILING_CLEARANCE_SHEET = "sheet-m316-ceilings";
 export const CEILING_CLEARANCE_GROUP = "group-m316-ceilings";
+/** Runs with no equipment, kept off the building's air schematics. */
+export const CEILING_CLEARANCE_SYSTEM = "sys-m316-sa";
 const CEILINGS = ["m316-ceiling-1", "m316-ceiling-2", "m316-ceiling-3", "m316-ceiling-4", "m316-step-4"] as const;
 const DUCTS = ["m316-duct-1-s1", "m316-duct-2-s1", "m316-duct-2-s2", "m316-duct-2-s3", "m316-duct-2-f1", "m316-duct-2-f2", "m316-duct-3-s1", "m316-duct-4-s1"] as const;
 export const CEILING_CLEARANCE_IDS: { readonly ceilings: readonly string[]; readonly ducts: readonly string[] } = { ceilings: CEILINGS, ducts: DUCTS };
@@ -52,7 +54,7 @@ export function showcaseCeilingClearance(): readonly Command[] {
   /** From 1 ft in to 1 ft short of the far edge. */
   const duct = (bay: number, centreFt: number, fall?: { readonly atFt: number; readonly toFt: number }): Command => ({
     type: "route_run", idPrefix: `m316-duct-${bay + 1}`, levelId: "L1", domain: "duct", size: { shape: "rect", width: Math.round(18 * IN), height: Math.round(DEPTH_IN * IN) },
-    elevationMm: Math.round(centreFt * FT), system: { id: "sys-m316-sa", kind: "supply_air", name: "M-316 supply" },
+    elevationMm: Math.round(centreFt * FT), system: { id: CEILING_CLEARANCE_SYSTEM, kind: "supply_air", name: "M-316 supply" },
     ...(fall ? { riseStyle: "22.5" as const } : {}),
     points: [at(bay, 1), ...(fall ? [{ ...at(bay, fall.atFt), elevationMm: Math.round(fall.toFt * FT) }] : []), at(bay, BAY_FT - 1)],
   });
