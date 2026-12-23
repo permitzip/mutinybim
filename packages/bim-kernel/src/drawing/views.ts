@@ -1195,7 +1195,8 @@ function drawPlan(
   const near = nearWindow(model, p);
   const pushLayered = (list: readonly BimElement[]) => {
     for (const el of list) {
-      if (!near(el)) continue;
+      // Looking down, what is above the cut isn't there: no lines, no mark, and nothing hidden under it.
+      if (!near(el) || (!ceiling && aboveCut?.(el))) continue;
       const k = el.kind;
       const bucket = k === "slab" || k === "ceiling" ? 0 : k === "wall" || k === "column" ? 1 : k === "opening" ? 2 : k === "grid" ? 4 : 3;
       layerBuckets[bucket].push(el);
@@ -1282,10 +1283,9 @@ function drawPlan(
       // (e.g. a site grading TIN on an MEP/arch plan), skip it completely so its 3D solid never
       // acts as an invisible hidden-line occluder erasing under-slab or underground runs!
       if (graphics.length === 0) continue;
-      // A roof above the cut has no linework here. Looking up, its body still hides what stands on it.
-      const overhead = aboveCut?.(el) === true;
-      if (body && (ceiling || !overhead)) bodies.push(el);
-      if (overhead) continue;
+      if (body) bodies.push(el);
+      // Looking up, a roof overhead has no linework, but its body still hides what stands on it.
+      if (aboveCut?.(el)) continue;
       const isOpening = el.kind === "opening" || elementViewCategory(model.elements, el) === "doors_windows";
       const showLabel = (isOpening ? openingTagsShown : tagsShown) && !taggedHere.has(el.id) && !referenceMemberLabelHidden(model, view, el, look);
       drawPlanGraphics(p, el, graphics, { line, screened: lineToned("halftone") }, tone, showLabel, look.lineWeights.cut ?? (el.kind === "wall" ? "medium" : "heavy"));
@@ -4922,7 +4922,9 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const reachedList = needCandidates ? otherLevelReach(model, view) : [];
   const reached = new Map<string, number>(reachedList.map((x) => [x.el.id, x.floorMm]));
   const others = reachedList.map((x) => x.el);
-  const candidates = others.length === 0 ? own : [...own, ...others];
+  const aboveCut = needCandidates ? planCutLeavesOut(model, view) : null;
+  const listed = others.length === 0 ? own : [...own, ...others];
+  const candidates = aboveCut ? listed.filter((el) => !aboveCut(el)) : listed;
   const display = displayOf(model, view);
   const shownAs = organizationDisplay(model, view);
   const symScale = view.props?.symbolScale ?? 1;
