@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
+  organizationOf, phaseCoversOverlap, phaseStatusAt,
   areaConvexPieces, asCeiling, ceilingHeightAtPoint, clipPolygonToConvex, elementMarkText, isAnalyticalStandIn, isOpenToStructure,
-  lengthText, organizationOf, phaseCoversOverlap, phaseStatusAt, sampleWallProfileMm, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallBaseAtMm,
+  lengthText, sampleWallProfileMm, slabCutKinds, storedCeilingThicknessMm, surfaceFaceKinds, surfaceFaceRow, unitSystemOf, wallBaseAtMm,
   type BimElement, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-kernel/packs";
