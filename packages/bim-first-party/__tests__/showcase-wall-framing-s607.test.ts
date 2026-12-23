@@ -83,6 +83,17 @@ describe("Showcase S-607: wood wall framing", () => {
     for (const id of WALL_FRAMING_IDS.walls) expect(rows.rowElementIds?.flat()).not.toContain(id);
   });
 
+  it("keeps its door and window out of the building's door and window schedules on A-103", () => {
+    for (const [viewId, id] of [["view-sched-doors", WALL_FRAMING_IDS.door], ["view-sched-windows", WALL_FRAMING_IDS.window]] as const) {
+      const schedule = model.elements[viewId];
+      if (schedule?.kind !== "view" || !schedule.props?.scheduleV2) throw new Error(`${viewId} missing`);
+      const rows = withModelStatePacks(model, () => openScheduleWithFallback(model, schedule.props!.scheduleV2!, { viewId: schedule.id, revision: model.revision }).rows());
+      expect(rows.rowKeys.length).toBeGreaterThan(0);
+      const listed = [...(rows.rowElementIds?.flat() ?? []), ...rows.rowKeys.map(String)].join(" ");
+      expect(listed).not.toContain(id);
+    }
+  });
+
   it("prints with nothing overlapping or cut off", () => {
     const proof = sheetProof(model, WALL_FRAMING_SHEET, { projectName: "Showcase" });
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });
