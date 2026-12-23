@@ -1728,14 +1728,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(searchReference(query, 5).map(hit => hit.name)).toContain("checks.clashes");
   });
 
-  it("shell-crossings reports the ceiling through the roof and the truss through the brick, and nothing once both end inside", async () => {
+  it("shell-crossings reports the ceiling through the roof, the truss through the brick and the tray through the sloped wall, and nothing once all three are fixed", async () => {
     const { report } = await run("shell-crossings");
     expect(report).toEqual([
-      { label: "As drawn", value: expect.objectContaining({ total: 2, by_rule: { "ceiling-through-roof": 1, "clash-hard": 1 } }) },
-      { label: "Ended inside the shell", value: expect.objectContaining({ total: 0 }) },
+      { label: "As drawn", value: expect.objectContaining({ total: 3, by_rule: { "ceiling-through-roof": 1, "clash-hard": 2 } }) },
+      { label: "All three fixed", value: expect.objectContaining({ total: 0 }) },
     ]);
     const messages = ((report?.[0]?.value as ClashReport).findings ?? []).map((f) => f.message).join("\n");
     expect(messages).toContain("Ceiling shell-ceiling comes out through roof R-1");
+    expect(messages).toMatch(/CT-1 passes .* into wall/);
     expect(messages).toContain(`T-1 runs through exterior wall BRICK, ${lengthText(20 * 25.4, "imperial")} past its outside face`);
   }, 120_000);
 
@@ -2161,6 +2162,23 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     expect(ofKind(m, "sheet").map((s) => field<string>(s, "number")).sort()).toEqual(["A-101", "A-102"]);
     expect(ofKind(m, "viewport")).toHaveLength(2);
     expect(label).toMatch(/^Small office/);
+  }, 120_000);
+
+  it("plumbing-plan-tags: four fixture tags on a linked plan become four placed fixtures with their marks", async () => {
+    const { model: m, report } = await run("plumbing-plan-tags");
+    expect(ofKind(m, "drawing_underlay")).toHaveLength(2);
+    const fixtures = ofKind(m, "part").map((p) => [field<string>(p, "mark"), field<string>(p, "typeId")]).sort();
+    expect(fixtures).toEqual([
+      ["LAV-1", "builtin:plumbing-lavatory@1"],
+      ["SK-1", "builtin:plumbing-sink-1@1"],
+      ["WC-1", "builtin:plumbing-wc-flush-tank@1"],
+      ["WC-2", "builtin:plumbing-wc-flush-tank@1"],
+    ]);
+    expect(report).toEqual([{ label: "Fixture tags read", value: {
+      counts: [{ mark: "LAV-1", count: 1 }, { mark: "SK-1", count: 1 }, { mark: "WC-1", count: 1 }, { mark: "WC-2", count: 1 }],
+      placed: 4, scheduled: ["LAV-1", "SK-1", "WC-1", "WC-2"],
+      notes: ['1 tag with the prefix FD (FD-1) was not read. Add "FD" to prefixes to read it.'],
+    } }]);
   }, 120_000);
 
   it("issue-variants: builds a synthetic review source without issuing either variant", async () => {

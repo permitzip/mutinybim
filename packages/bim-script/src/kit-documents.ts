@@ -313,6 +313,10 @@ export type { ConflictRow, ConflictSource, ConflictSpec, ConflictTable } from ".
 import { openingReviewSchedule, planOpeningReview, type OpeningReviewSchedule, type OpeningReviewSpec } from "./opening-review";
 import { ScriptReadError, sliceAsModel, sliceHoldsAll, type ModelSlice } from "./slice";
 import { underlayControlReview, type UnderlayControlReview, type UnderlayControlReviewSpec } from "./underlay-controls";
+import { readDrawingSchedule, type ReadDrawingScheduleSpec, type DrawingScheduleRead } from "./underlay-schedule";
+export type { ReadDrawingScheduleSpec, DrawingScheduleRead } from "./underlay-schedule";
+import { readDrawingTags, type ReadDrawingTagsSpec, type DrawingTagRead } from "./underlay-reads";
+export type { DrawingTag, DrawingTagRead, ReadDrawingTagsSpec } from "./underlay-reads";
 
 /**
  * `documents`: sheets, views and schedules, each one of the
@@ -6819,5 +6823,19 @@ export const documents = {
     const slice = sliceOf(ctx);
     if (!slice) throw new ScriptRunError("Open the saved drawing and site before reviewing controls.");
     return underlayControlReview(sliceAsModel(slice), spec);
+  },
+  /** Read the body of a linked vector schedule by source column boundaries. */
+  readDrawingSchedule(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingScheduleSpec): DrawingScheduleRead {
+    return onWorking(ctx, "documents.readDrawingSchedule", model => readDrawingSchedule(model, drawingRef, spec));
+  },
+  /**
+   * Reads tags such as `WC-1` or `LAV-2` from a linked drawing's text (a vector
+   * PDF or CAD plan on a level, calibrated). Each tag comes back with its mark
+   * and where its text sits in the model, and the read counts each mark. Text
+   * that looks like a tag with a prefix not asked for is listed in `notes`.
+   * It places nothing: place what the tags name with `equipment.place`.
+   */
+  readDrawingTags(ctx: ScriptContext, drawingRef: string, spec: ReadDrawingTagsSpec): DrawingTagRead {
+    return onWorking(ctx, "documents.readDrawingTags", (model) => readDrawingTags(model, drawingRef, spec));
   },
 };

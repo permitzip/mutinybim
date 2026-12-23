@@ -186,7 +186,7 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.returnPlenum",
-    summary: "Draws an unconditioned ceiling space above rooms on one level. Each room takes `ceilingHeight` as its ceiling. The plenum extends up by `depth`. In EnergyPlus auto mode check `summary.hvacTopology.returnPlenums` for the room paths. Draw one plenum per loop. Name direct returns in `ductedRooms`. Set `lightingToReturnPct` from lighting data. A run reports the sensible change to the outlet in `hvacSystems[].returnPlenums[].heatPickupW`. Check recirculation and relief separately from outdoor air. For a separate selection at the same hour pass only verified positive recirculated gain as `plenumHeat: units.of('thermal_power', watts, 'W')`. A bare number means Btu/h. Do not add the same heat twice. Read all elements. Needs licensed review.",
+    summary: "Draws an unconditioned ceiling space above rooms on one level. Each room takes `ceilingHeight` as its ceiling. The plenum extends up by `depth`. In EnergyPlus auto mode check `summary.hvacTopology.returnPlenums` for the room paths. Draw one plenum per loop. Name direct returns in `ductedRooms`. Set `lightingToReturnPct` from lighting data or omit it to keep each room’s setting. The return, radiant and visible shares must total at most 100% in every room. A run reports the sensible change to the outlet in `hvacSystems[].returnPlenums[].heatPickupW`. Check recirculation and relief separately from outdoor air. For a separate selection at the same hour pass only verified positive recirculated gain as `plenumHeat: units.of('thermal_power', watts, 'W')`. A bare number means Btu/h. Do not add the same heat twice. Read all elements. Needs licensed review.",
     topics: ["thermal", "energyplus", "return plenum", "ceiling plenum", "plenum return", "return air", "ducted return", "AirLoopHVAC:ReturnPlenum", "plenum heat", "lighting heat", "space role", "coil load"],
     searchPhrases: ["return air plenum", "plenum heat pickup", "open plenum return", "ceiling space return air", "heat gain in the return air"],
     signature: "returnPlenum(ctx: ScriptContext, spec: ReturnPlenumSpec): ReturnPlenumPlaced",
@@ -209,8 +209,8 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.runEnergyPlus",
-    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped"],
-    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance.",
+    searchPhrases: ["infiltration", "air changes per hour", "ACH", "run energyplus", "energyplus worker", "energyplus simulation", "energyplus infiltration", "envelope infiltration", "latent load from energyplus", "native loads zone or coil", "outdoor air in energyplus loads", "writeback skipped"],
+    summary: "Pass infiltrationAch (0–50) to replace space rates for this run, with zero for interior zones. Ventilation stays separate. Use `designDayOnly: true` for sizing even with an EPW. For a weather-file run supply EPW data or use `annual: true` for the site’s reference weather. The worker must confirm the requested mode when weather is involved. Queue a host-executed native EnergyPlus 26.1 simulation (`engine: \"energyplus_native\"`) with optional `hvacMode` (`\"ideal_loads\" | \"auto\" | \"detailed\"`), `annual: true`, design-day or weather-file run periods, and approval-gated per-space load writeback (`calculationMethod: \"energyplus_native\"`). The result's summary says what each space's loads cover: `loadBasis: \"coil_with_ventilation\"` (a design-day run in `ideal_loads` mode: sensible, latent and `outdoorAirM3PerS` read from EnergyPlus at the cooling peak, outdoor-air load included) or `\"zone\"` (the room's sensible load only). A value EnergyPlus did not report is `null` with the reason in `unavailable`, never estimated. Writeback writes coil-side loads only; other spaces are listed in `writebackSkipped` with the reason. Run the energyplus-coil-loads example. With real HVAC (`hvacMode: \"auto\"`) a design-day run also returns `hvacSystems`, one per air loop: total, sensible and latent coil load at the peak against the published capacity at the same entering air, stage and runtime, air states at each node, outdoor air delivered, hours in each reheat mode, and unmet hours per zone. Example rtu-real-performance.",
     topics: ["thermal", "energyplus", "run", "simulate", "hvac", "hvacMode", "annual", "loads", "cooling", "heating", "writeback", "design day", "epw", "weather", "latent", "outdoor air", "loadBasis", "coil load", "unavailable"],
     signature: "runEnergyPlus(ctx: ScriptContext, spec?: RunEnergyPlusSpec): ScriptAnalysisRequest",
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.runEnergyPlus(ctx, { label: "Zero infiltration trial", infiltrationAch: 0, hvacMode: "auto", annual: true, writeback: false });\n  },\n});\n`,
@@ -5111,6 +5111,30 @@ export interface UnderlayControlReview {
     readonly expectedSharedMm?: { readonly eastWest: number; readonly northSouth: number; readonly elevation: number };
     readonly residualMm?: number;
   }[];
+}
+export interface ReadDrawingScheduleSpec {
+  /** Source units, as linked. Give strictly increasing x boundaries and exclude the header. */
+  readonly edges: readonly number[];
+  readonly minY: number;
+  readonly maxY: number;
+  readonly rowTolerance: number;
+  readonly layers?: readonly string[];
+}
+export interface DrawingScheduleRead {
+  readonly underlayId: string;
+  readonly sourceUnit: string;
+  /** Rows in descending source y, then cells in increasing x. */
+  readonly rows: readonly { readonly y: number; readonly cells: readonly string[] }[];
+  readonly notes: readonly string[];
+}
+export interface ReadDrawingTagsSpec { readonly prefixes: readonly string[]; readonly layers?: readonly string[] }
+export interface DrawingTag {
+  readonly mark: string; readonly prefix: string; readonly text: string; readonly at: PlanPoint; readonly locatedBy: "tag_text";
+  readonly source: { readonly x: number; readonly y: number }; readonly layer: string;
+}
+export interface DrawingTagRead {
+  readonly underlayId: string; readonly underlayName: string; readonly levelId: string; readonly sourceUnit: string;
+  readonly tags: readonly DrawingTag[]; readonly counts: readonly { readonly mark: string; readonly count: number }[]; readonly notes: readonly string[];
 }
 export interface UnderlayAlignmentReport {
   readonly underlayId: string;
