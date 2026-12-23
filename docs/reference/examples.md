@@ -16128,6 +16128,7 @@ export default defineScript({
     // ── Dimensions (a positive offset sits on the right of from → to) ──
     drafting.dimension(ctx, { view: detail, from: pt(0, 0), to: pt(LEDGE_END, 0), offset: inch(0.45), suffix: " LEDGE" });
     drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, LEDGE_TOP), offset: inch(0.4) });
+    drafting.dimension(ctx, { view: detail, from: pt(LEDGE_END, 0), to: pt(LEDGE_END, STEM_BOTTOM), offset: inch(0.85), suffix: " STEM BRG." });
 
     // ── Notes ──
     drafting.calloutStack(ctx, {
@@ -21793,6 +21794,70 @@ export default defineScript({
     const read = building.layers(ctx, walls[0]!);
     ctx.report("Wall layers", { layers: read?.layers.length ?? 0, exteriorSide: read?.exteriorSide ?? null, fits: read?.fits ?? false });
     ctx.label("Cavity wall layers drawn in an enlarged plan and a section");
+  },
+});
+```
+
+## A duct out through the low end of a sloped ceiling
+
+An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: ["ceiling"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.
+
+Run it: `npm run example -- duct-under-sloped-ceiling`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/duct-under-sloped-ceiling.ts`](../../packages/bim-script/examples/duct-under-sloped-ceiling.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A level duct under a sloped ceiling, and what the ceiling check says.
+ *
+ * `checks.clashReport` with `types: ["ceiling"]` measures a duct against each
+ * ceiling, soffit or step over its whole length and width, wherever that
+ * ceiling is over it. It reports each ceiling once, at the worst place, with
+ * how far and the height that clears it. The duct's top keeps 2 in. unless a
+ * firm or project design limit says otherwise.
+ *
+ * Here a ceiling falls 1 1/2 in. per ft. The first duct starts 10 1/2 in.
+ * under it and goes out through its low end by as much. Moved down under the
+ * low end, it is clear. The second one is as high, and the ceiling has an
+ * opening where it goes through. It is clear where it is.
+ *
+ * Run it: `npm run example -- duct-under-sloped-ceiling`.
+ */
+import { building, checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+/** Far from anything else in the model. */
+const at = (xFt: number, yFt: number) => ({ x: ft(3000 + xFt), y: ft(1600 + yFt) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["ceiling", "run_segment", "run_fitting"] },
+  parameters: {},
+  notes: { publicNote: "Find a duct that goes out through a sloped ceiling, then clear it." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    /** Falls east from 11 ft, over 16 ft, to 9 ft. */
+    const ceiling = (y: number, holes?: ReturnType<typeof rect>[]) => building.ceiling(ctx, {
+      level, form: "sloped", height: ft(11), slope: { directionDeg: 180, pitch: 1.5 / 12 }, outline: rect(0, y - 4, 16, y + 4), ...(holes ? { holes } : {}),
+    });
+    /** 18 x 10 in., its top 10 ft up. */
+    const duct = (y: number) => routes.along(ctx, {
+      level, domain: "duct", size: routes.rect(inch(18), inch(10)), height: inch(115),
+      system: { id: "sample-sloped-ceiling-sa", kind: "supply_air", name: "Supply" }, points: [at(1, y), at(15, y)],
+    }).segment(1);
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["ceiling"], detail: "full" });
+
+    ceiling(0);
+    const through = duct(0);
+    ctx.report("Out through the low end", check([through]));
+
+    ceiling(12, [rect(6, 10.75, 15.5, 13.25)]);
+    ctx.report("Through an opening", check([duct(12)]));
+
+    // The finding says the top clears at 8'-11 1/2": down 1'-0 1/2" from 10 ft.
+    routes.changeHeight(ctx, { ids: [through], by: inch(-12.5) });
+    ctx.report("Moved down", check([through]));
+    ctx.label("Clear a duct under a sloped ceiling");
   },
 });
 ```
