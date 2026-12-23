@@ -58,7 +58,7 @@ function boxType(depthIn: number, pocket: boolean): PartTypeDefinition {
   const depth = depthIn * IN;
   return {
     familyName: "Showcase recessed box", typeName: `${depthIn} in. deep${pocket ? ", own pocket" : ""}`, category: "generic", hosting: "wall_face",
-    typeParams: pocket ? WALL_RECESS_PARAMS : [],
+    typeParams: pocket ? [...WALL_RECESS_PARAMS] : [],
     typeValues: pocket ? { wall_recess_width: 8 * IN, wall_recess_height: 8 * IN, wall_recess_depth: depth } : {}, instanceParams: [], connectors: [], tagFields: ["mark"],
     geometry: [
       { kind: "box", center: [0, -depth / 2, 0], size: [8 * IN, depth, 8 * IN] },
