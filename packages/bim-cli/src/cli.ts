@@ -384,7 +384,7 @@ async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
     io.stderr(`The part geometry engine didn't load (${err instanceof Error ? err.message : String(err)}), so findings on modeled parts are approximate.`);
   });
   const model_checks = validationIssues(model, max);
-  const coordination = evaluateClashReport(model, { ruleset, detail: "compact", maxFindings: Math.min(100, max) });
+  const coordination = evaluateClashReport(model, { ruleset, detail: "compact", maxFindings: max });
   const failing = model_checks.total + coordination.by_severity.error + (strict ? coordination.by_severity.warning : 0);
   const ok = failing === 0;
   const lines = [
@@ -392,6 +392,7 @@ async function cmdCheck(io: MutinyIo, p: Parsed, out: Out): Promise<number> {
     ...model_checks.issues.map((i) => `  [${i.code}] ${i.message}`),
     `Coordination (${ruleset}): ${plural(coordination.by_severity.error, "error")}, ${plural(coordination.by_severity.warning, "warning")}, ${coordination.by_severity.info} info`,
     ...(coordination.findings ?? []).map((f) => ("rule" in f ? `  ${f.severity} [${f.rule}] ${f.message}` : "")),
+    ...(coordination.next_offset !== undefined ? [`  ${coordination.total - coordination.next_offset} more. List more with --max.`] : []),
     ok
       ? `PASS: ${file} has no open issues and no coordination errors${strict ? " or warnings" : ""}.`
       : `FAIL: ${plural(failing, "problem")} to fix in ${file}${strict ? " (--strict counts warnings)" : ""}.`,

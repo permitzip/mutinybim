@@ -3202,7 +3202,7 @@ export interface OccupantsBasis {
   readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string; readonly date?: string; /** Filled in when an approval is recorded: the table count it was for. A value you send is ignored. */ readonly tablePeople?: number };
 }
 export interface OccupancyCite { readonly text: string; readonly verified: boolean }
-/** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. statement is the footnote the ventilation table prints. */
+/** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. A typed 0 is "equal" when the table gives the use no density: both count nobody. statement is the footnote the ventilation table prints. */
 export interface SpaceOccupancy {
   readonly spaceId: string;
   readonly label: string;
@@ -4641,6 +4641,8 @@ export interface ClashCheckSpec {
   readonly ids?: readonly string[];
   /** With ids: only findings that name one of the ids (the panel and the duct in its space), not every finding near them. */
   readonly involving?: boolean;
+  /** Only findings that name an element whose id starts with this. */
+  readonly idPrefix?: string;
   readonly includeLinked?: boolean;
   readonly tolerance?: Measure;
   readonly softClearance?: Measure;
@@ -4732,8 +4734,17 @@ export interface ClashReport {
   readonly warning?: string;
   readonly scope: "touched" | "level" | "all";
   readonly detail: "summary" | "compact" | "full";
+  /** Every finding that passes the filters, listed or not. */
   readonly total: number;
+  /** The filters total and the counts are held to. Absent: none. */
+  readonly filtered_by?: readonly ("types" | "severity" | "level" | "ids" | "id prefix" | "rules" | "skipped rules")[];
   readonly shown: number;
+  /** Findings skipped before the first one listed. */
+  readonly offset?: number;
+  /** More remain: ask again with this offset. Absent: the list reaches the last one. */
+  readonly next_offset?: number;
+  /** Given with offset or next_offset: the model revision this part was read at. If it changes between parts, start again from the first. */
+  readonly revision?: number;
   readonly include_linked?: boolean;
   readonly linked_models?: number;
   readonly by_severity: { readonly error: number; readonly warning: number; readonly info: number };
@@ -7265,6 +7276,8 @@ export interface SpaceLoadAssumption extends Readonly<Record<string, unknown>> {
   readonly spaceName: string;
   readonly occupants: number;
   readonly occupantSource: string;
+  /** Set when the room has no design count: why, and what is counted instead (nobody, or a general default). */
+  readonly occupantNote?: string;
   readonly lpdWPerFt2: number;
   readonly lightingSource: string;
   readonly epdWPerFt2: number;
