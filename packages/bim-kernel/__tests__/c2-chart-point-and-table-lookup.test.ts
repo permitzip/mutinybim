@@ -18,7 +18,7 @@ import {
   type ModelState,
 } from "../src";
 import { estimateTextWidthMm } from "../src/drawing/table-blocks";
-import { PackSet, contribute, definePack, withPackSet } from "../src/packs";
+import { PackSet, bindModelPacks, contribute, definePack, unbindModelPacks, withPackSet } from "../src/packs";
 
 function emptyModel(): ModelState {
   return {
@@ -75,6 +75,18 @@ describe("CHART_KIND_POINT (kernel.chart_kind)", () => {
         expect(evaluated.markers).toHaveLength(1);
       }
     });
+
+    // A panel or a tool reads outside any scope: the model's own add-ons count there too.
+    const model = emptyModel();
+    bindModelPacks(model.modelId, set);
+    try {
+      expect(chartKind("sample.response_curve", model)?.label).toBe("Sample response curve");
+      expect(chartKinds(model).map((c) => c.id)).toContain("sample.response_curve");
+      expect(evaluateFigure(model, { kind: "chart", chart: "sample.response_curve" })).toMatchObject({ title: "Sample curve" });
+      expect(chartKinds().map((c) => c.id)).not.toContain("sample.response_curve");
+    } finally {
+      unbindModelPacks(model.modelId);
+    }
   });
 });
 

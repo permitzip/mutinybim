@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Primitive } from "../drawing/sheet";
 import { estimateTextWidthMm } from "../drawing/table-blocks";
 import { defineExtensionPoint } from "../packs/contract";
-import { activePackSet } from "../packs/scope";
+import { activePackSet, withDefaultModelStatePacks, type ModelPackState } from "../packs/scope";
 import type { ModelState, Vec2 } from "../types";
 import { SHEET_IMAGE_MAX_URI_CHARS, readInlinePicture } from "../drawing/inline-picture";
 
@@ -182,34 +182,26 @@ export const CHART_KIND_POINT = defineExtensionPoint<ChartKind>({
   builtins: () => [],
 });
 
-const kinds = new Map<string, ChartKind>();
-
-/** A host adds the chart kinds it offers (a host may register bim-calc's). Registering an id again replaces it. */
-export function registerChartKind(kind: ChartKind): void {
-  kinds.set(kind.id, kind);
+/**
+ * The chart kind with this id, from the add-ons in force. Pass the model when
+ * calling outside an edit or a drawing (a dialog, a tool): its own add-ons then
+ * count, not only the ones every model has.
+ */
+export function chartKind(id: string, model?: ModelPackState): ChartKind | null {
+  return chartKinds(model).find((kind) => kind.id === id) ?? null;
 }
 
-export function chartKind(id: string): ChartKind | null {
-  const host = kinds.get(id);
-  if (host) return host;
-  for (const item of activePackSet().items(CHART_KIND_POINT)) {
-    if (item.id === id) return item;
-  }
-  return null;
-}
-
-export function chartKinds(): readonly ChartKind[] {
-  const merged = new Map<string, ChartKind>();
-  for (const item of activePackSet().items(CHART_KIND_POINT)) merged.set(item.id, item);
-  for (const [id, item] of kinds) merged.set(id, item);
-  return [...merged.values()].sort((a, b) => a.label.localeCompare(b.label));
+/** Every chart kind the add-ons in force offer, by label. `model`: as for `chartKind`. */
+export function chartKinds(model?: ModelPackState): readonly ChartKind[] {
+  const read = () => [...activePackSet().items(CHART_KIND_POINT)].sort((a, b) => a.label.localeCompare(b.label));
+  return model ? withDefaultModelStatePacks(model, read) : read();
 }
 
 /** A figure's chart now, or why not. */
 export function evaluateFigure(model: ModelState, figure: Extract<SheetFigureSpec, { kind: "chart" }>): ChartData | { readonly reason: string } {
-  const kind = chartKind(figure.chart);
+  const kind = chartKind(figure.chart, model);
   if (!kind) return { reason: `This MutinyBIM has no "${figure.chart}" chart` };
-  const data = kind.evaluate(model, figure.params ?? {});
+  const data = withDefaultModelStatePacks(model, () => kind.evaluate(model, figure.params ?? {}));
   return "reason" in data || !figure.title ? data : { ...data, title: figure.title };
 }
 
