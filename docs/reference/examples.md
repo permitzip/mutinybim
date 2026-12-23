@@ -1433,6 +1433,45 @@ export default defineScript({
 });
 ```
 
+## Check a pipe through a part's opening
+
+On G-909 a pipe runs through the opening cut in block HB-1 and is clear of it. A trial pipe through the block's side is a hard clash. Preview it and discard the trial pipe.
+
+Run it: `npm run example -- hollow-part-clash --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/hollow-part-clash.ts`](../../packages/bim-script/examples/hollow-part-clash.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Check the pipe through the opening of block HB-1 on G-909, and a trial pipe through the block's side. */
+import { checks, defineScript, routes, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    const block = ctx.model.find("g909-hollow");
+    if (block?.kind !== "part") {
+      ctx.report("Open Showcase", "Use block HB-1 on G-909 for this check.");
+      return;
+    }
+    const clashes = () => {
+      const report = checks.clashReport(ctx, { types: ["hard"], scope: "all", ids: [block.id], involving: true });
+      return { count: report.total, pairs: report.findings?.map(f => f.elementIds) };
+    };
+    ctx.note({ publicNote: "Check a trial pipe through the side of block HB-1 on G-909." });
+    ctx.report("HB-1 with the pipe through its opening", clashes());
+    // The opening is 1000 mm wide in a 1400 mm block: 600 mm off its middle line is in its side.
+    routes.along(ctx, {
+      level: block.levelId, domain: "pipe", size: routes.pipe(units.in(2), "copper"), height: units.mm(450),
+      system: { id: ctx.id("trial"), kind: "domestic_cold_water", name: "Trial pipe" },
+      points: [-500, 500].map(x => ({ x: units.mm(block.position.x + x), y: units.mm(block.position.y + 600) })),
+    });
+    ctx.report("With a trial pipe through its side", clashes());
+    ctx.label("Discard this trial pipe after checking the block");
+  },
+});
+```
+
 ## Check a sloping bar over a sleeper
 
 On G-909 a straight loft with matching offset profiles clears the sleeper inside its box. Reports hard clashes involving either part.
@@ -20137,6 +20176,11 @@ export default defineScript({
       walkProfile: { bands: [units.mm(50), units.mm(450), units.mm(740), units.m(1.1)], maxStep: units.mm(13) },
     });
 
+    // Open one view per person on the same branch, then choose Walk together.
+    const partnerWalk = rendering.walkthroughPreset(ctx, {
+      roomId: deck, name: "Walkthrough - Deck partner", startOffset: [units.m(-4), units.m(0)], lookDirectionDeg: 0,
+    });
+
     // Five realistic shots. Each is a saved 3D view on its own, too.
     const aerial = rendering.realisticView(ctx, { name: "Shot 1 — Aerial", eye: xyz(-140, -160, 150), target: xyz(70, 30, 10), fovDeg: 40, lightingPreset: "afternoon" });
     const homes = rendering.realisticView(ctx, { name: "Shot 2 — Homes above the shops", eye: xyz(40, -90, 45), target: xyz(60, 30, 30), fovDeg: 45, lightingPreset: "afternoon" });
@@ -20166,7 +20210,7 @@ export default defineScript({
     const saved = rendering.flythroughs(ctx).find((f) => f.id === flythrough);
     ctx.report("Flythrough", {
       id: flythrough,
-      deckWalk,
+      deckWalk, partnerWalk,
       durationSec: saved?.durationSec,
       shots: saved?.shots.map((s) => `${s.label}: ${s.caption}`),
       unitMix: UNIT_MIX,
