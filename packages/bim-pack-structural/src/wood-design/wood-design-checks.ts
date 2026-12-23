@@ -39,11 +39,12 @@ function run(ctx: RuleContext, el: BimElement): void {
     // A floor set holds many member designs: each finding names its own design record.
     const ids = [el.id, ...(r.openingId && ctx.model.elements[r.openingId] ? [r.openingId] : []), ...(r.member === "floor_member" && ctx.model.elements[r.id] ? [r.id] : [])];
     // A design that fails is an error; one that no longer matches the framing, or is not applied, is a warning.
-    const emit = (severity: "error" | "warning", message: string, hint: string) => ctx.emit({ rule: WOOD_DESIGN_REVIEW_RULE_ID, severity, elementIds: ids, at, message: message.slice(0, 160), fix: { tool: "bim_run_script", hint } });
-    if (state.stale) emit("warning", `${what} is stale: ${state.reasons.join(" ")}`, r.member === "floor_member" ? "Design again with structural.designFloorMember and save it" : "Design again with structural.designWallHeader or structural.designWallStud and save it");
-    if (r.status === "none_passes") emit("error", `${what}: no candidate size passes. The framing keeps its own header size, which is not designed.`, "Allow deeper or more plies, or other design values, and design again");
-    if (r.status === "fails") emit("error", `${what}: ${r.selected ?? "the member"} is over a limit (${r.governing ?? "a check"} ${r.maxUtilisation ?? ""}).`, r.member === "floor_member" ? "Change the member size, spacing or loads and design again" : "Change the stud size, spacing or loads and design again");
-    if (!state.stale && r.member === "header" && r.status === "selected" && state.applied === false) emit("warning", `${what} selected ${r.framingSize ?? r.selected ?? ""}, but the framing uses ${state.currentSize ?? "no header"}.`, "Apply it with structural.applyHeaderDesign, or design again for the size the framing uses");
+    // One record can be stale and fail at once: the subject names the record and the condition, so each is its own finding.
+    const emit = (condition: string, severity: "error" | "warning", message: string, hint: string) => ctx.emit({ rule: WOOD_DESIGN_REVIEW_RULE_ID, severity, elementIds: ids, subject: `${r.id}:${condition}`, at, message: message.slice(0, 160), fix: { tool: "bim_run_script", hint } });
+    if (state.stale) emit("stale", "warning", `${what} is stale: ${state.reasons.join(" ")}`, r.member === "floor_member" ? "Design again with structural.designFloorMember and save it" : "Design again with structural.designWallHeader or structural.designWallStud and save it");
+    if (r.status === "none_passes") emit("none_passes", "error", `${what}: no candidate size passes. The framing keeps its own header size, which is not designed.`, "Allow deeper or more plies, or other design values, and design again");
+    if (r.status === "fails") emit("fails", "error", `${what}: ${r.selected ?? "the member"} is over a limit (${r.governing ?? "a check"} ${r.maxUtilisation ?? ""}).`, r.member === "floor_member" ? "Change the member size, spacing or loads and design again" : "Change the stud size, spacing or loads and design again");
+    if (!state.stale && r.member === "header" && r.status === "selected" && state.applied === false) emit("not_applied", "warning", `${what} selected ${r.framingSize ?? r.selected ?? ""}, but the framing uses ${state.currentSize ?? "no header"}.`, "Apply it with structural.applyHeaderDesign, or design again for the size the framing uses");
   }
 }
 

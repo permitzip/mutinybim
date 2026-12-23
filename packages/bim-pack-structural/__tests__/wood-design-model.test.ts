@@ -11,8 +11,8 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { DEFAULT_SETTINGS, KINDS_ADDON_OWNED_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput, type WallHeaderDesignInfo, type WallStudDesignInfo, type WoodDesignRecordInfo } from "@permitzip/bim-script";
-import { readFramingSettings, SAMPLE_SAWN_VALUES, SAVE_WOOD_DESIGN, wallFramingOf, woodDesignRecordId, woodDesignRecords, woodDesignSheetSpec } from "../src";
+import { building, checks, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput, type WallHeaderDesignInfo, type WallStudDesignInfo, type WoodDesignRecordInfo } from "@permitzip/bim-script";
+import { readFramingSettings, SAMPLE_SAWN_VALUES, SAVE_WOOD_DESIGN, wallFramingOf, WOOD_DESIGN_REVIEW_RULE_ID, woodDesignRecordId, woodDesignRecords, woodDesignSheetSpec } from "../src";
 
 installFirstPartyAddOns();
 
@@ -216,6 +216,32 @@ describe("wood design from the framing", () => {
     await expect(run(model, (ctx) => { structural.designWallStud(ctx, { framing: "F1", ...STUD_LOADS, length_in: 90 }); })).rejects.toThrow(/leave out length_in/);
     const { output: wind } = await run(model, (ctx) => ctx.report("stud", structural.designWallStud(ctx, { framing: "F1", ...STUD_LOADS, bending: "wind" })));
     expect(report<WallStudDesignInfo>(wind, "stud").missing.join(" ")).toMatch(/NDS 3.9/);
+  });
+
+  it("reports each problem with a design on its own: a stale stud check that fails, and a stale header with no passing size", async () => {
+    // As a script runs it: the review rule alone.
+    type Found = { readonly id: string; readonly severity: string; readonly message: string; readonly subject?: string };
+    const review = async (m: ModelState) => report<readonly Found[]>((await run(m, (ctx) => ctx.report("found", checks.clashes(ctx, { onlyRules: [WOOD_DESIGN_REVIEW_RULE_ID] })))).output, "found");
+    const header = (await savedHeader(await framedWall(), { max_depth_in: undefined, live_plf: 6000 })).model;
+    const both = (await run(header, (ctx) => {
+      const d = structural.designWallStud(ctx, { framing: "F1", ...STUD_LOADS, live_lbf: 40000 });
+      ctx.report("stud", d);
+      structural.saveWoodDesign(ctx, d, { revision: "A" });
+    }));
+    expect(report<WallStudDesignInfo>(both.output, "stud").status).toBe("fails");
+    // One top plate: the studs are longer and the header has more room, so both designs are stale, and still fail.
+    const changed = (await run(both.model, (ctx) => { structural.frameWall(ctx, { wall: W, topPlates: 1 }); })).model;
+    const found = await review(changed);
+    expect(found.map((f) => `${f.severity}: ${f.message.split(":")[0]}`).sort()).toEqual([
+      "error: The N1 header design",
+      "error: The stud design",
+      "warning: The N1 header design is stale",
+      "warning: The stud design is stale",
+    ]);
+    expect(new Set(found.map((f) => f.id)).size).toBe(4);
+    // Each subject names its record and the condition.
+    const stud = woodDesignRecords(changed.elements, "F1").find((r) => r.member === "stud");
+    expect(found.filter((f) => f.subject?.startsWith(`${stud?.id}:`)).map((f) => f.subject?.split(":")[1]).sort()).toEqual(["fails", "stale"]);
   });
 
   it("prints a saved design as a calc sheet, and says STALE once the framing changes", async () => {
