@@ -452,6 +452,9 @@ describe("@permitzip/bim-pack-thermal Track A2: real EnergyPlus 26.1.0 HVAC topo
     expect(Object.keys(res.objects["ZoneHVAC:FourPipeFanCoil"] ?? {}).length).toBe(1);
     expect(Object.keys(res.objects["ZoneHVAC:PackagedTerminalHeatPump"] ?? {}).length).toBe(1);
     expect(Object.keys(res.objects["ZoneHVAC:IdealLoadsAirSystem"] ?? {}).length).toBe(1);
+    const inlet = `${zones[2]!.zoneName}_OANode`;
+    expect(res.objects["OutdoorAir:Node"]?.[inlet]).toEqual({});
+    expect(res.objects["OutdoorAir:Node"]?.[`${zones[0]!.zoneName}_OANode`]).toBeUndefined();
     // Synthesized CHW/HW loops for FCU coils + IdealLoads fallback warning
     expect(res.objects["PlantLoop"]?.["CHW_PlantLoop"]).toBeDefined();
     expect(res.objects["PlantLoop"]?.["HW_PlantLoop"]).toBeDefined();

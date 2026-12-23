@@ -4355,6 +4355,8 @@ function emitIdealLoadsForZone(
   const equipListName = `EquipList_${z.zoneName}`;
   const dsoaName = z.dsoaName ?? `DSOA_${z.zoneName}`;
 
+  const outdoorAirInlet = `${z.zoneName}_OANode`;
+  putObj(objects, "OutdoorAir:Node", outdoorAirInlet, {});
   putObj(objects, "ZoneHVAC:IdealLoadsAirSystem", idealName, {
     zone_supply_air_node_name: supplyNode,
     maximum_heating_supply_air_temperature: 40.0,
@@ -4367,7 +4369,7 @@ function emitIdealLoadsForZone(
     cooling_sensible_heat_ratio: 0.7,
     humidification_control_type: "None",
     design_specification_outdoor_air_object_name: dsoaName,
-    outdoor_air_inlet_node_name: `${z.zoneName}_OANode`,
+    outdoor_air_inlet_node_name: outdoorAirInlet,
     demand_controlled_ventilation_type: "None",
     outdoor_air_economizer_type: "NoEconomizer",
     heat_recovery_type: "None",

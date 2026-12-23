@@ -927,6 +927,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
   const humidistatObj: Record<string, Record<string, unknown>> = {};
   const designOutdoorAir = new Map<ElementId, SpaceDesignOutdoorAir>();
   const sizingZoneObj: Record<string, Record<string, unknown>> = {};
+  const idealInlets: Record<string, Record<string, unknown>> = {};
   const idealLoadsObj: Record<string, Record<string, unknown>> = {};
   const equipListObj: Record<string, Record<string, unknown>> = {};
   const equipConnObj: Record<string, Record<string, unknown>> = {};
@@ -1145,6 +1146,8 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
       const returnNode = `${zoneName}_ReturnNode`;
       const equipListName = `EquipList_${zoneName}`;
 
+      const outdoorAirInlet = `${zoneName}_OANode`;
+      idealInlets[outdoorAirInlet] = {};
       idealLoadsObj[idealName] = {
         zone_supply_air_node_name: supplyNode,
         maximum_heating_supply_air_temperature: 40.0,
@@ -1157,7 +1160,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
         cooling_sensible_heat_ratio: 0.7,
         humidification_control_type: "None",
         design_specification_outdoor_air_object_name: dsoaName,
-        outdoor_air_inlet_node_name: `${zoneName}_OANode`,
+        outdoor_air_inlet_node_name: outdoorAirInlet,
         demand_controlled_ventilation_type: "None",
         outdoor_air_economizer_type: "NoEconomizer",
         heat_recovery_type: "None",
@@ -1757,7 +1760,9 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     "ThermostatSetpoint:DualSetpoint": dualSetpointObj,
     ...(Object.keys(thermostatObj).length > 0 ? { "ZoneControl:Thermostat": thermostatObj } : {}),
     ...(coilLoadReport ? { "ZoneControl:Humidistat": humidistatObj } : {}),
-    ...(!hvacCompiled && Object.keys(idealLoadsObj).length > 0 ? { "ZoneHVAC:IdealLoadsAirSystem": idealLoadsObj } : {}),
+    ...(!hvacCompiled && Object.keys(idealLoadsObj).length > 0
+      ? { "ZoneHVAC:IdealLoadsAirSystem": idealLoadsObj, "OutdoorAir:Node": idealInlets }
+      : {}),
     ...(!hvacCompiled && Object.keys(equipListObj).length > 0 ? { "ZoneHVAC:EquipmentList": equipListObj } : {}),
     ...(!hvacCompiled && Object.keys(equipConnObj).length > 0 ? { "ZoneHVAC:EquipmentConnections": equipConnObj } : {}),
     "Output:Table:SummaryReports": {
