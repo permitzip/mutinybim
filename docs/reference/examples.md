@@ -5900,7 +5900,8 @@ Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant conne
  * refusal says it is a last resort and why. Making one anyway is never silent:
  * the preview carries a "Warning: step N ... made a last-resort fitting"
  * report. Try `elbow: "mitred"` to read it, or `elbow: "system"` to read the
- * refusal itself.
+ * refusal itself. Try `elbow: "near"` to see a 29.975 in. leg refused even
+ * though its nearest sixteenth matches the 30 in. minimum.
  *
  * Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant
  * connected to the MutinyBIM tool server. Showcase sheet M-209 draws the same
@@ -5920,10 +5921,11 @@ export default defineScript({
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
   parameters: {
     elbow: {
-      type: "choice", label: "Round elbow for the 24 in. leg", default: "smooth",
+      type: "choice", label: "Round elbow and leg length", default: "smooth",
       choices: [
         { value: "smooth", label: "Smooth round elbow at r/D 1 (what the refusal names)" },
         { value: "system", label: "The system's own (5-gore, r/D 1.5): refused, naming the elbow that fits" },
+        { value: "near", label: "System elbows on a 29.975 in. leg (just short of 30 in.)" },
         { value: "mitred", label: "Unvaned mitred elbow: fits, with a last-resort warning" },
       ],
     },
@@ -5940,6 +5942,7 @@ export default defineScript({
       : elbow === "mitred"
         ? { elbow_round: { family: "duct.elbow.mitred" } }
         : undefined;
+    const legIn = elbow === "near" ? 29.975 : 24;
     const run = routes.along(ctx, {
       id: "oa-jog",
       level,
@@ -5947,7 +5950,7 @@ export default defineScript({
       size: routes.round(inch(10)),
       system: oa,
       height: ft(9),
-      points: [at(0, 0), at(6, 0), at(6, 24), at(12, 24)],
+      points: [at(0, 0), at(6, 0), at(6, legIn), at(12, legIn)],
       ...(fittings ? { fittings } : {}),
     });
 
@@ -6970,7 +6973,7 @@ export default defineScript({
 
 ## Pipe plan offset
 
-Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
+Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.
 
 Run it: `npm run example -- pipe-plan-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-plan-offset.ts`](../../packages/bim-script/examples/pipe-plan-offset.ts).
 
@@ -6983,8 +6986,11 @@ const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
-  parameters: { off_angle: { type: "boolean", label: "Try the invalid direct route", default: false } },
-  run(ctx, { off_angle }) {
+  parameters: {
+    off_angle: { type: "boolean", label: "Try the invalid direct route", default: false },
+    rise: { type: "boolean", label: "Raise the last leg by 127 mm after 100 mm of straight pipe", default: false },
+  },
+  run(ctx, { off_angle, rise }) {
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const origin = 60_000;
     const run = 6096;
@@ -6997,9 +7003,13 @@ export default defineScript({
     const turn = point(origin + k, origin);
     const last = point(origin + dx, origin + dy);
     ctx.note({ publicNote: "Demonstrate the two-leg plan offset for a 41 degree domestic-water run." });
-    routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
+    const pipe = routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
       system: { id: "offset-demo-water", kind: "domestic_cold_water", name: "Offset sample water" },
       height: units.ft(9), points: off_angle ? [first, last] : [first, turn, last] });
+    if (rise) {
+      ctx.edit({ type: "offset_run", segmentId: pipe.segment(2), idPrefix: "offset-rise",
+        atMm: 100, offset: { x: 0, y: 0, z: 127 }, style: "90" });
+    }
 
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
     const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
@@ -7008,6 +7018,8 @@ export default defineScript({
     drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
       text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
+    if (rise) drafting.note(ctx, { view: detail, at: point(0, dy + 950),
+      text: "127 MM RISE 100 MM AFTER THE TURN. CHECK THE SPACE TAKEN BY BOTH ELBOWS." });
     drafting.fitCrop(ctx, detail);
     const sheet = documents.sheet(ctx, { number: "P-904", name: "Pipe plan offset", discipline: "plumbing" });
     documents.place(ctx, sheet, detail, point(240, 150));
@@ -7551,6 +7563,47 @@ export default defineScript({
     ctx.report("Storefront", { storefront, door, window });
     ctx.note({ publicNote: "A storefront with a double door and a window framed into it." });
     ctx.label("Storefront with a door and a window");
+  },
+});
+```
+
+## Storefront mullion settings
+
+A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.
+
+Run it: `npm run example -- storefront-mullions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storefront-mullions.ts`](../../packages/bim-script/examples/storefront-mullions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A storefront with its own mullion settings: exact positions, one face width and two transoms, with a single glazed
+ * door. A second one keeps even bays, no wider than the spacing given, and no transom.
+ *
+ * Run it with `npm run example -- storefront-mullions`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefronts (A-1111 and A-1112), so a preview there adds two more beside them.
+    const at = (x: number, y: number) => ({ x: units.mm(265_000 + x), y: units.mm(300_000 + y) });
+    const wall = { level, height: units.mm(3300), thickness: units.mm(127) };
+    const front = building.curtainWall(ctx, {
+      ...wall, from: at(0, 0), to: at(7200, 0),
+      // From the wall's start. The ends and both sides of the door get a mullion without being listed.
+      mullions: { positions: [900, 1800, 2700, 4950, 5800].map((x) => units.mm(x)), width: units.mm(50), transoms: [units.mm(2159), units.mm(2750)] },
+    });
+    // A door in a storefront has a glazed leaf in the mullions' finish. Give `glazedLeaf: false` for a solid one.
+    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right" });
+    const even = building.curtainWall(ctx, { ...wall, from: at(0, 4000), to: at(7200, 4000) });
+    building.setMullions(ctx, even, { spacing: units.mm(1500), transoms: [] });
+    ctx.report("Storefronts", { front, door, even });
+    ctx.note({ publicNote: "Two storefronts: one with set-out mullions and a glazed door, one with even bays." });
+    ctx.label("Storefronts with their own mullions");
   },
 });
 ```
