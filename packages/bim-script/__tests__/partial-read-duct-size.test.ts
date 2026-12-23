@@ -85,6 +85,14 @@ describe("a script that reads part of a duct system", () => {
     );
   });
 
+  test("a null airflow from a script read cannot size from stale flow after a partial edit", async () => {
+    await expect(run(model, oneBranch(), (ctx) => {
+      ctx.edit({ type: "set_element_values", elementIds: [diffusers[0]!], values: { "mechanical.airflow": 2000 } });
+      // A dynamic input can be null even though the typed kit only accepts numbers.
+      mechanical.sizeDucts(ctx, { segments: [main], cfm: null as unknown as number, apply: true });
+    })).rejects.toThrow(/mechanical\.sizeDucts can't size Supply Air.*read only part/);
+  });
+
   test("the duct size read refuses too, and an airflow given by hand still sizes", async () => {
     await expect(run(model, oneBranch(), (ctx) => void ctx.read("mechanical.duct_size", { element_id: main }))).rejects.toThrow(/read only part of the system/);
     const { reports } = await run(model, oneBranch(), (ctx) => ctx.report("sized", mechanical.sizeDucts(ctx, { segments: [main], cfm: 1200 }).segments.length));

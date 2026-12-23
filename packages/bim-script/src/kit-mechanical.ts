@@ -1546,6 +1546,8 @@ export const mechanical = {
    */
   sizeDucts(ctx: ScriptContext, spec: SizeDuctsSpec): SizeDuctsResult {
     const holdHeightMm = spec.holdHeight !== undefined ? lengthMm(spec.holdHeight, "Duct holdHeight") : undefined;
+    // A script can pass null from a read. Only an actual override can skip the flow check.
+    const explicitCfm = spec.cfm ?? undefined;
 
     const target = onWorking(ctx, "mechanical.sizeDucts", (m) => {
       const sys = spec.system ? resolveDuctSystem(m, spec.system) : null;
@@ -1563,11 +1565,11 @@ export const mechanical = {
 
     // Standalone sizing lookup (no segments, just cfm)
     if (target.segmentIds.length === 0) {
-      if (spec.cfm === undefined) {
+      if (explicitCfm === undefined) {
         throw new ScriptRunError("mechanical.sizeDucts needs `system`, `segments`, or an explicit `cfm` value.");
       }
       const ans = ctx.read<Record<string, unknown>>("mechanical.duct_size", {
-        cfm: spec.cfm,
+        cfm: explicitCfm,
         ...(spec.shape ? { shape: spec.shape } : {}),
         ...(target.systemId ? { system_id: target.systemId } : {}),
         ...(spec.systemKind ? { system_kind: spec.systemKind } : {}),
@@ -1586,7 +1588,7 @@ export const mechanical = {
         segments: [
           {
             segmentId: null,
-            cfm: spec.cfm,
+            cfm: explicitCfm,
             shape: size.shape === "round" ? "round" : "rect",
             current: null,
             suggested: size,
@@ -1600,7 +1602,7 @@ export const mechanical = {
       };
     }
 
-    if (spec.cfm === undefined) requireWholeRuns(ctx, "mechanical.sizeDucts", target.segmentIds);
+    if (explicitCfm === undefined) requireWholeRuns(ctx, "mechanical.sizeDucts", target.segmentIds);
 
     const proposals: Array<{
       segmentId: string;
@@ -1628,7 +1630,7 @@ export const mechanical = {
         skipped.push({ segmentId: segId, reason: "Not a duct segment." });
         continue;
       }
-      const cfm = spec.cfm ?? (segInfo.flow > 0 ? segInfo.flow : undefined);
+      const cfm = explicitCfm ?? (segInfo.flow > 0 ? segInfo.flow : undefined);
       if (cfm === undefined) {
         skipped.push({ segmentId: segId, reason: "Segment carries 0 CFM and no explicit `cfm` override was given." });
         continue;
