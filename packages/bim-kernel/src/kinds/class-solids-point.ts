@@ -55,7 +55,7 @@ export interface ClassSolidsRow {
   readonly classId: string;
   readonly label: string;
   readonly solids: ClassSolidsFace;
-  /** Contract 1.21.0. How a framed host of this class (a storefront) is framed, so its plan matches its body. Absent or null: the usual frame. */
+  /** Contract 1.22.0. How a framed host of this class (a storefront) is framed, so its plan matches its body. Absent or null: the usual frame. */
   readonly framing?: (el: BimElement, elements: Readonly<Record<string, BimElement>>) => FramedSettings | null;
   /** A catalogue also used by plain members through this field. Null for a free-form name. */
   readonly sectionCatalogue?: {
