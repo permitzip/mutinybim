@@ -83,6 +83,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.setCircuitGraphics`](#documentssetcircuitgraphics): Sets a plan view's circuit and switch-leg drawing style (`showCircuits: false` makes a dedicated controls schematic plan), home runs, switch-leg letters, and ANSI/NECA 100 wire hash marks (`home_runs`, `home_runs_and_switch_legs`, or `all_runs`) while keeping existing wire waypoints and home-run offsets intact.
 - [`documents.setSwitchLegLabelOffset`](#documentssetswitchleglabeloffset): Repositions (or resets with `null`) one lowercase switch-leg letter (`"a"`, `"b"`) relative to its device anchor on a plan view.
 - [`documents.setMwbcGroup`](#documentssetmwbcgroup): Groups (or splits with `null`) branch circuits on the same panel into a shared-neutral Multi-Wire Branch Circuit (MWBC, NEC 210.4) drawn as one multi-arrowhead combined home run with shared neutral hash marks.
+- [`documents.setWireChamferRadius`](#documentssetwirechamferradius): Overrides the corner radius of one chamfered wire span in positive paper mm.
 - [`documents.setWirePath`](#documentssetwirepath): Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `"switch:<leg>"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing.
 - [`documents.setHomeRun`](#documentssethomerun): Aims, resizes, curves, re-attaches, or moves the label of a circuit's home run arrow using offsets relative to its host device so the home run still follows when the device moves.
 - [`documents.keynote`](#documentskeynote): Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
@@ -2760,6 +2761,35 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     documents.setMwbcGroup(ctx, plan, ["ckt-1", "ckt-3"], "mwbc-1");
+  },
+});
+```
+
+</details>
+
+## documents.setWireChamferRadius
+
+Overrides the corner radius of one chamfered wire span in positive paper mm. Use the circuit link id or the switch key (switch:<controller id> for one controller, switch:<leg> for several) and the two device ids in either order. Pass null to inherit the plan radius or automatic rounding. Preserves waypoints and other spans.
+
+```ts
+setWireChamferRadius(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, radiusMm: number | null): void
+```
+
+Topics: individual wire radius, one wire, wire corner radius, chamfered wire, override wire radius, reset wire radius, switch leg radius
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
+    const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
+    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5 });
+    documents.setWireChamferRadius(ctx, plan, "ckt-1", "r-1", "r-2", 2);
   },
 });
 ```

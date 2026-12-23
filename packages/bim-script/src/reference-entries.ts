@@ -3267,6 +3267,13 @@ export default defineScript({
     topics: ["mwbc", "multi-wire branch circuit", "shared neutral", "combined home run", "double arrowhead"],
   },
   {
+    name: "documents.setWireChamferRadius",
+    summary: "Overrides the corner radius of one chamfered wire span in positive paper mm. Use the circuit link id or the switch key (switch:<controller id> for one controller, switch:<leg> for several) and the two device ids in either order. Pass null to inherit the plan radius or automatic rounding. Preserves waypoints and other spans.",
+    signature: "setWireChamferRadius(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, radiusMm: number | null): void",
+    example: layout(`${WALLS}\n${PLAN}\n    documents.setCircuitGraphics(ctx, plan, { style: "chamfered", chamferRadiusMm: 1.5 });\n    documents.setWireChamferRadius(ctx, plan, "ckt-1", "r-1", "r-2", 2);`),
+    topics: ["individual wire radius", "one wire", "wire corner radius", "chamfered wire", "override wire radius", "reset wire radius", "switch leg radius"],
+  },
+  {
     name: "documents.setWirePath",
     summary: "Pins one or more spline/orthogonal control vertices on a circuit or switch-leg wire span (`hintKey` is the link id or `\"switch:<leg>\"`). 1 point draws a smooth arc, 2+ points draw a Catmull-Rom spline, and `null` resets to automatic routing.",
     signature: "setWirePath(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, waypoints: readonly PlanPoint[] | null): void",

@@ -40,6 +40,8 @@ export interface HomeRunHint {
 
 /** A person's adjustments to one circuit's or switch leg's drawing in one view; the lines themselves are re-derived from the model every time. */
 export interface CircuitGraphicHint {
+  /** Corner radii in paper mm, keyed by the sorted device pair. Omit a pair to inherit the view radius. */
+  readonly chamferRadiiMm?: Readonly<Record<string, number>>;
   /** Single pinned bend point (model mm) by sorted `"<idA>|<idB>"` pair (legacy single-vertex form). */
   readonly bends?: Readonly<Record<string, Vec2>>;
   /** Multi-vertex control points (model mm) by sorted `"<idA>|<idB>"` pair: 1 point = arc, 2+ points = smooth spline. */
@@ -88,6 +90,11 @@ declare module "@permitzip/bim-kernel" {
 }
 
 const id = z.string().min(1).max(200);
+const paperRadius = z.number().finite().positive();
+const spanKey = z.string().min(3).max(401).refine(key => {
+  const [a, b, extra] = key.split("|");
+  return !!a && !!b && extra === undefined && a.length <= 200 && b.length <= 200 && a < b;
+}, "Use two different device ids in sorted order, separated by |.");
 const circuitPoint = z.object({ x: z.number().finite().min(-1e7).max(1e7), y: z.number().finite().min(-1e7).max(1e7) }).strict();
 const homeRunHintSchema = z
   .object({
@@ -103,7 +110,7 @@ const homeRunHintSchema = z
 export const circuitGraphicsSchema = z
   .object({
     style: z.enum(CIRCUIT_GRAPHIC_STYLES).optional(),
-    chamferRadiusMm: z.number().finite().positive().optional(),
+    chamferRadiusMm: paperRadius.optional(),
     showCircuits: z.boolean().optional(),
     homeRuns: z.boolean().optional(),
     switchLegs: z.boolean().optional(),
@@ -115,6 +122,7 @@ export const circuitGraphicsSchema = z
         id,
         z
           .object({
+            chamferRadiiMm: z.record(spanKey, paperRadius).optional(),
             bends: z.record(z.string().min(3).max(401), circuitPoint).optional(),
             waypoints: z.record(z.string().min(3).max(401), z.array(circuitPoint).min(1).max(16).readonly()).optional(),
             flipArc: z.record(z.string().min(3).max(401), z.boolean()).optional(),
@@ -156,7 +164,7 @@ export function circuitGraphicsRefusal(hints: object, viewType: ViewElement["vie
   // Mixed versions: an older peer's strict view schema would refuse these switches, so they are saved only when every peer reads them.
   if (p.hashMarks !== undefined && !peerReads(VIEW_HASH_MARKS_FEATURE)) return `Wire hash marks can't be saved yet: ${OLDER_SERVER}`;
   if (p.typLabelsOnce !== undefined && !peerReads(VIEW_TYP_LABELS_FEATURE)) return `"Label repeated typicals once" can't be saved yet: ${OLDER_SERVER}`;
-  if (p.chamferRadiusMm !== undefined && !peerReads(VIEW_LINK_CORNER_RADIUS_FEATURE)) return `Wire corner radius can't be saved yet: ${OLDER_SERVER}`;
+  if (!peerReads(VIEW_LINK_CORNER_RADIUS_FEATURE) && (p.chamferRadiusMm !== undefined || Object.values(p.hints ?? {}).some(h => h.chamferRadiiMm !== undefined))) return `Wire corner radius can't be saved yet: ${OLDER_SERVER}`;
   if (usesRoutingHints(p) && !peerReads(VIEW_LINK_ROUTING_FEATURE)) return `Spline wire vertices, editable home runs and switch-leg labels can't be saved yet: ${OLDER_SERVER}`;
   return null;
 }

@@ -1,3 +1,4 @@
+import { withCircuitChamferRadius } from "@permitzip/bim-pack-electrical";
 import { componentFootprintsOf } from "@permitzip/bim-pack-architecture";
 import { projectIntake } from "./kit-project-intake";
 import { projectTemplates } from "./kit-project-template";
@@ -5315,6 +5316,12 @@ export const documents = {
     if (settings.chamferRadiusMm === null) delete next.chamferRadiusMm;
     else if (settings.chamferRadiusMm !== undefined) next.chamferRadiusMm = settings.chamferRadiusMm;
     ctx.edit({ type: "set_view_properties", viewId: view.id, props: { circuitGraphics: next } as ViewProps });
+  },
+  /** Set a chamfered wire span's radius in paper mm, or pass null to inherit the plan radius. */
+  setWireChamferRadius(ctx: ScriptContext, viewRef: string, hintKey: string, fromElementId: string, toElementId: string, radiusMm: number | null): void {
+    const view = onWorking(ctx, "documents.setWireChamferRadius", m => viewIn(m, viewRef, "plan view"));
+    const circuitGraphics = withCircuitChamferRadius(view, hintKey, fromElementId, toElementId, radiusMm);
+    ctx.edit({ type: "set_view_properties", viewId: view.id, props: { circuitGraphics } });
   },
   /**
    * Pins multi-vertex spline/orthogonal waypoints on one circuit or switch-leg wire span in a plan view.

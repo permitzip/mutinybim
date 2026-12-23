@@ -213,6 +213,7 @@ export function bendKey(a: string, b: string): string {
 }
 
 function cleanHint(hint: CircuitGraphicHint): CircuitGraphicHint | null {
+  const chamferRadiiMm = hint.chamferRadiiMm && Object.keys(hint.chamferRadiiMm).length > 0 ? hint.chamferRadiiMm : undefined;
   const bends = hint.bends && Object.keys(hint.bends).length > 0 ? hint.bends : undefined;
   const waypoints = hint.waypoints && Object.keys(hint.waypoints).length > 0 ? hint.waypoints : undefined;
   const flipArc = hint.flipArc && Object.keys(hint.flipArc).length > 0 ? hint.flipArc : undefined;
@@ -221,13 +222,15 @@ function cleanHint(hint: CircuitGraphicHint): CircuitGraphicHint | null {
     (hint.homeRun.memberId !== undefined ||
       hint.homeRun.tipOffset !== undefined ||
       hint.homeRun.bendOffset !== undefined ||
-      hint.homeRun.labelOffset !== undefined)
+      hint.homeRun.labelOffset !== undefined ||
+      hint.homeRun.note !== undefined)
       ? hint.homeRun
       : undefined;
   const memberLabelOffsets = hint.memberLabelOffsets && Object.keys(hint.memberLabelOffsets).length > 0 ? hint.memberLabelOffsets : undefined;
   const mwbcGroup = hint.mwbcGroup && hint.mwbcGroup.trim() !== "" ? hint.mwbcGroup.trim() : undefined;
-  if (!bends && !waypoints && !flipArc && !homeRun && !memberLabelOffsets && !mwbcGroup && hint.priority === undefined) return null;
+  if (!chamferRadiiMm && !bends && !waypoints && !flipArc && !homeRun && !memberLabelOffsets && !mwbcGroup && hint.priority === undefined) return null;
   return {
+    ...(chamferRadiiMm ? { chamferRadiiMm } : {}),
     ...(bends ? { bends } : {}),
     ...(waypoints ? { waypoints } : {}),
     ...(flipArc ? { flipArc } : {}),
@@ -278,6 +281,26 @@ export function withCircuitWaypoints(view: ViewElement, hintKey: string, a: stri
   if (cleaned) nextHints[hintKey] = cleaned;
   else delete nextHints[hintKey];
   return { ...props, hints: nextHints };
+}
+
+/** Set the paper radius for one span, or pass null to inherit the plan radius. */
+export function withCircuitChamferRadius(view: ViewElement, linkId: string, fromId: string, toId: string, radiusMm: number | null): CircuitGraphicsProps {
+  const props = view.props?.circuitGraphics ?? {};
+  const hints = { ...props.hints };
+  const hint = hints[linkId] ?? {};
+  const key = bendKey(fromId, toId);
+  const chamferRadiiMm = { ...hint.chamferRadiiMm };
+  if (radiusMm === null) delete chamferRadiiMm[key];
+  else chamferRadiiMm[key] = radiusMm;
+  const cleaned = cleanHint({ ...hint, chamferRadiiMm });
+  if (cleaned) hints[linkId] = cleaned;
+  else delete hints[linkId];
+  return { ...props, hints };
+}
+
+function spanRadiusOverride(settings: ResolvedCircuitGraphics, hint: CircuitGraphicHint | undefined, key: string): number | undefined {
+  const value = hint?.chamferRadiiMm?.[key];
+  return settings.style === "chamfered" && value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 /** Flip (or set) the automatic arc bulge direction on one wire span. */
@@ -350,6 +373,8 @@ export function withCircuitMwbcGroup(view: ViewElement, linkIds: readonly string
 
 /** One drawn connection, in model mm. */
 export interface CircuitGraphic {
+  /** The actual storage key when a single controller uses a pre-existing switch-letter hint. */
+  readonly hintKey?: string;
   /** Link id (and `@copy` for a typical's copy), or `switch:<leg>`. */
   readonly key: string;
   readonly linkId: string | null;
@@ -1293,7 +1318,7 @@ function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<st
   if (settings.style === "arcs" || settings.style === "orthogonal" || settings.style === "chamfered") {
     for (const [a, b] of joinPairs(settings.style, home, nodes.filter((n) => n !== home))) {
       const k = bendKey(a.id, b.id);
-      const path = joinPath(settings.style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, settings.chamferRadiusMm);
+      const path = joinPath(settings.style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, spanRadiusOverride(settings, hint, k) ?? settings.chamferRadiusMm);
       if (settings.style === "orthogonal" || settings.style === "chamfered") drawn.add(path);
       paths.push(path);
       joins.push([a.id, b.id]);
@@ -1407,14 +1432,16 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
     const loads = [...(loadsByLeg.get(leg) ?? [])].sort((a, b) => (a.id < b.id ? -1 : 1));
     if (ctrls.length === 0 || loads.length === 0) continue;
     const key = ctrls.length === 1 ? `switch:${ctrls[0]!.id}` : `switch:${leg}`;
-    const hint = settings.hints[key] ?? settings.hints[`switch:${leg}`];
+    const byLetter = `switch:${leg}`;
+    const hintKey = !settings.hints[key] && settings.hints[byLetter] ? byLetter : key;
+    const hint = settings.hints[hintKey];
     const ctrlNodes = ctrls.map((c) => nodeOf(model, c, "power", scale, detail, symbolScale));
     const loadNodes = loads.map((f) => nodeOf(model, f, "power", scale, detail, symbolScale));
     const paths: Vec2[][] = [];
     const joins: Array<[string, string]> = [];
     const join = (a: Node, b: Node) => {
       const k = bendKey(a.id, b.id);
-      const path = joinPath(style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, settings.chamferRadiusMm, powerArcs.get(k));
+      const path = joinPath(style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, spanRadiusOverride(settings, hint, k) ?? settings.chamferRadiusMm, powerArcs.get(k));
       if (style === "orthogonal" || style === "chamfered") drawn.add(path);
       paths.push(path);
       joins.push([a.id, b.id]);
@@ -1434,6 +1461,7 @@ function switchLegs(model: ModelState, shown: ReadonlyMap<string, PartInstance>,
       : [];
     out.push({
       key,
+      ...(hintKey !== key ? { hintKey } : {}),
       linkId: null,
       kind: "switch_leg",
       priority: hint?.priority ?? 0,
@@ -1689,7 +1717,10 @@ export interface CircuitJoinOnPaper {
   readonly kind: "circuit" | "switch_leg";
   /** Active drawing style for this wire span (`"arcs"`, `"orthogonal"`, or `"chamfered"`) so interactive drag previews match committed geometry. */
   readonly style: CircuitGraphicStyle;
+  /** Effective radius in paper mm. Absent when rounding is automatic. */
   readonly chamferRadiusMm?: number;
+  /** Present only when this span overrides the view radius. */
+  readonly chamferRadiusOverrideMm?: number;
   /** The circuit or switch leg as drawings name it ("L1-1", "Switch leg a"). */
   readonly name: string;
   readonly a: string;
@@ -1710,7 +1741,7 @@ export function circuitJoinsOnPaper(model: ModelState, rawView: ViewElement, sho
   const out: CircuitJoinOnPaper[] = [];
   for (const g of deriveCircuitGraphics(model, view, shown, scale)) {
     if (g.key.includes("@")) continue;
-    const hintKey = g.linkId ?? g.key;
+    const hintKey = g.hintKey ?? g.linkId ?? g.key;
     const hint = settings.hints[hintKey];
     const link = g.linkId ? model.elements[g.linkId] : undefined;
     const name =
@@ -1724,11 +1755,14 @@ export function circuitJoinsOnPaper(model: ModelState, rawView: ViewElement, sho
       if (!a || !b) return;
       const wps = spanWaypoints(hint, a, b) ?? [];
       const k = bendKey(a, b);
+      const chamferRadiusOverrideMm = spanRadiusOverride(settings, hint, k);
+      const chamferRadiusMm = chamferRadiusOverrideMm ?? settings.chamferRadiusMm;
       out.push({
         linkId: hintKey,
         kind: g.kind,
         style: settings.style === "chamfered" ? "chamfered" : settings.style === "orthogonal" ? "orthogonal" : "arcs",
-        ...(settings.chamferRadiusMm !== undefined ? { chamferRadiusMm: settings.chamferRadiusMm } : {}),
+        ...(chamferRadiusMm !== undefined ? { chamferRadiusMm } : {}),
+        ...(chamferRadiusOverrideMm !== undefined ? { chamferRadiusOverrideMm } : {}),
         name,
         a,
         b,
