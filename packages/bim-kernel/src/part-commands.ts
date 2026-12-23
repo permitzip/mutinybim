@@ -27,7 +27,7 @@ import {
   type ParamDef,
 } from "./parts";
 import { GLOBAL_PARTITION, disciplineSchema } from "./partition";
-import { authoredFieldValue, directTouchedIdsOf, finish, recordDirectTouched, refuse, withReportingSettings, type AuthoredWrite, type ExecuteOk, type ExecuteResult, type IntentPredicate } from "./command-core";
+import { authoredFieldValue, finish, refuse, withReportingSettings, type AuthoredWrite, type ExecuteResult, type IntentPredicate } from "./command-core";
 import { elementKindTable, type ElementKindItem, type ElementKindValue } from "./registry/element-kind-point";
 import { kindRowOf, storedField, writeKindValue } from "./kinds";
 import { describedRecordList, descriptionIndex, descriptionsOf, recordsDescribing } from "./kinds/describes";
@@ -1109,9 +1109,7 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   ];
   const done = finish(reader, working, [...runs.touched, ...served, ...sheetsTouched, ...unservedZones], [], NO_INTENTS, { removedIds: [...plan.removed], removedConnections: plan.connections, ...(summary.length > 0 ? { summary } : {}) });
   if (!done.ok || runs.leftOpen.length === 0) return done;
-  const withOpen: ExecuteOk = { ...done, leftOpenEnds: runs.leftOpen };
-  const direct = directTouchedIdsOf(done);
-  return direct ? recordDirectTouched(withOpen, direct) : withOpen;
+  return { ...done, leftOpenEnds: runs.leftOpen };
 }
 
 function mergeValues(

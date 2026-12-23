@@ -59,6 +59,16 @@ it("finds a ceiling device with nothing at its height, and one above its room's 
   });
 });
 
+it("says a mounting plane is only a height, and goes quiet once the ceiling is drawn at it", () => {
+  const m = new Rooms();
+  m.edit({ type: "create_mounting_plane", planeId: "plane", levelId: "lvl-1", name: "Cloud backing", heightMm: 2600, corner1: { x: 13000, y: 0 }, corner2: { x: 16000, y: 4000 } });
+  m.device("os", 14000, 0);
+  m.edit({ type: "place_part", partId: "hung", typeId: "test:electrical_device-ceiling", levelId: "lvl-1", position: { x: 14500, y: 2000 }, planeId: "plane", mark: "hung" });
+  expect(m.found()["hung"]).toBe('hung hangs at mounting plane "Cloud backing", but no ceiling, slab or roof is drawn there. Draw what it hangs from');
+  m.edit({ type: "create_ceiling", ceilings: [{ ceilingId: "backing", levelId: "lvl-1", heightMm: 2600, form: "cloud", outline: rectangle(13000, 0, 3000, 4000) }] });
+  expect(Object.keys(m.found())).toEqual(["os"]);
+});
+
 it("leaves alone a device whose type says something else, and counts one whose type says nothing", () => {
   const m = new Rooms();
   m.device("wall-box", 2000, 1500, { ...SENSOR, hosting: "wall_face" });

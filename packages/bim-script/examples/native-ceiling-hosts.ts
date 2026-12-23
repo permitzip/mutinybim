@@ -16,7 +16,7 @@ export default defineScript({
     });
     // The studio cloud covers the first two diffusers. A room height alone cannot host the other two.
     ctx.report("M-101 diffusers without a modeled ceiling", hosts(diffusers));
-    // Their type's hosting is "ceiling". The studio's sensor is on one; nothing is drawn over the one on M-701.
+    // Their type's hosting is "ceiling". The studio's sensor is on one; OS-71 on M-701 is on its toilet room's. So neither is found.
     ctx.report("Ceiling sensors without a ceiling", hosts(sensors));
     // A light or device whose type has no hosting isn't guessed at, only counted.
     const all = checks.clashReport(ctx, { onlyRules: ["no-host"], detail: "summary" });

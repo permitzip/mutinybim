@@ -358,6 +358,12 @@ export const placementRules: readonly RuleDef[] = [
       }
       const tol = ctx.config.tolerance_in * MM_PER_IN;
       if (ctx.surfacesAt(p.cx, p.cy).some((s) => s.kind !== "room" && s.kind !== "space" && s.bottom >= body.box.min.z - tol && s.bottom <= body.box.max.z + reach && (s.elementId === null || ctx.coexists(p.part.id, s.elementId)))) return;
+      // A mounting plane is only a height: it says how high the part goes, not what holds it up.
+      const plane = p.part.planeId === undefined ? undefined : elements[p.part.planeId];
+      if (plane?.kind === "mounting_plane") {
+        ctx.emit({ ...finding, message: clip(`${clip(name, 50)} hangs at mounting plane "${clip(plane.name, 40)}", but no ceiling, slab or roof is drawn there. Draw what it hangs from`), fix: { tool: "bim_run_script", hint: "a mounting plane is only a height: draw the ceiling, slab or roof at it" } });
+        return;
+      }
       ctx.emit({ ...finding, message: clip(`${name} has no ceiling, slab or roof within ${lengthText(reach, units)} of it`), fix: { tool: "bim_set_parameters", hint: `check the ceiling outline and openings, then align ${name} with the ceiling height` } });
     },
   },
