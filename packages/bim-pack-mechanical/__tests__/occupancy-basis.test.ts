@@ -86,8 +86,16 @@ describe("the check for a count below the table", () => {
     expect(findings(gym({ occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "requested" } } }))[0]?.message).toContain("approval was requested and isn't recorded as granted");
   });
 
+  it("comes back when the table outgrows the count that was approved, or no count was recorded", () => {
+    const approved = (tablePeople?: number) => gym({ occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "approved", by: "Code official", ...(tablePeople === undefined ? {} : { tablePeople }) } } });
+    expect(findings(approved(32))[0]?.message).toBe("103 Gym: 12 people entered, 35 by the table; approved for a table count of 32, and the table now gives 35 (IMC 2021 403.3.1.1, Exception (not verified)).");
+    expect(findings(approved())[0]?.message).toContain("without the table count it was for, so it has to be confirmed");
+    expect(findings(approved(40))).toEqual([]);
+    expect(table(model(approved(32))).find((l) => l.startsWith("[1] "))).toContain("Approved for a table count of 32 by Code official; the table now gives 35. Needs approval again (");
+  });
+
   it("is quiet once approval is recorded, above or at the table, and where the table has no density", () => {
-    expect(findings(gym({ occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "approved", by: "Code official" } } }))).toEqual([]);
+    expect(findings(gym({ occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "approved", by: "Code official", tablePeople: 35 } } }))).toEqual([]);
     expect(findings(gym(), space("a", "1", "A", "office_space", 20, 20, { occupants: 9 }), space("l", "2", "L", "locker_dressing_room", 20, 20, { occupants: 1 }))).toEqual([]);
   });
 });
@@ -133,6 +141,27 @@ describe("diversity and Ez stored in the model", () => {
     }
   });
 
+  it("warns of a count that needs approval, and that D may credit the same absent people twice, without moving a number", () => {
+    // Dining: 1,000 ft² × 70 / 1,000 = 70 people by the table.
+    const few = (approval?: { readonly status: "approved"; readonly by: string; readonly tablePeople: number }): Partial<Space> => ({ occupants: 40, occupantsBasis: { ...OWNER, ...(approval ? { approval } : {}) } });
+    const warnings = (r: ReturnType<typeof solve>) => r.issues.filter((i) => i.severity === "warning").map((i) => i.message);
+    const twice = "The same absent people may be credited twice: D = 0.8 lowers the system's people, and 101 Dining (40 people, 70 by the table) is already designed for fewer people than the table. Check that D was found from the entered counts.";
+    const needs = expect.stringMatching(/^This outdoor air counts fewer people than the table in 101 Dining\. 40 people entered, 30 fewer than the table's 70\..*Needs approval/);
+    const approved = few({ status: "approved", by: "Code official", tablePeople: 70 });
+    expect(warnings(solve(system({}, few())))).toEqual([needs]);
+    expect(warnings(solve(system(D, few())))).toEqual([needs, twice]);
+    expect(warnings(solve(system(D, approved)))).toEqual([twice]);
+    expect(warnings(solve(system({}, approved), { occupantDiversityD: 0.8 }))).toEqual([twice]);
+    expect(warnings(solve(system({}, approved)))).toEqual([]);
+    expect(warnings(solve(system(D, { occupants: 90 })))).toEqual([]);
+    // Vou = 0.8 × (7.5 × 40 + 75) + 240 = 540, as without the reason or its approval.
+    expect(solve(system(D, few())).vouCfm).toBe(540);
+    expect(solve(system(D, few())).votCfm).toBe(solve(system(D, { occupants: 40 })).votCfm);
+    // One zone takes no diversity, so nothing is credited twice.
+    const one = model(space("d", "101", "Dining", "restaurant_dining", 40, 25, approved), zone("z1", "Dining", "d", 2000), unit(D));
+    expect(warnings(solve(one))).toEqual([]);
+  });
+
   it("works the system out for cooling and heating supply, and reports the one that governs", () => {
     const dining = { values: { [EZ_COOLING_KEY]: 1, [EZ_COOLING_REASON_KEY]: "Ceiling supply of cool air", [EZ_HEATING_KEY]: 0.8, [EZ_HEATING_REASON_KEY]: "Ceiling supply of warm air, ceiling return" } };
     const m = system({}, dining);
@@ -161,6 +190,17 @@ describe("diversity and Ez stored in the model", () => {
   it("an Ez with no reason or outside the table's range is a missing input, in words, not a number", () => {
     const at = (values: Record<string, ParamValue>) => registeredVentilationReader()?.space(system({}, { values }).elements, asElementId("d"))?.standards.imc;
     expect(at({ [EZ_HEATING_KEY]: 0.8 })).toMatchObject({ status: "missing", voz: null, reasons: [expect.stringMatching(/stored for heating supply has no reason/)] });
+    // An Ez above 1.0 would lower the outdoor air, so it counts only with a reason for each supply case it is stored for.
+    const high = { [EZ_COOLING_KEY]: 1.2, [EZ_HEATING_KEY]: 1.2 };
+    const partly: readonly Record<string, ParamValue>[] = [{}, { [EZ_COOLING_REASON_KEY]: "Displacement" }, { [EZ_COOLING_REASON_KEY]: "Displacement", [EZ_HEATING_REASON_KEY]: "  " }];
+    for (const reasons of partly) {
+      expect(at({ ...high, ...reasons })).toMatchObject({ status: "missing", voz: null });
+      const r = solve(system({}, { values: { ...high, ...reasons } }));
+      expect(r.votCfm).toBeNull();
+      expect(r.issues.find((i) => i.severity === "error")?.message).toMatch(/Dining: zone outdoor air Voz is unavailable .*has no reason/);
+    }
+    const justified = at({ ...high, [EZ_COOLING_REASON_KEY]: "Displacement", [EZ_HEATING_REASON_KEY]: "Displacement" });
+    expect(justified?.voz && to(justified.voz, "cfm")).toBeCloseTo(705 / 1.2, 5);
     expect(at({ [EZ_HEATING_KEY]: 0.3, [EZ_HEATING_REASON_KEY]: "x" })).toMatchObject({ status: "missing", voz: null, reasons: [expect.stringMatching(/outside the table's 0\.5–1\.2/)] });
   });
 });

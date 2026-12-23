@@ -1074,7 +1074,7 @@ export default defineScript({
 
 ## mechanical.ventilationMultiZone
 
-Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.
+Computes ASHRAE 62.1-2019 §6.2.5 / Normative Appendix A (and IMC) multi-zone system ventilation efficiency `Ev`, critical zone, and required outdoor air intake `Vot = Vou / Ev` for a model unit or explicit zones, surfacing serving-unit capacity checks and schedule conflicts. With `unitId` it uses the occupant diversity D and the Ez values stored with their reasons, and `supplyCases` says whether cooling or heating supply governs. Its warnings name rooms whose entered people still need approval, and rooms where D below 1 may credit the same absent people twice. With `unitId`, `recirculation` also checks rooms whose space use requires exhaust (art rooms, science labs, locker rooms, shops): the air they can return to the unit, after the exhaust modeled in zones that hold only such rooms (each zone's credit capped at its own supply; required exhaust alone is not credited, and a zone shared with other rooms counts its whole supply), against the use's limit on a shared supply airstream (IMC Table 403.3.1.1 note g: 10%). `over` adds a warning to `issues`. Example `school-ventilation`.
 
 ```ts
 ventilationMultiZone(ctx: ScriptContext, spec: VentilationMultiZoneSpec): VentilationMultiZoneResult
@@ -1130,7 +1130,9 @@ Search phrases: system population less than sum of zones
  * approval; the ventilation table prints the same words as footnotes. The
  * gym's Ez for warm supply air and the unit's occupant diversity D are stored
  * with their reasons too, so the system outdoor air doesn't depend on numbers
- * typed into a calculation. The counts, reasons and D here are made up.
+ * typed into a calculation. D and a count below the table can both take off the
+ * same absent people, so the result warns of it. The counts, reasons and D here
+ * are made up.
  *
  * On a room of your own:
  * `building.editSpace(ctx, id, { occupants: 12, occupantsBasis: { source: "owner_count", justification: "..." } })`.
@@ -1250,7 +1252,9 @@ Search phrases: zone air distribution effectiveness for heating, ceiling supply 
  * approval; the ventilation table prints the same words as footnotes. The
  * gym's Ez for warm supply air and the unit's occupant diversity D are stored
  * with their reasons too, so the system outdoor air doesn't depend on numbers
- * typed into a calculation. The counts, reasons and D here are made up.
+ * typed into a calculation. D and a count below the table can both take off the
+ * same absent people, so the result warns of it. The counts, reasons and D here
+ * are made up.
  *
  * On a room of your own:
  * `building.editSpace(ctx, id, { occupants: 12, occupantsBasis: { source: "owner_count", justification: "..." } })`.

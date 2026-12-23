@@ -96,7 +96,13 @@ export interface OccupantsBasis {
   readonly source: "owner_count" | "statistical_data" | "fixed_seats" | "code_official" | "engineer";
   readonly justification: string;
   readonly reference?: string | undefined;
-  readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string | undefined; readonly date?: string | undefined } | undefined;
+  readonly approval?: {
+    readonly status: "not_required" | "required" | "requested" | "approved";
+    readonly by?: string | undefined;
+    readonly date?: string | undefined;
+    /** The table count an approval was recorded against. The command that records the approval fills it in; a value sent with one is ignored. */
+    readonly tablePeople?: number | undefined;
+  } | undefined;
 }
 
 export interface Space extends SpatialElementBase, ValuedCore {

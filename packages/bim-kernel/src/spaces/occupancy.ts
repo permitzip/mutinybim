@@ -4,8 +4,8 @@ import { activePackSet } from "../packs/scope";
 import type { BimElement, ElementId } from "../types";
 import { OCCUPANTS_APPROVAL_LABELS, OCCUPANTS_BASIS_SOURCE_LABELS, occupantsBasisOf, type OccupantsApprovalStatus } from "./occupancy-basis";
 import { spaceLabel } from "./space-geometry";
-import { spaceBasis } from "./space-density";
-import { designOccupants, pinnedUse } from "./space-use";
+import { spaceBasis, tableOccupants } from "./space-density";
+import { pinnedUse } from "./space-use";
 import type { OccupantsBasis, Space } from "./types";
 
 /**
@@ -94,8 +94,14 @@ export interface SpaceOccupancy {
   readonly basis: OccupantsBasis | null;
   /** The reason given for a typed count; null when none is recorded. */
   readonly justification: string | null;
+  /** Where approval stands now. A lapsed approval reads `required`; `basis.approval` still holds what was recorded. */
   readonly approval: OccupantsApprovalStatus;
-  /** True for a count below the table's until its approval is recorded. */
+  /**
+   * Why a recorded approval doesn't cover a count below the table's. `outgrown`: the table gives more people than
+   * when it was approved. `unconfirmed`: no table count was recorded with it. Null when it does, or none is recorded.
+   */
+  readonly approvalLapse: "outgrown" | "unconfirmed" | null;
+  /** True for a count below the table's until an approval that covers it is recorded. */
   readonly needsApproval: boolean;
   /** The clause that asks for the approval; null when none is asked for, or no add-on here names it. */
   readonly approvalClause: OccupancyCite | null;
@@ -144,11 +150,25 @@ function basisWords(basis: OccupantsBasis | null): string {
   return `${OCCUPANTS_BASIS_SOURCE_LABELS[basis.source]}: ${sentence(basis.justification)}${basis.reference ? ` Reference: ${sentence(basis.reference)}` : ""}`;
 }
 
-function approvalWords(status: OccupantsApprovalStatus, basis: OccupantsBasis | null, clause: OccupancyCite | null): string {
+type ApprovalLapse = SpaceOccupancy["approvalLapse"];
+
+function lapseOf(basis: OccupantsBasis | null, below: boolean, tablePeople: number | null): ApprovalLapse {
+  const a = basis?.approval;
+  if (!below || tablePeople === null || a?.status !== "approved") return null;
+  if (a.tablePeople === undefined) return "unconfirmed";
+  return tablePeople > a.tablePeople ? "outgrown" : null;
+}
+
+const count = (n: number | null | undefined): string => (n ?? 0).toLocaleString("en-US");
+
+function approvalWords(status: OccupantsApprovalStatus, basis: OccupantsBasis | null, clause: OccupancyCite | null, lapse: ApprovalLapse, tablePeople: number | null): string {
   const a = basis?.approval;
   const who = a?.by ? ` ${status === "approved" ? "by" : "from"} ${a.by}` : "";
   const when = a?.date ? ` ${a.date}` : "";
   const under = clause ? ` (${clause.text})` : "";
+  const by = a?.by ? ` by ${a.by}` : "";
+  if (lapse === "outgrown") return `Approved for a table count of ${count(a?.tablePeople)}${by}${when}; the table now gives ${count(tablePeople)}. Needs approval again${under}.`;
+  if (lapse === "unconfirmed") return `Approval recorded${by}${when}, but not the table count it was for. Confirm that it covers the table's ${count(tablePeople)}${under}.`;
   if (status === "approved") return `Approval recorded${who}${when}${under}.`;
   if (status === "requested") return `Approval requested${who}${when}, not granted yet${under}.`;
   return `Needs approval${under}.`;
@@ -159,21 +179,21 @@ export function occupancyOf(elements: Elements, spaceId: string): SpaceOccupancy
   const space = elements[spaceId];
   if (space?.kind !== "space") return null;
   const { areaM2, occupants: designPeople } = spaceBasis(elements, space);
-  // The same rounding as an untyped space, so the two counts can never differ by float noise.
-  const tablePeople = designOccupants(space.use ? { use: space.use } : {}, areaM2)?.value ?? null;
+  const tablePeople = tableOccupants(space, areaM2);
   const typed = space.occupants !== undefined;
   const relation: OccupancyRelation =
     tablePeople === null || designPeople === null ? "unknown" : !typed ? "table" : designPeople === tablePeople ? "equal" : designPeople > tablePeople ? "above" : "below";
   const basis = occupantsBasisOf(space);
   const below = relation === "below";
   const stated = basis?.approval?.status;
-  // A count below the table can't be marked as needing no approval.
-  const approval: OccupantsApprovalStatus = below ? (stated === undefined || stated === "not_required" ? "required" : stated) : stated ?? "not_required";
+  const approvalLapse = lapseOf(basis, below, tablePeople);
+  // A count below the table can't be marked as needing no approval, and an approval covers only the shortfall it was recorded for.
+  const approval: OccupantsApprovalStatus = approvalLapse ? "required" : below ? (stated === undefined || stated === "not_required" ? "required" : stated) : stated ?? "not_required";
   const needsApproval = below && approval !== "approved";
   const source = densitySources().filter((s) => s.libraryId === space.use?.libraryId).at(-1) ?? densitySources().at(-1);
   const approvalClause = below ? (source?.exception ?? null) : null;
   const unknownReason = relation === "unknown" ? noTableCount(space, areaM2) : null;
-  const why = `${basisWords(basis)}${approval === "not_required" ? "" : ` ${approvalWords(approval, basis, approvalClause)}`}`;
+  const why = `${basisWords(basis)}${approval === "not_required" ? "" : ` ${approvalWords(approval, basis, approvalClause, approvalLapse, tablePeople)}`}`;
 
   let statement: string;
   if (relation === "unknown") {
@@ -202,6 +222,7 @@ export function occupancyOf(elements: Elements, spaceId: string): SpaceOccupancy
     basis,
     justification: basis?.justification ?? null,
     approval,
+    approvalLapse,
     needsApproval,
     approvalClause,
     statement,
@@ -219,10 +240,12 @@ export function occupancyBasisLabel(o: SpaceOccupancy): string | null {
   return o.basis ? OCCUPANTS_BASIS_SOURCE_LABELS[o.basis.source] : "Entered, no source";
 }
 
-/** The approval column: what is recorded, and "Required" for a count below the table with nothing recorded. */
+/** The approval column: what is recorded, why a recorded approval no longer covers the count, and "Required" for a count below the table with nothing recorded. */
 export function occupancyApprovalLabel(o: SpaceOccupancy): string | null {
   if (o.designPeople === null) return null;
   const a = o.basis?.approval;
+  if (o.approvalLapse === "outgrown") return `Approved for a table count of ${count(a?.tablePeople)}; the table now gives ${count(o.tablePeople)}`;
+  if (o.approvalLapse === "unconfirmed") return "Approved, to be confirmed: no table count recorded";
   if (o.approval !== "approved") return OCCUPANTS_APPROVAL_LABELS[o.approval];
   return ["Approved", a?.by ? `by ${a.by}` : "", a?.date ?? ""].filter((t) => t !== "").join(" ");
 }

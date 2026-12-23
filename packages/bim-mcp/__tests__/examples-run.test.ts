@@ -997,7 +997,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
     // Vou = Σ Rp·Pz + Σ Ra·Az = (25 + 360 + 240) + (60 + 108 + 900) = 1,693 cfm, then 0.8 × 625 + 1,068 = 1,568 cfm.
     expect(plain?.value).toMatchObject({ vouCfm: 1693, diversity: null, supplyCases: null });
-    expect(stored?.value).toMatchObject({ vouCfm: 1568, diversity: { value: 0.8, stored: 0.8, used: true }, supplyCases: { governing: "heating" } });
+    expect(stored?.value).toMatchObject({ vouCfm: 1568, diversity: { value: 0.8, stored: 0.8, used: true }, supplyCases: { governing: "heating" }, warnings: [expect.stringMatching(/^This outdoor air counts fewer people than the table in T103 GYM\./), expect.stringMatching(/^The same absent people may be credited twice: D = 0\.8/)] });
     expect(result.model.elements["sp-occ-gym"]).toMatchObject({ occupants: 12, occupantsBasis: { source: "owner_count", approval: { status: "requested" } } });
   }, 120_000);
 

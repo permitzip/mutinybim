@@ -3172,7 +3172,7 @@ export interface OccupantsBasis {
   readonly source: "owner_count" | "statistical_data" | "fixed_seats" | "code_official" | "engineer";
   readonly justification: string;
   readonly reference?: string;
-  readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string; readonly date?: string };
+  readonly approval?: { readonly status: "not_required" | "required" | "requested" | "approved"; readonly by?: string; readonly date?: string; /** Filled in when an approval is recorded: the table count it was for. A value you send is ignored. */ readonly tablePeople?: number };
 }
 export interface OccupancyCite { readonly text: string; readonly verified: boolean }
 /** relation: "table" when nobody typed a count, "unknown" (see unknownReason) when there is no table count to compare with. statement is the footnote the ventilation table prints. */
@@ -3190,6 +3190,8 @@ export interface SpaceOccupancy {
   readonly basis: OccupantsBasis | null;
   readonly justification: string | null;
   readonly approval: "not_required" | "required" | "requested" | "approved";
+  /** Why a recorded approval doesn't cover the count: the table's count grew past the one approved, or none was recorded with it. */
+  readonly approvalLapse: "outgrown" | "unconfirmed" | null;
   readonly needsApproval: boolean;
   readonly approvalClause: OccupancyCite | null;
   readonly statement: string;

@@ -119,6 +119,7 @@ export function tableCountText(row: Pick<SpaceRow, 'occupancy'>): string {
   const table = `Table ${o.tablePeople.toLocaleString('en-US')}`
   if (o.relation !== 'above' && o.relation !== 'below') return table
   if (!o.basis) return `${table}, no reason`
+  if (o.approvalLapse) return `${table}, ${o.approvalLapse === 'outgrown' ? 'needs approval again' : 'confirm approval'}`
   return o.needsApproval ? `${table}, needs approval` : table
 }
 

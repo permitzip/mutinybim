@@ -1,4 +1,4 @@
-import type { Command, ElementId, OccupantsApprovalStatus, OccupantsBasisSource, SpaceOccupancy } from '@permitzip/bim-kernel'
+import type { Command, OccupantsApprovalStatus, OccupantsBasisSource, SpaceOccupancy } from '@permitzip/bim-kernel'
 
 /** What the People dialog holds while someone types. */
 export interface OccupancyDraft {
@@ -18,14 +18,21 @@ export function occupancyDraft(o: SpaceOccupancy): OccupancyDraft {
     source: basis?.source ?? 'owner_count',
     justification: basis?.justification ?? '',
     reference: basis?.reference ?? '',
-    approval: o.approval,
+    // What is recorded, so saving another field never rewrites an approval that lapsed.
+    approval: basis?.approval?.status === 'approved' ? 'approved' : o.approval,
     by: basis?.approval?.by ?? '',
     date: basis?.approval?.date ?? '',
   }
 }
 
+/** Whether the form still holds the approval on record, so saving it records nothing new. */
+export function sameApproval(o: SpaceOccupancy, d: OccupancyDraft): boolean {
+  const a = o.basis?.approval
+  return a?.status === 'approved' && d.approval === 'approved' && (a.by ?? '') === d.by.trim() && (a.date ?? '') === d.date
+}
+
 /** The one edit that saves the count with its reason, or what is missing, in words. */
-export function occupancyCommand(spaceId: ElementId, d: OccupancyDraft): Command | string {
+export function occupancyCommand(o: SpaceOccupancy, d: OccupancyDraft): Command | string {
   const people = d.people.trim()
   const occupants = Number(people)
   if (people === '' || !Number.isInteger(occupants) || occupants < 0) return 'The design count is a whole number of people.'
@@ -34,9 +41,10 @@ export function occupancyCommand(spaceId: ElementId, d: OccupancyDraft): Command
   const reference = d.reference.trim()
   const by = d.by.trim()
   if (d.approval === 'approved' && by === '') return 'Say who approved it.'
+  if (d.approval === 'approved' && occupants !== o.designPeople && sameApproval(o, d)) return `The recorded approval is for ${o.designPeople} people. Enter the new approval's date, or change its status.`
   return {
     type: 'edit_space',
-    spaceId,
+    spaceId: o.spaceId,
     occupants,
     occupantsBasis: {
       source: d.source,

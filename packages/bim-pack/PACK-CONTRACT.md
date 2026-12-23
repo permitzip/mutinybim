@@ -1212,7 +1212,8 @@ own words. Every name is trade-neutral.
   its use's table count: the density, both counts, whether the design count is above or below, the
   recorded reason and whether approval is still needed. `kernel.occupant_density_source`
   (`OCCUPANT_DENSITY_SOURCE_POINT`) supplies the density's citation and the exception's clause.
-  `Space.occupantsBasis` stores why a typed count stands (written only to peers advertising
+  `Space.occupantsBasis` stores why a typed count stands, and the table count an approval was
+  recorded against, so a higher one needs approval again (written only to peers advertising
   `spaces:occupants_basis`); a record without it reads as before. `SpaceStandardVentilation.ezCases`
   gives the cooling and heating supply cases when a space stores an Ez. The `occupancy.*` field
   paths read on spaces in schedules, tags and templates.

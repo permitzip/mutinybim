@@ -1,6 +1,6 @@
 /** The Spaces panel's table count beside the design count, and the dialog that saves why they differ. */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, withUpgradePolicy, type BimElement, type Command, type ModelState, type Space } from '@permitzip/bim-kernel'
+import { asElementId, asRevision, DEFAULT_SETTINGS, executeCommand, occupancyOf, withUpgradePolicy, type BimElement, type Command, type ModelState, type Space } from '@permitzip/bim-kernel'
 import { pinSpaceUse } from '@permitzip/bim-calc'
 import { BUILTIN_SPACE_USES, SPACE_USE_LIBRARY_ID, SPACE_USE_RATE_TARGETS } from '@permitzip/bim-library'
 import { loadAddOns } from '../src/contracts/building-model/add-ons'
@@ -50,7 +50,9 @@ describe('people in a space', () => {
     expect(text({})).toEqual(['Table 35'])
     expect(text({ occupants: 12 })).toEqual(['Table 35, no reason'])
     expect(text({ occupants: 12, occupantsBasis: BASIS })).toEqual(['Table 35, needs approval'])
-    expect(text({ occupants: 12, occupantsBasis: { ...BASIS, approval: { status: 'approved', by: 'Code official' } } })).toEqual(['Table 35'])
+    expect(text({ occupants: 12, occupantsBasis: { ...BASIS, approval: { status: 'approved', by: 'Code official', tablePeople: 35 } } })).toEqual(['Table 35'])
+    expect(text({ occupants: 12, occupantsBasis: { ...BASIS, approval: { status: 'approved', by: 'Code official', tablePeople: 32 } } })).toEqual(['Table 35, needs approval again'])
+    expect(text({ occupants: 12, occupantsBasis: { ...BASIS, approval: { status: 'approved', by: 'Code official' } } })).toEqual(['Table 35, confirm approval'])
     expect(text({ occupants: 40, occupantsBasis: BASIS })).toEqual(['Table 35'])
     expect(text({ use: undefined })).toEqual(['No table count'])
   })
@@ -79,6 +81,32 @@ describe('people in a space', () => {
     expect(submit).toHaveBeenCalledWith({ type: 'edit_space', spaceId: 'gym', occupants: null }, 'Occupants from the use')
   })
 
+  it('an approval the table outgrew says so, is kept when another field is saved, and is renewed by its new date', () => {
+    const approval = { status: 'approved', by: 'Code official', date: '2026-03-02', tablePeople: 32 } as const
+    const m = model(gym({ occupants: 12, occupantsBasis: { ...BASIS, approval } }))
+    const { submit, dialog } = open(m)
+    expect(dialog.getByTestId('occupancy-statement').textContent).toContain('Approved for a table count of 32 by Code official 2026-03-02; the table now gives 35. Needs approval again')
+    expect(dialog.getByTestId('occupancy-approval-note').textContent).toBe("This approval was for a lower table count. Once the count is approved, enter the new approval's date.")
+    const saved = () => {
+      const command = submit.mock.calls.at(-1)?.[0]
+      const r = command && withUpgradePolicy(() => true, () => executeCommand(m, command))
+      if (!r?.ok) throw new Error('refused')
+      return r.model.elements[GYM]
+    }
+    fireEvent.change(dialog.getByLabelText('Reference'), { target: { value: 'Owner letter 4' } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }))
+    expect(saved()).toMatchObject({ occupantsBasis: { reference: 'Owner letter 4', approval } })
+    fireEvent.click(screen.getByTestId('spaces-occupancy'))
+    const again = within(screen.getByTestId('occupancy-dialog'))
+    fireEvent.change(again.getByLabelText('Design count'), { target: { value: '9' } })
+    fireEvent.click(again.getByRole('button', { name: 'Save' }))
+    expect(again.getByTestId('occupancy-error').textContent).toBe("The recorded approval is for 12 people. Enter the new approval's date, or change its status.")
+    fireEvent.change(again.getByLabelText('Date'), { target: { value: '2026-04-06' } })
+    expect(again.queryByTestId('occupancy-approval-note')).toBeNull()
+    fireEvent.click(again.getByRole('button', { name: 'Save' }))
+    expect(saved()).toMatchObject({ occupants: 9, occupantsBasis: { approval: { ...approval, date: '2026-04-06', tablePeople: 35 } } })
+  })
+
   it('a viewer can read it and not change it', () => {
     const { dialog } = open(model(gym({ occupants: 12, occupantsBasis: BASIS })), false)
     expect(dialog.getByLabelText<HTMLInputElement>('Design count').disabled).toBe(true)
@@ -86,9 +114,11 @@ describe('people in a space', () => {
   })
 
   it('refuses a count that is not whole people, and an approval with nobody named', () => {
+    const o = occupancyOf(model(gym({ occupants: 12 })).elements, GYM)
+    if (!o) throw new Error('no gym')
     const draft = { people: '12', source: 'owner_count', justification: 'x', reference: '', approval: 'approved', by: '', date: '' } as const
-    expect(occupancyCommand(GYM, draft)).toBe('Say who approved it.')
-    expect(occupancyCommand(GYM, { ...draft, people: '1.5' })).toBe('The design count is a whole number of people.')
-    expect(occupancyCommand(GYM, { ...draft, by: 'Code official', date: '2026-03-02' })).toMatchObject({ occupantsBasis: { approval: { status: 'approved', by: 'Code official', date: '2026-03-02' } } })
+    expect(occupancyCommand(o, draft)).toBe('Say who approved it.')
+    expect(occupancyCommand(o, { ...draft, people: '1.5' })).toBe('The design count is a whole number of people.')
+    expect(occupancyCommand(o, { ...draft, by: 'Code official', date: '2026-03-02' })).toMatchObject({ occupantsBasis: { approval: { status: 'approved', by: 'Code official', date: '2026-03-02' } } })
   })
 })

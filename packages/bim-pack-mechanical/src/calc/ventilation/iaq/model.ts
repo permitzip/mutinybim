@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { asElementId, occupancyOf, spacesOfZone, type BimElement } from "@permitzip/bim-kernel";
+import { asElementId, spacesOfZone, type BimElement } from "@permitzip/bim-kernel";
 import { convert, to } from "@permitzip/bim-units";
 import { pressurizationOf } from "../../../balance/pressurization";
 import { registeredVentilationReader, VENTILATION_NOT_LOADED } from "../kernel-seam";
@@ -55,8 +55,6 @@ export function iaqSystemOf(elements: Elements | null, design: IaqDesign): { rea
         continue;
       }
       if (noPeople) uncounted.push(read.label);
-      const occupancy = occupancyOf(elements, space.id);
-      if (occupancy?.needsApproval) issues.push({ severity: "warning", message: `The 403.3 outdoor air here counts fewer people than the table in ${read.label}. ${occupancy.statement}`, cite: [] });
       const cases = imc?.ezCases;
       if (supply && cases && cases[otherSupply].ez < cases[supply].ez) worseMixed.push(`${read.label} (Ez ${cases[otherSupply].ez}, not ${cases[supply].ez})`);
       people += read.occupants ?? 0;

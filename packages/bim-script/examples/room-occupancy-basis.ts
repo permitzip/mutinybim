@@ -14,7 +14,9 @@
  * approval; the ventilation table prints the same words as footnotes. The
  * gym's Ez for warm supply air and the unit's occupant diversity D are stored
  * with their reasons too, so the system outdoor air doesn't depend on numbers
- * typed into a calculation. The counts, reasons and D here are made up.
+ * typed into a calculation. D and a count below the table can both take off the
+ * same absent people, so the result warns of it. The counts, reasons and D here
+ * are made up.
  *
  * On a room of your own:
  * `building.editSpace(ctx, id, { occupants: 12, occupantsBasis: { source: "owner_count", justification: "..." } })`.

@@ -1050,7 +1050,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - tracedOver?: string
 - use?: { libraryId: string; useId: string; name: string; revision?: number; occupantsPerM2?: number; rates?: { key: "wsfu_cold"|"wsfu_hot"|"wsfu_total"|"dfu"|"gpm_fixed"|"gph_demand"|"mbh"|"min_inlet_pressure"|"cfm"|"va"; per: "area"|"occupant"; value: number }[]; parameterRates?: { key: string; per: "area"|"occupant"; value: number }[]; builtinUseId?: string } | null
 - occupants?: number | null
-- occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: { status: "not_required"|"required"|"requested"|"approved"; by?: string; date?: string } } | null
+- occupantsBasis?: { source: "owner_count"|"statistical_data"|"fixed_seats"|"code_official"|"engineer"; justification: string; reference?: string; approval?: { status: "not_required"|"required"|"requested"|"approved"; by?: string; date?: string; tablePeople?: number } } | null
 - ceilingHeightMm?: number | null
 - slabToSlabMm?: number | null
 - block?: boolean|null

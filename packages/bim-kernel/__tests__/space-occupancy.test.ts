@@ -13,6 +13,8 @@ import { executeSpaceDesignCommand, type SpaceDesignCommand } from "../src/space
 import { OCCUPANT_DENSITY_SOURCE_POINT, occupancyOf, type OccupantDensitySource } from "../src/spaces/occupancy";
 import { occupantsBasisSchema, SPACES_OCCUPANTS_BASIS_FEATURE } from "../src/spaces/occupancy-basis";
 import { spaceBasis } from "../src/spaces/space-density";
+import { box, modelWith } from "./a13b-fixtures";
+import { Log } from "./a13a-fixtures";
 import { densityFingerprint } from "../src/spaces/space-use";
 import { asElementId, canonicalJson, commandSchema, DEFAULT_SETTINGS, fieldProviderRegistry, fieldText, planCommit, tagFieldValue, withUpgradePolicy, type BimElement, type Changeset, type Command, type ModelState, type Space } from "../src";
 
@@ -92,7 +94,7 @@ describe("the table's count beside the design count", () => {
     const asked = read(model(room("g", 100, 50, { use: GYM, occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "requested", by: "Code official" } } })), "g");
     expect([asked.approval, asked.needsApproval]).toEqual(["requested", true]);
     expect(asked.statement).toContain("Approval requested from Code official, not granted yet (Example code, exception).");
-    const done = read(model(room("g", 100, 50, { use: GYM, occupants: 12, occupantsBasis: { ...OWNER, reference: "Letter 4", approval: { status: "approved", by: "Code official", date: "2026-12-01" } } })), "g");
+    const done = read(model(room("g", 100, 50, { use: GYM, occupants: 12, occupantsBasis: { ...OWNER, reference: "Letter 4", approval: { status: "approved", by: "Code official", date: "2026-12-01", tablePeople: 35 } } })), "g");
     expect([done.approval, done.needsApproval]).toEqual(["approved", false]);
     expect(done.statement).toBe("12 people entered, 23 fewer than the table's 35. Owner's count: The owner limits classes to 12 people. Reference: Letter 4. Approval recorded by Code official 2026-12-01 (Example code, exception).");
   });
@@ -217,6 +219,99 @@ describe("recording the reason", () => {
     expect(design()).toBe(before);
     submit({ type: "undo", revision: undo.revision });
     expect(design()).toBe(after);
+  });
+});
+
+describe("an approval covers only the shortfall it was recorded for", () => {
+  const APPROVED = { ...OWNER, approval: { status: "approved", by: "Code official", date: "2026-12-01" } } as const;
+  const start = model(room("g", 100, 50, { use: GYM }));
+  const outline = (w: number, d: number) => [{ x: 0, y: 0 }, { x: w * FT, y: 0 }, { x: w * FT, y: d * FT }, { x: 0, y: d * FT }];
+  const approved = run(start, { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: APPROVED }).model;
+  const recorded = (m: ModelState) => spaceIn(m, "g").occupantsBasis?.approval;
+
+  it("keeps the table count it was recorded against, whatever count is sent with it", () => {
+    expect(recorded(approved)).toEqual({ ...APPROVED.approval, tablePeople: 35 });
+    const sent = run(start, { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: { ...APPROVED, approval: { ...APPROVED.approval, tablePeople: 9999 } } }).model;
+    expect(recorded(sent)?.tablePeople).toBe(35);
+    const made = run(start, { type: "create_space", spaces: [{ spaceId: "n", number: "9", name: "New", levelId: "L1", use: GYM, outline: outline(40, 25), occupants: 2, occupantsBasis: APPROVED }] }).model;
+    expect(spaceIn(made, "n").occupantsBasis?.approval?.tablePeople).toBe(7);
+    // Only an approval has something to cover.
+    const asked = run(start, { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: { ...OWNER, approval: { status: "requested", tablePeople: 35 } } }).model;
+    expect(recorded(asked)).toEqual({ status: "requested" });
+  });
+
+  it("a larger area or a denser use needs approval again, and says both table counts", () => {
+    const bigger = run(approved, { type: "edit_space", spaceId: "g", outline: outline(100, 64) }).model;
+    // 6,400 ft² × 7 / 1,000 = 44.8 → 45.
+    const o = read(bigger, "g");
+    expect(o).toMatchObject({ tablePeople: 45, needsApproval: true, approval: "required", approvalLapse: "outgrown", basis: { approval: { status: "approved", tablePeople: 35 } } });
+    expect(o.statement).toContain("Approved for a table count of 35 by Code official 2026-12-01; the table now gives 45. Needs approval again (Example code, exception).");
+    expect(withTables(() => fieldText(bigger.elements, asElementId("g"), "occupancy.approval"))).toBe("Approved for a table count of 35; the table now gives 45");
+    const denser = run(approved, { type: "edit_space", spaceId: "g", use: { ...GYM, useId: "court", occupantsPerM2: 2 * GYM.occupantsPerM2 } }).model;
+    expect(read(denser, "g")).toMatchObject({ tablePeople: 70, needsApproval: true, approvalLapse: "outgrown" });
+  });
+
+  it("a lower table count keeps the approval, and so does going back to the one approved", () => {
+    const smaller = run(approved, { type: "edit_space", spaceId: "g", outline: outline(100, 40) }).model;
+    expect(read(smaller, "g")).toMatchObject({ tablePeople: 28, relation: "below", needsApproval: false, approval: "approved", approvalLapse: null });
+    const back = run(run(approved, { type: "edit_space", spaceId: "g", outline: outline(100, 64) }).model, { type: "edit_space", spaceId: "g", outline: outline(100, 50) }).model;
+    expect(read(back, "g").needsApproval).toBe(false);
+  });
+
+  it("sending the same approval back doesn't renew it; a new one does", () => {
+    const bigger = run(approved, { type: "edit_space", spaceId: "g", outline: outline(100, 64) }).model;
+    const resent = run(bigger, { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: { ...APPROVED, reference: "Letter 4" } }).model;
+    expect(recorded(resent)?.tablePeople).toBe(35);
+    expect(read(resent, "g").needsApproval).toBe(true);
+    const renewed = run(resent, { type: "edit_space", spaceId: "g", occupantsBasis: { ...APPROVED, approval: { ...APPROVED.approval, date: "2026-12-20" } } }).model;
+    expect(recorded(renewed)?.tablePeople).toBe(45);
+    expect(read(renewed, "g").needsApproval).toBe(false);
+  });
+
+  it("use, area, count and approval in one command are approved together", () => {
+    const m = run(model(room("g", 20, 20)), { type: "edit_space", spaceId: "g", use: GYM, outline: outline(100, 64), occupants: 12, occupantsBasis: APPROVED }).model;
+    expect(recorded(m)?.tablePeople).toBe(45);
+    expect(read(m, "g")).toMatchObject({ tablePeople: 45, needsApproval: false });
+  });
+
+  it("an approval with no table count on record has to be confirmed", () => {
+    const old = model(room("g", 100, 50, { use: GYM, occupants: 12, occupantsBasis: APPROVED }));
+    const o = read(old, "g");
+    expect(o).toMatchObject({ needsApproval: true, approval: "required", approvalLapse: "unconfirmed" });
+    expect(o.statement).toContain("Approval recorded by Code official 2026-12-01, but not the table count it was for. Confirm that it covers the table's 35 (Example code, exception).");
+    expect(withTables(() => fieldText(old.elements, asElementId("g"), "occupancy.approval"))).toBe("Approved, to be confirmed: no table count recorded");
+    // Approved before the room had a use: there was no table count to store.
+    const noUse = run(model(room("g", 100, 50)), { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: APPROVED }).model;
+    expect(recorded(noUse)).toEqual(APPROVED.approval);
+    expect(read(noUse, "g").needsApproval).toBe(false);
+    expect(read(run(noUse, { type: "edit_space", spaceId: "g", use: GYM }).model, "g")).toMatchObject({ needsApproval: true, approvalLapse: "unconfirmed" });
+  });
+
+  it("follows a room the space covers", () => {
+    const covered = (areaSqM: number): BimElement => ({ id: asElementId("r"), kind: "room", version: 1, authoredRev: {}, partition: { level: "Level 1", zone: "A", discipline: "architecture" }, number: "1", name: "Hall", areaSqM, outline: [] });
+    const m = model(covered(40), room("g", 1, 1, { use: { ...GYM, occupantsPerM2: 1 }, bounds: { kind: "rooms", roomIds: [asElementId("r")] } }));
+    const kept = run(m, { type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: APPROVED }).model;
+    expect(recorded(kept)?.tablePeople).toBe(40);
+    expect(read({ ...kept, elements: { ...kept.elements, r: covered(45) } }, "g")).toMatchObject({ tablePeople: 45, approvalLapse: "outgrown", needsApproval: true });
+    expect(read({ ...kept, elements: { ...kept.elements, r: covered(38) } }, "g").needsApproval).toBe(false);
+  });
+
+  it("follows a wall that moves, and undo and redo", () => {
+    // Inside faces 10 × 5 m at 1 person per m².
+    const m = new Log(modelWith(box("W", 0, 0, 10200, 5200), "occupancy-walls"));
+    m.ok({ type: "place_space_in_walls", spaceId: "g", levelId: "L1", seed: { x: 3000, y: 2000 }, number: "1", name: "Hall", use: { ...GYM, occupantsPerM2: 1 } });
+    m.ok({ type: "edit_space", spaceId: "g", occupants: 12, occupantsBasis: APPROVED });
+    expect(read(m.head, "g")).toMatchObject({ tablePeople: 50, needsApproval: false, basis: { approval: { tablePeople: 50 } } });
+    const moved = m.ok({ type: "move_wall", wallId: "W-e", delta: { x: 2000, y: 0 } });
+    expect(read(m.head, "g")).toMatchObject({ tablePeople: 60, needsApproval: true, approvalLapse: "outgrown" });
+    const undo = m.ok({ type: "undo", revision: moved.revision });
+    expect(read(m.head, "g")).toMatchObject({ tablePeople: 50, needsApproval: false });
+    m.ok({ type: "undo", revision: undo.revision });
+    expect(read(m.head, "g")).toMatchObject({ tablePeople: 60, needsApproval: true });
+    const renewed = m.ok({ type: "edit_space", spaceId: "g", occupantsBasis: { ...APPROVED, approval: { status: "approved", by: "Code official", date: "2026-12-20" } } });
+    expect(read(m.head, "g")).toMatchObject({ needsApproval: false, basis: { approval: { tablePeople: 60 } } });
+    m.ok({ type: "undo", revision: renewed.revision });
+    expect(read(m.head, "g")).toMatchObject({ needsApproval: true, basis: { approval: { tablePeople: 50, date: "2026-12-01" } } });
   });
 });
 

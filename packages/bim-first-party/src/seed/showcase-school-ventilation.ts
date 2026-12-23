@@ -229,6 +229,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
     note("entered-counts-why", 340, "WHY EACH COUNT STANDS", [
       ...enteredLines.filter((line) => /^\[\d+\] /.test(line)),
       ...enteredSystem.steps.filter((step) => step.label === "Occupant diversity (D)" || step.label === "Cooling and heating supply").map((step) => `${step.label}: ${step.detail.replace(/[^.]$/, "$&.")}`),
+      ...enteredSystem.issues.filter((issue) => /credited twice/.test(issue.message)).map((issue) => `Check: ${issue.message}`),
       `RTU-S1 outdoor air: ${cfm(enteredSystem.unitOutdoorAirCfm)} against a required intake of ${cfm(enteredSystem.votCfm)} (${enteredSystem.unitComparison}).`,
     ]),
   ];

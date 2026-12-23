@@ -3948,7 +3948,7 @@ export default defineScript({
 
 ## building.occupancy
 
-Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for. Give space ids, or none for every space read. Set a count and its reason with `building.editSpace`. States facts and what approval is needed, never that a count is approved by code. Example `room-occupancy-basis`.
+Each space's people beside the code table's count for its use: `density` with its citation, `tablePeople`, `designPeople`, `relation` (`table`, `equal`, `above`, `below`, or `unknown` with `unknownReason`), the recorded reason, `approval`, and `needsApproval` with `approvalClause` when fewer people than the table are designed for. An approval keeps the table count it was recorded against: when a new area or use raises that count, `approvalLapse` is `outgrown` and approval is needed again (record it with its new date). Give space ids, or none for every space read. Set a count and its reason with `building.editSpace`. States facts and what approval is needed, never that a count is approved by code. Example `room-occupancy-basis`.
 
 ```ts
 occupancy(ctx: ScriptContext, spaces?: readonly string[]): readonly SpaceOccupancy[]
@@ -3977,7 +3977,9 @@ Search phrases: why does this room have fewer people than the code table, overri
  * approval; the ventilation table prints the same words as footnotes. The
  * gym's Ez for warm supply air and the unit's occupant diversity D are stored
  * with their reasons too, so the system outdoor air doesn't depend on numbers
- * typed into a calculation. The counts, reasons and D here are made up.
+ * typed into a calculation. D and a count below the table can both take off the
+ * same absent people, so the result warns of it. The counts, reasons and D here
+ * are made up.
  *
  * On a room of your own:
  * `building.editSpace(ctx, id, { occupants: 12, occupantsBasis: { source: "owner_count", justification: "..." } })`.

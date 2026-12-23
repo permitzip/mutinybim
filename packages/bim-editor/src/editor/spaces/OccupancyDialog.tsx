@@ -20,7 +20,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../../ui/select'
 import { Textarea } from '../../ui/textarea'
-import { occupancyCommand, occupancyDraft, type OccupancyDraft } from './occupancy-draft'
+import { occupancyCommand, occupancyDraft, sameApproval, type OccupancyDraft } from './occupancy-draft'
 
 interface Props {
   /** The space whose people are open; null when closed. */
@@ -56,6 +56,7 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
     if (refused === null) onClose()
   }
   const count = Number(draft.people)
+  const lapsed = o.approvalLapse !== null && sameApproval(o, draft)
   const below = o.tablePeople !== null && draft.people.trim() !== '' && count < o.tablePeople
 
   return (
@@ -63,7 +64,7 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
       className="flex min-h-0 flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault()
-        save(occupancyCommand(o.spaceId, draft), 'Set occupants')
+        save(occupancyCommand(o, draft), 'Set occupants')
       }}
     >
       <DialogHeader>
@@ -143,9 +144,9 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
           </Field>
         </div>
       </FieldGroup>
-      {below && draft.approval !== 'approved' ? (
-        <Alert>
-          <AlertDescription>Fewer people than the table needs approval.</AlertDescription>
+      {below && (draft.approval !== 'approved' || lapsed) ? (
+        <Alert data-testid="occupancy-approval-note">
+          <AlertDescription>{lapsed ? `${o.approvalLapse === 'outgrown' ? 'This approval was for a lower table count.' : 'This approval has no table count recorded.'} Once the count is approved, enter the new approval's date.` : 'Fewer people than the table needs approval.'}</AlertDescription>
         </Alert>
       ) : null}
       {error ? (

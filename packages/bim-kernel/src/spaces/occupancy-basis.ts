@@ -47,6 +47,8 @@ export const occupantsApprovalSchema = z
     by: words(120).optional(),
     /** YYYY-MM-DD. */
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Write the date as YYYY-MM-DD").refine(realDate, "That date isn't on the calendar").optional(),
+    /** Filled in by the command that records an approval (`withApprovedTableCount`); a value sent with one is ignored. */
+    tablePeople: z.number().int().min(0).optional(),
   })
   .strict()
   .refine((a) => a.status !== "approved" || a.by !== undefined, { message: "Say who approved it", path: ["by"] });
@@ -66,4 +68,20 @@ export function occupantsBasisOf(space: Pick<Space, "occupants" | "occupantsBasi
   if (space.occupants === undefined || space.occupantsBasis === undefined) return null;
   const parsed = occupantsBasisSchema.safeParse(space.occupantsBasis);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * The basis as it is stored: an approval carries the table count it was
+ * recorded against, so a later, higher count can be told apart from the one
+ * that was approved. `prior` is the basis the same count already had. An
+ * approval sent back unchanged is not a new one, so it keeps what it had.
+ */
+export function withApprovedTableCount(basis: OccupantsBasis, prior: OccupantsBasis | undefined, tablePeople: number | null): OccupantsBasis {
+  if (!basis.approval) return basis;
+  const { tablePeople: _sent, ...approval } = basis.approval;
+  if (approval.status !== "approved") return { ...basis, approval };
+  const last = prior?.approval;
+  const unchanged = last?.status === "approved" && last.by === approval.by && last.date === approval.date;
+  const against = unchanged ? last.tablePeople : (tablePeople ?? undefined);
+  return { ...basis, approval: against === undefined ? approval : { ...approval, tablePeople: against } };
 }

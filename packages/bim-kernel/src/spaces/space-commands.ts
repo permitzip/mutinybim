@@ -18,6 +18,7 @@ import {
   outlineAreaMm2,
   outlineProblem,
   parseDrawingScale,
+  spaceAreaM2,
   spaceLabel,
   spaceOutlines,
   statedScaleMmPerUnit,
@@ -28,11 +29,12 @@ import {
 import { addCeilings, beginCeilingEdit, finishCeilingEdit } from "../ceilings/commands";
 import { peerReadsServiceFeature } from "../services/write-gate";
 import { pinnedSpaceUseSchema, SPACES_BUILTIN_USE_FEATURE, SPACES_PARAMETER_RATES_FEATURE } from "./space-use";
-import { occupantsBasisSchema, SPACES_OCCUPANTS_BASIS_FEATURE } from "./occupancy-basis";
+import { occupantsBasisSchema, SPACES_OCCUPANTS_BASIS_FEATURE, withApprovedTableCount } from "./occupancy-basis";
+import { tableOccupants } from "./space-density";
 import { ALLOCATION_POLICY_LABELS } from "../requirements/policy";
 import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./derived-zones";
 import { activePackSet } from "../packs/scope";
-import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
+import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type OccupantsBasis, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
 import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
@@ -492,6 +494,14 @@ function originFor(e: Edit, input: SpaceInput, levelId: ElementId | undefined): 
 
 const BASIS_NEEDS_COUNT = "A justification goes with a number of people. Send the count with it, or leave both out to use the table's count";
 
+/** A space with its approval tied to the table count as this command leaves it: its use, outline and rooms included. */
+function withRecordedApproval(e: Edit, space: Space, prior?: OccupantsBasis): Space {
+  if (space.occupantsBasis?.approval === undefined) return space;
+  // The count rests on these rooms' areas.
+  if (space.bounds.kind === "rooms") for (const id of space.bounds.roomIds) e.reader.find(id);
+  return { ...space, occupantsBasis: withApprovedTableCount(space.occupantsBasis, prior, tableOccupants(space, spaceAreaM2(e.working, space))) };
+}
+
 function newSpace(e: Edit, input: SpaceInput): Space {
   const spaceId = asElementId(input.spaceId);
   if (e.working[spaceId] ?? e.reader.find(spaceId)) refuse("already_exists", `${input.spaceId} already exists; choose a new id for the space`, [spaceId]);
@@ -499,7 +509,7 @@ function newSpace(e: Edit, input: SpaceInput): Space {
   const levelId = input.levelId !== undefined ? requireLevel(e, input.levelId) : undefined;
   if (input.outline && !levelId) refuse("invalid_value", "A drawn space needs its level");
   const bounds: SpaceBounds = input.outline ? { kind: "outline", outline: cleaned(input.outline) } : { kind: "none" };
-  return {
+  return withRecordedApproval(e, {
     id: spaceId,
     kind: "space",
     version: 0,
@@ -517,7 +527,7 @@ function newSpace(e: Edit, input: SpaceInput): Space {
     ...(input.slabToSlabMm !== undefined ? { slabToSlabMm: input.slabToSlabMm } : {}),
     ...(input.block !== undefined ? { block: input.block } : {}),
     ...(input.note ? { note: input.note } : {}),
-  };
+  });
 }
 
 function refuseDuplicateNumbers(e: Edit, made: readonly Space[]): void {
@@ -594,7 +604,7 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
   const slabToSlabMm = keep(command.slabToSlabMm, priorSlab);
   const block = keep(command.block, priorBlock);
   const note = keep(command.note, priorNote);
-  const next: Space = {
+  const edited: Space = {
     ...base,
     ...(command.number !== undefined ? { number: command.number } : {}),
     ...(command.name !== undefined ? { name: command.name } : {}),
@@ -610,6 +620,7 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
     ...(note !== undefined && note !== "" ? { note } : {}),
     ...(estimateCounting !== undefined ? { estimateCounting } : {}),
   };
+  const next = command.occupantsBasis ? withRecordedApproval(e, edited, occupants === priorOccupants ? priorBasis : undefined) : edited;
   if (spatialDesignFingerprint(next) === spatialDesignFingerprint(s)) refuse("invalid_value", `Nothing to change: ${spaceLabel(s)} already reads that way`, [s.id]);
   put(e, next);
   if (command.number !== undefined) refuseDuplicateNumbers(e, [next]);

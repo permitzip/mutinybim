@@ -98,7 +98,7 @@ it("follows a people count the space states instead of its use", () => {
 
 describe("a justified people count and a stored Ez", () => {
   const change = (occupants: number, approval: "requested" | "approved", ez: Readonly<Record<string, ParamValue>> = {}) => wing((els) => els.map((e) => (e.id === "sp-class" && e.kind === "space"
-    ? { ...e, occupants, occupantsBasis: { source: "owner_count" as const, justification: "Half the class at a time", approval: { status: approval, by: "Building official" } }, values: ez } : e)));
+    ? { ...e, occupants, occupantsBasis: { source: "owner_count" as const, justification: "Half the class at a time", approval: { status: approval, by: "Building official", tablePeople: 23 } }, values: ez } : e)));
 
   it("reach the zone, its emission and the 403.3 rate, and an approval still needed is said", () => {
     const r = run(change(12, "requested", { [EZ_HEATING_KEY]: 0.8, [EZ_HEATING_REASON_KEY]: "Ceiling supply of warm air" }));
@@ -106,7 +106,9 @@ describe("a justified people count and a stored Ez", () => {
     // Vbz = 10 × 12 + 0.12 × 900 = 228, so Voz = 228 / 0.8 = 285. Vou takes no Ez: 228 + 380 = 608
     // and Xs = 608 / 2,400. The classroom's 285 / 900 is the larger share, so Ev = 1 + 0.2533 − 0.3167.
     expect(r.equivalence.codeOutdoorAirCfm).toBeCloseTo(608 / (1 + 608 / 2400 - 285 / 900), 3);
-    expect(said(r)).toContain("The 403.3 outdoor air here counts fewer people than the table in 101 classroom_5_8. 12 people entered, 11 fewer than the table's 23.");
+    expect(said(r)).toContain("This outdoor air counts fewer people than the table in 101 classroom_5_8. 12 people entered, 11 fewer than the table's 23.");
+    // Said once: the multi-zone result carries it, and this test passes it on.
+    expect(r.issues.filter((i) => i.message.includes("fewer people than the table"))).toHaveLength(1);
     expect(said(r)).not.toContain("test that case too");
     expect(said(run(change(12, "approved")))).not.toContain("fewer people than the table");
     expect(said(run(change(30, "requested")))).not.toContain("fewer people than the table");

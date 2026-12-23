@@ -32,6 +32,7 @@ import {
   type VentilationReader,
   type VentilationStandardId,
 } from "./kernel-seam";
+import { occupancyIssues } from "./occupancy-issues";
 import { checkRecirculation, type RecirculationCheck, type RecirculationZone } from "./recirculation";
 import { useRowCite } from "./space";
 import { EZ_RANGE, standardCite, ventilationCite, VENTILATION_STANDARDS } from "./standards";
@@ -1335,7 +1336,11 @@ export function evaluateMultiZoneSystemFromModel(
     unitExhaustCfm,
     zones,
   });
-  const result = withStoredInputs(hasEzCases ? governingSupply(solve(zoneInputs), solve(zoneInputs.map((z, i) => withVoz(z, heatingVoz[i] ?? z.vozCfm))), multiZoneCitations(standard, method, servedZones.length === 1).primary) : solve(zoneInputs), diversity);
+  const cites = multiZoneCitations(standard, method, servedZones.length === 1);
+  const solved = withStoredInputs(hasEzCases ? governingSupply(solve(zoneInputs), solve(zoneInputs.map((z, i) => withVoz(z, heatingVoz[i] ?? z.vozCfm))), cites.primary) : solve(zoneInputs), diversity);
+  // One zone takes no diversity.
+  const counts = occupancyIssues(elements, servedZones.flatMap((z) => spacesOfZone(elements, z.id)), servedZones.length === 1 ? 1 : occupantDiversityD, cites.vou);
+  const result = counts.length > 0 ? { ...solved, issues: [...solved.issues, ...counts] } : solved;
   // The use rows (and so their recirculation limits) are the first-party engine's; another pack's reader has none to read.
   if (!(reader instanceof VentilationEngine) || result.zones.length === 0) return result;
   if (!result.zones.some((z) => spacesOfZone(elements, z.zoneId as ElementId).some((sp) => reader.useRowOf(sp)?.recirculation))) return result;

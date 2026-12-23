@@ -73,6 +73,7 @@ describe("Showcase M-306 school ventilation by space use", () => {
     expect(sheet).toContain("[2] S103 GYM: 12 people entered, 23 fewer than the table's 35. Owner's count: Classes are limited to 12 people. Reference: Owner's class schedule. Approval requested from the code official, not granted yet (IMC 2021 403.3.1.1, Exception (not verified)).");
     expect(sheet).toContain("[3] S103 GYM: Ez cooling 1 (Ceiling supply of cool air), heating 0.8 (Ceiling supply of warm air, ceiling return). Heating supply governs.");
     expect(sheet).toContain("Occupant diversity (D): D = 0.8, stored on RTU-S1: Gym classes come from the classrooms.");
+    expect(sheet).toContain("Check: The same absent people may be credited twice: D = 0.8 lowers the system's people, and S103 GYM (12 people, 35 by the table) is already designed for fewer people than the table.");
     // Vou = 0.8 × (300 + 200 + 240) + (108 + 180 + 900) = 1,780 cfm; Xs = 1,780 / 8,300 = 0.2145.
     // Cooling: art Zp 380 / 1,500 = 0.2533, Ev 0.9611, 1,852 cfm. Heating: gym Zp 1,425 / 5,000 = 0.285, Ev 0.9295, 1,915 cfm.
     expect(sheet).toContain("heating supply needs 1,915.1 cfm (Ev 0.9295, critical zone School · Gym). Heating supply governs.");
