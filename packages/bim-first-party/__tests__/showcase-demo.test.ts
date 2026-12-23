@@ -1310,6 +1310,7 @@ describe("createShowcaseDemoModel", () => {
       "P-111",
       "P-112",
       "P-113",
+      "P-114",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1645,6 +1646,13 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("IFC GLOBALID");
         expect(text).toContain("Hidden by GlobalId");
+      } else if (sh.number === "P-114") {
+        // One small plan of the two linked PDFs beside the table of what the reads return, and the note.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("FIXTURE TAGS READ FROM THE LINKED P-101 AND P-601");
+        const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+        // Each tag prints on the linked plan and in the table.
+        for (const mark of ["WC-1", "WC-2", "LAV-1", "SK-1"]) expect(labels.filter((label) => label === mark)).toHaveLength(2);
       } else if (sh.number === "G-917") {
         // One small plan (three walls and a slab) beside the layers read from the model and the note.
         expect(scene.primitives.length).toBeGreaterThan(50);

@@ -1717,7 +1717,10 @@ function branchActionApprovalSummary(modelId: string, action: ScriptBranchAction
     return `${target} on model pull request ${action.id} (version ${action.version}) as the assistant with this text: ${JSON.stringify(action.body)}`;
   }
   if (action.action === "merge_into") {
-    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
+    const group = action.resolutions?.find(r => "elementIds" in r);
+    const count = group?.elementIds.length ?? 0;
+    const keep = group ? `. Keep ${count} listed target ${count === 1 ? "record" : "records"} and accept the whole source revision. Omitted changes will not return in the next merge` : "";
+    return `merge branch ${action.source ? `"${action.source}"` : current ? `"${current.name}" (${current.branchId})` : "(current)"} into branch "${action.target}" on model ${modelId} as one revision on that branch${action.closeSource ? " and close the source branch, keeping its history" : ""} (Main is not changed)${keep}${extra ? `: ${extra}` : ""}${action.summary ? `. Note: ${action.summary}` : ""}`;
   }
   if (action.action === "create") {
     return `create hosted branch "${action.name}" on model ${modelId}${action.from !== undefined ? ` from ${action.from.toLowerCase() === "main" ? "Main" : `branch "${action.from}"`}` : ""}${action.fromRevision !== undefined ? ` at Rev ${action.fromRevision}` : ""}`;

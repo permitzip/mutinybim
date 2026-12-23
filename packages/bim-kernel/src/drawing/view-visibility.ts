@@ -1,6 +1,6 @@
 import { disciplineCovers, disciplineDef } from "../disciplines/registry";
 import { DOCUMENT_ZONE } from "../commands/views";
-import { resolveViewProps } from "../documents";
+import { DEFAULT_CUT_HEIGHT_MM, DEFAULT_RCP_CUT_HEIGHT_MM, resolveViewProps } from "../documents";
 import { modelLevels, viewFloorMm, viewLevelNames, viewModelLevel } from "../levels";
 import { levelOf } from "../fields/providers/level-room";
 import { forEachPartitionMember, partitionMembers, partitionOf } from "../partition";
@@ -60,6 +60,7 @@ export function visibleViewLevelElements(model: ModelState, rawView: ViewElement
   const shownAs = organizationDisplay(model, view);
   const isPlan = view.viewType === "floor_plan" || view.viewType === "ceiling_plan";
   const outsideRange = isPlan ? planViewRangeExcludes(model, view) : null;
+  const aboveCut = isPlan ? planCutLeavesOut(model, view) : null;
   // Narrow a sparse query before collecting a floor. The complete model still
   // resolves types, datums, phases and hosts for every selected record.
   const selected = onlyIds && Array.from(onlyIds, id => model.elements[id]).filter((el): el is BimElement => !!el);
@@ -75,7 +76,7 @@ export function visibleViewLevelElements(model: ModelState, rawView: ViewElement
     if ("deleted" in el && el.deleted) continue;
     if (isPlan && leftOutOfDisciplineView(view, el)) continue;
     if (!elementLook(model, view, el).visible) continue;
-    if (!reached?.has(el.id) && outsideRange?.(el)) continue;
+    if (reached?.has(el.id) ? aboveCut?.(el) : outsideRange?.(el)) continue;
     if (!shownAs(el).visible) continue;
     out.push(el);
   }
@@ -180,14 +181,53 @@ export function planHeightRange(
   };
 }
 
+/** Height above its level a plan is cut at. */
+export function planCutHeightMm(view: Pick<ViewElement, "viewType" | "props">): number {
+  return view.props?.cutHeightMm ?? (view.viewType === "ceiling_plan" ? DEFAULT_RCP_CUT_HEIGHT_MM : DEFAULT_CUT_HEIGHT_MM);
+}
+
 /**
- * A plan's view range as one test, shared by the printed plan and the live
- * model so the two always agree: true when an element with a body lies wholly
+ * Covers a plan leaves out (`ElementKindItem.hiddenAboveCut`: a roof): true when the whole body stands above the cut
+ * plane, whichever level it is filed under. A cover the cut touches or that lies below it draws. A ceiling plan shows
+ * the ceilings under the cover, so there the plane is never higher than an ordinary floor plan's cut: a roof its own
+ * 9 ft cut passes through is still overhead. A floor plan of a roof level looks down on every roof filed there, a higher
+ * one included. Null when no loaded kind asks, or the plan has no level to cut above.
+ */
+export function planCutLeavesOut(model: ModelState, rawView: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
+  const ceiling = rawView.viewType === "ceiling_plan";
+  if (rawView.viewType !== "floor_plan" && !ceiling) return null;
+  const covers = new Set(elementKindTable().kinds.filter((k) => kindRowOf(k)?.hiddenAboveCut));
+  if (covers.size === 0) return null;
+  const view = rawView.props?.viewTemplateId ? { ...rawView, props: resolveViewProps(model.elements, rawView).props } : rawView;
+  if (!view.props?.level) return null;
+  const level = viewModelLevel(model, view.props.level, view.props.levelElevationMm);
+  if (!ceiling && level && isRoofDatumLevel(level)) return null;
+  const cut = planCutHeightMm(view);
+  const planeMm = viewFloor(model, view) + (ceiling ? Math.min(cut, DEFAULT_CUT_HEIGHT_MM) : cut);
+  return (el) => {
+    if (!covers.has(el.kind)) return false;
+    const z = cachedHeightRange(model, el, ownFloor(model, el, 0));
+    return z !== null && z[0] > planeMm + REACH_EPS_MM;
+  };
+}
+
+/**
+ * What a plan leaves out by height, as one test, shared by the printed plan, picking and the live
+ * model so they always agree: outside its view range (`planHeightRangeExcludes`), or a cover above its cut (`planCutLeavesOut`).
+ */
+export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
+  const range = planHeightRangeExcludes(model, view);
+  const aboveCut = planCutLeavesOut(model, view);
+  return range && aboveCut ? (el) => range(el) || aboveCut(el) : (range ?? aboveCut);
+}
+
+/**
+ * A plan's view range as one test: true when an element with a body lies wholly
  * below the view's bottom (less its depth) or wholly above its top. Null when
  * the view sets no range (every element on its levels shows). A standing piece is clipped by its box only where the
  * view's own settings draw it: a plan stored before it could draw such pieces keeps the tags it always printed.
  */
-export function planViewRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
+export function planHeightRangeExcludes(model: ModelState, view: Pick<ViewElement, "viewType" | "props">): ((el: BimElement) => boolean) | null {
   const floor = viewFloorMm(model, view.props?.level, view.props?.levelElevationMm) ?? 0;
   const range = planHeightRange(view, floor, model);
   if (range.lowMm === null && range.highMm === null) return null;
@@ -371,8 +411,9 @@ export function otherLevelReach(model: ModelState, view: Pick<ViewElement, "view
  */
 const RANGE_CLIPPED_MEMBER_KINDS: ReadonlySet<string> = new Set(["beam", "column", "component"]);
 
-/** The plan and its script report suppress the same member tags. Other tags retain their independent display. */
-export function planTagDrawn(host: BimElement | undefined, hostsDrawn: ReadonlySet<string>): boolean {
+/** The plan and its script report suppress the same tags: a member's when the plan doesn't draw it, a cover's when it is above the cut. Other tags retain their independent display. */
+export function planTagDrawn(host: BimElement | undefined, hostsDrawn: ReadonlySet<string>, aboveCut: ReturnType<typeof planCutLeavesOut>): boolean {
+  if (host && aboveCut?.(host)) return false;
   return !host || !RANGE_CLIPPED_MEMBER_KINDS.has(host.kind) || hostsDrawn.has(host.id);
 }
 

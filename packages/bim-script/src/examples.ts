@@ -910,6 +910,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical", "receptacles", "panel", "panel schedule", "circuits", "nec 210.52", "power plan"],
   },
   {
+    name: "wire-corner-radius",
+    title: "Override one wire corner radius",
+    builds: "On Showcase E-102, set the wire between F1-9 and F1-8 to 2 mm on paper or reset it to the plan radius. Adjacent wires keep their settings.",
+    fixture: "showcase",
+    topics: ["individual wire radius", "switch leg", "chamfered wire", "reset wire radius", "documents.setWireChamferRadius"],
+  },
+  {
     name: "lighting-control-symbols",
     title: "Check lighting control symbols",
     builds: "Checks lighting controls for missing plan symbols and lists available starter types. See the switches, dimmers and occupancy sensors on Showcase E-102.",
@@ -1409,6 +1416,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
   },
   {
+    name: "plumbing-plan-tags",
+    title: "Fixtures from plumbing plan tags",
+    builds: "A synthetic 1:50 vector PDF plumbing plan linked onto a level. Its four fixture tags are read with their marks, counts and model positions, and a fixture is placed at each using a second linked schedule. A model schedule checks the resulting marks. A tag prefix not asked for is reported, not counted.",
+    topics: ["plumbing", "fixtures", "tags", "marks", "fixture count", "underlay", "pdf", "plan read", "import"],
+  },
+  {
     name: "export-3d-object",
     title: "Export 3D object",
     builds: "Air handler in a room with fine GLB/OBJ exports (isolated unit + room).",
@@ -1642,8 +1655,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "shell-crossings",
     title: "Ceilings and framing that come out of the building",
-    builds: "Draws a 24 x 16 ft room under a shed roof with two mistakes: a flat ceiling that comes out of the low side of the roof, and a truss drawn as a part that runs 1'-8\" out past the brick. The hard clash check reports both (ceiling-through-roof and clash-hard); ending the ceiling at the slope and moving the truss inside the brick clears them.",
-    topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
+    builds: "Draws a 24 x 16 ft room under a shed roof with three mistakes: a flat ceiling that comes out of the low side of the roof, a truss drawn as a part that runs 1'-8\" out past the brick, and a tray through the high end of a wall whose top follows the roof. The hard clash check reports all three (ceiling-through-roof and clash-hard); ending the ceiling at the slope, moving the truss inside the brick and sliding the tray over the wall's low end clears them.",
+    topics: ["ceiling through roof", "ceiling above roof", "ceiling pokes out", "ceiling-through-roof", "truss through roof", "truss through wall", "truss through brick", "rafter", "framing through cladding", "building envelope", "shell", "sloped wall top", "stepped wall", "part over a low wall", "struct.framing_part", "hard clash", "clash", "clashes", "checks.clashes", "sloped roof"],
   },
   {
     name: "indoor-deck-envelope",
