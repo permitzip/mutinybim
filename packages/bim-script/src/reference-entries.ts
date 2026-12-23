@@ -2202,7 +2202,7 @@ export default defineScript({
   },
   {
     name: "building.setMullions",
-    summary: "Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start. The ends and door and window jambs always have a mullion, and one that would run into them is left out. `width` is the face of every bar, 20 to 300 mm. `transoms` lists each bar's centre above the wall's base; `[]` for none. Null clears a setting. Without any: bays of about 1200 mm, 55 mm mullions, and a transom at 2400 mm in a wall over 2700 mm tall.",
+    summary: "Set how storefronts are framed, by wall id or wall type id; a wall's own setting beats its type's. `spacing` is the widest a bay may be (the bays between openings stay even), or give `positions`: each mullion's centre from the wall's start. The ends and door and window jambs always have a mullion, and one that would run into them is left out. `width` is the face of every bar, 20 to 300 mm. `transoms` lists each bar's centre above the wall's base; `[]` for none. Null clears a setting. A spacing is refused where the same wall or type already has exact positions, since those win: pass `positions: null` with it to replace them. Without any: bays of about 1200 mm, 55 mm mullions, and a transom at 2400 mm in a wall over 2700 mm tall.",
     signature: "setMullions(ctx: ScriptContext, ids: string | readonly string[], spec: MullionSpec): void",
     example: layout(`    const front = building.curtainWall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, thickness: units.in(5), height: units.ft(11) });\n    building.setMullions(ctx, front, { positions: [units.ft(5), units.ft(10), units.ft(15)], width: units.in(2), transoms: [units.ft(8)] });`),
     topics: ["curtain wall", "storefront", "mullion", "mullion spacing", "mullion width", "mullion positions", "transom", "glazing", "architecture"],
@@ -3675,10 +3675,10 @@ export default defineScript({
   },
   {
     name: "documents.linkCad",
-    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. For hosted drawings use mutiny files link or pass modelFileId plus digest and parsed vectors. Files are read by the host outside the script sandbox.",
+    summary: "Links scaled CAD (DWG/DXF) or vector PDF to a level, reference plane, section/elevation or explicit 3D plane. For PDF use paperScale as printed or twoPoints with a known distance. For DWG/DXF use cadUnit. Supports display order, color, layers and view-only binding. Pass sourceFileDigest when the exact original file SHA-256 is available. For hosted drawings use mutiny files link or pass modelFileId plus digest and parsed vectors. Files are read by the host outside the script sandbox.",
     signature: "linkCad(ctx: ScriptContext, spec: LinkCadUnderlaySpec): string",
     example: layout(`    const lv = building.level(ctx, { id: "L1", name: "Level 1", elevation: units.ft(0) });\n    const id = documents.linkCad(ctx, {\n      name: "A-101_Arch.dwg",\n      format: "dwg",\n      host: { kind: "level", level: lv },\n      cadUnit: "in",\n      displayMode: "background",\n      colorMode: "halftone",\n      vectors: { unit: "in", layers: [{ name: "A-WALL", color: "#334155", visible: true }], segments: [{ x1: 0, y1: 0, x2: 240, y2: 0, layer: "A-WALL" }] },\n    });\n    ctx.report("Linked CAD", { id });`),
-    topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "level", "reference plane", "section", "elevation", "background", "foreground"],
+    topics: ["underlay", "link cad", "dwg", "dxf", "vector pdf", "pdf scale", "two points", "calibrate pdf", "level", "reference plane", "section", "elevation", "background", "foreground"],
   },
   {
     name: "documents.reloadCad",
