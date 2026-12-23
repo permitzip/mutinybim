@@ -5900,7 +5900,8 @@ Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant conne
  * refusal says it is a last resort and why. Making one anyway is never silent:
  * the preview carries a "Warning: step N ... made a last-resort fitting"
  * report. Try `elbow: "mitred"` to read it, or `elbow: "system"` to read the
- * refusal itself.
+ * refusal itself. Try `elbow: "near"` to see a 29.975 in. leg refused even
+ * though its nearest sixteenth matches the 30 in. minimum.
  *
  * Run it: `npm run example -- short-leg-elbows`, or paste it to an assistant
  * connected to the MutinyBIM tool server. Showcase sheet M-209 draws the same
@@ -5920,10 +5921,11 @@ export default defineScript({
   reads: { levels: true, kinds: ["mep_system", "run_segment", "run_fitting"] },
   parameters: {
     elbow: {
-      type: "choice", label: "Round elbow for the 24 in. leg", default: "smooth",
+      type: "choice", label: "Round elbow and leg length", default: "smooth",
       choices: [
         { value: "smooth", label: "Smooth round elbow at r/D 1 (what the refusal names)" },
         { value: "system", label: "The system's own (5-gore, r/D 1.5): refused, naming the elbow that fits" },
+        { value: "near", label: "System elbows on a 29.975 in. leg (just short of 30 in.)" },
         { value: "mitred", label: "Unvaned mitred elbow: fits, with a last-resort warning" },
       ],
     },
@@ -5940,6 +5942,7 @@ export default defineScript({
       : elbow === "mitred"
         ? { elbow_round: { family: "duct.elbow.mitred" } }
         : undefined;
+    const legIn = elbow === "near" ? 29.975 : 24;
     const run = routes.along(ctx, {
       id: "oa-jog",
       level,
@@ -5947,7 +5950,7 @@ export default defineScript({
       size: routes.round(inch(10)),
       system: oa,
       height: ft(9),
-      points: [at(0, 0), at(6, 0), at(6, 24), at(12, 24)],
+      points: [at(0, 0), at(6, 0), at(6, legIn), at(12, legIn)],
       ...(fittings ? { fittings } : {}),
     });
 
@@ -6970,7 +6973,7 @@ export default defineScript({
 
 ## Pipe plan offset
 
-Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.
+Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.
 
 Run it: `npm run example -- pipe-plan-offset`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/pipe-plan-offset.ts`](../../packages/bim-script/examples/pipe-plan-offset.ts).
 
@@ -6983,8 +6986,11 @@ const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
-  parameters: { off_angle: { type: "boolean", label: "Try the invalid direct route", default: false } },
-  run(ctx, { off_angle }) {
+  parameters: {
+    off_angle: { type: "boolean", label: "Try the invalid direct route", default: false },
+    rise: { type: "boolean", label: "Raise the last leg by 127 mm after 100 mm of straight pipe", default: false },
+  },
+  run(ctx, { off_angle, rise }) {
     const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
     const origin = 60_000;
     const run = 6096;
@@ -6997,9 +7003,13 @@ export default defineScript({
     const turn = point(origin + k, origin);
     const last = point(origin + dx, origin + dy);
     ctx.note({ publicNote: "Demonstrate the two-leg plan offset for a 41 degree domestic-water run." });
-    routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
+    const pipe = routes.along(ctx, { id: "offset-demo", level, domain: "pipe", size: routes.pipe(units.in(1), "pex"),
       system: { id: "offset-demo-water", kind: "domestic_cold_water", name: "Offset sample water" },
       height: units.ft(9), points: off_angle ? [first, last] : [first, turn, last] });
+    if (rise) {
+      ctx.edit({ type: "offset_run", segmentId: pipe.segment(2), idPrefix: "offset-rise",
+        atMm: 100, offset: { x: 0, y: 0, z: 127 }, style: "90" });
+    }
 
     const detail = drafting.view(ctx, { name: "Pipe plan offset correction", scale: 24, discipline: "plumbing" });
     const a = point(0, 0), b = point(k, 0), c = point(dx, dy);
@@ -7008,6 +7018,8 @@ export default defineScript({
     drafting.line(ctx, { view: detail, from: b, to: c, lineStyle: "wide" });
     drafting.note(ctx, { view: detail, at: point(0, dy + 700),
       text: "DASHED: REFUSED DIRECT LEG. SOLID: LEVEL PLAN OFFSET WITH A 45 DEGREE ELBOW." });
+    if (rise) drafting.note(ctx, { view: detail, at: point(0, dy + 950),
+      text: "127 MM RISE 100 MM AFTER THE TURN. CHECK THE SPACE TAKEN BY BOTH ELBOWS." });
     drafting.fitCrop(ctx, detail);
     const sheet = documents.sheet(ctx, { number: "P-904", name: "Pipe plan offset", discipline: "plumbing" });
     documents.place(ctx, sheet, detail, point(240, 150));
@@ -8760,7 +8772,7 @@ export default defineScript({
 
 ## Move a viewport, edit a table's rows and note the sheet frame
 
-One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.
+One sheet with a borderless custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.
 
 Run it: `npm run example -- sheet-layout-edits`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/sheet-layout-edits.ts`](../../packages/bim-script/examples/sheet-layout-edits.ts).
 
@@ -8791,6 +8803,7 @@ export default defineScript({
     const strip = documents.titleBlockDefinition({
       orientation: "bottom",
       stripHeight: units.mm(55),
+      lines: { borderMm: 0, dividerMm: 0 },
       slots: [{ kind: "graphic", texts: [{ field: "sheet_number", x: 10, y: 34, capMm: 10 }] }],
     });
     const sheet = documents.sheet(ctx, { number: "G-062", name: "SHEET SCRIPTING - LAYOUT EDITS", discipline: "general", titleBlockRow: strip });

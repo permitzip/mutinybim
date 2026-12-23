@@ -28,6 +28,7 @@ import {
   executeCommand,
   extractLinkedWalls,
   fineLengthText,
+  lengthText,
   lineStyleFor,
   rectangleLines,
   snapToLinkedWallFace,
@@ -7539,7 +7540,7 @@ function buildShowcase(modelId: string): ModelState {
       at: { x: 28, y: 145 }, width: 295, textSize: 3.9, paragraphs: [
         { runs: [{ text: "MODEL COORDINATION  /  DUPLICATE REVIEW", bold: true }] },
         { runs: [{ text: "The south asphalt slab overlaps the east and west mulch islands in plan. Check the intended paving limits before counting materials. An overlap alone does not prove a duplicate." }] },
-        { runs: [{ text: "Hot water pipes dhw-main-s5 and dhw-riser-s1 run within 150 mm of each other for 396 mm. Verify both runs before counting them." }] },
+        { runs: [{ text: `Hot water pipes dhw-main-s5 and dhw-riser-s1 run within ${lengthText(150, unitSystemOf(m))} of each other for ${lengthText(396, unitSystemOf(m))}. Verify both runs before counting them.` }] },
         { runs: [{ text: "Run the duplicate-review example to compare overlapping and separated placements." }] },
       ] },
     { type: "create_text_note", itemId: "note-g023-audience", ownerId: "sheet-g023-audience", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
@@ -9148,6 +9149,7 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "SERVICE CHASE   /   TWO-WALL OPTION FOR THE SAME HEADER", bold: true }] },
         { runs: [{ text: `${chaseCheck.checkedSegments === 0 ? "Unchecked" : chaseCheck.violations.length ? "Review route" : "Fits"}   •   Hypothetical walls centered around the header, 150 mm clear between faces, with 10 mm reserved around the pipe.` }] },
         { runs: [{ text: "Use the service-chase script example to compare centered and offset insulated pipes." }] },
+        { runs: [{ text: "For a 127 mm rise after 100 mm of straight pipe, run pipe-plan-offset with rise on. Check the elbow takeouts." }] },
       ],
     },
   ]);

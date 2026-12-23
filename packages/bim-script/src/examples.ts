@@ -322,8 +322,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     builds: "Places two synthetic rooftop units, each with a 24\" x 12\" supply opening on its underside, over a plenum box with the same opening on top (the second pair turned 30°), and joins each pair connector to connector with routes.along and points: []. The plumb piece takes its width from the openings it joins, so its section covers both. routes.section reads which way the piece lies as drawn and parts.connectorAt reads the opening's width direction as placed; the script stops if they differ.",
     topics: ["rooftop unit", "rtu", "drop", "riser", "vertical duct", "plumb duct", "rectangular duct", "connector to connector", "unit to fitting", "plenum box", "duct orientation", "section orientation", "width axis", "widthAxis", "quarter turn", "rotated 90 degrees", "turned unit", "routes.section", "parts.connectorAt", "points: []"] },
   { name: "pipe-plan-offset", title: "Pipe plan offset",
-    builds: "Draws a level domestic-water offset with an available 45 degree elbow and an explanatory detail on P-904. Set off_angle to test the refused direct leg first.",
-    topics: ["pipe", "offset", "routing", "elbow", "refusal"] },
+    builds: "Draws a domestic-water offset with a 45 degree elbow and a detail on P-904. Set rise to try offset_run with 100 mm of straight pipe before a 127 mm rise. Set off_angle to test the refused direct leg.",
+    topics: ["pipe", "offset", "routing", "elbow", "refusal", "offset_run", "pipe offset", "short straight pipe"] },
   { name: "ai-summary-check", title: "Check an Ask AI summary", fixture: "showcase",
     builds: "Read level names and the wall count on the same saved revision. Check the browser or CLI answer without a provider, a key or any model edits.",
     topics: ["Ask AI", "AI summary", "agent", "level names", "wall count", "model summary", "check an AI answer", "compare the AI with the model", "verify an AI answer", "saved level names and wall count"] },
@@ -499,8 +499,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-layout-edits",
     title: "Move a viewport, edit a table's rows and note the sheet frame",
-    builds: "One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
-    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "inspectSheet", "name length", "120 characters"],
+    builds: "One sheet with a borderless custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
+    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "borderless title block", "inspectSheet", "name length", "120 characters"],
   },
   {
     name: "publication-metadata-review",
