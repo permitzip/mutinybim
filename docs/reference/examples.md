@@ -21160,7 +21160,7 @@ export default defineScript({
     const fits = [post("P-1", 2, 5.5), pipe("1", 3.5, 0)];
     const deep = post("P-2", 8, 7);
     const near = pipe("2", 10, -2.5);
-    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["hard", "structure"], detail: "full" });
+    const check = (ids: string[]) => checks.clashReport(ctx, { ids, involving: true, types: ["hard"], detail: "full" });
     ctx.report("In the studs", check(fits));
     ctx.report("Not in the studs", check([deep, near]));
 
