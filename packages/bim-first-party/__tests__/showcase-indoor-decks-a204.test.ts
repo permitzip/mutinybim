@@ -7,8 +7,9 @@
  * building schedule lists the strip.
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
-import { buildSheetSceneFor, executeCommand, sceneToSvg, sheetProof, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, sceneToSvg, sheetProof } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
+import { Log } from "../../bim-kernel/__tests__/a13a-fixtures";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { INDOOR_DECKS_FINDINGS, INDOOR_DECKS_GROUP, INDOOR_DECKS_IDS, INDOOR_DECKS_ROOMS, INDOOR_DECKS_SHEET } from "../src/seed/showcase-indoor-decks";
 import { isShowcaseStudyGroup } from "../src/seed/showcase-takeoff";
@@ -17,11 +18,9 @@ const model = createShowcaseDemoModel("showcase-a204");
 const strip = new Set<string>(Object.values(INDOOR_DECKS_IDS).flat());
 
 describe("Showcase A-204: decks indoors, under an attic and outdoors", () => {
-  const withRooms = INDOOR_DECKS_ROOMS.reduce<ModelState>((m, { id, ...room }) => {
-    const r = executeCommand(m, { type: "place_space_in_walls", spaceId: id, levelId: "L1", ...room });
-    if (!r.ok) throw new Error(r.error.message);
-    return r.model;
-  }, model);
+  const log = new Log(model);
+  for (const { id, ...room } of INDOOR_DECKS_ROOMS) log.ok({ type: "place_space_in_walls", spaceId: id, levelId: "L1", ...room });
+  const withRooms = log.head;
   const found = withModelStatePacks(withRooms, () => {
     const engine = new LintEngine();
     engine.build(withRooms, []);
