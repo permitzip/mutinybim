@@ -4983,7 +4983,11 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
   let activeBranchStart = verdict.branchStart;
   let activeRevision = verdict.head.revision;
   let effectiveRebasedFrom = activeRevision > args.base_revision ? args.base_revision : undefined;
-  const previewHash = hashApprovalPreview({ kind: "outside-output", provenance: args.provenance, level: args.level ?? null, zone: args.zone ?? null });
+  const previewHash = hashApprovalPreview({
+    kind: "outside-output", provenance: args.provenance, level: args.level ?? null, zone: args.zone ?? null,
+    // Outside clients may omit branch_start. Bind approval to the start read from the server.
+    ...(verdict.branchStart ? { branchStart: verdict.branchStart } : {}),
+  });
   const exports = output.exports ?? [];
   const analyses = output.analyses ?? [];
   const exportIssue = exports.length ? (helpers.exportDestinationIssue?.(exportSourceArgs(args, verdict.head.modelId)) ?? await exportScopeIssue(verdict.head, exports)) : undefined;
