@@ -1,4 +1,4 @@
-import type { ViewCategory } from "../documents";
+import type { DetailLevel, ViewCategory } from "../documents";
 import { statedBeamDimensions } from "../elements/read";
 import { rectangularBeamPrism, rolledBeamMesh } from "../elements/beam-prism";
 import { perp, sub, tiltedZ, unit, type Tilt } from "../geometry";
@@ -51,6 +51,8 @@ export interface Piece {
   /** Draw the r0 / r1 ring outline (an open end, a joint, a box face). Interior rings of a smooth bend are not drawn. */
   readonly edge0: boolean;
   readonly edge1: boolean;
+  /** Its own material and look, when a body has more than one (a frame beside its glass). Pieces that differ keep the line where they meet flush. */
+  readonly finish?: string;
 }
 
 const EQUIPMENT_CATEGORY = "equipment" as const;
@@ -138,10 +140,11 @@ export function hull2(points: readonly Vec2[]): Vec2[] {
  * The element as a solid, or null when it has no body (annotations,
  * documents, systems). `floorMm` places legacy elements that carry no level
  * elevation (the drawing view's level). `standing`: the body in that view's
- * phase, joined and cut only by what stands in it.
+ * phase, joined and cut only by what stands in it. `detail`: the detail level
+ * that view shows the element at.
  */
-export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display", standing?: PhaseStanding): ElementSolid | null {
-  const ctx: KindSolidContext = { elements: model.elements, floorMm, ...(standing ? { standing } : {}) };
+export function elementSolid(model: ModelState, el: BimElement, floorMm: number, purpose: ClassSolidPurpose = "display", standing?: PhaseStanding, detail?: DetailLevel): ElementSolid | null {
+  const ctx: KindSolidContext = { elements: model.elements, floorMm, ...(standing ? { standing } : {}), ...(detail ? { detail } : {}) };
   const byClass = hasClassSolids() ? classSolidsOf(el, ctx, activeClassRegistry(), purpose) : null;
   if (byClass) return solidOfParts(el.id, byClass);
   const face = kindRowOf(el.kind)?.solid;
@@ -397,12 +400,15 @@ export function solidOfShape(owner: string, shape: KindSolidShape): ElementSolid
 function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementSolid | null {
   const first = parts[0];
   if (!first) return null;
+  const finishOf = (part: ClassSolidPart) => `${part.look ?? "solid"}:${part.materialId ?? ""}`;
+  const several = parts.some((part) => finishOf(part) !== finishOf(first));
   const pieces: Piece[] = [];
   let mesh: WorldMesh | undefined;
   for (const part of parts) {
     const s = solidOfShape(owner, part.shape);
     if (!s) continue;
-    pieces.push(...s.pieces);
+    const finish = finishOf(part);
+    pieces.push(...(several ? s.pieces.map((p) => ({ ...p, finish })) : s.pieces));
     if (s.mesh && !mesh) mesh = s.mesh;
   }
   if (pieces.length === 0 && !mesh) return null;
@@ -419,9 +425,9 @@ function solidOfParts(owner: string, parts: readonly ClassSolidPart[]): ElementS
  * they keep `elementSolid`; a printed 3D view needs the body to draw the
  * floor and to hide what is behind it.
  */
-export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number, standing?: PhaseStanding): ElementSolid | null {
+export function viewSolid3d(model: ModelState, el: BimElement, floorMm: number, standing?: PhaseStanding, detail?: DetailLevel): ElementSolid | null {
   if (el.kind === "run_fitting" && isFaceConnection(model.elements, el)) return null;
-  const solid = elementSolid(model, el, floorMm, "display", standing);
+  const solid = elementSolid(model, el, floorMm, "display", standing, detail);
   if (solid && el.kind === "run_segment" && el.branches.length) {
     const cut = faceOpeningMesh(model.elements, el, { floorMm: levelElevation(model, el.levelId) });
     if (cut) {
@@ -547,7 +553,7 @@ export function kindHasBody(kind: string): boolean {
 
 const KERNEL_BODY_KINDS: ReadonlySet<string> = new Set(["run_segment", "run_fitting", "part"]);
 
-/** Plan points of an element, for the quick reject before building its solid. */
+/** The points an element was placed by. How far it reaches from them is `reachesPlanBox` (plan-bounds.ts). */
 export function planPointsOf(el: BimElement): Vec2[] {
   if ("start" in el && "end" in el) return [el.start, el.end];
   if (el.kind === "run_fitting") return [el.position, ...el.ports.map((p) => p.position)];
