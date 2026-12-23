@@ -69,8 +69,10 @@ describe("print and issue safety for graphic styles", () => {
   });
 
   it("refuses to print or issue a sheet whose view names a style set while styles are not drawn", async () => {
-    // Phase 2B: only the model-derived section painter reads styles. Every other surface is still refused.
-    expect(GRAPHIC_STYLE_DRAWN_SURFACES).toEqual(["view_set:section"]);
+    // Phase 3: the section painter and the detail item painter (see graphic-style-detail.test.ts for its shapes) read
+    // styles. Every other view type and item surface is still refused.
+    expect(GRAPHIC_STYLE_DRAWN_SURFACES.filter((x) => x.startsWith("view_set:"))).toEqual(["view_set:section"]);
+    expect(GRAPHIC_STYLE_DRAWN_SURFACES.filter((x) => x.startsWith("item:")).every((x) => x.startsWith("item:detail:"))).toBe(true);
     expect(viewType()).not.toBe("section");
     const m = namingSet("gss-a", withStyles({}));
     expect(scene(m).graphicStyleUse).toEqual({ refs: 1, problems: [], surfaces: [viewSetSurface(viewType())] });

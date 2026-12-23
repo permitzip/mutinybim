@@ -1118,6 +1118,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["water", "water material", "pool", "swimming pool", "pool basin", "fountain", "pond", "retention basin", "water line", "amenity deck", "refraction", "ior", "transmission", "water hatch", "rendering.materials", "rendering.setMaterial"],
   },
   {
+    name: "structural-detail-styles",
+    title: "Structural details under graphic styles",
+    builds: "A pad footing, a wall on a strip footing and a slab on grade drawn as native regions and lines that name stored graphic styles: cast-in-place concrete (opaque white under a heavy cut outline), earth (a hatch), a grade line and a centerline. Each element keeps its own outline; an item's own weight overrides the style. Placed on sheet S-501.",
+    topics: ["graphic style", "drafting.graphicStyle", "style", "structural details", "cast-in-place concrete", "opaque white", "cut outline", "poche", "footing detail", "wall footing", "slab on grade", "hatch", "stem wall"],
+  },
+  {
     name: "precast-connection-details",
     title: "Precast connection details",
     builds: "A typical precast double-tee stem bearing on an inverted-tee ledge, drafted with the Structural add-on's parametric detail components (random-oriented fiber bearing pad, embed plates with headed studs, slug plate and AWS field fillet weld symbol, #4 ledge bar with an ACI 180° hook, longitudinal bars and strand pattern), dimensions and callout stacks; fits the crop, runs drafting.check and places it on sheet S-505.",

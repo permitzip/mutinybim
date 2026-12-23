@@ -4816,6 +4816,14 @@ export default defineScript({
     topics: ["spline", "freeform curve", "flex duct", "detail curve"],
   },
   {
+    name: "drafting.graphicStyle",
+    summary: "Stores a reusable graphic style (an organization entry) and returns its id. Pass the id as `style` on `drafting.region` (fill, hatch, grey, `cutPen` outline), or on `line`, `rect`, `circle`, `arc`, `polyline` and `spline` (`projectionPen`, `linePattern`, `tone`). An item's own weight, pattern, tone or fill wins over the style; an item with no `style` draws as before. A style can't be edited: store another for a different look. Each element keeps its own outline: nothing here treats two items of one style as one pour. A printed sheet is refused when a style sets something its item can't draw (a fill on a line, a projection pen on a region), or names a missing style.",
+    signature: "graphicStyle(ctx: ScriptContext, spec: { name: string; fill?: \"opaque\" | \"transparent\" | \"hatch\" | \"solid\"; hatch?: HatchPattern; spacing?: Measure; grey?: number; tone?: RegionTone; cutPen?: LineWeight2D; projectionPen?: LineWeight2D; linePattern?: LinePattern2D; id?: string }): string",
+    example: kitExampleSource("structural-detail-styles"),
+    searchPhrases: ["graphic style", "opaque white concrete", "cast-in-place concrete detail", "cut outline pen", "style a detail region"],
+    topics: ["graphic style", "style", "concrete", "poche", "cut pen", "projection pen", "hatch", "structural details", "region style"],
+  },
+  {
     name: "drafting.region",
     summary: "Draws a CAD hatched/filled or opaque white masking region (`points` or `rect` shorthand), supporting all CAD hatch patterns and `tone: \"ink\" | \"halftone\" | \"screened\"`. A solid fill (`hatch: \"solid\"`) takes `grey`, 0 black to 1 white (default 0.8, light grey): `grey: 0` is a solid black fill (a cover sheet band, a poché), `0.5` a mid grey; `boundary: false` drops the outline.",
     signature: "region(ctx: ScriptContext, spec: DraftStyleSpec & { view: string; points?: readonly PlanPoint[]; rect?: DraftRectGeometry; hatch?: HatchPattern; tone?: RegionTone; grey?: number; masking?: boolean; boundary?: boolean; spacing?: Measure; id?: string }): string",

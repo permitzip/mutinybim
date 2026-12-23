@@ -185,9 +185,18 @@ export function layerGraphicStyle(style: GraphicStyleEntry | null, item: Graphic
  * A sheet prints or issues only when every surface it uses is listed in `GRAPHIC_STYLE_DRAWN_SURFACES`. Each painter
  * that learns to read styles adds its own surface, in the change that teaches it, with its own tests. There is no
  * switch that covers them all, so one painter landing can't authorize printing what another painter ignores.
- * Only the model-derived section painter reads styles so far.
+ * Read so far: the model-derived section painter, and the detail item painter for the shapes listed above.
  */
-export const GRAPHIC_STYLE_DRAWN_SURFACES: readonly string[] = ["view_set:section"];
+/** Detail items a style can apply to, and the style fields each kind draws. A field outside its list blocks printing. */
+export const AREA_ITEM_SHAPES: readonly string[] = ["region"];
+export const LINEWORK_ITEM_SHAPES: readonly string[] = ["line", "rect", "circle", "arc", "polyline", "spline"];
+const AREA_ITEM_FIELDS: readonly string[] = ["fill", "hatch", "hatchSpacingMm", "grey", "cutPen", "tone", "linePattern"];
+const LINEWORK_ITEM_FIELDS: readonly string[] = ["projectionPen", "tone", "linePattern"];
+
+export const GRAPHIC_STYLE_DRAWN_SURFACES: readonly string[] = [
+  "view_set:section",
+  ...[...AREA_ITEM_SHAPES, ...LINEWORK_ITEM_SHAPES].map((shape) => `item:detail:${shape}`),
+];
 
 /**
  * The style fields each drawn surface honors. A style that sets any other field, in a set a drawn surface uses,
@@ -195,6 +204,8 @@ export const GRAPHIC_STYLE_DRAWN_SURFACES: readonly string[] = ["view_set:sectio
  */
 export const GRAPHIC_STYLE_FIELDS_DRAWN: Readonly<Record<string, readonly string[]>> = {
   "view_set:section": ["fill", "hatch", "hatchSpacingMm", "grey", "cutPen", "projectionPen"],
+  ...Object.fromEntries(AREA_ITEM_SHAPES.map((shape) => [`item:detail:${shape}`, AREA_ITEM_FIELDS])),
+  ...Object.fromEntries(LINEWORK_ITEM_SHAPES.map((shape) => [`item:detail:${shape}`, LINEWORK_ITEM_FIELDS])),
 };
 
 const NON_VISUAL_STYLE_FIELDS: ReadonlySet<string> = new Set(["type", "name", "order"]);
@@ -280,7 +291,12 @@ export function sheetGraphicStyleUse(
     if (item.deleted || item.styleRef === undefined || ownerType === undefined) continue;
     refs++;
     surfaces.add(itemSurface(ownerType, item.shape));
-    if (!organizationOf(model).graphicStyleById.has(item.styleRef)) problems.push(`Drawing item ${item.id} names style ${item.styleRef}, which does not exist.`);
+    const itemStyle = organizationOf(model).graphicStyleById.get(item.styleRef)?.entry;
+    if (!itemStyle) problems.push(`Drawing item ${item.id} names style ${item.styleRef}, which does not exist.`);
+    else if (graphicStyleSurfaceDrawn(itemSurface(ownerType, item.shape))) {
+      const undrawn = undrawnStyleFields(itemStyle, itemSurface(ownerType, item.shape));
+      if (undrawn.length > 0) problems.push(`Style "${itemStyle.name}" sets ${undrawn.join(", ")}, which a ${item.shape} in a ${ownerType} drawing can't draw. Use a style that sets only what it draws.`);
+    }
   }
   return refs === 0 && problems.length === 0 ? null : { refs, problems, surfaces: [...surfaces].sort() };
 }

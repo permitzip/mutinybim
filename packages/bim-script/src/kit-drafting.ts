@@ -97,6 +97,31 @@ export interface DraftStyleSpec {
   readonly tone?: RegionTone;
   readonly category?: DraftingCategory;
   readonly group?: string;
+  /**
+   * A graphic style (`drafting.graphicStyle`) this item draws with. Its own `weight`, `pattern`, `tone` and fill
+   * still win. Lines, rectangles, circles, arcs, polylines, splines and regions take a style.
+   */
+  readonly style?: string;
+}
+
+/** A reusable appearance for detail items. Every field is optional; one you leave out is not styled. */
+export interface DraftGraphicStyleSpec {
+  readonly name: string;
+  /** `opaque` white, `transparent` (outline only), `hatch` (white under `hatch`), or `solid` (`grey`). Regions only. */
+  readonly fill?: "opaque" | "transparent" | "hatch" | "solid";
+  /** A CAD hatch pattern, with `fill: "hatch"`. */
+  readonly hatch?: HatchPattern;
+  /** Hatch line spacing on paper. */
+  readonly spacing?: Measure;
+  /** Shade for `fill: "solid"`, 0 black to 1 white. */
+  readonly grey?: number;
+  readonly tone?: RegionTone;
+  /** Pen of a region's outline (the cut). */
+  readonly cutPen?: LineWeight2D;
+  /** Pen of lines, rectangles, circles, arcs, polylines and splines (projection). */
+  readonly projectionPen?: LineWeight2D;
+  readonly linePattern?: LinePattern;
+  readonly id?: string;
 }
 
 export interface DetailViewSpec {
@@ -593,6 +618,7 @@ function styleProps(spec: DraftStyleSpec): {
   readonly lineStyle?: LineStyle;
   readonly category?: DraftingCategory;
   readonly detailGroup?: string;
+  readonly styleRef?: string;
 } {
   const named: LineStyle = spec.lineStyle ? lineStyleFor(spec.lineStyle) : {};
   const lineStyle: LineStyle = {
@@ -605,6 +631,7 @@ function styleProps(spec: DraftStyleSpec): {
     ...(Object.keys(lineStyle).length > 0 ? { lineStyle } : {}),
     ...(spec.category ? { category: spec.category } : {}),
     ...(spec.group ? { detailGroup: spec.group } : {}),
+    ...(spec.style ? { styleRef: spec.style } : {}),
   };
 }
 
@@ -725,6 +752,29 @@ function convertModifyOp(op: DraftModifyOp): ModifyOp {
 }
 
 export const drafting = {
+  /**
+   * Stores a graphic style (an organization entry) that detail items and structural section sets can name, and
+   * returns its id. A style never changes once stored: for a different look, store another. Pass the id as `style`
+   * on `drafting.region`, `line`, `rect`, `polyline`, `spline`, `circle` or `arc`.
+   */
+  graphicStyle(ctx: ScriptContext, spec: DraftGraphicStyleSpec): string {
+    const styleId = spec.id ?? ctx.id("gs");
+    ctx.edit({
+      type: "create_graphic_style",
+      styleId,
+      name: spec.name,
+      ...(spec.fill ? { fill: spec.fill } : {}),
+      ...(spec.hatch ? { hatch: spec.hatch } : {}),
+      ...(spec.spacing ? { hatchSpacingMm: mm(spec.spacing, "graphicStyle.spacing") } : {}),
+      ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
+      ...(spec.tone ? { tone: spec.tone } : {}),
+      ...(spec.cutPen ? { cutPen: spec.cutPen } : {}),
+      ...(spec.projectionPen ? { projectionPen: spec.projectionPen } : {}),
+      ...(spec.linePattern ? { linePattern: spec.linePattern } : {}),
+    });
+    return styleId;
+  },
+
   /** Creates a 2D drafting detail view (default scale 16 = 3/4" = 1'-0"). */
   view(ctx: ScriptContext, spec: DetailViewSpec): string {
     const viewId = spec.id ?? ctx.id("detail");
@@ -948,14 +998,20 @@ export const drafting = {
       ownerId: owner.id,
       shape: "region",
       points: pts,
-      fill: {
-        pattern: spec.masking ? "solid" : (spec.hatch ?? "diagonal"),
-        ...(spec.masking ? { masking: true } : {}),
-        ...(spec.tone ? { tone: spec.tone } : {}),
-        ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
-        ...(spec.boundary !== undefined ? { boundary: spec.boundary } : {}),
-        ...(spacingMm !== undefined ? { spacingMm } : {}),
-      },
+      // A styled region that states no fill of its own takes the style's: writing the default diagonal hatch here
+      // would be the item's own choice, and the item's own choice wins over the style.
+      ...(spec.style && !spec.masking && !spec.hatch && !spec.tone && spec.grey === undefined && spec.boundary === undefined && spacingMm === undefined
+        ? {}
+        : {
+            fill: {
+              pattern: spec.masking ? "solid" : (spec.hatch ?? "diagonal"),
+              ...(spec.masking ? { masking: true } : {}),
+              ...(spec.tone ? { tone: spec.tone } : {}),
+              ...(spec.grey !== undefined ? { grey: spec.grey } : {}),
+              ...(spec.boundary !== undefined ? { boundary: spec.boundary } : {}),
+              ...(spacingMm !== undefined ? { spacingMm } : {}),
+            },
+          }),
       ...styleProps({ ...spec, tone: undefined }),
     });
     return itemId;

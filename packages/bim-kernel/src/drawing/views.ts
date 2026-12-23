@@ -55,7 +55,7 @@ import { resolveTextStyle, type DisplayResolver } from "../organization/model";
 import { clipSegment } from "../reference";
 import { applyReferenceDisplayForView, resolveReferenceDisplay } from "../reference-display";
 import { elementsOfKind } from "../store";
-import { sectionStyleLookup, sheetGraphicStyleUse, type ResolvedGraphicStyle } from "./graphic-style";
+import { resolveGraphicStyle, sectionStyleLookup, sheetGraphicStyleUse, type ResolvedGraphicStyle } from "./graphic-style";
 import { DEFAULT_PARTITION, type BimElement, type Level, type ModelState, type Sheet, type Vec2, type ViewElement } from "../types";
 import { FaceIndex, isoProjector, planProjector, projectSolid, projectSolidFaces, sectionProjector, splitHidden, type Face, type ProjEdge, type ProjectedSolid, type Projector } from "./projection";
 import { dashOf, fillHexToGrey, graphicSegments, penOf, planGraphicsContext, planGraphicsOf } from "./plan-graphics";
@@ -94,6 +94,7 @@ import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
 import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments } from "../annotation/detailing";
+import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
 import { resolvePartPlan } from "./part-outline";
@@ -3367,6 +3368,20 @@ export function planTagAnnotationFilter(model: ModelState, view: ViewElement): (
   return item => categoryLook(view, draftingCategoryId(categoryOf(item))).visible && tagVisibleInView(p, model, view, item);
 }
 
+type StyledPass = "fill" | "body" | "outline" | "annotation";
+
+/** The styled items of a detail, by item id, or null when none names a style that resolves (the detail then draws as it always did). */
+function styledItemPlans(model: ModelState, view: ViewElement, items: readonly DrawingItem[]): Map<string, StyledItemPlan> | null {
+  let plans: Map<string, StyledItemPlan> | null = null;
+  for (const item of items) {
+    if (item.styleRef === undefined) continue;
+    const resolved = resolveGraphicStyle(model, view, item.id, { styleRef: item.styleRef });
+    const plan = resolved ? styledItemPlan(item, resolved.style) : null;
+    if (plan) (plans ??= new Map()).set(item.id, plan);
+  }
+  return plans;
+}
+
 function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: ModelState, view: ViewElement, hostsDrawn: ReadonlySet<string> | null = null): void {
   const ctx: AnnotationDrawContext = { model, view, toPaper: p.toPaper, scale: p.scale, prims: p.prims };
   // Detailing linework clips to the view's window on paper, like the model's own.
@@ -3374,9 +3389,22 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
   const hi = p.toPaper({ x: p.max.x, y: p.min.y });
   const window = { min: { x: Math.min(lo.x, hi.x), y: Math.min(lo.y, hi.y) }, max: { x: Math.max(lo.x, hi.x), y: Math.max(lo.y, hi.y) } };
   const showKeynote = keynoteTagFilter(model, view);
-  for (const item of items) {
+  // Scripted details only: items that name a graphic style draw through the same item painter with the style's pens,
+  // fill and pattern laid under the item's own choices. A detail with none draws in authored order, as always.
+  const plans = view.viewType === "detail" ? styledItemPlans(model, view, items) : null;
+  const passes: ReadonlyArray<StyledPass | null> = plans ? ["fill", "body", "outline", "annotation"] : [null];
+  for (const pass of passes) for (const item of items) {
     const [a, b] = item.points;
     if (!a) continue;
+    const plan = plans?.get(item.id);
+    let drawn = item;
+    if (pass !== null) {
+      if (plan) {
+        const part = pass === "fill" ? plan.fill : pass === "body" ? plan.line : pass === "outline" ? plan.outline : undefined;
+        if (!part) continue;
+        drawn = part;
+      } else if (pass === "fill" || pass === "outline" || isAnnotationShape(item.shape) !== (pass === "annotation")) continue;
+    }
     const look = categoryLook(view, draftingCategoryId(categoryOf(item)));
     if (!look.visible) continue;
     if (item.shape === "tag" && item.tag && !showKeynote(item.tag)) continue;
@@ -3387,7 +3415,7 @@ function drawItemsInModel(p: Painter, items: readonly DrawingItem[], model: Mode
     }
     if (item.shape === "tag" && !tagVisibleInView(p, model, view, item)) continue;
     const from = p.prims.length;
-    drawItemInModel(p, item, a, b, ctx, window, model);
+    drawItemInModel(p, drawn, a, b, ctx, window, model);
     let makeHalftone = look.halftone === true;
     // Preserve host-category / discipline halftone when a room/space or underlay element is tagged (so moving a halftoned room label stays halftoned).
     if (!makeHalftone && item.shape === "tag" && item.tag) {
