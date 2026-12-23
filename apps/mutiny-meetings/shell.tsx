@@ -1,3 +1,4 @@
+import { GAME_WALK_HELP } from "@permitzip/bim-viewer-3d/walk-keys";
 import { Button, Input, MutinyWordmark } from "@permitzip/bim-ui";
 import {
   Box,
@@ -127,7 +128,7 @@ export function mount() {
             </div>
             <section id="hints">
               <span id="how">Move your mouse to look. Hold near any edge to keep turning.</span>
-              <span id="keys">WASD or arrows to walk · Double-tap Space to fly</span>
+              <span id="keys">{GAME_WALK_HELP.ground}</span>
               <Button id="hide" aria-label="Hide tips">
                 <X />
               </Button>

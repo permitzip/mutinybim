@@ -30,7 +30,7 @@ import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messag
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
 import { BUTTONS_RIGHT, panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
 import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
-import { currentHeapUtilization, elevationCut, getDeviceBudgets, kernelToScene, type Projection } from '@permitzip/bim-viewer-3d/startup'
+import { currentHeapUtilization, elevationCut, GAME_WALK_HELP, getDeviceBudgets, kernelToScene, type Projection } from '@permitzip/bim-viewer-3d/startup'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
 import { Badge } from '../ui/badge'
@@ -1343,7 +1343,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   // A walk shows its keys while it holds, however it started (the toolbar's Walk button or W); they leave with it.
   useEffect(() => {
     if (!viewer) return
-    const GAME_WALK_HINT = 'Game Walk — WASD / Arrows move · Click viewport for mouse look · Shift sprint · C crouch · Esc exit'
+    const GAME_WALK_HINT = `Game Walk — ${GAME_WALK_HELP.move} move · Click viewport for mouse look · ${GAME_WALK_HELP.sprint} sprint · ${GAME_WALK_HELP.crouch} crouch · Esc exit`
     const offWalk = viewer.onWalkChange((walking) => setToolHint((hint) => (walking ? WALKING_HINT : hint === WALKING_HINT ? null : hint)))
     const offGameWalk = viewer.onGameWalkChange((active) => setToolHint((hint) => (active ? GAME_WALK_HINT : hint === GAME_WALK_HINT ? null : hint)))
     return () => {
@@ -5668,21 +5668,21 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               data-testid="walk-controls-hud"
               style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
-              <span><strong>WASD / Arrows</strong> Move</span>
+              <span><strong>{GAME_WALK_HELP.move}</strong> Move</span>
               <span><strong>Move pointer or swipe</strong> Look</span>
               <span><strong>Click</strong> Lock cursor</span>
               <span><strong>Pinch</strong> Zoom</span>
               <span><strong>Wheel</strong> Speed</span>
               {flying ? (
-                <span role="status"><strong>Flying</strong> · Look up or down as you move forward · Shift boost · Space rise · Q descend · Double-tap Space to land</span>
+                <span role="status"><strong>Flying</strong> · Look up or down as you move forward · {GAME_WALK_HELP.flight}</span>
               ) : (
                 <>
-                  <span><strong>Space</strong> Jump · Double-tap to fly</span>
-                  <span><strong>Shift</strong> Sprint</span>
+                  <span><strong>{GAME_WALK_HELP.jump}</strong> Jump · Double-tap to fly</span>
+                  <span><strong>{GAME_WALK_HELP.sprint}</strong> Sprint</span>
                 </>
               )}
               <span><strong>E</strong> Use</span>
-              <span><strong>C</strong> Crouch</span>
+              <span><strong>{GAME_WALK_HELP.crouch}</strong> Crouch</span>
               <span><strong>Esc</strong> Exit</span>
             </div>
           )}

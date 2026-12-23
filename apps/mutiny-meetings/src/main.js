@@ -1,3 +1,4 @@
+import { GAME_WALK_HELP } from "@permitzip/bim-viewer-3d/walk-keys";
 import { mount, renderPeople } from "../shell.tsx";
 import { setupBanner } from "./banner.js";
 import { api } from "./api.js";
@@ -231,9 +232,7 @@ function walk(place) {
       if (live) $("#resume").hidden = false;
     },
     flight: (flying) =>
-      ($("#keys").textContent = flying
-        ? "Space to rise · Shift to descend · Double-tap Space to land"
-        : "WASD or arrows to walk · Double-tap Space to fly"),
+      ($("#keys").textContent = flying ? GAME_WALK_HELP.flight : GAME_WALK_HELP.ground),
   });
 }
 function move(place) {

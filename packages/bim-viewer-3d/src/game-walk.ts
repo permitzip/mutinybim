@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { isInstancedMesh } from "./scene-objects";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
-import { walkKeyOf, type WalkKey } from "./walk-keys";
+import { GAME_WALK_ACTIONS, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
 import type { CameraModeClaim } from "./viewer";
 
@@ -970,17 +970,17 @@ export class GameWalkController {
         }
         if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
         if (e.target instanceof Element && e.target.closest('[role="slider"], [role="textbox"], [contenteditable="true"]')) return;
-        if (e.code === "Space") {
+        if (e.code === GAME_WALK_ACTIONS.jump) {
           if (e.target instanceof Element && e.target.closest('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]')) return;
           e.preventDefault();
           if (!e.repeat) this.pressSpace(e.timeStamp);
           return;
         }
-        if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
           this.sprinting = true;
           return;
         }
-        if (e.code === "KeyC" && !e.repeat) {
+        if (e.code === GAME_WALK_ACTIONS.crouch && !e.repeat) {
           e.preventDefault();
           this.crouched = !this.crouched;
           return;
@@ -994,8 +994,8 @@ export class GameWalkController {
 
       const onKeyUp = (e: KeyboardEvent) => {
         if (!this.active) return;
-        if (e.code === "Space") this.spaceHeld = false;
-        if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        if (e.code === GAME_WALK_ACTIONS.jump) this.spaceHeld = false;
+        if (GAME_WALK_ACTIONS.sprint.includes(e.code)) {
           this.sprinting = false;
           return;
         }
