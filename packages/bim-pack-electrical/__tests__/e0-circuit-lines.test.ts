@@ -10,7 +10,7 @@
  * another instead of on top of it, and keep the home-run tag clear of text.
  */
 import { builtinPartType, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
-import { circuitJoinNear, circuitJoinsOnPaper, layoutCircuitGraphics, deriveCircuitGraphics, drawCircuitGraphics, type CircuitGraphic, type CircuitGraphicsProps } from "../src/annotation/circuit-graphics";
+import { circuitGraphicsSchema, circuitJoinNear, circuitJoinsOnPaper, layoutCircuitGraphics, deriveCircuitGraphics, drawCircuitGraphics, type CircuitGraphic, type CircuitGraphicsProps } from "../src/annotation/circuit-graphics";
 import { Building, TYPES } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
 const SCALE = 48;
@@ -227,7 +227,7 @@ describe("the home-run tag keeps clear of the panel's own text", () => {
 });
 
 describe("power and switched lighting on the same plan", () => {
-  function row() {
+  function row(withSwitches = false) {
     const b = new Building();
     b.place("panel", "panel480", { panel_name: "H1" }, "H1", { x: -5000, y: 0 });
     for (const [id, typeId, x] of [
@@ -240,10 +240,76 @@ describe("power and switched lighting on the same plan", () => {
       if (!partType) throw new Error(typeId);
       b.ok({ type: "place_part", partId: id, typeId, ...(b.head.elements[typeId] ? {} : { partType }), levelId: "lvl-1", position: { x, y: 0 }, values: { switch_leg: "a" } });
     }
-    b.ok({ type: "create_service_link", linkId: "power", sourceId: "panel", positions: [1], members: ["f1", "f2", "f3"].map(elementId => ({ elementId })) });
+    const members = ["f1", "f2", "f3"];
+    if (withSwitches) {
+      b.ok({ type: "set_parameters", id: "sw", scope: "type", values: { voltage: 277 } });
+      b.ok({ type: "place_part", partId: "sw2", typeId: "builtin:switch-dimmer@1", levelId: "lvl-1", position: { x: 6000, y: 0 }, values: { switch_leg: "b" } });
+      b.ok({ type: "set_parameters", id: "f3", scope: "instance", values: { switch_leg: "b" } });
+      members.push("sw", "sw2");
+    }
+    b.ok({ type: "create_service_link", linkId: "power", sourceId: "panel", positions: [1], members: members.map(elementId => ({ elementId })) });
     plan(b, {});
     return b.head;
   }
+
+  it.each(["arcs", "orthogonal", "chamfered"] as const)("joins powered switches with %s and reaches each light by its leg alone", style => {
+    const m = row(true);
+    const shown = shownParts(m);
+    const v = { ...view(m), props: { ...view(m).props, circuitGraphics: { style } } };
+    const branches = deriveCircuitGraphics(m, v, shown, SCALE);
+    expect(branches[0]?.joins).toEqual([["sw", "sw2"]]);
+    expect(branches[0]?.homeRun?.memberId).toBe("sw");
+    expect(branches.slice(1).map(g => g.joins)).toEqual([[["sw", "f1"], ["f1", "f2"]], [["sw2", "f3"]]]);
+    const picked = circuitJoinsOnPaper(m, v, shown, SCALE, p => p);
+    expect(picked.filter(j => j.linkId === "power").map(j => [j.a, j.b])).toEqual([["sw", "sw2"]]);
+    expect(m.elements.power).toMatchObject({ members: expect.arrayContaining(["sw", "sw2", "f1", "f2", "f3"].map(elementId => expect.objectContaining({ elementId }))) });
+  });
+
+  it("preserves other loads, power-only views, number tags and a manually pinned home run", () => {
+    const m = row(true);
+    const shown = shownParts(m);
+    const v = view(m);
+    const branch = (circuitGraphics: CircuitGraphicsProps) => deriveCircuitGraphics(m, { ...v, props: { ...v.props, circuitGraphics } }, shown, SCALE)[0]!;
+    expect(branch({ showSwitchedFixturePower: true }).joins).toHaveLength(4);
+    expect(branch({ switchLegs: false }).joins).toHaveLength(4);
+    expect(branch({ style: "numbers" }).numbers).toHaveLength(5);
+    const pinned = branch({ hints: { power: { homeRun: { memberId: "f2", tipOffset: { x: 0, y: 900 } } } } });
+    expect(pinned.homeRun).toMatchObject({ memberId: "f2", tip: { x: 2000, y: 900 } });
+    expect(pinned.joins).toEqual([["sw", "sw2"]]);
+    shown.delete("sw");
+    expect(new Set(branch({}).joins.flat())).toEqual(new Set(["f1", "f2", "sw2"]));
+    expect(branch({}).homeRun?.memberId).toBe("sw2");
+    const f3 = shown.get("f3")!;
+    shown.set("f3", { ...f3, values: { ...f3.values, emergency_mode: "unswitched" } });
+    expect(branch({}).joins.flat()).toContain("f3");
+  });
+
+  it("shows home runs independently of both power lines and circuit numbers", () => {
+    const m = row(true);
+    const v = view(m);
+    const graphics = (settings: CircuitGraphicsProps) => deriveCircuitGraphics(m, {
+      ...v, props: { ...v.props, circuitGraphics: { showCircuits: false, ...settings } },
+    }, shownParts(m), SCALE);
+    for (const style of ["arcs", "numbers"] as const) {
+      const [branch, ...legs] = graphics({ style, homeRuns: true });
+      expect(branch).toMatchObject({ kind: "circuit", joins: [], paths: [], numbers: [], homeRun: { label: "H1-1" } });
+      expect(legs.map(g => g.kind)).toEqual(["switch_leg", "switch_leg"]);
+      expect(graphics({ style, homeRuns: false }).map(g => g.kind)).toEqual(["switch_leg", "switch_leg"]);
+      expect(graphics({ style }).map(g => g.kind)).toEqual(["switch_leg", "switch_leg"]);
+    }
+    expect(graphics({ style: "off", homeRuns: true })).toEqual([]);
+  });
+
+  it("requires a boolean and compatible peers before writing the switched fixture option", () => {
+    const b = lRoom();
+    plan(b, {});
+    const circuitGraphics = { showSwitchedFixturePower: true };
+    expect(circuitGraphicsSchema.safeParse({ showSwitchedFixturePower: "true" }).success).toBe(false);
+    const edit = { type: "set_view_properties", viewId: "v-e1", props: { circuitGraphics } } as const;
+    expect(withUpgradePolicy(() => false, () => b.refused(edit))).toMatch(/older/);
+    withUpgradePolicy(() => true, () => b.ok(edit));
+    expect(view(b.head).props?.circuitGraphics).toEqual(circuitGraphics);
+  });
 
   it("prints and picks the solid and dashed arcs independently at both drawing scales", () => {
     const m = row();

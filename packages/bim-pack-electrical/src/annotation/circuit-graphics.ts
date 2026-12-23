@@ -28,7 +28,7 @@ import { roundWireCorners } from "./wire-corners";
 import { categoryLook } from "@permitzip/bim-kernel/categories";
 import { DEFAULT_TYP_LABEL_TEMPLATE, typLabelFrom, typLabelTemplateOf } from "../catalog/drafting-standard";
 import { distributionKindOf, distributionOf, distributionSupplyLink, electricalConnectorOf } from "../connections/systems";
-import { readControlProtocol, readSwitchLeg } from "../controls/values";
+import { readControlEmergencyMode, readControlProtocol, readSwitchLeg } from "../controls/values";
 import {
   HASH_MARK_LOCATIONS,
   HASH_MARK_STYLES,
@@ -83,6 +83,7 @@ export interface ResolvedCircuitGraphics {
   readonly style: CircuitGraphicStyle;
   readonly chamferRadiusMm?: number;
   readonly showCircuits: boolean;
+  readonly showSwitchedFixturePower: boolean;
   readonly homeRuns: boolean;
   readonly switchLegs: boolean;
   readonly switchLegLabels: boolean;
@@ -110,7 +111,8 @@ export function resolveCircuitGraphics(view: ViewElement): ResolvedCircuitGraphi
     ...(style === "chamfered" && p.chamferRadiusMm !== undefined && Number.isFinite(p.chamferRadiusMm) && p.chamferRadiusMm > 0
       ? { chamferRadiusMm: p.chamferRadiusMm } : {}),
     showCircuits: p.showCircuits ?? true,
-    homeRuns: p.homeRuns ?? true,
+    showSwitchedFixturePower: p.showSwitchedFixturePower === true,
+    homeRuns: p.homeRuns ?? p.showCircuits ?? true,
     switchLegs: p.switchLegs ?? true,
     switchLegLabels: p.switchLegLabels ?? true,
     allCopies: p.allCopies ?? false,
@@ -1215,14 +1217,38 @@ export function upstreamLinkOfPart(model: Pick<ModelState, "elements">, partId: 
 
 /** The circuit drawing for one link in model mm, or null when none of its members is shown. */
 function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<string, PartInstance>, settings: ResolvedCircuitGraphics, scale: number, typ: boolean, drawn: DrawnRuns, detail: DetailLevel = "medium", symbolScale = 1): CircuitGraphic | null {
-  const nodes: Node[] = [];
-  for (const m of link.members) {
-    const part = shown.get(m.elementId);
-    if (part) nodes.push(nodeOf(model, part, m.connector, scale, detail, symbolScale));
-  }
-  if (nodes.length === 0) return null;
   const hint = settings.hints[link.id];
   const hrHint = hint?.homeRun;
+  // A control on another branch (or outside the view) cannot replace a visible feed.
+  // Index only this branch's visible wall controls, using the same leg reader as the dashed paths.
+  const stations = new Map<string, string>();
+  if (settings.switchLegs && !settings.showSwitchedFixturePower && settings.style !== "numbers") {
+    for (const m of link.members) {
+      const part = shown.get(m.elementId);
+      if (!part || !legOf(part) || !isControlDevice(model, part)) continue;
+      const type = model.elements[part.typeId];
+      if (type?.kind === "part_type" && isWallFaceMountable(type.definition)) stations.set(part.id, legOf(part));
+    }
+  }
+  const legs = new Set(stations.values());
+  const switched = new Set<string>();
+  const nodes: Node[] = [];
+  let pinned: Node | undefined;
+  for (const m of link.members) {
+    const part = shown.get(m.elementId);
+    if (!part) continue;
+    const leg = legs.size ? legOf(part) : "";
+    const type = model.elements[part.typeId];
+    if (legs.has(leg) && type?.kind === "part_type" && type.definition.category === "lighting_fixture" &&
+        m.connector !== "unswitched" && readControlEmergencyMode(part, type) !== "unswitched") {
+      switched.add(leg);
+      // Honor a manually placed arrow without reintroducing solid spans to that fixture.
+      if (hrHint?.memberId === part.id) pinned = nodeOf(model, part, m.connector, scale, detail, symbolScale);
+      continue;
+    }
+    nodes.push(nodeOf(model, part, m.connector, scale, detail, symbolScale));
+  }
+  if (nodes.length === 0) return null;
   const rawSource = model.elements[link.source.elementId];
   // When a branch link is fed from a local disconnect switch (e.g. HP-1-1,3,5 -> SD-RTU-1 -> RTU-1),
   // connect equipment -> disconnect with a real branch wire and draw the home-run arrow OUT OF the
@@ -1243,10 +1269,13 @@ function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<st
       nodes.push(discNode);
     }
   }
-  let home = (hrHint?.memberId ? nodes.find((n) => n.id === hrHint.memberId) : undefined) ?? discNode ?? nodes[0]!;
-  if (!hrHint?.memberId && !discNode && sourceAt) {
-    for (const n of nodes) if (dist(n.part.position, sourceAt) < dist(home.part.position, sourceAt)) home = n;
+  const roots = switched.size ? nodes.filter(n => switched.has(stations.get(n.id) ?? "")) : nodes;
+  const explicit = hrHint?.memberId ? nodes.find(n => n.id === hrHint.memberId) : undefined;
+  let root = explicit ?? discNode ?? roots[0]!;
+  if (!explicit && !discNode && sourceAt) {
+    for (const n of roots) if (dist(n.part.position, sourceAt) < dist(root.part.position, sourceAt)) root = n;
   }
+  const home = pinned ?? root;
   const paths: Vec2[][] = [];
   const joins: Array<[string, string]> = [];
   const name = serviceLinkName(model.elements, effectiveLink);
@@ -1322,8 +1351,8 @@ function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<st
     };
     drawn.add(hrPath);
   }
-  if (settings.style === "arcs" || settings.style === "orthogonal" || settings.style === "chamfered") {
-    for (const [a, b] of joinPairs(settings.style, home, nodes.filter((n) => n !== home))) {
+  if (settings.showCircuits && (settings.style === "arcs" || settings.style === "orthogonal" || settings.style === "chamfered")) {
+    for (const [a, b] of joinPairs(settings.style, root, nodes.filter((n) => n !== root))) {
       const k = bendKey(a.id, b.id);
       const path = joinPath(settings.style, a, b, spanWaypoints(hint, a.id, b.id), hint?.flipArc?.[k] === true, drawn, scale, spanRadiusOverride(settings, hint, k) ?? settings.chamferRadiusMm);
       if (settings.style === "orthogonal" || settings.style === "chamfered") drawn.add(path);
@@ -1332,7 +1361,7 @@ function linkGraphic(model: ModelState, link: ServiceLink, shown: ReadonlyMap<st
     }
   }
   const numbers =
-    settings.style === "numbers" && link.source.positions.length > 0
+    settings.showCircuits && settings.style === "numbers" && link.source.positions.length > 0
       ? nodes.map((n) => {
           const r = n.outline.reduce((m, o) => Math.max(m, o.kind === "circle" ? o.r + dist(o.c, n.point) : Math.max(dist(o.a, n.point), dist(o.b, n.point))), 0);
           const off = r + 1.2 * scale;
@@ -1538,7 +1567,7 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   const symbolScale = view.props?.symbolScale ?? 1;
   // Every circuit on the plan shares one index, so a second circuit's square run steps beside the first's.
   const drawn = new DrawnRuns(RUN_CELL_MM * scale, (SQUARE_RUN_OFFSET_MM / 2) * scale);
-  if (settings.showCircuits) {
+  if (settings.showCircuits || settings.homeRuns) {
     for (const link of [...links.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
       // A circuit wholly inside one typical repeats with it.
       const groups = new Set(link.members.map((m) => model.elements[m.elementId]?.groupId));
