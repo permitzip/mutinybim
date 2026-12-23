@@ -1800,6 +1800,7 @@ export type PlanVisibilityReason =
   | "another discipline's run, left out of this discipline's plan"
   | "its category is hidden in this view"
   | "outside the view range"
+  | "above the cut plane"
   | "hidden by a group, phase or hidden-element setting";
 
 export interface PlanVisibilityElement {
