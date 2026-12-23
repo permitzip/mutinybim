@@ -5634,9 +5634,9 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
           )}
           {gameWalking && !showDrawing && !planOpen && (
             <div
-              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[95%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 whitespace-nowrap rounded-xl border bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-md backdrop-blur-sm"
+              className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[95%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/95 px-3.5 py-1.5 text-xs text-foreground shadow-md backdrop-blur-sm"
               data-testid="walk-controls-hud"
-              style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2) } : undefined}
+              style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
               <span><strong>WASD / Arrows</strong> Move</span>
               <span><strong>Move pointer or swipe</strong> Look</span>

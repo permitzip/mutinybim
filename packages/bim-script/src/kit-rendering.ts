@@ -2060,7 +2060,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
           throw new ScriptRunError(path + " requires 2 to 32 checkpoints.");
         }
         assertKnownOptions(course, COURSE_OPTIONS, path);
-        const checkpoints = course.checkpoints.map((point, i) => {
+        const checkpoints = course.checkpoints.map((point: CourseSpec["checkpoints"][number], i) => {
           const at = path + " checkpoint " + (i + 1);
           if (!point || !Array.isArray(point.offset) || point.offset.length !== 2) {
             throw new ScriptRunError(at + " needs an [east, north] offset.");
