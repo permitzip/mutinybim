@@ -94,7 +94,7 @@ export interface CompiledVentilation {
   readonly peopleCo2M3PerSPerW: number;
   readonly contaminant: { readonly name: string; readonly outdoorPpm: number; readonly limitPpm: number | null } | null;
   readonly timestepsPerHour: number;
-  readonly rooms: readonly { readonly spaceId: ElementId; readonly zoneName: string; readonly label: string; readonly airLoopName: string | null }[];
+  readonly rooms: readonly { readonly spaceId: ElementId; readonly zoneName: string; readonly label: string; readonly airLoopName: string | null; /** The run puts people in it, so it must report how many. */ readonly hasPeople: boolean }[];
   readonly units: readonly CompiledUnitVentilation[];
   /** False for a weather-file run: the control runs, but its series are too long to send back. */
   readonly reported: boolean;
@@ -505,7 +505,8 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
 
   // ---- What the run reports.
   const loopOf = new Map(loops.flatMap((l) => l.servedZoneNames.map((z) => [z, l.name] as const)));
-  const rooms = [...zoneNameToSpaceId].map(([zoneName, spaceId]) => ({ spaceId, zoneName, label: labelOf(spaceId), airLoopName: loopOf.get(zoneName) ?? null }));
+  const peopled = new Set(Object.values(people).map((p) => p.zone_or_zonelist_or_space_or_spacelist_name));
+  const rooms = [...zoneNameToSpaceId].map(([zoneName, spaceId]) => ({ spaceId, zoneName, label: labelOf(spaceId), airLoopName: loopOf.get(zoneName) ?? null, hasPeople: peopled.has(zoneName) }));
   if (!input.weatherFileRun) {
     const pair = (key: string, variable: string): readonly [string, string] => [key, variable];
     const series = [

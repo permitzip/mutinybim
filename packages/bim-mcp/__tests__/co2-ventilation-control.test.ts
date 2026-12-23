@@ -11,7 +11,7 @@ import { createShowcaseDemoModel, SHOWCASE_CO2_RUN } from "@permitzip/bim-first-
 import { asElementId, evaluateFigure, type ModelState, type PartTypeElement } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import {
-  AnalyticalDesignDaySolver, compileModelToEpJson, savedVentilation, UNIT_VENTILATION_CHART_ID, validateEpJsonDocument, VentilationControlRefusal,
+  AnalyticalDesignDaySolver, compileModelToEpJson, savedVentilation, UNIT_VENTILATION_CHART_ID, readVentilationResult, validateEpJsonDocument, VentilationControlRefusal, ventilationCommands,
   type UnitVentilationControlInput, type VentilationRunOptions,
 } from "@permitzip/bim-pack-thermal";
 import { KIT_EXAMPLE_SOURCES, parts, RUNNER_CONTRACT } from "@permitzip/bim-script";
@@ -146,6 +146,48 @@ describe("CO2 and outdoor airflow control", () => {
     const quick = await new AnalyticalDesignDaySolver().solve({ model, compileOptions: { ventilation: { outdoorCo2Ppm: 420 } } });
     expect(quick.warnings.join(" ")).toMatch(/quick estimate does not simulate CO2/);
     expect(quick.ventilation).toBeUndefined();
+  });
+
+  it("doesn't count hours short of a need it can't know", () => {
+    const { ventilation: compiled, epJson } = compile({ co2LimitPpm: 1000 });
+    if (!compiled) throw new Error("no ventilation");
+    const asked = Object.values((epJson as Doc)["Output:Variable"] ?? {}).map((o) => [String(o.key_value), String(o.variable_name)] as const);
+    const peopled = compiled.rooms.filter((r) => r.hasPeople);
+    const [first] = peopled;
+    if (!first) throw new Error("no room has people");
+    /** An output file of four one-hour steps. Each room has 10 people and the unit brings in almost nothing. */
+    const eso = (people: (zone: string, step: number) => string | null): string => {
+      const series = asked.filter(([key, name]) => name !== "Zone People Occupant Count" || people(key, 0) !== null);
+      const value = (key: string, name: string, step: number): string => (/Occupant/.test(name) ? (people(key, step) ?? "") : /CO2/.test(name) ? "700" : /Limiting/.test(name) ? "1" : "0.001");
+      return [
+        ...series.map(([key, name], n) => `${n + 7},1,${key},${name} [] !TimeStep`), "End of Data Dictionary", "1,SUMMER-0.4-DB,40.00,-75.00,-5.00,10.00",
+        ...[1, 2, 3, 4].flatMap((h) => [`2,1,7,21,0,${h},0.00,60.00,SummerDesignDay`, ...series.map(([key, name], n) => `${n + 7},${value(key, name, h)}`)]),
+        "End of Data", "",
+      ].join("\n");
+    };
+    const read = (people: Parameters<typeof eso>[0]) => {
+      const result = readVentilationResult(compiled, eso(people));
+      if (!result) throw new Error("no result");
+      return { result, unit: result.units[0], room: result.rooms.find((r) => r.spaceId === first.spaceId) };
+    };
+    const whole = read(() => "10");
+    expect(whole.unit?.required).toMatchObject({ hoursShort: 4 });
+    expect(whole.room?.mostPeople).toBe(10);
+    // One step without a number, then no count at all: neither is a room with nobody in it.
+    for (const people of [(zone: string, h: number) => (zone === first.zoneName && h === 3 ? "" : "10"), (zone: string) => (zone === first.zoneName ? null : "10")]) {
+      const { result, unit, room } = read(people);
+      expect(unit?.required).toBeNull();
+      expect(unit?.reason).toContain(`no whole occupant count for ${first.label}`);
+      expect(unit?.hours.every((h) => h.requiredM3PerS === null)).toBe(true);
+      expect(room).toMatchObject({ mostPeople: null, co2: { peakPpm: 700 }, reason: expect.stringMatching(/Occupant Count/) });
+      const saved = ventilationCommands(model, { status: "succeeded", engineVersion: "26.1.0", watchedElementIds: [], ventilation: result }, { ranAt: "2026-01-01T00:00:00.000Z" });
+      const values = saved.flatMap((c) => (c.type === "save_analysis_result" ? c.values : []));
+      expect(values.find((v) => v.quantity === "hours_short")).toMatchObject({ value: null, reason: expect.stringMatching(/occupant count/) });
+      expect(values.filter((v) => v.quantity === "people_most" && v.value === null)).toHaveLength(1);
+    }
+    // A room the run puts nobody in reports no count, and has none.
+    const empty = { ...compiled, rooms: compiled.rooms.map((r) => ({ ...r, hasPeople: false })) };
+    expect(readVentilationResult(empty, eso(() => null))?.rooms.every((r) => r.mostPeople === 0)).toBe(true);
   });
 
   it("checks what a script puts on a unit type", () => {

@@ -21,7 +21,7 @@ export interface ContaminantPeak {
 /** One hour, by its end ("07/21 15:00"). Values are the hour's averages. */
 export interface VentilationRoomHour {
   readonly at: string;
-  readonly people: number;
+  readonly people: number | null;
   readonly co2Ppm: number | null;
   readonly contaminantPpm?: number;
 }
@@ -30,7 +30,7 @@ export interface VentilationRoomResult {
   readonly spaceId: ElementId;
   readonly label: string;
   readonly designDay: string;
-  readonly mostPeople: number;
+  readonly mostPeople: number | null;
   readonly co2: ContaminantPeak | null;
   /** Present when the run has another contaminant. */
   readonly contaminant?: ContaminantPeak | null;
@@ -60,7 +60,7 @@ export interface VentilationUnitResult {
   readonly designDay: string;
   /** While it brings in any: hours without are in `hoursSetBy.noOutdoorAir`. */
   readonly outdoorAir: { readonly leastM3PerS: number; readonly mostM3PerS: number; readonly meanM3PerS: number };
-  /** Against Σ (Rp·people + Ra·area) / Ez of its rooms, while anyone is in them. Null when a room has no rates. */
+  /** Against Σ (Rp·people + Ra·area) / Ez of its rooms, while anyone is in them. Null when a room has no rates, or its occupant count can't be read. */
   readonly required: {
     readonly mostM3PerS: number;
     readonly hoursShort: number;
@@ -165,10 +165,11 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
       lost.add(r.zoneName);
       co2 = null;
     }
-    // EnergyPlus reports no occupant count for a room without people.
-    const people = eso.get(r.zoneName, VENTILATION_VARIABLES.people);
+    // EnergyPlus reports no occupant count for a room without people. A count missing from a room with them is unknown, not zero.
+    const counted = r.hasPeople ? read(r.zoneName, VENTILATION_VARIABLES.people, problems) : null;
+    const people = counted ? (i: number): number => counted[i] ?? 0 : r.hasPeople ? null : (): number => 0;
     return [r.zoneName, {
-      room: r, co2, people: "values" in people ? people.values : null, problems,
+      room: r, co2, people, problems,
       other: contaminant && !lost.has(r.zoneName) ? read(r.zoneName, VENTILATION_VARIABLES.roomContaminant, problems) : null,
     }] as const;
   }));
@@ -183,12 +184,12 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
     const reason = [...new Set(problems)].join(" ");
     return {
       spaceId: room.spaceId, label: room.label, designDay: d.name,
-      mostPeople: round(people ? Math.max(...at.map((i) => people[i] ?? 0)) : 0, 2),
+      mostPeople: people ? round(Math.max(...at.map(people)), 2) : null,
       co2: peak(co2, co2LimitPpm),
       ...(contaminant ? { contaminant: peak(other, contaminant.limitPpm) } : {}),
       hours: hourGroups(d).map((group) => ({
         at: labelAt(group.at(-1) ?? d.from),
-        people: round(people ? mean(group, (i) => people[i] ?? 0) : 0, 2),
+        people: people ? round(mean(group, people), 2) : null,
         co2Ppm: co2 ? round(mean(group, (i) => co2[i] ?? 0), 1) : null,
         ...(other ? { contaminantPpm: round(mean(group, (i) => other[i] ?? 0), 4) } : {}),
       })),
@@ -205,8 +206,11 @@ export function readVentilationResult(compiled: CompiledVentilation | undefined,
     const served = u.rooms.flatMap((r) => { const s = roomSeries.get(r.zoneName); return s ? [{ ...s, rates: r }] : []; });
     const zones = compiled.rooms.filter((r) => r.airLoopName === u.airLoopName).flatMap((r) => roomSeries.get(r.zoneName) ?? []);
     const whole = zones.length > 0 && zones.every((z) => z.co2 !== null);
-    const required = u.areaFloorM3PerS === null || served.length === 0 ? null : (i: number): number => served.reduce((a, s) => a + s.rates.perPersonM3PerS * (s.people?.[i] ?? 0) + s.rates.areaM3PerS, 0);
-    const occupied = (i: number): boolean => zones.some((s) => (s.people?.[i] ?? 0) > 0);
+    const uncounted = zones.filter((z) => z.people === null).map((z) => z.room.label);
+    if (uncounted.length > 0) problems.push(`The run has no whole occupant count for ${uncounted.join(", ")}, so what the rooms need and the hours short of it aren't known.`);
+    else if (u.areaFloorM3PerS === null) problems.push("A room this unit serves has no outdoor air rates.");
+    const required = uncounted.length > 0 || u.areaFloorM3PerS === null || served.length === 0 ? null : (i: number): number => served.reduce((a, s) => a + s.rates.perPersonM3PerS * (s.people?.(i) ?? 0) + s.rates.areaM3PerS, 0);
+    const occupied = (i: number): boolean => zones.some((s) => (s.people?.(i) ?? 0) > 0);
     const worstRoom = (i: number): (typeof zones)[number] | undefined => zones.reduce<(typeof zones)[number] | undefined>((a, z) => (a && (a.co2?.[i] ?? 0) >= (z.co2?.[i] ?? 0) ? a : z), undefined);
     const roomSensors = u.sensorZoneNames.flatMap((z) => roomSeries.get(z) ?? []);
     const reads = !whole ? null : roomSensors.length > 0 ? (i: number): number => Math.max(...roomSensors.map((s) => s.co2?.[i] ?? 0)) : returned ? (i: number): number => returned[i] ?? 0 : null;

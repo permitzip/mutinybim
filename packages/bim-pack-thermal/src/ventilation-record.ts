@@ -46,16 +46,15 @@ function dayNames(days: readonly string[]): ReadonlyMap<string, string> {
 const unique = (items: readonly string[]): readonly string[] => [...new Set(items)];
 
 function unitValues(u: VentilationUnitResult, mode: string): readonly AnalysisValue[] {
-  const why = u.reason ?? "Not reported.";
-  const v = (key: string, quantity: string, value: number | null, unit: string, reason = why): AnalysisValue => ({ key, mode, quantity, value, unit, ...(value === null ? { reason: reason.slice(0, 400) } : {}) });
-  const noRates = "A room this unit serves has no outdoor air rates.";
-  const day = (quantity: string, value: number | null, unit: string, reason?: string): AnalysisValue => v(SUMMARY_KEY, quantity, value, unit, reason);
+  const why = (u.reason ?? "Not reported.").slice(0, 400);
+  const v = (key: string, quantity: string, value: number | null, unit: string): AnalysisValue => ({ key, mode, quantity, value, unit, ...(value === null ? { reason: why } : {}) });
+  const day = (quantity: string, value: number | null, unit: string): AnalysisValue => v(SUMMARY_KEY, quantity, value, unit);
   return [
     day("outdoor_air_least", u.outdoorAir.leastM3PerS, "m3/s"),
     day("outdoor_air_most", u.outdoorAir.mostM3PerS, "m3/s"),
     day("outdoor_air_mean", u.outdoorAir.meanM3PerS, "m3/s"),
-    day("required_most", u.required?.mostM3PerS ?? null, "m3/s", noRates),
-    day("hours_short", u.required?.hoursShort ?? null, "h", noRates),
+    day("required_most", u.required?.mostM3PerS ?? null, "m3/s"),
+    day("hours_short", u.required?.hoursShort ?? null, "h"),
     day("hours_at_minimum", u.hoursSetBy.minimum, "h"),
     day("hours_free_cooling", u.hoursSetBy.freeCooling, "h"),
     day("hours_exhaust", u.hoursSetBy.exhaust, "h"),
@@ -87,7 +86,7 @@ function roomValues(r: VentilationRoomResult, mode: string): readonly AnalysisVa
     ...peak("co2", r.co2),
     ...(r.contaminant === undefined ? [] : peak("contaminant", r.contaminant)),
     ...r.hours.flatMap((h, i) => [
-      v(hourKey(i + 1), "people", h.people, "persons"),
+      ...(h.people === null ? [] : [v(hourKey(i + 1), "people", h.people, "persons")]),
       ...(h.co2Ppm === null ? [] : [v(hourKey(i + 1), "co2", h.co2Ppm, "ppm")]),
       ...(h.contaminantPpm === undefined ? [] : [v(hourKey(i + 1), "contaminant", h.contaminantPpm, "ppm")]),
     ]),
