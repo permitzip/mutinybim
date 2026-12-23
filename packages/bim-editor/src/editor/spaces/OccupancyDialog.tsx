@@ -115,8 +115,8 @@ function OccupancyForm({ occupancy: o, editReason, submit, onClose }: Pick<Props
           <FieldLabel htmlFor="occupancy-reference">Reference</FieldLabel>
           <Input id="occupancy-reference" maxLength={300} placeholder="Letter, seating plan or study" value={draft.reference} disabled={disabled} onChange={(e) => set({ reference: e.target.value })} />
         </Field>
-        <div className="grid grid-cols-3 gap-3">
-          <Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field className="col-span-2">
             <FieldLabel htmlFor="occupancy-approval">Approval</FieldLabel>
             <Select value={draft.approval} disabled={disabled} onValueChange={(v) => set({ approval: OCCUPANTS_APPROVAL_STATUSES.find((s) => s === v) ?? draft.approval })}>
               <SelectTrigger id="occupancy-approval">

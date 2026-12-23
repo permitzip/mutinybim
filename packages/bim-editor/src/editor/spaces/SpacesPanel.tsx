@@ -562,7 +562,7 @@ export function SpacesPanel(props: Props) {
                   </TableCell>
                   <TableCell className="text-right">
                     <Input
-                      className="h-7 w-16 text-right tabular-nums"
+                      className="ml-auto h-7 w-16 text-right tabular-nums"
                       key={`${r.id}:${r.occupants ?? ''}`}
                       defaultValue={r.occupants ?? ''}
                       placeholder={r.useName ? '' : 'Pick a use'}
@@ -583,7 +583,7 @@ export function SpacesPanel(props: Props) {
                     <Button
                       variant="link"
                       size="sm"
-                      className="h-auto whitespace-nowrap p-0 text-xs"
+                      className="ml-auto block h-auto whitespace-nowrap p-0 text-xs text-foreground underline"
                       aria-label={`Table count and justification for ${r.label}: ${tableCountText(r)}`}
                       title={r.occupancy?.statement}
                       data-testid="spaces-occupancy"
