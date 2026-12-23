@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ColliderSpatialIndex } from "./collider-index";
+import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { isInstancedMesh } from "./scene-objects";
 import { walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -453,7 +453,7 @@ export class GameWalkController {
     const distance = direction.length();
     if (!distance || distance > 3) return;
     const ray = new THREE.Raycaster(origin, direction.normalize(), 0, distance);
-    return ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0];
+    return interactionHit(ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0]);
   }
 
   /** Mark static collider geometry stale so the 2D spatial hash rebuilds lazily on the next step. */

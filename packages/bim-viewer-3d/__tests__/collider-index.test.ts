@@ -142,3 +142,26 @@ describe("walk colliders", () => {
     walk.stop();
   });
 });
+
+it("identifies the specific wall control reached in an instanced batch without reaching through walls", () => {
+  const switches = new THREE.InstancedMesh(new THREE.BoxGeometry(.12, .12, .04), material, 2);
+  switches.setMatrixAt(0, new THREE.Matrix4().makeTranslation(-.4, 1.65, -1));
+  switches.setMatrixAt(1, new THREE.Matrix4().makeTranslation(.4, 1.65, -1));
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(3, 3, .06), material);
+  wall.position.set(0, 1.5, -.5);
+  wall.visible = false;
+  const walk = new GameWalkController();
+  const eye = new THREE.PerspectiveCamera();
+  eye.position.y = 1.65;
+  walk.start(eye, null, () => [switches, wall]);
+  try {
+    const point = new THREE.Vector3(.4, 1.65, -1);
+    const second = walk.reachHit(point);
+    expect(second?.object === switches).toBe(true);
+    expect(second?.instanceId).toBe(1);
+    expect(walk.reachHit(new THREE.Vector3(-.4, 1.65, -1))?.instanceId).toBe(0);
+    wall.visible = true;
+    walk.invalidateColliders();
+    expect(walk.reachHit(point)?.object === wall).toBe(true);
+  } finally { walk.stop(); }
+});
