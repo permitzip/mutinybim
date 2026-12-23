@@ -7,7 +7,7 @@
  * of time is stopped with no partial count.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
@@ -115,11 +115,12 @@ export default kit.defineScript({ kind: "report", reads: { all: true }, paramete
 
 it("without the engine the script still answers, and each finding says it is approximate", async () => {
   const broken = join(dir, "broken", "script-child.cjs");
-  const text = readFileSync(childFile, "utf8");
+  const text = readFileSync(`${childFile}.bundle`, "utf8");
   // The base64 of a WebAssembly file's first bytes ("\0asm", version 1).
   expect(text.split("AGFzbQEAAAA").length).toBe(2);
   mkdirSync(join(dir, "broken"));
-  writeFileSync(broken, text.replace("AGFzbQEAAAA", "AAAAAAAAAAA"));
+  copyFileSync(childFile, broken);
+  writeFileSync(`${broken}.bundle`, text.replace("AGFzbQEAAAA", "AAAAAAAAAAA"));
   expect(hardClashes(reportOf(await run(READ_CLASHES, broken))[0]?.value)).toEqual(WITHOUT_ENGINE);
 }, 60_000);
 
