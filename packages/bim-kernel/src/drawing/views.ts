@@ -1292,6 +1292,7 @@ function drawPlan(
       continue;
     }
     if (body) bodies.push(el);
+    if (aboveCut?.(el)) continue;
     if (ownerNotLoaded(el)) {
       drawStoredOutline(el, lineToned("halftone"));
       continue;
