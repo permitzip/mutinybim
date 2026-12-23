@@ -2260,8 +2260,8 @@ export default defineScript({
   },
   {
     name: "building.setMaterial",
-    summary: "Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it.",
-    signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void",
+    summary: "Assign a registered material id (`building.materials()`) to one or more elements so both 2D plan poché and 3D textures reflect it, or take it off with null.",
+    signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void",
     example: layout(`${WALLS}\n    building.setMaterial(ctx, walls.element(1), "architecture.brick_red");`),
     topics: ["material", "color", "texture", "poche", "wall", "architecture"],
   },
@@ -5994,10 +5994,11 @@ export default defineScript({
   },
   {
     name: "rendering.setMaterial",
-    summary: "Validates a registered material id and assigns `values[\"material.id\"]` on any number of elements (sent 500 ids per edit).",
-    signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string): void",
+    summary: "Validates a registered material id and assigns `values[\"material.id\"]` on any number of elements (sent 500 ids per edit), or takes it off with null. Pipe and duct work as walls do: paint the straights and each elbow, tee, reducer or cap between straights of one finish follows them in 3D, stills and exports. Give a fitting its own only to make it differ. See the fitting-finish example.",
+    signature: "setMaterial(ctx: ScriptContext, elementIds: string | readonly string[], materialId: string | null): void",
     example: layout(`    const lv = building.level(ctx, { name: "Level 1", elevation: units.m(0) });\n    const w = building.wall(ctx, { level: lv, from: { x: units.m(0), y: units.m(0) }, to: { x: units.m(6), y: units.m(0) }, height: units.m(3), thickness: units.mm(200) });\n    rendering.setMaterial(ctx, w, "architecture.plaster_warm");`, "{ levels: true }"),
-    topics: ["rendering", "material", "assign", "finish", "pbr", "water", "pool water"],
+    topics: ["rendering", "material", "assign", "finish", "pbr", "water", "pool water", "pipe", "duct", "fitting", "elbow", "pvc", "galvanized"],
+    searchPhrases: ["set the finish of a pipe fitting", "make a duct elbow galvanized", "white PVC pipe and elbows", "clear a material from an element"],
   },
   {
     name: "rendering.setLayerSet",
