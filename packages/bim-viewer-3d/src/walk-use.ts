@@ -8,15 +8,13 @@ import { WalkHands } from "./walk-hands";
 import { WalkThermostat } from "./walk-thermostat";
 import type { WalkDoor } from "./walk-door";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
-import { NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
+import { nearestWalkPoint, NOTICE_M, WalkMarkers, WalkNear, type WalkUsable } from "./walk-near";
 
 export interface WalkTarget extends WalkUsable {
   id: ElementId;
   /** A "part" is used through its own interactions (`WalkParts`); here it only gets its marker. */
   kind: "thermostat" | "door" | "part";
   mark: string;
-  /** How far off its middle a walker may look and still mean it (m). */
-  aim?: number;
   /** Whether another element is this one's own frame or hardware, so it is never in the way of it. */
   owns?: (solids: readonly Solid[]) => boolean;
   open?: () => { door: WalkDoor; restore: () => void } | null;
@@ -39,24 +37,45 @@ export interface WalkParts {
 
 const REACH = 2.4;
 
+type SightLine = (target: WalkTarget, at: THREE.Vector3) => boolean;
+
+// Look across the real width of a wide door. Keep both the reach limit and the
+// occlusion ray on the aimed section, never the center behind a different wall.
+function aimedPoint(t: WalkTarget, eye: THREE.Vector3, forward: THREE.Vector3, out: THREE.Vector3) {
+  if (!t.span) return t.point;
+  const { along, half } = t.span;
+  const normal = out.set(-along.z, 0, along.x);
+  const speed = forward.dot(normal);
+  if (Math.abs(speed) < 1e-6) return;
+  const depth = (t.point.dot(normal) - eye.dot(normal)) / speed;
+  if (depth <= 0) return;
+  const across = out.subVectors(eye, t.point).addScaledVector(forward, depth).dot(along);
+  if (Math.abs(across) > half) return;
+  return out.copy(t.point).addScaledVector(along, across);
+}
+
 // Use a small aim tolerance for wall controls. Check occlusion only after narrowing
 // to nearby targets. Floors above and below must never share a control.
-export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.PerspectiveCamera, clear: (t: WalkTarget) => boolean) {
+export function findWalkTarget(targets: Iterable<WalkTarget>, camera: THREE.PerspectiveCamera, clear: SightLine, readyAt?: THREE.Vector3) {
   const forward = camera.getWorldDirection(new THREE.Vector3());
   const offset = new THREE.Vector3();
+  const aim = new THREE.Vector3();
   let score = Infinity;
   let best: WalkTarget | undefined;
   for (const t of targets) {
     if (t.kind === "part") continue;
-    offset.subVectors(t.point, camera.position);
+    const at = aimedPoint(t, camera.position, forward, aim);
+    if (!at) continue;
+    offset.subVectors(at, camera.position);
     const distance = offset.length();
     if (distance > REACH || Math.abs(offset.y) > 1.45) continue;
     const depth = forward.dot(offset);
     if (depth < .08) continue;
     const miss = offset.addScaledVector(forward, -depth).length();
-    if (miss > (t.aim ?? (t.kind === "door" ? .8 : .28))) continue;
+    if (miss > (t.kind === "door" ? .8 : .28)) continue;
     const cost = miss + distance * .08;
-    if (cost < score && t.visible() && clear(t)) {
+    if (cost < score && t.visible() && clear(t, at)) {
+      readyAt?.copy(at);
       best = t;
       score = cost;
     }
@@ -75,6 +94,8 @@ export class WalkUse {
   private target?: WalkTarget;
   /** The one thing the use key works now. */
   private ready?: string;
+  private readonly readyAt = new THREE.Vector3();
+  private readonly nearest = new THREE.Vector3();
   private sent = 0;
   private elapsed = 0;
   private cooldown = 0;
@@ -86,7 +107,7 @@ export class WalkUse {
     scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
     private canvas: HTMLCanvasElement,
-    private clear: (target: WalkTarget) => boolean,
+    private clear: SightLine,
     private report: (message: string) => void,
     private parts?: WalkParts,
   ) {
@@ -111,7 +132,7 @@ export class WalkUse {
 
   private focus() {
     const part = this.parts?.facing();
-    this.target = part ? undefined : findWalkTarget(this.targets.within(this.camera.position, REACH), this.camera, t => this.clear(t));
+    this.target = part ? undefined : findWalkTarget(this.targets.within(this.camera.position, REACH), this.camera, this.clear, this.readyAt);
     const t = this.target;
     this.ready = part?.partId ?? t?.id;
     const message = part ? `${part.action} · ${part.name}` : !t ? "" : t.kind === "door"
@@ -165,7 +186,7 @@ export class WalkUse {
     }
     const t = this.targets.get(action.id);
     if (!t || t.kind !== action.kind || !t.visible()) return;
-    if (eye.distanceTo(t.point) > REACH + .5 || Math.abs(eye.y - t.point.y) > 1.6) return;
+    if (eye.distanceTo(nearestWalkPoint(t, eye, this.nearest)) > REACH + .5 || Math.abs(eye.y - t.point.y) > 1.6) return;
     this.apply(t, action, false, 0);
   }
 
@@ -202,13 +223,17 @@ export class WalkUse {
       const eye = this.camera.position;
       this.markers.notice(this.targets.within(eye, NOTICE_M).filter(t => t.visible()), eye);
     }
-    this.markers.step(this.camera.position, this.ready);
+    this.markers.step(this.camera.position, this.ready, this.target?.span ? this.readyAt : undefined);
     for (const [id, m] of this.doors) {
       if (m.delay > 0) {
         m.delay -= dt;
         continue;
       }
-      if (m.goal === 0 && (this.targets.get(id)?.point.distanceTo(this.camera.position) ?? Infinity) < .72) continue;
+      if (!m.goal) {
+        const door = this.targets.get(id);
+        const eye = this.camera.position;
+        if (door && nearestWalkPoint(door, eye, this.nearest).distanceTo(eye) < .72) continue;
+      }
       if (m.goal !== m.fraction) {
         m.fraction = THREE.MathUtils.clamp(m.fraction + (m.goal ? dt : -dt) / .52, 0, 1);
         m.door.step(THREE.MathUtils.smoothstep(m.fraction, 0, 1));
@@ -269,7 +294,8 @@ export function walkTargets(
     // Asked again and again about the few things round the door, and a redraw gives each a new list.
     const owned = new WeakMap<readonly Solid[], boolean>();
     let active = false;
-    result.push({ id, kind: "door", mark: opening.mark, point, standoff: .25, aim: Math.max(.8, opening.width / 2000), visible: () => active || shown(id),
+    const span = opened.width > 1.6 ? { along: opened.along, half: opened.width / 2 } : undefined;
+    result.push({ id, kind: "door", mark: opening.mark, point, standoff: .25, span, visible: () => active || shown(id),
       owns(solids) {
         const known = owned.get(solids) ?? fitsOpening(opened, solids);
         owned.set(solids, known);

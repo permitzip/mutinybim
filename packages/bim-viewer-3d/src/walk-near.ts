@@ -11,23 +11,38 @@ export interface WalkUsable {
   readonly id: string;
   /** Its middle, at a height a person looks at. */
   readonly point: THREE.Vector3;
+  /** An extended control runs this far each way from the middle, on a horizontal unit axis. */
+  readonly span?: { readonly along: THREE.Vector3; readonly half: number };
   /** How far its marker stands off the middle, toward the walker, so its own body doesn't hide it (m). */
   readonly standoff: number;
   readonly visible: () => boolean;
 }
 
+/** The closest usable point on a finite opening. Leave small controls exactly where they were. */
+export function nearestWalkPoint(item: WalkUsable, eye: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const { point, span } = item;
+  if (!span) return point;
+  const offset = out.subVectors(eye, point).dot(span.along);
+  return out.copy(point).addScaledVector(span.along, THREE.MathUtils.clamp(offset, -span.half, span.half));
+}
+
 /** Usable things by plan cell, so looking around costs what is nearby and not what the model holds. */
 export class WalkNear<T extends WalkUsable> {
-  private readonly cells = new Map<string, T[]>();
+  // Group by half-width so one long opening doesn't enlarge every search or fill thousands of cells.
+  private readonly layers = new Map<number, Map<string, T[]>>();
   private readonly byId = new Map<string, T>();
 
   constructor(items: Iterable<T> = []) {
     for (const item of items) {
       this.byId.set(item.id, item);
-      const key = `${Math.floor(item.point.x / CELL_M)},${Math.floor(item.point.z / CELL_M)}`;
-      const cell = this.cells.get(key);
+      const radius = item.span ? Math.max(CELL_M, 2 ** Math.ceil(Math.log2(item.span.half))) : 0;
+      const size = radius || CELL_M;
+      let cells = this.layers.get(radius);
+      if (!cells) this.layers.set(radius, cells = new Map());
+      const key = `${Math.floor(item.point.x / size)},${Math.floor(item.point.z / size)}`;
+      const cell = cells.get(key);
       if (cell) cell.push(item);
-      else this.cells.set(key, [item]);
+      else cells.set(key, [item]);
     }
   }
 
@@ -37,11 +52,15 @@ export class WalkNear<T extends WalkUsable> {
 
   within(eye: THREE.Vector3, reach: number): T[] {
     const found: T[] = [];
-    if (this.byId.size === 0) return found;
-    for (let x = Math.floor((eye.x - reach) / CELL_M); x <= Math.floor((eye.x + reach) / CELL_M); x++) {
-      for (let z = Math.floor((eye.z - reach) / CELL_M); z <= Math.floor((eye.z + reach) / CELL_M); z++) {
-        for (const item of this.cells.get(`${x},${z}`) ?? []) {
-          if (item.point.distanceToSquared(eye) <= reach * reach) found.push(item);
+    const closest = new THREE.Vector3();
+    for (const [radius, cells] of this.layers) {
+      const size = radius || CELL_M;
+      const range = reach + radius;
+      for (let x = Math.floor((eye.x - range) / size); x <= Math.floor((eye.x + range) / size); x++) {
+        for (let z = Math.floor((eye.z - range) / size); z <= Math.floor((eye.z + range) / size); z++) {
+          for (const item of cells.get(`${x},${z}`) ?? []) {
+            if (nearestWalkPoint(item, eye, closest).distanceToSquared(eye) <= reach * reach) found.push(item);
+          }
         }
       }
     }
@@ -101,6 +120,7 @@ export class WalkMarkers {
   private readonly position = new THREE.BufferAttribute(new Float32Array(MAX_MARKERS * 3), 3);
   private readonly color = new THREE.BufferAttribute(new Float32Array(MAX_MARKERS * 4).fill(1), 4);
   private readonly at = new THREE.Vector3();
+  private readonly nearest = new THREE.Vector3();
   private items: readonly WalkUsable[] = [];
 
   constructor(scene: THREE.Scene, key = "E") {
@@ -129,17 +149,19 @@ export class WalkMarkers {
 
   /** What is close enough to notice now. */
   notice(items: readonly WalkUsable[], eye: THREE.Vector3): void {
+    const distance = (item: WalkUsable) => nearestWalkPoint(item, eye, this.nearest).distanceToSquared(eye);
     this.items = items.length <= MAX_MARKERS ? items
-      : [...items].sort((a, b) => a.point.distanceToSquared(eye) - b.point.distanceToSquared(eye)).slice(0, MAX_MARKERS);
+      : [...items].sort((a, b) => distance(a) - distance(b)).slice(0, MAX_MARKERS);
   }
 
   /** Follow the walker. `ready` is the one thing the key would use now. */
-  step(eye: THREE.Vector3, ready: string | undefined): void {
+  step(eye: THREE.Vector3, ready: string | undefined, readyAt?: THREE.Vector3): void {
     let count = 0;
     this.key.visible = false;
     for (const item of this.items) {
-      const distance = this.at.subVectors(eye, item.point).length();
-      this.at.multiplyScalar(Math.min(item.standoff / Math.max(distance, 0.01), 0.5)).add(item.point);
+      const point = item.id === ready && readyAt ? readyAt : nearestWalkPoint(item, eye, this.nearest);
+      const distance = this.at.subVectors(eye, point).length();
+      this.at.multiplyScalar(Math.min(item.standoff / Math.max(distance, 0.01), 0.5)).add(point);
       if (item.id === ready) {
         this.key.position.copy(this.at);
         this.key.visible = true;

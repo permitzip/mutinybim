@@ -51,3 +51,18 @@ test("dots come up as the walker gets close, and the one in reach shows its key 
   marks.dispose();
   expect(scene.children).toHaveLength(0);
 });
+
+test("finds a rotated opening past its center cell and places one marker at the reachable end", () => {
+  const door = { ...thing("wide", 0, 4.1), span: { along: new THREE.Vector3(0, 0, 1), half: 1.8288 } };
+  const near = new WalkNear([door]);
+  const at = new THREE.Vector3(.8, 1.65, 2.5);
+  expect(near.within(at, 1)).toEqual([door]);
+  expect(near.within(new THREE.Vector3(.8, 1.65, 1), 1)).toEqual([]);
+  expect(near.within(at, NOTICE_M)).toEqual([door]);
+  const marks = new WalkMarkers(new THREE.Scene());
+  marks.notice([door], at);
+  marks.step(at, door.id);
+  expect(marks.root.children[1]?.position.z).toBeCloseTo(2.5);
+  expect(door.point.z).toBe(4.1);
+  marks.dispose();
+});
