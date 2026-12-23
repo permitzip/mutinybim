@@ -9,7 +9,7 @@
  * circle of 128 corners, sent whole as one value longer than 400 characters. The trim schedule reads each sweep's length and section; the 3D
  * body is the kernel's mitred sweep.
  */
-import { buildSheetSceneFor, buildViewPickIndex, buildViewScene, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, pickAt, sheetProof, storedViewportOverhangs, visibleViewLevelElements, type ViewElement } from "@permitzip/bim-kernel";
+import { asElementId, buildSheetSceneFor, buildViewPickIndex, buildViewScene, evaluateScheduleV2, fieldProviderRegistry, sceneToSvg, pickAt, sheetProof, storedViewportOverhangs, visibleViewLevelElements, type ViewElement } from "@permitzip/bim-kernel";
 import { buildRowSet, validateScheduleDefinition } from "@permitzip/bim-kernel/schedules";
 import { SWEEP_KIND_ROW, SWEEP_SECTION_MAX_LENGTH, asRailing, asSweep, encodeRailingPath, encodeSweepPoints, railingClassParts, railingSpec, sweepLengthMm, sweepSectionSize } from "@permitzip/bim-pack-architecture";
 import { SWEEP_SECTION_MAX_CORNERS } from "@permitzip/bim-kernel";
@@ -31,7 +31,8 @@ it("draws A-1110 in its own group, hidden elsewhere, with every viewport on the 
 
 it("leaves the roof out of the floor plan cut under it, and draws it in the roof plan cut over it, on paper, in picking and in CAD", () => {
   const roofId = MEDITERRANEAN_IDS.roof;
-  const roofIn = (viewId: string) => {
+  const roofIn = (id: string) => {
+    const viewId = asElementId(id);
     const view = model.elements[viewId] as ViewElement;
     const printed = buildViewScene(model, viewId).scene.primitives.some((p) => p.kind === "text" && p.text === "4 in 12");
     expect(visibleViewLevelElements(model, view).some((e) => e.id === roofId)).toBe(printed);

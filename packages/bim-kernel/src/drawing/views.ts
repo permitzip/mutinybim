@@ -21,7 +21,6 @@ import { DOCUMENT_ZONE, documentIndex, viewContentItems, viewportAnchorSize } fr
 import { TEXT_WIDTH_PER_CHAR, effectiveCrop, rectCenter, viewWindow, windowPaperSize, type Rect } from "../crop";
 import {
   DEFAULT_ANNOTATION_CROP_OFFSET_MM,
-  DEFAULT_CUT_HEIGHT_MM,
   DEFAULT_RCP_CUT_HEIGHT_MM,
   DEFAULT_DETAIL_SCALE,
   DEFAULT_PLAN_SCALE,
