@@ -224,6 +224,35 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
 
   {
+    name: "structural.lateralSystem",
+    summary: "Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: \"asd\" | \"strength\", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule; rigid: line springs as stiff as their counted length, with torsion), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level, never computed), an optional eccentricity { ratio, source } for accidental torsion (rigid only, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type }] }; and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source } and wallDead { psf, source }. options: deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning, hold-down tension and chord compression, the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.",
+    topics: ["structural", "wood", "lateral", "shear wall", "braced wall line", "braced wall panel", "diaphragm", "flexible diaphragm", "rigid diaphragm", "torsion", "accidental torsion", "collector", "drag strut", "chord", "overturning", "hold-down", "uplift", "anchor bolt", "sill anchorage", "wind", "seismic", "story force", "base shear", "discontinuity", "segment", "aspect ratio", "foundation reactions", "multi-story", "residential", "ASCE 7", "SDPWS", "needs licensed review"],
+    signature: "lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string",
+    example: kitExampleSource("residential-lateral-system"),
+  },
+  {
+    name: "structural.lateralSystemOf",
+    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system.",
+    topics: ["structural", "lateral", "shear wall schedule", "hold-down schedule", "demand", "capacity", "equilibrium", "torsion", "collector", "chord", "footing reactions", "findings", "stale"],
+    signature: "lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo",
+    example: kitExampleSource("residential-lateral-system"),
+  },
+  {
+    name: "structural.lateralSystems",
+    summary: "Every lateral system in the model, each read as structural.lateralSystemOf reads one. Read only.",
+    topics: ["structural", "lateral", "shear wall", "list"],
+    signature: "lateralSystems(ctx: ScriptContext): LateralSystemInfo[]",
+    example: kitExampleSource("residential-lateral-system"),
+  },
+  {
+    name: "structural.reviewLateralSystem",
+    summary: "Record a licensed engineer's review of a lateral system as the model is now: by, date, source and verified (chord ends such as \"A-W1-1:start\", footing ids, or [\"*\"], refused while the system has errors). Any later change to its geometry, stated forces or stated capacities makes the review stale. A script only records the engineer's act; it verifies nothing itself.",
+    topics: ["structural", "lateral", "shear wall", "review", "verified", "stale", "engineer", "needs licensed review"],
+    signature: "reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void",
+    example: kitExampleSource("residential-lateral-system"),
+  },
+
+  {
     name: "structural.ndsCodeOfRecord",
     summary: "The project's NDS Code of Record as the wood designs read it: the one confirmed code_of_record.structural.nds record, its edition and its source. designed says whether the header and stud designs run for that edition (NDS 2018 only; NDS 2024 is recorded but refused, never run with 2018 provisions), and reason says why not. A missing, draft or doubled record is ok: false with its reason. Read only.",
     topics: ["structural", "wood", "NDS", "code of record", "edition", "2018", "2024", "confirmed", "draft", "source"],
@@ -2289,6 +2318,50 @@ export interface GravityTransferInfo {
   readonly bearings: readonly { readonly from: string; readonly to: string; readonly via: string; readonly basis: "geometric" | "verified"; readonly load: TransferForces }[];
   readonly equilibrium: { readonly applied: TransferForces; readonly atFoundations: TransferForces; readonly handedOff: TransferForces; readonly missing: TransferForces; readonly residual: TransferForces };
   readonly proposals: readonly { readonly kind: string; readonly in: string; readonly reason: string; readonly load: TransferForces }[];
+  readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
+}
+export interface LateralStatedForce { readonly lb: number; readonly source: string }
+export interface LateralStatedShear { readonly plf: number; readonly source: string }
+export interface LateralSystemSpec {
+  readonly basis: { readonly basis: "asd" | "strength"; readonly source: string };
+  readonly diaphragms: readonly {
+    readonly id: string; readonly distribution: "flexible" | "rigid";
+    readonly forces: { readonly x?: { readonly wind?: LateralStatedForce; readonly seismic?: LateralStatedForce }; readonly y?: { readonly wind?: LateralStatedForce; readonly seismic?: LateralStatedForce } };
+    readonly eccentricity?: { readonly ratio: number; readonly source: string };
+    readonly allowable?: { readonly wind?: LateralStatedShear; readonly seismic?: LateralStatedShear };
+  }[];
+  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly walls: readonly { readonly wall: string; readonly type: string }[] }[];
+  readonly wallTypes: Readonly<Record<string, {
+    readonly unitShear?: { readonly wind?: LateralStatedShear; readonly seismic?: LateralStatedShear };
+    readonly maxAspect?: { readonly ratio: number; readonly source: string };
+    readonly holdDown?: { readonly lb: number; readonly source: string; readonly product?: string };
+    readonly sillAnchorage?: LateralStatedShear;
+    readonly wallDead?: { readonly psf: number; readonly source: string };
+  }>>;
+  readonly options?: {
+    readonly deadFactor?: { readonly factor: number; readonly source: string };
+    readonly holdDownOffsetIn?: { readonly in: number; readonly source: string };
+    readonly collectorFactor?: { readonly factor: number; readonly source: string };
+    readonly gravityTransfer?: string;
+  };
+  readonly id?: string;
+}
+export interface LateralSystemInfo {
+  readonly id: string; readonly complete: boolean;
+  readonly codeOfRecord: { readonly ok: boolean; readonly text: string };
+  readonly review: { readonly state: "none" | "current" | "stale"; readonly changed: readonly string[]; readonly by: string | null; readonly date: string | null; readonly source: string | null };
+  readonly cases: readonly string[];
+  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly forces: Readonly<Record<string, Measure>> }[];
+  readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null }[];
+  readonly demands: readonly { readonly segment: string; readonly case: string; readonly shear: Measure; readonly unitShear: Measure; readonly tension: Measure; readonly compression: Measure }[];
+  readonly holdDowns: readonly { readonly segment: string; readonly end: "start" | "end"; readonly tension: Measure }[];
+  readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly to: string }[];
+  readonly collectors: readonly { readonly line: string; readonly case: string; readonly force: Measure | null }[];
+  readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly span: string }[];
+  readonly torsion: readonly { readonly diaphragm: string; readonly case: string; readonly rigidityX: Measure | null; readonly rigidityY: Measure | null }[];
+  readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
+  readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure }[];
+  readonly capacity: readonly { readonly check: string; readonly at: string; readonly kind: string; readonly demand: number; readonly capacity: number | null; readonly unit: string; readonly ratio: number | null; readonly status: string; readonly source: string | null }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
 export type NdsCodeOfRecordInfo =

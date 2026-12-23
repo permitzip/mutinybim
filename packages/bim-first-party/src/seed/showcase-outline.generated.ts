@@ -227,6 +227,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["S-609","WOOD FLOOR FRAMING"],
     ["S-610","WOOD ROOF FRAMING"],
     ["S-611","GRAVITY LOAD PATH"],
+    ["S-612","LATERAL LOAD PATH AND SHEAR WALLS"],
   ],
   pins: [],
 };

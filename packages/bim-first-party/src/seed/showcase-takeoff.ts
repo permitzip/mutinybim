@@ -6,6 +6,7 @@ import { WOOD_DESIGN_GROUP } from "./showcase-wood-design";
 import { FLOOR_FRAMING_GROUP } from "./showcase-floor-framing";
 import { ROOF_FRAMING_GROUP } from "./showcase-roof-framing";
 import { GRAVITY_TRANSFER_GROUP } from "./showcase-gravity-transfer";
+import { LATERAL_SHOWCASE_GROUP } from "./showcase-lateral";
 import { SHELL_CROSSINGS_GROUP } from "./showcase-shell-crossings";
 import { EXCLUDE_PAD_STUDIES } from "./showcase-pad-footing";
 import { CEILING_PLAN_HEADERS_GROUP } from "./showcase-ceiling-plan-headers";
@@ -29,7 +30,7 @@ export const WALL_DEVICE_TRIAL_GROUP = "group-g058-trial";
 export const EXCLUDE_FRAMING_STUDIES = {
   path: "group_id",
   op: "not_in",
-  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, SHELL_CROSSINGS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
+  value: [WOOD_TRUSS_GROUP, WALL_FRAMING_GROUP, WOOD_DESIGN_GROUP, FLOOR_FRAMING_GROUP, ROOF_FRAMING_GROUP, GRAVITY_TRANSFER_GROUP, LATERAL_SHOWCASE_GROUP, SHELL_CROSSINGS_GROUP, EXCLUDE_STRUCTURAL_ANNOTATION.value, OWN_SECTION_GROUP, SHOWCASE_STEEL_GROUP, EXCLUDE_SECONDARY_GIRDER.value],
 } as const;
 
 /** The same isolated examples stay out of CAD, wall inventory and both quantity schedules.

@@ -321,6 +321,11 @@
     "struct.gravity_transfer_path",
     "struct.gravity_transfer_review"
   ],
+  "packages/bim-pack-structural/__tests__/lateral-model.test.ts": [
+    "struct.lateral_coordination",
+    "struct.lateral_load_path",
+    "struct.lateral_review"
+  ],
   "packages/bim-pack-structural/__tests__/piles-and-pile-caps.test.ts": [
     "struct.pile_length_required"
   ],
