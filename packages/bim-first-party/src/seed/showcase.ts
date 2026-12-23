@@ -207,6 +207,7 @@ import { DOUBLE_TEE_TROUGH_GROUP, showcaseDoubleTeeTroughs } from "./showcase-do
 import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
+import { showcaseShellCrossings } from "./showcase-shell-crossings";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -8329,6 +8330,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWoodTrusses());
   // A-202: partitions whose tops stop short of the slab or flat roof over them (wall-top-structure-gap).
   m = runCmds(m, showcaseWallHeadGap());
+  // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
+  m = runCmds(m, showcaseShellCrossings());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());
