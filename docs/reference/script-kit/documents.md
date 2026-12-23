@@ -128,7 +128,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.extractProjectTemplate`](#documentsextractprojecttemplate): Read a workspace's retained template only, rechecking its receipt.
 - [`documents.reviewAudienceIssue`](#documentsreviewaudienceissue): Preview stated issue-audience checks on supplied observations.
 - [`documents.reviewExternalPlot`](#documentsreviewexternalplot): Check supplied paper dimensions, title-block observations and the measured interval between labelled scale controls.
-- [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it.
+- [`documents.planVisibility`](#documentsplanvisibility): Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`) with the view property that changes it.
 - [`documents.scheduleRows`](#documentsschedulerows): A schedule's rows as numbers and formatted display strings, on the model as the script has it so far: `rows[i].cells` (quantities in canonical SI by default, or converted into each column's resolved display unit when `{ units: "display" }` is passed), `rows[i].display` (formatted display-unit strings), `columns[i].unit` (resolved display unit), grand `totals` and formatted `displayTotals`, and `totalRows`.
 - [`documents.editScheduleCells`](#documentseditschedulecells): Edits cells on a list schedule through each column's field writer — including type-scoped `part_type` `typeParams` columns and grouped (`itemize: false`) rows.
 - [`documents.mapConstructionActivities`](#documentsmapconstructionactivities): Review many-to-many links from pinned activity records to native construction stages.
@@ -140,6 +140,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`documents.applyNativeStageDateRebase`](#documentsapplynativestagedaterebase): Queue an exact previously reviewed native date mapping for normal human approval.
 - [`documents.reviewStyledGantt`](#documentsreviewstyledgantt): Read weekly or monthly planned bands from retained workbook cells, using the explicit layout and RGB legend.
 - [`documents.addQuestion`](#documentsaddquestion): Record an RFI, assumption, or field-verify question anchored to model elements or a plan point. `documentRefs` names the drawings it is about (`{ kind: "sheet" | "view" | "detail", id, detail? }`: "see detail 4 on S-501"); each must be an existing sheet or view, and a detail needs its mark.
+- [`documents.replyQuestion`](#documentsreplyquestion): Reply to a question, here or on another branch.
 - [`documents.recordConflicts`](#documentsrecordconflicts): Record document conflicts as questions pinned to the affected elements.
 - [`documents.conflictTable`](#documentsconflicttable): Recorded document conflicts as a table.
 - [`documents.addSubmittal`](#documentsaddsubmittal): Record a vendor submittal package offered for model elements and requirement references.
@@ -1220,13 +1221,13 @@ export default defineScript({
 
 ## documents.planView
 
-A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. A plan with a `discipline` prints another discipline's members (beams, columns, walls, slabs, footings) halftone as reference, without their automatic labels (a mechanical plan over steel framing shows the beams, not their sizes); list that discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`) or give the members a category override that sets their tone (`{ structure: { halftone: false } }`) to print them. `discipline` is an id such as `mechanical` or `structure` (not `structural`); an id the model doesn't know is refused with the closest ones. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
+A floor plan of one level (discipline, scale, `viewTopRef`: "level_above" | "associated_level" | "unlimited", `viewTop`/`cutHeight`/`viewBottom`/`viewDepth`, `browserGroup`, `sortOrder`, detailLevel, symbolScale, showLineCodes, `offsetStackedRuns`/`stackedRunSpacingMm`/`stackedRunCallout` (wall-clear stacked-run offsets & chase tags), `showReferenceDisciplines`, per-category/service overrides incl. singleLineBelow, `hideDrafting`); returns the view id. A plan with a `discipline` prints another discipline's members (beams, columns, walls, slabs, footings) halftone as reference, without their automatic labels (a mechanical plan over steel framing shows the beams, not their sizes); list that discipline in `showReferenceDisciplines` (`["structure"]`, or `["all"]`) or give the members a category override that sets their tone (`{ structure: { halftone: false } }`) to print them. Beams, columns and trusses wholly above the cut are left off such a plan; listing their discipline in `showReferenceDisciplines` brings them back. That list also decides whose section and elevation marks show, so add the plan's own discipline (`["mechanical", "structure"]`). `discipline` is an id such as `mechanical` or `structure` (not `structural`); an id the model doesn't know is refused with the closest ones. `hideDrafting: ["tags"]` hides every tag, placed tags from `documents.tag`/`documents.autoTag` included, as well as equipment labels & automatic marks; granular toggles (`"run_labels"`/`"pipe_labels"`, `"run_insulation"`, `"part_marks"`, `"space_labels"`/`"room_labels"`, `"explicit_tags"`) hide classes independently while keeping insulation in model/schedules; enlarged-plan callouts stay until `"callouts"` is listed. Ceiling plans take the same fields (`offsetStackedRuns: true` opts in on RCPs). Under-slab note: `viewBottom` is signed height above level (negative for under-slab drains); `viewDepth` is always non-negative (`viewDepthMm >= 0`, extra depth below `viewBottom`).
 
 ```ts
 planView(ctx: ScriptContext, spec: PlanViewSpec): string
 ```
 
-Topics: view, plan, floor plan, view range, under-slab, underslab, below slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, sort order, detail level, symbolScale, annotative, single line, double line, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, reference disciplines, beam sizes on mechanical plan, structural labels, member labels, tags, callouts, hide drafting, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation
+Topics: view, plan, floor plan, view range, under-slab, underslab, below slab, viewBottom, viewDepth, viewDepthMm, level above, browser group, sort order, detail level, symbolScale, annotative, single line, double line, line code, stacked runs, offsetStackedRuns, stackedRunSpacingMm, stackedRunCallout, wall chase, chase tag, schematic offset, section references, reference disciplines, beam sizes on mechanical plan, overhead framing, show beams on electrical plan, structural labels, member labels, tags, callouts, hide drafting, run_labels, pipe_labels, run_insulation, part_marks, space_labels, room_labels, explicit_tags, hide pipe labels, hide room labels, hide insulation
 
 <details><summary>Example script</summary>
 
@@ -1614,13 +1615,13 @@ export default defineScript({
 
 ## documents.view3d
 
-A saved 3D view with its 3D crop box, live projection (`perspective` or `orthographic`), and camera (`lookFrom` corner/side preset or explicit `eye`/`target`, vertical lens angle `fovDeg` in 5–120°, and `orthoHeight`). `fitElements` (or `fitRegion`) fits the crop box to those elements, grown to the levels and grid lines around them, and the camera aims at that box; give an explicit `cropBox` instead to set it exactly. With neither, the box is the whole model: its plan extent, from a foot under its deepest body (a basin, pit, sump or footing set below the lowest level; otherwise a foot under the lowest level) up to a storey above its top level (or a foot past anything higher). Printed and rendered, it clips to the box, draws floor slabs (with their holes and slopes), roofs and ceilings as solids whose edges print and which hide what is behind them, and shows linked models as halftone context. To include a linked ceiling above the crop midpoint, set `references` by link or model ID, e.g. `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: true } } } }`. The same override works for IFCSLAB, IFCROOF and IFCPLATE. The printed context uses approximate outlines. Returns the view's id. Worked examples: `pipe-iso-in-context`, `printed-3d-floors`. Lock it (`documents.setView(ctx, v, { locked: true })`) to annotate it: `drafting.note`, `documents.tag` / `documents.autoTag` and `documents.dimension` then take its id, and the annotation prints with the view wherever it is placed (annotated-3d-detail example).
+A saved 3D view with its 3D crop box, live projection (`perspective` or `orthographic`), and camera (`lookFrom` corner/side preset or explicit `eye`/`target`, vertical lens angle `fovDeg` in 5–120°, and `orthoHeight`). `fitElements` (or `fitRegion`) fits the crop box to those elements, grown to the levels and grid lines around them, and the camera aims at that box; give an explicit `cropBox` instead to set it exactly. With neither, the box is the whole model: its plan extent, from a foot under its deepest body (a basin, pit, sump or footing set below the lowest level; otherwise a foot under the lowest level) up to a storey above its top level (or a foot past anything higher). Printed and rendered, it clips to the box, draws floor slabs (with their holes and slopes), roofs and ceilings as solids whose edges print and which hide what is behind them, prints each wall face as one (an opening's outline and real corners only), and shows linked models as halftone context. To include a linked ceiling above the crop midpoint, set `references` by link or model ID, e.g. `{ arch: { visible: true, halftone: true, categories: { IFCCOVERING: { visible: true } } } }`. The same override works for IFCSLAB, IFCROOF and IFCPLATE. The printed context uses approximate outlines. Returns the view's id. Worked examples: `pipe-iso-in-context`, `printed-3d-floors`. Lock it (`documents.setView(ctx, v, { locked: true })`) to annotate it: `drafting.note`, `documents.tag` / `documents.autoTag` and `documents.dimension` then take its id, and the annotation prints with the view wherever it is placed (annotated-3d-detail example).
 
 ```ts
 view3d(ctx: ScriptContext, spec: View3dSpec): string
 ```
 
-Topics: view, 3d view, camera, perspective, orthographic, field of view, fov, isometric, 3d crop box, fit elements, pipe iso, coordination iso, linked model context, zoom to selection, printed 3d view, hidden line, floor in 3d, roof in 3d, ceiling in 3d, linked ceiling, overhead ceiling, print linked ceilings, linked category visibility, IFCCOVERING, overhead slab, linked roof in 3d, annotate 3d view, annotated isometric, equipment detail, lock view, note on 3d view, tag in 3d view, dimension in 3d view
+Topics: view, 3d view, camera, perspective, orthographic, field of view, fov, isometric, 3d crop box, fit elements, pipe iso, coordination iso, linked model context, zoom to selection, printed 3d view, hidden line, floor in 3d, roof in 3d, ceiling in 3d, wall in 3d, line above door in 3d, wall seam, linked ceiling, overhead ceiling, print linked ceilings, linked category visibility, IFCCOVERING, overhead slab, linked roof in 3d, annotate 3d view, annotated isometric, equipment detail, lock view, note on 3d view, tag in 3d view, dimension in 3d view
 
 <details><summary>Example script</summary>
 
@@ -4474,13 +4475,13 @@ export default defineScript({
 
 ## documents.planVisibility
 
-Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`) with the view property that changes it. A roof wholly above a floor plan's cut, or over a ceiling plan, is left out: for a roof plan on a lower level, raise `cutHeight` above the ridge. Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.
+Why a plan draws what it draws, read-only: each element the script reads on the plan's level (and those reaching in from other levels) with `drawn`, `tone` (`ink`, or `halftone` for another discipline's reference) and, when not drawn, the reason (outside the view crop or view range, a roof or framing above the cut plane, hidden category, another discipline's run, group or phase); each placed tag with whether its element is drawn (tags on beams, columns and components follow host range filters, but annotation can extend beyond the model crop); and `findings` that say whether a setting is the cause (`view_range_unset`, `discipline_unset`, `other_discipline_drawn`, `other_level_reaches_in`, `overhead_framing_left_out`) with the view property that changes it. A roof wholly above a floor plan's cut, or over a ceiling plan, is left out: for a roof plan on a lower level, raise `cutHeight` above the ridge. Beams, columns and trusses wholly above the cut are left off another discipline's floor plan; to keep them on one plan, list `structure` in its `showReferenceDisciplines`. Use a complete read to diagnose roof bracing or MEP tags on a foundation plan.
 
 ```ts
 planVisibility(ctx: ScriptContext, plan: string): PlanVisibilityReport
 ```
 
-Topics: view range, plan view range, foundation plan shows roof, roof missing from plan, roof above the cut, roof plan cut height, roof bracing in foundation plan, mep tags in structural plan, why is this element on my plan, plan visibility, plan crop visibility, outside the view crop, discipline filter, cut plane, view top, view bottom, tags on hidden elements, hidden tags, why is a beam visible, reference halftone
+Topics: view range, plan view range, foundation plan shows roof, roof missing from plan, roof above the cut, roof plan cut height, beam missing from plan, overhead framing, beams above the cut, trusses on power plan, roof bracing in foundation plan, mep tags in structural plan, why is this element on my plan, plan visibility, plan crop visibility, outside the view crop, discipline filter, cut plane, view top, view bottom, tags on hidden elements, hidden tags, why is a beam visible, reference halftone
 
 <details><summary>Example script</summary>
 
@@ -4956,6 +4957,40 @@ export default defineScript({
     const levelId = ctx.model.levels()[0]?.id ?? "L1";
     const qId = documents.addQuestion(ctx, { number: "RFI-1", text: "Confirm ceiling clearance above busway.", askOf: "Structural EOR", point: { levelId, position: { x: 0, y: 0 } } });
     ctx.report("Question", qId);
+  },
+});
+```
+
+</details>
+
+## documents.replyQuestion
+
+Reply to a question, here or on another branch. One on this branch gets the reply on its thread: read `question`, `question_answer` and `question_reply`. One read with `reads.branchQuestions` stays untouched on its branch: the reply is kept on this branch as an answered question that names the original in `externalRefs`, and whoever asked sees it with `branches.questions` and in `bim_model_summary`. It is pinned to the question's elements that this branch has; pass `elementIds` or `point` when it has none. Returns the id of the question holding the reply.
+
+```ts
+replyQuestion(ctx: ScriptContext, spec: { readonly questionId: string; readonly text: string; readonly elementIds?: readonly string[]; readonly point?: { readonly levelId: string; readonly position: { readonly x: number; readonly y: number } } }): string
+```
+
+Topics: rfi, question, reply, answer, branch, message, agents
+
+Search phrases: reply to an rfi, reply to another agent, answer a question on another branch
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["question", "question_answer", "question_reply"], branchQuestions: true },
+  parameters: {},
+  run(ctx) {
+    const q = branches.questions(ctx, { waiting: true })?.questions[0];
+    if (!q) {
+      ctx.report("Nothing to answer", "No question is waiting for this branch.");
+      return;
+    }
+    ctx.note({ publicNote: "Answer the other branch" });
+    documents.replyQuestion(ctx, { questionId: q.id, text: "42 A at 460 V, three phase." });
   },
 });
 ```

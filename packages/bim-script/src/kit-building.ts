@@ -68,6 +68,7 @@ import {
   loadPointQuantities,
   loadTemplates as readLoadTemplates,
   loadValueOf,
+  isStudSpaceLayer,
   layerSetIn,
   layerSetOf,
   layerToleranceMm,
@@ -3636,7 +3637,7 @@ export const building = {
         name: set.name ?? null,
         layers: set.layers.map((l) => {
           const material = materialIn(model.elements, l.materialId);
-          return { materialId: l.materialId, material: material?.name ?? null, color: material?.color ?? null, opacity: material ? (material.opacity ?? 1) : null, thicknessMm: l.thicknessMm, function: l.function ?? null };
+          return { materialId: l.materialId, material: material?.name ?? null, color: material?.color ?? null, opacity: material ? (material.opacity ?? 1) : null, thicknessMm: l.thicknessMm, function: l.function ?? null, studSpace: isStudSpaceLayer(model.elements, l) };
         }),
         exteriorSide: side === "left" || side === "right" ? side : null,
         totalMm,
@@ -4639,6 +4640,8 @@ export interface ElementLayers {
     readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
+    /** Studs with space between them, where the clash checks let a post, pipe or box that fits stand. */
+    readonly studSpace: boolean;
   }[];
   /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
   readonly exteriorSide: "left" | "right" | null;

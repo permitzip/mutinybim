@@ -1825,7 +1825,7 @@ export interface PlanVisibilityTag {
 }
 
 export interface PlanVisibilityFinding {
-  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "tags_on_hidden_elements";
+  readonly code: "view_range_unset" | "view_has_no_level" | "discipline_unset" | "other_discipline_drawn" | "other_level_reaches_in" | "overhead_framing_left_out" | "tags_on_hidden_elements";
   readonly severity: "setting" | "info";
   readonly message: string;
   /** The view setting that changes it. */
@@ -2039,6 +2039,16 @@ export interface SliceBranchInfo { readonly id: string; readonly name: string; r
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
 export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
+/** Main (id "main") or a branch. */
+export interface BranchLine { readonly id: string; readonly name: string }
+/** Another branch's question, or one asked here that got replies there. status: where it was read (line). replies: the newest few this branch doesn't have; earlierReplies: older ones left out. */
+export interface LineQuestion {
+  id: string; number: string; type: string; status: string; text: string; askOf: string; askedBy?: string; line: BranchLine;
+  elementIds: readonly string[]; point?: { levelId: string; position: { x: number; y: number } };
+  /** askOf names this branch. */ forThisLine: boolean; /** This branch has the question too. */ onThisLine: boolean; /** This branch hasn't replied since. */ waiting: boolean;
+  replies: readonly { who: string; did: string; to?: string; reason?: string; text?: string; at: string; line: BranchLine }[]; earlierReplies?: number;
+}
+export interface SliceBranchQuestions { note: string; questions: readonly LineQuestion[]; total: number; waiting: number; branchesRead: readonly BranchLine[]; notRead?: { count: number; names: readonly string[] } }
 export interface ScriptPullAnchor { kind: "element" | "sheet" | "view" | "revision"; id: string; revision: number }
 export interface ScriptPullPerson { id: string; name: string }
 export interface ScriptPullCommentView { reactions?: { kind: "thumbs_up" | "heart" | "celebrate" | "eyes"; person: ScriptPullPerson }[]; purpose?: "request_review" | "finding"; recipients?: ScriptPullPerson[]; id: string; author: ScriptPullPerson; agent?: ScriptPullPerson; body: string; createdAt: string }
@@ -3093,6 +3103,10 @@ type PartSection = NonNullable<PartTypeDefinition["sections"]>[number];
 type PartSectionLink = NonNullable<PartTypeDefinition["sectionLinks"]>[number];
 type PartSchematic = NonNullable<PartTypeDefinition["schematic"]>;
 export interface PartTypeReloadSpec { readonly typeId: string; readonly partId: string; readonly replacement: PartTypeDefinition }
+export interface TypeChangeImpactSpec { readonly typeId: string; readonly values: Readonly<Record<string, string | number | boolean | null>> }
+export interface TypeChangeValue { readonly name: string; readonly label: string; readonly kind?: string; readonly unit?: string; readonly before: string | number | boolean | null; readonly after: string | number | boolean | null }
+export interface TypeChangeInstance { readonly partId: string; readonly mark: string | null; readonly levelId: string; readonly changes: readonly TypeChangeValue[] }
+export interface TypeChangeImpact { readonly typeId: string; readonly typeName: string; readonly instanceCount: number; readonly changed: readonly TypeChangeInstance[]; readonly unchanged: readonly { readonly partId: string; readonly mark: string | null; readonly levelId: string }[] }
 export type PartReloadRows<T> = { readonly total: number; readonly rows: readonly T[] };
 export type PartReloadPoint = { readonly x: Measure; readonly y: Measure; readonly z: Measure };
 export type PartReloadImpact = { readonly scope: "selected_instance"; readonly modelId: string; readonly revision: number; readonly typeId: string; readonly partId: string } & (
@@ -3423,7 +3437,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; linkedPoints?: { xMm: number; yMm: number }[]; undo?: number | true }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -3712,6 +3726,8 @@ export interface ElementLayers {
     readonly opacity: number | null;
     readonly thicknessMm: number;
     readonly function: string | null;
+    /** Studs with space between them, where the clash checks let a post, pipe or box that fits stand. */
+    readonly studSpace: boolean;
   }[];
   /** Which face of a wall its first layer is on, seen from its start to its end. Null: not set (the model finds it from the rooms). */
   readonly exteriorSide: "left" | "right" | null;
@@ -6635,6 +6651,143 @@ export interface VentilationRecirculationCheck {
   readonly status: "not_applicable" | "within" | "over";
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
+export type ConcentrationUnit = "ug/m3" | "ppm" | "ppb";
+export type EmissionUnit = "ug/h" | "mg/h" | "L/s" | "L/h" | "cfm";
+export type AreaEmissionUnit = "ug/h/m2" | "ug/h/ft2" | "mg/h/m2" | "mg/h/ft2";
+/** The contaminants MutinyBIM knows by id. Any other id needs a \`name\` and a \`unit\`. */
+export type KnownContaminantId =
+  | "acetaldehyde" | "acetone" | "benzene" | "dichloromethane" | "formaldehyde" | "naphthalene" | "phenol" | "tetrachloroethylene"
+  | "toluene" | "trichloroethane_111" | "xylene" | "carbon_monoxide" | "pm25" | "ozone" | "ammonia" | "co2";
+export interface ContaminantEmission {
+  readonly value: number;
+  readonly unit: EmissionUnit;
+  /** Where the number was read: a report, standard, data sheet or measurement. */
+  readonly source: string;
+}
+export interface IndoorContaminantSpec {
+  readonly id: KnownContaminantId | (string & {});
+  /** For a contaminant of your own. */
+  readonly name?: string;
+  readonly unit?: ConcentrationUnit;
+  /** g/mol, to read a mass emission in ppm or ppb. */
+  readonly molarMass?: number;
+  /** \`indicator\`: reported beside the tests, never counted in them. CO2 is one unless you say \`test\`. */
+  readonly role?: "test" | "indicator";
+  /** Outdoor concentration, in the contaminant's unit. */
+  readonly outdoor?: { readonly value: number; readonly source: string };
+  readonly perPerson?: ContaminantEmission;
+  readonly perArea?: { readonly value: number; readonly unit: AreaEmissionUnit; readonly source: string };
+  /** Anything else in one zone. */
+  readonly sources?: readonly (ContaminantEmission & { readonly zone: string })[];
+  /** The project's own limit. Used with \`iaqProcedure\`; the lower of the two governs. */
+  readonly limit?: { readonly value: number; readonly source: string };
+}
+export interface AirCleanerRemoval {
+  readonly contaminant: KnownContaminantId | (string & {});
+  /** Fraction removed in one pass, for a cleaner in the unit. */
+  readonly fraction?: number;
+  /** The same when the media is due for replacement. The lower of the two is credited. */
+  readonly endOfLife?: number;
+  /** Clean air rate, for a cleaner in a room. */
+  readonly cleanAirCfm?: number;
+  readonly endOfLifeCleanAirCfm?: number;
+  /** Without a test the number is a claim and gets no credit. */
+  readonly test?: { readonly method: string; readonly conditions: string; readonly source: string };
+}
+export interface AirCleanerSpec {
+  readonly id: string;
+  readonly name: string;
+  /** \`outdoor_air\` and \`return\` before mixing, \`supply\` after it, or \`room\`. */
+  readonly position: "outdoor_air" | "return" | "supply" | "room";
+  /** The zone id, for a cleaner in a room. */
+  readonly zone?: string;
+  /** Share of the airstream that passes through it. Default 1. */
+  readonly share?: number;
+  readonly removal?: readonly AirCleanerRemoval[];
+  /** Ozone it gives off. 0 needs a source too; left out, it is not known and nothing passes. */
+  readonly ozone?: { readonly mgPerHour: number; readonly source: string };
+}
+export interface IndoorAirQualitySpec {
+  /** A unit in the model: its zones, people, areas, airflows and 403.3 rate are read. Or give \`zones\`. */
+  readonly unitId?: string;
+  readonly system?: string;
+  readonly zones?: readonly { readonly id: string; readonly name: string; readonly people: number; readonly areaFt2: number; readonly supplyCfm: number; readonly exhaustCfm?: number; readonly ez?: number }[];
+  /** Proposed outdoor air. With \`unitId\`, the unit's scheduled outdoor air unless given. */
+  readonly outdoorAirCfm?: number;
+  /** Outdoor air by the 403.3 rates, with \`zones\`. With \`unitId\` it is calculated. */
+  readonly codeOutdoorAirCfm?: number;
+  readonly contaminants: readonly IndoorContaminantSpec[];
+  readonly cleaners?: readonly AirCleanerSpec[];
+  /** Also compare with ASHRAE 62.1's IAQ procedure limits, from this edition. There is no default edition. */
+  readonly iaqProcedure?: { readonly edition: "ashrae_62_1_2022" | "ashrae_62_1_2025"; readonly animals?: boolean };
+}
+export type IaqOutcome = "passes" | "fails" | "cannot_show";
+/** Columns and rows ready for \`documents.staticTable(ctx, table)\`. */
+export interface IaqTable {
+  readonly name: string;
+  readonly columns: readonly { readonly key: string; readonly label: string; readonly widthMm: number; readonly align?: "left" | "center" | "right" }[];
+  readonly rows: readonly Readonly<Record<string, string>>[];
+  readonly footerNotes: readonly string[];
+}
+export interface IaqAirResult {
+  /** Highest zone concentration and the zone it is in. */
+  readonly peak: number;
+  readonly peakZone: string;
+  readonly supply: number;
+  readonly return: number;
+  readonly zones: readonly { readonly zoneId: string; readonly name: string; readonly value: number }[];
+}
+export interface IndoorAirQualityReport {
+  /** False when the calculation could not run (\`issues\` says why). It is not a verdict. */
+  readonly ok: boolean;
+  /** Test 1, IMC 403.2's exception: no contaminant's highest zone above what the 403.3 outdoor air gives with no cleaning. */
+  readonly equivalence: {
+    readonly outcome: IaqOutcome;
+    readonly text: string;
+    readonly missing: readonly string[];
+    readonly codeOutdoorAirCfm: number | null;
+    readonly proposedOutdoorAirCfm: number | null;
+    /** Null when no airflow passes or it can't be worked out. 0 with \`setBy\` null: the cleaning covers the whole list, so the test sets none. */
+    readonly lowestOutdoorAirCfm: number | null;
+    readonly setBy: string | null;
+    /** The same in words, or why it can't be worked out. */
+    readonly leastText: string;
+    readonly contaminant: string | null;
+    readonly zone: string | null;
+  } | null;
+  /** Test 2, ASHRAE 62.1's IAQ procedure limits and mixtures. Null when no edition was asked for. Neither test stands in for the other. */
+  readonly iaqProcedure: {
+    readonly edition: string;
+    readonly label: string;
+    readonly outcome: IaqOutcome;
+    readonly text: string;
+    readonly missing: readonly string[];
+    readonly mixtures: readonly { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly sum: number | null; readonly zone: string | null; readonly outcome: IaqOutcome; readonly missing: readonly string[] }[];
+    readonly limitsSource: string;
+  } | null;
+  readonly contaminants: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly unit: ConcentrationUnit;
+    readonly role: "test" | "indicator";
+    readonly outdoor: number | null;
+    /** Removal credited from tests, by airstream, and clean air delivered in rooms. */
+    readonly credit: { readonly outdoorAir: number; readonly return: number; readonly supply: number; readonly roomCfm: number };
+    readonly missing: readonly string[];
+    readonly atCodeRate: IaqAirResult | null;
+    readonly atProposed: IaqAirResult | null;
+    /** Null for an indicator. */
+    readonly equivalence: IaqOutcome | null;
+    /** Zones above their own level at the 403.3 rate, even when the highest zone isn't. */
+    readonly zonesAbove: readonly string[];
+    readonly lowestOutdoorAirCfm: number | null;
+    readonly limit: { readonly value: number; readonly authority: string; readonly outcome: IaqOutcome; readonly missing: readonly string[] } | null;
+  }[];
+  readonly tables: { readonly system: IaqTable; readonly contaminants: IaqTable; readonly cleaners: IaqTable; readonly balance: IaqTable; readonly equivalence: IaqTable; readonly iaqProcedure: IaqTable | null } | null;
+  /** What every reader must see beside either result, the code official's acceptance first. */
+  readonly notes: readonly string[];
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+}
 export type OctaveBandHz = 63 | 125 | 250 | 500 | 1000 | 2000 | 4000 | 8000;
 /** Decibels by band. Leave a band out where the source gives none: it is withheld, never guessed. */
 export type OctaveBandLevels = { readonly [Hz in OctaveBandHz]?: number | null };
@@ -8288,6 +8441,8 @@ export interface RenderingProjectMaterialSpec {
 export interface RenderingProjectLayerSpec {
   readonly material: string; readonly thickness: Measure;
   readonly function?: "structure" | "substrate" | "insulation" | "membrane" | "air_gap" | "finish" | "air_barrier" | "vapor_retarder" | string;
+  /** true: studs with open or insulated space between them, where the clash checks let a post, pipe or box that fits stand. false: solid. Left out: true only for a layer 1 1/2 in. deep or more whose material's category is "framing". */
+  readonly studSpace?: boolean;
 }
 export interface RenderingProjectLayerSetSpec {
   /** "project." then lower case letters, digits or underscores. */
@@ -8377,6 +8532,7 @@ export interface RenderingLayerSetFilter { readonly query?: string; }
 export interface RenderingMaterialLayer {
   readonly materialId: string; readonly thicknessMm: number;
   readonly function?: "structure" | "substrate" | "insulation" | "membrane" | "air_gap" | "finish" | string;
+  readonly studSpace?: boolean;
 }
 export interface RenderingLayerSetInfo {
   readonly id: string; readonly name: string; readonly totalThicknessMm: number;

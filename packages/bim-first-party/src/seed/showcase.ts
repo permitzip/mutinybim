@@ -152,6 +152,7 @@ import { actionReviewShowcaseCommands } from "./action-review-showcase";
 import { approvalConsequencesShowcaseCommands } from "./approval-consequences-showcase";
 import { branchCloseShowcaseCommands } from "./branch-close-showcase";
 import { branchMergeIntoShowcaseCommands } from "./branch-merge-into-showcase";
+import { branchMessagesShowcaseCommands } from "./branch-messages-showcase";
 import { mergeChecksShowcaseCommands } from "./merge-checks-showcase";
 import { branchProposalsShowcaseCommands } from "./branch-proposals-showcase";
 import { branchRebaseStoredShowcaseCommands } from "./branch-rebase-stored-showcase";
@@ -195,6 +196,7 @@ import { showcaseReceivingHall } from "./showcase-receiving-hall";
 import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
 import { showcasePlenumRooftopSheet } from "./showcase-plenum-rooftop";
 import { showcaseSchoolVentilationSheet } from "./showcase-school-ventilation";
+import { showcaseIndoorAirQualitySheet } from "./showcase-indoor-air-quality";
 import { showcaseInverseTrigAngleSheet } from "./showcase-inverse-trig";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseOpeningSills } from "./showcase-opening-sills";
@@ -210,6 +212,7 @@ import { showcaseWoodTrusses } from "./showcase-wood-trusses";
 import { STRUCTURAL_FRAME_PARTS_SYSTEMS, showcaseStructuralFrameParts } from "./showcase-structural-frame-parts";
 import { showcaseSecondaryGirder } from "./showcase-secondary-girder";
 import { showcaseShellCrossings } from "./showcase-shell-crossings";
+import { showcaseStudSpace } from "./showcase-stud-space";
 import { showcaseWallHeadGap } from "./showcase-wall-head-gap";
 import { showcaseBuildingCodeGarage, showcaseBuildingCodeSheet } from "./showcase-building-code";
 import { showcaseDeckLoop, showcaseDeckLoopSheet } from "./showcase-deck-loop";
@@ -236,6 +239,7 @@ import { showcasePresentationRenderSheet } from "./showcase-presentation-render"
 import { showcaseDesignDayLoads } from "./showcase-design-day-loads";
 import { showcaseLoadReportSheet } from "./showcase-load-report";
 import { showcaseHeatingDutyNote } from "./showcase-heating-duty";
+import { showcaseTypeChangeImpactNote } from "./showcase-type-change-impact";
 import { showcaseHvacZonesSheet } from "./showcase-hvac-zones";
 import { showcaseEnergyCodeEdits, showcaseEnergyCodeSheet } from "./showcase-energy-code";
 import { showcaseUnitEnergy } from "./showcase-unit-energy";
@@ -8122,6 +8126,7 @@ function buildShowcase(modelId: string): ModelState {
     ...mergeChecksShowcaseCommands(),
     ...branchProposalsShowcaseCommands(),
     ...branchRebaseStoredShowcaseCommands(),
+    ...branchMessagesShowcaseCommands(),
     ...showcaseSpaceRegionReview(m),
     // Enable strict provenance by default on Showcase so governance & Storybook transparency are live out of the box
     ...showcaseTechnicalRoomPlate(),
@@ -8355,6 +8360,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWallHeadGap());
   // A-203: a ceiling out through a roof, a truss through brick and one through a roof, each beside a clear one.
   m = runCmds(m, showcaseShellCrossings());
+  // A-204: a post, a header, pipes and boxes that fit in a stud wall, beside ones that don't.
+  m = runCmds(m, showcaseStudSpace());
   m = runCmds(m, showcaseBuildingCodeGarage());
   m = runCmds(m, showcaseBuildingCodeSheet(m));
   m = runCmds(m, showcaseDeckLoop());
@@ -8612,6 +8619,8 @@ function buildShowcase(modelId: string): ModelState {
   // M-306: a classroom (ages 5 to 8), an art room that must be exhausted and a gym, each on its IMC Table 403.3.1.1 space use.
   // The rooms are drawn in a copy that is not saved; the sheet prints what the ventilation engine says of them.
   m = runCmds(m, showcaseSchoolVentilationSheet(m, runCmds));
+  // M-314: the same rooms with less outdoor air than 403.3 asks for, tested by contaminant balance with a tested cleaner and an untested one.
+  m = runCmds(m, showcaseIndoorAirQualitySheet(m, runCmds));
   // M-311: a rooftop unit from the library with its return open to the ceiling plenum, also drawn in a copy that is not saved.
   m = runCmds(m, showcasePlenumRooftopSheet(m, runCmds));
   const foldingDoor = exampleFoldingLeaves();
@@ -9245,6 +9254,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDesignDayLoads(m));
   // M-301: 201 Conference's winter heating duty and heat pump input, worked last from the finished model.
   m = runCmds(m, [showcaseHeatingDutyNote(m)]);
+  // E-102: every placed F3 pendant a type input power change would reach, read from the finished model.
+  m = runCmds(m, [showcaseTypeChangeImpactNote(m)]);
   // M-304: the finished envelope checked against IECC 2021 C402 as a Group R building in climate zone 1A (an alternate).
   m = runCmds(m, showcaseEnvelopeCodeSheet(m, ARCH_HIDE_MEP, { min: pt(-2 * FT, -2 * FT), max: pt(W_ALL + 2 * FT, D_ALL + 2 * FT) }));
   // Model the ceiling return over room 103 before the M-309 and M-305 energy snapshots.
