@@ -267,7 +267,7 @@ function modeledPartPieces(type: PartTypeElement, el: PartInstance, z: number): 
     // Medium detail: the body sheets draw, without fine-only grooves and louvres (which only take material away).
     solid = partConvexPieces(type.definition, el.values, "medium");
   } catch (err) {
-    // An imported body this process hasn't loaded (a script never has one) must not stop the check of every other part.
+    // not skipped: the part's feature boxes are checked instead, and each finding says so. An imported body this process hasn't loaded (a script never has one) must not stop the check of every other part.
     if (err instanceof PartModelError) return null;
     throw err;
   }

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { MeshCache } from "@permitzip/bim-geometry";
-import { RUNNER_CONTRACT, parseScriptOutput, runFailureWords, sliceModel, type ScriptReportRow } from "@permitzip/bim-script";
+import { RUNNER_CONTRACT, parseScriptOutput, runFailureWords, sliceModel, type RunnerLimits, type ScriptReport } from "@permitzip/bim-script";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { buildScriptRunner } from "../src/build";
 import { childNodeArgs } from "../src/protocol";
@@ -28,12 +28,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-function run(source: string, file = childFile, wallMs = RUNNER_CONTRACT.wallMs): Promise<SupervisedResult> {
+function run(source: string, file = childFile, limits: RunnerLimits = RUNNER_CONTRACT): Promise<SupervisedResult> {
   const slice = sliceModel(hollowUnitModel("solid"), { all: true });
-  return superviseRun({ source, scriptHash: "sha256:solid", values: {}, slice }, { nodePath: process.execPath, childFile: file, limits: { ...RUNNER_CONTRACT, wallMs } });
+  return superviseRun({ source, scriptHash: "sha256:solid", values: {}, slice }, { nodePath: process.execPath, childFile: file, limits });
 }
 
-function reportOf(result: SupervisedResult): readonly ScriptReportRow[] {
+function reportOf(result: SupervisedResult): readonly ScriptReport[] {
   if (!result.ok) throw new Error(result.message);
   const output = parseScriptOutput(result.output);
   if (output.kind !== "edits") throw new Error(output.kind);
@@ -125,8 +125,7 @@ it("without the engine the script still answers, and each finding says it is app
 
 it("a check that runs out of time stops the script in words, with none of its report", async () => {
   const slow = READ_CLASHES.replace('ctx.report("clashes"', 'ctx.report("started", true);\n  for (;;) ctx.report("clashes"');
-  const stopped = await run(slow, childFile, 1_500);
+  const stopped = await run(slow, childFile, { ...RUNNER_CONTRACT, wallMs: 1_500 });
   expect(stopped).toEqual({ ok: false, code: "cap_time", message: "stopped after 1500 ms", ms: expect.any(Number) });
-  if (stopped.ok || stopped.code !== "cap_time") throw new Error("expected a time cap");
-  expect(runFailureWords(stopped, RUNNER_CONTRACT)).toMatch(/^The script ran longer than 30 s, so it was stopped\./);
+  expect(runFailureWords({ ok: false, code: "cap_time", message: "stopped after 1500 ms", ms: stopped.ms }, RUNNER_CONTRACT)).toMatch(/^The script ran longer than 30 s, so it was stopped\./);
 }, 60_000);

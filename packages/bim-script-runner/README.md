@@ -7,7 +7,9 @@ memory, 30 s, 2 MB of output) and prints one result. It bundles to two files
 - `script-runner.cjs`: reads one request file, starts the script as a fresh
   child process with an empty environment and Node's permission model, and
   prints one JSON line;
-- `script-child.cjs`: the kit, kernel and add-ons, which runs the script.
+- `script-child.cjs`: the kit, kernel and add-ons, which runs the script. It carries
+  the solid geometry engine too, so a script's clash checks read modeled parts as
+  the host's do. A script can't reach the engine itself.
 
 Three ways to run them:
 
