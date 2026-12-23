@@ -1547,6 +1547,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["wall layers", "layer lines", "layer joints", "wall assembly drawing", "wall section", "enlarged plan", "detail level", "fine detail", "cavity wall", "exterior side", "rendering.setLayerSet"],
   },
   {
+    name: "hide-levels",
+    title: "Hide a level in one elevation",
+    builds: "Two elevations of one wall. The first draws every level; the second hides the joist bearing level with documents.setView and hideElements, so its line and head are gone from that view alone.",
+    topics: ["level line", "level head", "hide level", "hide a level in one section", "hideElements", "section", "elevation", "datum"],
+  },
+  {
     name: "duct-under-sloped-ceiling",
     title: "A duct out through the low end of a sloped ceiling",
     builds: "An 18 x 10 in. supply duct level under a ceiling that falls 1 1/2 in. per ft. checks.clashReport with types: [\"ceiling\"] measures it over its whole length and width and names the worst place, 10 1/2 in. through at the low end. Moved down under the low end, it is clear. A second one goes out through an opening and is clear where it is.",
