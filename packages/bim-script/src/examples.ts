@@ -499,8 +499,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "sheet-layout-edits",
     title: "Move a viewport, edit a table's rows and note the sheet frame",
-    builds: "One sheet with a custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
-    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "inspectSheet", "name length", "120 characters"],
+    builds: "One sheet with a borderless custom title block strip. A key plan is placed by its centre (paper mm from the sheet's top-left corner, y down), then moved 40 mm right and 60 mm down with documents.moveViewport; a design criteria static table gets one row updated by a cell match, one removed and one added with documents.editStaticTable; a sheet note (drafting.note on the sheet) states the frame; documents.inspectSheet reports the custom title block it prints with.",
+    topics: ["sheets", "sheet layout", "move viewport", "moveViewport", "reposition viewport", "viewport centre", "sheet coordinates", "paper coordinates", "top-left", "y down", "origin", "static table", "edit static table", "editStaticTable", "table rows", "sheet note", "custom title block", "borderless title block", "inspectSheet", "name length", "120 characters"],
   },
   {
     name: "publication-metadata-review",
