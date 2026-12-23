@@ -28,6 +28,8 @@ import {
   type ErasedContribution,
   type Pack,
 } from "@permitzip/bim-pack/runtime";
+import { SEQUENCE_VENTILATION_POINT } from "@permitzip/bim-pack-thermal";
+import { SEQUENCE_VENTILATION_READER } from "./sequence/ventilation-settings";
 import {
   MECHANICAL_THERMAL_PARAMETER_SET,
   THERMAL_SPACE_USE_RATE_TARGETS,
@@ -223,6 +225,7 @@ export const MECHANICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(CALC_POINT, [...MECHANICAL_CALCS, ...VENTILATION_CALCS, ...MULTI_ZONE_VENTILATION_CALCS, ...PRESSURIZATION_CALCS, ...PSYCHROMETRIC_CALCS, ...UNIT_SELECTION_CALCS, ...ENERGY_CODE_CALCS, ...THERMAL_DESIGN_DAY_CALCS, loadCalculationReportCalc, ...DUCT_ACOUSTIC_CALCS]),
   contribute(PROVISION_SET_POINT, ENERGY_CODE_SETS),
   contribute(CATALOG_ENTRY_POINT, [ENERGY_CODE_CATALOG_ROW]),
+  contribute(SEQUENCE_VENTILATION_POINT, [SEQUENCE_VENTILATION_READER]),
   contribute(LINT_RULE_POINT, withLintRank([...balanceRules, ...routeCrossingRules, ...opposedTakeoffRules, tapRimRule, energyCodeOptionRule, ...controlPointRules, ...sequenceRules], BALANCE_LINT_RANK)),
   contribute(AGENT_TOOL_POINT, MECHANICAL_AGENT_TOOLS),
   contribute(PACK_READ_POINT, [...MECHANICAL_PACK_READS, RTU_READ, RTU_SIMULATION, RTU_DRAWINGS]),

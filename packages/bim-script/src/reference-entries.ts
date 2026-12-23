@@ -1578,6 +1578,13 @@ export default defineScript({
     topics: ["energy code", "product data", "submittal", "economizer", "high limit", "relief", "demand control ventilation", "DCV", "energy recovery", "ERV", "IEER", "damper leakage", "fan horsepower", "brake horsepower", "optimum start", "setback", "equipment class", "IECC", "C403", "exception"],
   },
   {
+    name: "PartBuilder.ventilationControl",
+    summary: "Puts how a unit sets its outdoor airflow on its type, from its controls submittal: `fixed`, `occupancy_schedule`, `return_co2`, `room_co2`, or EnergyPlus's indoor air quality procedure (`iaq_co2`, `iaq_contaminant`). A CO2 sensor control takes a linear reset (`lowDifferencePpm`, `highDifferencePpm`, indoor minus outdoor) or two steps (`setpointPpm`, `releasePpm`), with the least and most airflow and a different least at low fan speed or while heating. `thermal.runEnergyPlus` with `ventilation` simulates it. A return sensor is a sensor section of the type with `sensor_kind: \"co2\"`. A room sensor is a placed part with one.",
+    signature: "ventilationControl(data: VentilationControlData): PartBuilder",
+    example: kitExampleSource("co2-outdoor-air-control"),
+    topics: ["CO2", "demand control ventilation", "DCV", "outdoor air", "reset", "setpoint", "return air sensor", "room sensor", "indoor air quality procedure", "controls submittal", "product data", "EnergyPlus"],
+  },
+  {
     name: "PartBuilder.airPressureDrop",
     summary: "Put a part's air pressure drop on its type, for the duct pressure report: `{ inWc, atCfm? }` (inches of water at the airflow it is rated at; leave `atCfm` out when the drop is already at the design airflow) or `{ lossCoefficient }` (C on the velocity pressure at the part's fan-side duct connector). Declares the type parameters `pressure_drop` (in. w.g.), `pressure_drop_airflow` (CFM) or `loss_coefficient`. Use it on a damper, sound attenuator, filter, coil or modeled fitting the air passes through, and on the diffuser, grille, register or louver a path ends on. `mechanical.airBalance(ctx, { system })` and the air schematic's required ESP then count it on every placement: the drop scaled by (airflow / rated airflow)², or C x velocity pressure. The value is the manufacturer's published figure or the engineer's own; nothing is built in. One placement can carry its own value with `mechanical.setPressureDrop`.",
     signature: "airPressureDrop(spec: AirPressureDrop): PartBuilder",
