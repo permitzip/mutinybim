@@ -119,13 +119,30 @@ export const SEQUENCE_VENTILATION_POINT = defineExtensionPoint<SequenceVentilati
   idOf: (r) => r.id,
 });
 
+/** A unit's stated occupant diversity: the most people it serves at once over the sum of its rooms' people. */
+export interface OccupantDiversityReader {
+  readonly id: string;
+  /** Null: none is stored on the unit. */
+  read(elements: Elements, unitId: ElementId): { readonly value: number; readonly reason: string } | null;
+}
+
+/** Who reads the occupant diversity (D) stored on a unit: the Mechanical pack. The last row is in force. */
+export const OCCUPANT_DIVERSITY_POINT = defineExtensionPoint<OccupantDiversityReader>({
+  id: "thermal.occupant_diversity",
+  version: 1,
+  label: "Occupant diversity",
+  idOf: (r) => r.id,
+});
+
 export interface RoomOutdoorAirRates {
   readonly spaceId: ElementId;
   readonly label: string;
-  /** Rp / Ez, m³/s for each person. */
+  /** Rp / Ez, m³/s for each person, with the Ez for cool supply air. */
   readonly perPersonM3PerS: number;
-  /** Ra · Az / Ez, m³/s: what the room needs with nobody in it. */
+  /** Ra · Az / Ez, m³/s: what the room needs with nobody in it, with the Ez for cool supply air. */
   readonly areaM3PerS: number;
+  /** Ez with cool supply air over Ez with warm: how many times as much the room needs with warm supply air. Absent: the same. */
+  readonly warmSupplyFactor?: number;
   /** "IMC 2021". */
   readonly standardLabel: string;
 }
@@ -140,7 +157,9 @@ export function roomOutdoorAirRates(elements: Elements, spaceId: ElementId): Roo
   const governing = result?.standards[result.governing.standard];
   if (!result || !governing) return { problem: `${label} has no outdoor air result.` };
   if (governing.status === "not_required") return { spaceId, label, perPersonM3PerS: 0, areaM3PerS: 0, standardLabel: governing.label };
-  const ez = to(governing.ez.value, "1");
+  // `governing.ez` is the worse of the two supply cases, for a whole year. A run has one kind of supply air at a time.
+  const ez = governing.ezCases?.cooling.ez ?? to(governing.ez.value, "1");
+  const warmSupplyFactor = governing.ezCases ? ez / governing.ezCases.heating.ez : 1;
   // `ok` means every rate the use has was read. A corridor or a storage room has one by floor area and none for people: that rate is zero.
   if (governing.status !== "ok" || result.areaM2 === null || !(ez > 0)) {
     return { problem: `${label} has no outdoor air rates: ${governing.reasons.join("; ") || "its use, area or people are missing"}.` };
@@ -150,8 +169,14 @@ export function roomOutdoorAirRates(elements: Elements, spaceId: ElementId): Roo
     label,
     perPersonM3PerS: governing.rp ? convert(to(governing.rp.value, "cfm/occ"), "cfm", "m3/s") / ez : 0,
     areaM3PerS: governing.ra ? (convert(to(governing.ra.value, "cfm/ft2"), "cfm", "m3/s") * convert(result.areaM2, "m2", "ft2")) / ez : 0,
+    ...(warmSupplyFactor === 1 ? {} : { warmSupplyFactor }),
     standardLabel: governing.label,
   };
+}
+
+/** The outdoor air one unit owes a room, m³/s: the room's need for the people in it and the air supplied, times the unit's share of the room. */
+export function roomOutdoorAirNeed(room: Pick<RoomOutdoorAirRates, "perPersonM3PerS" | "areaM3PerS" | "warmSupplyFactor"> & { readonly share: number }, people: number, warmSupply: boolean): number {
+  return room.share * (room.perPersonM3PerS * people + room.areaM3PerS) * (warmSupply ? (room.warmSupplyFactor ?? 1) : 1);
 }
 
 /** A unit's stated control, before the energy model checks it against the unit's air loop. */
