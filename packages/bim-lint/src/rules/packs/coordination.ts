@@ -912,7 +912,7 @@ export const coordinationRules: readonly RuleDef[] = [
   },
   {
     id: "clash-hard",
-    version: 3,
+    version: 4,
     pack: "coordination",
     pairsOnly: true,
     severity: "error",
