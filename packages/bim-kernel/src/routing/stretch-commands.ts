@@ -861,11 +861,11 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
     };
     const neighbor = current(ctx, link.elementId);
     let neighborLink: PortRef = { elementId: elbow1Id, port: "a" };
-    if (neighbor.kind === "run_fitting" && isBranchTakeoff(neighbor) && neighbor.fittingType === TAP_FITTING_TYPE) {
-      // A tap port is on the host face. Leave the collar and elbow their
-      // actual cutbacks plus a straight piece before turning away.
+    if (neighbor.kind === "run_fitting" && isBranchTakeoff(neighbor) && segmentCutback(ctx.working, seg, end) > 0) {
+      // A takeoff port sits on or near the host face. Leave the takeoff and
+      // elbow their actual cutbacks plus a straight piece before turning away.
       const bend = fittingBody(ctx.working, elbow1).takeoffs.a ?? 0;
-      const reach = segmentCutback(ctx.working, seg, end) + bend + model.settings.minStraightMm;
+      const reach = segmentCutback(ctx.working, seg, end) + bend + Math.max(model.settings.minStraightMm, shortestStraightMm(model.settings, seg.size));
       const corner = round3(sub3(pOld, scale3(uOut, reach)));
       const leadId = newId(ctx, "s");
       const inner = end === "start" ? "end" : "start";
@@ -971,8 +971,10 @@ function tryAutoJogDrag(model: ModelState, cmd: DragCommand): ExecuteResult | nu
     const b = current(ctx, bid);
     if (b.kind !== "run_fitting") continue;
     const station = b.host ? Math.round((b.host.s - startTrim) * 1000) / 1000 : 0;
-    const rim = b.fittingType === TAP_FITTING_TYPE ? takeoffRimSpan(model.elements, seg, b) : null;
-    const overlapsBend = rim && (rim.start < first - 0.001 || rim.end > last + 0.001);
+    const rim = takeoffRimSpan(model.elements, seg, b);
+    const overlapsBend = rim
+      ? rim.start < first - 0.001 || rim.end > last + 0.001
+      : b.host !== undefined && (b.host.s < first - 0.001 || b.host.s > last + 0.001);
     if (b.host && (station <= 0 || station >= remaining || overlapsBend)) {
       refuse("outside_host", "Slide the branch clear of the offset first", [b.id, seg.id]);
     }

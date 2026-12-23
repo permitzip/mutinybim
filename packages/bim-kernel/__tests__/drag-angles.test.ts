@@ -329,3 +329,113 @@ describe("vertical jog at a duct takeoff", () => {
     expect(validateModel(m.head)).toEqual([]);
   });
 });
+
+describe("vertical jog at a pipe branch takeoff (tee / wye)", () => {
+  const CW = { id: "sys-cw", kind: "domestic_cold_water" as const, name: "Cold Water 1" };
+  const VENT = { id: "sys-v", kind: "vent" as const, name: "Vent 1" };
+  const copper = (nominalIn: number) => ({ shape: "pipe" as const, nominalMm: nominalIn * IN, material: "copper" as const });
+  const pvc = (nominalIn: number) => ({ shape: "pipe" as const, nominalMm: nominalIn * IN, material: "pvc" as const });
+
+  function pipeTeeBranch(reverse: boolean): Model {
+    const m = new Model();
+    m.ok({
+      type: "route_run", idPrefix: "main", levelId: "lvl-1", domain: "pipe", system: CW,
+      size: copper(4), elevationMm: 10 * FT, points: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }],
+    });
+    const points = [{ x: 10 * FT, y: 0 }, { x: 10 * FT, y: 12 * FT }];
+    const tee = { kind: "run_branch" as const, segmentId: "main-s1" };
+    m.ok({
+      type: "route_run", idPrefix: "take", levelId: "lvl-1", domain: "pipe", system: CW,
+      size: copper(2), elevationMm: 10 * FT,
+      ...(reverse ? { points: points.reverse(), to: tee } : { points, from: tee }),
+    });
+    return m;
+  }
+
+  function pipeWyeBranch(): Model {
+    const m = new Model();
+    m.ok({
+      type: "route_run", idPrefix: "main", levelId: "lvl-1", domain: "pipe", system: VENT,
+      size: pvc(4), elevationMm: 10 * FT, points: [{ x: 0, y: 0 }, { x: 20 * FT, y: 0 }],
+    });
+    m.ok({
+      type: "route_run", idPrefix: "take", levelId: "lvl-1", domain: "pipe", system: VENT,
+      size: pvc(2), elevationMm: 10 * FT, from: { kind: "run_branch", segmentId: "main-s1" },
+      points: [{ x: 10 * FT, y: 0 }, { x: 10 * FT, y: 12 * FT }],
+    });
+    return m;
+  }
+
+  it.each([false, true])("inserts a lead straight clear of a hosted pipe tee (reversed: %s)", (reverse) => {
+    const m = pipeTeeBranch(reverse);
+    const port = reverse ? "end" : "start";
+    const teeId = m.seg("take-s1").links[port]?.elementId;
+    if (!teeId) throw new Error("Missing pipe branch connection");
+    const tee = m.head.elements[teeId];
+    expect(tee?.kind === "run_fitting" && tee.fittingType).toBe("tee");
+
+    m.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    const lead = Object.values(m.head.elements).find((el): el is RunSegment =>
+      el.kind === "run_segment" && el.links[port]?.elementId === teeId);
+    if (!lead) throw new Error("The new elbow needs a straight piece between it and the tee");
+    expect(Math.abs(lead.end.y - lead.start.y)).toBeGreaterThan(m.head.settings.minStraightMm);
+    expect(m.elbows()).toHaveLength(2);
+    expect(m.seg("take-s1").start.z).toBeCloseTo(8 * FT);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("inserts a lead straight clear of a hosted pipe wye", () => {
+    const m = pipeWyeBranch();
+    const wyeId = m.seg("take-s1").links.start?.elementId;
+    if (!wyeId) throw new Error("Missing pipe wye connection");
+    const wye = m.head.elements[wyeId];
+    expect(wye?.kind === "run_fitting" && wye.fittingType).toBe("wye");
+
+    m.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    const lead = Object.values(m.head.elements).find((el): el is RunSegment =>
+      el.kind === "run_segment" && el.links.start?.elementId === wyeId);
+    expect(lead).toBeDefined();
+    expect(m.elbows()).toHaveLength(2);
+    expect(m.seg("take-s1").start.z).toBeCloseTo(8 * FT);
+    expect(validateModel(m.head)).toEqual([]);
+  });
+
+  it("refuses an offset when a hosted pipe tee sits in the new elbow cutback, and commits when clear", () => {
+    const blocked = pipeTeeBranch(false);
+    // Compute the exact lead trim + elbow cutback so the hosted side tee sits right in elbow2's cutback.
+    const probe = pipeTeeBranch(false);
+    probe.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    const trimmedStartY = probe.seg("take-s1").start.y;
+    // Place the side tee slightly past trimmedStartY so station > 0, yet its tee body overlaps elbow2's cutback.
+    blocked.ok({
+      type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "pipe", system: CW,
+      size: copper(1), from: { kind: "run_branch", segmentId: "take-s1" },
+      points: [{ x: 10 * FT, y: trimmedStartY + 35 }, { x: 14 * FT, y: trimmedStartY + 35 }],
+    });
+    expect(blocked.refused({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } })).toMatch(/slide the branch/i);
+
+    const clear = pipeTeeBranch(false);
+    clear.ok({
+      type: "route_run", idPrefix: "side", levelId: "lvl-1", domain: "pipe", system: CW,
+      size: copper(1), from: { kind: "run_branch", segmentId: "take-s1" },
+      points: [{ x: 10 * FT, y: 7 * FT }, { x: 14 * FT, y: 7 * FT }],
+    });
+    clear.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    expect(clear.seg("side-s1").start.z).toBeCloseTo(8 * FT);
+    expect(validateModel(clear.head)).toEqual([]);
+  });
+
+  it("refuses an offset when a hosted inline accessory sits inside the new elbow cutback", () => {
+    const probe = pipeTeeBranch(false);
+    probe.ok({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } });
+    const trimmedStartY = probe.seg("take-s1").start.y;
+
+    const m = pipeTeeBranch(false);
+    // Station > startTrim, but center sits inside elbow2's cutback (2" copper 90° elbow takeout is ~54 mm).
+    m.ok({
+      type: "place_run_accessory", accessoryId: "bv-1", segmentId: "take-s1",
+      atMm: trimmedStartY + 15, family: "pipe.valve.ball",
+    });
+    expect(m.refused({ type: "drag_run", elementId: "take-s1", reroute: true, delta: { x: 0, y: 0, z: -2 * FT } })).toMatch(/slide the branch/i);
+  });
+});
