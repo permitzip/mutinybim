@@ -56,6 +56,15 @@ describe("Showcase S-610: wood roof framing", () => {
     expect(low.some((x) => x.rule === "struct.roof_framing_inputs" && /No listed wall under R\d+-f1/.test(x.message))).toBe(true);
   });
 
+  it("reports a ridge board's thrust for review", () => {
+    // The same rafters on a ridge board: it carries nothing, so they push out at the walls.
+    const f = el(model, ids.framing);
+    if (f.kind !== "component") throw new Error("S-610 framing changed kind");
+    const board = findings(withEl(model, { ...f, values: { ...f.values, [ROOF_KEYS.ridge]: "board" } }));
+    const review = board.filter((x) => x.rule === "struct.roof_framing_review");
+    expect(review.some((x) => x.severity === "warning" && /^The rafters meet ridge board /.test(x.message))).toBe(true);
+  });
+
   it("reports a beam pushed through the rafters, and cuts nothing", () => {
     // A 5-1/2 x 12 in. beam under rafter R8's line, rising into the rafters.
     const res = withUpgradePolicy(() => true, () => executeCommand(model, {
