@@ -7567,6 +7567,47 @@ export default defineScript({
 });
 ```
 
+## Storefront mullion settings
+
+A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.
+
+Run it: `npm run example -- storefront-mullions`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storefront-mullions.ts`](../../packages/bim-script/examples/storefront-mullions.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * A storefront with its own mullion settings: exact positions, one face width and two transoms, with a single glazed
+ * door. A second one keeps even bays, no wider than the spacing given, and no transom.
+ *
+ * Run it with `npm run example -- storefront-mullions`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    // Clear of the Showcase's own storefronts (A-1111 and A-1112), so a preview there adds two more beside them.
+    const at = (x: number, y: number) => ({ x: units.mm(265_000 + x), y: units.mm(300_000 + y) });
+    const wall = { level, height: units.mm(3300), thickness: units.mm(127) };
+    const front = building.curtainWall(ctx, {
+      ...wall, from: at(0, 0), to: at(7200, 0),
+      // From the wall's start. The ends and both sides of the door get a mullion without being listed.
+      mullions: { positions: [900, 1800, 2700, 4950, 5800].map((x) => units.mm(x)), width: units.mm(50), transoms: [units.mm(2159), units.mm(2750)] },
+    });
+    // A door in a storefront has a glazed leaf in the mullions' finish. Give `glazedLeaf: false` for a solid one.
+    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right" });
+    const even = building.curtainWall(ctx, { ...wall, from: at(0, 4000), to: at(7200, 4000) });
+    building.setMullions(ctx, even, { spacing: units.mm(1500), transoms: [] });
+    ctx.report("Storefronts", { front, door, even });
+    ctx.note({ publicNote: "Two storefronts: one with set-out mullions and a glazed door, one with even bays." });
+    ctx.label("Storefronts with their own mullions");
+  },
+});
+```
+
 ## High-lift sectional door clearance
 
 A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.

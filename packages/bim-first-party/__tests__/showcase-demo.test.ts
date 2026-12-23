@@ -1141,6 +1141,7 @@ describe("createShowcaseDemoModel", () => {
     const sheets = active.filter((el): el is Extract<typeof el, { kind: "sheet" }> => el.kind === "sheet");
     const doorHoleSheet = "A-1098";
     const storefrontSheet = "A-1111";
+    const mullionSheet = "A-1112";
     const wallOpeningSheet = "M-211";
     const regionSheet = "G-907";
     const connectorSheet = "M-210";
@@ -1351,6 +1352,7 @@ describe("createShowcaseDemoModel", () => {
       "S-606",
       doorHoleSheet,
       storefrontSheet,
+      mullionSheet,
       wallOpeningSheet,
       regionSheet,
       connectorSheet,
