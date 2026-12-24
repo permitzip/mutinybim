@@ -1,4 +1,4 @@
-import type { ViewAtmosphere } from '@permitzip/bim-kernel'
+import { viewMoodOf, type ViewAtmosphere } from '@permitzip/bim-kernel'
 import type { SceneLightingPreset } from '@permitzip/bim-viewer-3d'
 import type { AtmosphereControlsValue, AtmosphereHdriPreset } from './AtmosphereControlsPopover'
 
@@ -68,6 +68,7 @@ export function atmosphereControlsFromView(
       massing: sc?.massing ?? true,
       scatter: sc?.scatter ?? true,
     },
+    mood: viewMoodOf(viewAtmosphere),
   }
 }
 
@@ -107,5 +108,6 @@ export function viewAtmosphereFromControls(value: AtmosphereControlsValue): View
       massing: value.siteLayers.massing,
       scatter: value.siteLayers.scatter,
     },
+    ...value.mood,
   }
 }

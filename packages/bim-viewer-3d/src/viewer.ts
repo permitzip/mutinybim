@@ -12,8 +12,10 @@ import type { HighlightLook } from "./adaptive-ink";
 import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
-import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
+import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
+import { moodLight } from "./walk-light";
+import { WalkLighting, type WalkLightState } from "./walk-lighting";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
@@ -463,6 +465,9 @@ export class ModelViewer3D {
   });
   private readonly planarReflectionController = new PlanarReflectionController();
   private atmosphere: AtmosphereState = { ...DEFAULT_ATMOSPHERE_STATE };
+  /** What a play lights the walk by, over `atmosphere`. Never saved. */
+  private walkLook: ViewAtmosphere | null = null;
+  private walkLit: { readonly of: AtmosphereState; readonly state: AtmosphereState } | null = null;
   private lastCameraEnclosure: CameraEnclosureState = { enclosed: false, windowless: false, spaceId: null, spaceName: null };
   private lastEnclosureCheckPos: [number, number, number] = [Number.NaN, Number.NaN, Number.NaN];
   private readonly atmosphereListeners = new Set<(state: AtmosphereState) => void>();
@@ -554,6 +559,18 @@ export class ModelViewer3D {
   };
   /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
   private readonly walkPlay = new WalkPlay(this.walkPlayHost);
+  private readonly walkLighting = new WalkLighting(this.scene, {
+    mood: () => this.litBy(),
+    lamps: (levels) => this.lightingController?.setLampLevels(levels),
+    relight: (look) => {
+      const before = this.litBy();
+      this.walkLook = look;
+      this.walkLit = null;
+      const now = this.litBy();
+      // Flicker and the flashlight don't light the model again.
+      if ((Object.keys(now) as (keyof AtmosphereState)[]).some((key) => key !== "flicker" && key !== "flashlight" && JSON.stringify(now[key]) !== JSON.stringify(before[key]))) this.relight();
+    },
+  });
   /** Avatars drawn from the model's own part types (walk-avatars.ts). Session only: wearing one places nothing. */
   private readonly avatars = new WalkAvatars({
     definition: (id) => {
@@ -779,7 +796,7 @@ export class ModelViewer3D {
     this.onContextRestoredHandler = () => {
       this.contextLost = false;
       if (!this.disposed) {
-        this.renderer.shadowMap.needsUpdate = true;
+        this.invalidateShadows();
         this.syncAnimationLoop();
       }
     };
@@ -858,7 +875,7 @@ export class ModelViewer3D {
       this.palette.background,
     );
     // Drawn without the environment picture: the sky light makes up for it from the first frame.
-    if (softwareGpu) this.lightingController.apply("noon", { is3d: true, shadowsEnabled: false, renderQuality: this.renderQuality });
+    if (softwareGpu) this.lightingController.reapply({ is3d: true, shadowsEnabled: false, renderQuality: this.renderQuality });
     // Subtle matte architectural ground shadow catcher positioned below the lowest slab (FrontSide only, never visible from underneath).
     const groundShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(400, 400),
@@ -1024,6 +1041,7 @@ export class ModelViewer3D {
       if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
       if (this.marks.step(this.perspective)) this.renderDirty = true;
+      if (this.walkLighting?.step(delta)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
       this.controls.update(delta);
@@ -1052,27 +1070,18 @@ export class ModelViewer3D {
       this.originAxes.position.copy(this.origin.position);
       updateDepthAwareAxisLines(this.originAxes, cam, this.origin.position, hPx);
     }
-    if (this.mode === "3d" && this.lightingController) {
-      if (this.gameWalkOn) {
-        cam.getWorldDirection(this.lightFocusScratch).multiplyScalar(4).add(cam.position);
-      } else {
-        this.controls.getTarget(this.lightFocusScratch);
-      }
-      this.lightingController.updateCameraFocus(cam, this.lightFocusScratch);
-    }
     this.toneNewReferenceMaterials();
     const frameDirty = this.renderDirty || camMoved;
     this.renderDirty = false;
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
-    if (realisticFrame && this.sunCsm?.isActive()) {
-      this.sunCsm.update();
-    }
+    this.aimLights(cam, Boolean(realisticFrame));
     if (this.mode === "3d" && cam instanceof THREE.PerspectiveCamera && this.planarReflectionController.activePlaneCount() > 0) {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
+    this.walkLighting?.show(this.gameWalkOn, cam);
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.gameRun) this.gameRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
@@ -1095,6 +1104,7 @@ export class ModelViewer3D {
     }
     this.walkUse?.show(false);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = false;
+    this.walkLighting?.show(false);
     if (this.courseRun) this.courseRun.group.visible = false;
     if (this.gameRun) this.gameRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
@@ -2509,7 +2519,7 @@ export class ModelViewer3D {
             const cam = this.camera();
             const sz = this.renderer.getSize(new THREE.Vector2());
             const style = this.resolveEffectiveRealisticStyle(this.realisticStyle ?? mod.DEFAULT_REALISTIC_RENDER_STYLE);
-            if (this.sunCsm?.isActive()) this.sunCsm.update();
+            this.aimLights(cam, true);
             const handled = this.activeBackend?.render({
               renderer: this.renderer,
               scene: this.scene,
@@ -2644,7 +2654,7 @@ export class ModelViewer3D {
             const cam = this.camera();
             const sz = this.renderer.getSize(new THREE.Vector2());
             if (this.mode === "3d" && this.visualStyle === "realistic" && this.activeBackend && this.realisticStyle) {
-              if (this.sunCsm?.isActive()) this.sunCsm.update();
+              this.aimLights(cam, true);
               const handled = this.activeBackend.render({
                 renderer: this.renderer,
                 scene: this.scene,
@@ -2670,6 +2680,20 @@ export class ModelViewer3D {
       this.activeBackend?.resize(width, height, this.renderer.getPixelRatio());
       this.renderDirty = true;
     }
+  }
+
+  /**
+   * Bring the lamps and the sun's shadows to this camera, before any picture is
+   * drawn from it: a frame, a still or a video. Shadow maps are drawn only when
+   * asked, so this asks when the camera has left what they cover.
+   */
+  private aimLights(cam: THREE.Camera, sunCascades: boolean): void {
+    if (this.mode !== "3d" || !this.lightingController) return;
+    if (this.gameWalkOn) cam.getWorldDirection(this.lightFocusScratch).multiplyScalar(4).add(cam.position);
+    else this.controls.getTarget(this.lightFocusScratch);
+    const lamps = this.lightingController.updateCameraFocus(cam, this.lightFocusScratch);
+    const sun = sunCascades && this.sunCsm?.isActive() === true && this.sunCsm.update();
+    if (lamps || sun) this.renderer.shadowMap.needsUpdate = true;
   }
 
   private loadRealisticModule(): Promise<typeof import("./realistic-pipeline")> {
@@ -2734,7 +2758,7 @@ export class ModelViewer3D {
   }
 
   private resolveEffectiveRealisticStyle(base: RenderStyleDef): RenderStyleDef {
-    const atm = this.atmosphere;
+    const atm = this.litBy();
     let environment = base.environment;
     let environmentMapUri = base.environmentMapUri;
     if (atm.hdriMode === "auto") {
@@ -2786,7 +2810,7 @@ export class ModelViewer3D {
       }
       this.lightingController?.setSunDrivenByCsm(false);
       if (this.physicalSky || hadCsm) {
-        this.physicalSky?.setVisible(false);
+        this.physicalSky?.hide();
         this.applyCurrentAtmosphereLighting();
       }
       this.lightingController?.setRealisticOptions({ maxSpotShadows: 0, iesProjection: false, directionalShadowCount: 1 });
@@ -3105,7 +3129,7 @@ export class ModelViewer3D {
       this.cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), cutM);
       this.setSunCastShadow(false);
       if (this.groundShadowPlane) this.groundShadowPlane.visible = false;
-      this.lightingController?.apply(this.lightingController.getPreset(), {
+      this.lightingController?.reapply({
         is3d: false,
         shadowsEnabled: false,
         renderQuality: this.renderQuality,
@@ -3131,7 +3155,7 @@ export class ModelViewer3D {
       if (this.groundShadowPlane) this.groundShadowPlane.visible = shadowsActive;
       this.scene.background = this.palette.background;
       if (this.lightingController) {
-        this.lightingController.apply(this.lightingController.getPreset(), {
+        this.lightingController.reapply({
           is3d: true,
           shadowsEnabled: this.shadowsEnabled,
           renderQuality: this.renderQuality,
@@ -3403,6 +3427,8 @@ export class ModelViewer3D {
   /** Mark the cached directional shadow map dirty so the next frame refreshes it once. */
   private invalidateShadows() {
     if (this.renderer?.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+    this.sunCsm?.invalidate();
+    this.lightingController?.invalidateShadows();
   }
 
   /** Set the 3D directional sun angle in degrees (`azimuthDeg`: 0 = East, 90 = South, 180 = West; `elevationDeg`: 5..85). */
@@ -3472,7 +3498,7 @@ export class ModelViewer3D {
       if (this.groundShadowPlane) this.groundShadowPlane.visible = shadowsActive;
     }
     if (this.lightingController) {
-      this.lightingController.apply(this.lightingController.getPreset(), {
+      this.lightingController.reapply({
         is3d: this.mode === "3d",
         shadowsEnabled: this.shadowsEnabled,
         renderQuality: quality,
@@ -3517,6 +3543,22 @@ export class ModelViewer3D {
     this.atmosphere = next;
     this.siteContextRenderer?.setVisibility(next.siteContext);
     this.applyTerrainVisibility();
+    this.relight();
+    this.walkLighting?.follow();
+    for (const fn of this.atmosphereListeners) fn(this.atmosphere);
+    return this.atmosphere;
+  }
+
+  /** What the picture is lit by: the view's atmosphere, with a play's look over it while one is shown. */
+  private litBy(): AtmosphereState {
+    if (!this.walkLook) return this.atmosphere;
+    if (this.walkLit?.of !== this.atmosphere) this.walkLit = { of: this.atmosphere, state: atmosphereWithLook(this.atmosphere, this.walkLook) };
+    return this.walkLit.state;
+  }
+
+  /** Light the scene by `litBy`. Grows with the lamps and materials, not with the parts. */
+  private relight(): void {
+    const next = this.litBy();
     this.lightingController?.setEmitterOverrides(
       {
         dimmer: next.emitterDimmer,
@@ -3533,8 +3575,30 @@ export class ModelViewer3D {
     this.syncRealisticPipeline();
     this.invalidateShadows();
     this.renderDirty = true;
-    for (const fn of this.atmosphereListeners) fn(this.atmosphere);
-    return this.atmosphere;
+  }
+
+  /**
+   * Light the walk by this look, over the view's own atmosphere, until it is
+   * null or the walk ends. Nothing is saved, and listeners of the atmosphere
+   * don't hear of it. However often it is called, the light changes at most
+   * five times a second, so it can't flash more than three.
+   */
+  setWalkLook(look: ViewAtmosphere | null): void {
+    this.walkLighting.setLook(look);
+  }
+
+  /** Hold lamps steady during walks, for a person who asks for a gentle game. Someone whose computer asks for less motion gets this anyway. */
+  setSteadyLight(on: boolean): void {
+    this.walkLighting.setSteady(on);
+  }
+
+  /** Whether the walker may carry a light, and whether it is on. */
+  walkLight(): WalkLightState {
+    return this.walkLighting.state();
+  }
+
+  onWalkLightChange(listener: (state: WalkLightState) => void): () => void {
+    return this.walkLighting.onChange(listener);
   }
 
   /** Toggle 3D visibility of graded terrain (`civil.grading_surface`) meshes via indexed kind lookup. */
@@ -3599,6 +3663,7 @@ export class ModelViewer3D {
 
   private applyCurrentAtmosphereLighting() {
     if (!this.lightingController) return null;
+    const lit = this.litBy();
     const view = this.lastAuthored?.view;
     const pos = this.perspective.position;
     this.lastEnclosureCheckPos = [pos.x, pos.y, pos.z];
@@ -3606,22 +3671,22 @@ export class ModelViewer3D {
       ? detectCameraInteriorEnclosure(view, [pos.x, pos.y, pos.z])
       : { enclosed: false, windowless: false, spaceId: null, spaceName: null };
 
-    const baseCfg = this.atmosphere.useSolarTime
+    const baseCfg = lit.useSolarTime
       ? synthesizeSolarSceneConfig(
           view ? siteOf(view) : DEFAULT_SITE,
-          this.atmosphere.localTimeHours,
-          this.atmosphere.dayOfYear,
+          lit.localTimeHours,
+          lit.dayOfYear,
           {
-            emitterDimmer: this.atmosphere.emitterDimmer,
-            emitterColorTempK: this.atmosphere.emitterColorTempK,
+            emitterDimmer: lit.emitterDimmer,
+            emitterColorTempK: lit.emitterColorTempK,
           },
         ).config
-      : SCENE_LIGHTING_PRESETS[this.atmosphere.preset];
+      : SCENE_LIGHTING_PRESETS[lit.preset];
 
-    const effectiveCfg = applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure);
-    const shadowsEnabled = this.atmosphere.useSolarTime
+    const effectiveCfg = moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit);
+    const shadowsEnabled = lit.useSolarTime
       ? effectiveCfg.sunShadows
-      : this.atmosphere.preset !== "no_shadows";
+      : lit.preset !== "no_shadows";
     return this.lightingController.applyCustomConfig(effectiveCfg, {
       is3d: this.mode === "3d",
       shadowsEnabled,
@@ -4215,6 +4280,7 @@ export class ModelViewer3D {
     this.gameRun?.dispose();
     this.gameRun = null;
     this.marks.clear();
+    this.walkLighting?.stop();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.walkPlay.stop();
@@ -4283,6 +4349,7 @@ export class ModelViewer3D {
           for (const listener of this.gameFlightListeners) listener(active);
         },
       );
+      this.walkLighting?.start();
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
       return;
@@ -5467,6 +5534,7 @@ export class ModelViewer3D {
     this.stopWalkOnBlur();
     this.walkListeners.clear();
     this.walkSpeedListeners.clear();
+    this.walkLighting.dispose();
     this.surfacePicker.dispose();
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
@@ -5663,7 +5731,7 @@ export const READS: ReadonlySet<string> = new Set([
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "hitElementId", "inModel", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
-  "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
+  "getRenderQuality", "getLightingPreset", "getAtmosphere", "litBy", "walkLight", "onWalkLightChange", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",
   "cropGrips", "sceneExtentMm", "camera3dState", "planCameraState", "sceneBox", "referencesBox", "orbitsAboutModel", "hasOrbitPoint",
