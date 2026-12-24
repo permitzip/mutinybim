@@ -1226,6 +1226,7 @@ export class PartBuilder {
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
    * building as a box around it, so give forks or a bucket a body of its own.
+   * One person at a time drives it, and others in the walk see it move.
    * Driving never edits the model; leaving the walk puts the part back.
    */
   drive(spec: PartDriveSpec): this {

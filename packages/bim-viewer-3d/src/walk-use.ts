@@ -4,6 +4,7 @@ import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type Par
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
+import { isTyping } from "./walk-keys";
 import type { WalkMoverMotion, WalkReadout } from "./walk-mover-point";
 import { moverProblem, OWN_JOINTS, plainUse, walkMover } from "./walk-movers";
 import type { WalkPartUse, WalkPrompt } from "./walk-play";
@@ -121,7 +122,8 @@ export class WalkUse {
     private camera: THREE.PerspectiveCamera,
     private canvas: HTMLCanvasElement,
     private clear: SightLine,
-    private report: (message: string) => void,
+    /** What to show the walker, and whether the use key does anything about it. */
+    private report: (message: string, usable: boolean) => void,
     private parts?: WalkParts,
     actorId?: string,
   ) {
@@ -170,12 +172,12 @@ export class WalkUse {
     const message = problem ? problem
       : part ? part.text ?? `${part.action} · ${part.name}`
       : t && use ? usePrompt(use, this.play.valueOf(t.id, use), t.mark) : "";
-    if (message !== this.hint) this.report(this.hint = message);
+    if (message !== this.hint) this.report(this.hint = message, !problem && !part?.idle);
   }
 
   private key = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input,select,textarea,button,[role=textbox]"))) return;
+    if (isTyping(event.target)) return;
     const code = event.code;
     const delta = code === "Minus" || code === "NumpadSubtract" ? -1 : code === "Equal" || code === "NumpadAdd" ? 1 : 0;
     if ((code === USE_CODE || delta) && this.activate(delta)) event.preventDefault();
@@ -348,7 +350,7 @@ export class WalkUse {
     this.readouts.clear();
     this.markers.dispose();
     this.hands.dispose();
-    this.report("");
+    this.report("", false);
   }
 }
 
