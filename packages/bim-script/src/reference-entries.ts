@@ -62,6 +62,7 @@ const FOUNDATION_GRID = `    const g1 = building.grid(ctx, { level: "L1", label:
     const col = building.column(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.in(16), depth: units.in(16), height: units.ft(12) });
     const ftg = building.footing(ctx, { level: "L1", at: building.gridIntersection(ctx, g1, gA), width: units.ft(5), mark: "F1" });`;
 
+const chartLayout = (body: string, reads?: string) => layout(body, reads).replace(KIT, 'import { charts, defineScript } from "@permitzip/bim-script";');
 const pullLayout = (body: string, reads: string) => layout(body, reads).replace(KIT, 'import { defineScript, pullRequests } from "@permitzip/bim-script";');
 const route = (body: string, reads = "{ levels: true }") => `${KIT}\nexport default defineScript({\n  kind: "route",\n  reads: ${reads},\n  parameters: {},\n  run(ctx) {\n${body}\n  },\n});\n`;
 const part = (body: string) => `${KIT}\nexport default defineScript({\n  kind: "part",\n  reads: {},\n  parameters: { width: { type: "quantity", kind: "length", unit: "in", label: "Width", default: units.in(24) } },\n  run(ctx, v) {\n${body}\n  },\n});\n`;
@@ -1376,7 +1377,7 @@ export default defineScript({
   },
   {
     name: "PartBuilder.interaction",
-    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it) signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value) or climb (walk into it to climb it: a net, a climbing wall; ladders with rungs need nothing). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back onto a person that close, and mover hands its drawing to an add-on. To change a door or a placed part, use use.set. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
     signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
     topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder"],
@@ -1397,6 +1398,30 @@ export default defineScript({
     b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(900) }, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
     ctx.parts.define("example.lift-table", b.build());`),
     topics: ["drive", "drivable", "vehicle", "forklift", "truck", "scissor lift", "excavator", "crane", "cart", "forks", "boom", "game", "racing", "play", "walk", "interactive parts", "controls", "keys", "WASD"],
+  },
+  {
+    name: "use.set",
+    summary: "Changes what using something does while people walk through the model, on an ordinary door or any part with one thing to use. byHand: false stops people using it by hand, name is what the prompt calls it, seconds is how long it takes to move, and returnAfterSeconds sends it back by itself, as a closer does. sends names a signal that using it sends, and hears a signal it answers, so a button can open a door and a door can start a machine. Set it on an element type and every element of that type follows; an element's own setting wins. null puts back what was there. The settings are saved in the model as ordinary values (use.by_hand, use.name, use.seconds, use.return_after_seconds, use.sends, use.hears), so a schedule can list them. Something that needs states of its own is a part with PartBuilder.interaction.",
+    signature: "set(ctx: ScriptContext, target: UseTarget, change: UseChange): void",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["make a door close by itself", "open a door with a button", "lock a door in a walk", "change what pressing E does", "rename the prompt on a door"],
+    topics: ["use", "door", "closer", "self closing", "button", "signal", "walk", "use key", "prompt", "interactive parts", "locked door", "override"],
+  },
+  {
+    name: "use.list",
+    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, and the timing and signals set on it. Set reads: { all: true }.",
+    signature: "list(ctx: ScriptContext, element?: UseTarget): readonly UseInfo[]",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["what can people use in this model", "which doors open in a walk", "what does pressing E do here"],
+    topics: ["use", "list", "doors", "walk", "use key", "interactive parts", "what can be used"],
+  },
+  {
+    name: "use.play",
+    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
+    signature: "play(ctx: ScriptContext, steps: readonly UseStep[]): UseOutcome",
+    example: kitExampleSource("walk-uses"),
+    searchPhrases: ["test a button without walking", "try a door in a script", "simulate using parts"],
+    topics: ["use", "play", "simulate", "test", "signal", "button", "door", "walk", "events", "game"],
   },
   {
     name: "PartBuilder.still",
@@ -1619,10 +1644,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.instanceParam",
-    summary: "Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank.",
+    summary: "Declare a value per placement. Supply an optional default or a numeric formula. Lengths and limits are in millimetres, angles in degrees. A required value can start blank with showDefaultAsBlank. A placed part stores only the values its type declares: to add one (an asset number), declare it here, save the type again (`preserveInstanceParams` keeps placed values), then set it on one part with `ctx.edit({ type: \"set_parameters\", id: part.id, scope: \"instance\", values: { asset_id: \"AHU-7\" } })`.",
     signature: "instanceParam(name: string, spec: { label: string; unit?: string; min?: number; max?: number; choices?: readonly string[]; required?: boolean; maxLength?: number; kind: \"length\" | \"angle\" | \"number\" | \"material\" | \"text\" | \"choice\" | \"boolean\"; default?: Measure | string | number | boolean; formula?: string; showDefaultAsBlank?: boolean }): PartBuilder",
     example: part(`${BOX}\n    b.instanceParam("panel_name", { label: "Panel name", kind: "text", default: "LP-1" });\n    ctx.parts.define("acme.box.24", b.build());`),
-    topics: ["instance parameter", "per copy", "panel name", "property"],
+    topics: ["instance parameter", "per copy", "panel name", "property", "add instance value", "add a parameter to a placed part", "value the type does not declare", "set_parameters", "asset id"],
   },
   {
     name: "PartBuilder.terminalParams",
@@ -1640,10 +1665,17 @@ export default defineScript({
   },
   {
     name: "PartBuilder.coolingCapacityTables",
-    summary: "Put a packaged unit's published cooling capacity on its type: `{ basis: \"gross\" | \"net\", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Every combination of the values listed is required: a missing or impossible cell is refused, never filled in. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative, and each placed unit then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.",
+    summary: "Put a packaged unit's published cooling capacity on its type: `{ basis: \"gross\" | \"net\", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, extrapolateMissing?, subcooling?, hotGasReheat? }`. A row is `{ airflowCfm, ewbF, edbF, odbF, totalBtuh, sensibleBtuh, compressorKw? }` (entering wet bulb, entering dry bulb, outdoor temperature). Leave out what the maker leaves blank: a wet bulb above the dry bulb can't happen and is never asked for. Any other missing combination is refused, unless that table says `extrapolateMissing: true`: it is then worked out from the published cells and stays marked as an estimate. A net table needs `indoorFanW`, the fan heat it has deducted. `subcooling` and `hotGasReheat` are `{ rows }` published for the unit's reheat coil, evaporator and reheat together; their sensible may be zero or negative. A table printed at one entering dry bulb takes `dryBulbCorrection: { tableDryBulbF, bypassFactors: { [cfm]: factor } }`, and other dry bulbs follow the maker's correction (1.08 × cfm × (1 − bypass factor) × °F). `coolingTableReport()` says what isn't the maker's own. Each placed unit with a reheat table then takes a `dehumidification_setpoint_rh_pct` value (room humidity that calls for them; no default). `mechanical.selectUnit` reads the tables; `thermal.compileEpJson` runs the coil from them as `Coil:Cooling:DX` and gives the fit's error against every published row in `summary.hvacTopology.equipment[].coolingTable`, with `limits`: what the simulation leaves out. Type in the submitted unit's own numbers.",
     signature: "coolingCapacityTables(spec: CoolingCapacityTableSpec): PartBuilder",
     example: kitExampleSource("rtu-real-performance"),
-    topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve"],
+    topics: ["capacity table", "expanded performance data", "expanded ratings", "submittal", "product data", "RTU", "cooling capacity", "sensible capacity", "entering wet bulb", "two-stage", "hot gas reheat", "HGRH", "subcooling", "dehumidification", "net capacity", "gross capacity", "EnergyPlus", "Coil:Cooling:DX", "performance curve", "blank cell", "bypass factor", "extrapolate"],
+  },
+  {
+    name: "PartBuilder.coolingTableReport",
+    summary: "What in the unit's published cooling tables isn't the maker's own, after `coolingCapacityTables`. `tables` counts each table's cells: `published`, `impossible` (wet bulb above dry bulb), `corrected` (the maker's dry bulb correction), and lists every `extrapolated` estimate. `notes` says it in words and names two airflows with the same capacity in every row. Report it: `ctx.report(\"Capacity tables\", unit.coolingTableReport().notes)`. `thermal.compileEpJson` warns with the same sentences.",
+    signature: "coolingTableReport(): CoolingTableReport",
+    example: kitExampleSource("published-cooling-tables"),
+    topics: ["blank cell", "missing cell", "extrapolated", "estimate", "bypass factor", "dry bulb correction", "reheat table", "capacity table", "wet bulb above dry bulb", "catalog table"],
   },
   {
     name: "PartBuilder.energyCodeData",
@@ -5443,6 +5475,21 @@ export default defineScript({
     topics: ["indoor air quality", "IAQ", "save", "design record", "engineered ventilation", "air cleaner", "sources"],
   },
   {
+    name: "mechanical.fabricDuct",
+    summary: "Fabric (textile) duct airflow: the CFM and velocity of every outlet (orifices, nozzles, micro-perforation, porous cloth) and the static pressure along the duct, with friction and static regain, so the outlets add up to the inlet airflow. Works for any round duct with outlets along it. Gives the static pressure needed at the inlet, how uneven the outlets are, throw to `terminalVelocity` and the air speed at `speedAtHeight`; `conditions` adds cool and warm air for outlets pointing straight down or up, one outlet on its own. With `part`, a placed air terminal takes the airflow (so its duct run, `sizeDucts` and the unit carry it), the inlet static pressure (so the fan's external static counts it) and the results its schedule prints: `mechanical:schedule_template:fabric_duct_schedule`. No coefficient is built in: each is `{ value, source }` or `{ value, assumed: true }`, and the result and schedule name the assumed ones. Refuses in words what can't work. An estimate from ASHRAE Handbook methods: check it against the manufacturer's data. Not covered: throw from micro-perforation or cloth, angled or merged warm and cool jets, noise.",
+    signature: "fabricDuct(ctx: ScriptContext, spec: FabricDuctSpec): FabricDuctResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "air sock", "sock duct", "cloth duct", "air dispersion", "perforated duct", "perforated", "nozzle", "orifice", "permeable", "porous cloth", "static regain", "throw", "terminal velocity", "outlet velocity", "draft", "cfm", "air distribution", "fabric duct schedule"],
+    searchPhrases: ["fabric duct cfm calculation", "airflow out of each nozzle", "static pressure along a perforated duct"],
+  },
+  {
+    name: "mechanical.fabricDuctOutlets",
+    summary: "The reverse of `mechanical.fabricDuct`: how many equal outlets of `outletDiameter`, or what size for `outletsPerRow`, pass the airflow at the static pressure available, with one row at each clock position in `clocks` (6 is straight down). A count is rounded up, so the duct needs no more than that pressure. Says when no layout fits, or when the cloth alone passes the airflow. Give the result to `mechanical.fabricDuct`.",
+    signature: "fabricDuctOutlets(ctx: ScriptContext, spec: FabricDuctOutletsSpec): FabricDuctOutletsResult",
+    example: kitExampleSource("fabric-duct-airflow"),
+    topics: ["mechanical", "hvac", "fabric duct", "textile duct", "duct sock", "outlet size", "number of nozzles", "number of orifices", "perforated duct", "nozzle", "static pressure", "size outlets"],
+  },
+  {
     name: "mechanical.ductAcoustics",
     summary: "What a duct path takes off a sound per octave band (63 to 8000 Hz): duct, lined duct, 90° elbows, branch splits, end reflection, a plenum, or a manufacturer's insertion loss. Name drawn ducts and elbows by `elementId` and their clear size, liner, length and air speed are read. With `sources` (the manufacturer's sound power and where it is from, never a default) and a `room` it gives the room level, NC and dBA, checked against `target`. Unknowns are null with reasons in `issues`. A missing manufacturer value can hide a gain, so it withholds the bound too. A short boot is withheld: an elbow that changes size, or has less lined duct beside it than its own width, needs a tested insertion loss (a `data` piece). An engineering estimate from UFC 3-450-01, not a measurement, a rating or an STC. Not covered: noise the air makes, duct breakout, RC.",
     signature: "ductAcoustics(ctx: ScriptContext, spec: DuctAcousticsSpec): DuctAcousticsResult",
@@ -5965,6 +6012,56 @@ export default defineScript({
     example: layout(`    const [latest] = branches.ownRevisions(ctx).filter((r) => r.command !== "undo" && !r.undone);\n    if (!latest) {\n      ctx.report("Nothing of yours to undo", branches.ownRevisions(ctx));\n      return;\n    }\n    const revision = branches.undo(ctx, { revision: latest.revision });\n    ctx.label(\`Undo Rev \${revision}\`);`, "{ undo: true }"),
     searchPhrases: ["undo my change", "undo my last save", "undo a saved script result", "undo revision", "revert my revision", "take back my change", "undo an agent save", "roll back my edit"],
     topics: ["undo", "revert", "roll back", "rollback", "take back", "restore", "original ids", "history", "revision"],
+  },
+  {
+    name: "charts.create",
+    summary: "Adds a graph as a view that redraws when what it reads changes, on screen, in the PDF and in renders; returns the view id, to put on a sheet with documents.place. Give it `data` (or several named `sources`), and layers that say which column goes on `x`, `y` and `series`. Marks: line, step, bar, area, band, scatter. Bars lie down when `y` is the text column. Scales: linear, log, category, time (hours). `references` draw a set value or one read from a column across the chart. Rows that share a place need `aggregate`. Bars print their numbers while there are 24 or fewer (`values` decides otherwise). A chart that can't be drawn is refused in words. Never draw a graph with lines or detail items: they don't follow the model.",
+    signature: "create(ctx: ScriptContext, spec: ChartSpec): string",
+    example: kitExampleSource("live-charts"),
+    searchPhrases: ["make a chart", "add a graph to a sheet", "bar chart from a schedule", "plot a schedule", "plot a load profile", "draw a line graph"],
+    topics: ["chart", "graph", "plot", "bar chart", "stacked bar", "line chart", "scatter", "area chart", "log scale", "reference line", "load profile", "histogram", "sheet", "live chart"],
+  },
+  {
+    name: "charts.schedule",
+    summary: "The rows of a list schedule as a chart's data, live. Give the schedule view's id; the fields of a layer are the schedule's column ids.",
+    signature: "schedule(viewId: string): ChartDataSpec",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "chart data", "schedule chart", "graph a schedule"],
+  },
+  {
+    name: "charts.table",
+    summary: "A small table typed into a chart (24 columns, 2,000 rows), for numbers the model doesn't hold. The chart prints TYPED VALUES. When the model has the numbers, chart a schedule instead.",
+    signature: "table(spec: ChartTableSpec): ChartDataSpec",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "chart data", "typed table", "pasted table", "manual values"],
+  },
+  {
+    name: "charts.values",
+    summary: "What a chart prints, as numbers: each axis with its label, unit and ends, every series' points in those units, reference values, the words about its data (TYPED VALUES, OUT OF DATE) and the notes under it. Give the chart's view id or name. Read-only; declare the kinds it reads.",
+    signature: "values(ctx: ScriptContext, chart: string): ChartValues",
+    example: kitExampleSource("live-charts"),
+    topics: ["chart", "read a chart", "chart values", "check a chart"],
+  },
+  {
+    name: "charts.update",
+    summary: "Replaces what a chart shows (data, layers, axes, references), keeping its view, name, size and place on the sheet. Rename the view with documents.setView.",
+    signature: 'update(ctx: ScriptContext, chart: string, spec: Omit<ChartSpec, "id" | "name">): void',
+    example: chartLayout(`    const [chart] = ctx.model.ofKind("view").filter((v) => v.viewType === "chart");\n    if (!chart) return ctx.report("charts", "This model has no chart to edit.");\n    charts.update(ctx, chart.id, { data: charts.table({ columns: [{ id: "size", label: "Size" }, { id: "count", label: "Count" }], rows: [["6 in", 12], ["8 in", 5]] }), layers: [{ mark: "bar", fields: { x: "size", y: "count" } }] });`, "{ kinds: [\"view\"] }"),
+    topics: ["chart", "edit a chart", "change a graph"],
+  },
+  {
+    name: "charts.sources",
+    summary: "Every kind of data a chart can read in this model, add-ons' included, with what there is to pick from each. A choice's `params` go in `data: { source: id, params }`.",
+    signature: "sources(ctx: ScriptContext): readonly { readonly id: string; readonly label: string; readonly choices: readonly { readonly label: string; readonly group?: string; readonly params: Readonly<Record<string, unknown>> }[] }[]",
+    example: chartLayout(`    ctx.report("Chart data", charts.sources(ctx).map((s) => ({ id: s.id, label: s.label, choices: s.choices.length })));`, "{ kinds: [\"view\"] }"),
+    topics: ["chart", "chart data", "chart sources", "what can I chart"],
+  },
+  {
+    name: "charts.spaces",
+    summary: "The axis systems a chart can use in this model (`xy`, and any an add-on brings), with the sets of fields that place a point on each.",
+    signature: "spaces(ctx: ScriptContext): readonly { readonly id: string; readonly label: string; readonly fields: readonly (readonly string[])[] }[]",
+    example: chartLayout(`    ctx.report("Chart axes", charts.spaces(ctx));`),
+    topics: ["chart", "chart axes", "coordinate system", "axis"],
   },
   {
     name: "sightlines.visibility",
@@ -7381,6 +7478,20 @@ const authoredRecipes = defineRecipes([
     uses: ["building.pathOfTravel", "building.furniture", "documents.planView", "drafting.chain", "documents.sheet", "documents.place"],
     topics: ["path of travel", "egress", "travel distance", "accessible route", "aisle", "occupied seating", "restaurant", "circulation", "exit", "clear width"],
     example: kitExampleSource("path-of-travel"),
+  },
+  {
+    name: "A chart on a sheet",
+    task: "chart",
+    summary: "A graph drawn from the model that redraws when its rows change.",
+    steps: [
+      "Make or find the schedule that lists the numbers (documents.schedule).",
+      "charts.create with data: charts.schedule(id), and a layer naming the columns for x, y and series. Rows that share a place need an aggregate.",
+      "documents.place it on a sheet, then read what it prints with charts.values.",
+      "Numbers the model doesn't hold go in charts.table; the chart then prints TYPED VALUES.",
+    ],
+    uses: ["documents.schedule", "charts.create", "charts.schedule", "charts.table", "charts.values", "documents.sheet", "documents.place"],
+    topics: ["chart", "graph", "plot", "bar chart", "line chart", "load profile"],
+    example: kitExampleSource("live-charts"),
   },
   {
     name: "Line-of-sight study",
