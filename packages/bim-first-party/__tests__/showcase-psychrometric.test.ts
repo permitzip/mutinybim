@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * M-318 (#2505): a unit's air on a psychrometric chart, live from the design
+ * M-320 (#2505): a unit's air on a psychrometric chart, live from the design
  * load on the unit and the tables on its type, beside a typed day that says so.
  */
 import { buildSheetSceneFor, chartStatusText, commandSchema, DEFAULT_SETTINGS, evaluateChart, executeCommand, findImpactedSheets, withUpgradePolicy, type Command, type ModelState } from "@permitzip/bim-kernel";
@@ -27,7 +27,7 @@ function sheet(): ModelState {
     placed satisfies Command | undefined,
     ...showcasePsychrometric(),
   ];
-  return commands.reduce<ModelState>(run, { modelId: "m318", revision: 0, elements: {}, connections: [], settings: DEFAULT_SETTINGS } as unknown as ModelState);
+  return commands.reduce<ModelState>(run, { modelId: "m320", revision: 0, elements: {}, connections: [], settings: DEFAULT_SETTINGS } as unknown as ModelState);
 }
 
 function chartOf(model: ModelState, id: string) {
@@ -38,7 +38,7 @@ function chartOf(model: ModelState, id: string) {
   return result.drawing;
 }
 
-describe("Showcase M-318 psychrometric charts", () => {
+describe("Showcase M-320 psychrometric charts", () => {
   const model = sheet();
   const states = (m: ModelState) => chartOf(m, PSYCHROMETRIC_CHARTS.unit).series.filter((s) => s.mark === "scatter").flatMap((s) => s.points);
 
