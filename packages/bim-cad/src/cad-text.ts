@@ -1,5 +1,5 @@
 import { TextEntity, TextHorizontalAlignment, TextVerticalAlignmentType, XYZ } from "@node-projects/acad-ts";
-import { paperTextWidth, type Primitive, type Vec2 } from "@permitzip/bim-kernel";
+import { baselineDropMm, paperTextWidth, type Primitive, type Vec2 } from "@permitzip/bim-kernel";
 
 const ALIGNMENT = { start: TextHorizontalAlignment.Left, middle: TextHorizontalAlignment.Center, end: TextHorizontalAlignment.Right } as const;
 /** The share of the text's width before its anchor. */
@@ -19,7 +19,7 @@ export function cadText(prim: Extract<Primitive, { kind: "text" }>, mapPt: (p: V
 
   const turn = ((prim.rotate ?? 0) * Math.PI) / 180;
   const back = paperTextWidth(prim.text, prim.size, prim.bold) * BEFORE[prim.anchor];
-  const down = prim.vAlign === "middle" ? prim.size / 2 : 0;
+  const down = baselineDropMm(prim);
   const start = mapPt({ x: prim.at.x - Math.cos(turn) * back - Math.sin(turn) * down, y: prim.at.y - Math.sin(turn) * back + Math.cos(turn) * down });
   text.insertPoint = new XYZ(start.x, start.y, 0);
   if (prim.anchor !== "start" || prim.vAlign === "middle") {
