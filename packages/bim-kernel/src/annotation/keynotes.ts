@@ -1,12 +1,14 @@
 import { categoryLook } from "../categories/resolve";
 import { activeCategoryRegistry, draftingCategoryId, type CategoryRegistry } from "../categories/registry";
+import { annotationWindow, inAnnotationWindow, type AnnotationWindow } from "../drawing/annotation-window";
 import { elementInCrop } from "../drawing/element-in-crop";
 import { coveredInSection } from "../drawing/section-covered";
 import { visibleViewLevelElements } from "../drawing/view-visibility";
-import { resolveViewElement } from "../documents";
+import { resolveViewElement, type DrawingItem } from "../documents";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
-import { documentIndex } from "../commands/views";
+import { documentIndex, viewContentItems } from "../commands/views";
+import { effectiveCrop } from "../crop";
 import { readonlyElementValues, isLiveElement, recordsOfKinds } from "../store";
 import { asRevision, DEFAULT_SETTINGS, type BimElement, type ElementId, type ModelState, type Sheet, type ViewElement } from "../types";
 import { tagPrintsField, type TagSpec } from "./annotations";
@@ -99,15 +101,33 @@ export function keynoteTagFilter(model: ModelState, view: ViewElement): (tag: Ta
   };
 }
 
-/** The elements whose keynote a tag placed in the view prints, while the view shows placed tags. */
-function taggedWithKeynote(model: ModelState, view: ViewElement): ReadonlySet<string> {
-  const tagged = new Set<string>();
-  if (!categoryLook(view, "explicit_tags").visible) return tagged;
-  for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
-    if (item.shape !== "tag" || !item.tag || !tagPrintsField(model, item.tag, KEYNOTE_FIELD)) continue;
-    if (categoryLook(view, draftingCategoryId(categoryOf(item))).visible) tagged.add(item.tag.elementId);
-  }
-  return tagged;
+/**
+ * Whether a view prints a tag placed in it: the one rule for the drawing, the plan report and the keynote list. The
+ * tag's own category, the "Placed tags" switch, the annotation crop, and a keynote tag's element all have a say. A
+ * plan also leaves off some tags with what they are on (`planTagDrawn`).
+ */
+export function placedTagFilter(model: ModelState, view: ViewElement, window: AnnotationWindow): (item: DrawingItem) => boolean {
+  const keynoteShows = keynoteTagFilter(model, view);
+  const placedTagsShow = categoryLook(view, "explicit_tags").visible;
+  const cropped = view.props?.cropView !== false && view.props?.annotationCrop === true;
+  return (item) => {
+    const at = item.points[0];
+    if (!at || (cropped && !inAnnotationWindow(window, at))) return false;
+    if (!categoryLook(view, draftingCategoryId(categoryOf(item))).visible) return false;
+    if (!item.tag) return true;
+    if (!keynoteShows(item.tag)) return false;
+    // Room and space name tags count as room labels. The switch controls every other placed tag.
+    const host = placedTagsShow ? undefined : model.elements[item.tag.elementId];
+    return placedTagsShow || host?.kind === "space" || host?.kind === "room";
+  };
+}
+
+/** The elements whose keynote a tag prints in a section or elevation drawn at `scale`. */
+function taggedWithKeynote(model: ModelState, view: ViewElement, scale: number): ReadonlySet<string> {
+  const tags = (documentIndex(model).itemsByOwner.get(view.id) ?? []).filter((item) => item.shape === "tag" && item.tag && tagPrintsField(model, item.tag, KEYNOTE_FIELD));
+  if (tags.length === 0) return new Set();
+  const prints = placedTagFilter(model, view, annotationWindow(view, effectiveCrop(model, view, viewContentItems(model, view)), scale));
+  return new Set(tags.filter(prints).flatMap((item) => (item.tag ? [item.tag.elementId] : [])));
 }
 
 /** Per model revision: each sheet's keys, so its other lists, its text and its proof don't work them out again. */
@@ -160,7 +180,7 @@ function keysShownOn(model: Pick<ModelState, "elements"> & Partial<ModelState>, 
       els.forEach(show);
       continue;
     }
-    const tagged = taggedWithKeynote(state, view);
+    const tagged = taggedWithKeynote(state, view, vp.scale);
     els.filter((el) => tagged.has(el.id)).forEach(show);
     maybeCovered.push({ view, els });
   }
