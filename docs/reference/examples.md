@@ -8398,7 +8398,7 @@ Run it: `npm run example -- storefront-mullions`, or paste it to an assistant co
 // SPDX-License-Identifier: Apache-2.0
 /**
  * A storefront with its own mullion settings: exact positions, one face width and two transoms, with a single glazed
- * door. A second one keeps even bays, no wider than the spacing given, and no transom.
+ * door on a 255 mm bottom rail. A second one keeps even bays, no wider than the spacing given, and no transom.
  *
  * Run it with `npm run example -- storefront-mullions`.
  */
@@ -8419,10 +8419,11 @@ export default defineScript({
       mullions: { positions: [900, 1800, 2700, 4950, 5800].map((x) => units.mm(x)), width: units.mm(50), transoms: [units.mm(2159), units.mm(2750)] },
     });
     // A door in a storefront has a glazed leaf in the mullions' finish. Give `glazedLeaf: false` for a solid one.
-    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right" });
+    // `bottomRail` is the rail under its glass. Left out, it is 120 mm.
+    const door = building.door(ctx, { wall: front, along: units.mm(3600), width: units.mm(1000), height: units.mm(2134), mark: "SF-2", hinge: "right", bottomRail: units.mm(255) });
     const even = building.curtainWall(ctx, { ...wall, from: at(0, 4000), to: at(7200, 4000) });
     building.setMullions(ctx, even, { spacing: units.mm(1500), transoms: [] });
-    ctx.report("Storefronts", { front, door, even });
+    ctx.report("Storefronts", { front, door, even, bottomRail: building.bottomRail(ctx, door) });
     ctx.note({ publicNote: "Two storefronts: one with set-out mullions and a glazed door, one with even bays." });
     ctx.label("Storefronts with their own mullions");
   },
@@ -13630,6 +13631,42 @@ export default defineScript({
     const label = reset ? "Use the plan radius from F1-9 to F1-8" : "Round the wire from F1-9 to F1-8 to 2 mm on paper";
     ctx.note({ publicNote: label });
     documents.setWireChamferRadius(ctx, plan, "switch:sw-a1", "lt-18", "lt-15", reset ? null : 2);
+    ctx.label(label);
+  },
+});
+```
+
+## Power lines to switched lights
+
+On Showcase E-102, show or hide duplicate circuit lines to switched lights. Keep switch legs, switch-to-switch feeds and lighting home runs. Fixture loads stay on the same circuit.
+
+Run it: `npm run example -- switched-lighting --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/switched-lighting.ts`](../../packages/bim-script/examples/switched-lighting.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Run with npm run example -- switched-lighting --showcase
+import { defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { kinds: ["view"] },
+  parameters: {
+    showCircuits: { type: "boolean", label: "Branch power lines", default: true },
+    showSwitchedFixturePower: { type: "boolean", label: "Power lines to switched lights", default: true },
+  },
+  run(ctx, { showCircuits, showSwitchedFixturePower }) {
+    const plan = "view-elec-ctrl";
+    if (!ctx.model.find(plan)) {
+      ctx.report("No edits", "Open Showcase to try the lighting controls on E-102.");
+      return;
+    }
+    // Home runs stay visible even if you hide all branch lines.
+    const label = !showCircuits ? "Show home runs and switch legs only"
+      : showSwitchedFixturePower ? "Show power lines to switched lights" : "Show only switch legs at switched lights";
+    ctx.note({ publicNote: label });
+    documents.setCircuitGraphics(ctx, plan, {
+      showCircuits, homeRuns: true, switchLegs: true, showSwitchedFixturePower,
+    });
     ctx.label(label);
   },
 });
@@ -23652,6 +23689,106 @@ export default defineScript({
 });
 ```
 
+## Which slabs and doors stand between a room and the outdoors
+
+Draws a 40 x 24 ft hall open to a gable roof, with two low rooms at one end, a deck over them and a door into each. The envelope check reports nothing: the deck and the doors are indoors. A slab laid over the whole hall closes it off from the roof, and the check asks for its thermal data as an attic floor; a layer set clears it. With showcase on, it reads the same check on Showcase A-205.
+
+Run it: `npm run example -- indoor-deck-envelope`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/indoor-deck-envelope.ts`](../../packages/bim-script/examples/indoor-deck-envelope.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Which slabs and doors need thermal data: a deck indoors, and the floor of an
+ * attic.
+ *
+ * A 40 x 24 ft hall on Level 1 under a gable roof, 16 ft to the eave. Two low
+ * rooms stand at its east end with a deck over them, and a door from the hall
+ * into each. `envelope-missing-thermal-data` asks for thermal data on what
+ * stands between a room and the outdoors:
+ *
+ * - The deck has no room drawn on it, but it is open to the hall and under the
+ *   hall's roof. It is indoors, and so are both doors: nothing to report.
+ * - A slab laid over the whole hall closes it off from the roof. No room is
+ *   drawn in the void over it, so nobody has said if that void is conditioned.
+ *   Energy codes count the floor of an unconditioned attic as envelope, so the
+ *   check asks for the slab's data. A layer set answers it.
+ *
+ * The walls, roof and ground floor have their layer sets from the start.
+ *
+ * With `showcase` on, it places the rooms of Showcase sheet A-205 in the
+ * preview instead and reads the check there: the deck and both indoor doors are
+ * clear, and the attic floor, the roof deck under a canopy and the window
+ * in the outside wall are reported. Decline that preview: the building's loads would count
+ * the rooms.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server
+ * ("run this script"), or `npm run example -- indoor-deck-envelope`.
+ */
+import { building, checks, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const RULE = "envelope-missing-thermal-data";
+/** Far from anything else in the model, in feet. */
+const X0 = 3000;
+const Y0 = 1600;
+const at = (x: number, y: number) => ({ x: ft(X0 + x), y: ft(Y0 + y) });
+const rect = (x0: number, y0: number, x1: number, y1: number) => [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
+const EAVE_FT = 16;
+const layers = (set: string) => ({ "material.layer_set": set });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    showcase: { type: "boolean", label: "Read the check on Showcase A-205 instead (preview it, then decline)", default: false },
+  },
+  notes: { publicNote: "Check which slabs and doors stand between a room and the outdoors." },
+  run(ctx, { showcase }) {
+    const check = (ids: readonly string[]) => checks.clashes(ctx, { onlyRules: [RULE], ids, involving: true }).map((f) => ({ ids: f.elementIds, message: f.message }));
+    if (showcase) {
+      const strip = (x: number, y: number) => ({ x: units.mm(700_000 + x * 304.8), y: units.mm(540_000 + y * 304.8) });
+      for (const [i, [name, x, y]] of ([["HALL", 6, 6], ["OFFICE", 30, 6], ["STORE", 30, 18], ["SHOP", 48, 6], ["KIOSK", 74, 6]] as const).entries()) {
+        building.spaceInWalls(ctx, { id: `a205-room-${i + 1}`, level: "L1", number: `X${i + 1}`, name, inside: strip(x, y) });
+      }
+      const ids = (["wall", "slab", "opening"] as const).flatMap((kind) => ctx.model.ofKind(kind).map((el) => el.id)).filter((id) => id.startsWith("a205-"));
+      ctx.report("Showcase A-205", check(ids));
+      ctx.label("Place the rooms of A-205 and read the envelope check (decline this)");
+      return;
+    }
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The hall: floor, four walls to the eave and a gable roof, each with its layers.
+    const floor = building.floor(ctx, { level, points: rect(0, 0, 40, 24), thickness: inch(6), mark: "S-1", values: layers("architecture.floor_terrazzo_on_concrete") });
+    const corners = rect(0, 0, 40, 24);
+    const shell = corners.map((from, i) => building.wall(ctx, { level, from, to: corners[(i + 1) % 4] ?? from, thickness: inch(6), height: ft(EAVE_FT), values: layers("architecture.ext_wall_stucco_r20") }));
+    const roof = building.roof(ctx, {
+      level, points: rect(-1, -1, 41, 25), thickness: inch(8), baseOffset: ft(EAVE_FT), form: "gable",
+      values: { mark: "R-1", "architecture.slope_rise": 0.25, "architecture.slope_direction_deg": 90, ...layers("architecture.roof_standing_seam_r30") },
+    });
+
+    // 2. Two low rooms at the east end, their partition meeting the hall's wall at its middle, and a deck over both.
+    const shared = building.wall(ctx, { level, from: at(28, 0), to: at(28, 24), thickness: inch(6), height: ft(8) });
+    const partition = building.wall(ctx, { level, from: at(28, 12), to: at(40, 12), thickness: inch(6), height: ft(8) });
+    const doors = [6, 18].map((y, i) => building.door(ctx, { wall: shared, along: ft(y), width: ft(3), height: ft(7), mark: `ID-${i + 1}` }));
+    const deck = building.floor(ctx, { level, points: rect(28, 0, 40, 24), thickness: inch(6), baseOffset: ft(8.5), mark: "D-1" });
+    const rooms = ([["HALL", 6, 6], ["OFFICE", 34, 6], ["STORE", 34, 18]] as const).map(([name, x, y], i) =>
+      building.spaceInWalls(ctx, { id: `indoor-room-${i + 1}`, level, number: `E${i + 1}`, name, inside: at(x, y) }));
+
+    const ids = [floor, ...shell, roof, shared, partition, ...doors, deck, ...rooms];
+    ctx.report("Deck open to the hall", check(ids));
+
+    // 3. A slab over the whole hall, 12 ft up: the void over it is an attic until someone draws a room there.
+    const attic = building.floor(ctx, { level, points: rect(0, 0, 40, 24), thickness: inch(6), baseOffset: ft(12), mark: "AF-1" });
+    ctx.report("Under an attic", check([...ids, attic]));
+
+    // 4. Say what the attic floor is made of.
+    ctx.edit({ type: "set_element_values", elementIds: [attic], values: layers("architecture.roof_standing_seam_r30") });
+    ctx.report("Attic floor with its layers", check([...ids, attic]));
+    ctx.label("Check which slabs and doors stand between a room and the outdoors");
+  },
+});
+```
+
 ## Walls whose top stops short of the slab or roof over them
 
 Ties three partitions to Level 2, 10 in. under it: reports the 2 in. slot under an 8 in. slab and the 10 in. slot under a flat roof, leaves the wall under a double tee alone, then attaches both tops to the structure above.
@@ -26877,6 +27014,45 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Typed roof with a courtyard opening
+
+Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.
+
+Run it: `npm run example -- roof-opening`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/roof-opening.ts`](../../packages/bim-script/examples/roof-opening.ts).
+
+```ts
+/** Run locally with `npm run example -- roof-opening`. */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { mm } = units;
+const at = (x: number, y: number) => ({ x: mm(x + 80000), y: mm(y) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["architecture.roof", "element_type"] },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Keep the courtyard open as the roof changes from assembly R1 to R2." });
+    const level = building.level(ctx, { name: "Courtyard roof", elevation: mm(5000), buildingStory: false });
+    const r1 = building.roofType(ctx, { id: "courtyard-r1", name: "R1", thickness: mm(180) });
+    const r2 = building.roofType(ctx, { id: "courtyard-r2", name: "R2", thickness: mm(240), values: { "architecture.assembly_name": "R2 insulated deck" } });
+    const roof = building.roof(ctx, {
+      id: "courtyard-roof", level, typeId: r1, slopeRise: 0.02, slopeDirectionDeg: 90,
+      points: [at(0, 0), at(10000, 0), at(10000, 8000), at(0, 8000)],
+      holes: [[at(4000, 3000), at(6000, 3000), at(6000, 5000), at(4000, 5000)]],
+    });
+    building.setType(ctx, roof, r2);
+    const covered = (x: number) => building.surfacesAt(ctx, { level, at: at(x, 4000) }).roof?.source;
+    const courtyard = covered(5000);
+    const deck = covered(2000);
+    ctx.report("Roof coverage", {
+      courtyardOpen: courtyard?.kind !== "element" || courtyard.id !== roof,
+      deckPresent: deck?.kind === "element" && deck.id === roof,
+    });
   },
 });
 ```
