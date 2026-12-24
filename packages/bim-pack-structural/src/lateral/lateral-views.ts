@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { levelOf, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import { lateralSystemOf, type LateralSystemRead } from "./lateral-from-model";
-import { LATERAL_SYSTEM_CLASS } from "./lateral-settings";
+import { LATERAL_SYSTEM_CLASS, readDrawnHoldDowns } from "./lateral-settings";
 
 /**
  * What a lateral system draws.
@@ -105,7 +105,9 @@ export const LATERAL_SYSTEM_BODY: ClassSolidsRow = {
     const read = lateralSystemOf(ctx.elements, el);
     if (!read) return [];
     const h = HOLD_DOWN_MM / 2;
-    return holdDownsOf(read).map((d): ClassSolidPart => ({
+    // A guest's copy has where they stand, and none of the forces that say so.
+    const drawn = readDrawnHoldDowns(el)?.map(([x, y, z]) => ({ at: { x, y }, z })) ?? holdDownsOf(read);
+    return drawn.map((d): ClassSolidPart => ({
       shape: {
         form: "prism", category: "structure", role: "architecture",
         outline: [{ x: d.at.x - h, y: d.at.y - h }, { x: d.at.x + h, y: d.at.y - h }, { x: d.at.x + h, y: d.at.y + h }, { x: d.at.x - h, y: d.at.y + h }],

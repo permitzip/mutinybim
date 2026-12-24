@@ -50,6 +50,22 @@ export const LATERAL_KEYS = {
   verified: "struct.lateral_verified",
 } as const;
 
+/** Only in a guest's copy, which has none of the settings above: where the hold-downs stand, as [x, y, z] in mm. */
+export const LATERAL_HOLD_DOWNS_DRAWN_KEY = "struct.lateral_hold_downs_drawn";
+const drawnHoldDowns = z.array(z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]));
+
+/** The hold-downs a guest's copy says to draw, or null when `el` states a system of its own. */
+export function readDrawnHoldDowns(el: BimElement): readonly (readonly [x: number, y: number, z: number])[] | null {
+  const values = el.kind === "component" ? el.values : undefined;
+  const raw = values?.[LATERAL_HOLD_DOWNS_DRAWN_KEY];
+  if (typeof raw !== "string" || values?.[LATERAL_KEYS.lines] !== undefined) return null;
+  try {
+    return drawnHoldDowns.safeParse(JSON.parse(raw)).data ?? [];
+  } catch {
+    return [];
+  }
+}
+
 export const isLateralSystem = (el: BimElement | undefined): boolean => el?.kind === "component" && el.classId === LATERAL_SYSTEM_CLASS;
 
 const CLASSES = [LATERAL_SYSTEM_CLASS];

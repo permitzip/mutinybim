@@ -10,6 +10,7 @@ export {
   CHORD_ALIGN_MM, LATERAL_FLOOR_ZONE_MM, lateralSystemOf, lateralSystemPlacement, lateralSystems, lineUnder,
   type CapacityCheck, type CaseEquilibrium, type ChordPath, type FoundationReaction, type ForceKind, type LateralCase, type LateralDiaphragm, type LateralFinding, type LateralLine, type LateralSegment, type LateralSystemRead, type VerticalEquilibrium, type LineCaseResult, type SegmentBase, type SegmentDemand, type SignedVertical,
 } from "./lateral-from-model";
+export { LATERAL_PLAY_VALUES } from "./lateral-play";
 export { LATERAL_CLASH_RULE_ID, LATERAL_PATH_RULE_ID, LATERAL_REVIEW_RULE_ID } from "./lateral-checks";
 export { holdDownsOf, LATERAL_SYSTEM_BODY, LATERAL_SYSTEM_PLAN_GRAPHICS } from "./lateral-views";
 export { LATERAL_BLOCK_DEPENDENCY, LATERAL_SHEET, LATERAL_SHEET_ID, lateralReportSections, lateralSheetSpec } from "./lateral-sheet";

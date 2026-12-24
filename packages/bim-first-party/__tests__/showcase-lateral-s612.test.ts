@@ -8,9 +8,9 @@
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, updatePlayCopy, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { LATERAL_KEYS, lateralReviewValues, lateralSheetSpec, lateralSystemOf, readLateralSettings, lateralSettingValues } from "@permitzip/bim-pack-structural";
+import { LATERAL_KEYS, LATERAL_SYSTEM_BODY, lateralReviewValues, lateralSheetSpec, lateralSystemOf, readLateralSettings, lateralSettingValues } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { LATERAL_SHOWCASE_GROUP, LATERAL_SHOWCASE_IDS, LATERAL_SHOWCASE_SHEET, showcaseLateralValues } from "../src/seed/showcase-lateral";
 
@@ -219,5 +219,32 @@ describe("Showcase S-612: lateral load path", () => {
     const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
     const p = sheetProof(metric, LATERAL_SHOWCASE_SHEET, { projectName: "Showcase" });
     expect(p.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);
+  });
+
+  it("gives a guest the hold-downs where they stand, none of what they came from, and moves them with an edit", () => {
+    const rods = (m: ModelState) => withModelStatePacks(m, () => LATERAL_SYSTEM_BODY.solids(el(m, ids.system), { elements: m.elements, floorMm: 0 } as Parameters<typeof LATERAL_SYSTEM_BODY.solids>[1]));
+    const values = (m: ModelState) => { const e = el(m, ids.system); return e.kind === "component" ? Object.keys(e.values ?? {}) : []; };
+    const guest = playCopy(model);
+    expect(rods(model)?.length).toBeGreaterThan(5);
+    expect(rods(guest.model)).toEqual(rods(model));
+    // Positions only: no force, capacity, source, wall type or review.
+    expect(values(guest.model)).toEqual(["struct.lateral_hold_downs_drawn"]);
+    // With no story force stated, nothing lifts.
+    const s = readLateralSettings(el(model, ids.system)).settings;
+    if (!s.basis) throw new Error("no basis");
+    const calm = lateralSettingValues({ basis: s.basis, diaphragms: s.diaphragms.map((d) => ({ ...d, forces: {} })), lines: s.lines, wallTypes: s.wallTypes, options: s.options });
+    if ("refused" in calm) throw new Error(calm.refused);
+    const quiet = setValues(model, calm.values);
+    expect(rods(quiet)).toEqual([]);
+    const after = updatePlayCopy(guest, quiet, [ids.system]);
+    expect(rods(after!.copy.model)).toEqual([]);
+    expect(values(after!.copy.model)).toEqual([]);
+    // An opening taken out of a wall changes its segments, though the system never names the opening.
+    const door = Object.values(model.elements).find((e) => e.kind === "opening" && (ids.lowerWalls as readonly string[]).includes(e.hostId));
+    if (!door) throw new Error("no opening");
+    const gone = run(model, { type: "delete_elements", ids: [door.id], policy: "disconnect" } as Command);
+    const next = updatePlayCopy(playCopy(model), gone, [door.id]);
+    expect(rods(gone)).not.toEqual(rods(model));
+    expect(rods(next!.copy.model)).toEqual(rods(gone));
   });
 });
