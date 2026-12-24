@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-import { partDefinition, type Command, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { sectionalDoorCommands } from "@permitzip/bim-pack-architecture";
+import { OPENING_ACCESSORY_PARAM, partDefinition, type Command, type PartInteraction, type PartModel3, type PartTypeDefinition } from "@permitzip/bim-kernel";
 
 const sheetId = "sheet-g441-playable-parts";
 const planId = "view-g441-playable-parts-plan";
 const walkId = "view-g441-playable-parts-walk";
-const groupId = "group-g441-playable-parts";
+/** Samples, so the building's own schedules leave them out. */
+export const EXCLUDE_PLAYABLE_PARTS = { path: "group_id", op: "not_equals", value: "group-g441-playable-parts" } as const;
+const groupId = EXCLUDE_PLAYABLE_PARTS.value;
 // Keep the yard slab beyond the 200 ft footprint search of the freestanding demos on G-909 through G-911.
 const origin = { x: 340_000, y: 780_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
@@ -12,7 +15,7 @@ const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 const STEEL = "architecture.charcoal_metal";
 const PANEL = "electrical.switchgear_ansi61";
 
-interface Piece {
+export interface Piece {
   readonly id: string;
   /** Plan corners, or a diameter about the part's own centre. */
   readonly plan: readonly [number, number, number, number] | number;
@@ -21,7 +24,7 @@ interface Piece {
 }
 
 /** The pieces, extruded up from the base, as the solid half of a part that moves. */
-function pieces(all: readonly Piece[]): Pick<PartModel3, "sketches" | "profiles" | "features"> {
+export function pieces(all: readonly Piece[]): Pick<PartModel3, "sketches" | "profiles" | "features"> {
   return {
     sketches: all.map(({ id, plan }) => typeof plan === "number"
       ? {
@@ -108,12 +111,62 @@ function liftGate(): PartTypeDefinition {
     [{ id: "gate", name: "Gate", trigger: "signal", signal: "link", seconds: 1.5, states: [{ name: "Shut", values: { raise: 0 } }, { name: "Open", values: { raise: 2300 } }] }]);
 }
 
-/** G-441: four parts to use while walking, away from the building and hidden everywhere but here. */
+/** A shutter's frame and pull bars as a part of their own, the way many models keep them: the shutter opens through them, and the bars go up with it. */
+function doorHardware(): PartTypeDefinition {
+  const pull = (id: string, v0: number, v1: number): Piece => ({ id, plan: [-300, v0, 300, v1], z: [300, 330], material: STEEL });
+  return partDefinition("Play yard", {
+    typeName: "Shutter frame and pull bars", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [],
+    tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "playable-parts-1" },
+    model: {
+      schema: 3, id: "shutter_frame_and_pull_bars", referencePlanes: [], symbols: [], planDisplay: "model", types: [], bodies: [], joints: [], closures: [],
+      ...pieces([
+        { id: "left", plan: [-965, -110, -915, 110], z: [0, 2184], material: STEEL },
+        { id: "right", plan: [915, -110, 965, 110], z: [0, 2184], material: STEEL },
+        { id: "head", plan: [-915, -110, 915, 110], z: [2134, 2184], material: STEEL },
+        pull("pull_in", 30, 70), pull("pull_out", -70, -30),
+        { id: "plate", plan: [-280, -30, 280, 30], z: [290, 340], material: STEEL },
+      ]),
+    },
+  });
+}
+
+/** Every size of the overhead door PLAY-6, millimetres. */
+const OVERHEAD = { width: 2438, height: 2134, sections: 4 };
+
+/** The hardware of an overhead door as one part on the wall, the way many models keep it. It says only that it belongs to the opening: the hinges, rollers, struts and seal go up with the door, and the track angles and the spring stay. */
+function overheadHardware(): PartTypeDefinition {
+  const half = OVERHEAD.width / 2;
+  const section = OVERHEAD.height / OVERHEAD.sections;
+  const joints = [1, 2, 3].map((n) => n * section);
+  return partDefinition("Play yard", {
+    typeName: "Overhead door hardware", category: "generic", hosting: "wall_face", typeParams: [OPENING_ACCESSORY_PARAM], typeValues: { [OPENING_ACCESSORY_PARAM.name]: true }, instanceParams: [], connectors: [], geometry: [], symbol: [],
+    tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "playable-parts-1" },
+    model: {
+      schema: 2, id: "overhead_door_hardware", referencePlanes: [], symbols: [], planDisplay: "model", types: [],
+      ...pieces([
+        ...joints.flatMap((z, i) => [-800, 0, 800].map((x, k): Piece => ({ id: `hinge_${i}_${k}`, plan: [x - 40, 0, x + 40, 14], z: [z - 45, z + 45], material: STEEL }))),
+        ...joints.flatMap((z, i) => [-1, 1].map((side): Piece => ({ id: `roller_${i}_${side < 0 ? "l" : "r"}`, plan: side < 0 ? [-half - 40, 0, -half + 90, 24] : [half - 90, 0, half + 40, 24], z: [z - 12, z + 12], material: STEEL }))),
+        ...[0, 1, 2, 3].map((n): Piece => ({ id: `strut_${n}`, plan: [-half + 60, 0, half - 60, 60], z: [n * section + section * 0.72, n * section + section * 0.72 + 55], material: STEEL })),
+        { id: "seal", plan: [-half + 10, -45, half - 10, 0], z: [0, 28], material: STEEL },
+        { id: "angle_l", plan: [-half - 90, 0, -half - 30, 40], z: [0, 2600], material: STEEL },
+        { id: "angle_r", plan: [half + 30, 0, half + 90, 40], z: [0, 2600], material: STEEL },
+        { id: "spring", plan: [-half, 60, half, 160], z: [2480, 2580], material: STEEL },
+      ]),
+    },
+  });
+}
+
+/** G-441: four parts to use while walking, a shutter and an overhead door, away from the building and hidden everywhere but here. */
 export function showcasePlayablePartsSheet(): readonly Command[] {
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
-  const place = (id: string, partType: PartTypeDefinition, x: number, y: number, mark: string, more: { readonly rotationDeg?: number; readonly values?: Record<string, string> } = {}): Command =>
+  const place = (id: string, partType: PartTypeDefinition, x: number, y: number, mark: string, more: Partial<Extract<Command, { type: "place_part" }>> = {}): Command =>
     ({ type: "place_part", partId: `showcase-play-${id}`, typeId: `showcase-play-${id}-type`, partType, levelId: "L1", position: at(x, y), mark, ...more });
   const floorId = "showcase-play-floor";
+  const wallId = "showcase-play-wall";
+  const doorId = "showcase-play-door";
+  const overheadWallId = "showcase-play-overhead-wall";
+  const overheadId = "showcase-play-overhead";
+  const overheadTypeId = "showcase-play-overhead-type";
   return [
     { type: "create_group", groupId, name: "G-441 Parts to use while walking", description: "Synthetic play yard; show on its own views only.", defaultVisibility: "hide" },
     { type: "create_element", elementId: floorId, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(-3000, -3500), at(9000, -3500), at(9000, 6000), at(-3000, 6000)] }, size: { thicknessMm: 150 } },
@@ -121,11 +174,22 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
     place("panel", panelboard(), 3000, 4500, "PLAY-2", { rotationDeg: 180 }),
     place("button", pushButton(), 4400, 1200, "PLAY-3", { values: { link: "yard gate" } }),
     place("gate", liftGate(), 6200, 3000, "PLAY-4", { values: { link: "yard gate" } }),
-    { type: "assign_elements_to_group", groupId, ids: [floorId, ...["trampoline", "panel", "button", "gate"].map((id) => `showcase-play-${id}`)] },
+    { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(8000, -3000), end: at(8000, 500) }, size: { heightMm: 2700, thicknessMm: 150 } },
+    { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1750, side: 1, mark: "PLAY-5", size: { widthMm: 1830, heightMm: 2134 }, values: {
+      "architecture.door_operation": "ROLLINGUP",
+      // What using this one does, changed on the door itself (use.set in a script).
+      "use.name": "Shutter", "use.hears": "yard gate", "use.return_after_seconds": 8,
+    } },
+    place("hardware", doorHardware(), 8000, -1250, "PLAY-5H", { rotationDeg: 90 }),
+    { type: "create_element", elementId: overheadWallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(-2000, -2300), end: at(2200, -2300) }, size: { heightMm: 2900, thicknessMm: 150 } },
+    { type: "create_element_type", typeId: overheadTypeId, name: "Overhead door to walk through", classId: "arch.sectional_door", forKinds: ["opening"], values: { "architecture.sectional_section_count": OVERHEAD.sections } },
+    ...sectionalDoorCommands({ type: "create_hosted", elementId: overheadId, kind: "opening", openingType: "door", hostId: overheadWallId, s: 2100, side: 1, typeId: overheadTypeId, mark: "PLAY-6", size: { widthMm: OVERHEAD.width, heightMm: OVERHEAD.height }, values: { "use.name": "Overhead door" } }),
+    place("overhead-hardware", overheadHardware(), 100, -2225, "PLAY-6H", { host: { kind: "wall_face", elementId: overheadWallId, stationMm: 2100, side: 1 } }),
+    { type: "assign_elements_to_group", groupId, ids: [floorId, wallId, doorId, overheadWallId, overheadId, ...["trampoline", "panel", "button", "gate", "hardware", "overhead-hardware"].map((id) => `showcase-play-${id}`)] },
     { type: "create_view", viewId: walkId, name: "Parts to use while walking", viewType: "three_d", props: { ...show, visualStyle: "shaded_edges", projection: "perspective", detailLevel: "fine" } },
     {
       type: "set_3d_view_camera", viewId: walkId,
-      camera: { eye: { ...at(-1500, -5500), z: 4200 }, target: { ...at(3400, 2600), z: 1200 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 9000 },
+      camera: { eye: { ...at(-2600, -6800), z: 6400 }, target: { ...at(3400, 2600), z: 1200 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 60, orthoHeightMm: 9000 },
     },
     { type: "set_3d_crop_box", viewId: walkId, box: { center: { ...at(3000, 1250), z: 2300 }, halfSize: { x: 6000, y: 4750, z: 2500 }, rotationDeg: 0 } },
     {
@@ -137,7 +201,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g441-playable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC PLAY YARD", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction." }] },
+        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Shutter PLAY-5 is an ordinary door with settings of its own: it answers the same button, and shuts by itself after 8 seconds. Its pull bars go up with it. Overhead door PLAY-6 takes the hinges, rollers and struts of its hardware part with it, and leaves the spring. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction and use.set." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g441-walk", sheetId, viewId: walkId, center: { x: 106, y: 145 }, scale: 96 },
