@@ -31,9 +31,9 @@ describe("Showcase G-032 live charts", () => {
   });
 
   it("follows the rooms", () => {
-    const room = Object.values(model.elements).find((e) => e.kind === "space");
-    if (!room) throw new Error("no rooms");
-    const fewer: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== room.id)) };
+    const rooms = Object.values(model.elements).flatMap((e) => (e.kind === "space" ? [e.id] : []));
+    const gone = new Set(rooms.slice(0, rooms.length / 2));
+    const fewer: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => !gone.has(id))) };
     expect(totalAreaM2(fewer)).toBeLessThan(totalAreaM2(model));
   });
 
