@@ -239,7 +239,7 @@ function computeWallFraming(elements: Elements, el: BimElement, units: UnitSyste
   }
   const baseMm = p0 ? p0.baseMm : 0;
   const heightMm = p0 ? p0.topMm - p0.baseMm : wall.height;
-  const findings: FramingFinding[] = settings.problems.map((p) => ({ code: "bad-setting", severity: "error" as const, message: `A stored framing setting can't be read: ${p}.` }));
+  const findings: FramingFinding[] = settings.problemDetails.map(({ subject, message }) => ({ code: "bad-setting", subject, severity: "error" as const, message: `A stored framing setting can't be read: ${message}.` }));
   const twins = setsByWall(elements).get(wall.id) ?? [];
   const first = twins[0];
   if (first && first.id !== el.id) {

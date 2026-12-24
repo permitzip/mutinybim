@@ -10,7 +10,7 @@
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_SETTINGS, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ElementId, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine, type Finding } from "@permitzip/bim-lint";
-import { FRAMING_KEYS, WALL_FRAMING_ERRORS_RULE_ID, WALL_FRAMING_REVIEW_RULE_ID, wallFramingOf } from "@permitzip/bim-pack-structural";
+import { FRAMING_KEYS, FRAMING_OPENINGS_KEYS, WALL_FRAMING_ERRORS_RULE_ID, WALL_FRAMING_REVIEW_RULE_ID, wallFramingOf } from "@permitzip/bim-pack-structural";
 import { building, defineScript, runScript, sliceModel, structural, units, type ScriptContext } from "@permitzip/bim-script";
 import { installFirstPartyAddOns } from "../src";
 
@@ -96,6 +96,29 @@ describe("wall framing findings through the lint engine", () => {
     expect(new Set(fa.map((f) => f.id)).size).toBe(fa.length);
     expect(new Set(fa.map((f) => [...f.elementIds].sort().join(",")))).toEqual(new Set([[...fa[0]!.elementIds].sort().join(",")]));
     expect(fa.map((f) => f.subject).sort()).toEqual(warnings.map((f) => [f.code, f.subject].join("/")).sort());
+  });
+
+  it("keeps every bad setting on one set, including repeated opening ids in separate fields", () => {
+    const [first, second, third, fourth] = FRAMING_OPENINGS_KEYS;
+    const damaged = apply(m, [{
+      type: "set_element_values", elementIds: ["FA"], values: {
+        [FRAMING_KEYS.studSize]: "2x99",
+        [FRAMING_KEYS.topPlates]: 3,
+        [first]: JSON.stringify({ A: null, B: 4, C: {} }),
+        [second]: JSON.stringify({ A: false, C: {} }),
+        [third]: "{",
+        [fourth]: "{",
+      },
+    } as Command]);
+    const errors = fresh(damaged).filter((f) => f.rule === WALL_FRAMING_ERRORS_RULE_ID && f.elementIds.includes("FA") && f.subject?.startsWith("bad-setting"));
+    const expected = [
+      FRAMING_KEYS.studSize, FRAMING_KEYS.topPlates,
+      `${first}/override:"A"`, `${first}/override:"B"`,
+      `${second}/override:"A"`, `${second}/override:"C"`,
+      third, fourth,
+    ];
+    expect(errors.map((f) => f.subject).sort()).toEqual(expected.map((key) => `bad-setting/${key}`).sort());
+    expect(new Set(errors.map((f) => f.id)).size).toBe(expected.length);
   });
 
   it("keeps two input errors on the same opening apart", () => {
