@@ -35,6 +35,7 @@ import {
   meshFileLoaded,
   partMaterialMeshes,
   partDrawnMeshes,
+  partFeatureMeshes,
   partMesh,
   lyingMesh,
   mountedPositions,
@@ -398,6 +399,8 @@ function modeledPartSolids(part: PartInstance, type: PartTypeElement, levelEleva
 /** One body of a placed part in one finish, drawn as its joints leave it at 0. */
 export interface PartBodySolid {
   readonly bodyId: string;
+  /** The one drawn feature this is, when it was asked for feature by feature. */
+  readonly feature?: string;
   readonly solid: Solid;
 }
 
@@ -416,6 +419,19 @@ export function partBodySolids(part: PartInstance, rules: ElevationRules, model:
     const materialId = material ? (materialOf(material)?.id ?? material) : undefined;
     const solid = localMeshToSceneSolid(mesh, part, floor, materialId ? { ...base, materialId } : base);
     return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, solid: finished }));
+  }));
+}
+
+/** A placed part feature by feature, so solids that touch can move apart. Empty for a part no solid model draws. */
+export function partFeatureSolids(part: PartInstance, rules: ElevationRules, model: ModelState): PartBodySolid[] {
+  const type = model.elements[part.typeId];
+  if (part.planned !== undefined || type?.kind !== "part_type" || !type.definition.model || !partModelReady(type.definition)) return [];
+  const floor = floorOf(part, rules, model);
+  const base = { elementId: part.id, version: part.version, group: PART_GROUP[type.definition.category] };
+  return withModelPacks(model.modelId, () => partFeatureMeshes(type.definition, part.values, "fine").flatMap(({ bodyId, feature, material, mesh }) => {
+    const materialId = material ? (materialOf(material)?.id ?? material) : undefined;
+    const solid = localMeshToSceneSolid(mesh, part, floor, materialId ? { ...base, materialId } : base);
+    return finishedSolids(part, [solid], model).map((finished) => ({ bodyId, feature, solid: finished }));
   }));
 }
 
