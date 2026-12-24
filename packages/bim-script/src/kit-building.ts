@@ -27,6 +27,7 @@ import {
   OPENING_SHAPE_KEY,
   OPENING_SILL_KEY,
   hollowRectangleSection,
+  hostLineOf,
   hostVoidsOf,
   openingCutOf,
   openingSillMm,
@@ -275,6 +276,31 @@ function openingHost(el: BimElement): { readonly holes: readonly (readonly Vec2[
   const placement = el.kind === "slab" && el.placement?.kind === "area" ? el.placement : null;
   if (!placement) return null;
   return { holes: placement.holes ?? [], withHoles: (holes) => ({ type: "set_element_placement", elementId: el.id, placement: { ...placement, holes: holes.map((hole) => [...hole]) } }) };
+}
+
+/** The elements whose own opening in this host a plan point is in (a door in a wall, a skylight in a roof), by mark and id. */
+function hostedOpeningsAt(elements: ModelState["elements"], host: BimElement, at: Vec2): string[] {
+  const line = hostLineOf(host, elements);
+  const along = line && ((at.x - line.start.x) * (line.end.x - line.start.x) + (at.y - line.start.y) * (line.end.y - line.start.y)) / Math.hypot(line.end.x - line.start.x, line.end.y - line.start.y);
+  return hostVoidsOf(elements, host.id).flatMap(({ elementId, profile }) => {
+    const xs = profile.map((p) => p.x);
+    // On a line host the profile runs along it and up, so a plan point says only how far along.
+    if (along === null ? !pointInOutline(at, profile) : along < Math.min(...xs) || along > Math.max(...xs)) return [];
+    const el = elements[elementId];
+    const mark = el && "mark" in el && typeof el.mark === "string" ? el.mark.trim() : "";
+    return [`${el?.kind === "opening" ? el.openingType : "element"} ${mark ? `${mark} (${elementId})` : elementId}`];
+  });
+}
+
+/** Each opening's middle and overall size, at most ten. */
+function openingList(holes: readonly (readonly Vec2[])[], intro: string): string {
+  if (holes.length === 0) return "It has none.";
+  const each = holes.slice(0, 10).map((hole) => {
+    const xs = hole.map((p) => p.x), ys = hole.map((p) => p.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)].map(Math.round) as [number, number, number, number];
+    return `${x1 - x0} x ${y1 - y0} centered at (${Math.round((x0 + x1) / 2)}, ${Math.round((y0 + y1) / 2)})`;
+  });
+  return `${intro} ${each.join("; ")}${holes.length > each.length ? `; and ${holes.length - each.length} more` : ""}, in mm.`;
 }
 
 /**
@@ -2167,12 +2193,16 @@ export const building = {
   removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string {
     assertKnownOptions(spec, REMOVE_OPENING_KEYS, "removeOpening");
     const el = ctx.model.get(spec.host);
+    const at = planMm(spec.at, "Point");
+    const where = `(${Math.round(at.x)}, ${Math.round(at.y)}) mm`;
+    const hosted = onWorking(ctx, "building.removeOpening", (model) => hostedOpeningsAt(model.elements, el, at));
+    if (hosted.length > 0) throw new Error(`The opening in ${spec.host} at ${where} belongs to ${hosted.join(" and ")}. Delete or move that element, and its opening goes with it.`);
     const host = openingHost(el);
     if (!host) throw new Error(`${spec.host} is a ${el.kind}. Give the id of a floor slab or a roof.`);
-    const at = planMm(spec.at, "Point");
-    const left = host.holes.filter((hole) => !pointInOutline(at, hole));
-    if (left.length === host.holes.length) throw new Error(`No opening in ${spec.host} is at (${Math.round(at.x)}, ${Math.round(at.y)}) mm. ${host.holes.length ? `building.planArea lists the corners of its ${host.holes.length}.` : "It has none."}`);
-    ctx.edit(host.withHoles(left));
+    const hit = host.holes.flatMap((hole, i) => (pointInOutline(at, hole) ? [i] : []));
+    if (hit.length === 0) throw new Error(`No opening in ${spec.host} is at ${where}. ${openingList(host.holes, "It has")}`);
+    if (hit.length > 1) throw new Error(`${hit.length} openings in ${spec.host} are at ${where}: give a point that only one of them is over. ${openingList(hit.map((i) => host.holes[i] as readonly Vec2[]), "They are")}`);
+    ctx.edit(host.withHoles(host.holes.filter((_, i) => i !== hit[0])));
     return el.id;
   },
   /**

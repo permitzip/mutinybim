@@ -3907,7 +3907,7 @@ export default defineScript({
 
 ## building.removeOpening
 
-Close one opening in a floor slab or a roof: the one the plan point `at` is in. The others stay, and so do the slab or roof's id, slope and thickness. Returns its id. `building.planArea(ctx, id).holes` lists the corners of every opening. Refused where no opening is. To move an opening, close it and cut it again with `building.floorOpening` or `building.roofOpening`. For a door, window or opening in a wall, delete the opening itself.
+Close one opening in a floor slab or a roof: the one the plan point `at` is in. The others stay, and so do the slab or roof's id, slope and thickness. Returns its id. `building.planArea(ctx, id).holes` lists the corners of every opening. Refused where no opening is, or more than one, with a list of what is there. An opening that belongs to an element of its own, such as a door in a wall, isn't closed here: the refusal names the element to delete or move. To move an opening, close it and cut it again with `building.floorOpening` or `building.roofOpening`.
 
 ```ts
 removeOpening(ctx: ScriptContext, spec: RemoveOpeningSpec): string
