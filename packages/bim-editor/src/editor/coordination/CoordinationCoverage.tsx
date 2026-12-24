@@ -46,7 +46,7 @@ export function CoordinationCoverage({ state, current }: {
         )}
         {coverage.rulesPartlyChecked.length > 0 && (
           <ul className="list-disc pl-5" data-testid="coordination-partly-checked">
-            {coverage.rulesPartlyChecked.map(({ rule, message }) => <li key={rule}>{ruleTitle(rule)}: {message}</li>)}
+            {coverage.rulesPartlyChecked.map(({ rule, message }) => <li key={rule} className="first-letter:uppercase">{message}</li>)}
           </ul>
         )}
         {stale && <p role="status">Wait for checks on the latest revision before downloading.</p>}

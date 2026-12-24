@@ -40,7 +40,7 @@ test('receipt contains the revision, unavailable rules and per-finding evidence,
 
 test('says what a rule could not judge, on screen and in the receipt', () => {
   render(<CoordinationCoverage state={ready} current={ready} />)
-  expect(screen.getByTestId('coordination-partly-checked')).toHaveTextContent('test.rule-partly: not checked: 3 lights.')
+  expect(screen.getByTestId('coordination-partly-checked')).toHaveTextContent('not checked: 3 lights.')
   expect(coordinationEvidence(ready, ready)?.coverage.rulesPartlyChecked).toEqual([{ rule: 'test.rule-partly', count: 3, message: 'not checked: 3 lights.' }])
 })
 
