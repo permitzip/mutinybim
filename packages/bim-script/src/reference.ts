@@ -5025,6 +5025,8 @@ export type GameWhen =
   | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
   | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
   | { readonly kind: "done"; readonly objective: string }
+  /** \`role\` (left out: anyone playing) came \`within\` this of the role \`other\`. Default 1.2 m. \`sees\`: and \`other\` can see them. Again only once they have parted. */
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean }
   | GameAddedWord;
 /** What must hold. \`not\` turns it round. A role left out: whoever set the rule off, or anyone when nobody did. */
 export type GameIf =
@@ -5036,6 +5038,9 @@ export type GameIf =
   | { readonly kind: "role"; readonly role: string; readonly not?: boolean }
   | { readonly kind: "inside"; readonly place: GameAt; readonly role?: string; readonly not?: boolean }
   | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
+  | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean; readonly not?: boolean }
+  /** Whoever plays asked for a gentle game: nothing sudden, loud or flashing. */
+  | { readonly kind: "gentle"; readonly not?: boolean }
   | GameAddedWord;
 /** What happens. */
 export type GameDo =
@@ -5045,10 +5050,16 @@ export type GameDo =
   | { readonly kind: "count"; readonly counter: string; readonly by?: number; readonly to?: number }
   /** Words on the screen, or standing at a place. */
   | { readonly kind: "say"; readonly text: string; readonly seconds?: number; readonly place?: GameAt }
-  /** chime, bell, click, buzzer, alarm, cheer, or the https address of a sound. */
+  /** chime, bell, click, buzzer, alarm, cheer, creak, thud, whoosh, heartbeat, music_box, or the https address of a sound. */
   | { readonly kind: "sound"; readonly sound: string; readonly place?: GameAt }
   /** Put someone somewhere else at once. A role left out: whoever set the rule off. */
   | { readonly kind: "move"; readonly place: GameAt; readonly role?: string }
+  /** Or in front of a role and facing them, this far \`ahead\` (default 1.5 m), never past a wall. */
+  | { readonly kind: "move"; readonly before: string; readonly ahead?: Measure; readonly role?: string }
+  /** Take an \`npc: true\` role out of the game until something moves it. */
+  | { readonly kind: "away"; readonly role: string }
+  /** Change how the view is lit, for this play only. */
+  | { readonly kind: "look"; readonly atmosphere: ViewAtmosphere }
   /** End the game. Lost, unless \`won\`. */
   | { readonly kind: "end"; readonly won?: boolean }
   | GameAddedWord;
@@ -5067,6 +5078,23 @@ export type GameActivity =
   /** Set down what they carry, here or at a place. */
   | { readonly kind: "drop"; readonly place?: GameAt }
   | GameDo;
+/** Whom an NPC goes after. It leaves its round when it sees them, on or off the aisles, and goes back to it when it has lost them. */
+export interface GameChaseSpec {
+  /** Default: every role people can play. */
+  readonly roles?: readonly string[];
+  /** Default 12 m. Walls, columns, shut doors and the game's \`hides\` keep people out of sight. Furniture doesn't. */
+  readonly sees?: Measure;
+  /** How near it comes. Default 0.6 m. */
+  readonly near?: Measure;
+  /** Default: the role's own. A person walks 1.4 m a second and can run much faster. */
+  readonly speedPerSecond?: Measure;
+  /** How long it looks about where it last saw them. Default 4. */
+  readonly lookSeconds?: number;
+  /** Places it never goes into, such as a raised stage. It goes round them by the \`aisles\`, and leaves whoever is in one alone. */
+  readonly avoids?: readonly GameAt[];
+  /** It goes after someone only while these hold of them. */
+  readonly if?: readonly GameIf[];
+}
 export interface GameRoleSpec {
   /** What the rest of the game calls it: letters, digits, \`-\` and \`_\`. */
   readonly id: string;
@@ -5080,6 +5108,10 @@ export interface GameRoleSpec {
   /** Never played by a person. */
   readonly npc?: boolean;
   readonly does?: readonly GameActivity[];
+  /** Whom its NPC goes after. What happens when it reaches them is a rule's to say, with \`near\`. */
+  readonly chases?: GameChaseSpec;
+  /** Not in the game until a rule moves it in. Needs \`npc: true\`. */
+  readonly away?: boolean;
 }
 export interface GameItemSpec {
   readonly part: GamePart;
@@ -5142,6 +5174,11 @@ export interface GameLockSpec {
   /** What someone it refuses reads. Default: Locked. */
   readonly say?: string;
 }
+/** Nobody outside sees the people in this place while all of \`if\` hold: a cupboard while its door is shut. */
+export interface GameHideSpec {
+  readonly place: GameAt;
+  readonly if?: readonly GameIf[];
+}
 export interface GameCounterSpec {
   readonly id: string;
   /** Shown while playing. Default: kept quiet. */
@@ -5186,6 +5223,7 @@ export interface GameSpec {
   readonly objectives?: readonly GameObjectiveSpec[];
   readonly penalties?: readonly GamePenaltySpec[];
   readonly locks?: readonly GameLockSpec[];
+  readonly hides?: readonly GameHideSpec[];
   readonly rules?: readonly GameRuleSpec[];
   /** Lines NPCs walk along, joined where they meet or cross. Default: straight from place to place, through anything between. */
   readonly aisles?: readonly (readonly GamePlace[])[];
@@ -9616,6 +9654,14 @@ export interface ViewAtmosphere {
   readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
+  /** How much daylight, sky and fill light is taken away, 0 to 1. Lamps and the flashlight stay. */
+  readonly darkness?: number;
+  /** How far you can see, mm (500 to 1,000,000). null: clear air. */
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  /** How far lamps dip as they flicker, 0 to 1. Never more than three flashes a second. */
+  readonly flicker?: number;
+  /** What a person may carry while walking (1 switches it). {} is an ordinary one, off. null: none. */
+  readonly flashlight?: { readonly on?: boolean; readonly beamDeg?: number; readonly reachMm?: number; readonly brightness?: number; readonly color?: string } | null;
 }
 export interface RenderingRealisticViewSpec {
   readonly id?: string; readonly name: string;

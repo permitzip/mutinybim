@@ -5,11 +5,11 @@
  * and the NPCs, markers and carried things are drawn from what comes back.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type ModelState, type UseEvent, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFloorDrain, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type ModelState, type UseEvent, type ViewAtmosphere, type WalkGame, type WalkPlace } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
-import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partCarriedSolids, type Solid } from "../src/native-geometry";
 import { WalkGameRun, type WalkGameView } from "../src/walk-game";
 import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
 
@@ -89,9 +89,11 @@ function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game) {
   const walk = new GameWalkController();
   const views: (WalkGameView | null)[] = [];
   const worn: (string | null)[] = [];
+  const lights: (ViewAtmosphere | null)[] = [];
+  const steady: boolean[] = [];
   const run = new WalkGameRun({
-    scene, drawing: host, parts: play, hear: (tell) => { listeners.add(tell); return () => listeners.delete(tell); }, elements: () => model.elements, resetParts: () => play.restart(walk),
-    stand: (feet, yaw) => walk.standAt(feet, yaw), dress: (typeId) => worn.push(typeId),
+    scene, drawing: { ...host, solids: (part) => partCarriedSolids(part, DEFAULT_ELEVATIONS, model) }, parts: play, hear: (tell) => { listeners.add(tell); return () => listeners.delete(tell); }, elements: () => model.elements, resetParts: () => play.restart(walk),
+    stand: (feet, yaw) => walk.standAt(feet, yaw), dress: (typeId) => worn.push(typeId), light: (atmosphere) => lights.push(atmosphere), steady: (on) => steady.push(on),
   }, saved, (view) => views.push(view));
   const stand = (from: readonly [number, number, number], to: readonly [number, number, number]) => {
     camera.position.set(...from);
@@ -108,8 +110,24 @@ function walkIn(eye: Spot, lookAt: Spot, saved: WalkGame = game) {
   };
   const shown = (id: string) => still.children.some((o) => o.visible && o.userData.elementId === id);
   const last = () => { const view = views[views.length - 1]; if (!view) throw new Error("nothing was reported"); return view; };
-  return { scene, still, listeners, play, walk, camera, run, stand, tick, shown, views, last, worn, redrawWith: (next: (m: ModelState) => ModelState) => { model = next(model); draw(); walk.invalidateColliders(); play.redraw(walk); run.redraw(); } };
+  return { scene, still, listeners, play, walk, camera, run, stand, tick, shown, views, last, worn, lights, steady, redrawWith: (next: (m: ModelState) => ModelState) => { model = next(model); draw(); walk.invalidateColliders(); play.redraw(walk); run.redraw(); } };
 }
+
+it("lets a person carry a thing with no moving parts", () => {
+  const { run, stand, tick, shown, redrawWith, last } = walkIn([7, 1.65, 1.2], [7, 1.65, 5]);
+  redrawWith((m) => {
+    const type = m.elements[asElementId("plate-type")];
+    return type?.kind === "part_type" ? { ...m, elements: { ...m.elements, [type.id]: { ...type, definition: { ...exampleFloorDrain(), typeName: "Plate" } } } } : m;
+  });
+  run.begin("server");
+  stand([6, 1.65, 1.2], [6, 0, 0]);
+  tick(0.1);
+  expect(run.facing()).toMatchObject({ partId: "plate", action: "Pick up" });
+  run.use();
+  tick(0.1);
+  expect([shown("plate"), last().status.carrying]).toEqual([false, { server: "Plate" }]);
+  expect(run.group.children.some((c) => c.visible && c.children.some((mesh) => mesh instanceof THREE.Mesh))).toBe(true);
+});
 
 it("runs itself with NPCs: the oven opens, the plate is carried, and the model gets everything back", () => {
   const { scene, still, run, tick, shown, views, last, walk } = walkIn([0, 1.65, 12], [0, 1.65, 0]);
@@ -261,5 +279,51 @@ it("keeps a locked part shut under the walker's hand, and lets a rule open it an
   expect(play.use(walk, camera)).toBeNull();
   run.dispose();
   expect([play.allows, listeners.size]).toEqual([null, 0]);
+  walk.stop();
+});
+
+const spooky: WalkGame = {
+  version: 1, title: "Lights out",
+  bindings: { levels: { floor: "L1" }, places: { start: at(0, -8000), den: at(9000, -8000) } },
+  roles: [{ id: "me", name: "Me", start: "start" }, { id: "it", name: "It", start: "den", npc: true, away: true, does: [{ kind: "wait", seconds: 60 }] }],
+  rules: [
+    { id: "jump", when: [{ kind: "timer", seconds: 1 }], do: [{ kind: "move", role: "it", before: "me", aheadMm: 2000 }] },
+    { id: "gone", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "away", role: "it" }] },
+    { id: "dark", when: [{ kind: "begin" }], do: [{ kind: "look", atmosphere: { darkness: 0.9 } }] },
+  ],
+};
+
+it("puts someone right before the walker at once and takes them away again", () => {
+  const { run, tick, walk, camera } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
+  run.begin("me");
+  tick(0.5);
+  const it = () => run.group.getObjectByName("It (NPC)");
+  expect(it()?.visible).toBe(false);
+  tick(0.6);
+  const seen = it();
+  if (!seen) throw new Error("it isn't drawn");
+  expect(seen.visible).toBe(true);
+  // Two metres ahead of the eye, not on its way there from the den.
+  const ahead = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize().multiplyScalar(2).add(camera.position);
+  expect(Math.hypot(seen.position.x - ahead.x, seen.position.z - ahead.z)).toBeLessThan(0.1);
+  tick(1);
+  expect(it()?.visible).toBe(false);
+  run.dispose();
+  walk.stop();
+});
+
+it("lights the walk as the game asks, steadily in a gentle play, and gives it back", () => {
+  const { run, tick, lights, steady, walk } = walkIn([0, 1.65, 8], [0, 1.65, 0], spooky);
+  run.begin("me", { gentle: true });
+  expect(steady).toEqual([true]);
+  tick(0.1);
+  expect(lights).toEqual([{ darkness: 0.9 }]);
+  run.end();
+  expect([lights, steady]).toEqual([[{ darkness: 0.9 }, null], [true, false]]);
+  run.begin("me");
+  tick(0.1);
+  expect(steady).toEqual([true, false]);
+  run.dispose();
+  expect(lights.at(-1)).toBeNull();
   walk.stop();
 });

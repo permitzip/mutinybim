@@ -14,7 +14,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 
 ## games.save
 
-Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.
+Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. `chases` makes an NPC go after whoever it sees, `near` is a rule's word for being caught or found, `hides` are places nobody sees into, and `look` changes the light for the play. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.
 
 ```ts
 save(ctx: ScriptContext, spec: GameSpec): string
@@ -22,7 +22,7 @@ save(ctx: ScriptContext, spec: GameSpec): string
 
 Topics: game, play, walk, npc, role, objective, score, timer, training, simulation, race, 3d view, rule, trigger, when, lock, key, alarm, patrol, sound, counter, event, escape room
 
-Search phrases: door that opens only while you carry the key, unlock a door with a key, lights out after 60 seconds, alarm when someone enters a room, gate that opens after three switches, when a door opens, when the thermostat is turned up, make a game
+Search phrases: door that opens only while you carry the key, unlock a door with a key, lights out after 60 seconds, alarm when someone enters a room, gate that opens after three switches, when a door opens, when the thermostat is turned up, make a game, npc that chases the player, hide and seek, tag, security guard who sees you, hide in a locker, monster appears in front of you, haunted house, lights go dark during a game, send a player back to the start, floor that gives way when you stand on it, when two characters come near each other
 
 <details><summary>Example script</summary>
 
@@ -60,10 +60,10 @@ export default defineScript({
 
 ## games.simulate
 
-Plays a saved game through without a viewer, on the model's real parts, so a door that can't open or a rule that never fires is found first. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case.
+Plays a saved game through without a viewer, on the model's real parts, so a door that can't open or a rule that never fires is found first. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case, and play a new game once: reaching the end here doesn't prove a person can. Walls, shut doors and `hides` still block what a chasing NPC sees. `gentle` plays it as someone who wants no surprises.
 
 ```ts
-simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
+simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly gentle?: boolean; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation
 ```
 
 Topics: game, simulation, test a game, walking distance, travel distance, npc, how long, workflow, layout, steps, stuck, log

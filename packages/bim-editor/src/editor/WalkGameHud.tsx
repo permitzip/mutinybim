@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import type { UnitSystem, WalkGame, WalkGameRoleReport } from '@permitzip/bim-kernel'
-import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@permitzip/bim-ui'
+import { useEffect, useId, useRef, useState } from 'react'
+import { walkGameStartles, type UnitSystem, type WalkGame, type WalkGameRoleReport } from '@permitzip/bim-kernel'
+import { Alert, AlertDescription, AlertTitle, Badge, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Switch } from '@permitzip/bim-ui'
 import type { ModelViewer3D, WalkGameControls, WalkGameView } from '@permitzip/bim-viewer-3d'
 
 const MM_PER_FT = 304.8
@@ -18,6 +18,12 @@ export function clockText(seconds: number): string {
 export function walkedText(mm: number, units: UnitSystem): string {
   return units === 'metric' ? `${Math.round(mm / 1000)} m` : `${Math.round(mm / MM_PER_FT)} ft`
 }
+
+/** Whoever asks their computer for less motion gets a gentle game unless they say otherwise. */
+const wantsLessMotion = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** How long the whole card shows after something happens in a game. */
+const QUIET_AFTER_MS = 6000
 
 const ENDED = { playing: 'Playing', complete: 'Finished', lost: 'Game over', time_up: "Time's up" } as const
 
@@ -55,18 +61,28 @@ function Playing({ view, onEnd }: { readonly view: WalkGameView; readonly onEnd:
   const nameOf = (id: string) => status.roles.find((r) => r.id === id)?.name ?? id
   const carrying = role === null ? undefined : status.carrying[role]
   const counters = status.counters.filter((c) => c.label)
+  // Whoever plays needs to see where they are going: with nothing new, only the clock and what to do now stay.
+  const news = [open.map((o) => o.id).join(), counters.map((c) => c.value).join(), carrying, lastPenalty?.label, said.length].join('|')
+  const [quiet, setQuiet] = useState(false)
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    setQuiet(false)
+    if (held || role === null) return
+    const timer = setTimeout(() => setQuiet(true), QUIET_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [news, held, role])
   return (
-    <Card className="pointer-events-auto w-72 gap-2 p-3" data-testid="walk-game-playing">
+    <Card className="pointer-events-auto w-72 gap-2 p-3" data-testid="walk-game-playing" onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
       <CardHeader className="flex-row items-center gap-2">
         <CardTitle className="min-w-0 flex-1 truncate text-sm">{status.title}</CardTitle>
         <Badge variant="secondary" data-testid="walk-game-score">{status.score} pts</Badge>
         <span role="timer" className="font-mono text-sm tabular-nums" data-testid="walk-game-clock">{clockText(status.secondsLeft === null ? status.elapsedSeconds : Math.ceil(status.secondsLeft))}</span>
       </CardHeader>
       <CardContent className="gap-1.5">
-        <p className="text-xs text-(--mutiny-muted)">
+        {!quiet && <p className="text-xs text-(--mutiny-muted)">
           {role === null ? 'Watching everyone' : `You are the ${nameOf(role)}`}{mine.length > 0 && ` · ${mine.filter((o) => o.state === 'done').length} of ${mine.length} done`}
-        </p>
-        {counters.length > 0 && (
+        </p>}
+        {!quiet && counters.length > 0 && (
           <dl className="flex flex-wrap gap-x-3 gap-y-1 text-xs" data-testid="walk-game-counters">
             {counters.map((c) => <div key={c.id} className="flex gap-1"><dt className="text-(--mutiny-muted)">{c.label}</dt><dd className="tabular-nums">{Math.round(c.value * 100) / 100}</dd></div>)}
           </dl>
@@ -81,15 +97,16 @@ function Playing({ view, onEnd }: { readonly view: WalkGameView; readonly onEnd:
           ))}
         </ul>
         {open.length === 0 && mine.length > 0 && <p>{later > 0 ? 'Waiting for someone else to finish.' : 'All yours are done. Waiting for the others.'}</p>}
-        {later > 0 && open.length > 0 && <p className="text-xs text-(--mutiny-muted)">{later} more after that</p>}
-        {carrying && <p className="text-xs text-(--mutiny-muted)">Carrying: {carrying}. Look down and press E to set it down.</p>}
+        {!quiet && later > 0 && open.length > 0 && <p className="text-xs text-(--mutiny-muted)">{later} more after that</p>}
+        {!quiet && carrying && <p className="text-xs text-(--mutiny-muted)">Carrying: {carrying}. Look down and press E to set it down.</p>}
         {/* Always there, so a screen reader hears what is added to it. */}
         <div role="log" aria-label="What people say" className="flex flex-col gap-1">
           {said.map(({ key, text, from }) => <p key={key} className="break-words">{from !== null && <span className="text-(--mutiny-muted)">{from}: </span>}{text}</p>)}
         </div>
         {lastPenalty && <p className="text-xs text-(--mutiny-danger)" role="status">−{lastPenalty.points} · {lastPenalty.label}</p>}
       </CardContent>
-      <CardFooter><Button size="sm" variant="ghost" onClick={onEnd}>Stop game</Button></CardFooter>
+      {/* Out of sight, not gone: tabbing to it shows it all again. */}
+      <CardFooter className={quiet ? 'sr-only' : undefined}><Button size="sm" variant="ghost" onClick={onEnd}>Stop game</Button></CardFooter>
     </Card>
   )
 }
@@ -98,6 +115,8 @@ function Playing({ view, onEnd }: { readonly view: WalkGameView; readonly onEnd:
 export function WalkGameHud({ viewer, game, units }: { readonly viewer: ModelViewer3D; readonly game: WalkGame; readonly units: UnitSystem }) {
   const [view, setView] = useState<WalkGameView | null>(null)
   const [missing, setMissing] = useState<readonly string[]>([])
+  const [gentle, setGentle] = useState(wantsLessMotion)
+  const gentleId = useId()
   const controls = useRef<WalkGameControls | null>(null)
   useEffect(() => {
     const started = viewer.startWalkGame(game, setView) ?? null
@@ -116,7 +135,7 @@ export function WalkGameHud({ viewer, game, units }: { readonly viewer: ModelVie
     if (phase !== undefined && phase !== 'playing') document.exitPointerLock?.()
   }, [phase])
 
-  const begin = (role: string | null) => controls.current?.begin(role)
+  const begin = (role: string | null) => controls.current?.begin(role, { gentle })
   const end = () => controls.current?.end()
   const things = game.objectives?.length ?? 0
   const playable = game.roles.filter((role) => !role.npc)
@@ -138,6 +157,14 @@ export function WalkGameHud({ viewer, game, units }: { readonly viewer: ModelVie
             <AlertTitle>Some of this game is missing</AlertTitle>
             <AlertDescription className="break-words">This model has nothing for {missing.slice(0, 5).join(', ')}{missing.length > 5 ? ` and ${missing.length - 5} more` : ''}. You can still play, but whatever needs {missing.length === 1 ? 'it' : 'them'} won&apos;t happen.</AlertDescription>
           </Alert>
+        )}
+        {walkGameStartles(game) && (
+          <CardContent>
+            <label htmlFor={gentleId} className="flex items-center gap-2 text-sm">
+              <Switch id={gentleId} checked={gentle} onCheckedChange={setGentle} />
+              Gentle: soft sounds, no sudden surprises
+            </label>
+          </CardContent>
         )}
         <CardFooter>
           {playable.map((role) => <Button key={role.id} size="sm" className="max-w-full" onClick={() => begin(role.id)}><span className="truncate">Play {role.name}</span></Button>)}

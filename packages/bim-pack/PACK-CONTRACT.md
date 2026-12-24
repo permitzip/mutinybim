@@ -1242,6 +1242,9 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.30.0 (Dec 24 2026), additive: what a `kernel.walk_word` reads of the play (`now`) also says how far
+  apart two roles are, whether one can see the other, and whether whoever plays asked for a gentle game.
+  `kernel.walk_word` stays v1.
 - 1.29.0 (Dec 24 2026), additive: `kernel.walk_word` (`WALK_WORD_POINT`) adds words to the rules of
   a walk game: something to wait for, something that must hold, or something to do. A model that
   uses one opens anywhere; without the add-on the rule stays quiet.

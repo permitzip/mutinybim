@@ -41,8 +41,8 @@ function playing(missing: readonly string[] = [], said: WalkGameView['said'] = [
   return { viewer: viewer as unknown as ModelViewer3D, begin, dispose, step }
 }
 
-const hud = (viewer: ModelViewer3D, theme = mutinyDefaultTheme) => render(
-  <MutinyThemeProvider theme={theme}><WalkGameHud viewer={viewer} game={game} units="metric" /></MutinyThemeProvider>,
+const hud = (viewer: ModelViewer3D, theme = mutinyDefaultTheme, played = game) => render(
+  <MutinyThemeProvider theme={theme}><WalkGameHud viewer={viewer} game={played} units="metric" /></MutinyThemeProvider>,
 )
 
 it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('plays a role from the picker to the summary and again (%s)', (_name, theme) => {
@@ -59,7 +59,7 @@ it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('plays a rol
   // Nobody can take a role only an NPC plays.
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Play Chef', 'Play Server', 'Watch'])
   fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
-  expect(begin).toHaveBeenLastCalledWith('chef')
+  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: false })
   expect(screen.getByText('You are the Chef · 0 of 2 done')).toBeTruthy()
   expect(within(screen.getByRole('list', { name: 'To do now' })).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Heat the pan'])
   expect(screen.getByRole('timer').textContent).toBe('1:30')
@@ -86,10 +86,10 @@ it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('plays a rol
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Play again' }))
   expect(begin).toHaveBeenCalledTimes(2)
-  expect(begin).toHaveBeenLastCalledWith('chef')
+  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: false })
   fireEvent.click(screen.getByRole('button', { name: 'Stop game' }))
   fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
-  expect(begin).toHaveBeenLastCalledWith(null)
+  expect(begin).toHaveBeenLastCalledWith(null, { gentle: false })
   expect(screen.getByText('Watching everyone · 0 of 3 done')).toBeTruthy()
   unmount()
   expect(dispose).toHaveBeenCalledTimes(1)
@@ -113,4 +113,58 @@ it('prints times and distances short', () => {
   expect([0, 7.9, 60, 750].map(clockText)).toEqual(['0:00', '0:07', '1:00', '12:30'])
   expect(walkedText(214_400, 'metric')).toBe('214 m')
   expect(walkedText(30_480, 'imperial')).toBe('100 ft')
+})
+
+/** One that changes the light, which can startle. */
+const spooky: WalkGame = { ...game, rules: [{ id: 'dark', when: [{ kind: 'begin' }], do: [{ kind: 'look', atmosphere: { darkness: 0.9 } }] }] }
+
+it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('offers a gentle game where one can startle (%s)', (_name, theme) => {
+  const { viewer, begin } = playing()
+  hud(viewer, theme, spooky)
+  fireEvent.click(screen.getByRole('switch', { name: 'Gentle: soft sounds, no sudden surprises' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
+  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: true })
+})
+
+it('is gentle from the start for whoever asks for less motion, and never asks where nothing startles', () => {
+  const before = window.matchMedia
+  window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  try {
+    const { unmount } = hud(playing().viewer, mutinyDefaultTheme, spooky)
+    expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+    unmount()
+    hud(playing().viewer)
+    expect(screen.queryByRole('switch')).toBeNull()
+  } finally {
+    window.matchMedia = before
+  }
+})
+
+it('shrinks to the clock and what to do now while nothing happens, and grows back', () => {
+  jest.useFakeTimers()
+  try {
+    const { viewer, step } = playing()
+    hud(viewer)
+    fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
+    const card = screen.getByTestId('walk-game-playing')
+    const whole = () => card.textContent?.includes('You are the Chef')
+    const wait = (ms: number) => act(() => { jest.advanceTimersByTime(ms) })
+    expect(whole()).toBe(true)
+    wait(6100)
+    expect([whole(), card.textContent]).toEqual([false, expect.stringContaining('Heat the pan')])
+    // Something new shows it all.
+    step(5, 5000)
+    expect(whole()).toBe(true)
+    wait(6100)
+    expect(whole()).toBe(false)
+    // So does pointing at it or tabbing to it, for as long as they stay.
+    fireEvent.pointerEnter(card)
+    wait(20_000)
+    expect(whole()).toBe(true)
+    fireEvent.pointerLeave(card)
+    wait(6100)
+    expect(whole()).toBe(false)
+    fireEvent.focus(screen.getByRole('button', { name: 'Stop game' }))
+    expect(whole()).toBe(true)
+  } finally { jest.useRealTimers() }
 })

@@ -3,6 +3,7 @@ import type { RunPoint } from "../routing/types";
 import type { BimElement } from "../types";
 import type { WalkArea } from "./areas";
 import type { WalkGame, WalkPlace } from "./game";
+import { WalkSight } from "./sight";
 
 /** A game's own names, looked up in one model. */
 export interface BoundWalkGame {
@@ -12,6 +13,8 @@ export interface BoundWalkGame {
   /** The floor under each part, for whatever happens at it without saying where. */
   readonly under: ReadonlyMap<string, RunPoint>;
   readonly aisles: readonly (readonly RunPoint[])[];
+  /** What stands between people in this model. */
+  readonly sight: WalkSight;
   /** Names with nothing behind them, in words. */
   readonly missing: readonly string[];
 }
@@ -83,5 +86,5 @@ export function bindWalkGame(game: WalkGame, elements: Readonly<Record<string, B
     const frame = from(line);
     return frame ? [line.points.map((p) => inFrame(frame, p))] : [];
   });
-  return { parts, places, under: new Map([...frames].map(([name, { at }]) => [name, at])), aisles, missing };
+  return { parts, places, under: new Map([...frames].map(([name, { at }]) => [name, at])), aisles, sight: new WalkSight(elements), missing };
 }

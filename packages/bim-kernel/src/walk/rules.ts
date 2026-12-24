@@ -1,6 +1,6 @@
 import type { WalkRule } from "./game";
 import { walkWordRow, type WalkHappening, type WalkNow } from "./word-point";
-import { inRange, isKnownWord, WALK_WORDS, type WalkDo, type WalkIf, type WalkWhen } from "./words";
+import { DEFAULT_WALK_WITHIN_MM, inRange, isKnownWord, WALK_WORDS, type WalkDo, type WalkIf, type WalkWhen } from "./words";
 
 /** A rule that goes off more often than this in one chain of events is going round in a circle. */
 export const WALK_RULE_MAX_PER_CHAIN = 16;
@@ -49,6 +49,8 @@ export function walkHappened(when: WalkWhen, event: WalkHappening, now: WalkNow)
       return when.part === event.part && same(when.role, event.role) && (when.place === undefined || (event.at !== undefined && now.covers(when.place, event.at) === true));
     case "done":
       return when.objective === event.objective;
+    case "near":
+      return when.other === event.other && (when.role === undefined ? event.person === true : when.role === event.role) && (when.withinMm ?? DEFAULT_WALK_WITHIN_MM) === event.withinMm && Boolean(when.sees) === event.sees;
   }
 }
 
@@ -79,6 +81,14 @@ function reads(cond: WalkIf, event: WalkHappening, now: WalkNow): boolean | unde
       return now.inside(cond.place, cond.role ?? event.role);
     case "done":
       return now.done(cond.objective);
+    case "near": {
+      const role = cond.role ?? event.role;
+      const mm = role === undefined ? undefined : now.apart(role, cond.other);
+      if (role === undefined || mm === undefined) return undefined;
+      return mm <= (cond.withinMm ?? DEFAULT_WALK_WITHIN_MM) && (!cond.sees || now.sees(cond.other, role));
+    }
+    case "gentle":
+      return now.gentle();
   }
 }
 
@@ -91,7 +101,7 @@ export function walkHolds(conditions: readonly WalkIf[] | undefined, event: Walk
 }
 
 /** The kernel's own actions a word stands for. */
-export function walkActions(word: WalkDo, event: WalkHappening, now: WalkNow): readonly Extract<WalkDo, { kind: "set" | "count" | "say" | "sound" | "move" | "end" }>[] {
+export function walkActions(word: WalkDo, event: WalkHappening, now: WalkNow): readonly Extract<WalkDo, { kind: "set" | "count" | "say" | "sound" | "move" | "away" | "look" | "end" }>[] {
   if (isKnownWord("do", word)) return [word];
   const row = walkWordRow("do", word.kind);
   return row ? safely(() => row.does(word, now, event).slice(0, 8).filter((w) => isKnownWord("do", w)), []) : [];
