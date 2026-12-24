@@ -215,6 +215,7 @@ test.each([[true, "after"], [false, "before"]] as const)("a dimension whose opaq
   const { bytes } = await renderSheetPdf(buildSheetSceneFor(m, "s-1", { projectName: "P" }), { title: "S-001", snapshotSha256: "0".repeat(64), modelRevision: 0, renderer: "local" });
   const doc = await PDFDocument.load(bytes);
   const contents = doc.getPages()[0]!.node.normalizedEntries().Contents;
+  if (!contents) throw new Error("the page is empty");
   const page = Array.from({ length: contents.size() }, (_, i) => contents.lookup(i)).map((s) => (s instanceof PDFRawStream ? Buffer.from(decodePDFRawStream(s).decode()).toString("latin1") : "")).join("\n");
   const number = page.indexOf(`<${Buffer.from("VERIFY").toString("hex").toUpperCase()}>`);
   expect(number).toBeGreaterThan(0);
