@@ -5789,7 +5789,7 @@ export default defineScript({
   },
   {
     name: "civil.stormNetwork",
-    summary: "Reads storm drainage network runoff, Manning full-flow pipe capacity, and upstream/downstream structure trace (`civil.storm_network`).",
+    summary: "Reads per-pipe upstream and downstream inverts (mm), sump and orifice dimensions, chamber storage, storm runoff, Manning full-flow pipe capacity and upstream/downstream structure trace (`civil.storm_network`).",
     signature: "stormNetwork(ctx: ScriptContext, options?: { readonly elementId?: string }): unknown",
     example: layout(`    const net = civil.stormNetwork(ctx);\n    ctx.report("Storm network", net);`, '{ levels: true, kinds: ["part", "run_segment", "zone", "mep_system"] }'),
     topics: ["civil", "storm", "network", "runoff", "manning", "catchment", "inlet"],
@@ -5842,6 +5842,24 @@ export default defineScript({
     signature: "siteUtilities(ctx: ScriptContext, options?: CivilSiteUtilitiesSpec): unknown",
     example: layout(`    const util = civil.siteUtilities(ctx);\n    ctx.report("Site utilities", util);`, '{ levels: true, kinds: ["part", "run_segment", "mep_system", "civil.grading_surface"] }'),
     topics: ["civil", "site utilities", "water", "fire main", "sanitary", "separation", "cover", "handoff", "quantities"],
+  },
+  {
+    name: "civil.layoutStorm",
+    summary: "Design a pitched storm network at any bearing with per-connector inverts, a catch basin sump and orifice plate, manhole, tee, storage chamber and outfall. Model elevations and dimensions in mm or length measures. Use width as diameter or supply length for a box. Orifice size and gross storage describe geometry only.",
+    signature: "layoutStorm(ctx: ScriptContext, spec: CivilStormLayoutSpec): void",
+    example: layout(`    civil.layoutStorm(ctx, {
+      name: "Station 0",
+      structures: [
+        { name: "CB1", kind: "catchBasin", x: -12000, y: 5000, width: 1200, rim: 1800, sump: 500, orificeDiameter: 150 },
+        { name: "MH0", kind: "manhole", x: 0, y: 0, width: 1500, rim: 1800 },
+        { name: "OF1", kind: "outfall", x: 8000, y: 0, width: 1200, rim: 1600 },
+      ],
+      pipes: [
+        { name: "P1", from: "CB1", to: "MH0", diameter: 300, startInvert: 1000, endInvert: 935 },
+        { name: "P2", from: "MH0", to: "OF1", diameter: 400, startInvert: 900, endInvert: 860 },
+      ],
+    });`),
+    topics: ["civil", "storm network", "pitched storm", "any bearing", "pipe invert", "off-axis pipe", "catch basin", "manhole", "chamber storage"],
   },
   {
     name: "civil.importLandXmlPipeNetworks",

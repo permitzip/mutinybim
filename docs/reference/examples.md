@@ -18959,6 +18959,41 @@ export default defineScript({
 });
 ```
 
+## Storm network
+
+Routes a catch basin through a two-invert manhole to an outfall with a straight off-axis pipe at 0.5% fall.
+
+Run it: `npm run example -- storm-layout`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/storm-layout.ts`](../../packages/bim-script/examples/storm-layout.ts).
+
+```ts
+/** Run with npm run example -- storm-layout. All dimensions in mm. */
+import { civil, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    ctx.label("Station 0 storm network");
+    ctx.note({ publicNote: "Keep both surveyed pipe grades at 0.5% with a 35 mm drop at Station 0." });
+    // A clear staging area east of the Showcase buildings.
+    const station = 150000;
+    civil.layoutStorm(ctx, {
+      name: "Station 0",
+      structures: [
+        { name: "CB1", kind: "catchBasin", x: station - 12000, y: 5000, width: 1200, rim: 1800, sump: 500, orificeDiameter: 150 },
+        { name: "MH0", kind: "manhole", x: station, y: 0, width: 1500, rim: 1800 },
+        { name: "OF1", kind: "outfall", x: station + 8000, y: 0, width: 1200, rim: 1600 },
+      ],
+      pipes: [
+        { name: "P1", from: "CB1", to: "MH0", diameter: 300, startInvert: 1000, endInvert: 935 },
+        { name: "P2", from: "MH0", to: "OF1", diameter: 400, startInvert: 900, endInvert: 860 },
+      ],
+    });
+  },
+});
+```
+
 ## Civil site grading, CRS & storm profile
 
 Sets projected NAD83/NAVD88 CRS (US survey feet), imports existing and proposed LandXML 1.2 TIN surfaces onto a Site level, samples terrain elevation, computes prismoidal cut/fill earthwork, and lays out a Site Grading Plan (C-101, 1" = 20') and 10x vertically exaggerated Storm Sewer Profile (C-301, 1" = 50' H, 1" = 5' V).

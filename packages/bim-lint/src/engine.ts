@@ -1,4 +1,4 @@
-import { isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
+import { segmentOuterDiameterMm, END_INVERT_KEY, START_INVERT_KEY, isMemberPort, documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, organizationOf, phasesCoexist, recordsOfKinds, timedSteps, timedWork, unitSystemOf, type BimElement, type ModelState } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { REACH_ZONE_RULES } from "./clearance-reach";
 import { aabbOverlap, growAabb, p3, unionAabb, type Aabb } from "./geometry/convex";
@@ -32,6 +32,32 @@ const NO_PARAMS: RuleContext["params"] = Object.freeze({});
  */
 
 type Elements = ModelState["elements"];
+
+/** Gravity reach stationing runs to the junction centre, so adjacent
+ * barrels can overlap there. Never exempt parallel or returning pipes. */
+function meetsInsideJunction(a: BimElement | undefined, b: BimElement | undefined, part: BimElement, box?: Aabb): boolean {
+  if (part.kind !== "part" || a?.kind !== "run_segment" || b?.kind !== "run_segment" ||
+      a.domain !== "pipe" || b.domain !== "pipe" || a.systemId !== b.systemId || a.levelId !== b.levelId) return false;
+  const away = (run: typeof a) => {
+    const port = run.links.start?.elementId === part.id ? "start" : "end";
+    const link = run.links[port];
+    if (!link || link.elementId !== part.id || part.links?.[link.port]?.elementId !== run.id) return;
+    if (typeof run.values?.[port === "start" ? START_INVERT_KEY : END_INVERT_KEY] !== "number") return;
+    const here = run[port];
+    if (Math.hypot(here.x - part.position.x, here.y - part.position.y) > 0.01) return;
+    const far = port === "start" ? run.end : run.start;
+    const length = Math.hypot(far.x - here.x, far.y - here.y);
+    return length > 0 ? { x: (far.x - here.x) / length, y: (far.y - here.y) / length } : undefined;
+  };
+  const u = away(a), v = away(b);
+  if (!u || !v || !box) return false;
+  // At the junction wall the pipe envelopes must already be separate.
+  // The angular half-width of a barrel at radius R is asin(pipeRadius/R).
+  const { x, y } = part.position;
+  const radius = Math.min(x - box.min.x, box.max.x - x, y - box.min.y, box.max.y - y);
+  const sineHalfAngle = Math.sqrt(Math.max(0, (1 - u.x * v.x - u.y * v.y) / 2));
+  return radius * sineHalfAngle > Math.max(segmentOuterDiameterMm(a), segmentOuterDiameterMm(b)) / 2;
+}
 
 const MM_PER_FT = 304.8;
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 } as const;
@@ -803,7 +829,9 @@ export class LintEngine {
         // they meet by design.
         const nb = near(b);
         for (const m of na) {
-          const k = elements[m]?.kind;
+          const shared = elements[m];
+          const k = shared?.kind;
+          if (shared?.kind === "part" && nb.has(m) && meetsInsideJunction(elements[a], elements[b], shared, state.body(m)?.box)) return true;
           if ((k === "run_fitting" || k === "run_segment") && (near(m).has(b) || nb.has(m))) return true;
           if (k === "run_fitting") {
             for (const m2 of near(m)) {
