@@ -2871,16 +2871,24 @@ async function replayLanding(helpers: ScriptToolHost, extra: unknown, args: Mode
   }
 }
 
-function isSavedToolResult(result: ToolResult): boolean {
-  if (result.isError) return false;
+function toolResultStatus(result: ToolResult): unknown {
   const first = result.content[0];
-  if (!first || first.type !== "text") return false;
+  if (!first || first.type !== "text") return undefined;
   try {
-    const parsed = JSON.parse(first.text) as Record<string, unknown>;
-    return parsed.status === "saved";
+    return (JSON.parse(first.text) as Record<string, unknown>).status;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function isSavedToolResult(result: ToolResult): boolean {
+  return !result.isError && toolResultStatus(result) === "saved";
+}
+
+/** A person said no, or the permission ended while they were asked. The answer is final, and the model isn't read again for it. */
+function wasDeclined(result: ToolResult): boolean {
+  const status = toolResultStatus(result);
+  return status === "not_approved" || status === "revision_requested";
 }
 
 function createLandedPreviewLedger(): LandedPreviewLedger {
@@ -3015,7 +3023,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
   const applyOnce = (args: { project_id: string; model_id: string; branch?: string; base_revision: number }, extra: unknown, work: () => Promise<ToolResult>) => onceThrough("apply", args, extra, async () => {
     const result = await work();
     const saveKey = applySaveKey();
-    if (saveKey === undefined || isSavedToolResult(result)) return result;
+    if (saveKey === undefined || isSavedToolResult(result) || wasDeclined(result)) return result;
     try {
       return await helpers.withModel(extra, validateBranchModelArgs(args), async (session) => {
         const earlier = await savedEarlier(session, saveKey, args.base_revision);
@@ -4598,7 +4606,7 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
             SCRIPT_APPLY_TOOL,
             extra,
             // The person may have decided slowly: nothing saves if a rebase renumbered the branch meanwhile.
-            { ...editModelArgs, ...(runForAttempt.branchStart ? { branch_start: runForAttempt.branchStart } : {}), save_key: applySaveKey() },
+            { ...editModelArgs, ...(runForAttempt.branchStart ? { branch_start: runForAttempt.branchStart } : {}), save_key: exportsForAttempt.length || analysesForAttempt.length ? undefined : applySaveKey() },
             editModelArgs,
             (model) => {
               const lostPin = pin && checkAssistantSelection(pin, normArgs.project_id, model);
@@ -5048,7 +5056,7 @@ async function applyOutsideOutput(helpers: ScriptToolHelpers, server: McpServer,
     const savedResult = await helpers.edit(
       SCRIPT_APPLY_TOOL,
       extra,
-      { ...editArgs, ...(activeBranchStart ? { branch_start: activeBranchStart } : {}), save_key: applySaveKey() },
+      { ...editArgs, ...(activeBranchStart ? { branch_start: activeBranchStart } : {}), save_key: exports.length || analyses.length ? undefined : applySaveKey() },
       editArgs,
       (model) => {
         if (model.revision === revForAttempt && model.modelId === headForAttempt.modelId) {

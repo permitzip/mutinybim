@@ -134,7 +134,7 @@ export type ModelArgs = {
   base_revision?: number;
   /** Where the branch's numbers started when `base_revision` was read (`branchStartOf`). `edit` saves nothing once a rebase moved it. */
   branch_start?: string | undefined;
-  /** The apply this edit belongs to (`applySaveKey`). It names the save in the model's history, so the same apply sent after a restart finds it. */
+  /** The apply this edit belongs to (`applySaveKey`). It names the save in the model's history, so the same apply sent after a restart finds it. Left out when the apply also writes files or runs an analysis: the save is only part of it. */
   save_key?: string | undefined;
 };
 

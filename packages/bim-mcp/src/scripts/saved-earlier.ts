@@ -25,6 +25,6 @@ export async function savedEarlier(session: AgentSession, saveKey: string, baseR
     ...body,
     already_saved: true,
     message: `This apply had already saved, so nothing was saved again. ${String(body.message)}`,
-    note: "The first answer is gone, so its check for new clashes and any file links aren't repeated here.",
+    note: "The first answer is gone, so its check for new clashes isn't repeated here.",
   }) }] };
 }
