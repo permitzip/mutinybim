@@ -672,12 +672,18 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
   label: "Grading surface",
   nature: "physical",
   play: {
-    fields: ["levelId", "role", "linearUnit", "faces"],
+    fields: [],
     blank: { name: "Ground" },
-    // Faces name points by place, so a point that can't be read leaves the whole surface out, as it does for everyone. The rest a guest's viewer checks itself.
+    // Keep the original point order and send only the coordinates and face indices that draw the mesh.
     shape(surface) {
       const stored: unknown = Reflect.get(surface, "points");
-      if (!Array.isArray(stored)) return null;
+      const triangles: unknown = Reflect.get(surface, "faces");
+      const role: unknown = Reflect.get(surface, "role");
+      const linearUnit: unknown = Reflect.get(surface, "linearUnit");
+      const levelId: unknown = Reflect.get(surface, "levelId");
+      const name: unknown = Reflect.get(surface, "name");
+      if (typeof name !== "string" || !name.trim() || !isRole(role) || !isLengthUnit(linearUnit)) return null;
+      if (!Array.isArray(stored) || stored.length < 3 || !Array.isArray(triangles) || !triangles.length) return null;
       const points: StoredTinPoint[] = [];
       for (const [i, value] of stored.entries()) {
         const point = decodePoint(value, i);
@@ -685,7 +691,13 @@ export const GRADING_SURFACE_KIND_ROW: ElementKindItem = {
         // Its id can be the surveyor's own note.
         points.push({ ...point, id: String(i + 1) });
       }
-      return { points };
+      const faces: StoredTinFace[] = [];
+      for (const [i, value] of triangles.entries()) {
+        const face = decodeFace(value, i, points.length);
+        if (typeof face === "string") return null;
+        faces.push(face);
+      }
+      return { ...(typeof levelId === "string" ? { levelId } : {}), role, linearUnit, points, faces };
     },
   },
   classId: CIVIL_CLASS.gradingSurface,

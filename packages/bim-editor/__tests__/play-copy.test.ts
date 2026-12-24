@@ -111,11 +111,17 @@ test("a finish that looks different is seen to be different, and never shares it
 test("graded ground reaches a guest with every face on its own points, or not at all", () => {
   const ground = elementValues(model.elements).find((el) => (el.kind as string) === "civil.grading_surface");
   if (!ground) throw new Error("the Showcase lost its graded ground");
-  const { points } = ground as unknown as { points: { easting: number; northing: number; elevation: number }[] };
+  const { points, faces } = ground as unknown as { points: { easting: number; northing: number; elevation: number }[]; faces: { a: number; b: number; c: number }[] };
   const guests = (own: object) => playCopy({ ...model, elements: { [ground.id]: { ...ground, ...own } } } as unknown as ModelState).model.elements[ground.id];
   const got = guests({}) as unknown as { points: object[]; faces: unknown };
   expect(got.faces).toEqual(Reflect.get(ground, "faces"));
   expect(got.points).toEqual(points.map(({ easting, northing, elevation }, i) => ({ id: String(i + 1), easting, northing, elevation })));
+  // A readable triangle may carry other fields a surveyor added. Only its indices belong in the walk.
+  const annotated = guests({ faces: faces.map((face) => ({ ...face, note: "Surveyor only" })) });
+  expect(annotated).toEqual(got);
+  expect(guests({ faces: faces.map((face, i) => i === 0 ? { ...face, a: points.length } : face) })).toBeUndefined();
+  expect(guests({ role: "Surveyor only" })).toBeUndefined();
+  expect(guests({ linearUnit: "Surveyor only" })).toBeUndefined();
   // Left out, one bad point would move every point after it to another face's corner.
   expect(guests({ points: points.map((point, i) => (i === 1 ? { ...point, elevation: null } : point)) })).toBeUndefined();
 });
