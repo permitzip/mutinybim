@@ -1421,6 +1421,15 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "part").map((p) => field<string>(p, "mount"))).toEqual(["on_side"]);
   }, 120_000);
 
+  it("turned-part-clearance: the space a panel keeps clear is above, below or beside it as the panel is placed", async () => {
+    const result = await run("turned-part-clearance");
+    expect(result.report).toEqual([
+      { label: "CP-1, as drawn", value: { "pipe in the space is reported": true } },
+      { label: "CP-2, turned_over", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+      { label: "CP-3, on_side", value: { "pipe in the space is reported": true, "pipe over it as drawn is reported": false } },
+    ]);
+  }, 120_000);
+
   it("rect-duct-transition: the preview draws one trapezoid in plan, no crease across a side", async () => {
     const result = await runScriptThroughCoreTools(starterModel("rect-duct-transition"), KIT_EXAMPLE_SOURCES["rect-duct-transition"] ?? "", { repoRoot: REPO_ROOT, apply: false });
     expect(result.preview).toMatchObject({ types: [{ type_id: "example.rect-duct-transition", name: "Rectangular transition 800x100-350x250", connectors: ["Inlet (duct, rect)", "Outlet (duct, rect)"] }] });

@@ -4,6 +4,7 @@ import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { dimSchema, PARAM_NAME, type Dim } from "../part-dim";
+import { mountBox, type PartMount } from "../part-mount";
 
 /**
  * Clearance volumes: the space a part needs kept free around it (service
@@ -18,6 +19,9 @@ import { dimSchema, PARAM_NAME, type Dim } from "../part-dim";
  * millimetres), so "front" is the side the part faces. A zone is centred on
  * its face unless `offset` slides it (positive: toward the part's left for
  * front/back, toward its front for left/right and top/bottom).
+ *
+ * All of that is the part as its type is drawn. A placed part turned over or
+ * stood on its side (`mount`) takes its zones with it: `mountClearance`.
  *
  * Most zones keep out anything solid. A dedicated zone (`excludes:
  * "foreign_systems"`) keeps out only systems foreign to the part's own
@@ -254,6 +258,12 @@ interface PartBox {
 export function clearanceFaceWidth(face: ClearanceFace, box: PartBox): number {
   const axis = face === "left" || face === "right" ? 0 : 1;
   return box.max[axis] - box.min[axis];
+}
+
+/** How far a resolved zone reaches out from the face it is on. */
+export function clearanceDepth(zone: Pick<ResolvedClearance, "face" | "min" | "max">): number {
+  const axis = zone.face === "front" || zone.face === "back" ? 0 : zone.face === "left" || zone.face === "right" ? 1 : 2;
+  return zone.max[axis] - zone.min[axis];
 }
 
 /** Whether an override describes a whole zone (so it can add one the type doesn't have). */
@@ -585,10 +595,63 @@ export interface PlacedClearance extends ResolvedClearance {
   readonly topMm: number;
 }
 
+/** The side each drawn face looks to under a mount (part-mount.ts turns the solids the same way). */
+const MOUNTED_FACES: Readonly<Record<PartMount, Readonly<Record<ClearanceFace, ClearanceFace>>>> = {
+  turned_over: { front: "front", back: "back", left: "right", right: "left", top: "bottom", bottom: "top" },
+  on_side: { front: "top", back: "bottom", left: "left", right: "right", top: "back", bottom: "front" },
+};
+
+/** The side of a placed part that a face of its type looks to. */
+export function mountFace(mount: PartMount | undefined, drawn: ClearanceFace): ClearanceFace {
+  return mount ? MOUNTED_FACES[mount][drawn] : drawn;
+}
+
+/** Where a dedicated zone lies from its part, in words. One on a part as drawn always reads "above". */
+export function clearanceWhere(zone: Pick<ResolvedClearance, "face">, mount: PartMount | undefined): "above" | "below" | "beside" {
+  if (!mount || zone.face === "top") return "above";
+  return zone.face === "bottom" ? "below" : "beside";
+}
+
+/** The face of the type that looks to `side` on a placed part: what an override stores, since stored zones name the face as drawn. */
+export function drawnFace(mount: PartMount | undefined, side: ClearanceFace): ClearanceFace {
+  return CLEARANCE_FACES.find((face) => mountFace(mount, face) === side) ?? side;
+}
+
+/**
+ * A zone resolved against the part as drawn, where the part's mount puts it:
+ * its box and the face it sits against. Not for a sweep's zone, which is
+ * already worked out in the mounted frame.
+ *
+ * The floor and the structure above don't turn with the part, so a zone keeps
+ * them only while they still bound it:
+ *
+ * - from the floor: a side zone of a part turned over, whose height still
+ *   runs up, and a zone now on top that measures its depth from the face. Any
+ *   other is measured from the part.
+ * - to the structure or a suspended ceiling: the same side zones, and any zone
+ *   now on top. One that looks down or sideways has nothing overhead to stop at.
+ */
+export function mountClearance<Z extends ResolvedClearance>(zone: Z, mount: PartMount | undefined): Z {
+  if (!mount) return zone;
+  const face = mountFace(mount, zone.face);
+  const up = face === "top";
+  const upright = mount === "turned_over" && !up && face !== "bottom";
+  return {
+    ...zone,
+    ...mountBox(mount, zone),
+    face,
+    fromFloor: zone.fromFloor && (upright || (up && zone.depthFromFace === true)),
+    ...(zone.toStructure !== undefined ? { toStructure: zone.toStructure && (upright || up) } : {}),
+    ...(zone.endsAtSuspendedCeiling !== undefined ? { endsAtSuspendedCeiling: zone.endsAtSuspendedCeiling && (upright || up) } : {}),
+  };
+}
+
 /**
  * Local zone → world, given the part's insertion point, rotation and base
  * elevation, and the elevation of the floor or roof it stands on (for zones
- * measured from the floor).
+ * measured from the floor). The zone is in the part's mounted frame
+ * (`mountClearance`): the mount isn't applied again here, because a sweep's box
+ * and reach already have it.
  */
 export function placeClearance(
   zone: ResolvedClearance,

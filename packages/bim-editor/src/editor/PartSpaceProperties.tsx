@@ -4,6 +4,8 @@ import { useState } from 'react'
 import {
   CLEARANCE_FACES,
   CLEARANCE_PURPOSE_LABELS,
+  clearanceDepth,
+  drawnFace,
   hostState,
   linkedReferenceItem,
   resolveLinkedWallHost,
@@ -178,13 +180,16 @@ function ClearanceList({
       {zones.length === 0 && offZones.length === 0 && <p className="text-xs text-muted-foreground">No clearance zones. Add them in the part editor (every part of the type), or add working space below.</p>}
       <ItemGroup className="gap-1" aria-label="Clearance zones">
         {zones.map((z) => {
-          const depth = z.face === 'front' || z.face === 'back' ? z.max[0] - z.min[0] : z.face === 'left' || z.face === 'right' ? z.max[1] - z.min[1] : z.max[2] - z.min[2]
+          const depth = clearanceDepth(z)
           const alongX = z.face === 'left' || z.face === 'right'
           const alongY = z.face === 'front' || z.face === 'back'
           const zoneSpan = alongX ? z.max[0] - z.min[0] : alongY ? z.max[1] - z.min[1] : 0
           const partSpan = alongX ? (typeof part.values.width === 'number' ? part.values.width : typeof type?.typeValues?.width === 'number' ? type.typeValues.width : zoneSpan) : alongY ? (typeof part.values.depth === 'number' ? part.values.depth : typeof type?.typeValues?.depth === 'number' ? type.typeValues.depth : zoneSpan) : zoneSpan
-          const maxShiftMm = Math.max(0, Math.round((zoneSpan - partSpan) / 2))
-          const manualOffset = part.clearances?.[z.id]?.offset
+          // On its side, a part's offsets run up and down, so there is no left or right to pick. Turned over, front and back offsets run the other way.
+          const maxShiftMm = part.mount === 'on_side' ? 0 : Math.max(0, Math.round((zoneSpan - partSpan) / 2))
+          const along = part.mount === 'turned_over' && alongY ? -1 : 1
+          const savedOffset = part.clearances?.[z.id]?.offset
+          const manualOffset = savedOffset === undefined ? undefined : savedOffset * along
           const activeAlign = manualOffset === undefined ? 'auto' : manualOffset < -10 ? 'left' : manualOffset > 10 ? 'right' : 'center'
           const setAlign = (mode: 'auto' | 'left' | 'center' | 'right') => {
             const cur = { ...(part.clearances?.[z.id] ?? {}) }
@@ -194,7 +199,7 @@ function ClearanceList({
               send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [z.id]: next } })
               return
             }
-            const nextOffset = mode === 'left' ? -maxShiftMm : mode === 'right' ? maxShiftMm : 0
+            const nextOffset = mode === 'left' ? -maxShiftMm * along : mode === 'right' ? maxShiftMm * along : 0
             send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [z.id]: { ...cur, offset: nextOffset } } })
           }
           return (
@@ -254,9 +259,9 @@ function ClearanceList({
 }
 
 function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance; zone: ReturnType<typeof partClearances>[number] | null; fromType: boolean; send: (command: Command) => void; onDone: () => void }) {
-  const depthOf = (z: NonNullable<typeof zone>) => (z.face === 'front' || z.face === 'back' ? z.max[0] - z.min[0] : z.face === 'left' || z.face === 'right' ? z.max[1] - z.min[1] : z.max[2] - z.min[2])
-  const [depthFt, setDepthFt] = useState(zone ? String(round(depthOf(zone) / MM_PER_FT, 3)) : '')
+  const [depthFt, setDepthFt] = useState(zone ? String(round(clearanceDepth(zone) / MM_PER_FT, 3)) : '')
   const [offsetFt, setOffsetFt] = useState(String(round((part.clearances?.[zone?.id ?? '']?.offset ?? 0) / MM_PER_FT, 3)))
+  // The side as the part is placed; the override stores the face as the type is drawn.
   const [face, setFace] = useState<ClearanceFace>(zone?.face ?? 'front')
   if (!zone) return null
   const save = (e: React.FormEvent) => {
@@ -264,7 +269,7 @@ function ZoneEditor({ part, zone, fromType, send, onDone }: { part: PartInstance
     const d = Number(depthFt)
     const o = Number(offsetFt)
     if (!Number.isFinite(d) || d <= 0 || !Number.isFinite(o)) return
-    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), offset: round(o * MM_PER_FT, 1), face }
+    const override: ClearanceOverride = { ...(part.clearances?.[zone.id] ?? {}), depth: round(d * MM_PER_FT, 1), offset: round(o * MM_PER_FT, 1), face: drawnFace(part.mount, face) }
     send({ type: 'set_part_clearances', id: part.id, scope: 'instance', overrides: { [zone.id]: override } })
     onDone()
   }

@@ -1629,10 +1629,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.clearance",
-    summary: "Keep space clear at one face. Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).",
+    summary: "Keep space clear at one face of the part as drawn. Placed with mount turned_over or on_side, the part takes its zones with it: a top zone is then below or beside it (example turned-part-clearance). Width and height normally follow the face. A signed offset slides the zone. On a top face, fromFloor starts at the floor. Add depthFromFace to measure depth above the part top. Limit upward zones at structure or a suspended ceiling, record a citation and choose whether to exclude all solids or only foreign systems. Purposes include service_access, combustible, economizer_access, working_space, keep_out, dedicated_space and mechanical.airflow (airflow with the mechanical add-on).",
     signature: "clearance(zone: { id: string; name: string; purpose: string; face: Face; depth: Length; width?: Length; height?: Length; offset?: Length; fromFloor?: boolean; depthFromFace?: boolean; excludes?: \"solid\" | \"foreign_systems\"; toStructure?: boolean; endsAtSuspendedCeiling?: boolean; cite?: string; basis?: { code: \"nec_110_26\"; edition: \"2020\" | \"2023\"; voltageToGround: number; condition: 1 | 2 | 3; depthMultiplier?: number } }): PartBuilder",
     example: part(`${BOX}\n    b.clearance({ id: "service", name: "Service", purpose: "service_access", face: "front", depth: units.in(36), width: v.width, offset: units.in(-2) });\n    ctx.parts.define("acme.box.24", b.build());`),
-    topics: ["clearance", "service access", "working space", "keep clear", "airflow"],
+    topics: ["clearance", "service access", "working space", "keep clear", "airflow", "turned_over", "on_side"],
   },
   {
     name: "PartBuilder.connectorAt",
@@ -6900,7 +6900,7 @@ const authoredRecipes = defineRecipes([
     summary: "Lay a part on its side (mount: \"on_side\"). A part type's extrusion (an outline pushed up: every prism brought in from IFC, and many catalogue parts) then lies along the part's x, its outline the cross-section, from the part's point back along x for the extrusion's height. The 3D view, sections, elevations, picking, clash, mesh export and IFC export keep that shape; plan, tags, travel and quantities read its box, which is its plan rectangle. A prism lying level in an IFC file comes in this way, every face checked; a tilted or slanted one, a cylinder lying down, and a beam, column or member lying down stay linked with the reason.",
     steps: [
       "ctx.edit({ type: \"save_part_types\" }) with a definition whose geometry is one { kind: \"extrusion\", profile, z, height }: on its side, the profile's x is the height above the part's base and its y is across.",
-      "equipment.place with mount: \"on_side\" (and rotationDeg to turn it in plan).",
+      "equipment.place with mount: \"on_side\" (and rotationDeg to turn it in plan). The clearance zones of its type turn with it (example turned-part-clearance).",
       "checks.clashes with ids and involving: true: something in the empty part of the outline's box does not clash; through its material it does.",
     ],
     uses: ["equipment.place", "checks.clashes"],

@@ -1,5 +1,7 @@
 import {
   areaText,
+  clearanceDepth,
+  clearanceWhere,
   derivedRegionsOfZone,
   elementsOfKind,
   fitsZonePurpose,
@@ -151,8 +153,11 @@ export function zoneBoundsLine(model: ModelState, zone: Zone): string | null {
       const r = derivedRegionsOfZone(model, zone)
       if (!r || !r.ok) return r ? r.reason : null
       const first = r.regions[0]
-      const high = !first ? null : units === 'metric' ? lengthText(first.topMm - first.bottomMm, units) : `${Math.round(((first.topMm - first.bottomMm) / 304.8) * 10) / 10} ft`
-      return `Follows ${markOf(model, b.hostId)}${high !== null ? `: up to ${high} above it` : ''}${first?.cite ? `, ${first.cite}` : ''}`
+      const host = model.elements[b.hostId]
+      const where = first?.clearance && host?.kind === 'part' ? clearanceWhere(first.clearance, host.mount) : 'above'
+      const reach = !first ? 0 : first.clearance && where !== 'above' ? clearanceDepth(first.clearance) : first.topMm - first.bottomMm
+      const high = !first ? null : units === 'metric' ? lengthText(reach, units) : `${Math.round((reach / 304.8) * 10) / 10} ft`
+      return `Follows ${markOf(model, b.hostId)}${high !== null ? `: up to ${high} ${where} it` : ''}${first?.cite ? `, ${first.cite}` : ''}`
     }
     case 'unknown':
       return 'A kind of zone this version can’t show yet; it is kept as it is'

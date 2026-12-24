@@ -166,10 +166,15 @@ export function registerBimSpatialTools(server: McpServer, caller: ResolveBimCal
             if (typeof size === "string") return failure(`Not saved: ${size}`);
             typeZones = [...(typeZones ?? size.typeZones).filter((z0) => z0.id !== zone.id), zone];
           } else {
+            const who = await caller(extra, args.project_id, false);
+            const mount = await withSession(who, args.model_id, undefined, async (s) => {
+              const el = s.model().elements[args.element_id];
+              return el?.kind === "part" ? el.mount : undefined;
+            });
             overrides[zone.id] = dedicatedSpaceInstance(zone, {
               ...(ds.structure_ft !== undefined ? { structureMm: mm(ds.structure_ft) } : {}),
               ...(ds.suspended_ceiling_ft !== undefined ? { suspendedCeilingMm: mm(ds.suspended_ceiling_ft) } : {}),
-            });
+            }, mount);
           }
         }
         if (args.scope === "type") {
