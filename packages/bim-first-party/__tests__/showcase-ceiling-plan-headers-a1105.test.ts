@@ -24,6 +24,19 @@ it("shows the wall over the first two openings in the ceiling plan only, and not
   expect(overOpenings("view-a1105-floor-plan")).toEqual([]);
 });
 
+it("runs an opening's line along its wall, in a north-south and a 45 degree wall too", () => {
+  const { scene, frame } = buildViewScene(model, "view-a1105-turned-walls");
+  const lines = scene.primitives.flatMap((p) => {
+    if (p.kind !== "line" || p.pen !== "thin") return [];
+    const ends = [paperToModel(frame, p.a), paperToModel(frame, p.b)].map((q) => [Math.round(q.x - 250_000), Math.round(q.y - 268_000)] as const).sort((a, b) => a[1] - b[1]);
+    return [ends];
+  });
+  expect(lines).toHaveLength(2);
+  // 1200 mm centred 1200 mm along each wall: due north at x = 9000, and at 45 degrees from x = 9800.
+  expect(lines).toContainEqual([[9000, 600], [9000, 1800]]);
+  expect(lines).toContainEqual([[10224, 424], [11073, 1273]]);
+});
+
 it("prints with no labels colliding", () => {
   expect(sheetProof(model, "sheet-a1105-ceiling-plan-headers", { labelsOnly: true }).findings.filter((f) => f.kind === "collision")).toEqual([]);
 });
