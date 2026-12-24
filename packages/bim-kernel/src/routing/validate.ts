@@ -1,4 +1,5 @@
 import { fineLengthText, lengthText, unitSystemOf, type UnitSystem } from "../display-units";
+import type { ValidationCoverage } from "../validate";
 import type { KernelErrorCode } from "../model";
 import { resolveConnectors } from "../parts";
 import type { BimElement, ElementId, ModelSettings, PartInstance } from "../types";
@@ -66,12 +67,13 @@ function systemOf(elements: Elements, el: RunSegment | RunFitting, issues: RunIs
 }
 
 /** One link: the far side exists, points back, meets at the same point, and fits (size, system, kind of connector). */
-function linkIssues(elements: Elements, el: BimElement, port: string, link: PortRef, tol: number, issues: RunIssue[], units: UnitSystem): void {
+function linkIssues(elements: Elements, el: BimElement, port: string, link: PortRef, tol: number, issues: RunIssue[], units: UnitSystem, coverage: ValidationCoverage = "whole-model"): void {
   // Across floors (a riser to a diffuser below): both sides' heights from this element's floor.
   const frame = heightFrameOf(el);
   const here = portInfoIn(elements, { elementId: el.id, port }, frame);
   const there = portInfoIn(elements, link, frame);
   const other = elements[link.elementId];
+  if (coverage === "visible-slice" && here && other === undefined) return;
   const name = el.kind === "part" ? partLabelOf(elements, el) : el.kind === "run_segment" || el.kind === "run_fitting" ? runLabel(elements, el) : el.id;
   if (!here || !there || !other) {
     issues.push({ code: "disconnected", message: `${name} is connected to ${link.elementId}, which is no longer there`, elementIds: [el.id] });
@@ -212,7 +214,7 @@ function joinedFacings(elements: Elements, el: RunSegment): { x: number; y: numb
   return out;
 }
 
-function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettings, issues: RunIssue[]): void {
+function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const system = systemOf(elements, el, issues);
   if (!system) return;
   if (!sizeFitsDomain(el.size, el.domain)) {
@@ -249,7 +251,7 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   if (len < shortest - 1e-3) {
     issues.push({ code: "min_straight_length", message: `${runLabel(elements, el)} would be ${lengthText(len, unitSystemOf(settings))} long, shorter than the ${lengthText(shortest, unitSystemOf(settings), { round: "up" })} minimum straight piece`, elementIds: [el.id] });
   }
-  for (const [port, link] of [["start", el.links.start], ["end", el.links.end]] as const) if (link) linkIssues(elements, el, port, link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
+  for (const [port, link] of [["start", el.links.start], ["end", el.links.end]] as const) if (link) linkIssues(elements, el, port, link, settings.connectorToleranceMm, issues, unitSystemOf(settings), coverage);
   if (el.domain === "pipe" && !el.flex && len >= shortest - 1e-3 && (el.links.start || el.links.end)) {
     // End fittings may need more than the nominal straight minimum, even on a long pipe.
     const piece = straightPiece(elements, el);
@@ -306,11 +308,11 @@ function segmentIssues(elements: Elements, el: RunSegment, settings: ModelSettin
   }
 }
 
-function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettings, issues: RunIssue[]): void {
+function fittingIssues(elements: Elements, el: RunFitting, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const system = systemOf(elements, el, issues);
   if (!system) return;
-  for (const p of el.ports) if (p.link) linkIssues(elements, el, p.id, p.link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
-  const orphan = orphanedFittingReason(elements, el);
+  for (const p of el.ports) if (p.link) linkIssues(elements, el, p.id, p.link, settings.connectorToleranceMm, issues, unitSystemOf(settings), coverage);
+  const orphan = orphanedFittingReason(elements, el, undefined, coverage);
   if (orphan === "dead_branch_takeoff") {
     issues.push({ code: "disconnected", message: `Orphaned ${el.label} sits on its trunk with an empty branch port`, elementIds: [el.id] });
   } else if (orphan === "fitting_only_island") {
@@ -432,7 +434,7 @@ export function transitionSeatIssue(elements: Elements, el: RunFitting, settings
   return `${name} keeps its ${seat.flat} side flat, so its ${small} end sits ${fineLengthText(len3(seat.shift), units)} off the ${sizeLabel(seat.near.size)} centreline, but the run joined there is ${fineLengthText(off, units)} away from that. Swap it to the same type again to move the run onto it, or make it concentric`;
 }
 
-function partLinkIssues(elements: Elements, el: PartInstance, settings: ModelSettings, issues: RunIssue[]): void {
+function partLinkIssues(elements: Elements, el: PartInstance, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage): void {
   const type = elements[el.typeId];
   if (!type || type.kind !== "part_type") return;
   for (const [connector, link] of Object.entries(el.links ?? {})) {
@@ -446,21 +448,21 @@ function partLinkIssues(elements: Elements, el: PartInstance, settings: ModelSet
       if (target.joinedTo?.elementId !== el.id || target.joinedTo.port !== connector) issues.push({ code: "disconnected", message: `${partLabelOf(elements, el)} and ${link.elementId} disagree about their connection`, elementIds: [el.id, target.id] });
       continue;
     }
-    linkIssues(elements, el, connector, link, settings.connectorToleranceMm, issues, unitSystemOf(settings));
+    linkIssues(elements, el, connector, link, settings.connectorToleranceMm, issues, unitSystemOf(settings), coverage);
   }
 }
 
 /** Checks for routed runs and the parts they connect to. Local: reads only the element and what it links to. */
-export function routingIssues(elements: Elements, el: BimElement, settings: ModelSettings, issues: RunIssue[]): void {
+export function routingIssues(elements: Elements, el: BimElement, settings: ModelSettings, issues: RunIssue[], coverage: ValidationCoverage = "whole-model"): void {
   switch (el.kind) {
     case "run_segment":
-      segmentIssues(elements, el, settings, issues);
+      segmentIssues(elements, el, settings, issues, coverage);
       return;
     case "run_fitting":
-      fittingIssues(elements, el, settings, issues);
+      fittingIssues(elements, el, settings, issues, coverage);
       return;
     case "part":
-      if (el.links) partLinkIssues(elements, el, settings, issues);
+      if (el.links) partLinkIssues(elements, el, settings, issues, coverage);
       return;
     default:
       return;
