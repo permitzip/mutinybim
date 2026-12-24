@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
-  COOLING_MODE_LABELS, DX_RATING_POINT, coolingModeTables, coolingTableCells, coolingTableCoverage, coolingTableNotes, readCoolingCapacityTables,
+  COOLING_MODE_LABELS, DX_RATING_POINT, coolingModeTables, coolingTableCells, coolingTableCoverage, coolingTableEstimates, coolingTableNotes, readCoolingCapacityTables,
   type CoolingCapacityTables, type CoolingModeTable, type CoolingTableCell,
 } from "@permitzip/bim-pack-thermal";
 import type { Drawing } from "./drawing-paper";
@@ -71,7 +71,9 @@ export function drawCapacityTables(p: Drawing, { source, stages }: CoolingCapaci
 
   const x = key + 24;
   p.heading(x, NOTES, WIDTH - x, "WHAT ISN'T THE MAKER'S OWN");
-  const notes = tables.flatMap(coolingTableNotes);
+  // Estimates first: a long list is cut off, and they are what must not be missed.
+  const estimates = tables.flatMap((t) => coolingTableEstimates(t) ?? []);
+  const notes = [...estimates, ...tables.flatMap(coolingTableNotes).filter((n) => !estimates.includes(n))];
   if (notes.length === 0) p.paragraph(x, NOTES + 16, WIDTH - x, "Nothing. Every cell is published.", 3.4, 6.4);
   let at = NOTES + 16;
   for (const [i, note] of notes.entries()) {
