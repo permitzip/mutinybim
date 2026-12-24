@@ -105,6 +105,12 @@ export function driveSeat(drive: PartDrive, bodies: readonly Pick<ResolvedBody, 
   return { x, y, z };
 }
 
+/** How high the driver's feet are above the floor the part is on, millimetres: where they stand, or how far a seat has been raised. */
+export function driverFootMm(drive: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): number {
+  const { z } = driveSeat(drive, bodies);
+  return drive.standing ? z : z - drive.seat.z;
+}
+
 /** What is wrong with the parameters a drive sets by itself as it goes (drive-follow.ts). */
 function followerIssues(drive: PartDrive, { definition, moves, redraws, standsAt }: PartBehaviorSubject): PartIssue[] {
   const issues: PartIssue[] = [];

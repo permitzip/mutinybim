@@ -6,6 +6,7 @@ import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
 import type { Figure } from "./walk-figure";
+import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
 
 export type { WalkInteraction };
@@ -183,7 +184,7 @@ export class WalkTogether {
     private publish: (pose: WalkPose | null) => void,
     private count: (n: number) => void,
     private readAction?: () => WalkInteraction | undefined,
-    private receiveAction?: (action: WalkInteraction, pose: WalkPose) => void,
+    private receiveAction?: (action: WalkInteraction, pose: WalkPose, connection: string) => void,
     private wardrobe?: Wardrobe,
     private readWorn?: () => string | undefined,
     private readStates?: () => readonly WalkState[],
@@ -227,7 +228,7 @@ export class WalkTogether {
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
-      this.receiveAction?.(action, pose);
+      this.receiveAction?.(action, pose, connection);
     }
   }
 
@@ -288,9 +289,9 @@ export class WalkTogether {
     return hadPeers;
   }
 
-  /** Feet of the others, where they are drawn. */
-  people(): THREE.Vector3[] {
-    return [...this.peers.values()].map(({ root }) => root.position);
+  /** The others, where they are drawn. */
+  people(): WalkPerson[] {
+    return [...this.peers].map(([connection, { root }]) => ({ connection, feet: root.position }));
   }
 
   dispose() {
