@@ -3811,7 +3811,7 @@ const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
 
 ## building.roofOpening
 
-Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
+Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), default glass with a warning when nothing is in it, and roof otherwise (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.
 
 ```ts
 roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string

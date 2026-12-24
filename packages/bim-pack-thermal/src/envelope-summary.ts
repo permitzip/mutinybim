@@ -503,6 +503,7 @@ function resolveAssemblyLabel(model: ModelState, sourceElementId: ElementId | un
   if (!el) return fallback;
   const typeId = "typeId" in el && typeof el.typeId === "string" ? el.typeId : undefined;
   const typeEl = typeId ? model.elements[typeId] : undefined;
+  if (typeEl?.kind === "part_type") return typeEl.definition.typeName.trim() || fallback;
   if (typeEl && "name" in typeEl && typeof typeEl.name === "string" && typeEl.name.trim().length > 0) {
     return typeEl.name.trim();
   }
@@ -721,7 +722,8 @@ function resolveSubSurfaceThermalMetrics(
   readonly source: EnvelopeThermalSource;
   readonly isGlazedDoor: boolean;
 } {
-  const el = model.elements[sub.elementId];
+  // An empty roof opening names the roof, whose values are not the opening's.
+  const el = sub.emptyHoleIndex === undefined ? model.elements[sub.elementId] : undefined;
   const typeEl = el && "typeId" in el && typeof el.typeId === "string" ? model.elements[el.typeId] : undefined;
   const elVals = el && "values" in el ? (el.values as Readonly<Record<string, unknown>> | undefined) : undefined;
   const typeVals = typeEl && "values" in typeEl ? (typeEl.values as Readonly<Record<string, unknown>> | undefined) : undefined;
@@ -1091,6 +1093,8 @@ export function extractThermalEnvelopeAndAssumptions(
 
   let grossExteriorWallM2 = 0;
   let glazingM2 = 0;
+  /** Part of `glazingM2`, but not of the window-to-wall ratio. */
+  let skylightM2 = 0;
   let exteriorDoorM2 = 0;
   let netOpaqueWallM2 = 0;
   let roofM2 = 0;
@@ -1143,8 +1147,10 @@ export function extractThermalEnvelopeAndAssumptions(
               : cat === "Roof"
                 ? "Skylight"
                 : "Window / Glazing";
-          const subAssemblyName = resolveAssemblyLabel(model, sub.elementId, subCat);
-          const metricName = resolveAssemblyLabel(model, sub.elementId, subCat, true);
+          const labelled = sub.emptyHoleIndex === undefined ? sub.elementId : undefined;
+          const unnamed = labelled ? subCat : "Empty roof opening";
+          const subAssemblyName = resolveAssemblyLabel(model, labelled, unnamed);
+          const metricName = resolveAssemblyLabel(model, labelled, unnamed, true);
 
           addAssemblySample({
             category: subCat,
@@ -1171,6 +1177,7 @@ export function extractThermalEnvelopeAndAssumptions(
           } else {
             subWindowM2 += sub.grossAreaM2;
             glazingM2 += sub.grossAreaM2;
+            if (subCat === "Skylight") skylightM2 += sub.grossAreaM2;
             glazingUaWPerK += subMetrics.uSi * sub.grossAreaM2;
             glazingShgcArea += (subMetrics.shgc ?? DEFAULT_WINDOW_SHGC) * sub.grossAreaM2;
           }
@@ -1434,7 +1441,7 @@ export function extractThermalEnvelopeAndAssumptions(
     };
   });
 
-  const overallWwrPct = grossExteriorWallM2 > 1e-4 ? roundN((glazingM2 / grossExteriorWallM2) * 100, 1) : 0;
+  const overallWwrPct = grossExteriorWallM2 > 1e-4 ? roundN(((glazingM2 - skylightM2) / grossExteriorWallM2) * 100, 1) : 0;
   const avgWallUSi = netOpaqueWallM2 > 1e-4 ? wallUaWPerK / netOpaqueWallM2 : 0;
   const avgRoofUSi = roofM2 > 1e-4 ? roofUaWPerK / roofM2 : 0;
   const avgGlazingUSi = glazingM2 > 1e-4 ? glazingUaWPerK / glazingM2 : 0;

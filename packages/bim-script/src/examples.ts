@@ -2029,6 +2029,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.roofType", "building.setType"],
   },
   {
+    name: "skylight-energy",
+    title: "Skylight, hatch, duct and empty roof opening in the energy model",
+    builds: "A room under a flat roof with four openings, read back as the energy model reads them (building.spaceBoundaries): a skylight whose type states an SHGC is glass, a hatch that states only a U-value is opaque, an exhaust duct leaves its opening counted as roof, and an empty opening is default glass. Lists the envelope schedule's roof and skylight rows (mechanical.envelopeSchedule).",
+    topics: ["skylight", "SHGC", "solar heat gain", "U-value", "roof hatch", "roof opening", "energy model", "EnergyPlus", "cooling load", "envelope", "duct through roof", "net roof area", "building.spaceBoundaries", "building.roofOpening", "mechanical.envelopeSchedule"],
+  },
+  {
     name: "roof-drains",
     title: "Roof falling to a drain",
     builds: "A 12 m square low-slope roof in four slope zones, each falling 2 percent to one drain in the middle. Reads the roof's underside back at the drain and toward each edge.",

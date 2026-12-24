@@ -6504,6 +6504,8 @@ export interface AnalyticalSubSurface {
   readonly alongEndMm: number;
   /** Set when only part of a wider opening lies on this surface (it crosses onto the next room's face): the whole opening's width, mm. */
   readonly openingWidthMm?: number;
+  /** Set on an empty opening in a roof: its place in the roof's list of openings. The element id is then the roof's. */
+  readonly emptyHoleIndex?: number;
   readonly withinHostBounds: boolean;
   readonly overlapsSiblingIds: readonly string[];
   readonly uValue: ParsedThermalValue;
@@ -6537,6 +6539,8 @@ export interface AnalyticalSurface {
   readonly uValue?: ParsedThermalValue;
   readonly rValue?: ParsedThermalValue;
   readonly subSurfaces: readonly AnalyticalSubSurface[];
+  /** Openings in the roof over the room that are counted as roof. Unstated: what is in it states no SHGC or U-value. Partly: this much is beside the part that does. Ceiling: a ceiling closes the room off from it. */
+  readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "unstated" | "partly" | "ceiling"; readonly areaM2: number }[];
 }
 export interface SpaceAnalyticalBoundaries {
   readonly spaceId: string;

@@ -2504,7 +2504,7 @@ export default defineScript({
   },
   {
     name: "building.roofOpening",
-    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
+    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. In the energy model an opening is a skylight when the part in it states an SHGC (`shgc`), an opaque hatch when it states only a U-value (`u_value`), default glass with a warning when nothing is in it, and roof otherwise (example `skylight-energy`). To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
     signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
     example: kitExampleSource("roof-opening"),
     topics: ["set_element_placement", "holes", "roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
@@ -2804,10 +2804,10 @@ export default defineScript({
   },
   {
     name: "building.spaceBoundaries",
-    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model.",
+    summary: "Extracts deterministic 3D analytical space boundaries (walls, floors, roofs/ceilings, hosted window/door sub-surfaces, outward normals, net/gross areas, WWR, watertight closure, reflex corners, and shading overhangs) for one space or the whole model. A roof's surfaces have their openings as sub-surfaces too: a skylight, a hatch or an empty opening. `roofedOpenings` lists those counted as roof and why. For a roof with openings, also read `architecture.roof`, `ceiling`, `part`, `part_type`, `run_segment` and `run_fitting`, or what fills an opening isn't seen and it reads as empty.",
     signature: "spaceBoundaries<T extends string | undefined = undefined>(ctx: ScriptContext, spaceId?: T): T extends string ? SpaceAnalyticalBoundaries : BuildingSpaceBoundariesReport",
     example: layout(`    const bounds = building.spaceBoundaries(ctx);\n    ctx.report("Envelope totals", bounds.totals);`, '{ levels: true, kinds: ["space", "wall", "slab", "opening"] }'),
-    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal"],
+    topics: ["space", "boundaries", "3d surfaces", "envelope", "wwr", "window to wall ratio", "watertight", "convexity", "shading", "energyplus", "thermal", "skylight", "roof opening", "roofedOpenings"],
   },
   {
     name: "building.envelopeAudit",

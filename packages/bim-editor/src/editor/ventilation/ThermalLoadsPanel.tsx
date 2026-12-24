@@ -449,6 +449,9 @@ function computeConditionPsychrometrics(
   }
 }
 
+/** On a roof near noon on a clear summer day: a round figure, as the walls' are, whichever way the roof slopes. */
+const PEAK_ROOF_SOLAR_W_PER_M2 = 800
+
 function peakSolarIrradianceWPerM2(azimuthDeg: number): number {
   const az = ((azimuthDeg % 360) + 360) % 360
   if (az < 45 || az >= 315) return 140 // North
@@ -611,7 +614,7 @@ function computeSpaceDesignDayLoads(
     }
 
     for (const sub of surf.subSurfaces) {
-      if (sub.role !== 'fill') continue
+      if (sub.role !== 'fill' && surf.category !== 'roof') continue
       if (sub.openingType === 'door') {
         const uDoor = sub.uValue.parsedNumericSi ?? DEFAULT_DOOR_U_SI
         envCoolSensibleW += uDoor * sub.grossAreaM2 * deltaTCoolK
@@ -619,7 +622,7 @@ function computeSpaceDesignDayLoads(
       } else {
         const uWin = sub.uValue.parsedNumericSi ?? DEFAULT_WINDOW_U_SI
         const shgc = sub.shgc.parsedNumericSi ?? DEFAULT_WINDOW_SHGC
-        const solarWPerM2 = peakSolarIrradianceWPerM2(surf.azimuthDeg)
+        const solarWPerM2 = surf.category === 'roof' ? PEAK_ROOF_SOLAR_W_PER_M2 : peakSolarIrradianceWPerM2(surf.azimuthDeg)
         envCoolSensibleW += uWin * sub.grossAreaM2 * deltaTCoolK + sub.grossAreaM2 * shgc * solarWPerM2
         envHeatW += uWin * sub.grossAreaM2 * deltaTHeatK
       }
