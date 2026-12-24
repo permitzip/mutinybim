@@ -61,6 +61,13 @@ export function walkUseMessage(use: { readonly id: string; readonly use: string;
   return kind !== undefined && saidBefore(kind, use.use, use.value) ? { kind, ...use, ...told } : { ...use, ...told };
 }
 
+/** The spot a walking person points at, scene metres. `seq` only grows, so hearing of one twice shows it once. */
+const walkPointSchema = z.object({
+  x: z.number().min(-1e8).max(1e8), y: z.number().min(-1e8).max(1e8), z: z.number().min(-1e8).max(1e8),
+  seq: z.number().int().nonnegative(),
+});
+export type WalkPoint = z.infer<typeof walkPointSchema>;
+
 /** Ephemeral activity: never persisted, never a model edit. */
 export const presenceSchema = z.object({
   actor: actorSchema,
@@ -76,6 +83,8 @@ export const presenceSchema = z.object({
       /** The part type this person wears, by id: never its shape. A reader whose model has no such type draws its own default. */
       avatar: z.string().min(1).max(200).optional().catch(undefined),
       action: walkInteractionSchema.optional(),
+      /** "Look at this", sent once. An older server or page drops it and shows nothing. */
+      point: walkPointSchema.optional().catch(undefined),
       /** Where everything used so far stands, sent when someone joins. A driver sends the one thing they drive each time. */
       states: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
     }).optional() }),
