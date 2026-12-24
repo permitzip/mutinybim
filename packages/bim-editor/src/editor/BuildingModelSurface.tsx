@@ -5555,7 +5555,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             </div>
           )}
           {gameWalking && viewer && live3dOpen && <WalkGames viewer={viewer} view={openView} views={index?.views ?? []} units={unitSystem} />}
-          {meet.room && meetPanelOpen && <MeetPanel meet={meet} room={meet.room} link={meetLink} onClose={() => setMeetPanelOpen(false)} />}
+          {meet.room && meetPanelOpen && <MeetPanel meet={meet} room={meet.room} link={meetLink} assistant={{ projectId: assistantProjectId, modelId: authorityModelId ?? '' }} onClose={() => setMeetPanelOpen(false)} />}
           {gameWalking && !showDrawing && !planOpen && (
             <div
               className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"

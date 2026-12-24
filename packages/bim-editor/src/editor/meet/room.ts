@@ -3,7 +3,7 @@ import { connections, type Mesh } from '@permitzip/bim-meetings/mesh'
 import { watchTalking } from '@permitzip/bim-meetings/talking'
 import { canLockVoice, voiceLock, type VoiceLock } from '@permitzip/bim-meetings/voice-lock'
 import { IN_FULL, type VoicePlace } from '@permitzip/bim-meetings/voice-stage'
-import type { MeetingAct, MeetingEvent, MeetingPerson } from '@permitzip/bim-sync/meetings'
+import type { AskPlace, MeetingAct, MeetingAsk, MeetingEvent, MeetingPerson } from '@permitzip/bim-sync/meetings'
 
 /** Chat kept in the panel. Nothing is saved anywhere. */
 const CHAT_KEPT = 100
@@ -48,6 +48,8 @@ export interface RoomState {
   /** Voices fade with distance. Off until this person chooses it: nobody should miss a word without knowing why. */
   readonly fading: boolean
   readonly chat: readonly ChatLine[]
+  /** What people here asked their own assistants for, one each. */
+  readonly asks: readonly MeetingAsk[]
   /** The browser wants a click before it plays sound. */
   readonly soundBlocked: boolean
   /** People whose voice couldn't connect, for the retry button. */
@@ -166,6 +168,8 @@ export class MeetRoom {
         const name = state.people.find((p) => p.id === event.from)?.name ?? 'Someone who left'
         return this.change({ chat: [...state.chat, { id: ++this.lines, from: event.from, name, text: event.text }].slice(-CHAT_KEPT) })
       }
+      case 'asks':
+        return this.change({ asks: event.asks })
       case 'muted':
         if (this.mesh && !this.mesh.muted()) void this.mesh.toggleMic()
         return this.change({ notice: 'The host muted you. You can turn your microphone back on.' })
@@ -184,7 +188,7 @@ export class MeetRoom {
     this.closeMesh()
     this.state = {
       you: event.you, host: event.host, startedAt: event.startedAt, people: event.people, canEnd: event.canEnd,
-      muted: true, noVoice: null, fading: previous?.fading ?? false, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null, passing: null,
+      muted: true, noVoice: null, fading: previous?.fading ?? false, chat: previous?.chat ?? [], asks: [], soundBlocked: false, failed: [], notice: null, passing: null,
     }
     this.sentFlags = JSON.stringify([true, false])
     const noVoice = this.startVoice(event)
@@ -286,6 +290,12 @@ export class MeetRoom {
   say(text: string): boolean {
     const line = text.trim()
     return line !== '' && this.act({ kind: 'chat', text: line })
+  }
+
+  /** Ask this person's own assistant for a change. A second request replaces the first. */
+  ask(text: string, place: AskPlace | undefined): boolean {
+    const words = text.trim()
+    return words !== '' && this.act({ kind: 'ask', text: words, ...(place ? { place } : {}) })
   }
 
   act(act: MeetingAct): boolean {
