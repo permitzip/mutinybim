@@ -204,9 +204,15 @@ class Hand {
     return distance > Math.max(LET_GO_M, this.near + FOLLOW_M) || turnedAway(-0.25);
   }
 
-  /** Where the arm to a wrist there starts. One that reaches up goes out to the side, clear of the face. */
-  private shoulderFor({ y }: THREE.Vector3): void {
-    shoulder.set(this.side * lerp(0.21, RAISED_M, smoothstep(y, -0.2, 0.1)), -0.33, 0.08);
+  /**
+   * Where the arm to a wrist there starts. One that reaches up goes out to the
+   * side, clear of the face. What someone looks down at, such as a wheel, is
+   * high in their view and still below them. A climber hangs so close that high
+   * in the view is enough.
+   */
+  private shoulderFor(wrist: THREE.Vector3): void {
+    const high = this.hold?.hanging ? wrist.y : Math.min(wrist.y, wrist.dot(up));
+    shoulder.set(this.side * lerp(0.21, RAISED_M, smoothstep(high, -0.2, 0.1)), -0.33, 0.08);
   }
 
   /** A joint of the closed hand, for the slant it has now. */
@@ -227,13 +233,14 @@ class Hand {
     this.toward();
     seat(goalTurn, this.shape, now, forearm, up, side);
     this.wrist(grasp, side);
+    // Only a hand that keeps hold lies at a slant. One use is over before the arm needs it.
     // A hand on its way off keeps the slant it held with. A new one there is a twitch.
     if (left <= 0) {
       // Only a wrist's place says where its elbow hangs, and a slant hardly moves it.
       this.shoulderFor(goal);
       relaxedForearm(forearm, goal, shoulder, side);
       // Poses are the right hand's, and the left is its mirror.
-      this.lean = hanging ? 0 : side * slantFor(goalTurn, this.shape, forearm, MAX_WRIST_BEND);
+      this.lean = hanging || !this.keeps() ? 0 : side * slantFor(goalTurn, this.shape, forearm, MAX_WRIST_BEND);
       this.slanted = this.lean === 0 ? null : slantedPose(this.shape, grip.radius, this.lean);
     }
     if (this.slanted) {

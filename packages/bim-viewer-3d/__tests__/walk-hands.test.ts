@@ -294,6 +294,28 @@ test.each([["square", 0, 60], ["at a slant", 60, 0]])("a hand that held %s lets 
   expect(off()).toBeCloseTo(holding, 3);
 });
 
+test.each([-1, 1])("a hand that opens or closes a door stays square across its lever, hinged on side %i", (hinge) => {
+  const { hands, camera, step, bone, palm } = rig();
+  camera.rotation.x = -0.56;
+  camera.updateMatrixWorld();
+  let holding = 0;
+  for (const swing of [-1, 1]) for (let open = 0; open <= 90; open += 5) {
+    const leaf = new THREE.Object3D();
+    leaf.position.set(hinge * 0.45, 0, -0.65);
+    leaf.rotation.y = THREE.MathUtils.degToRad(swing * hinge * open);
+    const lever: HandHold = { grip: { kind: "lever", at: v(-hinge * 0.78, 1.01, 0.065), out: v(0, 0, 1), along: v(1, 0, 0), free: v(hinge, 0, 0), radius: 0.011 }, frame: leaf, seconds: 1 };
+    hands.take(lever, camera);
+    step(0.5);
+    for (const side of [-1, 1]) {
+      if (palm(side, lever).distanceTo(heldAt(lever)) > 0.02) continue;
+      holding++;
+      expect(Math.abs(new THREE.Vector3().setFromMatrixColumn(bone(side, PALM), 0).normalize().dot(lever.grip.along.clone().transformDirection(leaf.matrixWorld)))).toBeGreaterThan(0.9999);
+    }
+    step(1.5);
+  }
+  expect(holding).toBeGreaterThan(15);
+});
+
 test.each([
   ["rung to rung", v(1, 0, 0), 0.13],
   ["up a pole", v(0, 1, 0), 0],
@@ -304,7 +326,8 @@ test.each([
     camera.rotation.x = pitch;
     camera.updateMatrixWorld();
     const next = (side: number, y: number): HandHold => ({ ...hold("bar", v(side * x, y, -0.4), { along, out: v(0, 0, 1), radius: 0.013 }, Infinity), contact: 0.13, hanging: true });
-    const held: [HandHold, HandHold] = [next(-1, EYE + 0.12), next(1, EYE + 0.42)];
+    // Both in view from the start, or a hand rests until its hold comes down to it.
+    const held: [HandHold, HandHold] = [next(-1, EYE - 0.04), next(1, EYE + 0.26)];
     step(1, () => hands.keep(held, camera));
     // The body goes up, and each hand in turn leaves its hold for one further up.
     for (let i = 0; i < 200; i++) {
