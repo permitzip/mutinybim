@@ -60,7 +60,7 @@ const HARDWARE_SOLIDS: readonly Box[] = ([
   [[17, -3, 40], [2, 8.5, 80]],
   [[0, -3, 79], [32, 8.5, 2]],
   [[13, 1.375, 39], [4.5, 2.75, 1]],
-  [[13, -3.125, 39], [4.5, 2.75, 1]],
+  [[13, -7.375, 39], [4.5, 2.75, 1]],
 ] as const).map(([c, s]): Box => [[c[0] * IN, c[1] * IN, c[2] * IN], [s[0] * IN, s[1] * IN, s[2] * IN]]);
 const HARDWARE: PartTypeDefinition = {
   familyName: "Door frame and levers",

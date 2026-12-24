@@ -92,6 +92,10 @@ describe("Showcase P-109: pipes and fixtures in front of doors", () => {
     expect(all.filter((f) => f.elementIds.includes(DOOR_CLEARANCE_IDS.hardware))).toEqual([]);
     const type = m.elements[DOOR_CLEARANCE_HARDWARE_TYPE];
     if (type?.kind !== "part_type") throw new Error("Missing the P-109 hardware type");
+    // From the inside face of the 6 in. wall: one lever stands wholly on each side of it.
+    const across = type.definition.geometry.flatMap((g) => (g.kind === "box" ? [[Number(g.center[1]) - Number(g.size[1]) / 2, Number(g.center[1]) + Number(g.size[1]) / 2] as const] : []));
+    expect(across.filter(([lo]) => lo >= -0.01)).toHaveLength(1);
+    expect(across.filter(([, hi]) => hi <= -152.39)).toHaveLength(1);
     const undeclared = { ...m, elements: { ...m.elements, [type.id]: { ...type, definition: { ...type.definition, typeValues: { ...type.definition.typeValues, opening_accessory: false } } } } };
     const engine = new LintEngine();
     engine.build(undeclared);
