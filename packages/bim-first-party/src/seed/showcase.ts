@@ -329,6 +329,7 @@ import { showcaseFixtureTagsSheet } from "./showcase-fixture-tags";
 import { showcasePipeIsoSheet } from "./showcase-pipe-iso";
 import { DOOR_CLEARANCE_SYSTEM, showcaseDoorClearance, showcaseDoorClearanceSheet } from "./showcase-door-clearance";
 import { showcaseRooftopFootprint, showcaseRooftopFootprintSheet } from "./showcase-rooftop-footprint";
+import { ROOF_OPENINGS_SYSTEMS, showcaseRoofOpenings, showcaseRoofOpeningsSheet } from "./showcase-roof-openings";
 import { showcaseWindowTrim, showcaseWindowTrimSheet } from "./showcase-window-trim";
 import { showcaseAnnotated3dView, showcaseAnnotated3dViewSheet, showcaseAnnotated3dViewTags } from "./showcase-annotated-3d-view";
 import { CURB_DROP_SCHEMATIC_HIDDEN, FAN_OVER_SHAFT_GROUP, showcaseFanOverShaft, showcaseFanOverShaftSheet } from "./showcase-fan-over-shaft";
@@ -406,6 +407,7 @@ const STANDALONE_AIR_SYSTEMS = [
   FITTING_FINISH_DUCT_SYSTEM,
   ...PART_LEVEL_SCHEMATIC_HIDDEN,
   ...REGISTER_DETAIL_IDS,
+  ...ROOF_OPENINGS_SYSTEMS,
   ...UNIT_DROP_SCHEMATIC_HIDDEN,
   ...Object.values(SMALL_AIR_TERMINALS_SYSTEMS),
   // S-604's two trial ducts across a frame bay.
@@ -8740,6 +8742,12 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseAnnotated3dView(m));
   m = runCmds(m, showcaseAnnotated3dViewSheet(m));
   m = runCmds(m, showcaseAnnotated3dViewTags(m));
+  // A-1109: a gable roof hosts openings for ducts, a hatch and a skylight across its ridge.
+  {
+    const before = m.elements;
+    m = runCmds(m, showcaseRoofOpenings());
+    m = runCmds(m, showcaseRoofOpeningsSheet(Object.values(m.elements).filter((el) => !before[el.id] && ["architecture.roof", "part", "run_segment", "run_fitting"].includes(String(el.kind))).map((el) => el.id)));
+  }
   // A-1101: window surrounds and install kits on a facade's outside face; neither is outside the building, and a kit in a window's opening meets no wall.
   m = runCmds(m, showcaseWindowTrim());
   m = runCmds(m, showcaseWindowTrimSheet(m));
