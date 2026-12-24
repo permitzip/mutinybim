@@ -41,7 +41,20 @@ describe("Showcase A-205: decks indoors, under an attic and outdoors", () => {
   it("prints the three bays with no overlaps", () => {
     const svg = sceneToSvg(buildSheetSceneFor(model, INDOOR_DECKS_SHEET, { projectName: "Showcase" })).replace(/\u00a0/g, " ");
     expect(svg).toContain("WHICH SLABS AND DOORS FACE THE OUTDOORS");
-    expect(svg).toContain("ATTIC FLOOR AF-1");
     expect(sheetProof(model, INDOOR_DECKS_SHEET, { projectName: "Showcase" }).counts).toMatchObject({ unit_leak: 0, collision: 0, viewport_overlap: 0, viewport_overhang: 0 });
+  });
+
+  it("tags the three slabs in section with their own marks", () => {
+    const changed = new Log(model);
+    const slabs = [INDOOR_DECKS_IDS.deck[0], INDOOR_DECKS_IDS.atticFloor[0], INDOOR_DECKS_IDS.roofDeck[0]];
+    const printed = (m: typeof model) => {
+      const svg = sceneToSvg(buildSheetSceneFor(m, INDOOR_DECKS_SHEET, { projectName: "Showcase" }));
+      return [...svg.matchAll(/>([A-Z]+-\d+)</g)].map((found) => found[1]);
+    };
+    expect(printed(model)).toEqual(expect.arrayContaining(["D-1", "AF-1", "RD-1"]));
+    slabs.forEach((id, i) => changed.ok({ type: "set_element_values", elementIds: [id], values: { mark: `ZZ-${i + 1}` } }));
+    const after = printed(changed.head);
+    expect(after).toEqual(expect.arrayContaining(["ZZ-1", "ZZ-2", "ZZ-3"]));
+    for (const mark of ["D-1", "AF-1", "RD-1"]) expect(after).not.toContain(mark);
   });
 });

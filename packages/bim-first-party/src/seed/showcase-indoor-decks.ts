@@ -134,8 +134,12 @@ export function showcaseIndoorDecks(): readonly Command[] {
       crop: { min: { x: 0, y: -1.5 * FT }, max: { x: (end + 15) * FT, y: 19 * FT } },
       props: { scale: 64, discipline: "architecture", groupDisplay: { [groupId]: "show" }, section: { start: at(-3, 8), end: at(end + 3, 8), depthMm: Math.round(17 * FT), direction: 1 } },
     },
-    ...([["HALL", 9, 5], ["OFFICE", 28.8, 5], ["SHOP", attic + 8.8, 5], ["KIOSK", canopy + 8.6, 5], ["DECK D-1", 28.2, 9.9], ["ATTIC FLOOR AF-1", attic + 5.5, 9.9], ["ROOF DECK RD-1", canopy + 6, 9.9]] as const).map(([text, x, y], i): Command => ({
-      type: "add_drawing_item", itemId: `tag-a205-${i + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (x + 3) * FT, y: y * FT }], text, textSize: 2.4,
+    ...([["HALL", 9, 5], ["OFFICE", 28.8, 5], ["SHOP", attic + 8.8, 5], ["KIOSK", canopy + 8.6, 5]] as const).map(([text, x, y], i): Command => ({
+      type: "add_drawing_item", itemId: `name-a205-section-${i + 1}`, ownerId: sectionId, shape: "text", points: [{ x: (x + 3) * FT, y: y * FT }], text, textSize: 2.4,
+    })),
+    // Tags read each slab's mark. The room names are typed, because the rooms aren't saved.
+    ...([[ids.deck[0], 30], [ids.atticFloor[0], attic + atticW / 2], [ids.roofDeck[0], canopy + canopyW / 2]] as const).map(([id, x]): Command => ({
+      type: "add_drawing_item", itemId: `tag-${id}`, ownerId: sectionId, shape: "tag", points: [{ x: (x + 3) * FT, y: 9.9 * FT }], tag: { elementId: id, template: "mark", leader: false },
     })),
     ...INDOOR_DECKS_ROOMS.map(({ id, name, seed }): Command => ({
       type: "add_drawing_item", itemId: `name-${id}`, ownerId: planId, shape: "text", points: [{ x: seed.x, y: Math.round(seed.y + 4 * FT) }], text: name, textSize: 2.4,
