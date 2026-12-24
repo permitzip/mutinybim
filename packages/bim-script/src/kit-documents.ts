@@ -304,7 +304,7 @@ import {
 } from "@permitzip/bim-kernel/schedules";
 export type { PhaseBlocker, PhaseDeliverable, PhaseFreezeReceipt, PhaseHandoffReceipt, PhaseParty, PhaseReadinessEvidence, PhaseReadinessPlan,
   PhaseReadinessReport, PhaseReadinessRow, PhaseWaiverWindow, ReadinessPhase } from "@permitzip/bim-kernel";
-import { measureIn, type Measure } from "@permitzip/bim-units";
+import { KINDS, measureIn, type Measure } from "@permitzip/bim-units";
 import { technicalRoomFitSchedule, type TechnicalRoomFitSpec } from "@permitzip/bim-kernel";
 import { MAX_REFERENCE_HIDDEN_ELEMENTS, linkedGlobalIdSchema, referenceDisplaySchema, referenceSurfaceOf, withHiddenLinkedElements, withReferenceDisplay, type ReferenceDisplay } from "@permitzip/bim-kernel";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
@@ -2277,9 +2277,15 @@ function templateDefinition(spec: TemplateScheduleSpec): ScheduleDefinitionV2 {
 
 const columnId = (path: string) => path.replace(/[^A-Za-z0-9_]+/g, "_").slice(0, 80) || "column";
 
+function fieldTotalRule(field: ReturnType<ReturnType<typeof fieldProviderRegistry>["field"]>) {
+  if (!field) return undefined;
+  const rule = field.aggregation ?? (field.valueType === "quantity" && field.kind ? KINDS[field.kind].aggregation.default : "none");
+  return rule === "none" ? undefined : rule;
+}
+
 function classDefinition(spec: ClassScheduleSpec, title: string): ScheduleDefinitionV2 {
   const registry = fieldProviderRegistry();
-  const adds = (path: string) => spec.classes.some((c) => { const a = registry.field(c, path)?.aggregation; return a !== undefined && a !== "none"; });
+  const adds = (path: string) => spec.classes.some((c) => fieldTotalRule(registry.field(c, path)) !== undefined);
   const known = (path: string) => spec.classes.some((c) => registry.field(c, path) !== undefined || registry.describePath(c, path).ok);
   const used = new Set<string>();
   const columns = spec.columns.map((c): ScheduleColumnDef => {
@@ -4788,7 +4794,10 @@ export const documents = {
           id,
           label: cls.label,
           fields: [
-            ...registry.fieldsFor(id).map((f) => ({ path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(f.aggregation && f.aggregation !== "none" ? { totals: String(f.aggregation) } : {}) })),
+            ...registry.fieldsFor(id).map((f) => {
+              const totals = fieldTotalRule(f);
+              return { path: f.path, label: f.label, valueType: String(f.valueType), ...(f.kind ? { kind: String(f.kind) } : {}), ...(f.unit ? { unit: String(f.unit) } : {}), ...(totals ? { totals } : {}) };
+            }),
             ...stored([id]).map(({ path, label, valueType, kind, unit }) => ({ path, label, valueType, ...(kind ? { kind } : {}), ...(unit ? { unit } : {}) })),
           ],
           relationships: registry.relationshipsFor(id).map((r) => ({ id: r.id, label: r.label, to: String(r.to) })),
