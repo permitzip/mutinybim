@@ -645,6 +645,15 @@ function resolveOwner(ctx: ScriptContext, model: ModelState, ref: string, caller
   return owner.kind === "view" ? ownerView(owner, caller) : { id: owner.id, scale: 1, isSheet: true };
 }
 
+// A detail created in this run owns only the items the script just drew. Plans and sections
+// can project existing model geometry even when their view record is new.
+function requireCompositionRead(ctx: ScriptContext, view: ViewElement, helper: string): void {
+  const slice = sliceOf(ctx);
+  if (slice && view.viewType === "detail" && !Object.hasOwn(slice.elements, view.id)) return;
+  if (slice?.areaOnly) throw new ScriptReadError(`${helper} needs the whole drawing. Run again without a level or zone.`);
+  if (!slice?.complete) throw new ScriptReadError(`${helper} needs the whole drawing. Set reads: { all: true } and run again.`);
+}
+
 function ownerOf(ctx: ScriptContext, ref: string, caller: string): OwnerInfo {
   return onWorking(ctx, caller, (m) => resolveOwner(ctx, m, ref, caller));
 }
@@ -1753,6 +1762,7 @@ export const drafting = {
       const owner = resolveOwner(ctx, m, spec.view, "drafting.composeNotes");
       if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.composeNotes works on a plan, section, elevation or detail.");
       if (spec.maxMoveMm !== undefined && !(spec.maxMoveMm > 0)) throw new ScriptRunError("drafting.composeNotes: maxMoveMm must be more than 0.");
+      requireCompositionRead(ctx, owner.view, "drafting.composeNotes");
       return composeViewAnnotations(m, owner.id, { ...(spec.lock ? { lock: spec.lock } : {}), ...(spec.only ? { only: spec.only } : {}), ...(spec.maxMoveMm !== undefined ? { maxMoveMm: spec.maxMoveMm } : {}) });
     });
   },
@@ -1766,6 +1776,7 @@ export const drafting = {
     const again = onWorking(ctx, "drafting.applyComposition", (m) => {
       const view = m.elements[proposal.viewId];
       if (view?.kind !== "view" || view.deleted) throw new ScriptRunError(`drafting.applyComposition: view ${proposal.viewId} is gone.`);
+      requireCompositionRead(ctx, view, "drafting.applyComposition");
       return composeViewAnnotations(m, proposal.viewId, proposal.options);
     });
     if (canonicalJson(again.moves) !== canonicalJson(proposal.moves)) throw new ScriptRunError("drafting.applyComposition: the view changed since this proposal was made, so it would move notes differently. Call drafting.composeNotes again and check the new proposal.");

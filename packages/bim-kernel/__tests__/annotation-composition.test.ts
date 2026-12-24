@@ -121,6 +121,40 @@ describe("composeViewAnnotations: preview", () => {
     expect(c.notes).toEqual([expect.objectContaining({ itemId: "n", outcome: "kept" })]);
   });
 
+  it("does not trade a clear note for an improvement to its neighbor", () => {
+    let m = exec(empty(), { type: "create_view", viewId: "v", name: "v", viewType: "detail", props: { scale: 20 } });
+    const common = { type: "create_text_note", ownerId: "v", width: 15, textSize: 0.8 };
+    // The two lines of text are 2.8 mm apart on paper. Only the long one reaches the fixed X.
+    // The first ring is 3 mm away and both tips are far away, so only a swap is within reach.
+    m = exec(m, { ...common, itemId: "a", at: P(0, 0), paragraphs: [{ runs: [{ text: "XXXXXXXXXXXX" }] }], leaders: [{ to: P(500, 500), route: "auto" }] });
+    m = exec(m, { ...common, itemId: "b", at: P(0, -56), paragraphs: [{ runs: [{ text: "B" }] }], leaders: [{ to: P(-500, -500), route: "auto" }] });
+    m = exec(m, { ...common, itemId: "fixed", at: P(100, 0), paragraphs: [{ runs: [{ text: "X" }] }] });
+    m = exec(m, { type: "set_view_crop", viewId: "v", crop: { min: P(-700, -700), max: P(700, 700) } });
+    const c = composeViewAnnotations(m, "v", { maxMoveMm: 2.9 });
+    expect(c.before.definiteConflicts).toBeGreaterThan(0);
+    expect(c.notes.find((n) => n.itemId === "b")?.before).toEqual({ prohibited: 0, unresolvedRoutes: 0, tooClose: 0, compromisedRoutes: 0, lineworkUnderText: 0 });
+    const swapped = exec(exec(m, { type: "move_text_note", itemId: "a", at: P(0, -56) }), { type: "move_text_note", itemId: "b", at: P(0, 0) });
+    expect(composeViewAnnotations(swapped, "v").before.definiteConflicts).toBe(0);
+    expect(c.moves).toEqual([]);
+    expect(c.notes.find((n) => n.itemId === "b")?.outcome).toBe("kept");
+  });
+
+  it("keeps the empty end of a rotated note box inside the crop", () => {
+    let m = exec(empty(), { type: "create_view", viewId: "v", name: "v", viewType: "detail", props: { scale: 20 } });
+    // Only moving down clears the horizontal strip. The box extends 30 mm down from its anchor,
+    // so the tight window has exactly the 1 mm margin left even though its single letter fits.
+    m = exec(m, { type: "create_text_note", ownerId: "v", itemId: "strip", at: P(-260, 60), width: 30, textSize: 2.38, paragraphs: [{ runs: [{ text: "MMMMMMMMM" }] }] });
+    m = exec(m, { type: "create_text_note", ownerId: "v", itemId: "turn", at: P(0, 0), width: 30, rotation: 90, textSize: 2.38, paragraphs: [{ runs: [{ text: "X" }] }], leaders: [{ to: P(0, -500), route: "auto" }] });
+    const compose = (bottom: number) => composeViewAnnotations(exec(m, { type: "set_view_crop", viewId: "v", crop: { min: P(-400, bottom), max: P(400, 200) } }), "v", { maxMoveMm: 3.1 });
+    const tight = compose(-620);
+    expect(tight.before.definiteConflicts).toBeGreaterThan(0);
+    expect(tight.moves).toEqual([]);
+    const roomy = compose(-800);
+    expect(roomy.moves).toHaveLength(1);
+    expect(roomy.moves[0]?.at.y).toBeLessThan(0);
+    expect(roomy.after.definiteConflicts).toBe(0);
+  });
+
   it("says when there is nothing it may move, and lists tags and dimensions it never moves", () => {
     let m = empty();
     m = exec(m, { type: "create_view", viewId: "v", name: "v", viewType: "detail", props: { scale: 20 } });

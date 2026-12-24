@@ -61,7 +61,7 @@ export interface SharedDriving {
   /** They stopped walking or went quiet: what they drove stays where it is. */
   left(connection: string): void;
   /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
-  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number } | null;
+  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number; /** They drive it on their feet. */ readonly standing: boolean } | null;
 }
 
 /** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
@@ -91,7 +91,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let eye = person.pose.eyeHeight;
   let elapsed = Infinity;
   let hold = 0;
-  let seated = false;
+  let aboard = false;
   // How far they still are from the seat they are getting onto.
   const aside = new THREE.Vector3();
   const seat = new THREE.Vector3();
@@ -119,7 +119,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       if (driver) {
         // They ride with the part as it is drawn, so neither slides about on the other.
         seat.set(driver.eyes.x, driver.eyes.y - eye, driver.eyes.z);
-        if (!seated) aside.subVectors(root.position, seat);
+        if (!aboard) aside.subVectors(root.position, seat);
         if (aside.length() > 4) aside.set(0, 0, 0);
         root.position.addVectors(seat, aside.multiplyScalar(1 - alpha));
       } else {
@@ -127,7 +127,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         if (!snap) stride = Math.hypot(p.x - root.position.x, p.z - root.position.z) * alpha;
         root.position.lerp(p, snap ? 1 : alpha);
       }
-      seated = driver !== null;
+      aboard = driver !== null;
       const turn = p.yaw - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
       pitch += (p.pitch - pitch) * alpha;
@@ -137,7 +137,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       elapsed += dt;
       const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
         * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
-      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated, reach });
+      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated: driver?.standing === false, reach });
       const distance = root.position.distanceTo(camera.position);
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;

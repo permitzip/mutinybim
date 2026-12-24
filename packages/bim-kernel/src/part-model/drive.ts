@@ -1,3 +1,4 @@
+import type { Mat4Tuple } from "@permitzip/bim-geometry";
 import { z } from "zod";
 import { PARAM_NAME } from "../part-dim";
 import type { PartIssue, PartTypeDefinition } from "../parts";
@@ -5,7 +6,7 @@ import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { FREE_WALK_PAIRS, type FreeWalkPair } from "../walk/keys";
 import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "./behaviors";
 import { partGripSchema } from "./grips";
-import { applyMat4 } from "./mat4";
+import { applyMat4, IDENTITY_MAT4 } from "./mat4";
 import type { ResolvedBody } from "./resolve-common";
 import { GROUND_BODY, isPartModel3 } from "./schema-3";
 
@@ -43,7 +44,7 @@ export const driveControlSchema = z.looseObject({
 });
 export type DriveControl = z.infer<typeof driveControlSchema>;
 
-/** A grip in fixed sizes, since what a driver holds stays where it is on the part. */
+/** A grip in fixed sizes: what a driver holds changes no shape, it goes where the seat goes. */
 const drivenGrip = partGripSchema.extend({ at: z.tuple([mm, mm, mm]), thicknessMm: z.number().positive().max(200).optional() });
 
 export const partDriveSchema = z.looseObject({
@@ -66,7 +67,7 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
-  /** What each of the driver's hands holds, in the part's own frame: the sides of a wheel, a pair of levers. Absent: nothing. */
+  /** What each of the driver's hands holds, in the part's own frame as drawn: the sides of a wheel, a pair of levers. It goes with the body the seat is on. Absent: nothing. */
   grips: z.looseObject({ left: drivenGrip.optional(), right: drivenGrip.optional() }).optional(),
   /** The length parameter that says how far it has rolled, backward down. It goes round between that parameter's min and max, so whole turns apart they look the same. */
   rolled: z.string().regex(PARAM_NAME).optional(),
@@ -92,11 +93,15 @@ export function driveControls(drive: PartDrive): (DriveControl & { readonly keys
 /** How high the driver's eyes are above the seat, millimetres. */
 export const driverEyeMm = (drive: PartDrive): number => (drive.standing ? DEFAULT_WALKER_BODY.eyeHeightMm : DRIVER_EYE_MM);
 
-/** Where the seat is with the part's bodies where they are now (`partPoser`), in the part's own frame, millimetres. */
-export function driveSeat({ seat, seatBody }: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): PartDrive["seat"] {
-  const on = seatBody === undefined ? undefined : bodies.find(({ id }) => id === seatBody);
-  if (!on) return seat;
-  const [x, y, z] = applyMat4(on.transform, [seat.x, seat.y, seat.z]);
+/** How the body the seat is on has moved, with the part's bodies where they are now (`partPoser`): the driver goes with it, and so does what they hold. */
+export function driveSeatMove({ seatBody }: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): Mat4Tuple {
+  return (seatBody === undefined ? undefined : bodies.find(({ id }) => id === seatBody)?.transform) ?? IDENTITY_MAT4;
+}
+
+/** Where the seat is with the part's bodies where they are now, in the part's own frame, millimetres. */
+export function driveSeat(drive: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): PartDrive["seat"] {
+  const { seat } = drive;
+  const [x, y, z] = applyMat4(driveSeatMove(drive, bodies), [seat.x, seat.y, seat.z]);
   return { x, y, z };
 }
 

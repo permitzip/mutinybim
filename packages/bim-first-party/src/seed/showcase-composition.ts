@@ -96,8 +96,8 @@ export function showcaseComposition(): readonly Command[] {
     { type: "set_view_crop", viewId: s, crop: { min: P(-1000, -950), max: P(900, 950) } },
 
     { type: "create_sheet", sheetId: COMPOSITION_SHEET, number: "S-538", name: "NOTES COMPOSED ACROSS A VIEW", discipline: "structure", group: "Structural", sortOrder: 380 },
-    { type: "place_viewport", viewportId: "vp-s538-dropped", sheetId: COMPOSITION_SHEET, viewId: V.dropped, center: P(175, 330) },
-    { type: "place_viewport", viewportId: "vp-s538-arch", sheetId: COMPOSITION_SHEET, viewId: V.architectural, center: P(470, 330) },
+    { type: "place_viewport", viewportId: "vp-s538-dropped", sheetId: COMPOSITION_SHEET, viewId: V.dropped, center: P(175, 355) },
+    { type: "place_viewport", viewportId: "vp-s538-arch", sheetId: COMPOSITION_SHEET, viewId: V.architectural, center: P(470, 355) },
     { type: "place_viewport", viewportId: "vp-s538-mech", sheetId: COMPOSITION_SHEET, viewId: m, center: P(175, 130) },
     { type: "place_viewport", viewportId: "vp-s538-struct", sheetId: COMPOSITION_SHEET, viewId: s, center: P(470, 130) },
   ];

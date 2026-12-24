@@ -12,17 +12,17 @@ import { defineScript, drafting, runScript, sliceModel, units, type ScriptContex
 const FEATURES = Object.values(PROTOCOL_FEATURES);
 const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
 
-async function build(body: (ctx: ScriptContext, view: string) => unknown, base?: ModelState): Promise<{ model: ModelState; reports: readonly { label: string; value: unknown }[]; edits: readonly Command[] }> {
+async function build(body: (ctx: ScriptContext, view: string) => unknown, base?: ModelState, options: { ids?: string[]; areaOnly?: boolean } = {}): Promise<{ model: ModelState; reports: readonly { label: string; value: unknown }[]; edits: readonly Command[] }> {
   const start: ModelState = base ?? { modelId: "cn", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS };
   const script = defineScript({
-    kind: "layout", reads: base ? { ids: Object.keys(base.elements) } : {}, parameters: {},
+    kind: "layout", reads: options.ids ? { ids: options.ids } : base ? { ids: Object.keys(base.elements) } : {}, parameters: {},
     run(ctx) {
       const view = base ? "d-1" : drafting.view(ctx, { name: "Jamb", scale: 10, discipline: "architecture", id: "d-1" });
       const out = body(ctx, view);
       if (out !== undefined) ctx.report("out", out);
     },
   });
-  const slice = sliceModel(start, script.manifest.reads, [], FEATURES);
+  const slice = sliceModel(start, script.manifest.reads, [], FEATURES, {}, options.areaOnly ? { areaOnly: true } : {});
   const output = await runScript(script, { slice, values: {}, scriptHash: "cn" });
   if (output.kind !== "edits") throw new Error(`expected edits, got ${output.kind}: ${JSON.stringify(output).slice(0, 400)}`);
   let cur = start;
@@ -64,6 +64,33 @@ describe("drafting.composeNotes", () => {
     expect(p.notes.find((n) => n.itemId === "n-hand")).toMatchObject({ outcome: "fixed", reason: "leader placed by hand" });
   });
 
+  it("refuses an existing view read by ID alone instead of reporting an empty drawing", async () => {
+    const m = await heap();
+    await expect(build((ctx, view) => drafting.composeNotes(ctx, { view }), m, { ids: ["d-1"] }))
+      .rejects.toThrow(/drafting\.composeNotes needs the whole drawing.*reads: \{ all: true \}/);
+  });
+
+  it("refuses a complete snapshot of just one area", async () => {
+    const m = await heap();
+    await expect(build((ctx, view) => drafting.composeNotes(ctx, { view }), m, { areaOnly: true }))
+      .rejects.toThrow(/without a level or zone/);
+  });
+
+  it("can still preview and apply a new detail without reading an unrelated existing view", async () => {
+    const { model: base } = await build(() => undefined);
+    const { reports, model } = await build((ctx) => {
+      const view = drafting.view(ctx, { name: "New detail", scale: 10, id: "d-2" });
+      drafting.line(ctx, { view, from: pt(-60, 1000), to: pt(260, 1000), id: "head" });
+      drafting.line(ctx, { view, from: pt(-60, 200), to: pt(260, 200), id: "sill" });
+      drafting.note(ctx, { view, at: pt(520, 760), text: "HEAD FLASHING", width: units.mm(34), leaders: [{ to: drafting.follow(ctx, "head", "end"), route: "auto" }] });
+      drafting.note(ctx, { view, at: pt(520, 760), text: "SILL FLASHING", width: units.mm(34), leaders: [{ to: drafting.follow(ctx, "sill", "end"), route: "auto" }] });
+      drafting.fitCrop(ctx, view);
+      return drafting.applyComposition(ctx, drafting.composeNotes(ctx, { view }));
+    }, base, { ids: [] });
+    expect(reports[0]?.value).toBeGreaterThan(0);
+    expect(model.elements["d-1"]).toEqual(base.elements["d-1"]);
+  });
+
   it("respects lock and only", async () => {
     const m = await heap();
     const { reports } = await build((ctx, view) => drafting.composeNotes(ctx, { view, lock: ["n-head"], only: ["n-head", "n-sill"] }), m);
@@ -102,6 +129,16 @@ describe("drafting.applyComposition", () => {
     const pdf = async (x: ModelState) => Buffer.from((await renderSheetPdf(buildSheetSceneFor(x, "sh", { projectName: "t" }), { title: "t", modelRevision: 0, snapshotSha256: "x", renderer: "t" })).bytes);
     expect((await pdf(model)).equals(await pdf(model))).toBe(true);
     expect((await pdf(model)).equals(await pdf(m))).toBe(false);
+  });
+
+  it("refuses to apply a complete preview when the current read omits a fixed obstacle", async () => {
+    const m = await heap();
+    const { reports } = await build((ctx, view) => drafting.composeNotes(ctx, { view }), m);
+    const proposal = reports[0]?.value as ViewComposition;
+    expect(proposal.moves.length).toBeGreaterThan(0);
+    const ids = Object.keys(m.elements).filter((id) => id !== "n-hand");
+    await expect(build((ctx) => drafting.applyComposition(ctx, proposal), m, { ids }))
+      .rejects.toThrow(/drafting\.applyComposition needs the whole drawing.*reads: \{ all: true \}/);
   });
 
   it("refuses a proposal the view no longer matches, and moves nothing", async () => {

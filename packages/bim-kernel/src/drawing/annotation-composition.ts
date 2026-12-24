@@ -32,7 +32,7 @@ import { documentIndex } from "../commands/views";
 import { executeCommand } from "../commands";
 import { withUpgradePolicy } from "../schema-version/registry";
 import { leadersOf } from "../annotation/anchor-resolution";
-import { boxToPaper, textBlockMaskRect, type TextBlock } from "../annotation/text-note";
+import { boxToPaper, textBlockCorners, textBlockMaskRect, type TextBlock } from "../annotation/text-note";
 import { collectLeaderRoutes, obstaclesFromScene, routeLeader, TEXT_CROSSING_SHRINK_MM, type LeaderRouteReport, type LeaderRouteStatus, type RouteObstacles } from "../annotation/leader-routing";
 import { analyzeAnnotationConflicts } from "./annotation-conflicts";
 import { area, boundsOf, clipPolygon, clipSegmentToPolygon, len, noteLineBoxes, polyPolyNear, shrinkQuad, type Poly } from "./annotation-geometry";
@@ -185,9 +185,7 @@ function wordQuads(block: TextBlock): Poly[] {
   const mask = maskQuad(block);
   if (mask) return [mask];
   const quads = noteLineBoxes(block).map((t) => t.quad);
-  if (quads.length > 0) return quads;
-  const { width, height } = block.layout;
-  return [[boxToPaper(block, { x: 0, y: 0 }), boxToPaper(block, { x: width, y: 0 }), boxToPaper(block, { x: width, y: height }), boxToPaper(block, { x: 0, y: height })]];
+  return quads.length > 0 ? quads : [textBlockCorners(block)];
 }
 
 /** Add each masked note's painted rectangle as text, so nothing is placed or routed under it. */
@@ -337,7 +335,8 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
   // The view's window on paper: a moved box stays wholly inside it.
   const win = { x0: frame.center.x - frame.size.x / 2 + WINDOW_MARGIN_MM, y0: frame.center.y - frame.size.y / 2 + WINDOW_MARGIN_MM, x1: frame.center.x + frame.size.x / 2 - WINDOW_MARGIN_MM, y1: frame.center.y + frame.size.y / 2 - WINDOW_MARGIN_MM };
   const inWindow = (block: TextBlock): boolean => {
-    const b = boundsOf(wordQuads(block).flat());
+    // Short text can leave much of the box empty, and a mask can extend past its edges.
+    const b = boundsOf([...textBlockCorners(block), ...wordQuads(block).flat()]);
     return b.x0 >= win.x0 && b.y0 >= win.y0 && b.x1 <= win.x1 && b.y1 <= win.y1;
   };
 
@@ -397,6 +396,7 @@ export function composeViewAnnotations(model: ModelState, viewId: string, option
       const pair = new Set([e.item.id, f.item.id]);
       const eNow = e.placement;
       const fNow = placementAt(f.placement.block, f.item.id, f.tips, obstaclesFor(f.item.id), clearance);
+      if (clean(fNow.state)) continue;
       const toE = { x: f.placement.block.origin.x - e.original.origin.x, y: f.placement.block.origin.y - e.original.origin.y };
       const toF = { x: e.placement.block.origin.x - f.original.origin.x, y: e.placement.block.origin.y - f.original.origin.y };
       if (Math.hypot(toE.x, toE.y) > maxMove || Math.hypot(toF.x, toF.y) > maxMove) continue;
