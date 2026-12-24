@@ -7,7 +7,7 @@
  * row or column that can't be right. Every number is made up.
  */
 import {
-  buildCoolingCapacityTables, coolingCapacityAt, coolingCapacityCurveKey, coolingModeTables, coolingTableCoverage, coolingTableNotes, fitCoolingStage, readCoolingCapacityTables,
+  buildCoolingCapacityTables, coolingCapacityAt, coolingCapacityCurveKey, coolingModeTables, coolingTableCells, coolingTableCoverage, coolingTableNotes, fitCoolingStage, readCoolingCapacityTables,
   type CoilFitStage, type CoolingCapacityRow, type CoolingCapacityTableSpec, type CoolingModeTable, type CoolingModeTableSpec,
 } from "../src";
 import { partTypeWith, tablesOf } from "./synthetic-unit-table";
@@ -169,6 +169,23 @@ describe("a reheat table printed at one dry bulb", () => {
     expect(coolingTableCoverage(t).heldAtTotal).toBe(36);
     const got = coolingCapacityAt(t, at(2000, 66, 86, 95));
     expect(got.ok && got.grossLatentBtuh).toBe(0);
+    // Between two dry bulbs the correction comes first and the limit last. At 81 °F: 29,000 + 1.08 × 2,000 × 0.92 × 1 is past 30,000, so there is no latent.
+    expect(coolingCapacityAt(t, at(2000, 66, 81, 95))).toMatchObject({ ok: true, grossTotalBtuh: 30_000, grossSensibleBtuh: 30_000, grossLatentBtuh: 0 });
+    // At 80.3 °F it is not there yet: 29,000 + 596.16.
+    const below = coolingCapacityAt(t, at(2000, 66, 80.3, 95));
+    expect(below.ok && below.grossSensibleBtuh).toBeCloseTo(29_596.16, 6);
+    // The sheet's cells and the points EnergyPlus's curves are fitted to stay at or below total. Fitted to sensible past total, this error would differ.
+    for (const cell of coolingTableCells(t)) expect(cell.sensibleBtuh).toBeLessThanOrEqual(cell.totalBtuh);
+    expect((fitCoolingStage(t) as CoilFitStage).residual.sensibleMaxPct).toBe(10.49);
+  });
+
+  it("refuses a wet bulb above the dry bulb, though the grid has a filled cell there", () => {
+    for (const mode of ["cooling", "hot_gas_reheat"] as const) {
+      expect(coolingCapacityAt(table(spec, mode), at(2000, 77, 75, 95))).toMatchObject({ ok: false, reason: expect.stringContaining("entering wet bulb 77 °F is above entering dry bulb 75 °F, which can't happen") });
+    }
+    expect(coolingCapacityAt(table(spec), at(2000, 74.2, 74, 95)).ok).toBe(false);
+    // Saturated air, with the last digits rounded.
+    expect(coolingCapacityAt(table(spec), at(2000, 75.02, 75, 95)).ok).toBe(true);
   });
 
   it("without the correction stays at its own dry bulb and refuses the others", () => {

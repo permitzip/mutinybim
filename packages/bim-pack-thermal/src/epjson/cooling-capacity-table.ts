@@ -386,7 +386,7 @@ const gridOf = (table: LookupPerformanceCurveND): CoolingGrid => {
 
 type Capacities = Pick<CoolingModeTable, "total" | "sensible" | "power">;
 
-/** The table as it is read: carried to other dry bulbs by the maker's correction when it has one, with where each cell comes from. Text is why it can't be. */
+/** The table as it is read: carried to other dry bulbs by the maker's correction when it has one, with where each cell comes from. Text is why it can't be. A corrected sensible can pass total here; every reader holds it. */
 function completed(stored: Capacities, estimates: LookupPerformanceCurveND | undefined, bypass: PerformanceCurve | string | undefined, dryBulbs: readonly number[] | undefined): (Capacities & Pick<CoolingModeTable, "cells">) | string {
   const from = gridOf(stored.total);
   const size = cellCount(from);
@@ -422,7 +422,8 @@ function completed(stored: Capacities, estimates: LookupPerformanceCurveND | und
     const base = known(origins[source], "a cell's origin");
     cells.push({
       origin: !canExist(cell) ? "impossible" : own || base === "extrapolated" ? base : "makers_correction",
-      total, sensible: Math.min(total, moved), power: stored.power?.values[source],
+      // Kept past total here and held at it where it is read: holding the cells first would make latent capacity appear between two dry bulbs.
+      total, sensible: moved, power: stored.power?.values[source],
     });
   }
   const spread = (c: LookupPerformanceCurveND, values: number[]): LookupPerformanceCurveND => ({ ...c, axes: c.axes.map((a, k) => (k === 2 ? { ...a, values: [...to.edbF] } : a)), values });
@@ -444,7 +445,7 @@ export interface CoolingTableCell extends CoolingConditions {
 /** Every cell of a table, outdoor temperature fastest. */
 export const coolingTableCells = (table: CoolingModeTable): readonly CoolingTableCell[] =>
   [...cellsOf(gridOf(table.total))].map((cell, i) => ({
-    ...cell, totalBtuh: known(table.total.values[i], "a total"), sensibleBtuh: known(table.sensible.values[i], "a sensible"), origin: table.cells?.origins[i] ?? "published",
+    ...cell, totalBtuh: known(table.total.values[i], "a total"), sensibleBtuh: Math.min(known(table.total.values[i], "a total"), known(table.sensible.values[i], "a sensible")), origin: table.cells?.origins[i] ?? "published",
   }));
 
 /** How much of one table is the maker's own, and what the rest is. */
@@ -526,8 +527,19 @@ export function topCoolingStage(tables: CoolingCapacityTables): CoolingCapacityS
   return known(tables.stages[tables.stages.length - 1], "a cooling stage");
 }
 
-/** Gross total and sensible capacity at one condition, interpolated between published points; refused outside them. */
+/** A saturated state worked out or printed to two decimals can have its wet bulb this far above its dry bulb, °F. */
+const SATURATION_ROUNDING_F = 0.05;
+
+/** Gross total and sensible capacity at one condition, interpolated between published points; refused outside them and where the air can't exist. */
 export function coolingCapacityAt(stage: CoolingModeTable, at: CoolingConditions): CoolingCapacityReading {
+  if (at.ewbF > at.edbF + SATURATION_ROUNDING_F) {
+    return { ok: false, reason: `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: entering wet bulb ${n1(at.ewbF)} °F is above entering dry bulb ${n1(at.edbF)} °F, which can't happen` };
+  }
+  return gridCapacityAt(stage, at);
+}
+
+/** As `coolingCapacityAt`, at any point of the grid. The EnergyPlus curves need values at its filled cells too. */
+function gridCapacityAt(stage: CoolingModeTable, at: CoolingConditions): CoolingCapacityReading {
   const outside: string[] = [];
   AXES.forEach((a, k) => {
     const v = at[a.key];
@@ -539,7 +551,7 @@ export function coolingCapacityAt(stage: CoolingModeTable, at: CoolingConditions
   if (outside.length > 0) return { ok: false, reason: `stage ${stage.stage}${stage.mode === "cooling" ? "" : ` ${COOLING_MODE_LABELS[stage.mode]}`}: ${outside.join("; ")}` };
   const coords = AXES.map((a) => at[a.key]);
   const total = known(evaluatePerformanceCurve(stage.total, coords), "total capacity");
-  const sensible = known(evaluatePerformanceCurve(stage.sensible, coords), "sensible capacity");
+  const sensible = Math.min(total, known(evaluatePerformanceCurve(stage.sensible, coords), "sensible capacity"));
   const fanBtuh = stage.fan ? known(evaluatePerformanceCurve(stage.fan, at.airflowCfm), "the deducted fan power") / BTUH_TO_W : 0;
   const power = stage.power ? evaluatePerformanceCurve(stage.power, coords) : null;
   const reads = stage.cells ? [...originsAround(gridOf(stage.total), stage.cells.origins, at)].filter((o): o is Exclude<CellOrigin, "published"> => o !== "published") : [];
@@ -610,7 +622,7 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
   const edbF = nearest(2, DX_RATING_POINT.edbF);
   const odbF = nearest(3, DX_RATING_POINT.odbF);
   const cfm = stage.airflowCfm;
-  const at = (c: Partial<CoolingConditions>): CoolingCapacityReading => coolingCapacityAt(stage, { airflowCfm: cfm, edbF, ewbF, odbF, ...c });
+  const at = (c: Partial<CoolingConditions>): CoolingCapacityReading => gridCapacityAt(stage, { airflowCfm: cfm, edbF, ewbF, odbF, ...c });
   const ref = at({});
   if (!ref.ok) return `the table does not cover the airflow the stage runs at: ${ref.reason}`;
   const [flows, wbs, dbs, ods] = stage.total.axes.map((a) => a.values) as [number[], number[], number[], number[]];
@@ -669,7 +681,7 @@ export function fitCoolingStage(stage: CoolingModeTable): CoilFitStage | string 
     if (origin === "impossible" || origin === "extrapolated") continue;
     // Published points are the grid itself, in its row-major order: read them, don't interpolate.
     const fan = stage.fan ? known(evaluatePerformanceCurve(stage.fan, f), "the deducted fan power") / BTUH_TO_W : 0;
-    const pub = { grossTotalBtuh: known(stage.total.values[index], "a published total") + fan, grossSensibleBtuh: known(stage.sensible.values[index], "a published sensible") + fan };
+    const pub = { grossTotalBtuh: known(stage.total.values[index], "a published total") + fan, grossSensibleBtuh: Math.min(known(stage.total.values[index], "a published total"), known(stage.sensible.values[index], "a published sensible")) + fan };
     const total = ref.grossTotalBtuh * curve(capT, [toC(w), toC(o)]) * curve(capF, f / cfm);
     const sensible = total * Math.min(1, ratedShr * curve(shrT, [toC(w), toC(d)]) * curve(shrF, f / cfm));
     const te = (Math.abs(total - pub.grossTotalBtuh) / pub.grossTotalBtuh) * 100;

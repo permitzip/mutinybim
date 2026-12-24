@@ -55,7 +55,7 @@ describe("cooling capacity tables on a sheet", () => {
   });
 
   it("draws nothing without a placed unit", () => {
-    expect(CAPACITY_TABLE_GRAPH.build({}, {})).toEqual({ roots: [], warnings: [], reads: [] });
+    expect(CAPACITY_TABLE_GRAPH.build({}, {}, { units: "imperial" })).toEqual({ roots: [], warnings: [], reads: [] });
     expect(CAPACITY_TABLE_LAYOUT.kind).toBe("mechanical.capacity_table");
   });
 });
