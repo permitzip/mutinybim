@@ -25,7 +25,8 @@ export class SessionWork {
 export function callsIn(body: unknown): { readonly started: readonly unknown[]; readonly cancelled: readonly unknown[] } {
   const started: unknown[] = [];
   const cancelled: unknown[] = [];
-  for (const message of Array.isArray(body) ? body : [body]) {
+  const messages: readonly unknown[] = Array.isArray(body) ? body : [body];
+  for (const message of messages) {
     if (typeof message !== "object" || message === null || !("method" in message)) continue;
     if ("id" in message) started.push(message.id);
     else if (message.method === "notifications/cancelled" && "params" in message && typeof message.params === "object" && message.params !== null && "requestId" in message.params) cancelled.push(message.params.requestId);
