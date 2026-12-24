@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { SHOWCASE_PAINTED_TRAMPOLINE } from "../../bim-first-party/src/seed/showcase-painted-trampoline.recorded";
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
-  asRevision, DEFAULT_SETTINGS, executeCommand, MATERIAL_POINT, materialRowProblems, partInteractions, partMaterial, partMesh, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type MaterialDef, type ModelState, type PartTypeDefinition,
+  asRevision, DEFAULT_SETTINGS, executeCommand, MATERIAL_POINT, materialRowProblems, partInteractions, partMaterial, partMaterialMeshes, partMesh, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type MaterialDef, type ModelState, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { partTypeItemSchema } from "@permitzip/bim-library";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
@@ -73,6 +73,12 @@ it("is light enough to print and to walk among, and lighter where its springs' t
   const fine = partMesh(definition).triangleCount;
   expect(fine).toBeLessThan(60_000);
   expect(partMesh(definition, {}, "medium").triangleCount).toBeLessThan(fine / 1.5);
+});
+
+it("keeps the finish of every piece, along a bent path and in its copies too", () => {
+  const definition = typeIn(made, "example.gym-trampoline");
+  const drawn = partMaterialMeshes(definition).map((piece) => piece.material);
+  expect(new Set(drawn)).toEqual(new Set(definition.materials?.map((m) => m.id)));
 });
 
 it("gives a turned shape and a bend sides for their size, as it does a circle", () => {
