@@ -279,7 +279,7 @@ Built in.
 | `control-interlock-source-missing` | error | 1 | `default`, `issue` | none | A control point interlocked to a point that is gone |
 | `control-device-no-point` | warning | 1 | `default`, `issue` | none | A sensor or controlled device with no control point |
 | `sequence-step-reference-gone` | error | 1 | `default`, `issue` | none | A sequence step whose unit, section, point or device is gone |
-| `sequence-step-no-value` | warning | 1 | `default`, `issue` | none | A sequence step with a live value that is missing or can't be read |
+| `sequence-step-no-value` | warning | 1 | `default`, `issue` | none | A sequence step with a live value that is missing |
 | `sequence-alarm-no-value` | warning | 1 | `default`, `issue` | none | An alarm with no limit or delay |
 | `sequence-energy-humidity` | warning | 1 | `default`, `issue` | none | Dehumidification setpoint that differs from the unit's EnergyPlus run |
 | `sequence-energy-economizer` | warning | 1 | `default`, `issue` | none | Economizer limit that differs from the unit's EnergyPlus run |
