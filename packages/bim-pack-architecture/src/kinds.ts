@@ -541,6 +541,11 @@ function calloutPoint(outline: readonly Vec2[], holes: readonly (readonly Vec2[]
   return pieces.length ? centroid(pieces.reduce((largest, piece) => (area(piece) > area(largest) ? piece : largest))) : middle;
 }
 
+/** Where a gable or hip roof's pitch is written: on its largest slope, clear of the ridge and hip lines and of the openings. */
+function pitchPoint(r: RoofRecord, holes: readonly (readonly Vec2[])[]): Vec2 {
+  return calloutPoint(roofFacets(r).reduce<readonly Vec2[]>((largest, { outline }) => (area(outline) > area(largest) ? outline : largest), []), holes);
+}
+
 /** A slope arrow from `c` pointing up the slope, with its pitch callout offset behind it (never on the shaft). */
 function slopeArrow(c: Vec2, directionDeg: number, text: string, length = 1200): PlanGraphic[] {
   const a = (directionDeg * Math.PI) / 180;
@@ -661,21 +666,20 @@ export const ROOF_KIND_ROW: ElementKindItem = {
       return out;
     }
     const form = roofFormOf(r);
-    const c = calloutPoint(r.outline, holes);
     if (form === "gable" && r.slope) {
       const g = gableSpec(r);
       if (g) {
         out.push(...seam(g.ridgeA, g.ridgeB, "medium"));
-        out.push({ form: "text", at: c, text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+        out.push({ form: "text", at: pitchPoint(r, holes), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (form === "hip" && r.slope) {
       const hp = hipPlanes(r);
       if (hp) {
         for (const edge of hp.ridges) out.push(...seam(edge[0], edge[1], "medium"));
-        out.push({ form: "text", at: c, text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
+        out.push({ form: "text", at: pitchPoint(r, holes), text: `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`, heightMm: 2, rotationDeg: 0, anchor: "middle" });
       }
     } else if (r.slope) {
-      out.push(...slopeArrow(c, r.slope.directionDeg, `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`));
+      out.push(...slopeArrow(calloutPoint(r.outline, holes), r.slope.directionDeg, `${Math.round(r.slope.rise * 12 * 10) / 10} in 12`));
     }
     return out;
   },

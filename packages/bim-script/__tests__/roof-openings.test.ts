@@ -9,7 +9,7 @@
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import {
-  DEFAULT_SETTINGS, executeCommand, kindRowOf, measureElement, planGraphicsContext, planGraphicsOf, planRings, pointInOutline,
+  DEFAULT_SETTINGS, distanceToOutline, executeCommand, kindRowOf, measureElement, planGraphicsContext, planGraphicsOf, planRings, pointInOutline,
   withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision,
 } from "@permitzip/bim-kernel";
 import { asRoof } from "@permitzip/bim-pack-architecture";
@@ -154,6 +154,23 @@ describe.each(FORMS)("an opening in a %s roof", (form) => {
 
 describe("openings and the shape of a roof", () => {
   const ridges = (model: ModelState) => (planGraphicsOf(roofOf(model), planGraphicsContext(model, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? []).flatMap((g) => (g.form === "line" ? [[g.a, g.b]] : []));
+
+  it.each(["gable", "hip"] as const)("writes a %s roof's pitch on a slope, clear of the ridge, the hips and an opening", async (form) => {
+    const drawing = (model: ModelState) => planGraphicsOf(roofOf(model), planGraphicsContext(model, { scale: 100, levelId: "L2", detail: "medium", drawing: "view" })) ?? [];
+    const pitch = (model: ModelState) => drawing(model).flatMap((g) => (g.form === "text" && g.text === "3 in 12" ? [g.at] : []));
+    const uncut = await drawn(form);
+    const [first] = pitch(uncut);
+    // The second opening is cut where the uncut roof has its pitch.
+    const open = await cut(await cut(uncut, { ...OPENING, center: point(5000, 4000) }), { ...OPENING, center: point(first!.x, first!.y) });
+    for (const model of [uncut, open]) {
+      const at = pitch(model);
+      expect(at).toHaveLength(1);
+      const lines = drawing(model).flatMap((g) => (g.form === "line" ? [distanceToOutline(at[0]!, [g.a, g.b])] : []));
+      // The text is 200 mm tall at 1:100, so half of it reaches 100 mm.
+      expect(Math.min(...lines)).toBeGreaterThan(300);
+      expect(planRings(roofOf(model))?.holes.some((hole) => pointInOutline(at[0]!, hole))).toBe(false);
+    }
+  });
 
   it("cuts both slopes and breaks the ridge line across a ridge", async () => {
     const open = await cut(await drawn("gable"), { center: point(5000, 4000), width: units.mm(1000), depth: units.mm(1000) });
