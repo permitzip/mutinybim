@@ -7483,7 +7483,8 @@ function buildShowcase(modelId: string): ModelState {
         phaseFilterId: "pf-complete",
         viewBottomMm: Math.round(-6 * FT),
         viewDepthMm: 0,
-        categoryOverrides: CIVIL_C100_SITE_PLAN_HIDE,
+        // Per-view civil ink: the parcel and setback print in their own colours on this sheet only.
+        categoryOverrides: { ...CIVIL_C100_SITE_PLAN_HIDE, "civil.parcel": { colour: "#9a3412" }, "civil.setback": { colour: "#15803d", lineWeights: { projection: "wide" } } },
         civilSite: {
           mode: "site_plan",
           maskBuildingInterior: true,
@@ -7491,6 +7492,8 @@ function buildShowcase(modelId: string): ModelState {
           showMetesAndBounds: true,
           showSweptPath: true,
           showLegend: true,
+          // The west fire easement reads apart from the utility easements.
+          zoneStyles: { "easement-fire-west": { colour: "#b45309", weight: "wide" } },
         },
       },
     },
