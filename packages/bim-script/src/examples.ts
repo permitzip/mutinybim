@@ -1225,6 +1225,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["leader routing", "auto route leader", "avoid crossing leaders", "elbow leader", "leader collision", "drafting.leaderRouting", "drafting.leaderRoutes", "drafting quality"],
   },
   {
+    name: "compose-notes",
+    title: "Notes composed across a view",
+    builds: "A window jamb whose routed notes were dropped in a heap beside the work, plus one note placed by hand. drafting.composeNotes proposes where the routed notes should sit and changes nothing; its report gives each note's outcome and move and the view's conflicts before and after, read from the drawing. drafting.applyComposition then makes the moves as ordinary note moves; the note placed by hand, every tip and what each leader follows stay as they were.",
+    topics: ["compose annotations", "arrange notes", "note placement", "declutter", "annotation layout", "drafting.composeNotes", "drafting.applyComposition", "drafting quality"],
+  },
+  {
     name: "structural-reinforcement-details",
     title: "Reinforced structural details",
     builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",

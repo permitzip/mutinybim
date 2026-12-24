@@ -12,8 +12,11 @@ import {
   arcStartEndRadius,
   chainLines,
   analyzeAnnotationConflicts,
+  canonicalJson,
+  composeViewAnnotations,
   leaderRoutes,
   leadersOf,
+  type ViewComposition,
   resolveReference,
   type LeaderRouteInView,
   checkDetailView,
@@ -1734,6 +1737,40 @@ export const drafting = {
       if (!owner.view) throw new ScriptRunError("drafting.leaderRoutes operates on a view, not a sheet.");
       return leaderRoutes(m, owner.id);
     });
+  },
+
+  /**
+   * Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each
+   * other and of the view's other annotation. Changes nothing; pass the result to `drafting.applyComposition` to make
+   * the moves. Only notes whose leaders all route automatically (`route: "auto"`) may move, never a note whose leader
+   * was placed by hand, a note with no leader, one in `lock`, or one left out of `only`; tags, dimensions and symbols
+   * never move. Each note's tips and what it follows stay as they are. `status`: `composed`, `compromised` (clear but
+   * tight), `unresolved` (something still collides: each such note says what) or `nothing_to_compose`. `before` and
+   * `after` count the view's routes and definite annotation conflicts as the drawing shows them.
+   */
+  composeNotes(ctx: ScriptContext, spec: { readonly view: string; readonly lock?: readonly string[]; readonly only?: readonly string[]; readonly maxMoveMm?: number }): ViewComposition {
+    return onWorking(ctx, "drafting.composeNotes", (m) => {
+      const owner = resolveOwner(ctx, m, spec.view, "drafting.composeNotes");
+      if (!owner.view || owner.view.viewType === "three_d") throw new ScriptRunError("drafting.composeNotes works on a plan, section, elevation or detail.");
+      if (spec.maxMoveMm !== undefined && !(spec.maxMoveMm > 0)) throw new ScriptRunError("drafting.composeNotes: maxMoveMm must be more than 0.");
+      return composeViewAnnotations(m, owner.id, { ...(spec.lock ? { lock: spec.lock } : {}), ...(spec.only ? { only: spec.only } : {}), ...(spec.maxMoveMm !== undefined ? { maxMoveMm: spec.maxMoveMm } : {}) });
+    });
+  },
+
+  /**
+   * Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves (each one undoes on its own). The
+   * view is composed again first; if that no longer gives the same moves (something changed since the preview), nothing
+   * is moved and the call says so. Returns how many notes moved.
+   */
+  applyComposition(ctx: ScriptContext, proposal: ViewComposition): number {
+    const again = onWorking(ctx, "drafting.applyComposition", (m) => {
+      const view = m.elements[proposal.viewId];
+      if (view?.kind !== "view" || view.deleted) throw new ScriptRunError(`drafting.applyComposition: view ${proposal.viewId} is gone.`);
+      return composeViewAnnotations(m, proposal.viewId, proposal.options);
+    });
+    if (canonicalJson(again.moves) !== canonicalJson(proposal.moves)) throw new ScriptRunError("drafting.applyComposition: the view changed since this proposal was made, so it would move notes differently. Call drafting.composeNotes again and check the new proposal.");
+    for (const mv of proposal.moves) ctx.edit({ type: "move_text_note", itemId: mv.itemId, at: mv.at });
+    return proposal.moves.length;
   },
 
   /**

@@ -57,7 +57,13 @@ const SHARED_TIP_MM = 0.2;
 const START_ZONE_MM = 0.5;
 const START_GAP_MM = 1.0;
 const MAX_TURN_DEG = 100;
-const TEXT_SHRINK_MM = 0.25;
+/**
+ * How far other text's line boxes are pulled in before a leg counts as through them: the 5B-1 analyzer's own figure
+ * (`min(textClearanceMm, 0.1)`), so a route the router calls valid is never a definite leader-through-text conflict there.
+ */
+export const TEXT_CROSSING_SHRINK_MM = 0.1;
+/** The note's own words: a leg may graze its own line boxes by this much where it leaves them. */
+const OWN_TEXT_SHRINK_MM = 0.25;
 const LENGTH_STEP_MM = 5;
 
 export type LeaderRouteStatus = "valid" | "compromised" | "unresolved";
@@ -162,7 +168,7 @@ function textExtent(block: TextBlock): { readonly left: number; readonly right: 
   };
 }
 
-/** The note's words as a paper outline, pulled in like any text (`TEXT_SHRINK_MM`): no leg may run back through it. */
+/** The note's words as a paper outline, pulled in by `OWN_TEXT_SHRINK_MM`: no leg may run back through it. */
 function ownTextOutline(block: TextBlock): Poly {
   const e = textExtent(block);
   return [boxToPaper(block, { x: e.left, y: e.top }), boxToPaper(block, { x: e.right, y: e.top }), boxToPaper(block, { x: e.right, y: e.bottom }), boxToPaper(block, { x: e.left, y: e.bottom })];
@@ -300,7 +306,7 @@ function scoreCandidate(path: Vec2[], index: number, obstacles: RouteObstacles, 
       }
     }
     for (const t of obstacles.textsNear(reach)) {
-      const body = shrinkQuad(t.quad, TEXT_SHRINK_MM) ?? t.quad;
+      const body = shrinkQuad(t.quad, TEXT_CROSSING_SHRINK_MM) ?? t.quad;
       const near = segPolyNear(seg, body);
       if (near.d === 0 || crossesPoly(seg, body)) {
         if (nearTip(near.p, TIP_CONTACT_MM) && pointInPolygon(tip, t.quad)) continue; // the tip itself sits in text: not the path's doing
@@ -313,7 +319,7 @@ function scoreCandidate(path: Vec2[], index: number, obstacles: RouteObstacles, 
     }
   }
   // Its own note: past the side it leaves from, no leg may run back through the note's box.
-  const ownBox = shrinkQuad(ownTextOutline(block), TEXT_SHRINK_MM);
+  const ownBox = shrinkQuad(ownTextOutline(block), OWN_TEXT_SHRINK_MM);
   if (ownBox) {
     for (const seg of segmentsOf(path)) {
       const near = segPolyNear(seg, ownBox);

@@ -5229,6 +5229,35 @@ export interface LeaderRouteInView {
   /** none (a fixed tip), or the state of what it follows: ok, orphaned, unresolved_in_view, invalid. */
   readonly target: "none" | "ok" | "orphaned" | "unresolved_in_view" | "invalid";
 }
+/** A note's position as drafting.composeNotes counts it (paper mm). */
+export interface NotePlacementState { readonly prohibited: number; readonly unresolvedRoutes: number; readonly tooClose: number; readonly compromisedRoutes: number; readonly lineworkUnderText: number }
+/** One note in a drafting.composeNotes proposal. */
+export interface NoteComposition {
+  readonly itemId: string;
+  /** kept (already clear), moved, compromise (clear but tight), unresolved (still collides; reason says with what), fixed (placed by hand, no leader, locked or not selected), unsupported (not drawn in this view). */
+  readonly outcome: "kept" | "moved" | "compromise" | "unresolved" | "fixed" | "unsupported";
+  readonly reason?: string;
+  /** The note's point now and as proposed (view model coordinates, mm). */
+  readonly from: { readonly x: number; readonly y: number }; readonly to: { readonly x: number; readonly y: number };
+  readonly movePaperMm: { readonly x: number; readonly y: number };
+  readonly before?: NotePlacementState; readonly after?: NotePlacementState;
+  /** What the drawing shows with the proposal applied: route statuses and definite conflicts in words. */
+  readonly drawn?: { readonly routes: readonly ("valid" | "compromised" | "unresolved")[]; readonly definiteConflicts: readonly string[] };
+}
+/** drafting.composeNotes: a proposal; nothing is changed until drafting.applyComposition. */
+export interface ViewComposition {
+  readonly viewId: string; readonly revision: number;
+  readonly status: "composed" | "compromised" | "unresolved" | "nothing_to_compose";
+  readonly notes: readonly NoteComposition[];
+  /** What applying writes: one move_text_note per entry. */
+  readonly moves: readonly { readonly itemId: string; readonly at: { readonly x: number; readonly y: number } }[];
+  /** Tags, dimensions, symbols: never moved, counted as obstacles. */
+  readonly unsupported: readonly { readonly itemId: string; readonly shape: string }[];
+  readonly before: { readonly routes: { readonly valid: number; readonly compromised: number; readonly unresolved: number }; readonly definiteConflicts: number };
+  readonly after: { readonly routes: { readonly valid: number; readonly compromised: number; readonly unresolved: number }; readonly definiteConflicts: number };
+  readonly candidatesTried: number;
+  readonly options: { readonly lock?: readonly string[]; readonly only?: readonly string[]; readonly maxMoveMm?: number };
+}
 export type AnnotationConflictType = "leader_leader" | "leader_text" | "text_text" | "text_linework" | "annotation_dimension" | "leader_geometry" | "annotation_symbol" | "annotation_region" | "dimension_dimension";
 /** definite: a graphical conflict. potential: may hurt legibility. uncertain: the scene cannot say. permitted / intentional: returned only with includePermitted. */
 export type ConflictClassification = "definite" | "potential" | "uncertain" | "permitted" | "intentional";

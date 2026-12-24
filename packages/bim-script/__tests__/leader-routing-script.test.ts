@@ -99,7 +99,7 @@ describe("drafting.check and the printed sheet", () => {
   async function routedSheet(): Promise<ModelState> {
     const { model } = await build((ctx, view) => {
       sill(ctx, view);
-      drafting.note(ctx, { view, at: p(13, 6), text: "IN THE WAY", width: units.in(1.0), id: "way" });
+      drafting.note(ctx, { view, at: p(14, 5), text: "IN THE WAY", width: units.in(1.0), id: "way" });
       drafting.note(ctx, { view, at: p(20, 8), text: "SILL PAN", id: "nt", leaders: [{ to: drafting.follow(ctx, "sill", "end"), route: "auto" }] });
       drafting.fitCrop(ctx, view);
       ctx.edit({ type: "create_sheet", sheetId: "sh", number: "A-1", name: "A" });

@@ -46,6 +46,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.detachReferences`](#draftingdetachreferences): Lets dimensions and notes go of what they follow, on purpose.
 - [`drafting.leaderRouting`](#draftingleaderrouting): Turns automatic routing on or off for a note's leaders (all of them, or the positions in `leaders`).
 - [`drafting.leaderRoutes`](#draftingleaderroutes): Read-only: every automatically routed leader in a view, as it draws now.
+- [`drafting.composeNotes`](#draftingcomposenotes): Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation.
+- [`drafting.applyComposition`](#draftingapplycomposition): Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves: each one undoes on its own, and no tip or reference changes.
 
 ## drafting.view
 
@@ -1258,6 +1260,80 @@ export default defineScript({
     drafting.note(ctx, { view: detail, at: { x: units.in(44), y: units.in(8) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
     drafting.fitCrop(ctx, detail);
     for (const r of drafting.leaderRoutes(ctx, detail)) ctx.report(r.itemId, { status: r.status, bends: r.bends, lengthMm: r.lengthMm, issues: r.issues });
+  },
+});
+```
+
+</details>
+
+## drafting.composeNotes
+
+Read-only: a proposal for where a view's notes should sit so their words and routed leaders stay clear of each other and of the view's other annotation. Changes nothing. Only notes whose leaders all route automatically (`route: "auto"`) may move; a note with a leader placed by hand, a note with no leader, one in `lock` or one left out of `only` stays where it is, and tags, dimensions and symbols never move. Tips and what each leader follows never change. Each note that may move and has a problem tries a fixed set of nearby positions (within `maxMoveMm`, default 30 paper mm, inside the view's window) and moves only if that is better on, in order: words over other text or a leader or dimension through its words; leaders that can't get past; words closer than 1 mm to other text; tight leaders; linework through its words. Ties go to the smaller move, then shorter leaders. A note already clear is never moved. The proposal is checked by drawing the view with the moves made: `before`/`after` count routes and definite annotation conflicts as drawn, and each note's `outcome` (`kept`, `moved`, `compromise`, `unresolved` with a `reason`, `fixed`, `unsupported`) is read from that drawing. Apply it with `drafting.applyComposition`.
+
+```ts
+composeNotes(ctx: ScriptContext, spec: { view: string; lock?: string[]; only?: string[]; maxMoveMm?: number }): ViewComposition
+```
+
+Topics: compose annotations, arrange notes, note placement, declutter, text overlap, crossing leaders, annotation layout, whole view, drafting quality
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Compose Demo", scale: 20 });
+    const wall = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(60) }, lineStyle: "wide" });
+    const head = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(48) }, to: { x: units.in(12), y: units.in(48) } });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(12) }, to: { x: units.in(12), y: units.in(12) } });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(32) }, text: "HEAD FLASHING", leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(31) }, text: "SILL PAN", leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(40) }, text: "BY HAND", leaders: [{ to: { x: units.in(0), y: units.in(30) } }] });
+    drafting.fitCrop(ctx, detail);
+    void wall;
+    const proposal = drafting.composeNotes(ctx, { view: detail });
+    ctx.report("Proposal", { status: proposal.status, before: proposal.before, after: proposal.after, notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, moveMm: n.movePaperMm, reason: n.reason })) });
+    if (proposal.status !== "unresolved") drafting.applyComposition(ctx, proposal);
+  },
+});
+```
+
+</details>
+
+## drafting.applyComposition
+
+Makes the moves a `drafting.composeNotes` proposal lists, as ordinary note moves: each one undoes on its own, and no tip or reference changes. The view is composed again first; if that would move notes differently (the view changed since the preview), nothing moves and the call says so. Returns how many notes moved. On a model server that is an older version, moving a note with a routed leader is refused, as any edit of such a note is.
+
+```ts
+applyComposition(ctx: ScriptContext, proposal: ViewComposition): number
+```
+
+Topics: apply composition, arrange notes, note placement, annotation layout, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Compose Demo", scale: 20 });
+    const wall = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(0), y: units.in(60) }, lineStyle: "wide" });
+    const head = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(48) }, to: { x: units.in(12), y: units.in(48) } });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(12) }, to: { x: units.in(12), y: units.in(12) } });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(32) }, text: "HEAD FLASHING", leaders: [{ to: drafting.follow(ctx, head, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(31) }, text: "SILL PAN", leaders: [{ to: drafting.follow(ctx, sill, "end"), route: "auto" }] });
+    drafting.note(ctx, { view: detail, at: { x: units.in(24), y: units.in(40) }, text: "BY HAND", leaders: [{ to: { x: units.in(0), y: units.in(30) } }] });
+    drafting.fitCrop(ctx, detail);
+    void wall;
+    const proposal = drafting.composeNotes(ctx, { view: detail });
+    ctx.report("Proposal", { status: proposal.status, before: proposal.before, after: proposal.after, notes: proposal.notes.map((n) => ({ note: n.itemId, outcome: n.outcome, moveMm: n.movePaperMm, reason: n.reason })) });
+    if (proposal.status !== "unresolved") drafting.applyComposition(ctx, proposal);
   },
 });
 ```

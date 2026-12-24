@@ -1380,6 +1380,7 @@ describe("createShowcaseDemoModel", () => {
       "S-535",
       "S-536",
       "S-537",
+      "S-538",
       "S-601",
       "S-602",
       "S-603",
@@ -1795,6 +1796,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels).toEqual(expect.arrayContaining(["SF-6", "40 x 2 in. orifices at 4, 6 and 8 o'clock", "0.48 in. w.c.", "10 assumed, not confirmed", "GRAND TOTAL"]));
         expect(scene.primitives.filter((p) => p.kind === "circle").length).toBeGreaterThanOrEqual(40);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m406-fabric-duct")).toBe(true);
+      } else if (sh.number === "S-538") {
+        // Four small details kept sparse so the composed notes read; the notes are what matter.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s538-arch-manual")).toBe(true);
       } else if (sh.number === "S-537") {
         // Three small details kept sparse so each leader's route reads: the notes, routed and placed, are what matter.
         expect(scene.primitives.length).toBeGreaterThan(100);
