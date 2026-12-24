@@ -1385,6 +1385,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return viewer.startWalkUse((text, usable) => setWalkHint({ text, usable }), actor.id)
   }, [viewer, gameWalking, actor.id])
 
+  const pointInWalk = useCallback(() => {
+    if (viewer?.pointInWalk(actor) === false) toast('Nothing there to point at. Look at something closer.')
+  }, [viewer, actor])
+
   const course = live3dOpen && openView?.viewType === 'three_d' ? openView.props?.walkCourse : undefined
   const [reached, setReached] = useState(0)
   useEffect(() => {
@@ -5554,7 +5558,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               data-testid="walk-controls-hud"
               style={propertiesOpen ? { marginLeft: -(propertiesWidth / 2), maxWidth: `calc(100% - ${propertiesWidth + 24}px)` } : undefined}
             >
-              <WalkControls flying={flying} abilities={walkProfile?.abilities} />
+              <WalkControls flying={flying} onPoint={pointInWalk} abilities={walkProfile?.abilities} />
             </div>
           )}
           {!gameWalking && toolHint && !dragHint && !blocker && (

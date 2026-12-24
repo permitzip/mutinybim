@@ -94,6 +94,7 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
         })}
       </ul>
       {meet.following && <p className="text-muted-foreground">Seeing what {nameOf(state, meet.following)} sees. Move to stop.</p>}
+      <p role="status" data-testid="meet-passing" className="text-muted-foreground empty:hidden">{state.passing}</p>
       {state.notice && <p role="status" data-testid="meet-notice">{state.notice}</p>}
       {state.soundBlocked && <Button size="sm" className="h-7 text-xs" onClick={blurred(() => room.listen())}>Click to hear everyone</Button>}
       {state.failed.length > 0 && <Button size="sm" variant="outline" className="h-7 text-xs" onClick={blurred(() => room.retry())}>Retry voice</Button>}
