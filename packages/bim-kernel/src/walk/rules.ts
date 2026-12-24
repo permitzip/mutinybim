@@ -46,7 +46,7 @@ export function walkHappened(when: WalkWhen, event: WalkHappening, now: WalkNow)
     case "pick":
       return when.part === event.part && same(when.role, event.role);
     case "drop":
-      return when.part === event.part && same(when.role, event.role) && (when.place === undefined || now.inside(when.place, event.role) === true);
+      return when.part === event.part && same(when.role, event.role) && (when.place === undefined || (event.at !== undefined && now.covers(when.place, event.at) === true));
     case "done":
       return when.objective === event.objective;
   }

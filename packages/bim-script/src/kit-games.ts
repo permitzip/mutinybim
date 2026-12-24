@@ -306,8 +306,10 @@ function lengthMm(value: Measure, what: string): number {
 
 function listOf<T>(value: readonly T[] | undefined, what: string): readonly T[] {
   if (value === undefined) return [];
+  // `isArray` turns a readonly list into any[], so keep the one that still knows its type.
+  const list: readonly T[] = value;
   if (!Array.isArray(value)) throw new ScriptRunError(`${what} must be a list.`);
-  return value;
+  return list;
 }
 
 function sentence(where: string, issue: { readonly path: readonly PropertyKey[]; readonly message: string }): string {
@@ -400,7 +402,6 @@ class GameReader {
   part(given: GamePart, what: string): string {
     if (typeof given === "string" && Object.hasOwn(this.tables.parts, given)) return given;
     const id = typeof given === "string" ? given : given?.id;
-    const el = this.model.elements[id];
     const { id: known, mark } = this.thing(id, what);
     return this.named(this.tables.parts, known, mark || known);
   }

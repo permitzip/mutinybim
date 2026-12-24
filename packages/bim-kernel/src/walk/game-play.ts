@@ -136,6 +136,8 @@ interface Task {
   readonly then: number[];
   waitingFor: number;
   openedAt: number | null;
+  /** The press that did the step before, and so opened this one. */
+  openedBy?: Press | undefined;
   doneAt: number | null;
   late: boolean;
   stayed: number;
@@ -189,6 +191,12 @@ interface Role {
   readonly total: number;
 }
 
+/** One use of one part. Each press is its own object. */
+interface Press {
+  readonly element: string;
+  readonly use: string;
+}
+
 interface Item {
   readonly name: string;
   readonly partId: string;
@@ -235,7 +243,10 @@ export class WalkGamePlay {
   private readonly parts: WalkGameParts;
   private readonly jumpMm: number;
   private readonly now: WalkNow;
-  private readonly queue: { readonly event: WalkHappening; readonly at: number }[] = [];
+  /** `press`: the use of a part it came from. One press tells of itself and of where that left the part. */
+  private readonly queue: { readonly event: WalkHappening; readonly at: number; readonly press?: Press }[] = [];
+  /** The use by hand an NPC is making now, so what is heard of it back is the same press. */
+  private pressing: Press | null = null;
   private effects: WalkGameEffect[] = [];
   private phase: WalkGameStatus["phase"] = "playing";
   private elapsed = 0;
@@ -346,6 +357,10 @@ export class WalkGamePlay {
         const there = (r: Role | undefined) => Boolean(r?.at && inArea(area, r.at));
         return who === undefined ? [...this.roles.values()].some(there) : there(role(who));
       },
+      covers: (place, at) => {
+        const area = this.bound.places.get(place);
+        return area && inArea(area, at);
+      },
       done: (id) => {
         const task = this.tasks.find((t) => t.spec.id === id);
         return task && task.doneAt !== null;
@@ -435,10 +450,11 @@ export class WalkGamePlay {
     return wanted === undefined ? null : this.tasks[wanted]?.spec ?? null;
   }
 
-  private wantedAt(role: Role): number | undefined {
+  /** The open objective that setting it down at `at` would do: where they stand, unless they are putting it somewhere. */
+  private wantedAt(role: Role, at: RunPoint | null = role.at): number | undefined {
     return [...role.open].find((i) => {
       const task = this.tasks[i];
-      return task?.area && isKnownObjective(task.spec) && task.spec.kind === "bring" && task.spec.part === role.carrying && role.at !== null && inArea(task.area, role.at);
+      return task?.area && isKnownObjective(task.spec) && task.spec.kind === "bring" && task.spec.part === role.carrying && at !== null && inArea(task.area, at);
     });
   }
 
@@ -470,9 +486,10 @@ export class WalkGamePlay {
    */
   heard({ element, use, value, state, cause, still }: UseEvent, roleId: string | null = null): void {
     const now = state !== undefined ? { kind: "state", state } : this.parts.readingOf(element, use) !== null ? { kind: "reading", value } : null;
-    if (now && !still) for (const part of this.names.get(element) ?? []) this.happen({ ...now, part, interaction: use }, this.elapsed);
+    const press = this.pressing?.element === element && this.pressing.use === use ? this.pressing : { element, use };
+    if (now && !still) for (const part of this.names.get(element) ?? []) this.happen({ ...now, part, interaction: use }, this.elapsed, press);
     const role = cause === "used" && roleId !== null ? this.roles.get(roleId) : undefined;
-    if (role && !role.npc && this.playing()) this.useCounts(role, element, use, state ?? null, this.elapsed);
+    if (role && !role.npc && this.playing()) this.useCounts(role, press, state ?? null, this.elapsed);
     this.settle();
   }
 
@@ -566,8 +583,8 @@ export class WalkGamePlay {
     };
   }
 
-  private happen(event: WalkHappening, at: number): void {
-    if (this.playing()) this.queue.push({ event, at });
+  private happen(event: WalkHappening, at: number, press?: Press): void {
+    if (this.playing()) this.queue.push({ event, at, ...(press ? { press } : {}) });
   }
 
   /** Answer what the host just told us, unless a step is under way and will. */
@@ -589,17 +606,20 @@ export class WalkGamePlay {
   private drain(): void {
     this.rules.chain();
     for (let next = this.queue.shift(); next && this.playing(); next = this.queue.shift()) {
-      const { event, at } = next;
+      const { event, at, press } = next;
       const role = event.role === undefined ? undefined : this.roles.get(event.role);
       if (!role?.npc) {
         this.penalties.forEach((spec, i) => {
           if ((spec.role === undefined || role === undefined || spec.role === role.id) && spec.when.some((w) => walkHappened(w, event, this.now)) && walkHolds(spec.if, event, this.now)) this.penalise(role?.id ?? spec.role ?? null, i, spec, event, at);
         });
       }
-      this.tasks.forEach(({ spec, openedAt, doneAt }, i) => {
-        if (openedAt === null || doneAt !== null || !isKnownObjective(spec) || spec.kind !== "event" || (role && role.id !== spec.role)) return;
-        if (spec.when.some((w) => walkHappened(w, event, this.now)) && walkHolds(spec.if, event, this.now)) this.finish(i, at);
-      });
+      // Only what was open before this happened: doing one step opens the next, and that takes another press.
+      const open = this.tasks.flatMap(({ openedAt, doneAt, openedBy }, i) => (openedAt !== null && doneAt === null && (press === undefined || openedBy !== press) ? [i] : []));
+      for (const i of open) {
+        const spec = this.tasks[i]?.spec;
+        if (!spec || !isKnownObjective(spec) || spec.kind !== "event" || (role && role.id !== spec.role)) continue;
+        if (spec.when.some((w) => walkHappened(w, event, this.now)) && walkHolds(spec.if, event, this.now)) this.finish(i, at, press);
+      }
       for (const word of this.rules.happened(event, at)) {
         if (!this.playing()) break;
         this.carryOut(word, event, at);
@@ -692,11 +712,12 @@ export class WalkGamePlay {
     }
   }
 
-  private open(i: number, at: number): void {
+  private open(i: number, at: number, press?: Press): void {
     const task = this.tasks[i];
     const role = task && this.roles.get(task.spec.role);
     if (!task || !role) return;
     task.openedAt = at;
+    task.openedBy = press;
     role.open.add(i);
     this.version++;
     const { spec } = task;
@@ -709,7 +730,7 @@ export class WalkGamePlay {
     }
   }
 
-  private finish(i: number, at: number): void {
+  private finish(i: number, at: number, press?: Press): void {
     const task = this.tasks[i];
     const role = task && this.roles.get(task.spec.role);
     if (!task || !role || task.doneAt !== null || task.openedAt === null) return;
@@ -727,7 +748,7 @@ export class WalkGamePlay {
     this.score(points, role.id, at);
     for (const next of task.then) {
       const waiting = this.tasks[next];
-      if (waiting && --waiting.waitingFor === 0) this.open(next, at);
+      if (waiting && --waiting.waitingFor === 0) this.open(next, at, press);
     }
   }
 
@@ -752,23 +773,27 @@ export class WalkGamePlay {
   }
 
   /** Someone used a part by hand. For a person, that does one objective, the first in the list. */
-  private useCounts(role: Role, partId: string, interactionId: string, state: string | null, at: number): void {
+  private useCounts(role: Role, press: Press, state: string | null, at: number): void {
+    const { element: partId, use: interactionId } = press;
     const names = this.names.get(partId) ?? [];
-    for (const part of names) this.happen({ kind: "used", role: role.id, part, interaction: interactionId, ...(state !== null ? { state } : {}) }, at);
+    for (const part of names) this.happen({ kind: "used", role: role.id, part, interaction: interactionId, ...(state !== null ? { state } : {}) }, at, press);
     if (role.npc) return;
     const i = [...role.open].sort((a, b) => a - b).find((n) => {
       const spec = this.tasks[n]?.spec;
       return spec && isKnownObjective(spec) && spec.kind === "use" && spec.interaction === interactionId && names.includes(spec.part) && (spec.state === undefined || spec.state === state);
     });
-    if (i !== undefined) this.finish(i, at);
+    if (i !== undefined) this.finish(i, at, press);
   }
 
   /** Someone the game walks uses a part by hand. Null when it moved, otherwise why not. */
   private useByHand(role: Role, use: { readonly part: string; readonly interaction: string; readonly state?: string }, at: number): string | null {
     const partId = this.bound.parts.get(use.part);
     if (partId === undefined) return `this model has nothing for "${use.part}"`;
+    const press: Press = { element: partId, use: use.interaction };
+    this.pressing = press;
     const refused = this.refusal(role.id, partId, use.interaction) ?? this.parts.send(partId, use.interaction, use.state, true);
-    if (refused === null) this.useCounts(role, partId, use.interaction, use.state ?? this.parts.stateOf(partId, use.interaction), at);
+    this.pressing = null;
+    if (refused === null) this.useCounts(role, press, use.state ?? this.parts.stateOf(partId, use.interaction), at);
     return refused;
   }
 
@@ -784,7 +809,7 @@ export class WalkGamePlay {
 
   /** Set down what they carry: in place when an open objective wants it here, otherwise where they stand or at `to`. */
   private setDown(role: Role, at: number, to?: RunPoint): void {
-    const wanted = this.wantedAt(role);
+    const wanted = this.wantedAt(role, to);
     this.place(role, to, wanted === undefined ? undefined : this.tasks[wanted], at);
     if (wanted !== undefined) this.finish(wanted, at);
   }
@@ -800,7 +825,7 @@ export class WalkGamePlay {
     const spec = wantedBy?.spec;
     const raised = spec && isKnownObjective(spec) && spec.kind === "bring" ? spec.heightMm ?? 0 : 0;
     this.effects.push({ type: "drop", role: role.id, partId: item.partId, at: { ...item.at, z: item.at.z + raised } });
-    this.happen({ kind: "drop", part, role: role.id }, at);
+    this.happen({ kind: "drop", part, role: role.id, at: item.at }, at);
   }
 
   private walkPerson(role: Role, seconds: number, foot: RunPoint | null): void {
@@ -1097,9 +1122,11 @@ export function simulateWalkGame(game: WalkGame, elements: Readonly<Record<strin
   const keep = (entry: WalkGameLogEntry) => {
     if (log.length < MAX_LOG) log.push(entry);
   };
-  while (play.playing() && play.secondsPlayed() < maxSeconds) {
-    parts.step(SIMULATED_STEP_SECONDS);
-    for (const effect of play.step(SIMULATED_STEP_SECONDS)) keep({ atSeconds: play.secondsPlayed(), ...effect });
+  for (let left = maxSeconds; play.playing() && left > NO_TIME; left = maxSeconds - play.secondsPlayed()) {
+    // Nothing after the last moment asked for has happened.
+    const step = Math.min(SIMULATED_STEP_SECONDS, left);
+    parts.step(step);
+    for (const effect of play.step(step)) keep({ atSeconds: play.secondsPlayed(), ...effect });
   }
   return { ...play.status(), log };
 }

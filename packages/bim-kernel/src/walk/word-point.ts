@@ -2,6 +2,7 @@ import { isRegistryIdShape } from "../ids";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
+import type { RunPoint } from "../routing/types";
 import type { WalkAddedKind, WalkAddedWord, WalkDo, WalkWordUse } from "./words";
 
 /**
@@ -32,6 +33,8 @@ export interface WalkHappening {
   readonly objective?: string;
   readonly seconds?: number;
   readonly every?: boolean;
+  /** Where a thing was set down. */
+  readonly at?: RunPoint;
 }
 
 /** A play as a condition reads it. Undefined: the game has nothing behind that name. */
@@ -46,6 +49,8 @@ export interface WalkNow {
   /** Whether this role, or anyone, carries it. */
   holds(part: string, role?: string): boolean | undefined;
   inside(place: string, role?: string): boolean | undefined;
+  /** Whether a point is in a place. */
+  covers(place: string, at: RunPoint): boolean | undefined;
   done(objective: string): boolean | undefined;
 }
 

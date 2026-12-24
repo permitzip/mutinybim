@@ -253,3 +253,64 @@ it("fetches a sound only from a public https address", () => {
   for (const good of ["https://example.com/a.mp3", "https://cdn.example.co.uk/b.ogg?x=1"]) expect(isWalkSoundAddress(good)).toBe(true);
   for (const bad of ["http://example.com/a.mp3", "https://10.0.0.1/a", "https://localhost/a", "https://printer.local/a", "https://me:pw@example.com/a", "https://example.com:8443/a", "https://[::1]/a", "data:audio/mp3;base64,AAAA", "javascript:alert(1)", "bell"]) expect(isWalkSoundAddress(bad)).toBe(false);
 });
+
+describe("one thing at a time", () => {
+  const step = (id: string, kind: "used" | "state", after: string[] = []) => ({ id, label: id, role: "me", kind: "event" as const, after, when: [kind === "used" ? { kind, part: "door" } : { kind, part: "door", interaction: "door", state: "Open" }] });
+  const done = (play: WalkGamePlay) => play.status().objectives.map((o) => o.state);
+  const press = { element: "door", use: "door", value: 1, state: "Open", cause: "used" } as const;
+
+  it.each<[string, "used" | "state", "used" | "state"]>([["on the same button", "used", "used"], ["on where it went, then on the press", "state", "used"], ["on the press, then on where it went", "used", "state"]])("one press does one step of two, %s", (_how, first, second) => {
+    const play = playing(game({ bindings: { parts: { door: "door" } }, objectives: [step("one", first), step("two", second, ["one"])] }), corridor({ door }));
+    play.heard(press, "me");
+    expect(done(play)).toEqual(["done", "open"]);
+    play.heard(press, "me");
+    expect(done(play)).toEqual(["done", "done"]);
+  });
+
+  it("a use someone was asked for isn't also the step after it, whoever's hand it is", () => {
+    const g = game({ bindings: { parts: { door: "door" } }, objectives: [{ id: "one", label: "one", role: "me", kind: "use", part: "door", interaction: "door" }, step("two", "used", ["one"])] });
+    const play = playing(g, corridor({ door }));
+    play.heard(press, "me");
+    expect(done(play)).toEqual(["done", "open"]);
+    const once = simulateWalkGame(g, corridor({ door }), { maxSeconds: 20, people: { me: [{ kind: "use", part: "door", interaction: "door" }] } });
+    expect(once.objectives.map((o) => o.state)).toEqual(["done", "open"]);
+  });
+
+  it("what a step sets off still counts for the next", () => {
+    const play = playing(game({ bindings: { parts: { door: "door" } }, objectives: [{ ...step("one", "used"), points: 5 }, { id: "rich", label: "Rich", role: "me", kind: "event", after: ["one"], when: [{ kind: "counter", counter: "score", atLeast: 5 }] }] }), corridor({ door }));
+    play.heard(press, "me");
+    expect(done(play)).toEqual(["done", "done"]);
+  });
+});
+
+it("puts a thing where it was told to though the person stops short of it, and by hand goes by where they stand", () => {
+  const g = game({
+    bindings: { parts: { key: "key" }, places: { shelf: { level: "floor", x: 5000, y: 0, radiusMm: 300 } } },
+    items: [{ part: "key", name: "Key" }],
+    objectives: [{ id: "shelve", label: "Shelve it", role: "me", kind: "bring", part: "key", at: "shelf" }],
+    counters: [{ id: "shelved" }],
+    rules: [rule("there", { kind: "drop", part: "key", place: "shelf" }, { kind: "count", counter: "shelved", by: 1 })],
+  });
+  const model = corridor({ key: part([]) });
+  const told = simulateWalkGame(g, model, { maxSeconds: 60, people: { me: [{ kind: "pick", part: "key" }, { kind: "drop", place: "shelf" }] } });
+  expect(told).toMatchObject({ phase: "complete", counters: [{ value: 1 }] });
+  expect(told.log.find((e) => e.type === "drop")).toMatchObject({ at: { x: 5000, y: 0 } });
+
+  const hand = playing(g, model);
+  hand.step(0.1, on(2000));
+  expect(hand.pickUp("me")).toBe(true);
+  hand.step(1, on(4400));
+  hand.putDown("me");
+  expect(hand.status()).toMatchObject({ phase: "playing", counters: [{ value: 0 }] });
+  hand.pickUp("me");
+  hand.step(1, on(4800));
+  hand.putDown("me");
+  hand.step(0.1, on(4800));
+  expect(hand.status()).toMatchObject({ phase: "complete", counters: [{ value: 1 }] });
+});
+
+it("simulates up to the last moment asked for and no further", () => {
+  const g = game({ rules: [rule("late", { kind: "timer", seconds: 0.1 }, { kind: "end", won: true })] });
+  const until = (maxSeconds: number) => { const { phase, elapsedSeconds } = simulateWalkGame(g, corridor({}), { maxSeconds }); return [phase, Math.round(elapsedSeconds * 1000)]; };
+  expect([until(0.05), until(0.099), until(0.1), until(0.25)]).toEqual([["playing", 50], ["playing", 99], ["complete", 100], ["complete", 100]]);
+});
