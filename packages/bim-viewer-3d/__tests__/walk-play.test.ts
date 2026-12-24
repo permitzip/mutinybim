@@ -170,6 +170,26 @@ describe("a part used while walking", () => {
     walk.stop();
   });
 
+  it("turns a level to a limit no step lands on and back, the hand turning only when it does", () => {
+    const b = parts.part("Tap", { type: "Post", category: "generic" });
+    b.instanceParam("turned", { label: "Turned", kind: "angle", min: 0, max: 10, default: 0 });
+    b.box({ length: units.mm(220), width: units.mm(180), height: units.mm(820) });
+    b.cylinder({ diameter: units.mm(26), height: units.mm(370) }, { base: units.mm(830), id: "arm" });
+    b.mechanism({
+      bodies: [{ id: "lever", name: "Lever", features: ["arm"] }],
+      joints: [{ kind: "revolute", id: "pivot", name: "Pivot", parent: "ground", child: "lever", axis: { at: { x: 0, y: 0, z: 780 }, along: "x" }, value: { param: "turned" } }],
+      closures: [],
+    });
+    b.interaction({ id: "turn", name: "Tap", trigger: "use", seconds: 0.2, level: { param: "turned", min: 0, max: 10, step: 8, start: 0 } });
+    const { play, walk, camera, tick } = walkIn(modelWith({ tap: { partType: b.build() } }), [0, 1.65, 0.6], [0, 0.7, 0]);
+    const reached = [1, 1, 1, -1, -1, -1].map((delta) => {
+      tick(1);
+      return play.use(walk, camera, delta)?.state;
+    });
+    expect(reached).toEqual([8, 10, 10, 8, 0, 0]);
+    walk.stop();
+  });
+
   it("gives a hand the body that moves, where its grip says, and the hand stays on it", () => {
     const [leaf] = leaves.interactions ?? [];
     if (!leaf) throw new Error("the leaves can be used");

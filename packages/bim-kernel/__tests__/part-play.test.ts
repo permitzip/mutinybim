@@ -1,4 +1,4 @@
-import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, type PartTypeDefinition, type PlayablePart } from "../src";
+import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, levelValue, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, useStep, type PartTypeDefinition, type PlayablePart } from "../src";
 
 const leaves = exampleFoldingLeaves();
 const states = [{ name: "Flat", action: "Close", values: { fold_q: 0 } }, { name: "Folded", action: "Open", values: { fold_q: 1 } }];
@@ -125,6 +125,25 @@ describe("PartPlay", () => {
     expect(events).toEqual([-14, 0, 14, 28, 28]);
     play.use("a", "tilt", -14);
     expect(events.at(-1)).toBe(-14);
+  });
+
+  it("reaches a limit no step lands on, stays there, and comes back by the last step", () => {
+    const level = { param: "tilt", min: 0, max: 10, step: 8, start: 0 };
+    const events: number[] = [];
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0, level }]), values: {} };
+    const use = part.definition.interactions?.[0];
+    if (!use) throw new Error("the part has its use");
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"], (e) => events.push(e.value));
+    // What a walk does: works out where it goes, and says so.
+    for (const turn of [1, 1, 1, -1, -1, -1]) play.use("a", "tilt", useStep(use, events.at(-1) ?? 0, turn));
+    expect(events).toEqual([8, 10, 10, 8, 0, 0]);
+    // And with nothing said.
+    for (let i = 0; i < 3; i++) play.use("a", "tilt");
+    expect(events.slice(6)).toEqual([8, 10, 10]);
+    for (const [value, held] of [[3, 0], [5, 8], [8.9, 8], [9.1, 10], [10, 10], [99, 10], [-9, 0]] as const) {
+      expect(levelValue(level, value)).toBe(held);
+      expect(levelValue(level, held)).toBe(held);
+    }
   });
 
   it("links parts by the value of their signal parameter", () => {

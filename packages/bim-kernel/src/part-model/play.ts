@@ -95,17 +95,22 @@ function authored(part: PlayablePart, use: Usable, name: string): ParamValue | u
   return own ?? (use.level?.param === name ? use.level.start : use.states?.[0]?.values[name]);
 }
 
-/** The nearest value the level can be set to. */
+/** The nearest value the level can be set to: a step from its least, or its most, which a step need not land on. */
 export function levelValue(level: InteractionLevel, value: number): number {
   const steps = Math.round((value - level.min) / level.step);
-  const at = Math.min(level.max, Math.max(level.min, level.min + steps * level.step));
+  const step = Math.min(level.max, Math.max(level.min, level.min + steps * level.step));
+  const at = level.max - value < Math.abs(value - step) ? level.max : step;
   // 0.1 + 0.2: keep the digits a step has, and no more.
   return Math.round(at * 1e6) / 1e6;
 }
 
 /** Where using it once takes it from `at`, the number of its state or its level: the next state, round to the first, or `turn` steps of its level, no further than its limits. */
 export function useStep(use: Usable, at: number, turn = 1): number {
-  return use.level ? levelValue(use.level, at + turn * use.level.step) : (at + 1) % (use.states?.length || 1);
+  if (!use.level) return (at + 1) % (use.states?.length || 1);
+  // From between two steps, as at a limit no step lands on, the first turn is to the next one along.
+  const { min, step } = use.level;
+  const steps = Math.round(((at - min) / step) * 1e6) / 1e6;
+  return levelValue(use.level, min + ((turn < 0 ? Math.ceil(steps) : Math.floor(steps)) + turn) * step);
 }
 
 /** The values that put it there. */
