@@ -28,6 +28,20 @@ export const WALK_SCORE = "score";
 export const WALK_SOUNDS = ["chime", "bell", "click", "buzzer", "alarm", "cheer"] as const;
 export type WalkSound = (typeof WALK_SOUNDS)[number] | (string & {});
 
+/**
+ * Who is who in a play. A role one person plays goes by the role's own name.
+ * Each of several playing one role goes by the role and a number, with this
+ * between them, which no name can hold.
+ */
+const SEAT_MARK = "~";
+export const walkSeatName = (role: string, n: number): string => `${role}${SEAT_MARK}${n}`;
+export const walkRoleOf = (seat: string): string => {
+  const mark = seat.indexOf(SEAT_MARK);
+  return mark < 0 ? seat : seat.slice(0, mark);
+};
+/** Whether `seat` is who `wanted` means: that very person, or anyone in that role. */
+export const isWalkSeatOf = (wanted: string, seat: string): boolean => wanted === seat || wanted === walkRoleOf(seat);
+
 /** An add-on's kind, `<pack>.<name>`. At run time a newer release's bare word can stand here too. */
 export type WalkAddedKind = `${string}.${string}`;
 export interface WalkAddedWord {
