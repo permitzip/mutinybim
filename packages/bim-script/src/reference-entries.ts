@@ -393,6 +393,13 @@ export default defineScript({
 `,
   },
   {
+    name: "cost.layerTakeoff",
+    summary: "Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds. A layer listed twice in its set counts twice. `space` says whether a layer is solid, framed (studs with space between) or an air-gap cavity. solidVolumeM3 is given for solid layers only; nominalVolumeM3 of a framed layer or cavity is the space, not framing or insulation material. Layers that miss the element's thickness by more than 10 mm or 2 % keep their areas, lose their volumes and are listed in thicknessMismatch. notMeasured names each element left out and why. Needs reads: { all: true }. Reads only, and overlaps cost.takeoff, so never add the two. Ceilings are not included.",
+    signature: "layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff",
+    topics: ["quantity takeoff", "material layers", "layer takeoff", "material quantities", "layer set", "insulation area", "gypsum area", "drywall area", "sheathing area", "finish area", "assembly", "build-up", "wall layers", "roof layers", "slab layers", "volume by material", "material list", "cavity"],
+    example: kitExampleSource("layer-takeoff"),
+  },
+  {
     name: "cost.repeatingAssembly",
     summary: "Count slats, boards or baffles at regular spacing on a flat, axis-aligned ceiling or slab without openings. Declare one member per full pitch across X or Y and one unspliced stock piece per run. Set allowancePct to 10 for 10% waste. The report separates face area, installed length, allowance, required length and whole pieces to order. Missing pitch or convention and partial modules return not_assessed.",
     signature: "repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff",

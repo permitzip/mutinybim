@@ -21,6 +21,9 @@ import {
   type ProcurementLedger,
   takeoffTotals,
   repeatingAssemblyTakeoff,
+  layerTakeoff,
+  type LayerTakeoff,
+  type LayerTakeoffOptions,
   type AssemblyPattern,
   type AssemblyTakeoff,
   type AuditPricingIntegrityOptions,
@@ -42,6 +45,12 @@ import { ScriptRunError, type ScriptContext } from "./context";
 import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 
 export type {
+  LayerNotMeasuredReason,
+  LayerSpace,
+  LayerTakeoff,
+  LayerTakeoffLine,
+  LayerTakeoffOptions,
+  LayerThicknessMismatch,
   AssemblyPattern,
   AssemblyTakeoff,
   AuditPricingIntegrityOptions,
@@ -122,6 +131,14 @@ export const cost = {
   /** Compute native QTO rollups on the working model (quantities only; never writes money). */
   takeoff(ctx: ScriptContext, options?: Parameters<typeof takeoffTotals>[1]): readonly TakeoffTotal[] {
     return onWorking(ctx, "cost.takeoff", (model) => takeoffTotals(model.elements, options));
+  },
+  /**
+   * Each material layer of the walls, slabs and roofs: area and volume by material, function, thickness and kind,
+   * with the elements behind each line. Reads only. Needs the complete model, or a wall whose door was not read
+   * would measure too large. It overlaps `takeoff`: never add the two.
+   */
+  layerTakeoff(ctx: ScriptContext, options?: LayerTakeoffOptions): LayerTakeoff {
+    return onCompleteWorking(ctx, "cost.layerTakeoff", (model) => layerTakeoff(model.elements, options));
   },
   /** Price the working model's QTO in-memory with one party's private `CostSourceDef`. */
   price(ctx: ScriptContext, sourceId: string, reader: ReaderParty, options?: PriceTakeoffOptions): PricedTakeoff {

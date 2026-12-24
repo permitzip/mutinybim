@@ -82,4 +82,14 @@ describe("Showcase A-501: project materials and envelope assemblies", () => {
     expect(svg).toContain('data-note-id="note-a501-project-materials"');
     expect(svg).toContain(">A-501</text>");
   });
+
+  it("prints each layer's measured quantity, and names the pool as not measured", () => {
+    const note = model.elements["note-a501-layer-quantities"] as unknown as { note: { paragraphs: { runs: { text: string }[] }[] } };
+    const lines = note.note.paragraphs.map((p) => p.runs.map((r) => r.text).join(""));
+    // Two 9 m and two 6 m walls, 12 ft high: 30 × 3.6576 = 109.728 m².
+    expect(lines).toContain("Walls: Concrete Masonry (CMU), 194 mm, 109.7 m², 21.29 m³");
+    // The terrace is 8 × 9 m with no openings.
+    expect(lines).toContain("Terrace: Mortar setting bed, 25 mm, 72.0 m², 1.80 m³");
+    expect(lines[lines.length - 1]).toContain("because no layers are named: reflecting pool. Layers that miss their element's thickness: none.");
+  });
 });
