@@ -127,4 +127,5 @@ export {
   type PaintingCost,
   type PictureRef,
 } from "./painting";
+export { drawingCommand, drawOnPart, finishPainting, ownTypeName, paintRoom, partFinish, partFinishes, strokeMark, type DrawnFor, type PaintBrush, type PartDrawing } from "./draw-on-part";
 export { PARTS_MATERIALS_FEATURE, PART_MATERIAL_LIMITS, isPartMaterialRef, paintPart, partMaterialSchema, partOwnMaterial, partWithoutPictures, picturesLeftWords, type PaintWhere, type PartMaterial } from "./part-materials";

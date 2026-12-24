@@ -88,6 +88,7 @@ const EditCatalogPart = dynamic(() => import('./parts-list/EditCatalogPart').the
 const MeetPanel = dynamic(() => import('./meet/MeetPanel'), { ssr: false })
 const PartLibrary = dynamic(() => import('./parts-list/PartLibrary'), { ssr: false })
 const PartEditorWindow = dynamic(() => import('./part-editor/PartEditorWindow'), { ssr: false })
+const PaintOnPart = dynamic(() => import('./part-editor/PaintWindow').then((m) => m.PaintOnPart), { ssr: false })
 const ModelSchedulePane = dynamic(() => import('./schedules/ModelSchedulePane').then((m) => m.ModelSchedulePane), { ssr: false })
 const ChecklistPane = dynamic(() => import('./checklist/ChecklistPane').then((m) => m.ChecklistPane), { ssr: false })
 const DivergenceBadge = dynamic(() => import('./submittals/DivergenceBadge').then((m) => m.DivergenceBadge), { ssr: false })
@@ -733,6 +734,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [partEditor, setPartEditor] = useState<{ definition: PartTypeDefinition | null; projectDefinition?: PartTypeDefinition; freshCopy?: boolean; sketchAction?: CatalogSketchAction; spot?: InPlaceSpot | null } | null>(null)
   const [shapeEditor,setShapeEditor] = useState<{ entry: CatalogEntry; partId?: string } | null>(null)
+  /** The part being drawn on. Kept here, so the drawing outlasts the selection it began from. */
+  const [paintOn, setPaintOn] = useState<string | null>(null)
   const partPage = libraryOpen || partEditor !== null || shapeEditor !== null
   function browseLibrary(section: LibrarySection) {
     setLibrarySection(section)
@@ -5824,6 +5827,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onDelete={requestDelete}
                     editTypeRequest={editTypeRequest}
                     onEditDefinition={editProjectPart}
+                    onDrawOn={setPaintOn}
                     onRouteLike={routeLike}
                     onOpenView={(id) => openItem({ kind: 'view', id })}
                   />
@@ -6249,6 +6253,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
             return error
           }} />
       )}
+      {paintOn !== null && live && <PaintOnPart key={paintOn} partId={paintOn} viewStore={viewStore} session={live} onClose={() => setPaintOn(null)} />}
       {partEditor && (
         <PartEditorWindow
           backLabel={libraryOpen ? 'Library' : openTitle}
