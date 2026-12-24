@@ -229,3 +229,47 @@ describe("a masked number and what it covers", () => {
     expect(sheetProof(m.head, "s", { labelsOnly: true }).findings.filter((f) => f.ids.includes("d"))).toEqual([]);
   });
 });
+
+describe.each([["spot_elevation", 1], ["spot_coordinate", 2]] as const)("a %s with an opaque background", (kind, lines) => {
+  const PLAN = { min: { x: -1000, y: 4000 }, max: { x: 7000, y: 8000 } };
+  let lineX = 0;
+  /** The spot in a plan, pointing at a column whose height and place it prints, its text to the right or the left of the leader. */
+  function spot(mask: boolean, textX = 4000, textSizeMm = 2.4) {
+    const m = grids(PLAN);
+    m.ok({ type: "create_element", kind: "column", elementId: "c", levelId: "L1", placement: { kind: "point", position: { x: 3000, y: 5000 } } });
+    m.ok({ type: "add_drawing_item", itemId: "d", ownerId: "v", shape: "dimension", points: [{ x: 3000, y: 5000 }, { x: textX, y: 6000 }], dim: { kind, offsetMm: 0, refs: [{ elementId: "c", anchor: "center" }], style: { textSizeMm }, ...(mask ? { mask: true } : {}) } });
+    m.ok({ type: "add_drawing_item", itemId: "line", ownerId: "v", shape: "line", points: [{ x: textX + (textX > 3000 ? 100 : -100), y: 5000 }, { x: textX + (textX > 3000 ? 100 : -100), y: 7000 }] });
+    const { scene, frame } = buildViewScene(m.head, "v");
+    lineX = modelToPaper(frame, { x: textX + (textX > 3000 ? 100 : -100), y: 5000 }).x;
+    return scene.primitives;
+  }
+  const own = (prims: readonly Primitive[]) => prims.filter((p): p is TextPrim => p.kind === "text" && p.noteId === "d");
+
+  it.each([["right", 4000], ["left", 2000]] as const)("hides a line added after it behind every line of its text, on its %s", (_side, x) => {
+    expect(own(spot(false, x)).map((t) => t.mask)).toEqual(Array(lines).fill(undefined));
+    const prims = spot(true, x);
+    expect(own(prims).map((t) => t.mask)).toEqual(Array(lines).fill(true));
+    const crossing = prims.findIndex((p) => p.kind === "line" && Math.abs(p.a.x - lineX) < 0.01 && Math.abs(p.b.x - lineX) < 0.01);
+    expect(crossing).toBeGreaterThanOrEqual(0);
+    expect(Math.min(...own(prims).map((t) => prims.indexOf(t)))).toBeGreaterThan(crossing);
+  });
+
+  it("never covers its own text: its white patch comes first, and no line's background reaches the words of another", () => {
+    const prims = spot(true, 4000, 5);
+    const texts = own(prims);
+    const first = Math.min(...texts.map((t) => prims.indexOf(t)));
+    const patch = (p: Primitive) => p.kind === "fill" && p.grey === 1 && Math.abs(Math.max(...p.points.map((q) => q.y)) - Math.max(...texts.map((t) => t.at.y)) - 0.7) < 0.01;
+    expect(prims.slice(0, first).filter(patch)).toHaveLength(1);
+    expect(prims.slice(first).filter(patch)).toEqual([]);
+    for (const [i, t] of texts.entries()) {
+      // What the page paints behind a later line: from 1.16 of its height above its baseline to 0.4 below.
+      for (const later of texts.slice(i + 1)) expect(later.at.y - 1.16 * later.size >= t.at.y || later.at.y + 0.4 * later.size <= t.at.y - t.size).toBe(true);
+    }
+  });
+
+  it("prints the same words in the same places", () => {
+    const words = (prims: readonly Primitive[]) => own(prims).map((t) => [t.text, t.at.x, t.at.y]).sort();
+    expect(words(spot(true))).toEqual(words(spot(false)));
+    expect(words(spot(true))).toHaveLength(lines);
+  });
+});

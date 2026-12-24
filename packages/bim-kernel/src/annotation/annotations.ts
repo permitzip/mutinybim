@@ -1016,9 +1016,9 @@ export function dimensionLabels(model: Pick<ModelState, "elements"> & { readonly
 export function drawDimension(ctx: AnnotationDrawContext, item: DrawingItem): AnnotationBox[] {
   const prims: Primitive[] = [];
   const boxes = paintDimension({ ...ctx, prims }, item).map((part) => part.text);
-  // Masked text goes under the dimension's own lines: its background hides what is behind the dimension, never the dimension.
-  const masked = (p: Primitive) => p.kind === "text" && p.mask === true;
-  if (item.dim?.mask) ctx.prims.push(...prims.filter(masked), ...prims.filter((p) => !masked(p)));
+  // Masked text goes over the white patch a spot draws and under the dimension's own lines: its background hides what is behind the dimension, never the dimension.
+  const layer = (p: Primitive) => (p.kind === "fill" && p.grey === 1 ? 0 : p.kind === "text" && p.mask ? 1 : 2);
+  if (item.dim?.mask) ctx.prims.push(...[0, 1, 2].flatMap((n) => prims.filter((p) => layer(p) === n)));
   else ctx.prims.push(...prims);
   return boxes;
 }
@@ -1124,12 +1124,11 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
         grey: 1,
       });
       ctx.prims.push({ kind: "line", a: p1, b: { x: p1.x + (right ? width : -width), y: p1.y }, pen: "thin" });
-      labels.forEach((label, i) => {
-        const at = { x: p1.x, y: p1.y - 0.8 - i * (style.textSizeMm + 1.2) };
-        const anchor = right ? "start" : "end";
-        ctx.prims.push({ kind: "text", at, text: label, size: style.textSizeMm, anchor });
-        parts.push({ text: textBox(item.id, at, label, style.textSizeMm, anchor), line: [p0, p1] });
-      });
+      const anchor = right ? "start" : "end";
+      const rows = labels.map((label, i) => ({ kind: "text" as const, at: { x: p1.x, y: p1.y - 0.8 - i * (style.textSizeMm + 1.2) }, text: label, size: style.textSizeMm, anchor, ...(spec.mask ? { mask: true } : {}) }));
+      parts.push(...rows.map((row) => ({ text: textBox(item.id, row.at, row.text, row.size, anchor), line: [p0, p1] })));
+      // Text with a background reaches lower than it does higher, so the top line goes first and stays off the one below.
+      ctx.prims.push(...(spec.mask ? rows.reverse() : rows));
       break;
     }
   }
