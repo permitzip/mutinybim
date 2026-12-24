@@ -64,13 +64,10 @@ function findViewport(model: ModelState, ref: string, sheet: string | undefined)
   const index = documentIndex(model);
   if (model.elements[ref]?.kind === "viewport") return ref;
   const viewId = findView(model, ref);
-  const vp = viewId ? index.viewportByView.get(viewId) : undefined;
-  if (!vp) return null;
-  if (sheet) {
-    const sheetId = findSheet(model, sheet);
-    if (sheetId !== vp.sheetId) return null;
-  }
-  return vp.id;
+  const placements = viewId ? (index.placementsByView.get(viewId) ?? []) : [];
+  if (!sheet) return placements[0]?.id ?? null;
+  const sheetId = findSheet(model, sheet);
+  return placements.find((vp) => vp.sheetId === sheetId)?.id ?? null;
 }
 
 const layoutInput = {

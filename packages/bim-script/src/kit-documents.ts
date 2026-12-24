@@ -88,6 +88,7 @@ import {
   generatedBoundScheduleName,
   fieldText,
   documentIndex,
+  viewPlacement,
   DEFAULT_PLAN_SCALE,
   frameForViewport,
   viewportPrintBoxes,
@@ -2654,7 +2655,7 @@ export interface PrintedSize {
   readonly heightMm: number;
   /** The drawing scale it prints at (48 = 1/4" = 1'-0"); null for a live diagram or schedule (not to scale). */
   readonly scale: number | null;
-  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. */
+  /** Where it prints when it is on a sheet: its viewport and printed frame (top-left from the sheet's top-left, y down); null when not placed. For a chart on several sheets, the first in the model. */
   readonly placed: {
     readonly viewportId: ElementId;
     readonly sheetId: ElementId;
@@ -3918,7 +3919,7 @@ export const documents = {
     return onWorking(ctx, "documents.printedSize", (model) => {
       const view = viewIn(model, viewRef, "view");
       const ownSize = printsAtOwnSize(view);
-      const vp = documentIndex(model).viewportByView.get(view.id);
+      const vp = viewPlacement(documentIndex(model), view.id);
       const r2 = (n: number) => Math.round(n * 100) / 100;
       const frame = vp ? frameForViewport(model, vp, view) : null;
       let placed: PrintedSize["placed"] = null;

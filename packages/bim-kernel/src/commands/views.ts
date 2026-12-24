@@ -53,6 +53,8 @@ import {
   VIEW_GRID_HEADS_FEATURE,
   VIEW_HIDDEN_ELEMENTS_FEATURE,
   VIEW_PROFILE_FEATURE,
+  VIEW_PLACEMENTS_FEATURE,
+  MAY_BE_ON_SEVERAL_SHEETS,
   VIEW_RANGE_AND_BROWSER_FEATURE,
   VIEW_TEMPLATE_LOCK_GROUP_KEYS,
   VIEW_TEMPLATE_LOCK_KEYS,
@@ -82,7 +84,7 @@ import { disciplineWriteProblem } from "../disciplines/registry";
 import { draftElements } from "../store";
 import { canonicalViewLevel } from "../levels";
 import { fieldBlockSpecSchema } from "../blocks/schema";
-import { sheetsWithoutViews } from "./sheet-placements";
+import { NO_VIEWS, sheetsWithoutViews } from "./sheet-placements";
 import { checkEdit } from "../validate";
 import {
   asElementId,
@@ -887,7 +889,8 @@ export interface DocumentIndex {
   readonly viewTemplates: readonly ViewTemplateElement[];
   readonly sheets: readonly Sheet[];
   readonly viewportsBySheet: ReadonlyMap<string, readonly Viewport[]>;
-  readonly viewportByView: ReadonlyMap<string, Viewport>;
+  /** Every live placement of a view, in element order. `viewPlacement` is the one of a view that has only one. */
+  readonly placementsByView: ReadonlyMap<string, readonly Viewport[]>;
   readonly itemsByOwner: ReadonlyMap<string, readonly DrawingItem[]>;
   /** Tag annotations (`shape === "tag"`) indexed by their target `tag.elementId`, for O(1) delete cleanup. */
   readonly tagsByElement: ReadonlyMap<string, readonly DrawingItem[]>;
@@ -909,7 +912,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
   const viewTemplates: ViewTemplateElement[] = [];
   const sheets: Sheet[] = [];
   const viewportsBySheet = new Map<string, Viewport[]>();
-  const viewportByView = new Map<string, Viewport>();
+  const placementsByView = new Map<string, Viewport[]>();
   const itemsByOwner = new Map<string, DrawingItem[]>();
   const tagsByElement = new Map<string, DrawingItem[]>();
   const markupsBySheet = new Map<string, DrawingItem[]>();
@@ -927,7 +930,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
       case "viewport":
         if (el.deleted) break;
         pushTo(viewportsBySheet, el.sheetId, el);
-        viewportByView.set(el.viewId, el);
+        pushTo(placementsByView, el.viewId, el);
         break;
       case "drawing_item":
         if (!el.deleted) {
@@ -942,7 +945,7 @@ export function documentIndex(model: Pick<ModelState, "elements" | "connections"
         break;
     }
   }
-  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, tagsByElement, markupsBySheet };
+  const built: DocumentIndex = { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet };
   indexes.set(model.elements, built);
   return built;
 }
@@ -1042,7 +1045,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
   let viewTemplates = prev.viewTemplates;
   let sheets = prev.sheets;
   const viewportsBySheet = new Map(prev.viewportsBySheet);
-  const viewportByView = new Map(prev.viewportByView);
+  const placementsByView = new Map(prev.placementsByView);
   const itemsByOwner = new Map(prev.itemsByOwner);
   const tagsByElement = new Map(prev.tagsByElement);
   const markupsBySheet = new Map(prev.markupsBySheet);
@@ -1096,19 +1099,22 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       if (b && a && (b.sheetId !== a.sheetId || b.viewId !== a.viewId)) return;
       const sheetId = (a ?? b)?.sheetId;
       if (!sheetId) return;
+      const viewId = (a ?? b)?.viewId ?? "";
       const list = viewportsBySheet.get(sheetId) ?? [];
+      const placements = placementsByView.get(viewId) ?? [];
       if (beforeLive && afterLive && a) {
         const next = replaced(list, a);
-        if (!next) return;
+        const placed = replaced(placements, a);
+        if (!next || !placed) return;
         viewportsBySheet.set(sheetId, next);
-        viewportByView.set(a.viewId, a);
+        placementsByView.set(viewId, placed);
       } else if (beforeLive && b) {
         setOrDrop(viewportsBySheet, sheetId, withoutId(list, elementId));
-        if (viewportByView.get(b.viewId)?.id === b.id) viewportByView.delete(b.viewId);
+        setOrDrop(placementsByView, viewId, withoutId(placements, elementId));
       } else if (afterLive && a) {
         if (b) return;
         viewportsBySheet.set(sheetId, [...list, a]);
-        viewportByView.set(a.viewId, a);
+        placementsByView.set(viewId, [...placements, a]);
       }
       continue;
     }
@@ -1142,7 +1148,7 @@ function shareDocumentIndex(from: Readonly<Record<string, BimElement>>, to: Pick
       }
     }
   }
-  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, viewportByView, itemsByOwner, tagsByElement, markupsBySheet });
+  indexes.set(to.elements, { views, viewTemplates, sheets, viewportsBySheet, placementsByView, itemsByOwner, tagsByElement, markupsBySheet });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1662,15 +1668,30 @@ export function viewContentItems(model: Pick<ModelState, "elements" | "connectio
   return [...diagramItemsOf(model.elements, view, unitSystemOf(model)), ...own];
 }
 
+/** The placement of a view whose type goes on one sheet; the first of one that may be on several. */
+export const viewPlacement = (index: Pick<DocumentIndex, "placementsByView">, viewId: string): Viewport | undefined => index.placementsByView.get(viewId)?.[0];
+
+/** Where a view already is, in words: `sheet M-101`, or `sheets M-101 and M-102`. */
+function sheetsInWords(model: Pick<ModelState, "elements">, placements: readonly Viewport[]): string {
+  const numbers = placements.flatMap((vp) => {
+    const sheet = model.elements[vp.sheetId];
+    return sheet?.kind === "sheet" ? [sheet.number] : [];
+  });
+  if (numbers.length === 0) return "a sheet";
+  return numbers.length === 1 ? `sheet ${numbers[0]}` : `sheets ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+}
+
 /**
- * After a view's crop or content window changed, its viewport (if placed)
+ * After a view's crop or content window changed, each of its viewports
  * takes the new window's size at its scale and moves so what stayed in the
  * crop stays where it was on paper. With `keepCenter` it keeps its centre
  * on the sheet instead (the model shifts on paper).
  */
 function followCrop(reader: TrackedReader, docs: DocumentIndex, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter = false, nextScale?: number): void {
-  const vp = docs.viewportByView.get(view.id);
-  if (!vp) return;
+  for (const vp of docs.placementsByView.get(view.id) ?? []) followCropAt(vp, reader, before, after, view, write, authored, keepCenter, nextScale);
+}
+
+function followCropAt(vp: Viewport, reader: TrackedReader, before: Rect, after: Rect, view: ViewElement, write: (el: BimElement) => void, authored: AuthoredWrite[], keepCenter: boolean, nextScale: number | undefined): void {
   reader.find(vp.id);
   const sheet = live(reader, vp.sheetId, "sheet", "The sheet");
   const b = rectCenter(before);
@@ -1984,8 +2005,8 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       touched.push(el.id);
     };
     const docs = () => documentIndex(model);
-    const unplace = (viewId: ElementId, except?: ElementId) => {
-      for (const updated of sheetsWithoutViews(docs().sheets, new Set([viewId]), except)) {
+    const unplace = (viewId: ElementId, except?: ReadonlySet<ElementId>) => {
+      for (const updated of sheetsWithoutViews(docs().sheets, (sheetId) => (except?.has(sheetId) ? NO_VIEWS : new Set([viewId])))) {
         reader.get(updated.id);
         write(updated);
       }
@@ -2156,11 +2177,12 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
       }
       case "delete_view": {
         const view = live(reader, command.viewId, "view", "The view");
-        const vp = docs().viewportByView.get(view.id);
-        if (vp) {
-          const sheet = reader.find(vp.sheetId);
-          const where = sheet?.kind === "sheet" ? `sheet ${sheet.number}` : "a sheet";
-          if ((command.placed ?? "refuse") === "refuse") fail(`${label(view)} is placed on ${where}. Remove it from the sheet first, or delete it from the sheet too.`, [view.id, vp.id], "in_use");
+        const placements = docs().placementsByView.get(view.id) ?? [];
+        if (placements.length > 0 && (command.placed ?? "refuse") === "refuse") {
+          for (const vp of placements) reader.find(vp.sheetId);
+          fail(`${label(view)} is placed on ${sheetsInWords(model, placements)}. Remove it from the sheet first, or delete it from the sheet too.`, [view.id, ...placements.map((vp) => vp.id)], "in_use");
+        }
+        for (const vp of placements) {
           reader.find(vp.id);
           write({ ...vp, deleted: true });
           authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
@@ -2463,10 +2485,15 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         if (view.viewType === "schedule" && command.scale !== undefined && command.scale !== 1) fail("Schedules print at their own size; they have no drawing scale.", [view.id]);
         if (view.viewType === "chart" && command.scale !== undefined && command.scale !== 1) fail(CHART_NO_SCALE, [view.id]);
         if (view.props?.workingFor) fail(`"${view.name}" is someone's working 3D view. Duplicate it to make a saved 3D view you can place on a sheet.`, [view.id], "in_use");
-        const existing = docs().viewportByView.get(view.id);
-        if (existing) {
-          const other = model.elements[existing.sheetId];
-          fail(`${label(view)} is already on ${other?.kind === "sheet" ? `sheet ${other.number}` : "another sheet"}. A view goes on one sheet; duplicate it to show it again.`, [view.id, existing.id], "in_use");
+        const existing = docs().placementsByView.get(view.id) ?? [];
+        const here = existing.find((vp) => vp.sheetId === sheet.id);
+        if (here) fail(`${label(view)} is already on sheet ${sheet.number}. Move it there instead, or duplicate it to show it twice.`, [view.id, here.id], "in_use");
+        const several = MAY_BE_ON_SEVERAL_SHEETS[view.viewType];
+        if (existing.length > 0 && !several) {
+          fail(`${label(view)} is already on ${sheetsInWords(model, existing)}. A view goes on one sheet; duplicate it to show it again.`, [view.id, ...existing.map((vp) => vp.id)], "in_use");
+        }
+        if (existing.length > 0 && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) {
+          fail(`${label(view)} is already on ${sheetsInWords(model, existing)}, and it can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, [view.id], "in_use");
         }
         if (command.northArrowOffsetMm !== undefined && !peerReads(VIEWPORT_NORTH_ARROW_OFFSET_FEATURE)) {
           fail("Viewport north-arrow offsets can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [sheet.id]);
@@ -2492,7 +2519,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         };
         checkViewport(sheet, vp);
         write(vp);
-        unplace(view.id, sheet.id);
+        if (!several) unplace(view.id, new Set([sheet.id]));
         write({ ...sheet, viewIds: [...sheet.viewIds.filter((id) => id !== view.id), view.id] });
         break;
       }
@@ -2531,6 +2558,13 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           const props: ViewProps = { ...view.props, chart: { ...view.props.chart, size } };
           write({ ...view, props, cropMin: { x: 0, y: -size.y }, cropMax: { x: size.x, y: 0 } });
           write({ ...vp, center, size });
+          // One chart has one size, so it changes where it stands on every other sheet too.
+          for (const other of docs().placementsByView.get(view.id) ?? []) {
+            if (other.id === vp.id) continue;
+            reader.find(other.id);
+            write({ ...other, size });
+            authored.push({ elementId: other.id, field: F.size, value: size });
+          }
           authored.push({ elementId: view.id, field: F.prop("chart"), value: canonicalJson(props.chart) }, { elementId: vp.id, field: F.center, value: center }, { elementId: vp.id, field: F.size, value: size });
           break;
         }
@@ -2630,7 +2664,9 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         const vp = live(reader, command.viewportId, "viewport", "The viewport");
         write({ ...vp, deleted: true });
         authored.push({ elementId: vp.id, field: F.deleted, value: "true" });
-        unplace(vp.viewId);
+        // It stays listed on the other sheets it is on.
+        const kept = new Set((docs().placementsByView.get(vp.viewId) ?? []).flatMap((p) => (p.id === vp.id ? [] : [p.sheetId])));
+        unplace(vp.viewId, kept);
         break;
       }
       case "add_drawing_item": {
@@ -2896,25 +2932,23 @@ function nextCopyName(index: DocumentIndex, original: string): string {
   return `${original} Copy ${Date.now()}`;
 }
 
-/** Cross-element rules after the change: one sheet per view, viewports and drawing items on live owners. Reads only what changed plus the head's index. */
+/** Cross-element rules after the change: a view once on a sheet, and on one sheet unless its type may be on several; viewports and drawing items on live owners. Reads only what changed plus the head's index. */
 function documentIssue(base: ModelState, after: ModelState, touched: readonly ElementId[]): ExecuteResult | null {
   // Only a placed viewport can put a view on two sheets; skip the index otherwise.
   const viewportTouched = touched.some((id) => after.elements[id]?.kind === "viewport");
-  const viewportByView = new Map(viewportTouched ? documentIndex(base).viewportByView : []);
-  for (const elementId of touched) {
-    const el = after.elements[elementId];
-    if (el?.kind !== "viewport") continue;
-    for (const [viewId, vp] of viewportByView) if (vp.id === el.id) viewportByView.delete(viewId);
-  }
+  const before = viewportTouched ? documentIndex(base).placementsByView : null;
+  const changed = new Set<string>(touched);
+  const added = new Map<string, Viewport[]>();
   for (const elementId of touched) {
     const el = after.elements[elementId];
     if (el?.kind !== "viewport" || el.deleted) continue;
-    const other = viewportByView.get(el.viewId);
-    if (other && other.id !== el.id) {
-      const view = after.elements[el.viewId];
-      return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" is already on another sheet.`, [el.id], "in_use");
-    }
-    viewportByView.set(el.viewId, el);
+    const others = [...(before?.get(el.viewId) ?? []).filter((vp) => !changed.has(vp.id)), ...(added.get(el.viewId) ?? [])];
+    const view = after.elements[el.viewId];
+    const several = view?.kind === "view" && MAY_BE_ON_SEVERAL_SHEETS[view.viewType];
+    const clash = others.find((vp) => vp.sheetId === el.sheetId) ?? (several ? undefined : others[0]);
+    if (clash) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" is already on ${clash.sheetId === el.sheetId ? "that" : "another"} sheet.`, [el.id], "in_use");
+    if (others.length > 0 && !peersReadStoredFeature(VIEW_PLACEMENTS_FEATURE)) return refusal(`View "${view?.kind === "view" ? view.name : el.viewId}" can't go on a second sheet yet: the model server, or another page open on this model, is an older version. Try again once it is updated.`, [el.id], "in_use");
+    pushTo(added, el.viewId, el);
   }
   for (const elementId of touched) {
     const el = after.elements[elementId];

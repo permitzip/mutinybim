@@ -33,6 +33,27 @@ import type { TitleBlockRow } from "./drawing/title-block-definition";
 
 export type ViewType = "floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "schedule" | "detail" | "profile" | "chart";
 
+/**
+ * Whether a view of each type may be on several sheets at once. A drawing that
+ * callouts and section marks refer to may not: its number and sheet would no
+ * longer be one answer. Before a type is turned on, check what reads
+ * `viewPlacement` for it.
+ */
+export const MAY_BE_ON_SEVERAL_SHEETS: Readonly<Record<ViewType, boolean>> = {
+  floor_plan: false,
+  ceiling_plan: false,
+  section: false,
+  elevation: false,
+  three_d: false,
+  detail: false,
+  profile: false,
+  schedule: false,
+  chart: true,
+};
+
+/** Peers that keep a view's placement on each of several sheets. */
+export const VIEW_PLACEMENTS_FEATURE = "views:placements";
+
 /** Peers that store and render station-elevation profile views with differential horizontal/vertical scales. */
 export const VIEW_PROFILE_FEATURE = "views:profile";
 
@@ -856,7 +877,7 @@ export interface SheetProps {
   readonly sortOrder?: number;
 }
 
-/** A view placed on a sheet at a scale. One view sits on at most one sheet. */
+/** A view placed on a sheet at a scale: at most once on a sheet, and on one sheet unless its type says otherwise (`MAY_BE_ON_SEVERAL_SHEETS`). */
 export interface Viewport {
   readonly id: ElementId;
   readonly version: number;

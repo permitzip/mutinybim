@@ -6627,8 +6627,8 @@ function DeleteViewConfirm({ view, model, onCancel, onDelete }: { view: ViewElem
   const placedOn = useMemo(() => {
     if (!model) return null
     const index = documentIndex(model)
-    const vp = index.viewportByView.get(view.id)
-    return vp ? index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet' : null
+    const numbers = (index.placementsByView.get(view.id) ?? []).map((vp) => index.sheets.find((s) => s.id === vp.sheetId)?.number ?? 'a sheet')
+    return numbers.length > 0 ? numbers.join(', ') : null
   }, [model, view.id])
   return (
     <DeleteDialog

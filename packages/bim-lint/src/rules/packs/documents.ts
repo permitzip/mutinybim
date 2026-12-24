@@ -2,6 +2,7 @@ import {
   annotation3dState,
   buildSheetSceneFor,
   documentIndex,
+  viewPlacement,
   evaluateSchedule,
   linkedDetailStaleness,
   normalizeLevelName,
@@ -133,7 +134,7 @@ export const documentRules: readonly RuleDef[] = [
     // missing definition, on the other hand, needs a visible failure.
     documentTarget: (model, el) => el.kind === "view" && !el.deleted && el.viewType === "schedule"
       && !el.props?.formSchedule && el.props?.scheduleV2?.presentation?.kind !== "form"
-      && documentIndex(model).viewportByView.has(el.id),
+      && viewPlacement(documentIndex(model), el.id) !== undefined,
     run: (ctx, el) => {
       if (el.kind !== "view") return;
       let placeholder: string | null;
