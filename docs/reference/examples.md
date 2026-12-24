@@ -6153,6 +6153,38 @@ export default defineScript({
 });
 ```
 
+## Assigned door type
+
+Places a door type tag on a plan and reads the same type from the door schedule.
+
+Run it: `npm run example -- door-type-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-type-tag.ts`](../../packages/bim-script/examples/door-type-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// The type on the plan follows the same assignment as the schedule.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const pt = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(16, 0)], thickness: units.in(6), height: units.ft(9) });
+    const door = building.door(ctx, { wall: wall.element(1), along: units.ft(8), width: units.in(36), mark: "EX-467" });
+    building.setType(ctx, door, "architecture.type.door_single_flush_3070");
+    const plan = documents.planView(ctx, { name: "Door type plan", level: "Level 1", scale: 48 });
+    const tag = documents.tag(ctx, { view: plan, element: door, fields: ["mark", "type"], at: pt(8, 4), leader: true });
+    const schedule = documents.schedule(ctx, { name: "Tagged doors", classes: ["arch.door"], columns: ["mark", "type"] });
+    const row = documents.scheduleRows(ctx, schedule).rows.find(r => r.element === door);
+    ctx.report("Door type", { door, tag, schedule, assigned: row?.cells.type });
+    ctx.note({ publicNote: "Show the assigned door type on both the plan and schedule." });
+    ctx.label("Tag and schedule a sample door");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -6193,7 +6225,7 @@ Run it: `npm run example -- fixture-count-review`, or paste it to an assistant c
 // SPDX-License-Identifier: Apache-2.0
 // Compare the modelled plumbing fixtures with the counts a fixture table requires for an occupant load.
 // The table below is synthetic: replace its rows and source with the ones your code official accepts.
-// The kit ships no code table. Needs a licensed reviewer before a result is relied on.
+// The kit ships no code table. Check the table and the result before relying on them.
 import { building, defineScript, equipment, plumbing, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -11506,8 +11538,8 @@ Run it: `npm run example -- utility-demand-letter`, or paste it to an assistant 
  *
  * Every rate is a default with its citation: give `sewerRates`, `meterSchedule`
  * or `peakFactor` to use the serving utility's own, which govern. The table on
- * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: a licensed engineer
- * reviews it before it goes to a utility.
+ * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: check it
+ * before it goes to a utility.
  *
  * The templates' fixture units are illustrative: use the firm's adopted
  * private-use values (the code's table, IPC Table E103.3(2), is not in the
@@ -11551,7 +11583,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Utility demand summary for a service-availability letter");
-    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; a licensed engineer reviews it before it is sent." });
+    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; check it before it is sent." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     building.loadTemplate(ctx, unitTemplate("P801-1BR", "P-801 One bedroom", 1));
@@ -14937,7 +14969,7 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * and deflection and each footing's load, the same numbers the beam, column
  * and footing fields show. A member with no counted load reports null, not a
  * zero nobody calculated. One service-level case (dead + live + equipment,
- * unfactored): a licensed engineer checks it before anyone relies on it.
+ * unfactored): check it before relying on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
  * Beam Schedule shows the same deflections); it changes nothing.
@@ -15410,7 +15442,7 @@ Run it: `npm run example -- envelope-code-check-1a`, or paste it to an assistant
  * (`climateZone: "1A"`): without it the site's own zone is used, estimated from
  * its latitude/longitude with a warning when the site does not set one.
  *
- * The IECC values are for review by a licensed professional against the
+ * Check the IECC values against the
  * edition and amendments the authority having jurisdiction adopted.
  *
  * Run it: `npm run example -- envelope-code-check-1a`.
@@ -17384,7 +17416,7 @@ Run it: `npm run example -- concrete-foundation-design`, or paste it to an assis
  * Loads are service dead and live; each calc factors them (the larger of
  * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
  * allowable bearing pressure is the geotechnical report's number: 4,000 psf
- * here is an assumption for the example. A licensed engineer reviews any
+ * here is an assumption for the example. Check any
  * result before it is used.
  *
  * Set showcase to true on the Showcase model to check pad footing F2B with
@@ -17417,7 +17449,7 @@ export default defineScript({
         largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
         values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
         errors,
-        // A passing ratio still needs the engineer's review and the limits of the method.
+        // A passing ratio still rests on the inputs and the limits of the method.
         notices: r.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
       };
     };
@@ -17476,7 +17508,7 @@ export default defineScript({
 
 ## Wood header size check (NDS 2018)
 
-Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.
 
 Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
 
@@ -17490,7 +17522,7 @@ Run it: `npm run example -- wood-header-check`, or paste it to an assistant conn
  * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
  * Fc-perp, E, Emin and CF with the values for your species and grade, and say
  * where they come from: the calc has no built-in table and refuses if one is
- * missing. A licensed engineer must review any result before it is used.
+ * missing. Check any result before it is used.
  *
  * Run it: `npm run example -- wood-header-check`.
  */
@@ -17523,7 +17555,7 @@ const HEADER = {
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
-  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values." },
   parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
   run(ctx, { span_ft }) {
     const tried = DEPTHS.map((size) => {
@@ -19710,7 +19742,7 @@ Run it: `npm run example -- rtu-real-performance`, or paste it to an assistant c
  * The humidity targets are parameters: change them and run again.
  *
  * Every number for the unit is synthetic. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow.
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
@@ -20032,8 +20064,8 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  * `energy-code-option-missing` warns about it too, once the project records its
  * energy code and the site states its climate zone.
  *
- * Every number is synthetic. For review by a licensed professional against the
- * locally adopted, amended code.
+ * Every number is synthetic. Check a real result against the locally adopted,
+ * amended code.
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
@@ -20139,8 +20171,7 @@ Run it: `npm run example -- energy-code-local-amendment`, or paste it to an assi
  * rule `energy-code-option-missing` follows the same record.
  *
  * The city, its amendments and the unit are made up. Transcribe real ones from
- * the adopted text, say where you read them in `source`, and have a licensed
- * professional review the result.
+ * the adopted text, and say where you read them in `source`.
  *
  * Run it: `npm run example -- energy-code-local-amendment`.
  */
@@ -20247,7 +20278,6 @@ Run it: `npm run example -- co2-outdoor-air-control`, or paste it to an assistan
  * EnergyPlus carries CO2 and one other contaminant in a run. Give the other one
  * its source rate, outdoor level and limit from a test report or a named
  * standard. There is no built-in rate. Every number for the unit is synthetic.
- * Needs licensed review.
  *
  * Run it: `npm run example -- co2-outdoor-air-control`.
  */
@@ -20373,8 +20403,7 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
- * it from the light's data. Every number for the unit is synthetic. Needs
- * licensed review.
+ * it from the light's data. Every number for the unit is synthetic.
  *
  * Run it: `npm run example -- return-plenum`.
  */
@@ -26856,7 +26885,7 @@ export default defineScript({
 
 ## Prestressed double tee check
 
-A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.
+A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.
 
 Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/prestressed-double-tee.ts`](../../packages/bim-script/examples/prestressed-double-tee.ts).
 
@@ -26866,7 +26895,7 @@ Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant
 // stresses at transfer and service, φMn against Mu, 1.2 Mcr, shear at h/2, camber and live deflection.
 // The section properties are an idealised 12DT34 (not the PCI table): a precast section catalogue is
 // issue #1209. The live calc block on S-502 reads the span from the tee it names as its subject.
-// Needs licensed review: a licensed structural engineer has not reviewed this method.
+// A design aid: check the loads, the inputs and the result before relying on it.
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /** The member and its loads in the calc's own inputs (plain numbers, unit in the name). */
@@ -27112,7 +27141,7 @@ Run it: `npm run example -- sequence-of-operation`, or paste it to an assistant 
  * - the live sheets BA-102 and BA-103.
  *
  * Every value here is made up for the example. The words are a start for the
- * engineer to edit, and the result needs licensed review.
+ * engineer to edit.
  *
  * Run it: `npm run example -- sequence-of-operation`.
  */
@@ -27248,7 +27277,7 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * - both put right with `controls.addPoints` and `controls.setPoint`;
  * - sheet BA-107, which prints the modes and settings live.
  *
- * Every number is made up for the example. Needs licensed review.
+ * Every number is made up for the example.
  *
  * Run it: `npm run example -- unit-operating-model`.
  */
@@ -27371,7 +27400,7 @@ Run it: `npm run example -- published-cooling-tables`, or paste it to an assista
  * operation. The EnergyPlus model reads it from there.
  *
  * Every number for the unit is made up. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow. Compare the numbers with the maker's own table.
  *
  * Run it: `npm run example -- published-cooling-tables`.
  */
@@ -27500,7 +27529,7 @@ export default defineScript({
 
 ## Path of travel from every seat of a full dining room
 
-A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.
+A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.
 
 Run it: `npm run example -- path-of-travel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/path-of-travel.ts`](../../packages/bim-script/examples/path-of-travel.ts).
 
@@ -27526,7 +27555,7 @@ Run it: `npm run example -- path-of-travel`, or paste it to an assistant connect
  * Each route is checked exactly: every straight piece keeps 18 in. clear of
  * everything, or 16 in. inside a doorway. A "not_found" seat is one the search
  * could not route at its grid step, which is not a proof that no route exists.
- * This is a layout check, not a code determination: it needs licensed review.
+ * This is a layout check, not a code determination.
  *
  * The plan with the full room's routes goes on sheet A-901.
  *
