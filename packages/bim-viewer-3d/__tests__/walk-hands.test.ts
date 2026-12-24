@@ -267,6 +267,58 @@ test("a driver's sleeves stay low while the wheel they hold goes round, and thei
   }
 });
 
+test.each([["square", 0, 60], ["at a slant", 60, 0]])("a hand that held %s lets go that way, however what it held turns", (_, before, after) => {
+  const { hands, camera, step, bone } = rig();
+  camera.rotation.x = -0.62;
+  camera.updateMatrixWorld();
+  // The left of a wheel lying flat. Turned 60 degrees to the left, the wrist can't make it square.
+  const wheel = new THREE.Object3D();
+  wheel.position.set(0, EYE - 0.53, -0.57);
+  const turnTo = (deg: number) => { wheel.rotation.y = THREE.MathUtils.degToRad(deg); };
+  const held: HandHold = { grip: { kind: "bar", at: v(-0.107, 0, -0.107), out: v(0, 0.89, 0.45).normalize(), along: v(0.71, 0, -0.71).normalize(), radius: 0.014 }, frame: wheel, seconds: Infinity };
+  /** How far off square it lies. */
+  const off = () => {
+    wheel.updateMatrixWorld();
+    const across = new THREE.Vector3().setFromMatrixColumn(bone(-1, PALM), 0).normalize();
+    return THREE.MathUtils.radToDeg(Math.acos(Math.min(1, Math.abs(across.dot(held.grip.along.clone().transformDirection(wheel.matrixWorld))))));
+  };
+  turnTo(before);
+  step(1, () => hands.keep([held, null], camera));
+  const holding = off();
+  if (before === 0) expect(holding).toBeLessThan(8);
+  else expect(holding).toBeGreaterThan(15);
+  hands.keep([null, null], camera);
+  turnTo(after);
+  // It is still on it for the first moment of letting go.
+  step(0.03);
+  expect(off()).toBeCloseTo(holding, 3);
+});
+
+test.each([
+  ["rung to rung", v(1, 0, 0), 0.13],
+  ["up a pole", v(0, 1, 0), 0],
+  ["up a net's strands", v(0, 1, 0), 0.2],
+] as const)("hands that hang from what they hold stay square across it, %s, wherever the climber looks", (_, along, x) => {
+  for (const pitch of [-0.6, 0, 0.5]) {
+    const { hands, camera, step, bone } = rig();
+    camera.rotation.x = pitch;
+    camera.updateMatrixWorld();
+    const next = (side: number, y: number): HandHold => ({ ...hold("bar", v(side * x, y, -0.4), { along, out: v(0, 0, 1), radius: 0.013 }, Infinity), contact: 0.13, hanging: true });
+    const held: [HandHold, HandHold] = [next(-1, EYE + 0.12), next(1, EYE + 0.42)];
+    step(1, () => hands.keep(held, camera));
+    // The body goes up, and each hand in turn leaves its hold for one further up.
+    for (let i = 0; i < 200; i++) {
+      for (const [hand, side] of [[0, -1], [1, 1]] as const) {
+        const { position } = held[hand].frame;
+        position.y -= 0.0125;
+        if (position.y < EYE - 0.34) held[hand] = next(side, position.y + 0.6);
+      }
+      step(0.01, () => hands.keep(held, camera));
+      for (const side of [-1, 1]) expect(Math.abs(new THREE.Vector3().setFromMatrixColumn(bone(side, PALM), 0).normalize().dot(along))).toBeGreaterThan(0.9999);
+    }
+  }
+});
+
 test.each([
   ["a rung", "bar", v(0.17, 1.3, -0.5), v(1, 0, 0), v(0, 0, 1), 0],
   ["a rung overhead", "bar", v(0.17, 1.9, -0.5), v(1, 0, 0), v(0, 0, 1), 0.3],
@@ -401,6 +453,29 @@ test("the sleeve bends at the elbow and never wrings, whichever way the hand is 
       const bend = column(fore, 1).angleTo(column(upper, 1));
       expect(column(fore, 0).angleTo(column(upper, 0))).toBeLessThanOrEqual(bend + 1e-4);
     }
+  }
+});
+
+test("a sleeve never comes so near the eye that the view cuts it open", () => {
+  const camera = new THREE.PerspectiveCamera(45, 1.6, 0.15);
+  camera.updateMatrixWorld();
+  const seen = new THREE.Frustum().setFromProjectionMatrix(new THREE.PerspectiveCamera(45, 1.6, 0.01).projectionMatrix);
+  for (const y of [-0.3, -0.1, 0, 0.1, 0.2, 0.3, 0.42]) for (const along of [v(0, 1, 0), v(1, 0, 0)]) {
+    const scene = new THREE.Scene();
+    const hands = new WalkHands(scene, undefined, () => false);
+    // As near as a climber hangs.
+    hands.take({ grip: { kind: "bar", at: v(along.x * 0.13, y, -0.37), out: v(0, 0, 1), along, radius: 0.022 }, frame: new THREE.Object3D(), seconds: 3 }, camera);
+    for (let i = 0; i < 30; i++) hands.step(camera, 0.02, false);
+    const mesh = scene.getObjectByProperty("type", "SkinnedMesh") as THREE.SkinnedMesh;
+    mesh.skeleton.update();
+    const point = v(0, 0, 0);
+    let nearest = Infinity;
+    for (let i = 0; i < mesh.geometry.getAttribute("position").count; i += 7) {
+      mesh.getVertexPosition(i, point);
+      if (seen.containsPoint(point)) nearest = Math.min(nearest, -point.z);
+    }
+    expect(nearest).toBeGreaterThan(0.15);
+    hands.dispose();
   }
 });
 

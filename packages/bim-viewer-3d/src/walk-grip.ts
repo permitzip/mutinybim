@@ -40,6 +40,10 @@ export interface HandHold {
   readonly frame: THREE.Object3D;
   /** How long after the walker acted it goes on moving (s). The hand lets go then, or sooner when it is carried out of reach. */
   readonly seconds: number;
+  /** How long the hand takes to get there (s). Absent: as long as a use takes. */
+  readonly contact?: number;
+  /** They hang from it, so the hand stays square across it however the arm comes. */
+  readonly hanging?: boolean;
 }
 
 /** What the left and the right hand hold on to for as long as this stays the same: a wheel, two rungs. Their `seconds` is Infinity. */
@@ -257,8 +261,13 @@ function shape(kind: HandShapeKind, r: number, slope = 0, start: HandPose = OPEN
         wrap(finger, closed, 4 * i, centre.y + slope * finger.at[0], centre.z, r, Math.hypot(1, slope));
       });
       const bar = { a: new THREE.Vector3(-0.2, centre.y - 0.2 * slope, centre.z), b: new THREE.Vector3(0.2, centre.y + 0.2 * slope, centre.z), radius: r };
-      const reach = r + THUMB.radii[3];
-      placeThumb(closed, new THREE.Vector3(-0.046, centre.y - 0.046 * slope - 0.4 * reach, centre.z - 0.92 * reach), [bar, ...fingerSolids(closed, [0, 1])]);
+      // The thumb goes round the other way and shuts over the ends of the first two fingers.
+      const fingers = fingerSolids(closed, [0, 1]);
+      const over = fingers[2]?.b.clone().setX(0) ?? centre.clone();
+      const from = new THREE.Vector3(0, centre.y, centre.z);
+      const goal = over.add(over.clone().sub(from).setLength(FINGERS[0].radii[3] + THUMB.radii[3])).setX(-0.024);
+      goal.y -= 0.024 * slope;
+      placeThumb(closed, goal, [bar, ...fingers]);
       return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "hook": {
@@ -421,12 +430,13 @@ const SLANT_HELPS = 0.85;
 const turnBack = new THREE.Quaternion();
 
 /**
- * Turn a seated hand about its own palm toward the `forearm` behind it, by as
- * much as the wrist can't bend. So the elbow hangs where it would, and doesn't
- * swing up beside the eye. Answers how far, as a share of the most a hand does,
- * more than 0 counterclockwise seen from its back. 0 when the wrist can make it.
+ * How far a seated hand lies across what it holds, toward the `forearm` behind
+ * it: by as much as the wrist can't bend. So the elbow hangs where it would,
+ * and doesn't swing up beside the eye. It is a share of the most a hand does,
+ * more than 0 counterclockwise seen from its back, and 0 when the wrist can
+ * make it.
  */
-export function slant(turn: THREE.Quaternion, kind: HandShapeKind, forearm: THREE.Vector3, wristBend: number): number {
+export function slantFor(turn: THREE.Quaternion, kind: HandShapeKind, forearm: THREE.Vector3, wristBend: number): number {
   if (!SLANTS.has(kind)) return 0;
   arm.copy(forearm).applyQuaternion(turnBack.copy(turn).invert());
   // In the hand's own axes: the fingers are along y, and it turns about z.
@@ -436,7 +446,10 @@ export function slant(turn: THREE.Quaternion, kind: HandShapeKind, forearm: THRE
   // An arm that comes square at the palm is no nearer for a slant, so there it fades out.
   const helps = THREE.MathUtils.smoothstep(level, within, SLANT_HELPS);
   const by = helps * Math.min(Math.abs(off) - Math.acos(Math.min(1, within / Math.max(level, 1e-6))), MAX_SLANT);
-  if (by <= 0) return 0;
-  turn.multiply(turnBack.setFromAxisAngle(PALM_OUT, Math.sign(off) * by));
-  return (Math.sign(off) * by) / MAX_SLANT;
+  return by <= 0 ? 0 : (Math.sign(off) * by) / MAX_SLANT;
+}
+
+/** Turn a seated hand about its own palm by such a share. */
+export function slantBy(turn: THREE.Quaternion, share: number): void {
+  turn.multiply(turnBack.setFromAxisAngle(PALM_OUT, share * MAX_SLANT));
 }

@@ -21,6 +21,7 @@
     "./host": "./src/host/index.ts",
     "./host/context": "./src/host/context.tsx",
     "./host/local": "./src/host/local.ts",
+    "./host/project-picture": "./src/host/project-picture.ts",
     "./host/unavailable": "./src/host/unavailable.ts",
     "./client-only": "./src/client-only.tsx",
     "./assets/pdf-worker": "./src/assets/pdf-worker.ts",
