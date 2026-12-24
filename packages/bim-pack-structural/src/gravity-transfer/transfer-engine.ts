@@ -151,9 +151,25 @@ export interface HeaderResult {
   readonly reactions: readonly [CaseForces, CaseForces];
 }
 
+/** Where a load passed down out of a wall: under itself, or at an opening's jamb when it landed over the opening. */
+export interface WallPass {
+  readonly wallId: string;
+  /** Along the wall from its `a`, mm. */
+  readonly station: number;
+}
+
+/** A load leaving a wall's base, and every wall it came down through before, highest first. */
+export interface WallLeaving {
+  readonly station: number;
+  readonly load: CaseForces;
+  readonly through: readonly WallPass[];
+}
+
 export interface WallResult {
   readonly id: string;
   readonly label: string;
+  /** What it received, where it leaves: the header reactions at the jambs, the rest straight down. Adds up to `received`. */
+  readonly leaving: readonly WallLeaving[];
   readonly received: CaseForces;
   readonly pointLoads: readonly PointLoadIn[];
   readonly headers: readonly HeaderResult[];
@@ -249,6 +265,8 @@ interface Packet {
   /** Concentrated where it lands: a girder's, header's or ridge beam's reaction, a post's load, or a jamb's. */
   readonly concentrated: boolean;
   readonly hops: number;
+  /** The walls it came down through, highest first: a load passed on by a wall, floor member or post keeps them. */
+  readonly through: readonly WallPass[];
 }
 
 /** More hops than this is a loop in the supports (A on B on A). */
@@ -276,6 +294,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
   const spanR = new Map<string, { a: CaseForces; b: CaseForces }>();
   const wallIn = new Map<string, PointLoadIn[]>();
   const wallReceived = new Map<string, CaseForces>();
+  const wallLeaving = new Map<string, WallLeaving[]>();
   const headers = new Map<string, Map<string, { label: string; spanMm: number; loads: PointLoadIn[]; r0: CaseForces; r1: CaseForces }>>();
   const postLoad = new Map<string, CaseForces>();
   const terminal = { foundation: new Map<string, { load: CaseForces; from: Set<string> }>(), handoff: new Map<string, { load: CaseForces; from: Set<string> }>() };
@@ -319,14 +338,14 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
     const r = spanR.get(n.id) as { a: CaseForces; b: CaseForces };
     r.a = addForces(r.a, toA);
     r.b = addForces(r.b, toB);
-    send(n, 0, toA, 0);
-    send(n, 1, toB, 0);
+    send(n, 0, toA, 0, []);
+    send(n, 1, toB, 0, []);
   }
 
-  function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number) {
+  function send(n: SpanNode, end: 0 | 1, load: CaseForces, hops: number, through: readonly WallPass[]) {
     const to = n.allToA && end === 1 ? n.supports[0] : n.supports[end];
     const at = end === 0 ? n.a : n.b;
-    push({ to, from: n.id, at, z: n.baseZ, load, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1 });
+    push({ to, from: n.id, at, z: n.baseZ, load, via: n.allToA ? "ridge_board" : n.vias[end], concentrated: !!n.concentrated, hops: hops + 1, through });
   }
 
   const order = (p: Packet) => {
@@ -410,15 +429,15 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
     const r = spanR.get(n.id) as { a: CaseForces; b: CaseForces };
     if (n.allToA || length < 1e-9) {
       r.a = addForces(r.a, p.load);
-      send(n, 0, p.load, p.hops);
+      send(n, 0, p.load, p.hops, p.through);
       return;
     }
     const toB = scaleForces(p.load, station / length);
     const toA = scaleForces(p.load, 1 - station / length);
     r.a = addForces(r.a, toA);
     r.b = addForces(r.b, toB);
-    send(n, 0, toA, p.hops);
-    send(n, 1, toB, p.hops);
+    send(n, 0, toA, p.hops, p.through);
+    send(n, 1, toB, p.hops, p.through);
   }
 
   function landOnWall(n: WallNode, p: Packet) {
@@ -451,22 +470,28 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
         find(`over:${n.id}:${opening.id}:${p.from}`, { code: "concentrated-over-opening", severity: "warning", ids: [n.id, opening.id, p.from], at: p.at, z: p.z, message: `${labelOf(p.from)} puts a concentrated load over opening ${opening.label} in wall ${n.label}: its header must be designed for the point load, or a post added. Not checked here.` });
         propose(`header:${n.id}:${opening.id}`, { kind: "header", in: n.id, at: p.at, z: n.baseZ, load: p.load, reason: `design the header over ${opening.label} for the point load from ${labelOf(p.from)}, or add a post` });
       }
-      down(n, lerp(n.a, n.b, length > 0 ? opening.u0 / length : 0), r0, p, true, "header");
-      down(n, lerp(n.a, n.b, length > 0 ? opening.u1 / length : 0), r1, p, true, "header");
+      down(n, lerp(n.a, n.b, length > 0 ? opening.u0 / length : 0), r0, p, true, "header", leave(n, opening.u0, r0, p));
+      down(n, lerp(n.a, n.b, length > 0 ? opening.u1 / length : 0), r1, p, true, "header", leave(n, opening.u1, r1, p));
       return;
     }
-    down(n, lerp(n.a, n.b, length > 0 ? station / length : 0), p.load, p, p.concentrated && fromNode?.kind !== "wall", "bearing");
+    down(n, lerp(n.a, n.b, length > 0 ? station / length : 0), p.load, p, p.concentrated && fromNode?.kind !== "wall", "bearing", leave(n, station, p.load, p));
+  }
+
+  /** Record a load leaving a wall at `station`, and give back the walls it has now come through. */
+  function leave(n: WallNode, station: number, load: CaseForces, p: Packet): readonly WallPass[] {
+    (wallLeaving.get(n.id) ?? wallLeaving.set(n.id, []).get(n.id) as WallLeaving[]).push({ station, load, through: p.through });
+    return [...p.through, { wallId: n.id, station }];
   }
 
   function landOnPost(n: PostNode, p: Packet) {
     postLoad.set(n.id, addForces(postLoad.get(n.id) ?? NO_FORCE, p.load));
-    down(n, n.at, p.load, p, true, "post");
+    down(n, n.at, p.load, p, true, "post", p.through);
   }
 
-  function down(n: WallNode | PostNode, at: Vec2, load: CaseForces, p: Packet, concentrated: boolean, via: TransferVia) {
+  function down(n: WallNode | PostNode, at: Vec2, load: CaseForces, p: Packet, concentrated: boolean, via: TransferVia, through: readonly WallPass[]) {
     const shares = graph.below(n, at);
     if (shares.length === 0) {
-      push({ to: { kind: "missing", why: "nothing is under it" }, from: n.id, at, z: n.baseZ, load, via, concentrated, hops: p.hops + 1 });
+      push({ to: { kind: "missing", why: "nothing is under it" }, from: n.id, at, z: n.baseZ, load, via, concentrated, hops: p.hops + 1, through });
       return;
     }
     for (const sh of shares) {
@@ -480,7 +505,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
         find(`postonspan:${n.id}`, { code: "post-on-span", severity: "warning", ids: [n.id, below.id], at, z: n.baseZ, message: `Post ${n.label} stands on ${below.label} between its supports: a concentrated load on a floor member. Carry the post down to a wall, beam or footing (blocking under it), or design ${below.label} for it.` });
         propose(`post:${n.id}`, { kind: "post", in: below.id, at, z: n.baseZ, load: part, reason: `carry post ${n.label} down through the floor to a support` });
       }
-      push({ to: target, from: n.id, at, z: n.baseZ, load: part, via: sh.via, concentrated, hops: p.hops + 1 });
+      push({ to: target, from: n.id, at, z: n.baseZ, load: part, via: sh.via, concentrated, hops: p.hops + 1, through });
     }
   }
 
@@ -502,7 +527,7 @@ export function solveTransfer(graph: TransferGraph, fmt: TransferFormat): Transf
       spans.push({ id: n.id, label: n.label, setId: n.setId, role: n.role, spanMm: length, applied: n.ownLoad, uniform: length > 0 ? scaleForces(n.ownLoad, 1 / length) : NO_FORCE, pointLoads: spanIn.get(n.id) ?? [], reactionA: r.a, reactionB: r.b, supports: n.supports });
     } else if (n.kind === "wall") {
       const hs = [...(headers.get(n.id) ?? new Map<string, { label: string; spanMm: number; loads: PointLoadIn[]; r0: CaseForces; r1: CaseForces }>())].map(([openingId, h]): HeaderResult => ({ openingId, label: h.label, spanMm: h.spanMm, pointLoads: h.loads, reactions: [h.r0, h.r1] }));
-      walls.push({ id: n.id, label: n.label, received: wallReceived.get(n.id) ?? NO_FORCE, pointLoads: wallIn.get(n.id) ?? [], headers: hs });
+      walls.push({ id: n.id, label: n.label, received: wallReceived.get(n.id) ?? NO_FORCE, leaving: wallLeaving.get(n.id) ?? [], pointLoads: wallIn.get(n.id) ?? [], headers: hs });
     } else {
       posts.push({ id: n.id, label: n.label, load: postLoad.get(n.id) ?? NO_FORCE, from: [] });
     }

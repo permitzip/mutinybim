@@ -80,7 +80,8 @@ describe("Showcase S-612: lateral load path", () => {
     const h = long.heightMm / FT;
     const t = (2500 * h - 0.6 * 12 * h * 19 * (19 / 2 - 0.25)) / (19 - 0.5);
     expect(lb(d.tension)).toBeCloseTo(t, 0);
-    expect(lb(d.compression)).toBeCloseTo((2500 * h) / 18.5, 0);
+    // The far chord takes the overturning and its half of the factored dead load.
+    expect(lb(d.compression)).toBeCloseTo((2500 * h) / 18.5 + (0.6 * 12 * h * 19) / 2, 0);
   });
 
   it("stacks the upper chords down: four land mid-wall below and need a post and tie, none lands on nothing", () => {

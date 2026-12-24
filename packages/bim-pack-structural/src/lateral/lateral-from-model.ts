@@ -4,10 +4,11 @@ import { resolveStructuralEdition } from "@permitzip/bim-pack/runtime";
 import { frameSupportsOf } from "../frame";
 import { structuralLoadingStandardOfRecord, type StructuralLoadingStandardRead } from "../governing-loading-standard";
 import { gravityTransferOf } from "../gravity-transfer/transfer-from-model";
+import type { WallLeaving } from "../gravity-transfer/transfer-engine";
 import { isGravityTransfer } from "../gravity-transfer/transfer-settings";
 import { foundationsUnder } from "../load-path";
 import { openingsOf } from "../wood-framing/wall-framing-from-model";
-import { LB_N, PLF_N_PER_MM, PSF_N_PER_MM2, segmentOverturning } from "./lateral-demand";
+import { LB_N, PLF_N_PER_MM, PSF_N_PER_MM2, segmentDead, segmentOverturning, type SegmentDead } from "./lateral-demand";
 import { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSpan, type PointLoad, type StoryLine } from "./lateral-engine";
 import { alongOf, extentAlong, fullHeightPieces, perpOf, perpRange, type DiaphragmShape, type LateralDirection } from "./lateral-geometry";
 import { isLateralSystem, LATERAL_SYSTEM_CLASS, readLateralSettings, type LateralSettings, type LateralWallType } from "./lateral-settings";
@@ -35,13 +36,26 @@ import { isLateralSystem, LATERAL_SYSTEM_CLASS, readLateralSettings, type Latera
  *   construction is assumed along a line; a line mixing types is reported).
  * - A rigid diaphragm's lines are springs as stiff as their counted length:
  *   an assumption the engineer elects with `rigid`.
- * - A line stands on the listed diaphragm whose level is at its walls' base
- *   (within the floor zone): its shear is a load on that diaphragm, where the
- *   line is. A line standing on no listed diaphragm hands its shear to the
- *   footings under its segments; with no footing under a segment, that shear
- *   reaches nothing.
+ * - A segment holds up its line's diaphragm only where it is under it in plan.
+ *   One wholly past the diaphragm's edge, or under a hole, is not counted: it
+ *   would need a drag strut the model doesn't show, and its share goes to the
+ *   line's other segments. One partly under it is counted whole (its own top
+ *   plate drags the force along it) and the length past the edge is reported.
+ *   With none under it, the line takes nothing from that diaphragm.
+ * - Each segment's base stands on the listed diaphragm at its level (within
+ *   the floor zone) where it is over it: its shear is a load on that
+ *   diaphragm, where the line is. Where it is not over one, its shear goes to
+ *   the footing under it; a segment partly over each splits by length (the
+ *   sill's shear is even along it). With neither, that shear reaches nothing.
+ * - A segment's dead load is its stated wall weight and the gravity transfer's
+ *   dead load that leaves the wall within it, each where it leaves (a load
+ *   over an opening at the opening's jambs). Its chords carry the factored
+ *   dead load with the overturning, so a load a counted segment above has
+ *   taken comes down in the chords and is not taken again below: each load is
+ *   counted once. A load above in a piece that is not counted comes down as
+ *   the transfer carries it.
  * - Each segment end's chord force goes down: to the end of a segment of the
- *   storey below within 150 mm (added to its own), else through a wall below
+ *   storey below within 150 mm, the nearest (added to its own), else through a wall below
  *   (a post and a tie are needed in it; reported), else to the footing under
  *   it, else to nothing (a discontinuity).
  * - Force cases are each direction's wind and seismic as stated; a rigid
@@ -87,8 +101,15 @@ export interface LateralSegment {
   readonly aspect: number;
   readonly counted: boolean;
   readonly why: string | null;
-  /** Dead line load on it, N/mm, unfactored: from the gravity transfer and the type's wall dead load. */
-  readonly deadLine: number;
+  /** Its dead load, unfactored: its stated wall weight, and the gravity transfer's dead load no segment above has taken. */
+  readonly dead: SegmentDead;
+  /** What its base shear goes to, by share of its length (shares add to 1); empty when it is not counted. */
+  readonly base: readonly SegmentBase[];
+}
+
+export interface SegmentBase {
+  readonly share: number;
+  readonly on: { readonly kind: "diaphragm"; readonly id: string } | { readonly kind: "foundation"; readonly at: Vec2 } | { readonly kind: "nothing"; readonly at: Vec2 };
 }
 
 export interface LateralLine {
@@ -101,8 +122,8 @@ export interface LateralLine {
   readonly countedLengthMm: number;
   readonly baseZ: number;
   readonly topZ: number;
-  /** What it stands on: a diaphragm, the footings, or why nothing. */
-  readonly standsOn: { readonly kind: "diaphragm"; readonly id: string } | { readonly kind: "foundation" } | { readonly kind: "nothing"; readonly why: string };
+  /** What it stands on: a diaphragm, the footings, both (each segment's `base` says which), or why nothing. */
+  readonly standsOn: { readonly kind: "diaphragm"; readonly id: string } | { readonly kind: "foundation" } | { readonly kind: "mixed"; readonly on: readonly string[] } | { readonly kind: "nothing"; readonly why: string };
 }
 
 export interface LateralDiaphragm {
@@ -127,15 +148,20 @@ export interface SegmentDemand {
   /** Chord forces arriving from the storey above at each end, already in `tension`/`compression` totals. */
   readonly fromAbove: { readonly tension: number; readonly compression: number };
   readonly overturning: number;
+  /** The segment's own factored dead load's moment about the chord it rocks onto, the less of the two ways, N·mm. */
   readonly resisting: number;
+  /** The segment's own factored dead load, N, shared by its chords. */
+  readonly dead: number;
 }
 
 /**
  * A vertical force at a chord or footing in one load case, N, compression positive and uplift negative: as the case is
  * stated (`asStated`) and with the case reversed (`reversed`). Each is simultaneous: every chord's force in it acts at
- * once, so forces landing on one footing add with their signs. The case's envelope is the worse of the two.
+ * once, so forces landing on one footing add with their signs. The case's envelope is the worse of the two. Each is
+ * gravity plus lateral under the stated resisting dead load factor; `dead` is the factored dead load in both, so
+ * `asStated - dead` is the lateral part, and `reversed - dead` its negative.
  */
-export interface SignedVertical { readonly asStated: number; readonly reversed: number }
+export interface SignedVertical { readonly asStated: number; readonly reversed: number; readonly dead: number }
 
 export interface ChordPath {
   readonly from: string;
@@ -186,6 +212,18 @@ export interface CaseEquilibrium {
   readonly residual: number;
   /** Net shear across, at the footings (torsion's couples cancel): should be 0. */
   readonly across: number;
+  readonly vertical: VerticalEquilibrium;
+}
+
+/** Vertical statics of a case, N, down positive: each counted segment's factored dead load, found again at the footings. */
+export interface VerticalEquilibrium {
+  /** The factored dead load in the counted segments, each load once. The overturning couples add nothing to it. */
+  readonly dead: number;
+  /** Every footing's net vertical added, each way. */
+  readonly atFoundations: { readonly asStated: number; readonly reversed: number };
+  readonly unresolved: { readonly asStated: number; readonly reversed: number };
+  /** dead less the other two: zero to rounding. */
+  readonly residual: { readonly asStated: number; readonly reversed: number };
 }
 
 export interface CapacityCheck {
@@ -250,12 +288,12 @@ export function lateralReviewSignatures(
 ): LateralSystemRead["signatures"] {
   const geometry = digest(JSON.stringify([
     diaphragms.map((d) => [d.id, d.distribution, d.shape.outline.map((p) => [r1(p.x), r1(p.y)]), d.shape.holes.map((hole) => hole.map((p) => [r1(p.x), r1(p.y)])), r1(d.z)]),
-    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.standsOn.kind === "diaphragm" ? l.standsOn.id : null, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted])]),
+    lines.map((l) => [l.id, l.dir, l.diaphragmId, r1(l.position), l.standsOn.kind, l.standsOn.kind === "diaphragm" ? l.standsOn.id : null, l.segments.map((s) => [s.id, r1(s.t0), r1(s.t1), r1(s.baseZ), r1(s.topZ), s.counted, s.base.map((b) => [b.on.kind, b.on.kind === "diaphragm" ? b.on.id : null, Math.round(b.share * 1000)])])]),
     // A reversal swaps start and end connections without changing sorted extents.
     segments.map((s) => [s.id, r1(s.a.x), r1(s.a.y), r1(s.b.x), r1(s.b.y)]),
     chords.map((c) => [c.from, c.to.kind, "id" in c.to ? c.to.id : ""]).filter((_, i, a) => a.findIndex((x) => x[0] === _[0] && x[1] === _[1]) === i),
   ]));
-  const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => r1(s.deadLine * 1000))]));
+  const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => [r1(s.dead.force), Math.round(s.dead.moment / 1000)])]));
   const capSig = digest(JSON.stringify([settings.wallTypes, segments.map((s) => [s.id, s.typeId]), settings.diaphragms.map((d) => d.allowable ?? null)]));
   return { geometry, forces: forcesSig, capacities: capSig };
 }
@@ -342,19 +380,14 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
 
   // Geometry: lines and segments.
   const gravity = settings.options.gravityTransfer ? elements[settings.options.gravityTransfer] : undefined;
-  const deadFromGravity = new Map<string, number>();
+  let leaving: readonly { readonly wallId: string; readonly loads: readonly WallLeaving[] }[] = [];
   if (settings.options.gravityTransfer) {
     dependsOn.add(settings.options.gravityTransfer);
     if (!gravity || !isGravityTransfer(gravity)) findings.push({ code: "gravity-unread", severity: "warning", ids: [el.id, settings.options.gravityTransfer], message: `${settings.options.gravityTransfer} is not a gravity transfer set: no framing dead load resists overturning.` });
     else {
       const g = gravityTransferOf(elements, gravity);
       for (const dep of g?.dependsOn ?? []) dependsOn.add(dep);
-      for (const w of g?.result.walls ?? []) {
-        const wall = elements[w.id];
-        if (wall?.kind !== "wall") continue;
-        const len = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
-        if (len > 0) deadFromGravity.set(w.id, w.received.dead / len);
-      }
+      leaving = (g?.result.walls ?? []).map((w) => ({ wallId: w.id, loads: w.leaving }));
     }
   }
   const wallUsed = new Map<string, string>();
@@ -400,7 +433,6 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
       const openings = openingsOf(elements, w);
       for (const o of openings) dependsOn.add(o.id);
       const height = g.topZ - g.baseZ;
-      const deadLine = (deadFromGravity.get(wid) ?? 0) + (t?.wallDead ? t.wallDead.psf * PSF_N_PER_MM2 * height : 0);
       fullHeightPieces(g.length, openings.map((o) => ({ u0: o.centerMm - o.widthMm / 2, u1: o.centerMm + o.widthMm / 2 }))).forEach((p, k) => {
         const a = { x: w.start.x + d.x * p.s0, y: w.start.y + d.y * p.s0 };
         const b = { x: w.start.x + d.x * p.s1, y: w.start.y + d.y * p.s1 };
@@ -414,7 +446,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
           id: `${spec.id}-${wid}-${k + 1}`, lineId: spec.id, wallId: wid, typeId: type, a, b, t0: Math.min(ta, tb), t1: Math.max(ta, tb),
           lengthMm: len, heightMm: height, baseZ: g.baseZ, topZ: g.topZ, aspect, counted,
           why: counted ? null : `its aspect ratio ${aspect.toFixed(2)} exceeds the ${limit} stated for type ${type} (${t?.maxAspect?.source})`,
-          deadLine,
+          dead: segmentDead([]), base: [],
         });
       });
     }
@@ -432,28 +464,72 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     if (walls.length && counted <= 0) findings.push({ code: "line-no-segments", severity: "error", ids: [el.id, ...walls], message: `Line ${spec.id} has no counted full-height segment: it resists nothing, so its share reaches nothing.` });
     if (!byDiaphragm.has(spec.supports)) findings.push({ code: "line-supports-unread", severity: "error", ids: [el.id], message: `Line ${spec.id} supports ${spec.supports}, which is not a readable listed diaphragm.` });
     lines.push({ id: spec.id, dir, diaphragmId: spec.supports, position, walls, segments: segs, countedLengthMm: counted, baseZ: Number.isFinite(base) ? base : 0, topZ: Number.isFinite(top) ? top : 0, standsOn: { kind: "nothing", why: "not read" } });
-    segments.push(...segs);
   }
 
-  // What each line stands on, and whether its top meets what it supports: in elevation, and in plan.
+  const offsetMm = (settings.options.holdDownOffsetIn?.in ?? 0) * 25.4;
+  if (!settings.options.holdDownOffsetIn) findings.push({ code: "offset-unset", severity: "info", ids: [el.id], message: "No hold-down offset is stated: each chord is taken at its segment's end (the longest arm, the least tension). State the offset to the hold-down's centroid." });
+  const deadFactor = settings.options.deadFactor?.factor ?? 0;
+  if (!settings.options.deadFactor) findings.push({ code: "dead-unset", severity: "info", ids: [el.id], message: "No dead load factor is stated: no dead load resists overturning (the hold-downs take it all)." });
+
+  // Whether each line's top meets what it supports, in elevation and in plan, and what each segment's base stands on.
   const supports = frameSupportsOf({ elements });
   const footingAt = (p: Vec2, z: number) => foundationsUnder(supports.footings, p, z);
   const detached = new Set<string>();
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i] as LateralLine;
+    let l = lines[i] as LateralLine;
     const up = byDiaphragm.get(l.diaphragmId);
-    if (up && l.segments.some((x) => x.counted) && lineUnder(l, up) <= 0) {
+    const counted = l.segments.filter((s) => s.counted);
+    const under = new Map(counted.map((s) => [s.id, up ? lengthOf(coveredBy(l, s, up)) : s.lengthMm]));
+    const clear = counted.filter((s) => (under.get(s.id) ?? 0) <= CLEAR_MM);
+    if (up && counted.length && clear.length === counted.length) {
       detached.add(l.id);
       findings.push({ code: "line-off-diaphragm", severity: "error", ids: [el.id, ...l.walls], message: `Line ${l.id} is listed as holding up diaphragm ${l.diaphragmId}, but none of its counted segments is under it in plan (it is outside the diaphragm's outline, or under a hole in it): it takes none of ${l.diaphragmId}'s force. Put the line under the diaphragm, or list it with the one it is under.` });
+    } else if (up) {
+      for (const s of clear) findings.push({ code: "segment-off-diaphragm", severity: "warning", ids: [el.id, s.wallId, up.id], message: `Segment ${s.id} is not counted: none of it is under diaphragm ${up.id} in plan, so it would need a drag strut out to it, which is not worked out. Line ${l.id}'s other segments take its share.` });
+      const off = new Set(clear.map((s) => s.id));
+      l = { ...l, segments: l.segments.map((s) => (off.has(s.id) ? { ...s, counted: false, why: `none of it is under diaphragm ${up.id} in plan` } : s)), countedLengthMm: l.countedLengthMm - clear.reduce((t, s) => t + s.lengthMm, 0) };
+      for (const s of l.segments) {
+        const past = s.lengthMm - (under.get(s.id) ?? s.lengthMm);
+        if (s.counted && past > CLEAR_MM) findings.push({ code: "segment-past-diaphragm", severity: "warning", ids: [el.id, s.wallId, up.id], message: `${lengthText(past, units)} of segment ${s.id} (${lengthText(s.lengthMm, units)} long) is not under diaphragm ${up.id}: it is counted whole, so its top plate must drag its force along it from the part that is. Check that plate and its splices.` });
+      }
     }
     if (up && up.kind === "floor" && Math.abs(l.topZ - up.z) > LATERAL_FLOOR_ZONE_MM) findings.push({ code: "line-top", severity: "warning", ids: [el.id, ...l.walls], message: `Line ${l.id}'s walls top out ${lengthText(Math.abs(l.topZ - up.z), units)} from diaphragm ${l.diaphragmId}: check that they reach it.` });
-    const on = diaphragms.filter((d) => d.id !== l.diaphragmId && d.z <= l.baseZ + PLAN_SLACK_MM && l.baseZ - d.z <= LATERAL_FLOOR_ZONE_MM && (!up || d.z < up.z) && lineUnder(l, d) > 0);
-    let standsOn: LateralLine["standsOn"];
-    if (on.length) standsOn = { kind: "diaphragm", id: (on.sort((a, b) => b.z - a.z)[0] as LateralDiaphragm).id };
-    else if (l.segments.some((s) => s.counted && footingAt({ x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 }, s.baseZ).length)) standsOn = { kind: "foundation" };
-    else standsOn = { kind: "nothing", why: `line ${l.id} stands on no listed diaphragm and no footing` };
+    const below = [...diaphragms].filter((d) => d.id !== l.diaphragmId && (!up || d.z < up.z)).sort((a, b) => b.z - a.z);
+    l = { ...l, segments: l.segments.map((s) => (s.counted ? { ...s, base: baseOf(l, s, below, (p) => footingAt(p, s.baseZ).length > 0) } : s)) };
+    const bases = l.segments.flatMap((s) => s.base);
+    const held = [...new Set(bases.flatMap((b) => (b.on.kind === "diaphragm" ? [b.on.id] : b.on.kind === "foundation" ? ["footings"] : [])))].sort();
+    const only = bases.find((b) => b.on.kind === "diaphragm")?.on;
+    const standsOn: LateralLine["standsOn"] = held.length === 0 ? { kind: "nothing", why: `line ${l.id} stands on no listed diaphragm and no footing` } : held.length > 1 ? { kind: "mixed", on: held } : only?.kind === "diaphragm" ? { kind: "diaphragm", id: only.id } : { kind: "foundation" };
     if (standsOn.kind === "nothing" && l.walls.length) findings.push({ code: "line-on-nothing", severity: "error", ids: [el.id, ...l.walls], message: `${standsOn.why}: its shear reaches nothing. List the floor it stands on, or put it on footings.` });
+    if (standsOn.kind === "mixed") findings.push({ code: "line-base-mixed", severity: "info", ids: [el.id, ...l.walls], message: `Line ${l.id} stands partly on ${standsOn.on.join(" and ")}: each segment's shear goes to what is under it, by length.` });
     lines[i] = { ...l, standsOn };
+  }
+
+  // The segments whose chords are worked out: counted, on a line that holds its diaphragm, with an arm between them.
+  const live = new Map<string, LateralSegment[]>();
+  for (const l of lines) {
+    if (detached.has(l.id) || !byDiaphragm.has(l.diaphragmId)) continue;
+    for (const s of l.segments) if (s.counted && s.lengthMm - 2 * offsetMm > 0) (live.get(s.wallId) ?? live.set(s.wallId, []).get(s.wallId) as LateralSegment[]).push(s);
+  }
+  // Their dead load: each once. A load a live segment above has taken comes down in that segment's chords instead.
+  const startOf = (s: LateralSegment) => { const w = elements[s.wallId]; return w?.kind === "wall" ? Math.hypot(s.a.x - w.start.x, s.a.y - w.start.y) : 0; };
+  const liveAt = (wallId: string, station: number) => live.get(wallId)?.find((s) => { const at = station - startOf(s); return at >= -1 && at <= s.lengthMm + 1; });
+  const loads = new Map<string, { force: number; atMm: number }[]>();
+  for (const { wallId, loads: ls } of leaving) for (const p of ls) {
+    const s = liveAt(wallId, p.station);
+    if (!s || p.load.dead === 0 || p.through.some((t) => liveAt(t.wallId, t.station))) continue;
+    (loads.get(s.id) ?? loads.set(s.id, []).get(s.id) as { force: number; atMm: number }[]).push({ force: p.load.dead, atMm: p.station - startOf(s) });
+  }
+  const liveIds = new Set([...live.values()].flat().map((s) => s.id));
+  segments.length = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i] as LateralLine;
+    const segs = l.segments.map((s) => {
+      const own = typeOf(s.typeId)?.wallDead;
+      return s.counted ? { ...s, dead: segmentDead([...(own ? [{ force: own.psf * PSF_N_PER_MM2 * s.heightMm * s.lengthMm, atMm: s.lengthMm / 2 }] : []), ...(loads.get(s.id) ?? [])]) } : s;
+    });
+    lines[i] = { ...l, segments: segs };
+    segments.push(...segs);
   }
 
   // Demand: the cases.
@@ -474,10 +550,6 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     if (d.eccentricity && d.distribution === "flexible") findings.push({ code: "torsion-flexible", severity: "info", ids: [el.id, d.id], message: `Diaphragm ${d.id} is flexible: its stated eccentricity is not used.` });
   }
 
-  const offsetMm = (settings.options.holdDownOffsetIn?.in ?? 0) * 25.4;
-  if (!settings.options.holdDownOffsetIn) findings.push({ code: "offset-unset", severity: "info", ids: [el.id], message: "No hold-down offset is stated: each chord is taken at its segment's end (the longest arm, the least tension). State the offset to the hold-down's centroid." });
-  const deadFactor = settings.options.deadFactor?.factor ?? 0;
-  if (!settings.options.deadFactor) findings.push({ code: "dead-unset", severity: "info", ids: [el.id], message: "No dead load factor is stated: no dead load resists overturning (the hold-downs take it all)." });
   const collectorFactor = settings.options.collectorFactor?.factor ?? 1;
   const ordered = [...diaphragms].sort((a, b) => b.z - a.z);
 
@@ -485,7 +557,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   const lineResults: LineCaseResult[] = [];
   const spans: (DiaphragmSpan & { diaphragmId: string; caseId: string })[] = [];
   const chords: ChordPath[] = [];
-  const foundationsMap = new Map<string, { id: string; caseId: string; shearX: number; shearY: number; asStated: number; reversed: number; from: Set<string> }>();
+  const foundationsMap = new Map<string, { id: string; caseId: string; shearX: number; shearY: number; asStated: number; reversed: number; dead: number; from: Set<string> }>();
   const equilibrium: CaseEquilibrium[] = [];
   const torsion: { diaphragmId: string; caseId: string; rigidity: { x: number | null; y: number | null } | null; moment: number }[] = [];
   const reported = new Set<string>();
@@ -499,16 +571,18 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   const foundation = (id: string, caseId: string) => {
     const k = `${id}|${caseId}`;
     let f = foundationsMap.get(k);
-    if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, asStated: 0, reversed: 0, from: new Set() }));
+    if (!f) foundationsMap.set(k, (f = { id, caseId, shearX: 0, shearY: 0, asStated: 0, reversed: 0, dead: 0, from: new Set() }));
     return f;
   };
-  // Every segment end, for chords landing from above.
-  const ends = segments.flatMap((s) => [{ s, end: 0 as const, at: s.a }, { s, end: 1 as const, at: s.b }]);
+  // Every live segment's ends, for chords landing from above.
+  const ends = segments.filter((s) => liveIds.has(s.id)).flatMap((s) => [{ s, end: 0 as const, at: s.a }, { s, end: 1 as const, at: s.b }]);
   const wallHits: WallHit[] = elementsOfKind(elements, "wall").flatMap((w) => (w.kind === "wall" && (!w.placement || w.placement.kind === "line") ? [{ id: w.id, a: w.start, b: w.end, ...wallGeom(elements, w), half: w.thickness / 2 }] : []));
 
   for (const c of cases) {
     let applied = 0;
     let unresolved = 0;
+    let deadIn = 0;
+    const lost = { asStated: 0, reversed: 0 };
     const lineForce = new Map<string, number>();
     // Chord forces arriving at each segment end from above, this case.
     const arriving = new Map<string, SignedVertical>();
@@ -519,7 +593,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
       applied += force;
       const own = lines.filter((l) => l.diaphragmId === d.id && !detached.has(l.id));
       const storyLines: StoryLine[] = own.map((l) => ({ id: l.id, dir: l.dir, position: l.position, stiffness: l.countedLengthMm }));
-      const points: PointLoad[] = lines.filter((l) => l.standsOn.kind === "diaphragm" && l.standsOn.id === d.id).map((l) => ({ dir: l.dir, position: l.position, force: lineForce.get(l.id) ?? 0, from: `line ${l.id} above` })).filter((p) => p.force !== 0);
+      const points: PointLoad[] = lines.map((l) => ({ dir: l.dir, position: l.position, force: (lineForce.get(l.id) ?? 0) * shareOn(l, d.id), from: `line ${l.id} above` })).filter((p) => p.force !== 0);
       const [lo, hi] = perpRange(d.shape, c.dir);
       const accidental = d.distribution === "rigid" && spec?.eccentricity && c.torsion !== 0 ? c.torsion * spec.eccentricity.ratio * (hi - lo) * force * (c.dir === "x" ? -1 : 1) : 0;
       const r = solveStoryCase({ diaphragmId: d.id, shape: d.shape, distribution: d.distribution, lines: storyLines, stated: force ? { dir: c.dir, force } : null, accidentalMoment: accidental, points });
@@ -541,20 +615,38 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
         for (const s of l.segments) {
           if (!s.counted) continue;
           const v = (Math.abs(f) * s.lengthMm) / (l.countedLengthMm || 1);
-          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm, lengthMm: s.lengthMm, offsetMm, deadLine: s.deadLine, deadFactor });
+          // The base: shear to the footings under it, where it does not stand on a diaphragm (which takes it as a load above).
+          for (const b of s.base) {
+            if (b.on.kind === "diaphragm") continue;
+            const signed = Math.sign(f) * v * b.share;
+            const pads = b.on.kind === "foundation" ? footingAt(b.on.at, s.baseZ) : [];
+            if (!pads.length) {
+              unresolved += l.dir === c.dir ? v * b.share : 0;
+              if (l.standsOn.kind !== "nothing") once({ code: "base-unsupported", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id} has no footing under it: its base shear reaches nothing.`, at: b.on.at, z: s.baseZ });
+            }
+            for (const pad of pads) {
+              const fr = foundation(pad.id, c.id);
+              if (l.dir === "x") fr.shearX += signed / pads.length;
+              else fr.shearY += signed / pads.length;
+              fr.from.add(s.id);
+              dependsOn.add(pad.id);
+            }
+          }
+          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm, lengthMm: s.lengthMm, offsetMm, dead: s.dead, deadFactor });
           if (!ot.ok) {
             once({ code: "overturning-refused", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id}: ${ot.why}. Its overturning is not worked out.` });
             continue;
           }
-          // Which end lifts: the shear at the top pushes the wall along sign(f), each way, so it rocks onto its far end.
+          // Which end lifts: the shear at the top pushes the wall along sign(f), each way, so it rocks onto its far end. The dead load stays put.
           const lowEnd = alongOf(l.dir, s.a) <= alongOf(l.dir, s.b) ? 0 : 1;
-          const ownAt = (end: 0 | 1, sense: 1 | -1) => ((f >= 0 ? 1 : -1) * sense > 0) === (end === lowEnd) ? -ot.tension : ot.compression;
+          const ownAt = (end: 0 | 1, sense: 1 | -1) => ot.deadAt[end] + (((f >= 0 ? 1 : -1) * sense > 0) === (end === lowEnd) ? -ot.couple : ot.couple);
           const above = [arriving.get(`${s.id}:0`) ?? NO_VERTICAL, arriving.get(`${s.id}:1`) ?? NO_VERTICAL] as const;
-          const net = ([0, 1] as const).map((end) => ({ asStated: ownAt(end, 1) + above[end].asStated, reversed: ownAt(end, -1) + above[end].reversed }));
+          const net = ([0, 1] as const).map((end) => addVertical({ asStated: ownAt(end, 1), reversed: ownAt(end, -1), dead: ot.deadAt[end] }, above[end]));
+          deadIn += ot.deadAt[0] + ot.deadAt[1];
           const lift = (v: SignedVertical) => Math.max(0, -v.asStated, -v.reversed);
           const push = (v: SignedVertical) => Math.max(0, v.asStated, v.reversed);
           const fromAbove = { tension: Math.max(lift(above[0]), lift(above[1])), compression: Math.max(push(above[0]), push(above[1])) };
-          demands.push({ segmentId: s.id, caseId: c.id, shear: v, unitShear: v / s.lengthMm, tension: Math.max(...net.map(lift)), compression: Math.max(...net.map(push)), fromAbove, overturning: ot.moment, resisting: ot.resisting });
+          demands.push({ segmentId: s.id, caseId: c.id, shear: v, unitShear: v / s.lengthMm, tension: Math.max(...net.map(lift)), compression: Math.max(...net.map(push)), fromAbove, overturning: ot.moment, resisting: ot.resisting, dead: ot.deadAt[0] + ot.deadAt[1] });
           // Each end's net force goes down, both ways at once.
           for (const end of [0, 1] as const) {
             const at = end === 0 ? s.a : s.b;
@@ -565,11 +657,12 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
             let p = at;
             const from = `${s.id}:${end === 0 ? "start" : "end"}`;
             for (let hop = 0; hop < 6; hop++) {
-              const below = ends.find((e) => e.s.id !== s.id && e.s.counted && Math.hypot(e.at.x - p.x, e.at.y - p.y) <= CHORD_ALIGN_MM && z - e.s.topZ >= -PLAN_SLACK_MM && z - e.s.topZ <= LATERAL_FLOOR_ZONE_MM);
+              // The nearest end: at a corner the crossing wall's end is within reach too, and the chord stands on its own wall's.
+              const reach = (e: (typeof ends)[number]) => Math.hypot(e.at.x - p.x, e.at.y - p.y);
+              const below = ends.filter((e) => e.s.id !== s.id && reach(e) <= CHORD_ALIGN_MM && z - e.s.topZ >= -PLAN_SLACK_MM && z - e.s.topZ <= LATERAL_FLOOR_ZONE_MM).reduce<(typeof ends)[number] | null>((best, e) => (best && reach(best) <= reach(e) ? best : e), null);
               if (below) {
                 const k = `${below.s.id}:${below.end}`;
-                const had = arriving.get(k) ?? NO_VERTICAL;
-                arriving.set(k, { asStated: had.asStated + vertical.asStated, reversed: had.reversed + vertical.reversed });
+                arriving.set(k, addVertical(arriving.get(k) ?? NO_VERTICAL, vertical));
                 chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "segment", id: below.s.id } });
                 break;
               }
@@ -595,6 +688,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
                   const fr = foundation(pad.id, c.id);
                   fr.asStated += vertical.asStated / pads.length;
                   fr.reversed += vertical.reversed / pads.length;
+                  fr.dead += vertical.dead / pads.length;
                   fr.from.add(from);
                   dependsOn.add(pad.id);
                 }
@@ -602,35 +696,22 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
                 break;
               }
               chords.push({ from, caseId: c.id, at: p, z, tension, compression, vertical, to: { kind: "missing", why: "nothing under the chord" } });
-              if (tension > 0 || compression > 0) once({ code: "chord-discontinuous", severity: "error", ids: [el.id, s.wallId], message: `The chord at ${from} lands on nothing below (no segment end, wall or footing): its overturning force reaches nothing. Stack the shear walls, or add a post and a beam to carry it.`, at: p, z });
+              lost.asStated += vertical.asStated;
+              lost.reversed += vertical.reversed;
+              if (tension > 0 || compression > 0) once({ code: "chord-discontinuous", severity: "error", ids: [el.id, s.wallId], message: `The chord at ${from} lands on nothing below (no segment end, wall or footing): its force reaches nothing. Stack the shear walls, or add a post and a beam to carry it.`, at: p, z });
               break;
             }
           }
-          // The base: shear to the footings under it, when the line stands on footings.
-          if (l.standsOn.kind === "foundation") {
-            const mid = { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 };
-            const pads = footingAt(mid, s.baseZ);
-            const signed = (f >= 0 ? 1 : -1) * v;
-            if (!pads.length) {
-              unresolved += l.dir === c.dir ? v : 0;
-              once({ code: "base-unsupported", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id} has no footing under it: its base shear reaches nothing.`, at: mid, z: s.baseZ });
-            }
-            for (const pad of pads) {
-              const fr = foundation(pad.id, c.id);
-              if (l.dir === "x") fr.shearX += signed / pads.length;
-              else fr.shearY += signed / pads.length;
-              fr.from.add(s.id);
-              dependsOn.add(pad.id);
-            }
-          }
         }
-        if (l.standsOn.kind === "nothing" && l.dir === c.dir) unresolved += Math.abs(f);
       }
     }
     const fs = [...foundationsMap.values()].filter((f) => f.caseId === c.id);
     const at = fs.reduce((s, f) => s + (c.dir === "x" ? f.shearX : f.shearY), 0);
     const across = fs.reduce((s, f) => s + (c.dir === "x" ? f.shearY : f.shearX), 0);
-    equilibrium.push({ caseId: c.id, applied, atFoundations: at, unresolved, residual: applied - at - unresolved, across });
+    const down = { asStated: fs.reduce((t, f) => t + f.asStated, 0), reversed: fs.reduce((t, f) => t + f.reversed, 0) };
+    const vertical: VerticalEquilibrium = { dead: deadIn, atFoundations: down, unresolved: lost, residual: { asStated: deadIn - down.asStated - lost.asStated, reversed: deadIn - down.reversed - lost.reversed } };
+    equilibrium.push({ caseId: c.id, applied, atFoundations: at, unresolved, residual: applied - at - unresolved, across, vertical });
+    if (Math.max(Math.abs(vertical.residual.asStated), Math.abs(vertical.residual.reversed)) > LB_N) once({ code: "vertical-unbalanced", severity: "error", ids: [el.id], message: `The vertical forces don't add up in ${c.id}: ${Math.round(Math.abs(vertical.residual.asStated) / LB_N)} lb of the chords' force is lost on the way down. Two stories of the lateral system overlap in elevation: check the listed levels and walls.` });
   }
 
   // Capacity: the stated allowables against the demands. Refused without a basis or a confirmed code of record.
@@ -649,8 +730,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
       const v = Math.max(...ds.map((d) => d.unitShear)) / PLF_N_PER_MM;
       const us = t?.unitShear?.[kind];
       check("unit_shear", s.id, kind, v, us ? { value: us.plf, source: us.source } : undefined, "plf");
-      const line = lines.find((x) => x.id === s.lineId);
-      if (line?.standsOn.kind === "foundation") check("sill_anchorage", s.id, kind, v, t?.sillAnchorage ? { value: t.sillAnchorage.plf, source: t.sillAnchorage.source } : undefined, "plf");
+      if (s.base.some((b) => b.on.kind === "foundation")) check("sill_anchorage", s.id, kind, v, t?.sillAnchorage ? { value: t.sillAnchorage.plf, source: t.sillAnchorage.source } : undefined, "plf");
     }
     const ts = demands.filter((d) => d.segmentId === s.id);
     const tension = ts.length ? Math.max(...ts.map((d) => d.tension)) / LB_N : 0;
@@ -686,7 +766,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
     id: el.id, settings, codeOfRecord: { ok: codeOk, text: codeText }, cases,
     diaphragms: diaphragms.map((d) => ({ ...d, areaMm2: Math.round(solveArea(d.shape)) })),
     lines, segments, demands, lineResults, spans, chords,
-    foundations: [...foundationsMap.values()].map(({ asStated, reversed, from, ...f }) => ({ ...f, vertical: { asStated, reversed }, uplift: Math.max(0, -asStated, -reversed), compression: Math.max(0, asStated, reversed), from: [...from].sort() })).sort((a, b) => a.id.localeCompare(b.id) || a.caseId.localeCompare(b.caseId)),
+    foundations: [...foundationsMap.values()].map(({ asStated, reversed, dead, from, ...f }) => ({ ...f, vertical: { asStated, reversed, dead }, uplift: Math.max(0, -asStated, -reversed), compression: Math.max(0, asStated, reversed), from: [...from].sort() })).sort((a, b) => a.id.localeCompare(b.id) || a.caseId.localeCompare(b.caseId)),
     equilibrium, torsion, capacity, findings,
     signatures: { geometry, forces: forcesSig, capacities: capSig },
     review: { state, changed, by: rv?.by ?? null, date: rv?.date ?? null, source: rv?.source ?? null },
@@ -695,21 +775,56 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   };
 }
 
-const NO_VERTICAL: SignedVertical = { asStated: 0, reversed: 0 };
+const NO_VERTICAL: SignedVertical = { asStated: 0, reversed: 0, dead: 0 };
+const addVertical = (a: SignedVertical, b: SignedVertical): SignedVertical => ({ asStated: a.asStated + b.asStated, reversed: a.reversed + b.reversed, dead: a.dead + b.dead });
+
+/** Less than this of a segment over a diaphragm is none of it: the reading's own slack at each end. */
+const CLEAR_MM = 2 * PLAN_SLACK_MM;
+type Interval = readonly [number, number];
+const lengthOf = (xs: readonly Interval[]) => xs.reduce((t, [a, b]) => t + b - a, 0);
 
 /**
- * How much of a line's counted length is under a diaphragm in plan, mm: its segments against the diaphragm's extent
- * along the line (its outline less its holes), read at the line and OUTER_SLACK_MM each side of it, so a wall whose
- * centreline is just past the slab's edge still holds it. Zero when the line is clear of the diaphragm or under a hole.
+ * The parts of a segment over (or under) a diaphragm in plan, as along-coordinates: the diaphragm's extent along the
+ * line (its outline less its holes), read at the line and OUTER_SLACK_MM each side of it, so a wall whose centreline is
+ * just past the slab's edge still counts, and the read with the most taken.
  */
+function coveredBy(line: Pick<LateralLine, "dir" | "position">, s: Pick<LateralSegment, "t0" | "t1">, d: Pick<LateralDiaphragm, "shape">): readonly Interval[] {
+  const reads = [0, -OUTER_SLACK_MM, OUTER_SLACK_MM].map((dc) => extentAlong(d.shape, line.dir, line.position + dc).map(([e0, e1]): Interval => [Math.max(s.t0, e0 - PLAN_SLACK_MM), Math.min(s.t1, e1 + PLAN_SLACK_MM)]).filter(([a, b]) => b > a));
+  return reads.reduce((best, r) => (lengthOf(r) > lengthOf(best) ? r : best));
+}
+
+/** How much of a line's counted length is under a diaphragm in plan, mm. Zero when the line is clear of the diaphragm or under a hole. */
 export function lineUnder(line: Pick<LateralLine, "dir" | "position" | "segments">, d: Pick<LateralDiaphragm, "shape">): number {
-  const reads = [0, -OUTER_SLACK_MM, OUTER_SLACK_MM].map((dc) => extentAlong(d.shape, line.dir, line.position + dc));
-  let total = 0;
-  for (const s of line.segments) {
-    if (!s.counted) continue;
-    total += Math.max(0, ...reads.map((ext) => ext.reduce((t, [e0, e1]) => t + Math.max(0, Math.min(s.t1, e1 + PLAN_SLACK_MM) - Math.max(s.t0, e0 - PLAN_SLACK_MM)), 0)));
+  return line.segments.reduce((t, s) => t + (s.counted ? lengthOf(coveredBy(line, s, d)) : 0), 0);
+}
+
+/**
+ * What a counted segment's base stands on: the highest of the diaphragms `below` at its level that it is over. The
+ * parts of it past that diaphragm stand on a footing where one is under their middle, and split off by length; else
+ * the sill carries their shear back to the diaphragm. Over no diaphragm, all of it stands on the footing under its
+ * middle, or on nothing.
+ */
+function baseOf(line: LateralLine, s: LateralSegment, below: readonly LateralDiaphragm[], onFooting: (p: Vec2) => boolean): readonly SegmentBase[] {
+  const at = (t: number): Vec2 => { const k = (t - alongOf(line.dir, s.a)) / (alongOf(line.dir, s.b) - alongOf(line.dir, s.a)); return { x: s.a.x + (s.b.x - s.a.x) * k, y: s.a.y + (s.b.y - s.a.y) * k }; };
+  for (const d of below) {
+    if (d.z > s.baseZ + PLAN_SLACK_MM || s.baseZ - d.z > LATERAL_FLOOR_ZONE_MM) continue;
+    const over = coveredBy(line, s, d);
+    if (lengthOf(over) <= CLEAR_MM) continue;
+    const past: SegmentBase[] = [];
+    let t = s.t0;
+    for (const [a, b] of [...over, [s.t1, s.t1] as const]) {
+      if (a - t > CLEAR_MM && onFooting(at((t + a) / 2))) past.push({ share: (a - t) / (s.t1 - s.t0), on: { kind: "foundation", at: at((t + a) / 2) } });
+      t = b;
+    }
+    return [{ share: 1 - past.reduce((x, p) => x + p.share, 0), on: { kind: "diaphragm", id: d.id } }, ...past];
   }
-  return total;
+  const mid = at((s.t0 + s.t1) / 2);
+  return [{ share: 1, on: { kind: onFooting(mid) ? "foundation" : "nothing", at: mid } }];
+}
+
+/** The share of a line's force its segments hand to a diaphragm they stand on. */
+function shareOn(line: LateralLine, diaphragmId: string): number {
+  return line.segments.reduce((t, s) => t + s.base.reduce((x, b) => x + (b.on.kind === "diaphragm" && b.on.id === diaphragmId ? b.share : 0), 0) * s.lengthMm, 0) / (line.countedLengthMm || 1);
 }
 
 function solveArea(shape: DiaphragmShape): number {

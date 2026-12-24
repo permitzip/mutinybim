@@ -104,14 +104,14 @@ describe("lateral engine", () => {
   });
 
   it("works a segment's overturning with the stated dead load factor", () => {
-    // 2000 lb on an 8 ft x 8 ft segment, 100 plf dead at 0.6: M = 16,000; resisting = 0.6·100·8·4 = 1920; T = 14,080 / 8 = 1760; C = 2000.
-    const r = segmentOverturning({ shear: 2000, heightMm: 8 * FT, lengthMm: 8 * FT, offsetMm: 0, deadLine: 100 / FT, deadFactor: 0.6 });
+    // 2000 lb on an 8 ft x 8 ft segment, 100 plf dead at 0.6: M = 16,000; resisting = 0.6·100·8·4 = 1920; T = 14,080 / 8 = 1760; C = 2000 + 0.6·800/2 = 2240.
+    const r = segmentOverturning({ shear: 2000, heightMm: 8 * FT, lengthMm: 8 * FT, offsetMm: 0, dead: { force: 800, moment: 800 * 4 * FT }, deadFactor: 0.6 });
     expect(r.ok && r.tension).toBeCloseTo(1760, 6);
-    expect(r.ok && r.compression).toBeCloseTo(2000, 6);
+    expect(r.ok && r.compression).toBeCloseTo(2240, 6);
     // Hold-downs 3 in. in from each end: arm 7.5 ft.
-    const off = segmentOverturning({ shear: 2000, heightMm: 8 * FT, lengthMm: 8 * FT, offsetMm: 76.2, deadLine: 0, deadFactor: 0 });
+    const off = segmentOverturning({ shear: 2000, heightMm: 8 * FT, lengthMm: 8 * FT, offsetMm: 76.2, dead: { force: 0, moment: 0 }, deadFactor: 0 });
     expect(off.ok && off.tension).toBeCloseTo(16_000 / 7.5, 6);
-    expect(segmentOverturning({ shear: 1, heightMm: 1, lengthMm: 100, offsetMm: 60, deadLine: 0, deadFactor: 0 })).toEqual({ ok: false, why: expect.stringContaining("no arm") });
+    expect(segmentOverturning({ shear: 1, heightMm: 1, lengthMm: 100, offsetMm: 60, dead: { force: 0, moment: 0 }, deadFactor: 0 })).toEqual({ ok: false, why: expect.stringContaining("no arm") });
   });
 
   it("cuts a wall into full-height pieces between its openings, and reads a diaphragm's extent past a hole", () => {

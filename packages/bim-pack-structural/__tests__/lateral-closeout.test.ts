@@ -10,12 +10,11 @@ import { lineUnder, segmentOverturning, solveStoryCase, type DiaphragmShape, typ
 
 const LB = 4.4482216152605;
 const FT = 304.8;
-const PLF = LB / FT;
 const rect = (x0: number, y0: number, x1: number, y1: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
 
 describe("segment overturning about the inset chords", () => {
   // An 8 ft by 8 ft segment, 1000 lb at its top, 100 plf of dead load factored by 0.6, chords 3 in. in from each end.
-  const base = { shear: 1000 * LB, heightMm: 8 * FT, lengthMm: 8 * FT, deadLine: 100 * PLF, deadFactor: 0.6 };
+  const base = { shear: 1000 * LB, heightMm: 8 * FT, lengthMm: 8 * FT, dead: { force: 800 * LB, moment: 800 * LB * 4 * FT }, deadFactor: 0.6 };
 
   it("takes the resisting moment about the compression chord: R = f·w·b·(b/2 − e)", () => {
     const r = segmentOverturning({ ...base, offsetMm: 3 * 25.4 });
@@ -26,8 +25,9 @@ describe("segment overturning about the inset chords", () => {
     expect(r.arm / FT).toBeCloseTo(7.5, 9);
     // T = (8000 − 1800) / 7.5 = 826.67 lb. About the wall's end instead (R = 1920) it would be 810.67 lb: unconservative.
     expect(r.tension / LB).toBeCloseTo(6200 / 7.5, 6);
-    // C = 8000 / 7.5: the overturning share only (the dead load's own compression is the gravity transfer's).
-    expect(r.compression / LB).toBeCloseTo(8000 / 7.5, 6);
+    // C = 8000 / 7.5 + half of 0.6·800: the vertical forces add up, C − T = 480 lb, the factored dead load.
+    expect(r.compression / LB).toBeCloseTo(8000 / 7.5 + 240, 6);
+    expect((r.compression - r.tension) / LB).toBeCloseTo(480, 6);
   });
 
   it("with no offset is the familiar (V·h − f·w·b²/2) / b", () => {
@@ -37,13 +37,15 @@ describe("segment overturning about the inset chords", () => {
     expect(r.tension / LB).toBeCloseTo((8000 - 1920) / 8, 6);
   });
 
-  it("a dead load that outweighs the overturning leaves no tension, and the compression unchanged", () => {
-    const r = segmentOverturning({ ...base, offsetMm: 6 * 25.4, deadLine: 1000 * PLF });
+  it("a dead load that outweighs the overturning leaves no tension, and both chords compressed", () => {
+    const r = segmentOverturning({ ...base, offsetMm: 6 * 25.4, dead: { force: 8000 * LB, moment: 8000 * LB * 4 * FT } });
     if (!r.ok) throw new Error(r.why);
     // R = 0.6·1000·8·(4 − 0.5) = 16800 > 8000.
     expect(r.resisting / LB / FT).toBeCloseTo(16800, 6);
     expect(r.tension).toBe(0);
-    expect(r.compression / LB).toBeCloseTo(8000 / 7, 6);
+    // 0.6·8000/2 = 2400 lb on each chord, 8000/7 = 1142.86 more on one and less on the other.
+    expect(r.compression / LB).toBeCloseTo(2400 + 8000 / 7, 6);
+    expect((r.deadAt[0] - r.couple) / LB).toBeCloseTo(2400 - 8000 / 7, 6);
   });
 
   it("refuses an offset that leaves no arm", () => {
@@ -105,7 +107,7 @@ describe("diaphragm chord force where it governs", () => {
 describe("a line holds up only a diaphragm it is under in plan", () => {
   const seg = (t0: number, t1: number): LateralSegment => ({
     id: "s", lineId: "L", wallId: "w", typeId: "T", a: { x: t0, y: 0 }, b: { x: t1, y: 0 }, t0, t1, lengthMm: t1 - t0, heightMm: 2400,
-    baseZ: 0, topZ: 2400, aspect: 2400 / (t1 - t0), counted: true, why: null, deadLine: 0,
+    baseZ: 0, topZ: 2400, aspect: 2400 / (t1 - t0), counted: true, why: null, dead: { force: 0, moment: 0 }, base: [],
   });
   const line = (position: number) => ({ dir: "x" as const, position, segments: [seg(0, 6000)] });
 

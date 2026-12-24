@@ -28,14 +28,17 @@ function maxBy<T>(xs: readonly T[], f: (x: T) => number): number {
   return xs.reduce((m, x) => Math.max(m, f(x)), 0);
 }
 
-/** Each segment end that takes tension, with its greatest tension over the cases. */
+/** Each segment end that takes tension, with its own greatest tension over the cases: the dead load can favour one end. */
 export function holdDownsOf(read: LateralSystemRead): readonly { readonly segmentId: string; readonly end: "start" | "end"; readonly at: Vec2; readonly z: number; readonly tension: number }[] {
   const out: { segmentId: string; end: "start" | "end"; at: Vec2; z: number; tension: number }[] = [];
+  const most = new Map<string, number>();
+  for (const c of read.chords) most.set(c.from, Math.max(most.get(c.from) ?? 0, c.tension));
   for (const s of read.segments) {
     if (!s.counted) continue;
-    const t = maxBy(read.demands.filter((d) => d.segmentId === s.id), (d) => d.tension);
-    if (t <= 0) continue;
-    out.push({ segmentId: s.id, end: "start", at: s.a, z: s.baseZ, tension: t }, { segmentId: s.id, end: "end", at: s.b, z: s.baseZ, tension: t });
+    for (const [end, at] of [["start", s.a], ["end", s.b]] as const) {
+      const tension = most.get(`${s.id}:${end}`) ?? 0;
+      if (tension > 0) out.push({ segmentId: s.id, end, at, z: s.baseZ, tension });
+    }
   }
   return out;
 }

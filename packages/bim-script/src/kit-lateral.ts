@@ -39,6 +39,9 @@ export interface LateralSystemSpec {
   readonly id?: string;
 }
 
+export interface LateralBothWays { readonly asStated: Measure; readonly reversed: Measure }
+export interface LateralVertical extends LateralBothWays { readonly dead: Measure }
+
 export interface LateralSystemInfo {
   readonly id: string;
   readonly complete: boolean;
@@ -47,15 +50,18 @@ export interface LateralSystemInfo {
   readonly cases: readonly string[];
   readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly forces: Readonly<Record<string, Measure>> }[];
   readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null }[];
-  readonly demands: readonly { readonly segment: string; readonly case: string; readonly shear: Measure; readonly unitShear: Measure; readonly tension: Measure; readonly compression: Measure }[];
+  readonly demands: readonly { readonly segment: string; readonly case: string; readonly shear: Measure; readonly unitShear: Measure; readonly tension: Measure; readonly compression: Measure; readonly dead: Measure }[];
   readonly holdDowns: readonly { readonly segment: string; readonly end: "start" | "end"; readonly tension: Measure }[];
-  readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly to: string }[];
+  /** Each chord's vertical force, compression positive: factored dead load plus lateral, as the case is stated and reversed; `dead` is the dead load in both. */
+  readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly vertical: LateralVertical; readonly to: string }[];
   readonly collectors: readonly { readonly line: string; readonly case: string; readonly force: Measure | null }[];
   readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly at: Measure; readonly span: string }[];
   readonly torsion: readonly { readonly diaphragm: string; readonly case: string; readonly rigidityX: Measure | null; readonly rigidityY: Measure | null }[];
-  /** Each footing's reaction in a case, all its chords at once: shear and vertical (compression positive) as the case is stated, the vertical with the case reversed, and the envelope. */
-  readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly vertical: { readonly asStated: Measure; readonly reversed: Measure }; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
-  readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure }[];
+  /** Each footing's reaction in a case, all its chords at once: shear and vertical (compression positive, factored dead load plus lateral) as the case is stated, the vertical with the case reversed, and the envelope. */
+  readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly vertical: LateralVertical; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
+  readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure;
+    /** The counted segments' factored dead load, each load once, found again at the footings or reaching nothing. */
+    readonly vertical: { readonly dead: Measure; readonly atFoundations: LateralBothWays; readonly unresolved: LateralBothWays; readonly residual: LateralBothWays } }[];
   readonly capacity: readonly { readonly check: string; readonly at: string; readonly kind: string; readonly demand: number; readonly capacity: number | null; readonly unit: string; readonly ratio: number | null; readonly status: string; readonly source: string | null }[];
   readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string; readonly ids: readonly string[] }[];
 }
@@ -63,6 +69,7 @@ export interface LateralSystemInfo {
 const SPEC_OPTIONS = knownOptionKeys<LateralSystemSpec>({ basis: true, diaphragms: true, lines: true, wallTypes: true, options: true, id: true });
 const fail = (call: string, message: string): never => { throw new ScriptRunError(`${call}: ${message}`); };
 const force = (n: number): Measure => measure("force", Math.round(n * 10) / 10, "N");
+const bothWays = (v: { readonly asStated: number; readonly reversed: number }): LateralBothWays => ({ asStated: force(v.asStated), reversed: force(v.reversed) });
 const length = (n: number): Measure => measure("length", Math.round(n), "mm");
 
 function systemElement(ctx: ScriptContext, call: string, id: string): BimElement {
@@ -76,18 +83,18 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
   return {
     id: el.id, complete: r.complete, codeOfRecord: r.codeOfRecord, review: r.review, cases: r.cases.map((c) => c.id),
     lines: r.lines.map((l) => ({
-      id: l.id, direction: l.dir, supports: l.diaphragmId, standsOn: l.standsOn.kind === "diaphragm" ? l.standsOn.id : l.standsOn.kind === "foundation" ? "footings" : "nothing",
+      id: l.id, direction: l.dir, supports: l.diaphragmId, standsOn: l.standsOn.kind === "diaphragm" ? l.standsOn.id : l.standsOn.kind === "foundation" ? "footings" : l.standsOn.kind === "mixed" ? l.standsOn.on.join(" and ") : "nothing",
       countedLength: length(l.countedLengthMm), forces: Object.fromEntries(r.lineResults.filter((x) => x.lineId === l.id).map((x) => [x.caseId, force(x.force)])),
     })),
     segments: r.segments.map((s) => ({ id: s.id, line: s.lineId, wall: s.wallId, type: s.typeId, length: length(s.lengthMm), height: length(s.heightMm), aspect: Math.round(s.aspect * 1000) / 1000, counted: s.counted, why: s.why })),
-    demands: r.demands.map((d) => ({ segment: d.segmentId, case: d.caseId, shear: force(d.shear), unitShear: measure("line_load", Math.round(d.unitShear * 1000 * 10) / 10, "N/m"), tension: force(d.tension), compression: force(d.compression) })),
+    demands: r.demands.map((d) => ({ segment: d.segmentId, case: d.caseId, shear: force(d.shear), unitShear: measure("line_load", Math.round(d.unitShear * 1000 * 10) / 10, "N/m"), tension: force(d.tension), compression: force(d.compression), dead: force(d.dead) })),
     holdDowns: holdDownsOf(r).map((h) => ({ segment: h.segmentId, end: h.end, tension: force(h.tension) })),
-    chords: r.chords.map((c) => ({ from: c.from, case: c.caseId, tension: force(c.tension), compression: force(c.compression), to: c.to.kind === "missing" ? `nothing: ${c.to.why}` : `${c.to.kind} ${c.to.id}` })),
+    chords: r.chords.map((c) => ({ from: c.from, case: c.caseId, tension: force(c.tension), compression: force(c.compression), vertical: { ...bothWays(c.vertical), dead: force(c.vertical.dead) }, to: c.to.kind === "missing" ? `nothing: ${c.to.why}` : `${c.to.kind} ${c.to.id}` })),
     collectors: r.lineResults.map((x) => ({ line: x.lineId, case: x.caseId, force: x.collector ? force(x.collector.force) : null })),
     diaphragms: r.spans.map((s) => ({ id: s.diaphragmId, case: s.caseId, chord: force(s.chord), at: measure("length", s.at, "mm"), span: `${s.from ?? "edge"} to ${s.to ?? "edge"}` })),
     torsion: r.torsion.map((t) => ({ diaphragm: t.diaphragmId, case: t.caseId, rigidityX: t.rigidity?.x != null ? length(t.rigidity.x) : null, rigidityY: t.rigidity?.y != null ? length(t.rigidity.y) : null })),
-    foundations: r.foundations.map((f) => ({ id: f.id, case: f.caseId, shearX: force(f.shearX), shearY: force(f.shearY), vertical: { asStated: force(f.vertical.asStated), reversed: force(f.vertical.reversed) }, uplift: force(f.uplift), compression: force(f.compression), from: f.from })),
-    equilibrium: r.equilibrium.map((e) => ({ case: e.caseId, applied: force(e.applied), atFoundations: force(e.atFoundations), unresolved: force(e.unresolved), residual: force(e.residual), across: force(e.across) })),
+    foundations: r.foundations.map((f) => ({ id: f.id, case: f.caseId, shearX: force(f.shearX), shearY: force(f.shearY), vertical: { ...bothWays(f.vertical), dead: force(f.vertical.dead) }, uplift: force(f.uplift), compression: force(f.compression), from: f.from })),
+    equilibrium: r.equilibrium.map((e) => ({ case: e.caseId, applied: force(e.applied), atFoundations: force(e.atFoundations), unresolved: force(e.unresolved), residual: force(e.residual), across: force(e.across), vertical: { dead: force(e.vertical.dead), atFoundations: bothWays(e.vertical.atFoundations), unresolved: bothWays(e.vertical.unresolved), residual: bothWays(e.vertical.residual) } })),
     capacity: r.capacity.map((c) => ({ check: c.what, at: c.subject, kind: c.kind, demand: Math.round(c.demand * 10) / 10, capacity: c.capacity, unit: c.unit, ratio: c.ratio === null ? null : Math.round(c.ratio * 1000) / 1000, status: c.status, source: c.source })),
     findings: r.findings.map((f) => ({ severity: f.severity, code: f.code, message: f.message, ids: f.ids })),
   };
