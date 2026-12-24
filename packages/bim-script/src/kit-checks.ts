@@ -7,7 +7,7 @@ import {
   type DoorLandingBasis, type StairArrivalResult, type InsulationFitResult, type InsulationFitSpec,
   type InsulationPenetrationResult, type InsulationPenetrationSpec,
 } from "@permitzip/bim-pack-architecture";
-import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
+import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
 import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
@@ -720,16 +720,19 @@ function* scopedClashSteps(
     }
   }
   const reviews = PROXIMITY_REVIEWS.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
-  const engine = reviews.length
-    ? new LintEngine([...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews])
-    : new LintEngine();
+  const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
+  const engine = new LintEngine(fixed);
+  // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
+  const running = rules
+    ? (fixed ?? withDefaultModelStatePacks(model, activeLintRules)).map((rule) => rule.id).filter((id) => rules.has(id) && (!only || only.includes(id)))
+    : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
   const raw = yield* engine.checkSteps({
     config,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
-    ...(only ? { onlyRules: only } : {}),
+    ...(running ? { onlyRules: running } : {}),
   });
 
   const { idPrefix } = options;
@@ -967,6 +970,9 @@ function clashSummary(
   const failed = notCheckedWords(all);
   const turnedOff = clashRulesTurnedOff(model, options);
   const givenIds = options.ids && options.ids.length > 0 ? [...new Set(options.ids)] : null;
+  const namedScope = scope === "touched" && givenIds
+    ? "The supplied ids replace the edited elements for this check. Omit ids to check the edited elements."
+    : undefined;
   const notFound = givenIds?.filter((id) => !Object.hasOwn(model.elements, id) || !model.elements[id]) ?? [];
   const notChecked = options.types?.includes("junctions") ? junctionsNotChecked(model, options, scoped) : null;
   const report = {
@@ -976,7 +982,7 @@ function clashSummary(
     include_linked: effectiveIncludeLinked, linked_models: linkedModels,
     by_severity: bySeverity, by_rule: byRule,
     ...(givenIds ? { ids: { match: options.involving ? "involving" as const : "near" as const, given: givenIds.length, ...(notFound.length > 0 ? { notFound: notFound.slice(0, 20) } : {}) } } : {}),
-    ...(warning || capped || reachCut || failed || past || unmatched ? { warning: [failed, warning, capped, reachCut, past, unmatched].filter(Boolean).join(" ") } : {}),
+    ...(warning || namedScope || capped || reachCut || failed || past || unmatched ? { warning: [failed, warning, namedScope, capped, reachCut, past, unmatched].filter(Boolean).join(" ") } : {}),
   };
   if (detail === "summary") return { ...report, shown: 0 };
   const sliced = all.slice(offset, offset + maxFindings);

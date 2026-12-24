@@ -99,9 +99,12 @@ export function isWallFraming(el: BimElement | undefined): boolean {
 }
 
 export interface SavedFraming {
+  /** `sha384:<hex>` of what the saved framing was worked out from. */
   readonly signature: string;
   /** How many parts were saved. */
   readonly count: number;
+  /** Saved with the older 32-bit signature: it can't be checked against the wall, so it reads as out of date. */
+  readonly legacy?: true;
 }
 
 export interface ReadFramingSettings {
@@ -198,6 +201,10 @@ export function openingOverrideValues(overrides: Readonly<Record<string, Opening
 
 /** The saved record as stored on the framing set. Stored text can hold anything: a record that doesn't match reads as damaged. */
 const SAVED_SCHEMA = z.looseObject({ signature: z.string(), count: z.number().int().nonnegative() });
+/** A current saved signature: the sha384 of what the framing was worked out from. */
+const SIGNATURE_PATTERN = /^sha384:[0-9a-f]{96}$/;
+/** A signature from before the sha384 record: 32-bit FNV-1a, 8 hex digits. It can't be checked, so it never reads as current. */
+const LEGACY_SIGNATURE_PATTERN = /^[0-9a-f]{8}$/;
 
 function readSaved(raw: unknown): SavedFraming | null {
   const s = str(raw);
@@ -209,7 +216,11 @@ function readSaved(raw: unknown): SavedFraming | null {
     return null;
   }
   const parsed = SAVED_SCHEMA.safeParse(value);
-  return parsed.success ? { signature: parsed.data.signature, count: parsed.data.count } : null;
+  if (!parsed.success) return null;
+  const { signature, count } = parsed.data;
+  if (LEGACY_SIGNATURE_PATTERN.test(signature)) return { signature, count, legacy: true };
+  // Any other signature is damaged: read as saved and out of date by the caller, never as current.
+  return SIGNATURE_PATTERN.test(signature) ? { signature, count } : null;
 }
 
 export function encodeSaved(saved: SavedFraming): string {
