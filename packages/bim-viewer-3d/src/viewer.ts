@@ -2787,7 +2787,7 @@ export class ModelViewer3D {
       }
       this.lightingController?.setSunDrivenByCsm(false);
       if (this.physicalSky || hadCsm) {
-        this.physicalSky?.setVisible(false);
+        this.physicalSky?.hide();
         this.applyCurrentAtmosphereLighting();
       }
       this.lightingController?.setRealisticOptions({ maxSpotShadows: 0, iesProjection: false, directionalShadowCount: 1 });

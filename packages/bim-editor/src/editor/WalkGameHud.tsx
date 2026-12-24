@@ -193,7 +193,7 @@ export function WalkGameHud({ viewer, game, viewId, units }: { readonly viewer: 
       </Card>
     )
   }
-  return <div className="pointer-events-none absolute left-3 top-14 z-30 max-w-[calc(100%-1.5rem)]">{body}</div>
+  return <div className="max-w-full shrink-0">{body}</div>
 }
 
 /** A saved view, as far as a game on it goes. */

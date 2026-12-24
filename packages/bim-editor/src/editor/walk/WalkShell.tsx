@@ -12,6 +12,7 @@ import { WALK_LETTERS } from '@permitzip/bim-kernel/walk-keys'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { clientOnly } from '../../client-only'
 import { Button } from '../../ui/button'
+import { cn } from '../../ui/cn'
 import { typingInField } from '../input/typing-in-field'
 import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
@@ -43,8 +44,12 @@ export function WalkShell({ walk, views, shown, units, link, invite, alone = fal
   const { viewer, walking, meet } = walk
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} views={views} units={units} />}
-      {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} />}
+      {/* One column between the walk's own controls, so the meeting never lies over the game. In a short window the meeting shrinks and scrolls first. */}
+      <div className={cn('pointer-events-none absolute bottom-26 left-1 top-12 z-30 flex max-w-[calc(100%-0.5rem)] flex-col items-start gap-2 overflow-y-auto p-2 pointer-coarse:bottom-48', alone && 'max-sm:top-32')} data-testid="walk-panels">
+        {walking && viewer && shown && <WalkGames viewer={viewer} view={walk.view} views={views ?? NO_VIEWS} units={units} />}
+        {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
+      </div>
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
           <div className="flex gap-1.5">
@@ -59,7 +64,7 @@ export function WalkShell({ walk, views, shown, units, link, invite, alone = fal
   )
 }
 
-function OnFoot({ viewer, units, views = NO_VIEWS, walk: { me, view } }: Pick<Props, 'walk' | 'units' | 'views'> & { readonly viewer: ModelViewer3D }) {
+function OnFoot({ viewer, walk: { me, view } }: Pick<Props, 'walk'> & { readonly viewer: ModelViewer3D }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -108,7 +113,6 @@ function OnFoot({ viewer, units, views = NO_VIEWS, walk: { me, view } }: Pick<Pr
           <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
         </div>
       )}
-      <WalkGames viewer={viewer} view={view} views={views} units={units} />
       <TouchKeys />
       <div
         className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
-import { useWalk, type WalkInput, type WalkView } from '../src/editor/walk/use-walk'
+import { useWalk, type Walk, type WalkInput, type WalkView } from '../src/editor/walk/use-walk'
 import { WalkLine } from '../src/editor/walk/walk-line'
 import { WalkShell } from '../src/editor/walk/WalkShell'
 
@@ -87,6 +87,37 @@ test('the game saved on the view is played from the shell, so a guest plays it t
   expect(startWalkGame).toHaveBeenCalledWith(walkGame, expect.any(Function), 'v1')
   fireEvent.click(screen.getByRole('button', { name: 'Play Guard' }))
   expect(begin).toHaveBeenCalledWith('guard')
+})
+
+test('the game and the meeting share one column, the game first, so neither lies over the other', async () => {
+  const { viewer, as3d, set } = viewerWith()
+  Object.assign(viewer, { startWalkGame: () => ({ missing: [], begin: nothing, end: nothing, dispose: nothing }) })
+  const walkGame = { version: 1, title: 'Lights out', bindings: {}, roles: [{ id: 'guard', name: 'Guard', start: 'hall' }] }
+  const view = { ...VIEW, props: { ...VIEW.props, walkGame } } as unknown as WalkView
+  let now: object | null = {
+    you: 'ana', host: 'ana', startedAt: 1, people: [{ id: 'ana', actorId: 'ana', name: 'Ana', muted: true, talking: false, voice: 'v' }], canEnd: false, muted: true, noVoice: null, direct: false,
+    fading: false, chat: [], soundBlocked: false, failed: [], notice: null, passing: null,
+  }
+  const listeners = new Set<() => void>()
+  const room = { subscribe: (listen: () => void) => { listeners.add(listen); return () => listeners.delete(listen) }, snapshot: () => now } as unknown as NonNullable<Walk['meet']['room']>
+  const Together = () => {
+    const walk = useWalk({ viewer: as3d, me, view, ready: true, showModel: nothing, session: null, branch: null, online: true, denied: false, joinOnOpen: false, onJoined: nothing })
+    return <TooltipProvider><WalkShell walk={{ ...walk, meet: { ...walk.meet, room } }} shown units="imperial" /></TooltipProvider>
+  }
+  render(<Together />)
+  act(() => set(true))
+  const meeting = await screen.findByTestId('meet-panel')
+  const column = screen.getByTestId('walk-panels')
+  const [first, second] = [...column.children]
+  expect(column.children).toHaveLength(2)
+  expect(first).toContainElement(screen.getByTestId('walk-game-roles'))
+  expect(second).toBe(meeting)
+  // Only the column says where they go.
+  for (const el of [first, second]) expect(el?.className).not.toMatch(/\b(absolute|fixed)\b/)
+  // A meeting that draws nothing (over, or put away) takes no room.
+  now = null
+  act(() => { for (const listen of listeners) listen() })
+  expect([...column.children]).toEqual([first])
 })
 
 test("the 3D view is told who came in by a guest link, this page's own person too", () => {

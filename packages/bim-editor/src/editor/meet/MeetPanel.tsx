@@ -66,7 +66,7 @@ export default function MeetPanel({ meet, room, link, invite, onClose }: Props) 
 
   return (
     <section aria-label="Meeting" data-testid="meet-panel"
-      className="pointer-events-auto absolute left-3 top-16 z-30 flex max-h-[calc(100%-9rem)] w-64 flex-col gap-2 overflow-y-auto rounded-xl border bg-background/95 p-2.5 text-xs text-foreground shadow-md">
+      className="pointer-events-auto flex min-h-28 w-64 max-w-full flex-col gap-2 overflow-y-auto rounded-xl border bg-background/95 p-2.5 text-xs text-foreground shadow-md">
       <div className="flex items-center justify-between gap-2">
         <strong>Meeting · {state.people.length}</strong>
         <IconButton label="Hide this panel. You stay in the meeting" onClick={onClose}><X /></IconButton>

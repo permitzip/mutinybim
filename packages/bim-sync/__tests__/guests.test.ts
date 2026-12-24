@@ -45,6 +45,7 @@ async function guest(hub: SyncHub, id: string, name = "Sam") {
   await building();
   return one;
 }
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** The copy is made and packed off to the side. */
 const building = async () => { for (let i = 0; i < 40; i += 1) await new Promise((r) => setTimeout(r, 5)); };
 
@@ -278,10 +279,100 @@ test("a guest gets the building once, then what changes in it", async () => {
   expect(JSON.stringify(a.of("outcome")[0]?.outcome)).toContain('"status":"committed"');
   await building();
   expect(g.of("play_change").flatMap((m) => m.removed)).toContain(terminal.id);
-  // Someone who comes in now gets the copy as it was made and the same change after it.
+  // Someone who comes in now gets the building without it, and nothing says it was ever there.
   const late = await guest(hub, "late");
-  expect(late.of("play_change")).toEqual(g.of("play_change"));
   expect(late.of("play_copy")).toHaveLength(1);
+  expect(late.of("play_change")).toEqual([]);
+  expect(JSON.stringify(copyOf(late))).not.toContain(terminal.id);
+});
+
+test("whoever comes in after an edit gets nothing of how it was before, and they all share one copy", async () => {
+  const { hub, a, head } = await start();
+  await guest(hub, "early");
+  let zips = 0;
+  const Zip = globalThis.CompressionStream;
+  globalThis.CompressionStream = class extends Zip {
+    constructor(format: CompressionFormat) {
+      super(format);
+      zips += 1;
+    }
+  };
+  const edit = async (command: object) => {
+    await a.say({ type: "command", request: { command, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `member-edit-at-${(await head()).revision}` } });
+    expect(a.of("outcome").at(-1)?.outcome).toMatchObject({ status: "committed" });
+    await building();
+  };
+  try {
+    await edit({ type: "create_level", levelId: "loft", name: "Loft", elevationMm: 91234 });
+    await edit({ type: "update_level", levelId: "loft", elevationMm: 95678 });
+    const [one, two] = [await guest(hub, "one"), await guest(hub, "two")];
+    for (const late of [one, two]) {
+      expect(late.of("play_change")).toEqual([]);
+      const said = JSON.stringify(copyOf(late));
+      expect(said).toContain("95678");
+      expect(said).not.toContain("91234");
+    }
+    expect(zips).toBe(1);
+  } finally {
+    globalThis.CompressionStream = Zip;
+  }
+});
+
+test("ten people coming in while the building never stops changing share a few packed copies, made one at a time", async () => {
+  const { hub, a, head } = await start();
+  const now = { packing: 0, most: 0, all: 0 };
+  const Zip = globalThis.CompressionStream;
+  globalThis.CompressionStream = class extends Zip {
+    constructor(format: CompressionFormat) {
+      super(format);
+      now.all += 1;
+      now.packing += 1;
+      now.most = Math.max(now.most, now.packing);
+      const { writable } = this;
+      const writer = writable.getWriter();
+      // Every pack takes a while, as a big building's does.
+      const slow = new WritableStream({
+        write: async (chunk: Uint8Array) => { await wait(120); await writer.write(chunk as Uint8Array<ArrayBuffer>); },
+        close: async () => { await writer.close(); now.packing -= 1; },
+        abort: async () => { await writer.abort(); now.packing -= 1; },
+      });
+      Object.defineProperty(this, "writable", { value: slow });
+    }
+  };
+  let editing = true;
+  const height = { now: 0 };
+  const edits = (async () => {
+    await a.say({ type: "command", request: { command: { type: "create_level", levelId: "loft", name: "Loft", elevationMm: 90_000 }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: "busy-edit-0" } });
+    while (editing) {
+      height.now += 1;
+      await a.say({ type: "command", request: { command: { type: "update_level", levelId: "loft", elevationMm: 90_000 + height.now }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `busy-edit-${height.now}` } });
+      await wait(15);
+    }
+  })();
+  try {
+    await wait(300);
+    const came = await Promise.all(Array.from({ length: 10 }, async (_, i) => {
+      await wait(30 * i);
+      const one = connect(hub, `busy-${i}`);
+      hub.join(one.conn, { actorId: `guest:busy-${i}`, displayName: "Sam", canWrite: false, guest: true });
+      const from = height.now;
+      await one.say({ type: "hello", actor: claimed, lastRevision: -1, protocol });
+      return { one, from };
+    }));
+    for (let i = 0; i < 400 && came.some(({ one }) => one.of("play_copy").length === 0); i += 1) await wait(10);
+    for (const { one, from } of came) {
+      const loft = copyOf(one).model.elements[asElementId("loft")];
+      // Never how it was before they came.
+      expect(loft?.kind === "level" ? loft.elevationMm - 90_000 : -1).toBeGreaterThanOrEqual(from);
+    }
+    expect(now.most).toBe(1);
+    // What was under way when the first came, and one for all who came during it. The rest came during that one.
+    expect(now.all).toBeLessThanOrEqual(4);
+  } finally {
+    editing = false;
+    await edits;
+    globalThis.CompressionStream = Zip;
+  }
 });
 
 test("32 people coming in at once make one copy", async () => {
