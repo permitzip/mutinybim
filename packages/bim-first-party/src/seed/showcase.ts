@@ -303,6 +303,7 @@ import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-ty
 import { landIfcLayers, showcaseIfcLayersSheet } from "./showcase-ifc-layers";
 import { showcaseSunkenBasin, showcaseSunkenBasinSheet } from "./showcase-sunken-basin";
 import { RISER_TAKEOFF_SYSTEM, showcaseDuctRiserTakeoffRuns, showcaseDuctRiserTakeoffSheet, showcaseRiserDamper } from "./showcase-duct-riser-takeoffs";
+import { showcaseTurnedPlan } from "./showcase-turned-plan";
 import { RISER_CAP_SYSTEM, showcaseDuctRiserCap, showcaseDuctRiserCapRuns, showcaseDuctRiserCapSheet } from "./showcase-duct-riser-cap";
 import { FLAT_REDUCER_SYSTEM, showcaseFlatReducerRuns, showcaseFlatReducerSheet, showcaseFlatReducerSwaps } from "./showcase-flat-reducers";
 import { FITTING_FINISH_DUCT_SYSTEM, showcaseFittingFinishRuns, showcaseFittingFinishSheet } from "./showcase-fitting-finish";
@@ -8615,6 +8616,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseDuctRiserCapRuns());
   m = runCmds(m, showcaseDuctRiserCap(m));
   m = runCmds(m, showcaseDuctRiserCapSheet(m));
+  // M-206, plan 3: a mechanical plan turned 30 degrees, its words laid out on the page.
+  m = runCmds(m, showcaseTurnedPlan());
   // M-220: stepped supply trunks whose eccentric reducers carry the run: flat on top by swap, flat on the tap side as drawn.
   m = runCmds(m, showcaseFlatReducerRuns());
   m = runCmds(m, showcaseFlatReducerSwaps(m));

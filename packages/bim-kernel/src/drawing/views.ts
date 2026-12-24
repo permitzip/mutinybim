@@ -96,8 +96,9 @@ import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
 import { PATTERN_DASH, categoryOf, drawDetailItem } from "../annotation/detailing";
 import type { SheetRevision } from "../documents";
 import type { RunFitting } from "../routing/types";
-import { resolvePartPlan } from "./part-outline";
+import { paddedLabelBox, PageExtent, resolvePartPlan } from "./part-outline";
 import { PartLabelIndex, drawPartClearancesBatch, drawPartSymbol, drawRunFitting, drawRunSegment, isSingleLineRun, partPlanOutline, systemLine, type BatchedClearanceZone, type PartLabelBox, type TextDrawStyle } from "./runs";
+import { halfInModel, pageAxes, pageBoxInWindow, UNTURNED, type PageAxes } from "./page-axes";
 import { partClearances } from "../spatial";
 import { clearanceLabel } from "../part-model/clearance";
 import { textUnderColour } from "./text-over-colour";
@@ -255,6 +256,8 @@ interface Painter {
   readonly crop: Rect;
   readonly scale: number;
   readonly toPaper: (p: Vec2) => Vec2;
+  /** The axes its words are upright on. */
+  readonly page: PageAxes;
   /** Notes drawn in this view, laid out (they print through the text writers, not as primitives). */
   readonly blocks: TextBlock[];
   /** Dash for the element being drawn (demolished, by the view's phase filter); undefined draws solid. */
@@ -284,6 +287,7 @@ function painter(prims: Primitive[], fills: Primitive[], tags: TagPlacement[], f
     crop,
     scale: frame.scale,
     toPaper: (p) => modelToPaper(frame, p),
+    page: pageAxes(frame.rotationDeg),
     blocks,
     dash: undefined,
     ...(unclipped ? { unclipped } : {}),
@@ -386,16 +390,19 @@ function inside(p: Painter, at: Vec2): boolean {
 /** The whole printed text (not just where it starts) lies where notes may sit, so nothing prints past the crop. */
 function textFits(p: Painter, at: Vec2, text: string, size: number, anchor: "start" | "middle" | "end", measuredWidth = 0): boolean {
   const w = Math.max(measuredWidth, text.length * size * TEXT_WIDTH_PER_CHAR * p.scale);
-  const x0 = anchor === "start" ? at.x : anchor === "middle" ? at.x - w / 2 : at.x - w;
-  if (x0 < p.noteMin.x || x0 + w > p.noteMax.x || at.y < p.noteMin.y || at.y + size * p.scale > p.noteMax.y) return false;
+  const { x, y } = p.page.to(at);
+  const x0 = anchor === "start" ? x : anchor === "middle" ? x - w / 2 : x - w;
+  if (!pageBoxInWindow(p.page, { min: { x: x0, y }, max: { x: x0 + w, y: y + size * p.scale } }, p.noteMin, p.noteMax)) return false;
   if (p.clipPoly) {
     const cx = x0 + w / 2;
-    const cy = at.y + (size * p.scale) / 2;
+    const cy = y + (size * p.scale) / 2;
     const tol = p.annotationCropReach > 0 ? p.annotationCropReach : 1e-3;
-    if (!pointInPolygon({ x: cx, y: cy }, p.clipPoly, tol)) return false;
+    if (!pointInPolygon(p.page.from({ x: cx, y: cy }), p.clipPoly, tol)) return false;
   }
   return true;
 }
+
+const around = (c: Vec2, hx: number, hy: number): Rect => ({ min: { x: c.x - hx, y: c.y - hy }, max: { x: c.x + hx, y: c.y + hy } });
 
 /** Inline codes own their gap in the run. Reserve their rotated footprint only when inside the annotation crop. */
 function reserveInlineCode(p: Painter, at: Vec2, text: string, size: number, modelAngleDeg: number, taken: PartLabelIndex): boolean {
@@ -409,7 +416,8 @@ function reserveInlineCode(p: Painter, at: Vec2, text: string, size: number, mod
   if (at.x - hx < p.noteMin.x || at.x + hx > p.noteMax.x || at.y - hy < p.noteMin.y || at.y + hy > p.noteMax.y) return false;
   if (p.clipPoly && !pointInPolygon(at, p.clipPoly, p.annotationCropReach > 0 ? p.annotationCropReach : 1e-3)) return false;
   const pad = p.scale * 0.8;
-  taken.add({ min: { x: at.x - hx - pad, y: at.y - hy - pad }, max: { x: at.x + hx + pad, y: at.y + hy + pad } });
+  const onPage = halfInModel(pageAxes(modelAngleDeg + p.page.turnDeg), halfW, halfH);
+  taken.add(around(p.page.to(at), onPage.x + pad, onPage.y + pad));
   return true;
 }
 
@@ -841,13 +849,15 @@ function seedPartLabelObstacles(
   const ceilingLabels = generatedTagsShown(view);
   const viewTags = (documentIndex(model).itemsByOwner.get(view.id) ?? []).filter((i) => i.tag && !i.deleted && i.points[0]);
   const taggedHere = new Set(viewTags.map((i) => i.tag!.elementId));
+  const { page } = takenPartBoxes;
   const seedSpace = (el: Extract<BimElement, { kind: "space" }>) => {
     seededSpaces.add(el.id);
     if (taggedHere.has(el.id) || leftOutOfDisciplineView(view, el) || hidden(model, view, el) || !shownAs(el).visible) return;
     const c = spaceLabelAnchorInView(model, view, el);
     if (!c || !inside(p, c)) return;
     // One box per printed line: the name and the number stack.
-    for (const { text, at, sizeMm } of spaceLabelLines(model, el, c, frame.scale)) {
+    for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, el, c, frame.scale, page.turnDeg)) {
+      const at = page.to(modelAt);
       const halfW = (paperTextWidth(text, sizeMm) / 2 + 0.5) * frame.scale;
       takenPartBoxes.add({ min: { x: at.x - halfW, y: at.y - 0.5 * frame.scale }, max: { x: at.x + halfW, y: at.y + (sizeMm + 0.5) * frame.scale }, words: true });
     }
@@ -862,15 +872,15 @@ function seedPartLabelObstacles(
       const placed = geo.hasBubbleB ? (["a", "b"] as const) : (["a"] as const);
       for (const end of placed) {
         const bubble = gridHeads.heads.get(gridHeadKey(el.id, end))?.center ?? (end === "a" ? geo.bubbleA : geo.bubbleB);
-        const c = paperToModel(frame, bubble);
-        takenPartBoxes.add({ min: { x: c.x - r, y: c.y - r }, max: { x: c.x + r, y: c.y + r }, words: true });
+        takenPartBoxes.add({ ...around(page.to(paperToModel(frame, bubble)), r, r), words: true });
       }
     } else if (el.kind === "wall") {
       const half = el.thickness / 2 + wallPad;
-      takenPartBoxes.add({
-        min: { x: Math.min(el.start.x, el.end.x) - half, y: Math.min(el.start.y, el.end.y) - half },
-        max: { x: Math.max(el.start.x, el.end.x) + half, y: Math.max(el.start.y, el.end.y) + half },
-      });
+      const wall = new PageExtent(page);
+      wall.grow(el.start);
+      wall.grow(el.end);
+      const box = wall.box();
+      if (box) takenPartBoxes.add(paddedLabelBox(box, half));
     } else if (el.kind === "part") {
       const look = elementLook(model, view, el);
       if (!look.visible || !shownAs(el).visible) continue;
@@ -881,15 +891,10 @@ function seedPartLabelObstacles(
       const paperOnly = !displayMark && sym !== undefined && sym.length > 0 && sym.every((s) => s.units === "paper");
       if (paperOnly) {
         const r = 5.0 * symScale * frame.scale + partPad;
-        takenPartBoxes.add({ min: { x: el.position.x - r, y: el.position.y - r }, max: { x: el.position.x + r, y: el.position.y + r } });
+        takenPartBoxes.add(around(page.to(el.position), r, r));
       } else {
-        const b = partPlanOutline(model, el, { detail: look.detailLevel ?? display.detail, scale: frame.scale, symbolScale: symScale, planSymbol: look.planSymbol }).bounds;
-        if (b) {
-          takenPartBoxes.add({
-            min: { x: b.min.x - partPad, y: b.min.y - partPad },
-            max: { x: b.max.x + partPad, y: b.max.y + partPad },
-          });
-        }
+        const b = partPlanOutline(model, el, { detail: look.detailLevel ?? display.detail, scale: frame.scale, symbolScale: symScale, planSymbol: look.planSymbol, page }).bounds;
+        if (b) takenPartBoxes.add(paddedLabelBox(b, partPad));
       }
       onPart?.(el, look);
     } else if (el.kind === "room" && roomsVisible) {
@@ -900,8 +905,7 @@ function seedPartLabelObstacles(
       const sizeMm = rs?.textSizeMm ?? 2.5;
       const halfW = (label.length * sizeMm * 0.34 + 1.0) * frame.scale;
       const halfH = (sizeMm * 0.72 + 0.8) * frame.scale;
-      const c = centroidOf(el.outline);
-      takenPartBoxes.add({ min: { x: c.x - halfW, y: c.y - halfH }, max: { x: c.x + halfW, y: c.y + halfH }, words: true });
+      takenPartBoxes.add({ ...around(page.to(centroidOf(el.outline)), halfW, halfH), words: true });
     } else if (el.kind === "space" && roomsVisible) {
       seedSpace(el);
     } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && el.outline.length >= 3 && shownAs(el).visible) {
@@ -911,10 +915,10 @@ function seedPartLabelObstacles(
       if (ceilingLabels && !taggedHere.has(el.id)) {
         const { x, y } = modelToPaper(frame, at);
         const halfW = paperTextWidth(ceilingHeightText(el, unitSystemOf(model)), CEILING_TEXT_MM) / 2 + 0.5;
-        takenPartBoxes.add({ ...paperBoxInModel(frame, { min: { x: x - halfW, y: y - 3 }, max: { x: x + halfW, y: y + 0.5 } }), words: true });
+        takenPartBoxes.add({ ...paperBoxOnPage(frame, page, { min: { x: x - halfW, y: y - 3 }, max: { x: x + halfW, y: y + 0.5 } }), words: true });
       }
       const mark = ceilingSlopeMark(el, frame);
-      if (mark) takenPartBoxes.add({ ...paperBoxInModel(frame, mark.box), words: true });
+      if (mark) takenPartBoxes.add({ ...paperBoxOnPage(frame, page, mark.box), words: true });
     }
   }
   // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
@@ -926,7 +930,7 @@ function seedPartLabelObstacles(
   for (const item of viewTags) {
     const box = tagItemBox(model, view, item, p.toPaper);
     if (!box) continue;
-    takenPartBoxes.add({ ...paperBoxInModel(frame, box), words: true });
+    takenPartBoxes.add({ ...paperBoxOnPage(frame, page, box), words: true });
   }
 }
 
@@ -1072,7 +1076,7 @@ function drawPlan(
   if (assumeTagged) for (const id of assumeTagged) taggedHere.add(id);
   const pending: PendingLine[] = [];
   const pendingInline: { at: Vec2; text: string; size: number; tone: Tone; paperDeg: number; owner: string }[] = [];
-  const inlineCodes = new PartLabelIndex(frame.scale);
+  const inlineCodes = new PartLabelIndex(frame.scale, frame.rotationDeg);
   const placeRunLabels: ((codes: PartLabelIndex) => void)[] = [];
   const pendingRunLabels: { at: Vec2; text: string; size: number; anchor: "start" | "middle" | "end"; tone: Tone; style?: TextDrawStyle }[] = [];
   const bodies: BimElement[] = [];
@@ -1324,18 +1328,10 @@ function drawPlan(
       case "room": {
         if (spacesLabeled && !taggedHere.has(el.id)) {
           const rs = resolveTextStyle(model, "space_label");
-          const sz = rs?.textSizeMm ?? 2.5;
           const styleObj = rs
             ? { bold: rs.bold, italic: rs.italic, fontFamily: rs.fontFamily, mask: rs.mask ?? true, color: rs.color }
             : { mask: true };
-          const fmt = (s: string) => (rs ? (rs.uppercase ? s.toUpperCase() : s) : s.toUpperCase());
-          const lines = [el.name.trim(), el.number.trim()].filter((s) => s !== "").map(fmt);
-          const center = centroidOf(el.outline);
-          const stepWorld = (sz + 1.2) * p.scale;
-          lines.forEach((line, i) => {
-            const dy = ((lines.length - 1) / 2 - i) * stepWorld;
-            textIn(p, { x: center.x, y: center.y + dy }, line, sz, "middle", tone, styleObj);
-          });
+          for (const line of spaceLabelLines(model, el, centroidOf(el.outline), p.scale, p.page.turnDeg)) textIn(p, line.at, line.text, line.sizeMm, "middle", tone, styleObj);
         }
         break;
       }
@@ -1563,20 +1559,17 @@ function drawPlan(
       // Seed explicit placed tags and inline service codes into `takenPartBoxes` so stacked callout frames never collide with them.
       for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
         if (!item.tag || item.deleted || !item.points[0]) continue;
-        const pt = item.points[0];
-        const hw = 7 * frame.scale;
-        const hh = 2.6 * frame.scale;
-        takenPartBoxes.add({ min: { x: pt.x - hw, y: pt.y - hh }, max: { x: pt.x + hw, y: pt.y + hh } });
+        takenPartBoxes.add(around(p.page.to(item.points[0]), 7 * frame.scale, 2.6 * frame.scale));
       }
       for (const t of pendingInline) {
         const hw = (t.text.length * 0.4 * t.size + 1.2) * frame.scale;
         const hh = (t.size * 0.75 + 0.8) * frame.scale;
-        takenPartBoxes.add({ min: { x: t.at.x - hw, y: t.at.y - hh }, max: { x: t.at.x + hw, y: t.at.y + hh } });
+        takenPartBoxes.add(around(p.page.to(t.at), hw, hh));
       }
       for (const rl of pendingRunLabels) {
         const hw = (rl.text.length * 0.36 * rl.size + 1.0) * frame.scale;
         const hh = (rl.size * 0.7 + 0.7) * frame.scale;
-        takenPartBoxes.add({ min: { x: rl.at.x - hw, y: rl.at.y - hh }, max: { x: rl.at.x + hw, y: rl.at.y + hh } });
+        takenPartBoxes.add(around(p.page.to(rl.at), hw, hh));
       }
       drawStackedRunCallouts(model, p, frame.scale, runLayout.groups, takenPartBoxes, ceiling ? "halftone" : "ink");
     }
@@ -2014,12 +2007,11 @@ function ceilingSlopeMark(c: Ceiling, frame: ViewFrame): { readonly lines: reado
   };
 }
 
-/** The model box around a rectangle on paper: the frame part marks and run labels are placed in. */
-function paperBoxInModel(frame: ViewFrame, box: Rect): Rect {
-  const corners = [box.min, { x: box.max.x, y: box.min.y }, box.max, { x: box.min.x, y: box.max.y }].map((q) => paperToModel(frame, q));
-  const xs = corners.map((q) => q.x);
-  const ys = corners.map((q) => q.y);
-  return { min: { x: Math.min(...xs), y: Math.min(...ys) }, max: { x: Math.max(...xs), y: Math.max(...ys) } };
+/** A rectangle on paper (y down) on the axes part marks and run labels are placed on. */
+function paperBoxOnPage(frame: ViewFrame, page: PageAxes, box: Rect): Rect {
+  const a = page.to(paperToModel(frame, { x: box.min.x, y: box.max.y }));
+  const b = page.to(paperToModel(frame, { x: box.max.x, y: box.min.y }));
+  return { min: a, max: b };
 }
 
 /** Paper spacing of the water symbol: rows 3 mm apart, 3 mm dashes every 9 mm, alternate rows offset half a step. */
@@ -2222,6 +2214,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
   if (cached) return cached;
 
   const paperScale = viewScale(view);
+  const page = pageAxes(viewRotationDeg(siteOf(model), view));
   const symbolScale = view.props?.symbolScale ?? 1;
   const display = displayOf(model, view);
   // Runs cover what is under them only where the plan masks them (hidden-line floor plans).
@@ -2270,7 +2263,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
     return boxes;
   };
 
-  const boxesOf = ({ el, path, width }: (typeof runs)[number]): ModelBox[] => {
+  const boxesOf = ({ el, path, width }: (typeof runs)[number], axes = UNTURNED): ModelBox[] => {
     if (!shows(el)) return [];
     const look = elementLook(model, view, el);
     if (isSingleLineRun(el.domain, el.size, look.detailLevel ?? display.detail, look.singleLineBelowMm)) return [];
@@ -2280,7 +2273,7 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
       const from = path[k - 1]!;
       const along = sub(path[k]!, from);
       const pieces = Math.max(1, Math.min(200, Math.ceil(length(along) / width)));
-      for (let i = 0; i <= pieces; i++) boxes.push(grown(boundsOfPoints([add(from, scale(along, i / pieces))]), width / 2, width / 2));
+      for (let i = 0; i <= pieces; i++) boxes.push(around(axes.to(add(from, scale(along, i / pieces))), width / 2, width / 2));
     }
     return boxes;
   };
@@ -2297,8 +2290,9 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
           if (leftOutOfDisciplineView(view, space) || !shows(space)) continue;
           const anchor = spaceLabelAnchorInView(model, view, space);
           if (!anchor) continue;
-          names ??= new PartLabelIndex(paperScale);
-          for (const { text, at, sizeMm } of spaceLabelLines(model, space, anchor, paperScale)) {
+          names ??= new PartLabelIndex(paperScale, page.turnDeg);
+          for (const { text, at: modelAt, sizeMm } of spaceLabelLines(model, space, anchor, paperScale, page.turnDeg)) {
+            const at = page.to(modelAt);
             const halfW = (paperTextWidth(text, sizeMm) / 2) * paperScale;
             names.add({ min: { x: at.x - halfW, y: at.y }, max: { x: at.x + halfW, y: at.y + sizeMm * paperScale } });
           }
@@ -2308,8 +2302,8 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
     },
     coveringRuns: () => {
       if (covering === undefined) {
-        const boxes = runs.flatMap(boxesOf);
-        covering = boxes.length > 0 ? new PartLabelIndex(paperScale) : null;
+        const boxes = runs.flatMap((run) => boxesOf(run, page));
+        covering = boxes.length > 0 ? new PartLabelIndex(paperScale, page.turnDeg) : null;
         for (const b of boxes) covering?.add(b);
       }
       return covering ?? undefined;
@@ -2323,16 +2317,21 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
       const boxes: ModelBox[] = [];
       // A mark prints beside its part: leave one line of text around it.
       const line = marks ? 4.5 * paperScale : 0;
+      const beside = halfInModel(page, line * 0.25, line);
       for (const part of partsIn(room)) {
         const look = elementLook(model, view, part);
         const outline = partPlanOutline(model, part, { detail: look.detailLevel ?? display.detail, scale: paperScale, symbolScale, planSymbol: look.planSymbol }).bounds;
-        for (const b of outline ? [outline] : fillsOf(part)) boxes.push(grown(b, line * 0.25, line));
+        for (const b of outline ? [outline] : fillsOf(part)) boxes.push(grown(b, beside.x, beside.y));
         if (view.props?.showClearanceLabels === false) continue;
-        for (const z of partClearances(model, part)) boxes.push(grown(boundsOfPoints([centroidOf(z.corners)]), clearanceLabel(z).length * 0.45 * paperScale, 1.5 * paperScale));
+        for (const z of partClearances(model, part)) {
+          const half = halfInModel(page, clearanceLabel(z).length * 0.45 * paperScale, 1.5 * paperScale);
+          boxes.push(around(centroidOf(z.corners), half.x, half.y));
+        }
       }
       const size = resolveTextStyle(model, "space_label")?.textSizeMm ?? 2.5;
       for (const el of rooms) {
-        const box = grown(boundsOfPoints([centroidOf(el.outline)]), (paperTextWidth(el.name.toUpperCase(), size) / 2 + 0.5) * paperScale, (size + 1.2) * paperScale);
+        const half = halfInModel(page, (paperTextWidth(el.name.toUpperCase(), size) / 2 + 0.5) * paperScale, (size + 1.2) * paperScale);
+        const box = around(centroidOf(el.outline), half.x, half.y);
         if (boxesMeet(box, room) && shows(el)) boxes.push(box);
       }
       return boxes;
@@ -2368,17 +2367,18 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   const center = spaceLabelAnchor(model, space);
   if (!center) return null;
   const paperScale = viewScale(view);
-  const lines = spaceLabelLines(model, space, center, paperScale);
+  const page = pageAxes(viewRotationDeg(siteOf(model), view));
+  const lines = spaceLabelLines(model, space, center, paperScale, page.turnDeg);
   if (lines.length === 0) return center;
   const size = lines[0]!.sizeMm;
   const bold = resolveTextStyle(model, "space_label")?.bold === true;
-  let halfW = (Math.max(...lines.map((l) => paperTextWidth(l.text, size, bold))) / 2 + 0.8) * paperScale;
-  let halfH = ((lines.length * (size + 1.2)) / 2 + 0.4) * paperScale;
-  // Words stay level on paper, so in a turned view allow for them at any angle.
-  if (viewRotationDeg(siteOf(model), view) % 180 !== 0) halfW = halfH = Math.hypot(halfW, halfH);
-  // Text sits on its baseline, which puts its middle above the anchor.
-  const up = (size / 2) * paperScale;
-  const boxAt = (c: Vec2): ModelBox => ({ min: { x: c.x - halfW, y: c.y + up - halfH }, max: { x: c.x + halfW, y: c.y + up + halfH } });
+  const halfW = (Math.max(...lines.map((l) => paperTextWidth(l.text, size, bold))) / 2 + 0.8) * paperScale;
+  const halfH = ((lines.length * (size + 1.2)) / 2 + 0.4) * paperScale;
+  // Words stay level on paper: what they take up along the model's axes, which the room and what is in it are on.
+  const half = halfInModel(page, halfW, halfH);
+  // Text sits on its baseline, which puts its middle further up the page than the anchor.
+  const up = page.from({ x: 0, y: (size / 2) * paperScale });
+  const boxAt = (c: Vec2): ModelBox => around(add(c, up), half.x, half.y);
 
   const ring = spaceOutlines(model.elements, space).find((r) => pointInPoly2D(center, r));
   if (!ring) return center;
@@ -2408,7 +2408,7 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   // For a room too small for its name at this scale: anywhere inside it.
   let squeezed = { at: center, area: coveredArea(home) };
   for (const s of LABEL_STEPS) {
-    const at = { x: center.x + s.x * step, y: center.y + s.y * step };
+    const at = add(center, page.from(scale(s, step)));
     if (!within(at)) continue;
     const box = boxAt(at);
     if (!pointInPoly2D(at, ring)) continue;
@@ -2427,23 +2427,21 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
   return visible ?? least?.at ?? squeezed.at;
 }
 
-/** Printed lines and model-space anchor points for a space's default label; shared by drawing and Print Proof. */
+/** Printed lines and model-space anchor points for a room's or space's default label, one under the other on a plan turned by `turnDeg`; shared by drawing and Print Proof. */
 export function spaceLabelLines(
   model: ModelState,
   space: { readonly name: string; readonly number: string },
   center: Vec2,
   scale: number,
+  turnDeg = 0,
 ): ReadonlyArray<{ readonly text: string; readonly at: Vec2; readonly sizeMm: number }> {
   const rs = resolveTextStyle(model, "space_label");
   const sz = rs?.textSizeMm ?? 2.5;
   const fmt = (s: string) => (rs ? (rs.uppercase ? s.toUpperCase() : s) : s.toUpperCase());
   const lines = [space.name.trim(), space.number.trim()].filter((x) => x !== "").map(fmt);
   const stepWorld = (sz + 1.2) * scale;
-  return lines.map((text, i) => ({
-    text,
-    at: { x: center.x, y: center.y + ((lines.length - 1) / 2 - i) * stepWorld },
-    sizeMm: sz,
-  }));
+  const page = pageAxes(turnDeg);
+  return lines.map((text, i) => ({ text, at: add(center, page.from({ x: 0, y: ((lines.length - 1) / 2 - i) * stepWorld })), sizeMm: sz }));
 }
 
 function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shownAs: DisplayResolver, taggedHere: ReadonlySet<string>): void {
@@ -2458,7 +2456,7 @@ function drawSpaceLabels(model: ModelState, view: ViewElement, p: Painter, shown
     const anchor = spaceLabelAnchorInView(model, view, space);
     if (!anchor) continue;
     const rs = resolveTextStyle(model, "space_label");
-    const positioned = spaceLabelLines(model, space, anchor, p.scale);
+    const positioned = spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg);
     if (positioned.length === 0) continue;
     const spaceTone = planElementTone(view, space, look, shown.halftone);
     const styleObj = rs
@@ -3663,7 +3661,7 @@ function drawViewBody(
     case "ceiling_plan": {
       if (images && view.viewType === "floor_plan") drawSiteImagery(model, view, p, frame, images);
       const shownParts = new Map<string, PartInstance>();
-      const takenPartBoxes = new PartLabelIndex(frame.scale);
+      const takenPartBoxes = new PartLabelIndex(frame.scale, frame.rotationDeg);
       const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, planJunctions);
       drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
       modelBodyEnd = body.length;
@@ -4559,17 +4557,24 @@ export function planPrintedText(model: ModelState, rawView: ViewElement, assumeT
   const s = viewScale(view);
   const { crop, window } = viewCropAndWindow(model, view);
   const modelCenter = rectCenter(window);
-  // Centred so that modelToPaper(q) is exactly (q.x / s, -q.y / s).
-  const frame: ViewFrame = { center: { x: modelCenter.x / s, y: -modelCenter.y / s }, size: windowPaperSize(window, s), scale: s, modelCenter };
+  // Centred so that modelToPaper(q) is exactly (q.x / s, -q.y / s) when the plan isn't turned.
+  const frame = turnedFrame({ x: modelCenter.x / s, y: -modelCenter.y / s }, window, s, viewRotationDeg(siteOf(model), view));
   const body: Primitive[] = [];
   const fills: Primitive[] = [];
   const p = painter(body, fills, [], frame, view, crop, []);
   const display = displayOf(model, view);
   const shownParts = new Map<string, PartInstance>();
-  const takenPartBoxes = new PartLabelIndex(s);
+  const takenPartBoxes = new PartLabelIndex(s, frame.rotationDeg);
   const firstPartIdx = drawPlan(model, view, p, frame, display, shownParts, takenPartBoxes, undefined, assumeTagged);
   drawPlanConnections(model, view, p, display, shownParts, takenPartBoxes, firstPartIdx);
-  return body.filter((prim): prim is Extract<Primitive, { kind: "text" }> => prim.kind === "text" && prim.text.trim() !== "");
+  const printed = body.filter((prim): prim is Extract<Primitive, { kind: "text" }> => prim.kind === "text" && prim.text.trim() !== "");
+  const turnDeg = frame.rotationDeg;
+  if (!turnDeg) return printed;
+  // A turned plan lays its words out on the page: give the places it chose. Only a run's service code turns with the plan.
+  return printed.map((t) => {
+    const q = paperToModel(frame, t.at);
+    return { ...t, at: { x: q.x / s, y: -q.y / s }, ...(t.vAlign === "middle" ? { rotate: (t.rotate ?? 0) + turnDeg } : {}) };
+  });
 }
 
 /**
@@ -4895,15 +4900,17 @@ function drawStackedRunCallouts(
   const baseLead = 4.5 * scaleMmPerPaperMm;
   const cropMargin = 0.8 * scaleMmPerPaperMm;
 
+  // Laid out on the page, where its rows are level.
+  const { page } = taken;
   const boxFitsCrop = (box: PartLabelBox): boolean =>
-    inside(p, { x: box.min.x - cropMargin, y: box.min.y - cropMargin }) &&
-    inside(p, { x: box.max.x + cropMargin, y: box.max.y + cropMargin });
+    inside(p, page.from({ x: box.min.x - cropMargin, y: box.min.y - cropMargin })) &&
+    inside(p, page.from({ x: box.max.x + cropMargin, y: box.max.y + cropMargin }));
 
   for (const group of groups) {
     const lines = buildStackedRunCalloutLines(model, group);
     if (lines.length === 0) continue;
-    const anchor = group.calloutAnchor;
-    if (!inside(p, anchor)) continue;
+    if (!inside(p, group.calloutAnchor)) continue;
+    const anchor = page.to(group.calloutAnchor);
 
     const maxChars = Math.max(...lines.map((l) => l.length));
     const halfW = (maxChars * 0.34 * tagSz) * scaleMmPerPaperMm + padX;
@@ -4914,8 +4921,8 @@ function drawStackedRunCallouts(
       max: { x: c.x + halfW, y: c.y + halfH },
     });
 
-    const n = group.calloutNormal;
-    const u = group.axis;
+    const n = page.to(group.calloutNormal);
+    const u = page.to(group.axis);
     const baseDist = baseLead + Math.abs(n.x) * halfW + Math.abs(n.y) * halfH;
     const normalSteps = [0, 3.5, 7.5, 12, 18];
     const axisSteps = [0, 0.75, -0.75, 1.5, -1.5, 2.4, -2.4, 3.4, -3.4];
@@ -4954,8 +4961,8 @@ function drawStackedRunCallouts(
       x: Math.max(chosenBox.min.x, Math.min(chosenBox.max.x, anchor.x)),
       y: Math.max(chosenBox.min.y, Math.min(chosenBox.max.y, anchor.y)),
     };
-    lineIn(p, anchor, edgePt, "thin", tone);
-    circleIn(p, anchor, 0.4 * scaleMmPerPaperMm, "thin", tone);
+    lineIn(p, group.calloutAnchor, page.from(edgePt), "thin", tone);
+    circleIn(p, group.calloutAnchor, 0.4 * scaleMmPerPaperMm, "thin", tone);
 
     // Opaque white mask + crisp thin frame in paper coordinates.
     const corners: readonly Vec2[] = [
@@ -4963,21 +4970,21 @@ function drawStackedRunCallouts(
       { x: chosenBox.max.x, y: chosenBox.min.y },
       { x: chosenBox.max.x, y: chosenBox.max.y },
       { x: chosenBox.min.x, y: chosenBox.max.y },
-    ];
+    ].map(page.from);
     p.prims.push({ kind: "fill", points: corners.map((q) => p.toPaper(q)), grey: 1 });
     for (let i = 0; i < 4; i++) {
       lineIn(p, corners[i]!, corners[(i + 1) % 4]!, "thin", tone);
     }
 
-    // Draw lines top-to-bottom (highest elevation first; model Y increases upward on plan).
+    // Draw lines top-to-bottom (highest elevation first; Y increases up the page).
     for (let i = 0; i < lines.length; i++) {
       const dy = ((lines.length - 1) / 2 - i) * lineStepMm;
-      const rowY = chosen.y + dy - tagSz * 0.35 * scaleMmPerPaperMm;
+      const at = page.from({ x: chosen.x, y: chosen.y + dy - tagSz * 0.35 * scaleMmPerPaperMm });
       const member = group.members[i] ?? group.members[0];
       if (member) {
-        p.tags.push({ elementId: member.el.id, ref: "centerline_mid", text: lines[i]!, at: p.toPaper({ x: chosen.x, y: rowY }) });
+        p.tags.push({ elementId: member.el.id, ref: "centerline_mid", text: lines[i]!, at: p.toPaper(at) });
       }
-      textIn(p, { x: chosen.x, y: rowY }, lines[i]!, tagSz, "middle", tone, { mask: false });
+      textIn(p, at, lines[i]!, tagSz, "middle", tone, { mask: false });
     }
   }
 }
@@ -5011,7 +5018,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
   const symScale = view.props?.symbolScale ?? 1;
   const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
   const floor = level?.elevationMm ?? view.props?.levelElevationMm ?? 0;
-  const taken = new PartLabelIndex(frame.scale);
+  const taken = new PartLabelIndex(frame.scale, frame.rotationDeg);
   const toPaper = toPaperOverride ?? ((q: Vec2): Vec2 => modelToPaper(frame, q));
   const p = painter([], [], [], frame, view, viewCropAndWindow(model, view).crop, []);
   const markParts: { readonly el: PartInstance; readonly planSymbol: boolean | null; readonly detail: DetailLevel }[] = [];
@@ -5120,7 +5127,7 @@ export function planAutoPartMarks(model: ModelState, rawView: ViewElement, frame
       // Project each visible baseline separately, including in a rotated view.
       const text: string[] = [];
       let box: ReturnType<typeof baselineBox> | undefined;
-      for (const line of spaceLabelLines(model, space, anchor, p.scale)) {
+      for (const line of spaceLabelLines(model, space, anchor, p.scale, p.page.turnDeg)) {
         if (!textFits(p, line.at, line.text, line.sizeMm, "middle")) continue;
         text.push(line.text);
         const bounds = baselineBox(toPaper(line.at), line.text, line.sizeMm, 0.7, 0.45);
