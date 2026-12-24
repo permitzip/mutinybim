@@ -40,7 +40,7 @@ export function showcaseSiteVehiclesSheet(): readonly Command[] {
     place("lift", "lift", 4000, 3000, "LIFT-1", { values: link }),
     place("lift-up", "lift", 8600, 3000, "LIFT-2", { values: { raise: 2600, extend: 900 } }),
     place("mezzanine", "mezzanine", 4000, 4700, "MEZZ-1"),
-    place("call", "button", 1000, 2600, "CALL-1", { values: link }),
+    place("call", "button", 700, 2600, "CALL-1", { values: link }),
     place("call-up", "button", 3100, 3750, "CALL-2", { values: link, offsetMm: 2900 }),
     place("dock", "dock", 11_000, 7600, "DOCK-1"),
   ];
@@ -57,7 +57,7 @@ export function showcaseSiteVehiclesSheet(): readonly Command[] {
     }, { type: "set_view_properties", viewId, props: { ...show, visualStyle, detailLevel } }]),
     {
       type: "create_view", viewId: planId, name: "Site vehicles, plan", viewType: "floor_plan",
-      crop: { min: at(-200, 1400), max: at(12_800, 10_400) }, props: { ...show, level: "Level 1", scale: 192, detailLevel: "medium" },
+      crop: { min: at(-500, 1400), max: at(12_800, 10_400) }, props: { ...show, level: "Level 1", scale: 192, detailLevel: "medium" },
     },
     { type: "create_sheet", sheetId, number: "G-446", name: "SITE VEHICLES TO DRIVE", discipline: "general", group: "Coordination", sortOrder: 8446, titleBlock: "ansi_b_mutinybim" },
     {
