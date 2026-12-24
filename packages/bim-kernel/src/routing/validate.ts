@@ -73,7 +73,14 @@ function linkIssues(elements: Elements, el: BimElement, port: string, link: Port
   const here = portInfoIn(elements, { elementId: el.id, port }, frame);
   const there = portInfoIn(elements, link, frame);
   const other = elements[link.elementId];
-  if (coverage === "visible-slice" && here && other === undefined) return;
+  if (coverage === "visible-slice" && here) {
+    if (other === undefined) return;
+    // The imported connector geometry may be outside the slice. Its stored return link is still checkable.
+    if (other.kind === "part" && other.provenance && elements[other.typeId] === undefined) {
+      const back = other.links?.[link.port];
+      if (back?.elementId === el.id && back.port === port) return;
+    }
+  }
   const name = el.kind === "part" ? partLabelOf(elements, el) : el.kind === "run_segment" || el.kind === "run_fitting" ? runLabel(elements, el) : el.id;
   if (!here || !there || !other) {
     issues.push({ code: "disconnected", message: `${name} is connected to ${link.elementId}, which is no longer there`, elementIds: [el.id] });
