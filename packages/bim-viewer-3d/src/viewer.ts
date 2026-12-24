@@ -86,7 +86,7 @@ import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPE
 import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
-import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
+import { GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
@@ -4125,6 +4125,7 @@ export class ModelViewer3D {
         this.walkUse?.startOver();
       },
       stand: (feet, yaw) => this.gameWalk.standAt(feet, yaw),
+      pose: () => this.gameWalk.pose(),
       dress: (typeId) => {
         this.avatars.dress(typeId);
         this.dressWalker();
@@ -4258,7 +4259,8 @@ export class ModelViewer3D {
 
   /** How loud another walker is from here, and from which side. Null when either isn't walking. */
   hearWalker(connection: string): Heard | null {
-    return this.together?.hear(connection, this.gameWalk.pose()) ?? null;
+    const pose = this.gameWalk.pose();
+    return this.together?.hear(connection, pose, hearingRange(pose ? this.gameRun?.hearing(pose) : undefined)) ?? null;
   }
 
   private endSharedWalk() {

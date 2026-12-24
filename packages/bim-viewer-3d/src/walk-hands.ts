@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { graspFor, POSE_SIZE, REST_POSE, seat, shapeFor, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
+import { graspFor, POSE_SIZE, REST_POSE, seat, shapeFor, slantBy, slantedPose, slantFor, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
 import { walkerAccent } from "./walk-colors";
-import { avatarColors, gloveColors, HandMesh, type HandBones, type HandColors } from "./walk-hand-rig";
+import { avatarColors, gloveColors, HandMesh, MAX_WRIST_BEND, relaxedForearm, type HandBones, type HandColors } from "./walk-hand-rig";
 
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 
@@ -55,6 +55,10 @@ class Hand {
   private readonly pose: HandPose = REST_POSE.slice();
   /** 0 at rest, 1 on what it holds. */
   private reach = 0;
+  /** How far off square it lies across that, from -1 to 1. */
+  private lean = 0;
+  /** The hand closed at the most of that slant. */
+  private slanted: HandPose | null = null;
   /** Where what it holds was before the eye when it was last posed. */
   private readonly posedAt = new THREE.Vector3();
   private readonly posedOut = new THREE.Vector3();
@@ -161,12 +165,11 @@ class Hand {
     this.turn.copy(back ? this.fromTurn : restTurn).slerp(goalTurn, reach);
     for (let i = 0; i < POSE_SIZE; i++) {
       const start = (back ? this.fromPose[i] : REST_POSE[i]) ?? 0;
-      const held = grasp && this.hold ? lerp(grasp.open[i] ?? 0, grasp.closed[i] ?? 0, closed) : start;
+      const held = grasp && this.hold ? lerp(grasp.open[i] ?? 0, this.closedAt(grasp, i), closed) : start;
       this.pose[i] = lerp(start, held, Math.min(1, reach * 1.25));
     }
     this.reach = back ? lerp(this.fromReach, 1, reach) : reach;
-    // An arm that reaches up goes out to the side, clear of the face.
-    shoulder.set(side * lerp(0.21, RAISED_M, smoothstep(this.at.y, -0.2, 0.1)), -0.33, 0.08);
+    this.shoulderFor(this.at);
     this.bones.pose(this.at, this.turn, this.pose, shoulder);
     // Resting hands draw close to the eye, in front of any wall. Reaching ones come out to their true place, so what they hold can stand in front of them.
     const s = Math.exp(Math.log(clamp(near / 0.27, 0.2, 1)) * (1 - smoothstep(this.reach, 0, 0.75)));
@@ -201,13 +204,49 @@ class Hand {
     return distance > Math.max(LET_GO_M, this.near + FOLLOW_M) || turnedAway(-0.25);
   }
 
-  /** Where the wrist goes to hold it, with the hand a little off it while the fingers are open. */
-  private aim({ grip }: HandHold, grasp: Grasp, side: 1 | -1, left: number, contact: number, release: number): void {
-    this.toward();
-    seat(goalTurn, this.shape, now, forearm, up, side);
+  /**
+   * Where the arm to a wrist there starts. One that reaches up goes out to the
+   * side, clear of the face. What someone looks down at, such as a wheel, is
+   * high in their view and still below them. A climber hangs so close that high
+   * in the view is enough.
+   */
+  private shoulderFor(wrist: THREE.Vector3): void {
+    const high = this.hold?.hanging ? wrist.y : Math.min(wrist.y, wrist.dot(up));
+    shoulder.set(this.side * lerp(0.21, RAISED_M, smoothstep(high, -0.2, 0.1)), -0.33, 0.08);
+  }
+
+  /** A joint of the closed hand, for the slant it has now. */
+  private closedAt({ closed }: Grasp, i: number): number {
+    const square = closed[i] ?? 0;
+    return this.slanted ? lerp(square, this.slanted[i] ?? 0, Math.abs(this.lean)) : square;
+  }
+
+  /** The wrist's place, for the hand as it is turned to have its grasp on the grip. */
+  private wrist(grasp: Grasp, side: 1 | -1): void {
     centre.copy(grasp.centre);
     centre.x *= side;
     goal.copy(now.at).addScaledVector(now.along, -grasp.beside).sub(centre.applyQuaternion(goalTurn));
+  }
+
+  /** Where the wrist goes to hold it, with the hand a little off it while the fingers are open. */
+  private aim({ grip, hanging }: HandHold, grasp: Grasp, side: 1 | -1, left: number, contact: number, release: number): void {
+    this.toward();
+    seat(goalTurn, this.shape, now, forearm, up, side);
+    this.wrist(grasp, side);
+    // Only a hand that keeps hold lies at a slant. One use is over before the arm needs it.
+    // A hand on its way off keeps the slant it held with. A new one there is a twitch.
+    if (left <= 0) {
+      // Only a wrist's place says where its elbow hangs, and a slant hardly moves it.
+      this.shoulderFor(goal);
+      relaxedForearm(forearm, goal, shoulder, side);
+      // Poses are the right hand's, and the left is its mirror.
+      this.lean = hanging || !this.keeps() ? 0 : side * slantFor(goalTurn, this.shape, forearm, MAX_WRIST_BEND);
+      this.slanted = this.lean === 0 ? null : slantedPose(this.shape, grip.radius, this.lean);
+    }
+    if (this.slanted) {
+      slantBy(goalTurn, side * this.lean);
+      this.wrist(grasp, side);
+    }
     if (goal.lengthSq() > REACH_M * REACH_M) goal.setLength(REACH_M);
     if (this.reduced) return;
     const off = 1 - smoothstep(this.elapsed, contact * 0.35, contact * 1.1) + smoothstep(left, 0, release * 0.45);
