@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Solid } from "./native-geometry";
-import { asElementId, PartPlay, useFraction, usePrompt, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
+import { asElementId, PartPlay, useFraction, usePrompt, useStep, type ElementId, type ParamValue, type Usable, type UseState, WALK_LETTERS } from "@permitzip/bim-kernel";
 import { walkUseMessage, type WalkState } from "@permitzip/bim-sync";
 import type { WalkInteraction, WalkPose } from "./walk-together";
 import { WalkHands } from "./walk-hands";
@@ -216,9 +216,7 @@ export class WalkUse {
     const readout = this.readout(t);
     if (readout) this.showReadout(t, readout);
     const step = delta || readout?.aim(this.camera) || 1;
-    const now = this.play.valueOf(t.id, use);
-    const value = use.level ? now + step * use.level.step : (now + 1) % (use.states?.length ?? 1);
-    if (!this.apply(t, use, value, "used")) return false;
+    if (!this.apply(t, use, useStep(use, this.play.valueOf(t.id, use), step), "used")) return false;
     this.hands.take(readout?.press(step, PRESS_SECONDS) ?? this.holdOf(t) ?? touch(t.point, this.camera.position, PRESS_SECONDS), this.camera);
     // The same thing again only once it has arrived.
     this.cooldown = use.level ? .65 : Math.min(.98, (use.delaySeconds ?? 0) + (use.seconds ?? 0) + .04);

@@ -101,11 +101,19 @@ describe("a grip on an interaction", () => {
   const use = { id: "leaves", name: "Leaves", trigger: "use", states: [{ name: "Flat", values: { fold_q: 0 } }, { name: "Folded", values: { fold_q: 1 } }] };
 
   it("is the part's own where it gives one, on the body it names, and is otherwise worked out without building a solid", () => {
-    const guess = interactionGrip(leaves, { fold_q: 0 }, use, { fold_q: 1 }, [500, 1200, 1650]);
+    const guess = interactionGrip(leaves, { fold_q: 0 }, use, { at: 0, eye: [500, 1200, 1650] });
     expect(guess).not.toBeNull();
     const grip = { kind: "bar", at: [1, 2, 3] as [number, number, number], out: [0, 1, 0] as [number, number, number] };
-    expect(interactionGrip(leaves, { fold_q: 0 }, { ...use, body: guess?.body, grip }, { fold_q: 1 }, [500, 1200, 1650])).toEqual({ body: guess?.body, grip });
-    expect(interactionGrip(leaves, { fold_q: 0 }, { ...use, body: "nothing" }, { fold_q: 1 }, [500, 1200, 1650])).toBeNull();
+    expect(interactionGrip(leaves, { fold_q: 0 }, { ...use, body: guess?.body, grip }, { at: 0, eye: [500, 1200, 1650] })).toEqual({ body: guess?.body, grip });
+    expect(interactionGrip(leaves, { fold_q: 0 }, { ...use, body: "nothing" }, { at: 0, eye: [500, 1200, 1650] })).toBeNull();
+  });
+
+  it("is held the same while it is still moving", () => {
+    const reach = { at: 1, eye: [500, 1200, 1650] as const };
+    const still = interactionGrip(leaves, { fold_q: 1 }, use, reach);
+    expect(still).not.toBeNull();
+    // Used again just as it set off: it goes back from where it was going, not from here.
+    expect(interactionGrip(leaves, { fold_q: 0 }, use, reach)).toMatchObject({ body: still?.body, grip: { kind: still?.grip.kind } });
   });
 
   it("holds an add-on's own kind by what else it says", () => {

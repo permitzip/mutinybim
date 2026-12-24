@@ -4785,8 +4785,10 @@ export interface PartGripQuery {
   readonly eye: readonly [Measure | number, Measure | number, Measure | number];
   /** The point they face. Absent: the middle of what moves. */
   readonly facing?: readonly [Measure | number, Measure | number, Measure | number];
-  /** The state it is in, by name; using it goes to the next. Absent: the first. */
-  readonly from?: string;
+  /** Where it is: a state by name (absent: the first), or a level's value (absent: where the part stands). */
+  readonly from?: string | number;
+  /** Which way a level is turned. Absent: up. At its limit it is held as though it went on. */
+  readonly turn?: "up" | "down";
 }
 /** The body a hand moves with, and how it holds it: millimetres in the part's own frame as drawn. */
 export interface InteractionGrip {

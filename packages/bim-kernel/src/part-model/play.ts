@@ -103,6 +103,23 @@ export function levelValue(level: InteractionLevel, value: number): number {
   return Math.round(at * 1e6) / 1e6;
 }
 
+/** Where using it once takes it from `at`, the number of its state or its level: the next state, round to the first, or `turn` steps of its level, no further than its limits. */
+export function useStep(use: Usable, at: number, turn = 1): number {
+  return use.level ? levelValue(use.level, at + turn * use.level.step) : (at + 1) % (use.states?.length || 1);
+}
+
+/** The values that put it there. */
+export function useValues({ level, states }: Pick<Usable, "level" | "states">, at: number): Readonly<Record<string, ParamValue>> {
+  return level ? { [level.param]: at } : (states?.[at]?.values ?? {});
+}
+
+/** Where a use stands before anyone moves it: the number of its state, -1 between states, or its level. */
+export function useRest(part: PlayablePart, use: Usable): number {
+  if (!use.level) return interactionStateIndex(use, (name) => authored(part, use, name));
+  const at = authored(part, use, use.level.param);
+  return typeof at === "number" ? at : use.level.start;
+}
+
 /** How far along its travel a use is, 0 in its first state or at its least and 1 at its last: what a mover draws from. */
 export function useFraction(use: Usable, values: Readonly<Record<string, ParamValue>>): number {
   const { level, states } = use;
@@ -182,8 +199,9 @@ export class PartPlay {
     if (!use.level) return this.stateIndex(id, use);
     const played = this.played.get(id);
     const part = played?.part ?? this.find(id);
-    const at = part ? goal(played, part, use, use.level.param) : undefined;
-    return typeof at === "number" ? at : use.level.start;
+    if (!part) return use.level.start;
+    const at = played && goal(played, part, use, use.level.param);
+    return typeof at === "number" ? at : useRest(part, use);
   }
 
   /** How far it is through the wait before it moves: 0 as it is used, and 1 from when it sets off. */
@@ -210,15 +228,15 @@ export class PartPlay {
     if (!interaction || (to !== undefined && !Number.isFinite(to))) return false;
     let next = -1;
     if (interaction.level) {
-      next = levelValue(interaction.level, to ?? this.valueOf(id, interaction) + interaction.level.step);
+      next = to === undefined ? useStep(interaction, this.valueOf(id, interaction)) : levelValue(interaction.level, to);
       this.turn(id, part, interaction, interaction.level, next, lead);
     } else if (interaction.states) {
-      next = to === undefined ? (this.stateIndex(id, interaction) + 1) % interaction.states.length : Math.min(Math.max(0, Math.round(to)), interaction.states.length - 1);
+      next = to === undefined ? useStep(interaction, this.stateIndex(id, interaction)) : Math.min(Math.max(0, Math.round(to)), interaction.states.length - 1);
       this.move(id, part, interaction, next, lead);
     }
     const moved = Boolean(interaction.level ?? interaction.states);
     const signal = this.sentBy(part, interaction);
-    if (moved || signal) this.tell(id, interaction, Math.max(0, next), cause);
+    if (moved || signal) this.tell(id, interaction, interaction.level ? next : Math.max(0, next), cause);
     if (signal) {
       // A button that springs back says "next", so one press opens a gate and another shuts it. A switch that stays says which state.
       const latched = interaction.states !== undefined && next >= 0 && interaction.returnAfterSeconds === undefined;

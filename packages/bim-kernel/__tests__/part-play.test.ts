@@ -116,6 +116,17 @@ describe("PartPlay", () => {
     expect(play.valuesOf("b").fold_q).toBe(0);
   });
 
+  it("turns a level a step at a time to its limit, and says a value below nothing as it is", () => {
+    const level = { param: "tilt", min: -28, max: 28, step: 14, start: -28 };
+    const events: number[] = [];
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0, level }]), values: {} };
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"], (e) => events.push(e.value));
+    for (let i = 0; i < 5; i++) expect(play.use("a", "tilt")).toBe(true);
+    expect(events).toEqual([-14, 0, 14, 28, 28]);
+    play.use("a", "tilt", -14);
+    expect(events.at(-1)).toBe(-14);
+  });
+
   it("links parts by the value of their signal parameter", () => {
     const button = door([{ id: "press", name: "Button", trigger: "use", signal: "link", states, returnAfterSeconds: 0 }]);
     const lever = door([{ id: "lever", name: "Lever", trigger: "use", signal: "link", states }]);

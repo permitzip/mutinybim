@@ -9,7 +9,6 @@ import {
   DRIVE_USE_ID,
   interactionAction,
   INTERACTION_REACH_MM,
-  levelValue,
   mountPoint,
   partBodyPoses,
   PartPlay,
@@ -21,6 +20,7 @@ import {
   type PartGrip,
   type PartTypeDefinition,
   type Usable,
+  useStep,
   type UseEvent,
   type UseState,
 } from "@permitzip/bim-kernel";
@@ -234,8 +234,8 @@ class Rig {
     return this.restore !== null;
   }
 
-  /** How a hand takes hold of what an interaction moves, going from where the part is to `next`. */
-  hold(interaction: Usable, now: PartInstance["values"], next: PartInstance["values"], eye: THREE.Vector3, facing: THREE.Vector3, seconds: number): HandHold | null {
+  /** How a hand takes hold of what an interaction moves, going on from `at`. The points are the scene's. */
+  hold(interaction: Usable, now: PartInstance["values"], reach: { at: number; turn: number; eye: THREE.Vector3; facing: THREE.Vector3 }, seconds: number): HandHold | null {
     if (!this.pose(now)) return null;
     // Every mesh is drawn about the part's own place in the scene.
     const placed: unknown = this.meshes[0]?.userData.placed;
@@ -244,7 +244,7 @@ class Rig {
     const point = (p: THREE.Vector3) => p.clone().applyMatrix4(inPart).toArray();
     let found: ReturnType<typeof interactionGrip>;
     try {
-      found = interactionGrip(this.definition, now, interaction, next, point(eye), point(facing));
+      found = interactionGrip(this.definition, now, interaction, { at: reach.at, turn: reach.turn, eye: point(reach.eye), facing: point(reach.facing) });
     } catch {
       // It jams on the way there: there is nothing to follow.
       return null;
@@ -342,22 +342,20 @@ export class WalkPlay {
     if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
     const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
     if (!prompt || !use || (delta && !use.level)) return null;
-    const { level, states } = use;
-    const to = level && levelValue(level, this.play.valueOf(prompt.partId, use) + (delta || 1) * level.step);
-    const next = level ? { [level.param]: to ?? level.start } : states?.[(this.play.stateIndex(prompt.partId, use) + 1) % states.length]?.values;
-    const hold = next ? this.hold(prompt, use, next, camera.position) : null;
+    const { level } = use;
+    const at = this.play.valueOf(prompt.partId, use);
+    const hold = (level ?? use.states) ? this.hold(prompt, use, at, delta || 1, camera.position) : null;
     // The hand sets off at once, and what it moves goes as the fingers close on it.
-    if (!this.play.use(prompt.partId, prompt.interactionId, to, "used", undefined, HAND_LEAD_SECONDS)) return null;
+    if (!this.play.use(prompt.partId, prompt.interactionId, level && useStep(use, at, delta || 1), "used", undefined, HAND_LEAD_SECONDS)) return null;
     this.sinceAim = Infinity;
     return { prompt, state: Math.max(level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)), hold };
   }
 
-  private hold(prompt: WalkPrompt, use: Usable, next: PartInstance["values"], eye: THREE.Vector3): HandHold | null {
+  private hold(prompt: WalkPrompt, use: Usable, at: number, turn: number, eye: THREE.Vector3): HandHold | null {
     // What an add-on's mover draws, it says how to hold.
     const rig = use.mover === undefined ? this.rig(prompt.partId) : null;
     if (!rig) return null;
-    const now = this.play.valuesOf(prompt.partId);
-    return rig.hold(use, now, { ...now, ...next }, eye, prompt.at, holdSeconds(use, HAND_LEAD_SECONDS));
+    return rig.hold(use, this.play.valuesOf(prompt.partId), { at, turn, eye, facing: prompt.at }, holdSeconds(use, HAND_LEAD_SECONDS));
   }
 
   /** The name of what the walker is driving, null when they are on their feet. */

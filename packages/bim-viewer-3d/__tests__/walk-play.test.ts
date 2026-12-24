@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, partBodyPoses, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
+import { parts, units } from "@permitzip/bim-script";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
@@ -134,6 +135,38 @@ describe("a part used while walking", () => {
     play.stop();
     expect(still.children.every((o) => o.visible)).toBe(true);
     expect(play.root.children).toHaveLength(0);
+    walk.stop();
+  });
+
+  it("holds a level the way a script was told it would, up to its limit and against it", () => {
+    const b = parts.part("Lever", { type: "Post", category: "generic" });
+    b.instanceParam("lean", { label: "Lean", kind: "angle", min: -28, max: 28, default: -28 });
+    b.box({ length: units.mm(220), width: units.mm(180), height: units.mm(820) });
+    b.cylinder({ diameter: units.mm(26), height: units.mm(370) }, { base: units.mm(830), id: "arm" });
+    b.mechanism({
+      bodies: [{ id: "lever", name: "Lever", features: ["arm"] }],
+      joints: [{ kind: "revolute", id: "pivot", name: "Pivot", parent: "ground", child: "lever", axis: { at: { x: 0, y: 0, z: 780 }, along: "x" }, value: { param: "lean" } }],
+      closures: [],
+    });
+    b.interaction({ id: "throw", name: "Lever", trigger: "use", seconds: 0.2, level: { param: "lean", min: -28, max: 28, step: 56, start: -28 } });
+    const lever = b.build();
+    const { play, walk, camera, tick } = walkIn(modelWith({ lever: { partType: lever } }), [0, 1.65, 0.6], [0, 0.7, 0]);
+    const { rig } = play as unknown as { rig(id: string): { bodies: Map<string, THREE.Object3D[]> } };
+    const rest = parts.grip(lever, { interaction: "throw", eye: [0, -600, 1650] });
+    expect(rest).toMatchObject({ body: "lever", grip: { kind: "lever" } });
+    for (const [from, delta, turn] of [[-28, 0, "up"], [28, 1, "up"], [28, -1, "down"], [-28, -1, "down"]] as const) {
+      tick(0.02);
+      const facing = play.current()?.at.toArray();
+      if (!facing) throw new Error("the lever is faced");
+      const told = parts.grip(lever, { interaction: "throw", from, turn, eye: [0, -600, 1650], facing: [facing[0] * 1000, -facing[2] * 1000, facing[1] * 1000] });
+      const used = play.use(walk, camera, delta);
+      expect(told).toMatchObject({ body: "lever", grip: { kind: "lever", thicknessMm: 26 } });
+      expect(used?.hold?.grip.kind).toBe(told?.grip.kind);
+      expect(used?.hold?.frame).toBe(rig.call(play, "lever").bodies.get("lever")?.[0]);
+      expect(used?.state).toBe(turn === "up" ? 28 : -28);
+      tick(1);
+    }
+    expect(parts.grip(lever, { interaction: "throw", eye: [0, -600, 1650] })).toEqual(rest);
     walk.stop();
   });
 

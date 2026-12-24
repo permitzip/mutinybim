@@ -28,3 +28,16 @@ it("names what the part does have when asked for something else", () => {
   expect(() => parts.grip(built, { interaction: "push", eye })).toThrow(/It has throw/);
   expect(() => parts.grip(built, { interaction: "throw", from: "Off", eye })).toThrow(/It has Back, Thrown/);
 });
+
+it("shows the grip on a level from where it stands, and names what it takes", () => {
+  const level = { param: "lean", min: -28, max: 28, step: 56, start: -28 };
+  const built = lever().interaction({ id: "throw", name: "Lever", trigger: "use", level }).build();
+  // The part's own lean, 28, is already its limit: a hand still takes the lever.
+  expect(parts.grip(built, { interaction: "throw", eye })).toMatchObject({ body: "lever", grip: { kind: "lever" } });
+  expect(parts.grip(built, { interaction: "throw", eye, from: -28 })).toMatchObject({ body: "lever", grip: { kind: "lever" } });
+  expect(() => parts.grip(built, { interaction: "throw", eye, from: 40 })).toThrow(/from -28 to 28/);
+  expect(() => parts.grip(built, { interaction: "throw", eye, from: "Back" })).toThrow(/from -28 to 28/);
+  const stated = lever().interaction({ id: "throw", name: "Lever", trigger: "use", states }).build();
+  expect(() => parts.grip(stated, { interaction: "throw", eye, turn: "down" })).toThrow(/goes round its states/);
+  expect(() => parts.grip(stated, { interaction: "throw", eye, from: 1 })).toThrow(/It has Back, Thrown/);
+});

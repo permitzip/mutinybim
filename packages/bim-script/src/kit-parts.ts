@@ -58,6 +58,8 @@ import {
   type PartInteraction,
   interactionGrip,
   type InteractionGrip,
+  useRest,
+  useValues,
   partInteractions,
   type AvatarMotionKind,
   type PartAvatar,
@@ -1135,11 +1137,13 @@ export interface PartGripQuery {
   readonly eye: readonly [Measure | number, Measure | number, Measure | number];
   /** The point they face. Absent: the middle of what moves. */
   readonly facing?: readonly [Measure | number, Measure | number, Measure | number];
-  /** The state it is in, by name; using it goes to the next. Absent: the first. */
-  readonly from?: string;
+  /** Where it is: a state by name (absent: the first), or a level's value (absent: where the part stands). */
+  readonly from?: string | number;
+  /** Which way a level is turned. Absent: up. At its limit it is held as though it went on. */
+  readonly turn?: "up" | "down";
 }
 
-const PART_GRIP_QUERY = knownOptionKeys<PartGripQuery>({ interaction: true, eye: true, facing: true, from: true });
+const PART_GRIP_QUERY = knownOptionKeys<PartGripQuery>({ interaction: true, eye: true, facing: true, from: true, turn: true });
 
 /** How a person drives a part while walking (`PartBuilder.drive`). */
 export interface PartDriveSpec {
@@ -2492,15 +2496,19 @@ export const parts = {
     const interaction = all.find((i) => i.id === spec.interaction);
     if (!interaction) throw new ScriptRunError(`parts.grip: ${definition.typeName} has no interaction "${spec.interaction}". It has ${all.map((i) => i.id).join(", ") || "none"}.`);
     const states = interaction.states ?? [];
-    const from = spec.from === undefined ? 0 : states.findIndex((s) => s.name === spec.from);
-    if (from < 0) throw new ScriptRunError(`parts.grip: "${spec.interaction}" has no state "${spec.from}". It has ${states.map((s) => s.name).join(", ")}.`);
+    const { level } = interaction;
+    if (spec.turn !== undefined && !level) throw new ScriptRunError(`parts.grip: "${spec.interaction}" goes round its states, so it takes no "turn".`);
+    if (level && spec.from !== undefined && !(typeof spec.from === "number" && spec.from >= level.min && spec.from <= level.max)) throw new ScriptRunError(`parts.grip: "${spec.interaction}" turns from ${level.min} to ${level.max}, so "from" is a number between them.`);
+    // Where a walk finds it: a level is the part's own value before it is the level's start.
+    const from = typeof spec.from === "number" && level ? spec.from : spec.from === undefined ? (level ? useRest({ definition, values: {} }, interaction) : 0) : states.findIndex((s) => s.name === spec.from);
+    if (!level && from < 0) throw new ScriptRunError(`parts.grip: "${spec.interaction}" has no state "${spec.from}". It has ${states.map((s) => s.name).join(", ")}.`);
     const fixed = (v: Measure | number): number => {
       const dim = mm(v, "parts.grip: a point's x, y or z");
       if (typeof dim !== "number") throw new ScriptRunError("parts.grip: a point is three lengths, not parameters.");
       return dim;
     };
     const point = (p: PartGripQuery["eye"]) => [fixed(p[0]), fixed(p[1]), fixed(p[2])] as const;
-    return interactionGrip(definition, states[from]?.values ?? {}, interaction, states[(from + 1) % (states.length || 1)]?.values ?? {}, point(spec.eye), spec.facing && point(spec.facing));
+    return interactionGrip(definition, useValues(interaction, from), interaction, { at: from, turn: spec.turn === "down" ? -1 : 1, eye: point(spec.eye), ...(spec.facing ? { facing: point(spec.facing) } : {}) });
   },
   /**
    * A packaged unit's air path for `parts.part(name, { …, assembly })`: outdoor
