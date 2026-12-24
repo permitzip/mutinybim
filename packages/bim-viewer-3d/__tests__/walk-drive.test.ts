@@ -162,6 +162,33 @@ describe("driving a part while walking", () => {
     expect(JSON.stringify(model())).toBe(before);
   });
 
+  it("gives the driver's hands what they hold, which goes with the part until they get off", () => {
+    const side = (x: number) => ({ kind: "bar", at: [x, 300, 1100] as [number, number, number], out: [0, 0, 1] as [number, number, number], along: [0, 1, 0] as [number, number, number], thicknessMm: 28 });
+    const { play, camera, tick, use } = yard([], { drive: { ...HOW, grips: { left: side(-150), right: side(150) } } });
+    expect(play.holding()).toBeNull();
+    use();
+    tick(0.6);
+    const held = play.holding();
+    /** Where a hand's hold is, seen by the driver. */
+    const seen = (hand: 0 | 1) => {
+      const hold = held?.[hand];
+      if (!hold) throw new Error("each hand has something to hold");
+      hold.frame.updateWorldMatrix(true, false);
+      camera.updateMatrixWorld();
+      return hold.grip.at.clone().applyMatrix4(hold.frame.matrixWorld).applyMatrix4(camera.matrixWorldInverse).toArray();
+    };
+    const [left, right] = [seen(0), seen(1)];
+    expect(left[0]).toBeCloseTo(-0.15);
+    expect(right[0]).toBeCloseTo(0.15);
+    // 1.1 m off the floor and half a metre ahead of the seat, from eyes at 1.58 m.
+    expect(Math.hypot(right[1] ?? NaN, right[2] ?? NaN)).toBeCloseTo(Math.hypot(0.48, 0.5));
+    tick(2, "W", "A");
+    expect(play.holding()).toBe(held);
+    for (const [i, at] of [left, right].entries()) for (const [axis, value] of seen(i ? 1 : 0).entries()) expect(value).toBeCloseTo(at[axis] ?? NaN, 2);
+    use();
+    expect(play.holding()).toBeNull();
+  });
+
   it("steers left with A, and the view turns with it", () => {
     const { camera, tick, use, where } = yard();
     use();

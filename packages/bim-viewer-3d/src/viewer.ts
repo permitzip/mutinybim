@@ -80,6 +80,7 @@ import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPE
 import { WalkPlay } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { UsableIndex, type Usable, type UseEvent, type WalkCourse, type WalkProfile } from "@permitzip/bim-kernel";
+import { RungHands } from "./walk-rungs";
 import { WalkUse, walkTargets } from "./walk-use";
 import { walkMover } from "./walk-movers";
 import type { WalkMoverMotion } from "./walk-mover-point";
@@ -3812,6 +3813,7 @@ export class ModelViewer3D {
   startWalkUse(report: (message: string) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
+    const rungs = new RungHands();
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
@@ -3821,6 +3823,7 @@ export class ModelViewer3D {
       facing: () => this.walkPlay.current(),
       use: (delta) => this.walkPlay.use(this.gameWalk, this.perspective, delta),
       driving: () => this.walkPlay.driving(),
+      holding: () => this.walkPlay.holding() ?? rungs.holding(this.gameWalk.onRungs()),
       driven: (id) => this.walkPlay.drove(id),
       receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
     }, actorId);

@@ -3,6 +3,7 @@ import { PARAM_NAME } from "../part-dim";
 import type { PartIssue } from "../parts";
 import { FREE_WALK_PAIRS, type FreeWalkPair } from "../walk/keys";
 import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "./behaviors";
+import { partGripSchema } from "./grips";
 
 /**
  * How a person drives a part while walking through the model: where they sit,
@@ -38,6 +39,9 @@ export const driveControlSchema = z.looseObject({
 });
 export type DriveControl = z.infer<typeof driveControlSchema>;
 
+/** A grip in fixed sizes, since what a driver holds stays where it is on the part. */
+const drivenGrip = partGripSchema.extend({ at: z.tuple([mm, mm, mm]), thicknessMm: z.number().positive().max(200).optional() });
+
 export const partDriveSchema = z.looseObject({
   /** What a person gets on, as the prompt names it. */
   name,
@@ -54,6 +58,8 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
+  /** What each of the driver's hands holds, in the part's own frame: the sides of a wheel, a pair of levers. Absent: nothing. */
+  grips: z.looseObject({ left: drivenGrip.optional(), right: drivenGrip.optional() }).optional(),
 });
 export type PartDrive = z.infer<typeof partDriveSchema>;
 

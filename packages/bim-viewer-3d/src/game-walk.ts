@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, type WalkProfile } from "@permitzip/bim-kernel";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { isInstancedMesh } from "./scene-objects";
-import { clearAhead, findHold, findLedge, holds, type Climbable, type Climber, type Hold } from "./walk-climb";
+import type { OnRungs } from "./walk-rungs";
+import { clearAhead, findHold, findLedge, holds, rungsBeside, type Climbable, type Climber, type Hold } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -600,6 +601,14 @@ export class GameWalkController {
   /** On a ladder, or on the way up onto a ledge. */
   isClimbing(): boolean {
     return this.climb !== null;
+  }
+
+  /** The run of rungs a climber is on, for their hands. Null off one. */
+  onRungs(): OnRungs | null {
+    const { climb, camera } = this;
+    if (!climb || !("hold" in climb) || !climb.hold.rungs || !camera) return null;
+    const { hold, dir } = climb;
+    return { dir, footY: this.footY, rungs: (side) => rungsBeside(this.spatialIndex, this.climber(camera.position, dir), hold, side) };
   }
 
   /** Sit down in something that moves: the keys steer it (`steering`), and `carry` puts the eyes where its seat goes. */

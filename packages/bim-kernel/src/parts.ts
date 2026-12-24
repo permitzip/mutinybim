@@ -31,6 +31,7 @@ import { BUILTIN_CONNECTOR_IDS, BUILTIN_SYSTEM_KIND_IDS } from "./services/built
 import { isRegistryIdShape, REGISTRY_ID_MAX_LENGTH, REGISTRY_ID_PATTERN } from "./ids";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
+import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
 import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
@@ -669,6 +670,9 @@ function visitPartDimensions(def: PartTypeDefinition, visit: (field: string, dim
       if (d !== undefined) visit(`clearances.${zone.id}`, d);
     }
   }
+  for (const { id, grip } of def.interactions ?? []) {
+    if (grip) for (const d of [...grip.at, grip.thicknessMm]) if (d !== undefined) visit(`interactions.${id}.grip`, d);
+  }
   if (def.model && "symbols" in def.model) {
     for (const symbol of def.model.symbols) for (const label of symbol.texts ?? []) {
       for (const d of label.at) visit(symbol.id, d);
@@ -917,6 +921,8 @@ function interactionIssues(def: PartTypeDefinition, pose: boolean, units: UnitSy
       const link = [...def.instanceParams, ...def.typeParams].find((p) => p.name === i.signal);
       if (!link || (link.kind !== "text" && link.kind !== "choice")) issues.push({ field: `${at}.signal`, message: `${i.name}'s signal is ${i.signal}, which ${link ? "isn't a text parameter" : "isn't a parameter of the part"}; name a text parameter, whose value is shared by the parts that work together` });
     }
+    if (i.grip && i.trigger !== "use") issues.push({ field: `${at}.grip`, message: `${i.name} isn't used by hand, so it takes no grip; its trigger would be use` });
+    if (i.grip?.kind === "hook" && !i.grip.free) issues.push({ field: `${at}.grip`, message: `${i.name} is held by an edge; say which way its free side is, such as free: [1, 0, 0]` });
     // Another add-on's mover draws it, so its values are that mover's and not the part's joints.
     if (i.mover !== undefined) continue;
     if (i.states && !model) {
@@ -2043,6 +2049,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.model && partModelSchemaVersion(def.model) === 3) out.push(GEOMETRY_PART_MECHANISM_1_FEATURE);
   if (def.positions?.some((p) => p.values !== undefined || p.sweep !== undefined)) out.push(PARTS_POSITION_VALUES_FEATURE);
   if (def.interactions) out.push(PARTS_INTERACTIONS_FEATURE);
+  if (def.interactions?.some((i) => i.grip)) out.push(PARTS_INTERACTION_GRIPS_FEATURE);
   if (def.interactions?.some(interactionNeedsFeature2)) out.push(PARTS_INTERACTIONS_2_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {

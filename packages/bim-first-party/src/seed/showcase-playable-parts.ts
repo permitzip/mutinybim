@@ -12,6 +12,7 @@ const origin = { x: 340_000, y: 780_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 
 const STEEL = "architecture.charcoal_metal";
+const BRIGHT = "architecture.brushed_stainless";
 const PANEL = "electrical.switchgear_ansi61";
 
 export interface Piece {
@@ -94,9 +95,21 @@ function panelboard(): PartTypeDefinition {
 /** Pressing it uses every part with the same link value. */
 function pushButton(): PartTypeDefinition {
   return playable("Push button", [travel("press", "Press depth", 0, 18), LINK],
-    [{ id: "post", plan: [-90, -90, 90, 90], z: [0, 1000], material: STEEL }, { id: "cap", plan: 90, z: [1000, 1030] }],
+    [{ id: "post", plan: [-90, -90, 90, 90], z: [0, 1000], material: STEEL }, { id: "cap", plan: 90, z: [1000, 1030], material: BRIGHT }],
     [{ id: "button", name: "Cap", piece: "cap", joint: { kind: "prismatic", axis: UP, value: { formula: "-press" } } }],
     [{ id: "press", name: "Gate button", trigger: "use", signal: "link", seconds: 0.08, returnAfterSeconds: 0.1, states: [{ name: "Up", values: { press: 0 } }, { name: "Down", action: "Press", values: { press: 18 } }] }]);
+}
+
+/** Throwing it uses every part with the same link value. Its grip says the hand goes near the top, whatever part of it the walker faces. */
+function throwLever(): PartTypeDefinition {
+  return playable("Throw lever", [{ name: "lean", label: "Lean", kind: "angle", min: -28, max: 28, default: 28 }, LINK],
+    [{ id: "post", plan: [-110, -90, 110, 90], z: [0, 820], material: STEEL }, { id: "arm", plan: 26, z: [830, 1200], material: BRIGHT }],
+    [{ id: "lever", name: "Lever", piece: "arm", joint: { kind: "revolute", axis: { at: { x: 0, y: 0, z: 780 }, along: "x" }, value: { param: "lean" } } }],
+    [{
+      id: "throw", name: "Gate lever", trigger: "use", body: "lever", signal: "link", seconds: 0.35,
+      grip: { kind: "lever", at: [0, 0, 1140], out: [0, -1, 0], along: [0, 0, 1], thicknessMm: 26 },
+      states: [{ name: "Back", action: "Pull back", values: { lean: 28 } }, { name: "Thrown", action: "Throw", values: { lean: -28 } }],
+    }]);
 }
 
 function liftGate(): PartTypeDefinition {
@@ -112,7 +125,12 @@ function liftGate(): PartTypeDefinition {
 
 /** A shutter's frame and pull bars as a part of their own, the way many models keep them: the shutter opens through them, and the bars go up with it. */
 function doorHardware(): PartTypeDefinition {
-  const pull = (id: string, v0: number, v1: number): Piece => ({ id, plan: [-300, v0, 300, v1], z: [300, 330], material: STEEL });
+  // The shutter runs 30 to 75 mm off the middle of its wall. A bar stands off each face of it, on two posts.
+  const pull = (id: string, face: number, out: 1 | -1): Piece[] => {
+    const deep = (from: number, to: number) => [face + out * from, face + out * to].sort((a, b) => a - b) as [number, number];
+    const piece = (name: string, u0: number, u1: number, [v0, v1]: [number, number]): Piece => ({ id: `${id}_${name}`, plan: [u0, v0, u1, v1], z: [850, 876], material: BRIGHT });
+    return [piece("bar", -200, 200, deep(42, 66)), piece("left", -200, -176, deep(0, 42)), piece("right", 176, 200, deep(0, 42))];
+  };
   return partDefinition("Play yard", {
     typeName: "Shutter frame and pull bars", category: "generic", typeParams: [], typeValues: {}, instanceParams: [], connectors: [], geometry: [], symbol: [],
     tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "playable-parts-1" },
@@ -122,14 +140,13 @@ function doorHardware(): PartTypeDefinition {
         { id: "left", plan: [-965, -110, -915, 110], z: [0, 2184], material: STEEL },
         { id: "right", plan: [915, -110, 965, 110], z: [0, 2184], material: STEEL },
         { id: "head", plan: [-915, -110, 915, 110], z: [2134, 2184], material: STEEL },
-        pull("pull_in", 30, 70), pull("pull_out", -70, -30),
-        { id: "plate", plan: [-280, -30, 280, 30], z: [290, 340], material: STEEL },
+        ...pull("pull_in", 75, 1), ...pull("pull_out", 30, -1),
       ]),
     },
   });
 }
 
-/** G-441: four parts to use while walking, and a shutter, away from the building and hidden everywhere but here. */
+/** G-441: five parts to use while walking, and a shutter, away from the building and hidden everywhere but here. */
 export function showcasePlayablePartsSheet(): readonly Command[] {
   const show = { discipline: "architecture", groupDisplay: { [groupId]: "show" } } as const;
   const place = (id: string, partType: PartTypeDefinition, x: number, y: number, mark: string, more: { readonly rotationDeg?: number; readonly values?: Record<string, string> } = {}): Command =>
@@ -143,6 +160,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
     place("trampoline", trampoline(), 0, 2500, "PLAY-1"),
     place("panel", panelboard(), 3000, 4500, "PLAY-2", { rotationDeg: 180 }),
     place("button", pushButton(), 4400, 1200, "PLAY-3", { values: { link: "yard gate" } }),
+    place("lever", throwLever(), 5200, 1200, "PLAY-6", { values: { link: "yard gate" } }),
     place("gate", liftGate(), 6200, 3000, "PLAY-4", { values: { link: "yard gate" } }),
     { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(8000, -3000), end: at(8000, 500) }, size: { heightMm: 2700, thicknessMm: 150 } },
     { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1750, side: 1, mark: "PLAY-5", size: { widthMm: 1830, heightMm: 2134 }, values: {
@@ -151,7 +169,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
       "use.name": "Shutter", "use.hears": "yard gate", "use.return_after_seconds": 8,
     } },
     place("hardware", doorHardware(), 8000, -1250, "PLAY-5H", { rotationDeg: 90 }),
-    { type: "assign_elements_to_group", groupId, ids: [floorId, wallId, doorId, ...["trampoline", "panel", "button", "gate", "hardware"].map((id) => `showcase-play-${id}`)] },
+    { type: "assign_elements_to_group", groupId, ids: [floorId, wallId, doorId, ...["trampoline", "panel", "button", "lever", "gate", "hardware"].map((id) => `showcase-play-${id}`)] },
     { type: "create_view", viewId: walkId, name: "Parts to use while walking", viewType: "three_d", props: { ...show, visualStyle: "shaded_edges", projection: "perspective", detailLevel: "fine" } },
     {
       type: "set_3d_view_camera", viewId: walkId,
@@ -167,7 +185,7 @@ export function showcasePlayablePartsSheet(): readonly Command[] {
       type: "create_text_note", itemId: "note-g441-playable-parts", ownerId: sheetId, at: { x: 22, y: 20 }, width: 330, textSize: 3.2,
       paragraphs: [
         { runs: [{ text: "SYNTHETIC PLAY YARD", bold: true }] },
-        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 opens gate PLAY-4: both hold the link value \"yard gate\". Shutter PLAY-5 is an ordinary door with settings of its own: it answers the same button, and shuts by itself after 8 seconds. Its pull bars go up with it. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction and use.set." }] },
+        { runs: [{ text: "Open the 3D view, start a walk and press E at what you face. PLAY-1 throws you 2.4 m up. PLAY-2 opens, and its breakers switch. PLAY-3 and PLAY-6 open gate PLAY-4: all three hold the link value \"yard gate\". Shutter PLAY-5 is an ordinary door with settings of its own: it answers the same link value, and shuts by itself after 8 seconds. Its pull bars go up with it. Your hand takes hold of what you use: it presses, flicks, hooks an edge or closes round a bar, by the shape of what moves. The grip on PLAY-6 says where. Play never edits the model. Leaving the walk puts every part back. Script your own with PartBuilder.interaction and use.set." }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g441-walk", sheetId, viewId: walkId, center: { x: 106, y: 145 }, scale: 96 },

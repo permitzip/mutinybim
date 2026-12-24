@@ -4734,6 +4734,19 @@ export type PartLimit = "sketches" | "profiles" | "features" | "planes" | "polyg
 /** Each part limit's use, cap and room left; tightest has the smallest share left; summary is one line for a report. */
 /** Values a part moves to, by instance parameter name. \`action\` is what the prompt says will happen: "Open". */
 export interface PartInteractionState { readonly name: string; readonly action?: string; readonly values: Record<string, number | string | boolean> }
+/** Where a person's hand holds what they use, in the part's own frame as drawn. It moves with the interaction's body. \`hook\` needs \`free\`: toward the edge's free side. */
+export interface PartGripSpec {
+  readonly kind: "lever" | "bar" | "push" | "knob" | "press" | "flick" | "hook" | "carry" | (string & {});
+  /** The middle of what is held, or the point touched. */
+  readonly at: readonly [Length, Length, Length];
+  /** Out of its face, toward the person: [0, 1, 0]. */
+  readonly out: readonly [number, number, number];
+  /** The way a bar or an edge runs. Absent: level. */
+  readonly along?: readonly [number, number, number];
+  /** Toward its free side, away from the hinge. The nearer hand takes it. */
+  readonly free?: readonly [number, number, number];
+  readonly thickness?: Length;
+}
 /** What a person can do with a part while walking (\`PartBuilder.interaction\`). */
 export interface PartInteractionSpec {
   readonly id: string;
@@ -4762,6 +4775,23 @@ export interface PartInteractionSpec {
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+  /** Where a hand takes hold. Absent: worked out from the shape of the body that moves. */
+  readonly grip?: PartGripSpec;
+}
+/** Where a person stands to use a part, for \`parts.grip\`. Points are in the part's own frame as drawn. */
+export interface PartGripQuery {
+  /** The interaction's id. */
+  readonly interaction: string;
+  readonly eye: readonly [Measure | number, Measure | number, Measure | number];
+  /** The point they face. Absent: the middle of what moves. */
+  readonly facing?: readonly [Measure | number, Measure | number, Measure | number];
+  /** The state it is in, by name; using it goes to the next. Absent: the first. */
+  readonly from?: string;
+}
+/** The body a hand moves with, and how it holds it: millimetres in the part's own frame as drawn. */
+export interface InteractionGrip {
+  readonly body: string;
+  readonly grip: { readonly kind: string; readonly at: readonly [Dim, Dim, Dim]; readonly out: readonly [number, number, number]; readonly along?: readonly [number, number, number]; readonly free?: readonly [number, number, number]; readonly thicknessMm?: Dim };
 }
 /** Something placed in the model, or its id. */
 export type UseTarget = string | { readonly id: string };

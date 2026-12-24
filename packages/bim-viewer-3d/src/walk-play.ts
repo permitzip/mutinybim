@@ -2,11 +2,14 @@ import * as THREE from "three";
 import { isLineSegments, isMesh } from "./scene-objects";
 import {
   bounceSpeedMps,
+  interactionGrip,
+  resolveDim,
   driveControls,
   driveOf,
   DRIVE_USE_ID,
   interactionAction,
   INTERACTION_REACH_MM,
+  levelValue,
   mountPoint,
   partBodyPoses,
   PartPlay,
@@ -15,6 +18,7 @@ import {
   type ParamValue,
   type PartInstance,
   type PartDrive,
+  type PartGrip,
   type PartTypeDefinition,
   type Usable,
   type UseEvent,
@@ -22,6 +26,8 @@ import {
 } from "@permitzip/bim-kernel";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
+import type { HandHold, Held } from "./walk-grip";
+import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import { findRoom } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
 import { WalkNear, type WalkUsable } from "./walk-near";
@@ -57,6 +63,8 @@ export interface WalkPrompt {
 export interface WalkPartUse {
   readonly prompt: WalkPrompt;
   readonly state: number;
+  /** What the walker's hand does. */
+  readonly hold?: HandHold | null;
   /** Getting on or off something they drive: seen in this walk alone. */
   readonly local?: boolean;
 }
@@ -64,8 +72,9 @@ export interface WalkPartUse {
 interface Ride {
   readonly driven: DrivenPart;
   readonly controls: ReturnType<typeof driveControls>;
-  /** Keys held for the controls, by place on the keyboard. */
-  readonly held: Set<string>;
+  readonly held: Held;
+  /** Keys down for the controls, by place on the keyboard. */
+  readonly keys: Set<string>;
   readonly from: THREE.Vector3;
   aboard: number;
   yaw: number;
@@ -109,6 +118,8 @@ class Rig {
   /** Where each mesh is before anything carries the whole part. */
   private readonly posed = new Map<THREE.Mesh, THREE.Matrix4>();
   private carried: THREE.Matrix4 | null = null;
+  /** Stands where the part does, for what holds the whole of it. */
+  private readonly whole = new THREE.Object3D();
   private restore: readonly (() => void)[] | null = null;
 
   constructor(private readonly host: WalkPlayHost, readonly part: PartInstance, private readonly definition: PartTypeDefinition) {
@@ -164,6 +175,23 @@ class Rig {
       if (posed) mesh.matrix.multiplyMatrices(by, posed);
       mesh.updateMatrixWorld(true);
     }
+    this.stand();
+  }
+
+  private stand(): void {
+    const placed: unknown = this.meshes[0]?.userData.placed;
+    if (!(placed instanceof THREE.Matrix4)) return;
+    this.whole.matrixAutoUpdate = false;
+    this.whole.matrix.copy(placed);
+    if (this.carried) this.whole.matrix.premultiply(this.carried);
+    this.whole.updateMatrixWorld(true);
+  }
+
+  /** What each of a driver's hands holds, for as long as they drive it. */
+  drivers({ grips }: PartDrive): Held {
+    this.stand();
+    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, this.place), frame: this.whole, seconds: Infinity } : null);
+    return [hold(grips?.left), hold(grips?.right)];
   }
 
   /** The part's own frame, millimetres, to the scene where it was placed. */
@@ -204,6 +232,25 @@ class Rig {
 
   shown(): boolean {
     return this.restore !== null;
+  }
+
+  /** How a hand takes hold of what an interaction moves, going from where the part is to `next`. */
+  hold(interaction: Usable, now: PartInstance["values"], next: PartInstance["values"], eye: THREE.Vector3, facing: THREE.Vector3, seconds: number): HandHold | null {
+    if (!this.pose(now)) return null;
+    // Every mesh is drawn about the part's own place in the scene.
+    const placed: unknown = this.meshes[0]?.userData.placed;
+    if (!(placed instanceof THREE.Matrix4)) return null;
+    const inPart = placed.clone().multiply(this.place).invert();
+    const point = (p: THREE.Vector3) => p.clone().applyMatrix4(inPart).toArray();
+    let found: ReturnType<typeof interactionGrip>;
+    try {
+      found = interactionGrip(this.definition, now, interaction, next, point(eye), point(facing));
+    } catch {
+      // It jams on the way there: there is nothing to follow.
+      return null;
+    }
+    const frame = found && this.bodies.get(found.body)?.[0];
+    return found && frame ? { grip: handGrip(found.grip, this.place, (dim) => resolveDim(this.definition, now, dim)), frame, seconds } : null;
   }
 
   /** Swap the part's still drawing for this one. False when the part isn't showing. */
@@ -295,15 +342,32 @@ export class WalkPlay {
     if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
     const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
     if (!prompt || !use || (delta && !use.level)) return null;
-    const to = use.level && this.play.valueOf(prompt.partId, use) + (delta || 1) * use.level.step;
-    if (!this.play.use(prompt.partId, prompt.interactionId, to)) return null;
+    const { level, states } = use;
+    const to = level && levelValue(level, this.play.valueOf(prompt.partId, use) + (delta || 1) * level.step);
+    const next = level ? { [level.param]: to ?? level.start } : states?.[(this.play.stateIndex(prompt.partId, use) + 1) % states.length]?.values;
+    const hold = next ? this.hold(prompt, use, next, camera.position) : null;
+    // The hand sets off at once, and what it moves goes as the fingers close on it.
+    if (!this.play.use(prompt.partId, prompt.interactionId, to, "used", undefined, HAND_LEAD_SECONDS)) return null;
     this.sinceAim = Infinity;
-    return { prompt, state: Math.max(use.level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)) };
+    return { prompt, state: Math.max(level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)), hold };
+  }
+
+  private hold(prompt: WalkPrompt, use: Usable, next: PartInstance["values"], eye: THREE.Vector3): HandHold | null {
+    // What an add-on's mover draws, it says how to hold.
+    const rig = use.mover === undefined ? this.rig(prompt.partId) : null;
+    if (!rig) return null;
+    const now = this.play.valuesOf(prompt.partId);
+    return rig.hold(use, now, { ...now, ...next }, eye, prompt.at, holdSeconds(use, HAND_LEAD_SECONDS));
   }
 
   /** The name of what the walker is driving, null when they are on their feet. */
   driving(): string | null {
     return this.ride?.driven.drive.name ?? null;
+  }
+
+  /** What the hands of someone driving hold: null when they are on their feet. */
+  holding(): Held | null {
+    return this.ride?.held ?? null;
   }
 
   /** Whether they drove this part, so it is not where the model has it. */
@@ -320,17 +384,17 @@ export class WalkPlay {
     const shown = rig.shown();
     if (!rig.show(this.root)) return false;
     if (!shown) this.host.settled();
-    const held = new Set<string>();
-    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code); };
-    const release = (e: KeyboardEvent) => { held.delete(e.code); };
-    const drop = () => held.clear();
+    const keys = new Set<string>();
+    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) keys.add(e.code); };
+    const release = (e: KeyboardEvent) => { keys.delete(e.code); };
+    const drop = () => keys.clear();
     const page = typeof window === "undefined" ? null : window;
     page?.addEventListener("keydown", press);
     page?.addEventListener("keyup", release);
     page?.addEventListener("blur", drop);
     this.driven.set(id, driven);
     this.ride = {
-      driven, held, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), rolling: false,
+      driven, keys, held: rig.drivers(drive), controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), rolling: false,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -382,14 +446,14 @@ export class WalkPlay {
 
   /** One frame at the wheel. True when anything moved. */
   private drive(ride: Ride, seconds: number, walker: GameWalkController): boolean {
-    const { driven, controls, held } = ride;
+    const { driven, controls, keys } = ride;
     const { id } = driven;
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
     let worked = false;
     for (const control of controls) {
-      const direction = Number(held.has(`Key${control.keys[0]}`)) - Number(held.has(`Key${control.keys[1]}`));
+      const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
       const param = direction ? this.host.part(id)?.definition.instanceParams.find((p) => p.name === control.param) : undefined;
       if (param?.min === undefined || param.max === undefined) continue;
       const values = this.play.valuesOf(id);

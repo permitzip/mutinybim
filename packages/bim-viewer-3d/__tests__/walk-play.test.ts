@@ -5,7 +5,7 @@
  * draw them, a walker meets them there, and leaving puts everything back.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, partBodyPoses, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
@@ -134,6 +134,37 @@ describe("a part used while walking", () => {
     play.stop();
     expect(still.children.every((o) => o.visible)).toBe(true);
     expect(play.root.children).toHaveLength(0);
+    walk.stop();
+  });
+
+  it("gives a hand the body that moves, where its grip says, and the hand stays on it", () => {
+    const [leaf] = leaves.interactions ?? [];
+    if (!leaf) throw new Error("the leaves can be used");
+    const definition = leaves.model && "bodies" in leaves.model ? leaves.model : null;
+    const body = definition?.bodies.at(-1)?.id;
+    const grip = { kind: "bar", at: [300, 40, 1000] as [number, number, number], out: [0, 1, 0] as [number, number, number], along: [0, 0, 1] as [number, number, number], thicknessMm: 24 };
+    const held: PartTypeDefinition = { ...leaves, interactions: [{ ...leaf, body, grip }] };
+    const model = modelWith({ door: { partType: held, rotationDeg: 180 } });
+    const { play, walk, camera, tick } = walkIn(model, [-1.9, 1.65, 1.5], [-1.9, 1.65, 0]);
+    tick(0.02);
+    const hold = play.use(walk, camera)?.hold;
+    if (!hold) throw new Error("the door is used by hand");
+    expect(hold.grip).toMatchObject({ kind: "bar", radius: 0.012 });
+    const at = () => { hold.frame.updateWorldMatrix(true, false); return hold.grip.at.clone().applyMatrix4(hold.frame.matrixWorld); };
+    const where = (fold: number) => {
+      const pose = partBodyPoses(held, { fold_q: fold }).find((p) => p.id === body);
+      if (!pose) throw new Error("the leaf has a pose");
+      const p = new THREE.Vector3(...grip.at).applyMatrix4(new THREE.Matrix4().fromArray(pose.transform)).divideScalar(1000);
+      // Millimetres, Z up and turned half round, to metres, Y up.
+      return new THREE.Vector3(-p.x, p.z, p.y);
+    };
+    expect(at().distanceTo(where(0))).toBeLessThan(1e-3);
+    // Nothing moves before the hand is there.
+    tick(0.1);
+    expect(at().distanceTo(where(0))).toBeLessThan(1e-3);
+    tick(1);
+    expect(at().distanceTo(where(1))).toBeLessThan(1e-3);
+    expect(where(1).distanceTo(where(0))).toBeGreaterThan(0.05);
     walk.stop();
   });
 

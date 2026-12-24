@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { z } from "zod";
 import type { Usable } from "@permitzip/bim-kernel";
-import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { activePackSet, PackSetError } from "@permitzip/bim-kernel/packs";
 import { WalkDoor } from "./walk-door";
 import { fitsOpening, type DoorOpening } from "./walk-fittings";
 import type { Solid } from "./native-geometry";
@@ -45,9 +45,8 @@ interface BuiltinMover extends WalkMover {
 const DOOR: BuiltinMover = {
   id: "door",
   label: "A door's leaf or curtain",
-  reach: "door",
   plain: {
-    id: "door", name: "Door", trigger: "use", delaySeconds: 0.42, seconds: 0.52, clearMm: 720, aim: { missMm: 800 }, mover: "door",
+    id: "door", name: "Door", trigger: "use", delaySeconds: 0.34, seconds: 0.6, clearMm: 720, aim: { missMm: 800 }, mover: "door",
     states: [{ name: "Closed", action: "Close door", values: { open: 0 } }, { name: "Open", action: "Open door", values: { open: 1 } }],
   },
   problem(how) {
@@ -75,7 +74,18 @@ const DOOR: BuiltinMover = {
     const read = doorHow.parse(how);
     const opening = openingOf(read, solids);
     const fittings = take({ x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 }, (other) => fitsOpening(opening, other));
-    return new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
+    const door = new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
+    const { smoothstep } = THREE.MathUtils;
+    let turned = 0;
+    return {
+      // Its levers turn once a hand has closed on them, and come up again when the leaf is away.
+      step(fraction, _values, lead) {
+        turned = lead < 1 ? (fraction === 0 ? smoothstep(lead, 0.6, 1) : 0) : Math.min(turned, 1 - smoothstep(fraction, 0.3, 0.75));
+        door.step(fraction, turned);
+      },
+      hold: (eye, seconds) => door.hold(eye, seconds),
+      dispose: () => door.dispose(),
+    };
   },
 };
 
@@ -105,12 +115,14 @@ export function moverProblem(use: Usable): string | null {
   if (use.mover === undefined) return null;
   const known = use.how && checked.get(use.how);
   if (known !== undefined) return known;
-  const mover = walkMover(use.mover);
+  let mover: WalkMover | undefined;
   let why: string | null;
   try {
+    mover = walkMover(use.mover);
     why = mover ? (mover.problem?.(use.how) ?? null) : `nothing here draws "${use.mover}"`;
-  } catch {
-    why = `"${use.mover}" failed on it`;
+  } catch (err) {
+    // Written for another version of this point: the message names both.
+    why = err instanceof PackSetError ? err.message : `"${use.mover}" failed on it`;
   }
   // A missing mover may arrive with an add-on, so that answer isn't kept.
   if (use.how && mover) checked.set(use.how, why);

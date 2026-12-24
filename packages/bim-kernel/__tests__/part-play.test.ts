@@ -1,4 +1,4 @@
-import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTIONS_FEATURE, playInteractions, type PartTypeDefinition, type PlayablePart } from "../src";
+import { bounceSpeedMps, exampleFoldingLeaves, interactionAction, partInteractions, PartPlay, partTypeDefinitionSchema, partTypeIssues, partTypeProtocolFeatures, PARTS_INTERACTION_GRIPS_FEATURE, PARTS_INTERACTIONS_FEATURE, playInteractions, type PartTypeDefinition, type PlayablePart } from "../src";
 
 const leaves = exampleFoldingLeaves();
 const states = [{ name: "Flat", action: "Close", values: { fold_q: 0 } }, { name: "Folded", action: "Open", values: { fold_q: 1 } }];
@@ -21,6 +21,22 @@ describe("what a part type lets people do in a walk", () => {
     expect(partTypeDefinitionSchema.parse(def).interactions).toEqual(def.interactions);
     expect(partTypeProtocolFeatures(def)).toContain(PARTS_INTERACTIONS_FEATURE);
     expect(partTypeProtocolFeatures(leaves)).not.toContain(PARTS_INTERACTIONS_FEATURE);
+  });
+
+  it("stores how a hand holds it, only for a reader that knows, and checks it", () => {
+    const grip = { kind: "lever", at: [120, 30, { param: "leaf_width", scale: 0.5 }], out: [0, 1, 0], free: [1, 0, 0], thicknessMm: 22, warmth: 3 };
+    const held = (more: object, trigger = "use") => door([{ id: "door", name: "Door", trigger, states, grip: { ...grip, ...more } }] as unknown as PartTypeDefinition["interactions"]);
+    expect(partTypeIssues(held({}))).toEqual([]);
+    expect(partTypeDefinitionSchema.parse(held({})).interactions?.[0]?.grip).toEqual(grip);
+    expect(partTypeProtocolFeatures(held({}))).toContain(PARTS_INTERACTION_GRIPS_FEATURE);
+    expect(partTypeProtocolFeatures(door([{ id: "door", name: "Door", trigger: "use", states }]))).not.toContain(PARTS_INTERACTION_GRIPS_FEATURE);
+    const why = (def: PartTypeDefinition) => partTypeIssues(def).map((i) => i.message).join("\n");
+    expect(why(held({}, "stand"))).toMatch(/isn't used by hand/);
+    expect(why(held({ kind: "hook", free: undefined }))).toMatch(/free side/);
+    expect(why(held({ at: [0, 0, { param: "nowhere" }] }))).toMatch(/nowhere/);
+    // A kind this version doesn't know is still kept; a direction that is none is not.
+    expect(partTypeDefinitionSchema.safeParse(held({ kind: "acme.pedal" })).success).toBe(true);
+    expect(partTypeDefinitionSchema.safeParse(held({ out: [0, 0, 0] })).success).toBe(false);
   });
 
   it("opens a part made before interactions existed between its parked positions, unless the list is empty", () => {
@@ -69,6 +85,23 @@ describe("PartPlay", () => {
     expect(play.valuesOf("d").fold_q).toBe(0);
     expect(play.step(1)).toEqual({ moved: [], settled: false });
     expect(values).toEqual({ fold_q: 0 });
+  });
+
+  it("draws it setting off when a hand gets there, though it is used at once", () => {
+    const def = door([{ id: "door", name: "Door", trigger: "use", states, seconds: 1 }]);
+    const { play } = playing({ d: { definition: def, values: {} } });
+    const [use] = playInteractions(def);
+    if (!use) throw new Error("the door can be used");
+    play.use("d", "door", undefined, "used", undefined, 0.2);
+    expect(play.stateIndex("d", use)).toBe(1);
+    expect(play.step(0.15).moved).toEqual([]);
+    expect(play.leadOf("d")).toBeCloseTo(0.75);
+    expect(play.valuesOf("d").fold_q ?? 0).toBe(0);
+    play.step(0.55);
+    expect(play.valuesOf("d").fold_q).toBeCloseTo(0.5);
+    expect(play.leadOf("d")).toBe(1);
+    play.step(0.5);
+    expect(play.valuesOf("d").fold_q).toBe(1);
   });
 
   it("goes back by itself after a press", () => {

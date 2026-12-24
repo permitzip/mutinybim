@@ -26,11 +26,19 @@ describe("a drive on a part type", () => {
     expect(partTypeProtocolFeatures(leaves)).not.toContain(PARTS_BEHAVIORS_FEATURE);
   });
 
+  it("says what each hand holds, whichever hands that is", () => {
+    const grips = { right: { kind: "bar", at: [150, 200, 1100], out: [0, -0.5, 0.87], along: [0, 1, 0], thicknessMm: 28 } };
+    const def = driven({ ...cart, grips });
+    expect(partTypeIssues(def)).toEqual([]);
+    expect(driveOf(partTypeDefinitionSchema.parse(def))?.grips).toEqual(grips);
+  });
+
   it.each([
     ["no top speed", { ...cart, topSpeedMmPerSec: 0 }],
     ["a speed nothing could follow", { ...cart, topSpeedMmPerSec: 1e6 }],
     ["a seat that isn't anywhere", { ...cart, seat: { x: NaN, y: 0, z: 0 } }],
     ["a key that isn't a letter", { ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["Space", "F"] }] }],
+    ["a grip that follows a parameter", { ...cart, grips: { left: { kind: "bar", at: [{ param: "fold_q" }, 0, 900], out: [0, 0, 1] } } }],
     ["too many controls", { ...cart, controls: Array.from({ length: 9 }, () => ({ name: "Leaves", param: "fold_q", perSecond: 1 })) }],
   ])("can't be read with %s", (_why, how) => {
     expect(partTypeDefinitionSchema.safeParse(driven(how)).success).toBe(false);

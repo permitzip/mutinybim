@@ -63,8 +63,12 @@ interface Tween {
   readonly seconds: number;
   /** It doesn't move while a person is this close, millimetres. */
   readonly clearMm: number | undefined;
+  /** How long it waits before it sets off, and how much of that is left. */
+  readonly delay: number;
   wait: number;
   elapsed: number;
+  /** What a mover draws is drawn through its wait too: a lever turns before its door goes. */
+  readonly drawnWaiting: boolean;
 }
 
 interface Played {
@@ -182,26 +186,35 @@ export class PartPlay {
     return typeof at === "number" ? at : use.level.start;
   }
 
+  /** How far it is through the wait before it moves: 0 as it is used, and 1 from when it sets off. */
+  leadOf(id: string): number {
+    let lead = 1;
+    for (const { delay, wait } of this.played.get(id)?.tweens.values() ?? []) if (wait > 0) lead = Math.min(lead, 1 - wait / delay);
+    return lead;
+  }
+
   /**
    * Move an interaction to its next state (or to state `to`), and whatever its
    * signal reaches. A level goes up a step, or to the value nearest `to`.
-   * False when it has nothing to move.
+   * False when it has nothing to move. Its state is the new one at once; what
+   * is drawn sets off no sooner than `lead` seconds later, when a hand is
+   * there to move it.
    *
    * `reached` is where the person who used it says its signal left everything
    * (`reachedBy`). A signal can say "next", which means something else to
    * whoever already heard where things stand, so what they say stands.
    */
-  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" = "used", reached?: readonly UseState[]): boolean {
+  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" = "used", reached?: readonly UseState[], lead = 0): boolean {
     const part = this.find(id);
     const interaction = part && usesOf(part).find((i) => i.id === interactionId);
     if (!interaction || (to !== undefined && !Number.isFinite(to))) return false;
     let next = -1;
     if (interaction.level) {
       next = levelValue(interaction.level, to ?? this.valueOf(id, interaction) + interaction.level.step);
-      this.turn(id, part, interaction, interaction.level, next);
+      this.turn(id, part, interaction, interaction.level, next, lead);
     } else if (interaction.states) {
       next = to === undefined ? (this.stateIndex(id, interaction) + 1) % interaction.states.length : Math.min(Math.max(0, Math.round(to)), interaction.states.length - 1);
-      this.move(id, part, interaction, next);
+      this.move(id, part, interaction, next, lead);
     }
     const moved = Boolean(interaction.level ?? interaction.states);
     const signal = this.sentBy(part, interaction);
@@ -218,7 +231,7 @@ export class PartPlay {
         const said = reached?.find((r) => r.element === heard.id && r.use === heard.interaction.id)?.value;
         const told = said !== undefined && heard.interaction.states?.[said] !== undefined;
         const goes = told ? said : latched ? Math.min(next, states - 1) : (was + 1) % states;
-        this.move(heard.id, other, heard.interaction, goes);
+        this.move(heard.id, other, heard.interaction, goes, lead);
         if (!told || goes !== was) this.tell(heard.id, heard.interaction, goes, "signal");
       }
     }
@@ -260,7 +273,7 @@ export class PartPlay {
     const played = this.played.get(element);
     if (played && namesOf(use).some((name) => played.tweens.has(name) || Object.hasOwn(played.changed, name))) return false;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
-    else if (use.states?.[value]) this.move(element, part, use, value, true);
+    else if (use.states?.[value]) this.move(element, part, use, value, 0, true);
     else return false;
     return true;
   }
@@ -294,13 +307,16 @@ export class PartPlay {
       const moving = played.tweens.size > 0;
       let went = false;
       for (const [name, tween] of played.tweens) {
-        if (tween.wait > 0) {
-          tween.wait -= seconds;
+        // What is left of a step after its wait is over already moves it.
+        const going = Math.min(seconds, seconds - tween.wait);
+        if (tween.wait > 0) tween.wait -= seconds;
+        if (going <= 0) {
+          if (tween.drawnWaiting) went = true;
           continue;
         }
         if (tween.clearMm !== undefined && near?.(id, tween.clearMm)) continue;
         went = true;
-        tween.elapsed += seconds;
+        tween.elapsed += going;
         const t = tween.seconds > 0 ? Math.min(1, tween.elapsed / tween.seconds) : 1;
         const { from, to } = tween;
         // Anything that isn't a number has nothing between, so it changes halfway.
@@ -353,8 +369,8 @@ export class PartPlay {
     return played;
   }
 
-  private turn(id: string, part: PlayablePart, use: Usable, level: InteractionLevel, to: number): void {
-    this.set(this.playedOf(id, part), use, level.param, to, use.seconds ?? 0, 0, undefined);
+  private turn(id: string, part: PlayablePart, use: Usable, level: InteractionLevel, to: number, lead = 0): void {
+    this.set(this.playedOf(id, part), use, level.param, to, use.seconds ?? 0, lead, undefined);
     this.touch(id);
   }
 
@@ -364,15 +380,15 @@ export class PartPlay {
       played.tweens.delete(name);
       // It was told to be here, so an older account of where it stands doesn't move it.
       played.changed[name] = to;
-    } else played.tweens.set(name, { from, to, seconds, clearMm, wait, elapsed: 0 });
+    } else played.tweens.set(name, { from, to, seconds, clearMm, delay: wait, wait, elapsed: 0, drawnWaiting: use.mover !== undefined });
   }
 
-  private move(id: string, part: PlayablePart, interaction: Usable, index: number, atOnce = false): void {
+  private move(id: string, part: PlayablePart, interaction: Usable, index: number, lead = 0, atOnce = false): void {
     const state = interaction.states?.[index];
     if (!state) return;
     const played = this.playedOf(id, part);
     const seconds = atOnce ? 0 : (interaction.seconds ?? DEFAULT_INTERACTION_SECONDS);
-    const wait = atOnce ? 0 : (interaction.delaySeconds ?? 0);
+    const wait = atOnce ? 0 : Math.max(interaction.delaySeconds ?? 0, lead);
     for (const [name, to] of Object.entries(state.values)) this.set(played, interaction, name, to, seconds, wait, index === 0 ? interaction.clearMm : undefined);
     if (interaction.returnAfterSeconds !== undefined && index !== 0) played.returning.set(interaction.id, wait + seconds + interaction.returnAfterSeconds);
     else played.returning.delete(interaction.id);
