@@ -1,4 +1,4 @@
-import { isWalkSoundAddress, WALK_SOUNDS } from "@permitzip/bim-kernel";
+import { earsOf, isWalkSoundAddress, WALK_SOUNDS, type Heard } from "@permitzip/bim-kernel";
 
 /** A note: when it starts, how long it rings, its pitch, and what it bends to. */
 interface Note {
@@ -40,14 +40,15 @@ export class WalkSounds {
   private readonly stop = new AbortController();
   private playing = 0;
 
-  /** `level` is 0 to 1: how loud it is from where the walker stands. */
-  play(sound: string, level: number): void {
-    if (level <= 0.01 || this.playing >= MAX_AT_ONCE || typeof AudioContext === "undefined" || this.stop.signal.aborted) return;
+  /** `heard` is how it reaches the walker from its place. Null: it has none, and plays as it is. */
+  play(sound: string, heard: Heard | null): void {
+    if ((heard && heard.volume <= 0.01) || this.playing >= MAX_AT_ONCE || typeof AudioContext === "undefined" || this.stop.signal.aborted) return;
     const context = (this.context ??= new AudioContext());
     // A page may keep sound off until someone clicks; starting a game is a click.
     void context.resume().catch(() => {});
+    const out = heard ? this.placed(context, heard) : context.destination;
     if (Object.hasOwn(NOTES, sound)) {
-      for (const n of NOTES[sound as keyof typeof NOTES]) this.ring(context, n, level);
+      for (const n of NOTES[sound as keyof typeof NOTES]) this.ring(context, n, out);
       return;
     }
     if (!isWalkSoundAddress(sound)) return;
@@ -55,7 +56,7 @@ export class WalkSounds {
       if (!buffer || this.stop.signal.aborted || this.playing >= MAX_AT_ONCE) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      this.start(context, source, context.currentTime, Math.min(buffer.duration, MAX_SECONDS), level * 0.6);
+      this.start(context, source, context.currentTime, Math.min(buffer.duration, MAX_SECONDS), 0.6, out);
     });
   }
 
@@ -66,25 +67,41 @@ export class WalkSounds {
     this.context = null;
   }
 
-  private ring(context: AudioContext, n: Note, level: number): void {
+  private ring(context: AudioContext, n: Note, out: AudioNode): void {
     const from = context.currentTime + n.at;
     const source = context.createOscillator();
     source.type = n.wave;
     source.frequency.setValueAtTime(n.hz, from);
     if (n.to !== undefined) source.frequency.linearRampToValueAtTime(n.to, from + n.for);
-    this.start(context, source, from, n.for, n.level * level);
+    this.start(context, source, from, n.for, n.level, out);
   }
 
-  private start(context: AudioContext, source: AudioScheduledSourceNode, from: number, seconds: number, level: number): void {
+  private start(context: AudioContext, source: AudioScheduledSourceNode, from: number, seconds: number, level: number, out: AudioNode): void {
     const gain = context.createGain();
     gain.gain.setValueAtTime(level, from);
     gain.gain.setValueAtTime(level, from + seconds * 0.7);
     gain.gain.linearRampToValueAtTime(0, from + seconds);
-    source.connect(gain).connect(context.destination);
+    source.connect(gain).connect(out);
     this.playing++;
     source.onended = () => { this.playing--; };
     source.start(from);
     source.stop(from + seconds);
+  }
+
+  /** Sound sent here comes from its place: made one channel, then as loud in each ear as it is heard there. */
+  private placed(context: AudioContext, heard: Heard): AudioNode {
+    const { left, right } = earsOf(heard);
+    const all = context.createGain();
+    all.channelCount = 1;
+    all.channelCountMode = "explicit";
+    const both = context.createChannelMerger(2);
+    [left, right].forEach((level, side) => {
+      const ear = context.createGain();
+      ear.gain.value = level;
+      all.connect(ear).connect(both, 0, side);
+    });
+    both.connect(context.destination);
+    return all;
   }
 
   private fetch(context: AudioContext, address: string): Promise<AudioBuffer | null> {

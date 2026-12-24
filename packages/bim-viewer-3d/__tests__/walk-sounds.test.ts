@@ -6,6 +6,9 @@ import { WalkSounds } from "../src/walk-sounds";
 /** As much of the browser's sound as a play touches. */
 class FakeAudio {
   static started: string[] = [];
+  /** Every gain made, and the splitting into ears. */
+  static gains: { gain: { value: number }; channelCount?: number }[] = [];
+  static placed = 0;
   readonly currentTime = 0;
   readonly destination = {};
   resume = () => Promise.resolve();
@@ -14,7 +17,12 @@ class FakeAudio {
   private source(kind: string) {
     return { frequency: this.param(), type: "", buffer: null, onended: null, connect: (to: unknown) => to, start: () => { FakeAudio.started.push(kind); }, stop() {} };
   }
-  createGain = () => ({ gain: this.param(), connect: (to: unknown) => to });
+  createGain = () => {
+    const made = { gain: { ...this.param(), value: 1 }, connect: (to: unknown) => to };
+    FakeAudio.gains.push(made);
+    return made;
+  };
+  createChannelMerger = () => { FakeAudio.placed++; return { connect: (to: unknown) => to }; };
   createOscillator = () => this.source("made");
   createBufferSource = () => this.source("fetched");
   decodeAudioData = () => Promise.resolve({ duration: 1 });
@@ -30,6 +38,8 @@ describe("a walk game's sounds", () => {
   const before = { audio: Reflect.get(globalThis, "AudioContext") as unknown, fetch: globalThis.fetch };
   beforeEach(() => {
     FakeAudio.started = [];
+    FakeAudio.gains = [];
+    FakeAudio.placed = 0;
     Reflect.set(globalThis, "AudioContext", FakeAudio);
   });
   afterEach(() => {
@@ -43,29 +53,39 @@ describe("a walk game's sounds", () => {
     for (const name of WALK_SOUNDS) {
       const sounds = new WalkSounds();
       FakeAudio.started = [];
-      sounds.play(name, 0);
+      sounds.play(name, { volume: 0.005, balance: 0.4 });
       expect(FakeAudio.started).toEqual([]);
-      sounds.play(name, 1);
+      sounds.play(name, null);
       expect(FakeAudio.started.length).toBeGreaterThan(0);
       sounds.dispose();
     }
     expect(fetched).not.toHaveBeenCalled();
   });
 
+  it("plays one at a place as loud in each ear as it is heard there, from one channel, and one with no place as it is", () => {
+    const sounds = new WalkSounds();
+    sounds.play("click", { volume: 0.7, balance: 0.5 });
+    expect(FakeAudio.placed).toBe(1);
+    expect(FakeAudio.gains.map(({ gain, channelCount }) => [gain.value, channelCount])).toEqual([[1, 1], [expect.closeTo(0.29), undefined], [0.7, undefined], [1, undefined]]);
+    sounds.play("click", null);
+    expect(FakeAudio.placed).toBe(1);
+    sounds.dispose();
+  });
+
   it("fetches one from a public https address once, without sign-in or redirect, and never from anywhere else", async () => {
     const fetched = answer(10);
     globalThis.fetch = fetched as unknown as typeof fetch;
     const sounds = new WalkSounds();
-    for (const no of ["http://example.com/a.mp3", "https://localhost/a.mp3", "javascript:alert(1)", "constructor"]) sounds.play(no, 1);
+    for (const no of ["http://example.com/a.mp3", "https://localhost/a.mp3", "javascript:alert(1)", "constructor"]) sounds.play(no, null);
     expect(fetched).not.toHaveBeenCalled();
-    sounds.play("https://example.com/a.mp3", 1);
-    sounds.play("https://example.com/a.mp3", 1);
+    sounds.play("https://example.com/a.mp3", null);
+    sounds.play("https://example.com/a.mp3", null);
     await settled(() => FakeAudio.started.length === 2);
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(fetched).toHaveBeenCalledWith("https://example.com/a.mp3", expect.objectContaining({ credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" }));
     expect(FakeAudio.started).toEqual(["fetched", "fetched"]);
     sounds.dispose();
-    sounds.play("bell", 1);
+    sounds.play("bell", null);
     expect(FakeAudio.started).toHaveLength(2);
   });
 
@@ -78,9 +98,9 @@ describe("a walk game's sounds", () => {
       return Promise.resolve(response);
     }) as unknown as typeof fetch;
     const sounds = new WalkSounds();
-    sounds.play("https://example.com/huge.mp3", 1);
+    sounds.play("https://example.com/huge.mp3", null);
     await settled(() => given[0]?.bodyUsed === true);
-    sounds.play("https://example.com/most.mp3", 1);
+    sounds.play("https://example.com/most.mp3", null);
     await settled(() => FakeAudio.started.length > 0);
     await settled(() => FakeAudio.started.length > 1);
     expect(given).toHaveLength(2);

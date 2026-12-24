@@ -1,21 +1,27 @@
 import * as THREE from "three";
 import {
   bindWalkGame,
-  type BoundWalkGame,
   DEFAULT_WALKER_BODY,
   DEFAULT_WALK_RADIUS_MM,
+  GAME_SOUND_RANGE,
+  heardFrom,
+  hearingAt,
+  hearingRange,
   WALK_LOCKED,
   WalkGamePlay,
   walkRoleOf,
   WalkRound,
   type BimElement,
+  type BoundWalkGame,
+  type Heard,
   type RunPoint,
   type UseEvent,
   type WalkGame,
   type WalkGameEffect,
   type WalkGameStatus,
+  type WalkHearing,
 } from "@permitzip/bim-kernel";
-import { kernelToScene, MM, sceneToKernel } from "./coords";
+import { kernelToScene, MM, sceneToKernel, sceneToPoint } from "./coords";
 import type { Wardrobe } from "./walk-avatars";
 import { WalkBeacon } from "./walk-beacon";
 import { CarriedPart } from "./walk-carried";
@@ -39,8 +45,6 @@ const SIGN_AT_M = 1.7;
 const SPEECH_AT_M = 2.45;
 /** Words said this near are also written on the screen. */
 const HEARD_M = 12;
-/** A sound at a place is gone this far off. */
-const SOUND_REACH_M = 40;
 /** What is on the screen at once. The oldest goes first. */
 const MAX_SAID = 4;
 const MAX_SIGNS = 16;
@@ -125,7 +129,8 @@ export class WalkGameRun {
   private seatedIn = "";
   /** The play the NPCs are drawn for, as it stood. */
   private cast: { readonly play: WalkGamePlay; readonly revision: number } | null = null;
-  /** Where what the game names stood when the play was made. */
+  /** Where what the game names stood when the play was made. On every page in the round, whichever plays it. */
+  private bound: BoundWalkGame | null = null;
   private stands = "";
   /** Whose use of something is being heard now, when it is someone else's. */
   private hand: string | null = null;
@@ -164,6 +169,7 @@ export class WalkGameRun {
         this.clear();
         this.sounds = new WalkSounds();
         const bound = bindWalkGame(this.game, host.elements());
+        this.bound = bound;
         this.stands = standing(bound);
         return new WalkGamePlay(this.game, bound, { parts: parts.play });
       },
@@ -376,6 +382,11 @@ export class WalkGameRun {
     return carried && pose && this.thing(carried.partId).carry(pose);
   }
 
+  /** How far the game says sound carries to someone standing here. Undefined when it doesn't say, or nobody is playing. */
+  hearing(feet: Place): WalkHearing | undefined {
+    return this.play && this.bound ? hearingAt(this.game, this.bound, sceneToPoint(feet)) : undefined;
+  }
+
   /** Whether someone carried this part off, so it is not where the model has it. */
   moved(id: string): boolean {
     return this.carried.get(id)?.away() ?? false;
@@ -466,6 +477,14 @@ export class WalkGameRun {
     return this.camera ? this.camera.position.distanceTo(this.spare.set(at.x, at.y, at.z)) : 0;
   }
 
+  /** How a sound at a place in the model reaches the walker on this page, whoever's page plays the round. */
+  private reaches(at: RunPoint): Heard {
+    const { camera, pose } = this;
+    if (!camera) return { volume: 1, balance: 0 };
+    const { x, z } = camera.getWorldDirection(this.spare);
+    return heardFrom({ at: sceneToPoint(camera.position), facing: { x, y: -z } }, at, hearingRange(pose ? this.hearing(pose) : undefined, GAME_SOUND_RANGE));
+  }
+
   private speak(effect: Extract<WalkGameEffect, { type: "say" }>): void {
     const speaker = effect.role === undefined ? undefined : this.npcs.get(effect.role);
     const at = effect.at ? kernelToScene(effect.at.x, effect.at.y, effect.at.z) : null;
@@ -486,11 +505,9 @@ export class WalkGameRun {
       case "say":
         this.speak(effect);
         return;
-      case "sound": {
-        const at = effect.at && kernelToScene(effect.at.x, effect.at.y, effect.at.z);
-        this.sounds?.play(effect.sound, at ? Math.max(0, 1 - this.away({ x: at[0], y: at[1], z: at[2] }) / SOUND_REACH_M) : 1);
+      case "sound":
+        this.sounds?.play(effect.sound, effect.at ? this.reaches(effect.at) : null);
         return;
-      }
       case "move":
         if (effect.role === this.seat) this.stand(effect.at, effect.turnDeg === undefined ? null : yawOf(effect.turnDeg));
         return;
