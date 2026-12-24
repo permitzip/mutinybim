@@ -72,6 +72,19 @@ describe.each(TURNS)("a plan turned %i degrees", (turnDeg) => {
   });
 });
 
+it.each(TURNS)("moves a space's words off a symbol without covering a ceiling's height, on a ceiling plan turned %i degrees", (turnDeg) => {
+  let base = commit(plan(turnDeg, "ceiling_plan"), { type: "save_part_types", label: "Light", types: [{ typeId: "light", definition: { ...DEVICE, typeName: "light", geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 600, 100] }], symbol: [{ kind: "rect", center: [0, 0], size: [600, 600], fill: "mask" }] } }] });
+  base = commit(base, { type: "place_part", partId: "light-1", typeId: "light", levelId: "lvl-1", position: MID, offsetMm: 2700 });
+  const hits = AROUND.flatMap((dx) => AROUND.flatMap((dy) => {
+    const [x, y] = [MID.x + dx * SCALE, MID.y + dy * SCALE];
+    const words = texts(commit(base, { type: "create_ceiling", ceilings: [{ ceilingId: "c", levelId: "lvl-1", outline: rect(x - 2 * FT, y - 2 * FT, x + 2 * FT, y + 2 * FT), heightMm: 9 * FT }] }));
+    const height = words.find((w) => w.text === "9'-0\"");
+    if (!height) throw new Error("Missing the ceiling's height");
+    return words.filter((w) => (w.text === "OFFICE" || w.text === "101") && overlap(height, w)).map((w) => `${w.text} from ${dx},${dy}`);
+  }));
+  expect(hits).toEqual([]);
+});
+
 it("prints a mark beside its part when a long wall runs by at an angle on the page", () => {
   // The wall is 8 ft from the part, but a box around it on the page covers the part and every spot beside it: the mark fell back to the middle of the symbol.
   let m = commit(plan(30), { type: "save_part_types", label: "Diffuser", types: [{ typeId: "big", definition: { ...DEVICE, typeName: "24x24", geometry: [{ kind: "box", center: [0, 0, 0], size: [610, 610, 100] }], symbol: [{ kind: "rect", center: [0, 0], size: [610, 610] }] } }] });

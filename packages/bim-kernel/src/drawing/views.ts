@@ -912,16 +912,8 @@ function seedPartLabelObstacles(
     } else if (el.kind === "space" && roomsVisible) {
       seedSpace(el);
     } else if (el.kind === "ceiling" && view.viewType === "ceiling_plan" && el.outline.length >= 3 && shownAs(el).visible) {
-      // A reflected ceiling plan prints each ceiling's height at its middle, on the baseline, masked, and a slope's arrow and rise under it. A tag stands in for the height only.
-      const at = centroidOf(el.outline);
-      if (!inside(p, at)) continue;
-      if (ceilingLabels && !taggedHere.has(el.id)) {
-        const { x, y } = modelToPaper(frame, at);
-        const halfW = paperTextWidth(ceilingHeightText(el, unitSystemOf(model)), CEILING_TEXT_MM) / 2 + 0.5;
-        takenPartBoxes.add({ ...paperBoxOnPage(frame, page, { min: { x: x - halfW, y: y - 3 }, max: { x: x + halfW, y: y + 0.5 } }), words: true });
-      }
-      const mark = ceilingSlopeMark(el, frame);
-      if (mark) takenPartBoxes.add({ ...paperBoxOnPage(frame, page, mark.box), words: true });
+      if (!inside(p, centroidOf(el.outline))) continue;
+      for (const box of ceilingWordsOnPage(model, el, frame, page, ceilingLabels && !taggedHere.has(el.id))) takenPartBoxes.add({ ...box, words: true });
     }
   }
   // A space belongs to every level by its partition ("*"), so the level's elements leave it out: take the
@@ -2017,6 +2009,23 @@ function paperBoxOnPage(frame: ViewFrame, page: PageAxes, box: Rect): Rect {
   return { min: a, max: b };
 }
 
+/**
+ * What a reflected ceiling plan prints at a ceiling's middle, boxed on the page: its height, on the baseline,
+ * and a slope's arrow and rise under it. A tag stands in for the height only (`height` false). `pad` is the
+ * paper room left around it; 0 is its ink alone.
+ */
+function ceilingWordsOnPage(model: ModelState, c: Ceiling, frame: ViewFrame, page: PageAxes, height: boolean, pad = 0.5): Rect[] {
+  const boxes: Rect[] = [];
+  if (height) {
+    const { x, y } = modelToPaper(frame, centroidOf(c.outline));
+    const halfW = paperTextWidth(ceilingHeightText(c, unitSystemOf(model)), CEILING_TEXT_MM) / 2 + pad;
+    boxes.push(paperBoxOnPage(frame, page, { min: { x: x - halfW, y: y - (pad ? 3 : CEILING_TEXT_MM * 0.72) }, max: { x: x + halfW, y: y + pad } }));
+  }
+  const mark = ceilingSlopeMark(c, frame);
+  if (mark) boxes.push(paperBoxOnPage(frame, page, mark.box));
+  return boxes;
+}
+
 /** Paper spacing of the water symbol: rows 3 mm apart, 3 mm dashes every 9 mm, alternate rows offset half a step. */
 const WATER_HATCH_ROW_PAPER_MM = 3;
 const WATER_HATCH_DASH_PAPER_MM = 3;
@@ -2202,6 +2211,8 @@ interface LabelCover {
   filled(room: ModelBox, area: ModelBox): ModelBox[];
   /** Where else not to print in `room`: open outlines, with space for each part's own mark, clearance labels, and the names of drawn rooms. */
   taken(room: ModelBox): ModelBox[];
+  /** On the page: the ink a ceiling plan prints on its ceilings, which a label's white mask would cover. */
+  ceilingWords(): readonly ModelBox[];
   /** Where the plan prints its spaces' names and numbers, or undefined when it prints none. */
   names(): PartLabelIndex | undefined;
   /** Every double-line run that masks what is under it, or undefined when the plan has none. */
@@ -2218,6 +2229,10 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
 
   const paperScale = viewScale(view);
   const page = pageAxes(viewRotationDeg(siteOf(model), view));
+  // Only its scale and turn matter: ceiling words are measured on it and turned back.
+  const frame = turnedFrame({ x: 0, y: 0 }, { min: { x: 0, y: 0 }, max: { x: 0, y: 0 } }, paperScale, page.turnDeg);
+  const heights = generatedTagsShown(view);
+  const tagged = new Set((documentIndex(model).itemsByOwner.get(view.id) ?? []).flatMap((i) => (i.tag && !i.deleted && i.points[0] ? [i.tag.elementId] : [])));
   const symbolScale = view.props?.symbolScale ?? 1;
   const display = displayOf(model, view);
   // Runs cover what is under them only where the plan masks them (hidden-line floor plans).
@@ -2227,11 +2242,14 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
   const parts: PartInstance[] = [];
   const runs: Array<{ el: LabelRun; path: readonly Vec2[]; width: number; bounds: ModelBox }> = [];
   const rooms: Array<Extract<BimElement, { kind: "room" }>> = [];
+  const ceilings: Ceiling[] = [];
   for (const el of visibility.elements) {
     if (el.kind === "part") {
       if (el.planned === undefined) parts.push(el);
     } else if (el.kind === "room") {
       if (el.outline.length >= 3) rooms.push(el);
+    } else if (el.kind === "ceiling") {
+      if (view.viewType === "ceiling_plan" && el.outline.length >= 3) ceilings.push(el);
     } else if (runsMask && el.kind === "run_segment" && (el.size.shape === "rect" || el.size.shape === "round" || el.size.shape === "oval")) {
       const width = el.size.shape === "round" ? el.size.diameter : el.size.width;
       const path = el.flex ? flexPlanPoints(el) : [el.start, el.end];
@@ -2283,8 +2301,11 @@ function labelCoverIn(model: ModelState, view: ViewElement, listed?: PlanLists):
   let covering: PartLabelIndex | null | undefined;
   let names: PartLabelIndex | null | undefined;
 
+  let ceilingWords: readonly ModelBox[] | undefined;
+
   const cover: LabelCover = {
     anchors: new Map(),
+    ceilingWords: () => (ceilingWords ??= ceilings.filter(shows).flatMap((el) => ceilingWordsOnPage(model, el, frame, page, heights && !tagged.has(el.id), 0))),
     names: () => {
       if (names === undefined) {
         names = null;
@@ -2405,8 +2426,23 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
       if (boxesMeet(box, b)) area += (Math.min(box.max.x, b.max.x) - Math.max(box.min.x, b.min.x)) * (Math.min(box.max.y, b.max.y) - Math.max(box.min.y, b.min.y));
     return area;
   };
-  // Best first: clear of every symbol and its labels; clear of what would hide the name; covered least.
+  // Only what each line's mask would cover, so a name with only little room beside a height stays where it is.
+  const ceilingWords = cover.ceilingWords();
+  const masks = lines.map((l): ModelBox => {
+    const at = page.to(l.at);
+    // The white box `sceneToSvg` paints behind masked text, or the letters where they run wider.
+    const w = Math.max(Math.max(size * 0.65, l.text.length * size * 0.64) / 2 + Math.max(0.45, size * 0.22), paperTextWidth(l.text, size, bold) / 2) * paperScale;
+    const pad = Math.max(0.32, size * 0.16);
+    return { min: { x: at.x - w, y: at.y - (size * 0.24 + pad) * paperScale }, max: { x: at.x + w, y: at.y + (size + pad) * paperScale } };
+  });
+  const hidesCeiling = (c: Vec2) => {
+    if (ceilingWords.length === 0) return false;
+    const at = page.to(sub(c, center));
+    return masks.some((m) => ceilingWords.some((b) => boxesMeet({ min: add(m.min, at), max: add(m.max, at) }, b)));
+  };
+  // Best first: clear of every symbol and its labels; clear of what would hide the name, then also hiding a ceiling's height; covered least.
   let visible: Vec2 | undefined;
+  let hiding: Vec2 | undefined;
   let least: { at: Vec2; area: number } | undefined;
   // For a room too small for its name at this scale: anywhere inside it.
   let squeezed = { at: center, area: coveredArea(home) };
@@ -2416,18 +2452,20 @@ function clearSpaceLabelAnchor(model: ModelState, view: ViewElement, space: Spac
     const box = boxAt(at);
     if (!pointInPoly2D(at, ring)) continue;
     if (!within(box.min) || !within(box.max) || edges.some(({ a, b, bounds }) => boxesMeet(box, bounds) && clipSegment(a, b, box.min, box.max))) {
-      if (least || visible) continue;
+      if (least || visible || hiding) continue;
       const area = coveredArea(box);
       if (area < squeezed.area * 0.999 && distanceToOutline(at, ring) > 1e-6) squeezed = { at, area };
       continue;
     }
-    if (!avoid.some((b) => boxesMeet(box, b))) return at;
+    const hides = hidesCeiling(at);
+    if (!hides && !avoid.some((b) => boxesMeet(box, b))) return at;
     if (visible) continue;
     const area = coveredArea(box);
-    if (area === 0) visible = at;
+    if (area === 0 && hides) hiding ??= at;
+    else if (area === 0) visible = at;
     else if (!least || area < least.area * 0.999) least = { at, area };
   }
-  return visible ?? least?.at ?? squeezed.at;
+  return visible ?? hiding ?? least?.at ?? squeezed.at;
 }
 
 /** Printed lines and model-space anchor points for a room's or space's default label, one under the other on a plan turned by `turnDeg`; shared by drawing and Print Proof. */
