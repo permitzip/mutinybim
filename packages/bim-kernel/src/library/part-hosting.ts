@@ -1,5 +1,6 @@
 import { canonicalJson } from "../canonical";
 import { knownHostingMode, type PartCategory, type PartHostingMode, type PartTypeDefinition } from "../parts";
+import { mountPoint, type PartMount } from "../part-mount";
 import { isWallFaceMountable } from "../spatial";
 import { builtinPartType } from "./builtin";
 
@@ -19,9 +20,18 @@ function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHos
   return library?.category === definition.category ? library.hosting : undefined;
 }
 
+/** Whether its one connector faces within 30 degrees of level, as mounted. With several or none, nothing is said. */
+function facesSideways({ connectors: [only, ...others] }: PartTypeDefinition, mount: PartMount | undefined): boolean {
+  if (!only || others.length > 0) return false;
+  const [x, y, z] = mountPoint(mount, only.direction);
+  return Math.abs(z) <= Math.hypot(x, y, z) / 2;
+}
+
 /**
  * What a part of this type mounts on: the saved type's own value first, then the library's value for that built-in, then
- * its category's usual one. Undefined means nothing says, so a reader should say it doesn't know rather than guess.
+ * its category's usual one, unless its connector faces sideways: a ceiling part is fed from above, a wall one from behind.
+ * Undefined means nothing says, so a reader should say it doesn't know rather than guess. Give a placed part's `mount`,
+ * which can turn it on its side.
  *
  * A model keeps the copy of a type it was first placed with, so a copy saved before the library said "ceiling" is blank.
  * Reading the library here means that model needs no rewrite. A value a newer version wrote reads as blank here and stays
@@ -30,13 +40,13 @@ function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHos
  * Something that draws, shapes or moves a saved model reads the saved copy instead (`wallRecessOf`, the kernel's own moves,
  * an add-on's drawn annotation), so that a library update never changes an old model by itself.
  */
-export function partHosting(typeId: string, definition: PartTypeDefinition): PartHosting | undefined {
+export function partHosting(typeId: string, definition: PartTypeDefinition, mount?: PartMount): PartHosting | undefined {
   const stated = knownHostingMode(definition.hosting);
   if (stated) return { mode: stated, from: "type" };
   const library = libraryHosting(typeId, definition);
   if (library) return { mode: library, from: "library" };
   const usual = CATEGORY_HOSTING[definition.category];
-  return usual && { mode: usual, from: "category" };
+  return usual && !facesSideways(definition, mount) ? { mode: usual, from: "category" } : undefined;
 }
 
 /** Whether someone placing or dragging a part of this type should have it snap to a wall. A category's usual mounting doesn't settle it; the part's shape does. */

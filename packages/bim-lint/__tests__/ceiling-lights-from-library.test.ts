@@ -5,7 +5,7 @@
  * A recessed light saved before the library said it goes in a ceiling is checked like a new one, and its message says what
  * to do. A light whose type says nothing, or says something only a newer version knows, is counted instead of guessed at.
  */
-import { builtinPartType, withUpgradePolicy, type Command, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { builtinPartType, withUpgradePolicy, type Command, type PartInstance, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { activeLintRules, ruleNotChecked } from "../src";
 import { config, engineFor, Model } from "./fixtures";
@@ -16,6 +16,14 @@ const TROFFER = builtinPartType("builtin:troffer-2x4-led@1")!;
 const PENDANT = builtinPartType("builtin:linear-pendant-led@1")!;
 const old = ({ hosting: _said, ...definition }: PartTypeDefinition): PartTypeDefinition => definition;
 const rectangle = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+
+type Connector = PartTypeDefinition["connectors"][number];
+const NECK: Connector = { id: "neck", label: "Neck", domain: "duct", systemKind: "supply_air", position: [0, 0, 100], direction: [0, 0, 1], shape: "rect", width: 300, height: 150, flowDirection: "in" };
+const SIDE: Connector = { ...NECK, direction: [0, -1, 0] };
+const grille = (connectors: readonly Connector[], hosting?: PartTypeDefinition["hosting"]): PartTypeDefinition => ({
+  familyName: "Grille", typeName: "12x6", category: "air_terminal", typeParams: [], typeValues: {}, instanceParams: [], tagFields: ["mark"], symbol: [{ kind: "rect", center: [0, 0], size: [350, 100], units: "model" }], source: { kind: "script" },
+  connectors: [...connectors], geometry: [{ kind: "box", size: [350, 100, 200], center: [0, 0, 100] }], ...(hosting ? { hosting } : {}),
+});
 
 /** One storey with a ceiling at 2.6 m over x 0 to 6 m, and nothing overhead past it. */
 class Rooms extends Model {
@@ -53,6 +61,43 @@ it("counts a light whose type doesn't say, a firm's own blank type, and a mounti
   m.light("newer", 10000, "firm:cable-hung", JSON.parse(JSON.stringify({ ...PENDANT.definition, hosting: "suspended" })));
   expect(m.found()).toEqual({});
   expect([...m.notChecked()].sort()).toEqual(["firm-light", "newer", "pendant"]);
+});
+
+describe("an air terminal whose type doesn't say what it mounts on", () => {
+  const place = (definition: PartTypeDefinition, extra: { readonly mount?: PartInstance["mount"]; readonly rotationDeg?: number } = {}) => {
+    const m = new Rooms();
+    m.edit({ type: "place_part", partId: "grille", typeId: "test:grille", partType: definition, levelId: "lvl-1", position: { x: 9000, y: 2000 }, offsetMm: 2300, mark: "G-1", rotationDeg: extra.rotationDeg ?? 0, ...(extra.mount ? { mount: extra.mount } : {}) });
+    return { found: Object.keys(m.found()), notChecked: m.notChecked() };
+  };
+  const WARNED = { found: ["grille"], notChecked: [] };
+  const COUNTED = { found: [], notChecked: ["grille"] };
+
+  it("is counted, not reported, when its neck faces sideways, whichever way it is turned", () => {
+    for (const rotationDeg of [0, 37, 90, 180]) expect(place(grille([SIDE]), { rotationDeg })).toEqual(COUNTED);
+  });
+
+  it("is checked as before when its neck faces up, and with several connectors or none", () => {
+    expect(place(grille([NECK]))).toEqual(WARNED);
+    expect(place(grille([SIDE, { ...SIDE, id: "neck-2" }]))).toEqual(WARNED);
+    expect(place(grille([]))).toEqual(WARNED);
+  });
+
+  it("goes by the way the neck faces as the part is mounted", () => {
+    expect(place(grille([NECK]), { mount: "on_side" })).toEqual(COUNTED);
+    expect(place(grille([{ ...NECK, direction: [1, 0, 0] }]), { mount: "on_side" })).toEqual(WARNED);
+  });
+
+  it("is overruled by its type whenever the type says", () => {
+    expect(place(grille([SIDE], "ceiling"))).toEqual(WARNED);
+    expect(place(grille([NECK], "wall_face"))).toEqual({ found: [], notChecked: [] });
+    expect(place(grille([SIDE], "wall_face"))).toEqual({ found: [], notChecked: [] });
+  });
+
+  it("is told what to set", () => {
+    const m = new Rooms();
+    m.edit({ type: "place_part", partId: "grille", typeId: "test:grille", partType: grille([SIDE]), levelId: "lvl-1", position: { x: 9000, y: 2000 }, offsetMm: 2300 });
+    expect(ruleNotChecked(activeLintRules().find((r) => r.id === "no-host")!, m.head)?.message).toMatch(/^not checked for a ceiling: 1 light, electrical device or air terminal, .*"wall_face"/);
+  });
 });
 
 it("names no trade in the reason it can't run", () => {

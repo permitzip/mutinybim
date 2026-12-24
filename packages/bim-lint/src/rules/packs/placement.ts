@@ -72,7 +72,7 @@ function onWallFace(ctx: RuleContext, part: PartInstance): boolean {
 const onWall = (part: PartInstance): boolean => part.host?.kind === "wall_face" || part.host?.kind === "linked_wall_face";
 
 /** Categories whose parts mount on something and are small enough to lose: the ones worth counting when their type doesn't say what they mount on. */
-const HOSTED_DEVICES: ReadonlySet<string> = new Set(["lighting_fixture", "electrical_device"]);
+const HOSTED_DEVICES: ReadonlySet<string> = new Set(["lighting_fixture", "electrical_device", "air_terminal"]);
 
 function isSite(part: PartInstance, type: PartTypeElement): boolean {
   const flag = (v: unknown) => v === true || (typeof v === "string" && /^(site|true|yes)$/i.test(v));
@@ -317,15 +317,15 @@ export const placementRules: readonly RuleDef[] = [
       skips: (model, el) => {
         if (el.kind !== "part" || el.planned !== undefined || onWall(el)) return false;
         const type = model.elements[el.typeId];
-        return type?.kind === "part_type" && partHosting(type.id, type.definition) === undefined && HOSTED_DEVICES.has(type.definition.category);
+        return type?.kind === "part_type" && partHosting(type.id, type.definition, el.mount) === undefined && HOSTED_DEVICES.has(type.definition.category);
       },
-      words: (n) => `not checked for a ceiling: ${n} light${n === 1 ? "" : "s"} or electrical device${n === 1 ? "" : "s"}, because ${n === 1 ? "its type doesn't" : "their types don't"} say what ${n === 1 ? "it mounts" : "they mount"} on. Set the type's hosting to "ceiling" to check for a ceiling, or to "wall_face", "floor" or "free".`,
+      words: (n) => `not checked for a ceiling: ${n === 1 ? "1 light, electrical device or air terminal" : `${n} lights, electrical devices or air terminals`}, because ${n === 1 ? "its type doesn't" : "their types don't"} say what ${n === 1 ? "it mounts" : "they mount"} on. Set the type's hosting to "ceiling" to check for a ceiling, or to "wall_face", "floor" or "free".`,
     },
     available: (ctx) => (ctx.hasNativeCeilings || ctx.linked.some((m) => m.elements.some((e) => e.kind === "covering")) ? null : "No ceilings in this model or its linked models to check against"),
     run: (ctx, el) => {
       const type = el.kind === "part" && !onWall(el) ? ctx.model.elements[el.typeId] : undefined;
-      if (type?.kind !== "part_type") return;
-      if (partHosting(type.id, type.definition)?.mode !== "ceiling") return;
+      if (el.kind !== "part" || type?.kind !== "part_type") return;
+      if (partHosting(type.id, type.definition, el.mount)?.mode !== "ceiling") return;
       const p = placed(ctx, el);
       if (!p) return;
       const body = ctx.body(el.id);
