@@ -13,6 +13,7 @@ import CameraControls from "camera-controls";
 import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, viewAtmosphereFromState } from "./view-atmosphere-sync";
+import { reflectSkyLight } from "./ambient-reflection";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
@@ -487,6 +488,7 @@ export class ModelViewer3D {
     move: (id, values) => { this.walkUse?.move(id, values); },
     near: (id, mm) => this.walkUse?.near(id, mm),
     used: (event) => { for (const listener of this.useListeners) listener(event); },
+    people: () => this.together?.people() ?? [],
     bounds: (id) => {
       const box = new THREE.Box3();
       for (const { center: [x, y, z], size } of this.solidsById.get(id) ?? []) {
@@ -779,6 +781,7 @@ export class ModelViewer3D {
     this.renderer.domElement.style.outline = "none";
     container.appendChild(this.renderer.domElement);
 
+    reflectSkyLight();
     this.scene.background = this.palette.background;
     if (!softwareGpu) {
       const env = buildStudioEnvironment(this.renderer);
@@ -821,6 +824,8 @@ export class ModelViewer3D {
       this.studioEnv,
       this.palette.background,
     );
+    // Drawn without the environment picture: the sky light makes up for it from the first frame.
+    if (softwareGpu) this.lightingController.apply("noon", { is3d: true, shadowsEnabled: false, renderQuality: this.renderQuality });
     // Subtle matte architectural ground shadow catcher positioned below the lowest slab (FrontSide only, never visible from underneath).
     const groundShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(400, 400),
@@ -1056,7 +1061,7 @@ export class ModelViewer3D {
     if (this.gameWalkOn) this.avatars.group.visible = false;
     if (this.courseRun) this.courseRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
-    if (this.cropOutline.object.visible) {
+    if (this.cropToolShown) {
       // The outline sits exactly on the clipping planes; draw it in its own pass with clipping off.
       const planes = this.renderer.clippingPlanes;
       this.renderer.clippingPlanes = [];
@@ -3822,7 +3827,7 @@ export class ModelViewer3D {
     return () => this.useListeners.delete(listener);
   }
 
-  startWalkUse(report: (message: string) => void, actorId?: string) {
+  startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
@@ -3977,7 +3982,12 @@ export class ModelViewer3D {
     const walk = new WalkTogether(this.scene, publish, count,
       () => this.walkUse?.pending, (action, pose) => this.walkUse?.receive(action, pose),
       this.avatars.wardrobe, () => this.avatars.worn(),
-      () => this.walkUse?.states() ?? [], (states) => this.walkUse?.join(states));
+      () => [...this.walkPlay.driveStates(), ...(this.walkUse?.states() ?? [])],
+      (states, from) => {
+        this.walkUse?.join(states);
+        this.walkPlay.hear(states, from);
+      },
+      this.walkPlay);
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
   }
@@ -4339,9 +4349,14 @@ export class ModelViewer3D {
     for (const listener of this.cameraListeners) listener();
   }
 
-  /** The crop box's face grips on the canvas (px from its top-left); null when the box is hidden or in plan. */
+  /** Someone walking through a cropped view sees the building, not the box that crops it. */
+  private get cropToolShown(): boolean {
+    return this.cropOutline.object.visible && !this.gameWalkOn;
+  }
+
+  /** The crop box's face grips on the canvas (px from its top-left); null when the box is hidden, in plan or while walking. */
   cropGrips(): GripOnScreen[] | null {
-    if (!this.cropBox || !this.cropOutline.object.visible || this.mode === "plan") return null;
+    if (!this.cropBox || !this.cropToolShown || this.mode === "plan") return null;
     const { width, height } = this.size();
     return gripsOnScreen(this.cropBox, this.camera(), width, height);
   }

@@ -152,6 +152,17 @@ export class PartPlay {
     return played ? { ...played.part.values, ...played.changed } : (this.find(id)?.values ?? {});
   }
 
+  /** Where one value is, or is on its way to. */
+  goalOf(id: string, name: string): ParamValue | undefined {
+    return this.played.get(id)?.tweens.get(name)?.to ?? this.valuesOf(id)[name];
+  }
+
+  /** Whether anyone moved or set this value here, so an older account of it doesn't count. */
+  worked(id: string, name: string): boolean {
+    const played = this.played.get(id);
+    return played !== undefined && (played.tweens.has(name) || Object.hasOwn(played.changed, name));
+  }
+
   /** Parts that no longer stand as the model has them. */
   usedIds(): string[] {
     return [...this.played.keys()];
@@ -257,8 +268,7 @@ export class PartPlay {
     const use = part && usesOf(part).find((u) => u.id === useId);
     if (!use) return false;
     // Each use by itself: one thing can have a door and a row of switches.
-    const played = this.played.get(element);
-    if (played && namesOf(use).some((name) => played.tweens.has(name) || Object.hasOwn(played.changed, name))) return false;
+    if (namesOf(use).some((name) => this.worked(element, name))) return false;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
     else if (use.states?.[value]) this.move(element, part, use, value, true);
     else return false;

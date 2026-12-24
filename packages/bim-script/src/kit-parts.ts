@@ -641,6 +641,8 @@ export interface HvacRatings {
   readonly airflowCfm?: number;
   /** Outdoor airflow, cfm, when the unit brings in outdoor air. */
   readonly outdoorAirCfm?: number;
+  /** Outdoor airflow while heating, cfm, when it is set and balanced apart from `outdoorAirCfm`. 0 says none. Left out, the unit has one outdoor airflow. */
+  readonly heatingOutdoorAirCfm?: number;
   readonly seer2?: number;
   readonly eer2?: number;
   readonly hspf2?: number;
@@ -663,6 +665,7 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "
   supplementalHeatKw: HVAC_RATING_PARAMS.supplementalHeatKw,
   airflowCfm: HVAC_RATING_PARAMS.airflowCfm,
   outdoorAirCfm: HVAC_RATING_PARAMS.outdoorAirCfm,
+  heatingOutdoorAirCfm: HVAC_RATING_PARAMS.heatingOutdoorAirCfm,
   seer2: HVAC_RATING_PARAMS.seer2,
   eer2: HVAC_RATING_PARAMS.eer2,
   hspf2: HVAC_RATING_PARAMS.hspf2,
@@ -1246,6 +1249,7 @@ export class PartBuilder {
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
    * building as a box around it, so give forks or a bucket a body of its own.
+   * One person at a time drives it, and others in the walk see it move.
    * Driving never edits the model; leaving the walk puts the part back.
    */
   drive(spec: PartDriveSpec): this {
@@ -1422,8 +1426,9 @@ export class PartBuilder {
       const v = ratings[key];
       if (v === undefined) continue;
       const d = def(name);
-      if (typeof v !== "number" || !Number.isFinite(v) || (key === "supplementalHeatKw" ? v < 0 : v <= 0) || (d.max !== undefined && v > d.max)) {
-        throw new PartBuildError(`hvacRatings: ${key} is a positive number${key === "supplementalHeatKw" ? ", or 0 for none" : ""}${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
+      const zero = key === "supplementalHeatKw" || key === "heatingOutdoorAirCfm";
+      if (typeof v !== "number" || !Number.isFinite(v) || (zero ? v < 0 : v <= 0) || (d.max !== undefined && v > d.max)) {
+        throw new PartBuildError(`hvacRatings: ${key} is a positive number${zero ? ", or 0 for none" : ""}${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
       }
       this.#sharedParam(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
     }
