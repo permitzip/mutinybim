@@ -1,10 +1,8 @@
 /**
  * @jest-environment node
  *
- * Civil site-plan colour and graphics, per view. On Duncan Road, turning civil
- * graphics off lost the parcel colours and turning them on brought back
- * contours, shading and labels. A view can now keep coloured boundaries and
- * drop the rest, and hand-drawn lines take a colour. Assertions are on the
+ * Civil site-plan colour and graphics, per view. A view can keep coloured
+ * boundaries and drop fills, contours, shading and labels, and hand-drawn lines take a colour. Assertions are on the
  * sheet's primitives and the PDF's colour operators.
  */
 import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
@@ -204,5 +202,38 @@ describe("coloured drafted lines", () => {
     const command = commandSchema.parse({ type: "add_drawing_item", itemId: "x", ownerId: "v-a", shape: "line", points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }], lineStyle: { colour: "#2563eb" } });
     const result = withUpgradePolicy((f) => f !== DRAFTING_LINE_COLOUR_FEATURE, () => planCommit(base, [], { idempotencyKey: "old-peer", baseRevision: base.revision, actor: { id: "a", name: "A", kind: "human" as const }, command }, () => "2026-12-24T00:00:00.000Z"));
     expect(result.ok ? "stored" : result.error.message).toMatch(/older version/);
+  });
+});
+
+describe("the E&SC legend beside restyled seeding zones", () => {
+  const TS = "#b91c1c";
+  const PS = "#1d4ed8";
+  const OWN = "#a21caf";
+
+  it("keys each seeding code by its own zones, so quantities stay and no zone is listed twice", async () => {
+    const seeded = await apply(viewScript((ctx) => {
+      const zone = (id: string, name: string, x: number) => civil.siteZone(ctx, { id, name, purpose: "civil.esc_seeding_zone", level: "L1", outline: [xy(x, 90), xy(x + 20, 90), xy(x + 20, 110), xy(x, 110)] });
+      zone("ts1", "North slope", 0);
+      zone("ts2", "East slope", 30);
+      zone("ps1", "Lawn", 60);
+      ctx.edit({ type: "set_element_values", elementIds: ["ps1"], values: { "civil.seeding_type": "permanent_seeding" } } as never);
+      civil.setSitePlanGraphics(ctx, "v-a", { mode: "esc", zoneStyles: { ts1: { colour: TS }, ts2: { colour: TS }, ps1: { colour: PS } } });
+    }), base);
+    const legend = (m: ModelState) => prims(m).flatMap((p) => (p.kind === "text" && /Seeding \(|^(North slope|East slope|Lawn)$/.test(p.text) ? [p.text] : []));
+    expect(legend(seeded).map((t) => t.replace(/ \(.*/, "")).sort()).toEqual(["Permanent Seeding", "Temporary Seeding"]);
+    expect(lines(prims(seeded), TS).length).toBeGreaterThan(0);
+    expect(lines(prims(seeded), PS).length).toBeGreaterThan(0);
+
+    // One temporary zone differs: it gets its own row, and both quantity rows keep their totals.
+    const split = await apply(viewScript((ctx) => {
+      civil.setSitePlanGraphics(ctx, "v-a", { zoneStyles: { ts1: { colour: OWN }, ps1: { colour: PS } } });
+    }), seeded);
+    const rows = legend(split);
+    expect(rows.filter((t) => t === "North slope")).toHaveLength(1);
+    expect(rows).not.toContain("East slope");
+    expect(rows).not.toContain("Lawn");
+    expect(rows.filter((t) => t.includes("Seeding (")).sort()).toEqual(legend(seeded).filter((t) => t.includes("Seeding (")).sort());
+    expect(lines(prims(split), OWN).length).toBeGreaterThan(1); // the zone and its legend row
+    expect(lines(prims(split), PS)).toEqual(lines(prims(seeded), PS));
   });
 });

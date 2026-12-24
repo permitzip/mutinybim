@@ -626,6 +626,8 @@ interface LegendRow {
   readonly pen?: "thin" | "medium" | "wide" | "heavy";
   /** The zone class this row keys, so it follows the view's ink. */
   readonly classId?: string;
+  /** Only these zones of the class are keyed by the row; absent means all of them. */
+  readonly zoneIds?: ReadonlySet<string>;
 }
 
 /**
@@ -636,7 +638,7 @@ function inkedRows(ctx: ViewGraphicsContext, hints: CivilSiteViewProps, zones: r
   const inked = (row: LegendRow, ink: CivilInk): LegendRow => ({ ...row, ...(ink.colour ? { color: ink.colour } : {}), ...(ink.weight ? { pen: ink.weight } : {}) });
   const own: LegendRow[] = [];
   const keyed = (classId: string, row: LegendRow): LegendRow[] => {
-    const drawn = zones.filter((z) => isZoneOfCivilClass(z, classId) && zoneOutlineOf(z));
+    const drawn = zones.filter((z) => isZoneOfCivilClass(z, classId) && zoneOutlineOf(z) && (row.zoneIds?.has(z.id) ?? true));
     const inks = drawn.map((z) => zoneInk(ctx.view, z, hints));
     const first = inks[0];
     if (first && inks.every((i) => i.colour === first.colour && i.weight === first.weight)) return [inked(row, first)];
@@ -935,7 +937,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
     }
 
     // 2. Seeding & stockpile zones
-    const seeding = new Map<string, string>();
+    const seeding = new Map<string, { readonly label: string; readonly zoneIds: Set<string> }>();
     for (const z of styledZones()) {
       const outline = zoneOutlineOf(z);
       if (!outline) continue;
@@ -949,7 +951,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
               ? ["MU", `Mulching / Matting (${esc.mulchingAcres.toFixed(2)} ac)`]
               : ["TS", `Temporary Seeding (${esc.temporarySeedingAcres.toFixed(2)} ac)`];
         const code = String(vals[SITE_LAYOUT_PARAM.escMeasureCode] ?? usual);
-        seeding.set(code, label!);
+        seeding.set(code, { label: label!, zoneIds: (seeding.get(code)?.zoneIds ?? new Set<string>()).add(z.id) });
         drawClosedPoly(prims, ctx, outline, { pen: "thin", color: "#15803d", dash: [1.5, 1.0], fill: "#dcfce7", grey: 0.94 });
         const b = polyBounds(outline);
         const c = ctx.toPaper({ x: b.cx, y: b.cy });
@@ -1111,7 +1113,7 @@ function drawCivilSiteOverlay(ctx: ViewGraphicsContext, rawHints: unknown): void
         { code: "CE", label: `Construction Entrance (${esc.constructionEntrancesEa} EA)`, color: CIVIL_INK.constructionEntrance },
         { code: "IP", label: `Inlet Protection (${esc.inletProtectionsEa} EA)`, color: CIVIL_INK.inletProtection },
         { code: "TS-SP", label: `Topsoil Stockpile (${esc.stockpileVolumeCy.toFixed(1)} CY)`, color: CIVIL_INK.stockpile, classId: SITE_LAYOUT_CLASS.escStockpile },
-        ...[...seeding].map(([code, label]) => ({ code, label, color: "#15803d", dash: [1.5, 1.0], classId: SITE_LAYOUT_CLASS.escSeedingZone })),
+        ...[...seeding].map(([code, { label, zoneIds }]) => ({ code, label, zoneIds, color: "#15803d", dash: [1.5, 1.0], classId: SITE_LAYOUT_CLASS.escSeedingZone })),
       ], [SITE_LAYOUT_CLASS.parcel]));
     }
     return;
