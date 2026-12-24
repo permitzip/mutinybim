@@ -302,6 +302,7 @@ function planUnit(doc: Doc, input: StagedUnitExportInput, equipment: HvacTopolog
   if (!always && nightHeat === null && loop.heatingCoilType) gaps.push("No night heating setpoint is stated, so the unit doesn't heat outside its schedule.");
 
   // ---- What a reader must know of the result.
+  if (!always) limits.push("Outside its schedule the damper is closed, with no free cooling and no drying. The run has no warm-up or cool-down before occupancy.");
   if (loop.heatingCoilType) {
     const coil = heatingCoil(doc, unitary);
     if (number(coil?.body.nominal_capacity) === null) gaps.push("No heating capacity is stated. EnergyPlus sizes the heating coil, and the hours of heating depend on that size.");
@@ -543,11 +544,11 @@ function writeUnit(doc: Doc, input: StagedUnitExportInput, plan: Plan, index: nu
   lines.push(`IF ${room} > ${coolAt}`, `SET ${cool} = 1`, `ELSEIF ${room} <= (${coolAt} - ${round(plan.coolDiffK, 5)})`, `SET ${cool} = 0`, "ENDIF");
   if (heats) lines.push(`IF ${room} < ${heatAt}`, `SET ${heat} = 1`, `ELSEIF ${room} >= (${heatAt} + ${round(plan.heatDiffK ?? 0, 5)})`, `SET ${heat} = 0`, "ENDIF", ...when(`${cool} == 1`, `SET ${heat} = 0`));
 
-  // Free cooling: on a cooling call, while outdoor air is under every limit stated and cooler than the return.
+  // Free cooling: on a cooling call while occupied, while outdoor air is under every limit stated and cooler than the return.
   if (plan.economizer) {
     const returned = sensor("Return", text(doc["Controller:OutdoorAir"]?.[`${loop.name}_OAController`]?.return_air_node_name), "System Node Temperature");
     const { dryBulbC, enthalpyJPerKg, delay } = plan.economizer;
-    const conditions = [`${cool} == 1`, `${outdoorDry} < ${returned}`];
+    const conditions = [`${occupied} == 1`, `${cool} == 1`, `${outdoorDry} < ${returned}`];
     if (dryBulbC !== null) conditions.push(`${outdoorDry} <= ${round(dryBulbC, 4)}`);
     if (enthalpyJPerKg !== null) {
       lines.push(`SET ${local("OutdoorHeat")} = @HFnTdbW ${outdoorDry} ${sensor("OutdoorHumidity", "Environment", "Site Outdoor Air Humidity Ratio")}`);

@@ -342,11 +342,15 @@ describe("energyplus-staged-units", () => {
 
     it("closes the damper and stops outside its schedule, and cycles on the night setpoints", () => {
       const scheduled = withSettings(withType(model, (d) => ({ ...d, scheduleKey: "unit_hours" })), { "unit.unoccupied_cooling_setpoint": "76" });
-      const scheduleLibrary = { unit_hours: { id: "unit_hours", name: "Unit hours", valueType: "on_off" as const, rules: [{ dayTypes: ["all_days" as const], periods: [{ untilHour: 7, value: 0 }, { untilHour: 18, value: 1 }, { untilHour: 24, value: 0 }] }] } };
+      const scheduleLibrary = { unit_hours: { id: "unit_hours", name: "Unit hours", valueType: "on_off" as const, rules: [{ dayTypes: ["all_days" as const], periods: [{ untilHour: 7, value: 0 }, { untilHour: 12, value: 1 }, { untilHour: 24, value: 0 }] }] } };
       const ran = simulate(scheduled, { hvacOptions: { scheduleLibrary } }, watchAll);
       const n = nodes(ran.doc);
-      const summer = ran.steps("SUMMER");
-      const night = summer.filter((_, m) => m < 7 * 60 || m >= 18 * 60);
+      const off = (day: string): readonly number[] => ran.steps(day).filter((_, m) => m < 7 * 60 || m >= 12 * 60);
+      const night = off("SUMMER");
+      // The afternoon of the cool and dry day calls for cooling too, with outdoor air that would do. The damper stays closed.
+      expect(off("DRY").filter((i) => /cooling/.test(ran.mode(i))).length).toBeGreaterThan(5);
+      expect(ran.steps("DRY").some((i) => readStagedState(ran.at("EMS", "Staged1_State_Output", i)).freeCooling)).toBe(true);
+      for (const i of off("DRY")) expect(ran.at(n.outdoor, M, i)).toBe(0);
       for (const i of night) {
         expect(ran.at(n.outdoor, M, i)).toBe(0);
         if (ran.mode(i) === "off") expect(ran.at(n.into, M, i)).toBe(0);
@@ -356,6 +360,7 @@ describe("energyplus-staged-units", () => {
       expect(night.filter((i) => ran.mode(i).startsWith("cooling")).length).toBeGreaterThan(10);
       const day = dayOf(ran.units, "SUMMER");
       expect(day.hoursByMode.off).toBeGreaterThan(5);
+      expect(day.limits).toContainEqual(expect.stringMatching(/no warm-up or cool-down before occupancy/));
       // Outdoor air is counted while the fan runs, so a night call with the damper closed is short of the need.
       expect(day.outdoorAir?.leastM3PerS).toBe(0);
     });
