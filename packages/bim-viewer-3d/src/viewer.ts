@@ -497,7 +497,7 @@ export class ModelViewer3D {
     usesOf: (id) => this.usablesNow().usesOf(id),
     usableIds: () => this.usablesNow().ids(),
     move: (id, values) => { this.walkUse?.move(id, values); },
-    near: (id, mm) => this.walkUse?.near(id, mm),
+    near: (id, mm, eyes) => this.walkUse?.near(id, mm, eyes),
     used: (event) => { for (const listener of this.useListeners) listener(event); },
     people: () => this.together?.people() ?? [],
     bounds: (id) => {
@@ -3862,7 +3862,7 @@ export class ModelViewer3D {
       moved: (id) => this.walkPlay.drove(id) || (this.gameRun?.moved(id) ?? false),
       locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
       holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? rungs.holding(this.gameWalk.onRungs()),
-      receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
+      receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
     }, actorId);
     this.walkUse = use;
     use.hands.wear(this.avatars.hands());
@@ -4040,7 +4040,7 @@ export class ModelViewer3D {
     this.endSharedWalk();
     if (!this.gameWalkOn) return;
     const walk = new WalkTogether(this.scene, publish, count,
-      () => this.walkUse?.pending, (action, pose) => this.walkUse?.receive(action, pose),
+      () => this.walkUse?.pending, (action, pose, connection) => this.walkUse?.receive(action, pose, connection),
       this.avatars.wardrobe, () => this.avatars.worn(),
       () => [...this.walkPlay.driveStates(), ...(this.walkUse?.states() ?? [])],
       (states, from) => {
