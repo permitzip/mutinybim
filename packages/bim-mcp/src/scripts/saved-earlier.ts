@@ -1,4 +1,4 @@
-import type { AgentSession } from "@permitzip/bim-sync";
+import { savedChanges, type AgentSession } from "@permitzip/bim-sync";
 import { editResultBody, stringifyToolJson } from "../answers";
 import { sessionBranchStart } from "../branches";
 import { savedApplyKey } from "../caller";
@@ -19,8 +19,7 @@ export async function savedEarlier(session: AgentSession, saveKey: string, baseR
   const key = savedApplyKey(saveKey, model.modelId, await sessionBranchStart(session));
   const saved = read.changesets.find((change) => change.idempotencyKey === key);
   if (!saved) return null;
-  const changedIds = [...saved.elements.map(({ id }) => id), ...(saved.removedIds ?? [])];
-  const body = editResultBody({ status: "saved", revision: saved.revision, rebased: false, changedIds }, model.modelId);
+  const body = editResultBody({ status: "saved", revision: saved.revision, rebased: saved.rebased, ...savedChanges(saved) }, model.modelId);
   return { content: [{ type: "text", text: stringifyToolJson({
     ...body,
     already_saved: true,
