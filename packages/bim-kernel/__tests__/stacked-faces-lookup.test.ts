@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+import { FaceIndex, planeOf, splitHidden, type Face, type ProjPoint } from "../src";
+
+/** Reads every face for every edge: slow, and the answer the index must give. */
+class EveryFace extends FaceIndex {
+  private readonly all: Face[] = [];
+  override add(face: Face): void { this.all.push(face); }
+  override along(_a: unknown, _b: unknown, _behind: number, visit: (f: Face) => boolean, ignore?: (f: Face) => boolean): void {
+    for (const f of this.all) if (!ignore?.(f) && visit(f)) return;
+  }
+}
+
+function face(owner: string, poly: ProjPoint[]): Face {
+  const us = poly.map((q) => q.u);
+  const vs = poly.map((q) => q.v);
+  const plane = planeOf(poly);
+  if (!plane) throw new Error("The outline has no plane");
+  return { owner, piece: 0, poly, ...plane, minU: Math.min(...us), maxU: Math.max(...us), minV: Math.min(...vs), maxV: Math.max(...vs), light: 1, meanNear: poly.reduce((s, q) => s + q.near, 0) / poly.length };
+}
+
+const board = (owner: string, u: number, v: number, near: number, tilt = 0): Face =>
+  face(owner, [{ u, v, near }, { u: u + 100, v, near: near + tilt }, { u: u + 100, v: v + 40, near: near + tilt }, { u, v: v + 40, near }]);
+
+describe("faces stacked one behind another, as a row of like trusses seen from its end", () => {
+  it("reads one face of a stack for an edge behind them all", () => {
+    const index = new FaceIndex();
+    for (let i = 0; i < 500; i++) index.add(board(`t${i}`, 0, 0, i * 600));
+    let read = 0;
+    index.along({ u: 50, v: -20 }, { u: 50, v: 60 }, -1000, () => { read++; return false; });
+    expect(read).toBe(1);
+  });
+
+  it("hides the same stretches as reading every face, whatever the order, tilt or face left out", () => {
+    let seed = 7;
+    const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const index = new FaceIndex();
+    const every = new EveryFace();
+    for (let i = 0; i < 300; i++) {
+      // Few places and depths, so stacks form, tie, and cross where tilts differ.
+      const f = board(`t${i}`, next(4) * 60, next(3) * 30, next(20) * 50, (next(3) - 1) * 120);
+      index.add(f);
+      every.add(f);
+    }
+    let hidden = 0;
+    for (let i = 0; i < 2000; i++) {
+      const a = { u: next(300) - 10, v: next(120) - 10, near: next(1000) };
+      const b = { u: next(300) - 10, v: next(120) - 10, near: next(1000) };
+      const own = next(4);
+      const ignore = (f: Face) => Number(f.owner.slice(1)) % 4 === own;
+      const got = splitHidden(a, b, index, undefined, ignore);
+      const want = splitHidden(a, b, every, undefined, ignore);
+      for (const side of ["visible", "hidden"] as const) {
+        expect(got[side]).toHaveLength(want[side].length);
+        got[side].forEach((s, k) => s.forEach((q, end) => {
+          expect(q.u).toBeCloseTo(want[side][k]![end]!.u, 6);
+          expect(q.v).toBeCloseTo(want[side][k]![end]!.v, 6);
+        }));
+      }
+      hidden += got.hidden.length;
+    }
+    expect(hidden).toBeGreaterThan(500);
+  });
+});

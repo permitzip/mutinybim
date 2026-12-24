@@ -613,6 +613,9 @@ export class FaceIndex {
   private readonly faces: Face[] = [];
   private nodes: Float64Array | null = null;
   private slots = new Uint32Array(0);
+  private front: readonly Face[] = [];
+  /** For a face in the tree, the next one of the same outline behind it. Only the front one is in the tree. */
+  private behind = new Map<Face, Face>();
 
   add(face: Face): void {
     // A face with no real extent covers nothing.
@@ -621,13 +624,43 @@ export class FaceIndex {
     this.nodes = null;
   }
 
+  /**
+   * The faces with nothing of the same outline in front of them. A row of like
+   * trusses seen from its end stacks each face behind its twin, and whatever a
+   * face hides, its twin in front hides too: one lookup then reads one face of
+   * each stack, not all of them.
+   */
+  private fronts(): Face[] {
+    const stacks = new Map<string, Face[]>();
+    for (const f of this.faces) {
+      let key = "";
+      for (const q of f.poly) key += `${Math.round(q.u * OUTLINE_STEPS)},${Math.round(q.v * OUTLINE_STEPS)};`;
+      const stack = stacks.get(key);
+      if (stack) stack.push(f);
+      else stacks.set(key, [f]);
+    }
+    this.behind = new Map();
+    const out: Face[] = [];
+    for (const stack of stacks.values()) {
+      if (stack.length > 1) stack.sort((x, y) => nearSum(y) - nearSum(x));
+      let front: Face | null = null;
+      for (const f of stack) {
+        if (front && inFront(front, f)) this.behind.set(front, f);
+        else out.push(f);
+        front = f;
+      }
+    }
+    return out;
+  }
+
   private build(): Float64Array {
-    const n = this.faces.length;
+    const faces = this.fronts();
+    const n = faces.length;
     const slots = new Uint32Array(n);
     const midU = new Float64Array(n);
     const midV = new Float64Array(n);
     const nearest = new Float64Array(n);
-    this.faces.forEach((f, i) => {
+    faces.forEach((f, i) => {
       slots[i] = i;
       midU[i] = (f.minU + f.maxU) / 2;
       midV[i] = (f.minV + f.maxV) / 2;
@@ -652,7 +685,7 @@ export class FaceIndex {
       let hiV = -Infinity;
       for (let k = from; k < to; k++) {
         const id = slots[k] as number;
-        const f = this.faces[id] as Face;
+        const f = faces[id] as Face;
         if (f.minU < minU) minU = f.minU;
         if (f.minV < minV) minV = f.minV;
         if (f.maxU > maxU) maxU = f.maxU;
@@ -686,6 +719,7 @@ export class FaceIndex {
     for (let k = 0; k < NODE; k++) out.push(0);
     fill(0, 0, n);
     this.slots = slots;
+    this.front = faces;
     return (this.nodes = Float64Array.from(out));
   }
 
@@ -694,7 +728,7 @@ export class FaceIndex {
    * plane comes nearer than `behind` somewhere on its outline, nearer groups
    * first. Stops when `visit` returns true.
    */
-  along(a: { readonly u: number; readonly v: number }, b: { readonly u: number; readonly v: number }, behind: number, visit: (f: Face) => boolean): void {
+  along(a: { readonly u: number; readonly v: number }, b: { readonly u: number; readonly v: number }, behind: number, visit: (f: Face) => boolean, ignore?: (f: Face) => boolean): void {
     if (this.faces.length === 0) return;
     const nodes = this.nodes ?? this.build();
     const minU = Math.min(a.u, b.u);
@@ -724,13 +758,22 @@ export class FaceIndex {
       }
       const from = -child - 1;
       for (let k = from; k < from + (nodes[at + 6] as number); k++) {
-        const f = this.faces[this.slots[k] as number] as Face;
+        let f: Face | undefined = this.front[this.slots[k] as number] as Face;
         if (f.maxU < minU || f.minU > maxU || f.maxV < minV || f.minV > maxV || passes(f.minU, f.minV, f.maxU, f.maxV)) continue;
-        if (visit(f)) return;
+        while (f && ignore?.(f)) f = this.behind.get(f);
+        if (f && visit(f)) return;
       }
     }
   }
 }
+
+/** Outlines are compared to a millionth of a millimetre: turning a model leaves less noise than that. */
+const OUTLINE_STEPS = 1e6;
+
+const nearAtCorner = (f: Face, q: ProjPoint) => f.a * q.u + f.b * q.v + f.c;
+const nearSum = (f: Face) => f.poly.reduce((sum, q) => sum + nearAtCorner(f, q), 0) / f.poly.length;
+/** `x` is at least as near as `y` over the whole of their shared outline (both are planes, so its corners decide). */
+const inFront = (x: Face, y: Face) => y.poly.every((q) => nearAtCorner(x, q) >= nearAtCorner(y, q));
 
 /** Reorder ids[lo..hi] so ids[n] is the one a full sort by `key` puts there, with none greater before it and none less after (Hoare's selection). */
 function selectNth(ids: Uint32Array, key: Float64Array, lo: number, hi: number, n: number): void {
@@ -777,7 +820,6 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
   const intervals: Array<[start: number, end: number, insetStart: number, insetEnd: number]> = [];
   // Returns true once a face covers the whole edge: no other face can change the answer.
   index.along(a, b, Math.min(near0, near1), (f) => {
-    if (ignore?.(f)) return false;
     // A face hides a stretch only where its plane is nearer than the edge by DEPTH_EPS. That margin is linear along the edge: not nearer at either end, never nearer.
     const e0 = f.a * a.u + f.b * a.v + f.c - near0 - DEPTH_EPS_MM;
     const e1 = f.a * b.u + f.b * b.v + f.c - near1 - DEPTH_EPS_MM;
@@ -817,7 +859,7 @@ export function splitHidden(a: ProjPoint, b: ProjPoint, index: FaceIndex, edgeNe
     if (empty) return false;
     intervals.push([start, end, t0, t1]);
     return t0 <= 1e-9 && t1 >= 1 - 1e-9;
-  });
+  }, ignore);
   const visible: Array<[ProjPoint, ProjPoint]> = [];
   const hidden: Array<[ProjPoint, ProjPoint]> = [];
   const at = (t: number): ProjPoint => ({ u: a.u + du * t, v: a.v + dv * t, near: a.near + (b.near - a.near) * t });
