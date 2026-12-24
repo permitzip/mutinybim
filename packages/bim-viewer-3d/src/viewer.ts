@@ -56,6 +56,7 @@ import { solidsTopMm } from "./live-view";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
+import { broadFirst, shadeInstances } from "./instance-shadows";
 import { layingKey } from "./paint-uvs";
 import { paintedGeometry } from "./paint-geometry";
 import { PaintTextures, type PictureReader } from "./paint-textures";
@@ -324,12 +325,17 @@ function planTextTexture(text: string, color: string): { texture: THREE.CanvasTe
   return { texture, aspect: canvas.width / canvas.height };
 }
 
+/** Glass and the planes devices sit on let the sun through, drawn alone or many at a time. */
+const castsShadow = (group: RenderGroup | undefined): boolean => group !== "glazing" && group !== "mounting_plane";
+
 interface NativeEntry {
   readonly object: THREE.Object3D;
   readonly solids: readonly Solid[];
   readonly elementId: ElementId;
   /** One mesh for many elements (walls per level): `elementId` is only its first; picks read the triangle's owner. */
   readonly batch?: { readonly owners: MeshBatch["owners"]; readonly triangleOwner: MeshBatch["triangleOwner"] };
+  /** Many solids in one draw, the broad ones first: how many of each breadth (`broadFirst`). */
+  readonly breadths?: readonly number[];
 }
 
 interface NativeInstanceSlot {
@@ -711,6 +717,7 @@ export class ModelViewer3D {
   private authoredLevels: ReadonlySet<string> | null = null;
   private lastAuthored: { readonly accepted: ModelState; readonly view: ModelState } | null = null;
   private nativeEntries: NativeEntry[] = [];
+  private instancesShaded = false;
   /** Native objects owned by each id, rebuilt with `nativeEntries` on every authored draw. */
   private readonly nativeEntriesByElement = new Map<ElementId, NativeEntry[]>();
   private readonly instanceLookup = new Map<THREE.InstancedMesh, ElementId[]>();
@@ -2709,11 +2716,26 @@ export class ModelViewer3D {
    */
   private aimLights(cam: THREE.Camera, sunCascades: boolean): void {
     if (this.mode !== "3d" || !this.lightingController) return;
+    const shaded = sunCascades || this.gameWalkOn;
+    if (shaded !== this.instancesShaded) this.shadeAllInstances(shaded);
     if (this.gameWalkOn) cam.getWorldDirection(this.lightFocusScratch).multiplyScalar(4).add(cam.position);
     else this.controls.getTarget(this.lightFocusScratch);
     const lamps = this.lightingController.updateCameraFocus(cam, this.lightFocusScratch);
     const sun = sunCascades && this.sunCsm?.isActive() === true && this.sunCsm.update();
     if (lamps || sun) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /**
+   * Solids drawn many at a time cast and take shadows in a realistic picture
+   * and in a walk, as the ones drawn alone do. A plain 3D view keeps the look
+   * it always had. Grows with the batches, once at each change.
+   */
+  private shadeAllInstances(shaded: boolean): void {
+    this.instancesShaded = shaded;
+    for (const { object, solids, breadths } of this.nativeEntries) {
+      if (object instanceof THREE.InstancedMesh) shadeInstances(object, breadths ?? [], shaded && castsShadow(solids[0]?.group), shaded);
+    }
+    this.invalidateShadows();
   }
 
   private loadRealisticModule(): Promise<typeof import("./realistic-pipeline")> {
@@ -2770,11 +2792,13 @@ export class ModelViewer3D {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) csm.setupMaterial(m);
     });
-    this.siteContextRenderer?.group.traverse((obj) => {
-      if (!isMesh(obj)) return;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of mats) csm.setupMaterial(m);
-    });
+    for (const root of [this.siteContextRenderer?.group, this.surfaceDecalRenderer?.group]) {
+      root?.traverse((obj) => {
+        if (!isMesh(obj)) return;
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) csm.setupMaterial(m);
+      });
+    }
   }
 
   private resolveEffectiveRealisticStyle(base: RenderStyleDef): RenderStyleDef {
@@ -2971,7 +2995,7 @@ export class ModelViewer3D {
     }
     if (uv && !isIdentityMaterialUvTransform(uv)) applyMaterialUvTransform(geometry, uv);
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.castShadow = s.group !== "glazing" && s.group !== "mounting_plane";
+    mesh.castShadow = castsShadow(s.group);
     mesh.receiveShadow = true;
     placeSolid(mesh, s);
     mesh.userData.elementId = s.elementId;
@@ -3090,7 +3114,8 @@ export class ModelViewer3D {
       byKey.set(key, list);
     }
     const dummy = new THREE.Object3D();
-    for (const list of byKey.values()) {
+    for (const alike of byKey.values()) {
+      const { solids: list, counts } = broadFirst(alike);
       const first = list[0]!;
       const shape = first.shape;
       const painted = this.finishOf(first)?.textures?.paint !== undefined;
@@ -3105,10 +3130,11 @@ export class ModelViewer3D {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingBox();
       mesh.computeBoundingSphere();
+      if (this.instancesShaded) shadeInstances(mesh, counts, castsShadow(first.group), true);
       const owners = list.map((s) => s.elementId);
       this.instanceLookup.set(mesh, owners);
       this.nativeRoot.add(holdStill(mesh));
-      const entry = { object: mesh, elementId: list[0]!.elementId, solids: list };
+      const entry = { object: mesh, elementId: list[0]!.elementId, solids: list, breadths: counts };
       this.nativeEntries.push(entry);
       list.forEach((solid, index) => {
         const slots = this.instanceSlotsByElement.get(solid.elementId);
