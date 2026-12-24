@@ -1633,7 +1633,9 @@ export class GameWalkController {
     }
 
     if (dom) {
-      const onClick = () => {
+      const onClick = (e: MouseEvent) => {
+        // A finger looks by swiping and has no cursor to lock.
+        if ("pointerType" in e && e.pointerType === "touch") return;
         if (!this.active || this.pointerLocked || dragged || this.config.cursorMode === "visible") return;
         const lockFn = (dom as HTMLElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock;
         if (typeof lockFn === "function") {
@@ -1704,34 +1706,32 @@ export class GameWalkController {
       const gestures = ["gesturestart", "gesturechange", "gestureend"];
       for (const type of gestures) dom.addEventListener(type, onGesture, { passive: false });
 
-      if (this.config.cursorMode === "visible") {
-        // The movement button can own the primary touch. Steer with the first
-        // touch that starts on this canvas, using its implicit touch capture.
-        const beginSwipe = (e: PointerEvent) => {
-          if (e.pointerType !== "touch" || steering) return;
-          pauseHover();
-          steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
-        };
-        const swipe = (e: PointerEvent) => {
-          if (!steering || e.pointerId !== steering.id) return;
-          // Touch movementX/Y may be zero even when the finger moves.
-          this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
-          steering.x = e.clientX;
-          steering.y = e.clientY;
-        };
-        const endSwipe = (e: PointerEvent) => {
-          if (e.pointerId === steering?.id) steering = undefined;
-        };
-        const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
-        dom.addEventListener("pointerdown", beginSwipe);
-        dom.addEventListener("pointermove", swipe);
-        for (const type of ends) dom.addEventListener(type, endSwipe);
-        this.cleanupListeners.push(() => {
-          dom.removeEventListener("pointerdown", beginSwipe);
-          dom.removeEventListener("pointermove", swipe);
-          for (const type of ends) dom.removeEventListener(type, endSwipe);
-        });
-      }
+      // The movement button can own the primary touch. Steer with the first
+      // touch that starts on this canvas, using its implicit touch capture.
+      const beginSwipe = (e: PointerEvent) => {
+        if (e.pointerType !== "touch" || steering) return;
+        pauseHover();
+        steering = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      };
+      const swipe = (e: PointerEvent) => {
+        if (!steering || e.pointerId !== steering.id) return;
+        // Touch movementX/Y may be zero even when the finger moves.
+        this.applyLookDelta(e.clientX - steering.x, e.clientY - steering.y);
+        steering.x = e.clientX;
+        steering.y = e.clientY;
+      };
+      const endSwipe = (e: PointerEvent) => {
+        if (e.pointerId === steering?.id) steering = undefined;
+      };
+      const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+      dom.addEventListener("pointerdown", beginSwipe);
+      dom.addEventListener("pointermove", swipe);
+      for (const type of ends) dom.addEventListener(type, endSwipe);
+      this.cleanupListeners.push(() => {
+        dom.removeEventListener("pointerdown", beginSwipe);
+        dom.removeEventListener("pointermove", swipe);
+        for (const type of ends) dom.removeEventListener(type, endSwipe);
+      });
       dom.addEventListener("mouseleave", pauseHover);
       dom.addEventListener("click", onClick);
       dom.addEventListener("mousedown", onMouseDown);

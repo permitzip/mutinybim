@@ -35,7 +35,7 @@ import { LINK_TYPE_CATALOG_POINT, type LinkTypeCatalogRow } from "./fields/feede
 import { ELECTRICAL_FIELD_RESOLVER } from "./fields/electrical-resolver";
 import { ELECTRICAL_FIELD_PROVIDER } from "./fields/providers/electrical";
 import { AGENT_TOOL_POINT, PACK_READ_POINT, contribute, definePack, type ErasedContribution, type Pack, ELECTRICAL_MANIFEST } from "@permitzip/bim-kernel/packs";
-import { DISCIPLINE_POINT, FITTING_FAMILY_POINT, MATERIAL_POINT, MEASURE_RULE_POINT, PROPOSER_POINT, SERVICE_LINE_CODE_POINT, SERVICE_POINT } from "@permitzip/bim-kernel";
+import { DISCIPLINE_POINT, FITTING_FAMILY_POINT, MATERIAL_POINT, MEASURE_RULE_POINT, PLAY_VALUES_POINT, PROPOSER_POINT, SERVICE_LINE_CODE_POINT, SERVICE_POINT } from "@permitzip/bim-kernel";
 import { ELECTRICAL_MATERIALS } from "./materials";
 import { ELECTRICAL_ELEMENT_ROW_FACTS, ELECTRICAL_PLANNED_ROW_FACTS } from "./planned-row-facts";
 import { FIRE_ALARM_READS, fireAlarmStarterTypes } from "./fire-alarm";
@@ -378,6 +378,8 @@ export const ELECTRICAL_CONTRIBUTIONS: readonly ErasedContribution[] = [
   contribute(PROPOSER_POINT, [RECEPTACLE_PROPOSER]),
   contribute(LIBRARY_ROWS_POINT, [...ELECTRICAL_SCHEDULE_TEMPLATES, ...ELECTRICAL_KEYNOTE_TABLES]),
   contribute(MATERIAL_POINT, ELECTRICAL_MATERIALS),
+  // What the 3D view colours a raceway by.
+  contribute(PLAY_VALUES_POINT, [{ id: "electrical.raceways", keys: ["conduitType", "racewayType"] }]),
 ];
 
 export const ELECTRICAL_PACK: Pack = definePack(ELECTRICAL_MANIFEST, ELECTRICAL_CONTRIBUTIONS);

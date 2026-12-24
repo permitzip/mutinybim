@@ -31,8 +31,9 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
     lightFocusScratch: new THREE.Vector3(),
     renderer: { shadowMap, getSize: (out: THREE.Vector2) => out, getPixelRatio: () => 1, setSize: () => {} },
     activeBackend: { render: () => true, resize: () => {} },
-    lightingController: { updateCameraFocus: (cam: THREE.Camera) => { aimedFrom.push(cam); return false; } },
-    sunCsm: { isActive: () => true, update: () => left },
+    lightingController: { updateCameraFocus: (cam: THREE.Camera) => { aimedFrom.push(cam); return false; }, invalidateShadows: () => {} },
+    sunCsm: { isActive: () => true, update: () => left, invalidate: () => {} },
+    nativeEntries: [],
   });
   const asked: boolean[] = [];
   await viewer.withFlythroughHost(async (host) => {
@@ -44,4 +45,32 @@ it("draws the sun's shadows again for a frame of a video, once the camera has le
   });
   expect(asked).toEqual([true, false]);
   expect(aimedFrom).toEqual([camera, camera]);
+});
+
+it("has solids drawn many at a time cast and take shadows in a realistic picture or a walk, and not in a plain 3D view", () => {
+  const box = () => new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 2);
+  const paving = box(), glass = box();
+  const shadowMap = { needsUpdate: false };
+  const viewer = Object.assign(Object.create(ModelViewer3D.prototype) as { aimLights(cam: THREE.Camera, realistic: boolean): void; gameWalkOn: boolean }, {
+    mode: "3d",
+    gameWalkOn: false,
+    instancesShaded: false,
+    nativeEntries: [{ object: paving, solids: [{ group: "slab" }] }, { object: glass, solids: [{ group: "glazing" }] }],
+    controls: { getTarget: (out: THREE.Vector3) => out },
+    lightFocusScratch: new THREE.Vector3(),
+    renderer: { shadowMap },
+    lightingController: { updateCameraFocus: () => false, invalidateShadows: () => {} },
+  });
+  const camera = new THREE.PerspectiveCamera();
+  const seen = (realistic: boolean) => {
+    shadowMap.needsUpdate = false;
+    viewer.aimLights(camera, realistic);
+    return [paving.castShadow, paving.receiveShadow, glass.castShadow, glass.receiveShadow, shadowMap.needsUpdate];
+  };
+  expect(seen(false)).toEqual([false, false, false, false, false]);
+  expect(seen(true)).toEqual([true, true, false, true, true]);
+  expect(seen(true)).toEqual([true, true, false, true, false]);
+  expect(seen(false)).toEqual([false, false, false, false, true]);
+  viewer.gameWalkOn = true;
+  expect(seen(false)).toEqual([true, true, false, true, true]);
 });

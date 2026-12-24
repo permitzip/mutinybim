@@ -538,18 +538,17 @@ function buildProgram(wasm: ManifoldToplevel, scope: Scope, program: SolidProgra
 const DEFAULT_CELL_MM = 450;
 const DEFAULT_MAX_CELLS_PER_AXIS = 5;
 
-function hullPiece(solid: Manifold): { positions: Float32Array; indices: Uint32Array } {
-  const m = toMesh(solid);
-  return { positions: m.positions, indices: m.indices };
-}
-
-/** The farthest points along the axes, both ways, and along `count` directions spread evenly over a sphere. */
-function farthestPoints(positions: Float32Array, count: number): Float32Array {
+/** Choose corners as if the piece filled a unit box, but keep their original coordinates. */
+function farthestPoints({ positions, bounds }: TriangleMesh, count: number): Float32Array {
+  // Divide each direction by the axis spans once. Otherwise a wide rim wins even
+  // near the pole and the clash shape can lose most of a shallow dome.
+  const span = (axis: 0 | 1 | 2) => bounds.max[axis] - bounds.min[axis] || 1;
+  const [width, depth, height] = [span(0), span(1), span(2)];
   const directions: Vec3Tuple[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   for (let i = 0; i < count; i++) {
     const z = 1 - (2 * i + 1) / count;
     const [across, turn] = [Math.sqrt(1 - z * z), i * Math.PI * (3 - Math.sqrt(5))];
-    directions.push([across * Math.cos(turn), across * Math.sin(turn), z]);
+    directions.push([across * Math.cos(turn) / width, across * Math.sin(turn) / depth, z / height]);
   }
   const kept = new Set(directions.map(([x, y, z]) => {
     let [best, most] = [0, -Infinity];
@@ -602,8 +601,9 @@ export function createManifoldEngine(wasm: ManifoldToplevel): SolidEngine {
       const { mostCorners = Infinity } = options;
       const hullOf = (positions: Float32Array) => scope.keep(wasm.Manifold.hull(Array.from({ length: positions.length / 3 }, (_, i) => ({ x: positions[i * 3] ?? 0, y: positions[i * 3 + 1] ?? 0, z: positions[i * 3 + 2] ?? 0 }) as unknown as Vec3)));
       const piece = (hull: Manifold) => {
-        const whole = hullPiece(hull);
-        return whole.positions.length / 3 > mostCorners ? hullPiece(hullOf(farthestPoints(whole.positions, mostCorners))) : whole;
+        const whole = toMesh(hull);
+        const { positions, indices } = whole.positions.length / 3 > mostCorners ? toMesh(hullOf(farthestPoints(whole, mostCorners))) : whole;
+        return { positions, indices };
       };
       try {
         const { solid, open } = buildProgram(wasm, scope, program);

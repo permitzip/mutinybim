@@ -239,7 +239,8 @@ export type ServerMessage =
       readonly elements: readonly BimElement[];
       readonly connections: readonly Connection[];
     }
-  | { readonly type: "presence"; readonly presence: Presence; readonly connectionId: string }
+  /** `guest`: let in by a link, under a name nobody checked. */
+  | { readonly type: "presence"; readonly presence: Presence; readonly connectionId: string; readonly guest?: true }
   | { readonly type: "left"; readonly connectionId: string }
   | { readonly type: "denied"; readonly reason: string }
   /**

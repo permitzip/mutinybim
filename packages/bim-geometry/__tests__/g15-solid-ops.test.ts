@@ -152,6 +152,28 @@ describe("g15-convex-pieces", () => {
     expect(engine.convexPieces(box, { mostCorners: 128 })).toEqual(engine.convexPieces(box));
   });
 
+  it("keeps the shallow dome of a wide piece when thinning it", () => {
+    const z = (k: number) => -20 * Math.cos((k * Math.PI) / 24);
+    const dome = program(...Array.from({ length: 24 }, (_, k) =>
+      extrude(`s${k}`, [circle(300 * Math.sin(((k + 0.5) * Math.PI) / 24), 48)], z(k), z(k + 1))));
+    const whole = engine.convexPieces(dome).pieces[0]!.positions;
+    const thin = engine.convexPieces(dome, { mostCorners: 128 }).pieces[0]!.positions;
+    expect(thin.length / 3).toBeLessThanOrEqual(134);
+    const reach = (p: Float32Array, x: number, y: number, up: number) => {
+      let best = -Infinity;
+      for (let i = 0; i < p.length; i += 3) best = Math.max(best, p[i]! * x + p[i + 1]! * y + p[i + 2]! * up);
+      return best;
+    };
+    // A box at x=140..150, y=-5..5, z=16.2..22 crosses slice 19, whose top is at 17.32 mm.
+    // Losing the dome used to separate the box from the hull along z + 0.035 x.
+    expect(reach(thin, 0.035, 0, 1)).toBeGreaterThan(16.2 + 0.035 * 140);
+    for (let i = 0; i < 40; i++) {
+      const a = i * 2.4, b = Math.acos(1 - (2 * i + 1) / 40);
+      const x = Math.sin(b) * Math.cos(a) / 300, y = Math.sin(b) * Math.sin(a) / 300, up = Math.cos(b) / 20;
+      expect(reach(thin, x, y, up)).toBeGreaterThan(reach(whole, x, y, up) * 0.97);
+    }
+  });
+
   it("caches pieces per key like meshes", () => {
     const cache = new MeshCache(engine);
     const p = () => program(extrude("box", [rect(500, 500)], 0, 500));
