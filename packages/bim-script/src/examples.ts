@@ -286,8 +286,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "railing-pieces", title: "A railing of many pieces keeps each piece's shape",
     builds: "Saves a stair railing that climbs 30 degrees over 3 m as one part type of six solids built with parts.pieceAlong (two posts, a 50 mm rail on the slope, three balusters), places it, and runs two 2 in. pipes across it: one under the rail between a post and a baluster (inside the railing's box, clear of every piece: no clash) and one through the rail (a hard clash). A solid pushed along its own direction is an oriented_extrusion; 3D, sections, clash, mesh and IFC export read each piece where it is. An IFC railing drawn as separate solids comes in the same way, or stays linked saying which piece isn't exact.",
     topics: ["railing", "stair railing", "handrail", "guardrail", "balustrade", "baluster", "post", "rail", "sloped rail", "raked", "pieces", "several solids", "many solids", "oriented_extrusion", "parts.pieceAlong", "pushed along", "part type", "equipment.place", "clash", "checks.clashes", "bounding box", "IfcRailing", "IFC railing"] },
+  { name: "door-type-tag", title: "Assigned door type", builds: "Places a door type tag on a plan and reads the same type from the door schedule.",
+    topics: ["door", "type", "tag", "schedule", "opening"] },
   { name: "short-pipe-takeoff", title: "Short pipe takeoff", builds: "Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.",
     topics: ["pipe", "branch", "takeoff", "short gap", "open end"] },
+  { name: "part-inventory", title: "Check scheduled parts and service ports", fixture: "showcase",
+    builds: "Checks a lavatory, a water closet and an absent water-only outlet against a sample schedule on Showcase P-001. Reports quantity differences and missing connectors before routing.",
+    topics: ["part inventory", "fixture inventory", "scheduled fixtures", "missing connectors", "service ports", "before routing"] },
   { name: "fixture-count-review", title: "Fixture count review",
     builds: "One water closet and one lavatory against a synthetic fixture table for an occupant load of 20: the table needs two water closets, so one finding. The table and the load each carry their source.",
     topics: ["plumbing", "fixture count", "occupant load", "required fixtures"] },
@@ -368,8 +373,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["part type", "type parameter", "instance impact", "shared type", "every instance", "typeChangeImpact", "airflow", "unit heater"] },
   { name: "folding-door-mechanism", title: "Folding door mechanism", builds: "Two rigid leaves with a driven jamb pivot and a fold hinge solved by a head track.", topics: ["folding door", "rigid bodies", "joints", "closures"] },
   { name: "folding-door-positions", title: "Folding door positions and travel", builds: "A folding door with flat and folded positions and a travel sweep; places it and sets it to Folded.", topics: ["folding door", "position", "travel", "sweep"] },
-  { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button that opens a lift gate. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "signal", "bounce", "joints"] },
+  { name: "playable-parts", title: "Parts to use while walking", builds: "A trampoline that throws you 2.4 m up, a panelboard whose door opens and whose six breakers switch, and a push button and a lever that open a lift gate. Walk up to one in 3D and press E.", topics: ["interactive parts", "interaction", "game", "walk", "play", "trampoline", "panelboard", "breaker", "switch", "button", "gate", "lever", "grip", "hand", "signal", "bounce", "joints"] },
   { name: "walk-uses", title: "Change what using a door does", builds: "Two ordinary doors and a push button. One door closes by itself and the other opens only from the button. Lists what people can use in a walk and tries it out without a viewer.", topics: ["use", "door", "closer", "self closing", "button", "signal", "walk", "interactive parts", "prompt"] },
+  { name: "door-hardware-rides", title: "Take a door's hardware along when it opens", builds: "An overhead door with its hinges, struts, track angles and spring in one part. Says which of them go up with the door, and has a second part follow a door it isn't on.", topics: ["hardware", "overhead door", "hinge", "track", "spring", "ride", "walk", "opening accessory"] },
   { name: "drivable-forklift", title: "Forklift to drive while walking", builds: "A forklift with a mast that tilts and forks that lift 3 m, in a small warehouse of racks and pallets to drive around. Walk up to it in 3D, press E, and drive with W A S D.", topics: ["forklift", "drive", "vehicle", "interactive parts", "game", "racing", "walk", "play", "warehouse", "factory", "forks", "mast", "rack", "pallet", "joints"] },
   { name: "avatars", title: "Avatars to wear while walking", builds: "A site worker in a hi-vis vest and hard hat, a robot with a jet pack and a dragon that flaps its wings, each a part with bodies, joints and an avatar that says how it stands, walks, crouches and flies. Press W in 3D and choose one under Avatar.", topics: ["avatar", "character", "person", "robot", "dragon", "animal", "costume", "wear", "walk together", "multiplayer", "game", "gait", "animation", "joints", "loft", "sculpt", "plain colour"] },
   { name: "saved-straight-slider", title: "Saved straight slider and travel",
@@ -1443,8 +1449,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "hvac-zone-map",
     title: "HVAC systems in epJSON",
-    builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.",
-    topics: ["EnergyPlus", "epJSON", "hvacMode", "zone mapping", "thermal zone", "ducted split", "air handler", "heat pump", "air loop", "unitary system", "PTAC", "PTHP", "VPAK", "packaged terminal unit", "hvacRatings", "heating type", "sizing", "unmapped equipment", "roof type", "create_element_type"],
+    builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.",
+    topics: ["EnergyPlus", "epJSON", "hvacMode", "control zone", "room temperature sensor", "thermostat", "zone mapping", "thermal zone", "ducted split", "air handler", "heat pump", "air loop", "unitary system", "PTAC", "PTHP", "VPAK", "packaged terminal unit", "hvacRatings", "heating type", "sizing", "unmapped equipment", "roof type", "create_element_type"],
   },
 
   {
@@ -1494,6 +1500,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     title: "Export the model as IFC 4.3",
     builds: "Write the saved model as one IFC 4.3 file, with what it holds and each kind of record it left out, and why, in metadata.skipped.",
     topics: ["ifc", "export ifc", "ifc 4.3", "ifc4x3", "openbim", "revit", "navisworks", "coordination", "skipped", "left out", "download"],
+  },
+  {
+    name: "ifc-connector-flow-units",
+    title: "Connector flows in an IFC export, in each system's unit",
+    builds: "A boiler (gas 300 MBH, heating water 40 gpm) and a fixture (cold water 4 WSFU, waste 3 DFU) exported as IFC: only the gpm connector's port gets a VolumetricFlowRate; the gas input goes on its port as MutinyBIM_Run.GasLoad in watts, fixture units as MutinyBIM_FixtureUnits.",
+    topics: ["ifc", "export ifc", "connector", "connector flow", "port", "VolumetricFlowRate", "gas load", "MBH", "fixture units", "WSFU", "DFU", "gpm", "flow unit", "IfcDistributionPort"],
   },
   {
     name: "plumbing-plan-tags",
@@ -2033,9 +2045,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "roof-opening",
-    title: "Typed roof with a courtyard opening",
-    builds: "Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.",
-    topics: ["roof opening", "roof holes", "roof type", "assembly", "courtyard", "retype a roof", "architecture"],
+    title: "Typed roof with a courtyard and a curb opening",
+    builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.",
+    topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.roofType", "building.setType"],
   },
   {
     name: "roof-drains",

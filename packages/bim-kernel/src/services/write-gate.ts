@@ -14,6 +14,7 @@ import { BUILTIN_LIBRARY_VERSION } from "../library/builtin";
 import { GEOMETRY_SOLID_PROGRAM_2_FEATURE } from "../part-model/schema-2";
 import { GEOMETRY_PART_MECHANISM_1_FEATURE, isPartModel3, isSolidProgramModel } from "../part-model/schema-3";
 import { PARTS_POSITION_VALUES_FEATURE } from "../part-model/clearance";
+import { PARTS_INTERACTION_GRIPS_FEATURE } from "../part-model/grips";
 import { PARTS_BEHAVIORS_FEATURE } from "../part-model/behaviors";
 import { interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE } from "../part-model/interactions";
 
@@ -279,6 +280,12 @@ const PART_FEATURE_GATES: readonly PartFeatureGate[] = [
     needed: (d) => d.interactions !== undefined,
     unchanged: (n, p) => sameJson(p.interactions, n.interactions),
     cant: "doesn't store what people can do with a part while walking",
+  },
+  {
+    feature: PARTS_INTERACTION_GRIPS_FEATURE,
+    needed: (d) => Boolean(d.interactions?.some((i) => i.grip)),
+    unchanged: (n, p) => sameJson(p.interactions, n.interactions),
+    cant: "doesn't store how a hand holds a part while walking",
   },
   {
     feature: PARTS_INTERACTIONS_2_FEATURE,
