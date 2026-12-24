@@ -28031,10 +28031,12 @@ export default defineScript({
     const top = inch(10 * 12 + 8);
     equipment.place(ctx, { level, type: skylight, at: at(xs.skylight, 10), height: top, mark: "SK-1" });
     equipment.place(ctx, { level, type: hatch, at: at(xs.hatch, 10), height: top, mark: "RH-1" });
+    const through = at(xs.duct, 10);
+    const duct = { x: units.in_(through.x, "mm"), y: units.in_(through.y, "mm") };
     ctx.edit({
       type: "route_run", idPrefix: ctx.id("exhaust"), levelId: level, domain: "duct", size: { shape: "round", diameter: 610 }, elevationMm: 2400,
       system: { id: ctx.id("exhaust-air"), kind: "exhaust_air", name: "Studio exhaust" },
-      points: [at(xs.duct, 10), { ...at(xs.duct, 10), elevationMm: 4300 }],
+      points: [duct, { ...duct, elevationMm: 4300 }],
     });
 
     const roofs = building.spaceBoundaries(ctx, room).surfaces.filter((s) => s.category === "roof");
