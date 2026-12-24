@@ -23,6 +23,7 @@ import {
   type Interest,
   type ModelState,
   pointReadsPending,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
@@ -595,7 +596,7 @@ export class SyncClient implements SyncAdapter {
     // A fragment envelope may only carry a welcome. Never dispatch another envelope recursively.
     let whole: unknown;
     try {
-      whole = JSON.parse(transfer.chunks.join(""));
+      whole = timedWork("parse a whole model", undefined, () => JSON.parse(transfer.chunks.join("")) as unknown);
     } catch (err) {
       console.error("[bim-sync] the model transfer could not be read", err);
       return null;
@@ -606,6 +607,10 @@ export class SyncClient implements SyncAdapter {
   }
 
   receive(raw: string): void {
+    timedWork("read a model server message", undefined, () => this.take(raw));
+  }
+
+  private take(raw: string): void {
     const msg = this.readFrame(raw);
     if (!msg) return;
     switch (msg.type) {
