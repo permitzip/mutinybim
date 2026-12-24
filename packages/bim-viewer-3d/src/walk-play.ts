@@ -113,6 +113,7 @@ class Rig {
   /** Where each mesh is before anything carries the whole part. */
   private readonly posed = new Map<THREE.Mesh, THREE.Matrix4>();
   private carried: THREE.Matrix4 | null = null;
+  private values: PartInstance["values"] = {};
   private restore: readonly (() => void)[] | null = null;
 
   constructor(private readonly host: WalkPlayHost, readonly part: PartInstance, private readonly definition: PartTypeDefinition) {
@@ -145,6 +146,7 @@ class Rig {
       // A joint at its limit: the part jams where it is.
       return false;
     }
+    this.values = values;
     for (const body of poses) {
       const meshes = this.bodies.get(body.id);
       if (!meshes) continue;
@@ -221,7 +223,10 @@ class Rig {
     if (restore.length === 0) return false;
     const back = [...restore];
     this.restore = back;
+    const own = this.meshes.length;
     for (const { mesh, ride } of this.host.riders?.(this.part.id, back) ?? []) this.join(mesh, ride);
+    // What just joined goes where the bodies are now, before anything carries them.
+    if (this.meshes.length > own) this.pose(this.values);
     root.add(...this.meshes);
     return true;
   }
@@ -357,6 +362,8 @@ export class WalkPlay {
     const shown = rig.shown();
     if (!rig.show(this.root)) return false;
     if (!shown) this.host.settled();
+    // Whatever goes along with it is drawn now, and can run into things too.
+    driven.fit(rig);
     const held = new Set<string>();
     const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code); };
     const release = (e: KeyboardEvent) => { held.delete(e.code); };
@@ -516,7 +523,7 @@ export class WalkPlay {
     this.drivable = null;
     for (const [id, driven] of this.driven) {
       const rig = this.driveOf(id) === driven.drive ? this.rig(id) : null;
-      if (rig && driven.fit(rig) && rig.show(this.root)) {
+      if (rig && driven.fit(rig) && rig.show(this.root) && driven.fit(rig)) {
         rig.carry(driven.carry);
         continue;
       }

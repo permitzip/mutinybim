@@ -867,6 +867,8 @@ class Session implements ScheduleSession {
   private classFor(el: BimElement, elements: Elements = this.elements): string | null | undefined {
     if (this.definition.source.kind !== "classes") return null;
     for (const cls of this.candidateClasses) if (recognizes(cls, el, elements)) return cls.id;
+    // A type names the class of what uses it, so it isn't one of them.
+    if (el.kind === "element_type") return undefined;
     // A class with no recognition rule (a pack's struct.beam_precast) is reached only by naming it; the source list already found it that way.
     const named = (el as { readonly classId?: unknown }).classId;
     return typeof named === "string" && this.candidateIds.has(named) ? named : undefined;
