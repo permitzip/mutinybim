@@ -288,7 +288,7 @@ const wall: ImportRuleDef = {
     if (result.ok && ctx.depthFills) {
       const host = result.records.at(-1);
       if (host?.kind === "wall") for (const fill of ctx.depthFills) {
-        const measured = measuredFill(fill, host, ctx);
+        const measured = fillOf(fill, host, ctx);
         if (typeof measured === "string") return fail(measured);
         if (!measured && besideWall(host, fill)) return fail(FILL_CUT_CONFLICT);
       }
@@ -573,9 +573,10 @@ function openingSpan(geometry: ImportProduct["geometry"], start: Vec2, ux: numbe
   return { from, to, top: b.max.z };
 }
 
-/** The opening placed in a wall uses the stated width, centred on the drawn body. */
-function openingExtent(p: ImportProduct, span: { readonly from: number; readonly to: number }) {
-  return { offset: (span.from + span.to) / 2, width: p.overall.width ?? span.to - span.from };
+/** The opening placed in a wall uses the stated width, centred on the drawn body, or on its own origin when the file says that is its middle. */
+function openingExtent(p: ImportProduct, span: { readonly from: number; readonly to: number }, start: Vec2, ux: number, uy: number) {
+  const own = p.originAtCentre ? p.placement?.origin : undefined;
+  return { offset: own ? (own.x - start.x) * ux + (own.y - start.y) * uy : (span.from + span.to) / 2, width: p.overall.width ?? span.to - span.from };
 }
 
 /** Why a wall whose foot the file cuts above the bottom of a door or window in it stays linked. */
@@ -598,7 +599,7 @@ function footConflict(axis: PlanAxis, body: CutBody, openings: readonly ImportPr
     const bottom = opening.geometry.bounds?.min.z;
     if (!span || bottom === undefined) return FOOT_CUT_OVER_OPENING;
     // A leaf can be narrower than the opening we will cut. Check both extents.
-    const { offset, width } = openingExtent(opening, span);
+    const { offset, width } = openingExtent(opening, span, axis.start, ux, uy);
     const from = Math.max(0, Math.min(span.from, offset - width / 2));
     const to = Math.min(length, Math.max(span.to, offset + width / 2));
     // A door wholly outside the remaining wall is refused when the opening is placed.
@@ -1169,7 +1170,7 @@ const opening: ImportRuleDef = {
     // Place the opening at the midpoint of the same span that filled the gap.
     const span = openingSpan(p.geometry, host.start, dx / length, dy / length);
     if (!span) return fail("its size couldn't be read");
-    const extent = openingExtent(p, span);
+    const extent = openingExtent(p, span, host.start, dx / length, dy / length);
     const width = extent.width;
     const height = p.overall.height ?? b.max.z - b.min.z;
     if (!(width > 0) || !(height > 0)) return fail("its size couldn't be read");
@@ -1204,11 +1205,11 @@ const opening: ImportRuleDef = {
     const sill = sillFromFile(p, ctx, bottom, host, level, plain);
     let placed = sill === null ? plain : { ...plain, values: { ...plain.values, [OPENING_SILL_KEY]: sill } };
     const depthField = ctx.options.fillDepthField;
-    if (typeof depthField === "string" && product.hostId) {
-      const fill = measuredFill(product, host, ctx);
+    if ((typeof depthField === "string" || product.standsAcross) && product.hostId) {
+      const fill = fillOf(product, host, ctx);
       if (typeof fill === "string") return fail(fill);
       if (fill) {
-        const values = { ...placed.values, [OPENING_FILL_OFFSET_KEY]: fill.across, [depthField]: fill.depth };
+        const values = { ...placed.values, [OPENING_FILL_OFFSET_KEY]: fill.across, ...(typeof depthField === "string" && "depth" in fill ? { [depthField]: fill.depth } : {}) };
         placed = { ...placed, values, position: roundPlan(openingPosition(host, placed.offset, { values })) };
       }
     }
@@ -1231,6 +1232,18 @@ function facesBack(p: ImportProduct, along: Vec2): boolean {
 const FILL_CUT_CONFLICT = "the file does not show a matching rectangular through-cut for its frame";
 
 /**
+ * Where a door or window stands across its host. When the file says it has a place of its own there and it fills a
+ * hole the file cuts, that is its origin, measured from the wall as it landed (which can run the other way than the
+ * file's); its depth is then a value of its own. Else as its body measures.
+ */
+function fillOf(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
+  const own = p.standsAcross && p.filledOpening ? p.placement?.origin : undefined;
+  if (!own) return measuredFill(p, host, ctx);
+  const dx = host.end.x - host.start.x, dy = host.end.y - host.start.y;
+  return { across: round(((own.y - host.start.y) * dx - (own.x - host.start.x) * dy) / Math.hypot(dx, dy)) };
+}
+
+/**
  * Measure a rectangular fill in its host frame only when the source independently
  * supplies a matching through-cut. A loose frame is never proof of a wall void.
  * Project actual corners, not an axis-aligned world box around a rotated product.
@@ -1249,7 +1262,7 @@ function measuredFill(p: ImportProduct, host: Wall, ctx: ImportRuleContext) {
     q => -(q.x - host.start.x) * uy + (q.y - host.start.y) * ux);
   if (!box) return null;
   const across = round((box.min[1] + box.max[1]) / 2);
-  const { offset, width } = openingExtent(p, { from: box.min[0], to: box.max[0] });
+  const { offset, width } = openingExtent(p, { from: box.min[0], to: box.max[0] }, host.start, ux, uy);
   const hole = holeInFile(p, ctx, host, offset);
   // A frame can have a fitting gap around it. The ordinary cut margins preserve
   // that gap. Enlarging a recess or moving a measured frame to fit is not valid.
