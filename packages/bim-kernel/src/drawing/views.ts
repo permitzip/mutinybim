@@ -93,6 +93,8 @@ import { loadPointPosition, loadPointsOnHost } from "../load-points/model";
 import { drawScheduleView } from "../schedules/view";
 import { defaultTagStyleFor, dimensionPoints, paperTextWidth, drawDimension, drawTag, tagColumns, tagItemBox, tagLines, type AnnotationDrawContext } from "../annotation/annotations";
 import { annotation3dState, noteIn3dView } from "../annotation/view3d-anchors";
+import { noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
+import { sheetAnnotationReferenceProblems } from "./annotation-ref-check";
 import { PATTERN_DASH, categoryOf, drawDetailItem, hatchSegments } from "../annotation/detailing";
 import { isAnnotationShape, styledItemPlan, type StyledItemPlan } from "./graphic-style-items";
 import type { SheetRevision } from "../documents";
@@ -3407,6 +3409,18 @@ function drawView3dAnnotations(p: Painter, model: ModelState, view: ViewElement,
   }
 }
 
+/** The mark a working view draws at a note leader whose reference no longer resolves: a red ring with a cross, at the last place it pointed. */
+export const UNRESOLVED_LEADER_COLOR = "#d32f2f";
+function unresolvedLeaderMark(at: Vec2, noteId: string): Primitive[] {
+  const r = 2.2;
+  const style = { pen: "medium" as const, color: UNRESOLVED_LEADER_COLOR, noteId };
+  return [
+    { kind: "circle", at, r, ...style },
+    { kind: "line", a: { x: at.x - r * 0.7, y: at.y - r * 0.7 }, b: { x: at.x + r * 0.7, y: at.y + r * 0.7 }, ...style },
+    { kind: "line", a: { x: at.x - r * 0.7, y: at.y + r * 0.7 }, b: { x: at.x + r * 0.7, y: at.y - r * 0.7 }, ...style },
+  ];
+}
+
 // ── Detail views (drawing-only) ──────────────────────────────────────────────
 
 /**
@@ -3576,6 +3590,8 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       const lo = p.toPaper({ x: p.noteMin.x, y: p.noteMax.y });
       const hi = p.toPaper({ x: p.noteMax.x, y: p.noteMin.y });
       const inBox = (pt: Vec2) => pt.x >= lo.x - 1e-6 && pt.x <= hi.x + 1e-6 && pt.y >= lo.y - 1e-6 && pt.y <= hi.y + 1e-6;
+      // A leader that follows something ends where it resolves now; one that can't says so in the working view.
+      const followed = noteIn2dView(model, ctx.view ?? null, item);
       const fits =
         !cropEnabled || annotCrop === false
           ? () => true
@@ -3592,15 +3608,16 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
                   if (c.y > maxY) maxY = c.y;
                 }
                 if (maxX >= lo.x - 1e-6 && minX <= hi.x + 1e-6 && maxY >= lo.y - 1e-6 && minY <= hi.y + 1e-6) return true;
-                const leaders = [...(item.note?.leader ? [item.note.leader] : []), ...(item.note?.leaders ?? [])];
+                const leaders = [...(followed.note?.leader ? [followed.note.leader] : []), ...(followed.note?.leaders ?? [])];
                 return leaders.some((l) => inBox(p.toPaper(l.to)) || (l.elbow !== undefined && inBox(p.toPaper(l.elbow))));
               }
             : (corners: readonly Vec2[]) => corners.every(inBox);
       const startIdx = p.prims.length;
-      const drawn = noteDrawing(item, p.toPaper, fits, unitSystemOf(model));
+      const drawn = noteDrawing(followed, p.toPaper, fits, unitSystemOf(model));
       if (!drawn) break;
       p.blocks.push(drawn.block);
       for (const pr of drawn.primitives) p.prims.push(pr);
+      if (followed !== item) for (const problem of noteReferenceProblems(model, ctx.view ?? null, item)) p.prims.push(...unresolvedLeaderMark(p.toPaper(problem.fallback), item.id));
       markAnnotationUnclipped(p, startIdx);
       break;
     }
@@ -4504,7 +4521,9 @@ export function buildSheetBaseScene(
   const scene = withModelStatePacks(model, () => buildSheetBaseSceneInScope(model, sheetId, opts));
   // Only when something on the sheet names a style, so every other scene (and its hash) is untouched.
   const graphicStyleUse = sheetGraphicStyleUse(model, sheetId, (view) => sectionStyleGaps(model, view));
-  return graphicStyleUse ? { ...scene, graphicStyleUse } : scene;
+  const annotationRefProblems = sheetAnnotationReferenceProblems(model, sheetId);
+  const withStyle = graphicStyleUse ? { ...scene, graphicStyleUse } : scene;
+  return annotationRefProblems ? { ...withStyle, annotationRefProblems } : withStyle;
 }
 
 function buildSheetBaseSceneInScope(

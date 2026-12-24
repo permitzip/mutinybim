@@ -12,6 +12,7 @@ import {
   arcStartEndRadius,
   chainLines,
   analyzeAnnotationConflicts,
+  resolveReference,
   checkDetailView,
   componentFormOf,
   componentOptionProblems,
@@ -386,17 +387,35 @@ export interface DraftBreakLineSpec extends DraftStyleSpec {
   readonly id?: string;
 }
 
+/**
+ * A leader's target on a plan, section, elevation or detail: an element or a drawn item the arrow follows, at one of
+ * its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, and for a footing or
+ * column the middle of a box side `edge_minx`, `edge_maxx`, `edge_miny`, `edge_maxy`). Made by `drafting.follow`.
+ */
+export interface DraftFollow {
+  readonly follows: string;
+  readonly anchor?: string;
+  /** For a drawn item with several points: which one. */
+  readonly index?: number;
+}
+
 export interface DraftLeaderSpec {
   /**
    * Where the arrow points, in the owner's coordinates. On a locked saved 3D view it can instead be a
    * place in the model, which the arrow then follows: a model point `{ x, y, z }`, or a point on an
-   * element `{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`.
+   * element `{ element, at?: "center" | "top" | "bottom" | { x, y, z } }`. On a plan, section, elevation or detail it can
+   * be `drafting.follow(target, anchor)`: the arrow then follows that element or item, and is only drawn where it last
+   * pointed if the target is gone.
    */
-  readonly to: DraftPoint | Model3dTarget;
+  readonly to: DraftPoint | Model3dTarget | DraftFollow;
   /** `"auto"` (default) computes a crisp horizontal landing shoulder off the note box; pass a point for an explicit elbow or `null` for a straight leader. */
   readonly elbow?: "auto" | DraftPoint | null;
   /** Arrowhead terminator (`"filled_arrow"` default when CAD standards are active, `"arrow"` otherwise). */
   readonly arrow?: NoteLeaderArrow;
+}
+
+function isDraftFollow(target: unknown): target is DraftFollow {
+  return typeof target === "object" && target !== null && "follows" in target && typeof target.follows === "string";
 }
 
 export interface DraftNoteSpec {
@@ -524,7 +543,7 @@ export interface DraftDimensionSpec {
 
 export type DraftModifyOp =
   | { readonly op: "move"; readonly dx: Measure; readonly dy: Measure; readonly disjoin?: boolean }
-  | { readonly op: "copy"; readonly dx: Measure; readonly dy: Measure }
+  | { readonly op: "copy"; readonly dx: Measure; readonly dy: Measure; /** A dimension or note that follows something not copied with it refuses the copy; true copies it as fixed positions instead. */ readonly detachReferences?: boolean }
   | { readonly op: "rotate"; readonly center: DraftPoint; readonly angleDeg: number; readonly copy?: boolean }
   | { readonly op: "scale"; readonly center: DraftPoint; readonly factor: number }
   | { readonly op: "mirror"; readonly axisFrom: DraftPoint; readonly axisTo: DraftPoint; readonly copy?: boolean }
@@ -693,7 +712,7 @@ function convertModifyOp(op: DraftModifyOp): ModifyOp {
     case "move":
       return { op: "move", delta: { x: mm(op.dx, "move.dx"), y: mm(op.dy, "move.dy") }, ...(op.disjoin ? { disjoin: true } : {}) };
     case "copy":
-      return { op: "copy", delta: { x: mm(op.dx, "copy.dx"), y: mm(op.dy, "copy.dy") } };
+      return { op: "copy", delta: { x: mm(op.dx, "copy.dx"), y: mm(op.dy, "copy.dy") }, ...(op.detachReferences ? { detachReferences: true } : {}) };
     case "rotate":
       return { op: "rotate", center: ptMm(op.center, "rotate.center"), angleDeg: op.angleDeg, ...(op.copy ? { copy: true } : {}) };
     case "scale":
@@ -1277,10 +1296,16 @@ export const drafting = {
     const in3d = owner.view?.viewType === "three_d" ? owner.view : null;
     const leaders = spec.leaders?.map((l, i) => {
       // On a 3D view a leader can follow a place in the model; its picture point is only where it draws now.
-      const tied = isModel3dTarget(l.to) ? l.to : null;
+      const follow = isDraftFollow(l.to) ? l.to : null;
+      if (follow && in3d) throw new ScriptRunError(`drafting.note: leaders[${i}].to uses drafting.follow, which a plan, section, elevation or detail takes. On a 3D view, name a place in the model ({ x, y, z } or { element }).`);
+      if (follow && !owner.view) throw new ScriptRunError(`drafting.note: leaders[${i}].to uses drafting.follow, which a view takes, not a sheet. Give a point on the sheet ({ x, y }).`);
+      const ref = follow ? { elementId: follow.follows, anchor: follow.anchor ?? "mid", ...(follow.index !== undefined ? { index: follow.index } : {}) } : null;
+      const resolved = ref ? onWorking(ctx, "drafting.note", (m) => resolveReference(m, owner.view ?? null, ref)) : null;
+      if (ref && resolved && resolved.state !== "ok") throw new ScriptRunError(`drafting.note: leaders[${i}] can't follow ${ref.elementId} (${ref.anchor}): ${resolved.state === "orphaned" ? "it doesn't exist (or was deleted)." : resolved.reason}`);
+      const tied = !follow && isModel3dTarget(l.to) ? l.to : null;
       if (tied && !in3d) throw new ScriptRunError(`drafting.note: leaders[${i}].to names a place in the model ({ x, y, z } or { element }), which only a note on a locked saved 3D view can follow. Here give a point on the drawing ({ x, y }).`);
       const followed = tied && in3d ? onWorking(ctx, "drafting.note", (m) => resolveModel3dTarget(m, in3d, tied, `note.leaders[${i}].to`)) : null;
-      const to = followed ? followed.at : ptMm(l.to as DraftPoint, `note.leaders[${i}].to`);
+      const to = resolved?.state === "ok" ? resolved.at : followed ? followed.at : ptMm(l.to as DraftPoint, `note.leaders[${i}].to`);
       const elbow =
         l.elbow === null
           ? undefined
@@ -1292,6 +1317,7 @@ export const drafting = {
         ...(elbow ? { elbow } : {}),
         arrow: l.arrow ?? defaultArrow,
         ...(followed ? { anchor: followed.anchor } : {}),
+        ...(ref ? { ref } : {}),
       };
     });
     const itemId = spec.id ?? ctx.id("note");
@@ -1621,9 +1647,37 @@ export const drafting = {
         ...report.lineCrossings.map((c) => `Unmasked text crosses ${c.crossingCount} line(s): "${c.text}" (${c.itemId})`),
         ...report.clippedItems.map((id) => `Item clipped outside crop box: ${id}`),
         ...report.orphanedDimensions.map((id) => `Dimension has orphaned element ref: ${id}`),
+        ...(report.unresolvedNoteLeaders ?? []).map((id) => `Note leader follows something that is gone or that this view can't place: ${id} (the sheet can't be printed or issued until it is repaired, detached or deleted)`),
       ];
       return { ...report, ok: report.clean, dimCount: report.dimensionCount, issues, ...(annotationConflicts ? { annotationConflicts } : {}) };
     });
+  },
+
+  /** A target for a note leader to follow on a plan, section, elevation or detail: `drafting.follow("wall-3", "mid")`, `drafting.follow(lineId, "end")`. */
+  follow(_ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow {
+    return { follows: target, ...(anchor ? { anchor } : {}), ...(index !== undefined ? { index } : {}) };
+  },
+
+  /**
+   * Read-only: whether a reference resolves in a view, and if not why. `ok` carries where (view coordinates, mm);
+   * `orphaned` means the target was deleted; `unresolved_in_view` that the view can't place it; `invalid` that the reference means nothing.
+   */
+  anchorState(ctx: ScriptContext, viewRef: string, target: string, anchor = "mid", index?: number): ReturnType<typeof resolveReference> {
+    return onWorking(ctx, "drafting.anchorState", (m) => {
+      const owner = resolveOwner(ctx, m, viewRef, "drafting.anchorState");
+      if (!owner.view) throw new ScriptRunError("drafting.anchorState operates on a view, not a sheet.");
+      return resolveReference(m, owner.view, { elementId: target, anchor, ...(index !== undefined ? { index } : {}) });
+    });
+  },
+
+  /**
+   * Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last
+   * pointed when its target is gone. This is how a note leader or dimension that `drafting.check` reports is repaired
+   * without a target, and how a copy that must not follow the original is made fixed.
+   */
+  detachReferences(ctx: ScriptContext, spec: { readonly view: string; readonly items: readonly string[] }): void {
+    ownerOf(ctx, spec.view, "drafting.detachReferences");
+    ctx.edit({ type: "detach_drawing_item_references", itemIds: [...spec.items] });
   },
 
   /**

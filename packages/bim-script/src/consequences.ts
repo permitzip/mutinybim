@@ -139,7 +139,7 @@ export const OPERATION_FAMILIES: Readonly<Record<string, OperationFamily>> = {
   "set_tag_text": "property", "set_terminal_cfm": "property", "set_typical_cap": "property",
   "set_view_crop": "property", "set_view_properties": "property", "set_viewport_north_arrow": "property",
   "set_viewport_scale": "property", "set_viewport_title": "property", "set_working_angle": "property",
-  "take_over_question": "property", "unpin_firm_discipline": "property", "update_drawing_item": "property",
+  "take_over_question": "property", "unpin_firm_discipline": "property", "update_drawing_item": "property", "detach_drawing_item_references": "property",
   "update_group": "property", "update_level": "property", "update_phase": "property",
   "update_phase_filter": "property", "update_sheet_markup": "property", "update_tag_style": "property",
   "update_text_style": "property", "update_view_template": "property",

@@ -1,3 +1,4 @@
+import { leadersOf, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
 import { unitSystemOf } from "../display-units";
 import { DEFAULT_DETAIL_SCALE, type DrawingItem } from "../documents";
 import { documentIndex } from "../commands/views";
@@ -126,6 +127,8 @@ export interface AnnotationConflict {
   readonly clearanceMm?: number;
   /** For a `clearance` finding: the rule it broke. */
   readonly rule?: { readonly name: ClearanceClass; readonly minMm: number };
+  /** For a leader that ends on what its own reference names (a note leader with `ref`): that reference. The intent is then known, not inferred from where the tip landed. */
+  readonly targetRef?: { readonly elementId: string; readonly anchor: string };
 }
 
 export interface AnnotationConflictOptions {
@@ -191,12 +194,16 @@ export interface AnnotationConflictReport {
     /** Linework that more than one item could have drawn. */
     readonly ambiguousLinework: number;
     readonly tagBoxes: number; readonly fills: number; readonly leaderTips: number;
+    /** Leaders that name their target (`ref`) and resolve. Present only when there are some. */
+    readonly anchoredLeaders?: number;
   };
   /** Relationships that looked like conflicts and were left out as intentional or permitted. */
   readonly excluded: {
     readonly ownNoteLeaders: number; readonly sharedLeaderEnds: number; readonly jointsAndArrowheads: number; readonly lineworkUnderMask: number; readonly hatchUnderText: number;
     /** A leader's end touching the geometry it points at. */
     readonly leaderTerminations: number;
+    /** Of those, ends on the leader's own referenced target. Present only when there are some. */
+    readonly anchoredTerminations?: number;
     readonly leaderThroughHatch: number;
     /** Text over a fill it stays readable on (contrast at least 4.5:1), or a masked note over any fill. */
     readonly textOverReadableFill: number;
@@ -799,6 +806,22 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
 
   const conflicts: AnnotationConflict[] = [];
   const excluded = { ownNoteLeaders: 0, sharedLeaderEnds: 0, jointsAndArrowheads: 0, lineworkUnderMask: 0, hatchUnderText: 0, leaderTerminations: 0, leaderThroughHatch: 0, textOverReadableFill: 0, leaderInFill: 0 };
+  let anchoredTerminations = 0;
+  let anchoredCount = 0;
+  // A leader that names its target (`ref`) has a known intent: where that reference resolves is where it is meant to end.
+  const anchoredTips = new Map<string, Array<{ at: Vec2; ref: { elementId: string; anchor: string } }>>();
+  for (const it of items) {
+    if (it.shape !== "text" || !noteHasRefs(it.note)) continue;
+    for (const l of leadersOf(it.note)) {
+      if (!l.ref) continue;
+      const r = resolveReference(model, view, l.ref);
+      if (r.state !== "ok") continue;
+      const list = anchoredTips.get(it.id) ?? [];
+      list.push({ at: framePaper(r.at), ref: { elementId: l.ref.elementId, anchor: l.ref.anchor } });
+      anchoredTips.set(it.id, list);
+      anchoredCount += 1;
+    }
+  }
   const partOf = (owner: string | null, role: AnnotationPartRole, extra: Partial<AnnotationConflictPart> = {}): AnnotationConflictPart => ({ itemId: owner, role, attribution: owner ? "item" : "none", ...extra });
   const counter = new Map<string, number>();
   const isDimension = (id: string | null): boolean => id !== null && byId.get(id)?.shape === "dimension";
@@ -1061,9 +1084,12 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
         const hit = intersect(sg, ln.seg);
         if (!hit) continue;
         const at = hit.kind === "cross" ? hit.at : hit.from;
-        if (mine.some((tp) => Math.hypot(tp.x - at.x, tp.y - at.y) <= tipTol)) {
+        // A leader that names its target ends there even when an arrowhead hides its tip from the end-counting above.
+        const named = (anchoredTips.get(sg.owner) ?? []).find((a) => Math.hypot(a.at.x - at.x, a.at.y - at.y) <= tipTol);
+        if (named || mine.some((tp) => Math.hypot(tp.x - at.x, tp.y - at.y) <= tipTol)) {
           excluded.leaderTerminations += 1;
-          if (permittedToo) push({ type: "leader_geometry", kind: "termination", a: partOf(sg.owner, "leader"), b: linePart(ln), location: where("point", [at]), count: 1, severity: "info", exactness: "exact", classification: "intentional" });
+          if (named) anchoredTerminations += 1;
+          if (permittedToo) push({ type: "leader_geometry", kind: "termination", a: partOf(sg.owner, "leader"), b: linePart(ln), location: where("point", [at]), count: 1, severity: "info", exactness: "exact", classification: "intentional", ...(named ? { targetRef: named.ref } : {}) });
           continue;
         }
         if (ln.role === "hatch") {
@@ -1351,8 +1377,9 @@ export function analyzeAnnotationConflicts(model: ModelState, viewId: string, op
       tagBoxes,
       fills: fills.length,
       leaderTips: [...tips.values()].reduce((a, l) => a + l.length, 0),
+      ...(anchoredCount > 0 ? { anchoredLeaders: anchoredCount } : {}),
     },
-    excluded,
+    excluded: anchoredTerminations > 0 ? { ...excluded, anchoredTerminations } : excluded,
     unsupported,
     ...(inventory ? { inventory } : {}),
   };

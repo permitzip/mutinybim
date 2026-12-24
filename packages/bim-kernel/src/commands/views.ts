@@ -100,10 +100,11 @@ import type { AuthoredWrite, ExecuteResult } from "../commands";
 import { siteOf } from "../site";
 import { viewRotationDeg } from "../drawing/north";
 import { normalizeWorkingAngleDeg } from "../work-frame";
-import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
-import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
+import { noteLabel, richTextNoteSchema, type NoteLeader } from "../annotation/rich-text";
+import { detachNoteReferences, noteHasRefs, resolveReference } from "../annotation/anchor-resolution";
+import { NOTE_FIELDS, executeTextNoteCommand, isTextNoteCommand, noteFieldValue, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
-import { BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { BOX_EDGE_ANCHORS, dimensionPoints, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
@@ -855,6 +856,16 @@ export const viewCommandSchemas = [
     offset: vec2.optional(),
     /** New ids are `${idPrefix}-${old id}`. */
     idPrefix: z.string().min(1).max(80),
+    /**
+     * A dimension or note leader that follows something not copied with it would keep following the original (and ignore the offset), so the copy is refused.
+     * True: the copy keeps where each such reference points now, as fixed positions, and follows nothing.
+     */
+    detachReferences: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal("detach_drawing_item_references"),
+    /** Dimensions and notes (in one sheet or view) to let go of what they follow. Each keeps where it points now, or where it last pointed when its target is gone. */
+    itemIds: z.array(id).min(1).max(500),
   }),
   z.object({ type: z.literal("delete_drawing_item"), itemId: id }),
   z.object({
@@ -1752,6 +1763,62 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   }
   if (fields.batt && shape !== "batt") fail("Only insulation takes a thickness.", [itemId]);
   if (fields.component && shape !== "component" && shape !== "repeat") fail("Only a detail component or repeating detail takes a component.", [itemId]);
+}
+
+/**
+ * A copy of `it` ready to be shifted into `copies`: references to items copied with it follow the copies; any other
+ * reference would keep following the original (and ignore the offset), so it is refused, or, when the author said so
+ * (`detach`), let go of: the copy keeps where the reference points now as a fixed position.
+ */
+function copyFollowing(
+  reader: TrackedReader,
+  it: DrawingItem,
+  from: ViewElement | null,
+  copied: ReadonlySet<string>,
+  newId: (old: string) => string,
+  offset: Vec2,
+  detach: boolean,
+): DrawingItem {
+  const moved = offset.x !== 0 || offset.y !== 0;
+  const unsafe = (elementId: string): boolean => {
+    if (copied.has(elementId)) return false;
+    const target = reader.find(asElementId(elementId));
+    return target?.kind === "drawing_item" || moved;
+  };
+  const refuse = (elementId: string): never =>
+    fail(`The copy of this ${it.shape === "text" ? "note" : it.shape} would still follow ${elementId}, not something copied with it. Copy what it follows too, or copy with detachReferences to keep where it points now as fixed positions.`, [it.id, elementId]);
+  let out = it;
+  if (it.dim?.refs?.some((r) => r !== null)) {
+    const now = dimensionPoints(reader.model, from, it).points;
+    let points = it.points;
+    const refs = it.dim.refs.map((r, i) => {
+      if (!r) return r;
+      if (copied.has(r.elementId)) return { ...r, elementId: newId(r.elementId) };
+      if (!unsafe(r.elementId)) return r;
+      if (!detach) return refuse(r.elementId);
+      points = points.map((p, j) => (j === i ? (now[i] ?? p) : p));
+      return null;
+    });
+    out = { ...out, points, dim: { ...it.dim, refs: refs.some((r) => r !== null) ? refs : undefined } };
+    if (out.dim && out.dim.refs === undefined) {
+      const { refs: _gone, ...dim } = out.dim;
+      out = { ...out, dim };
+    }
+  }
+  if (it.note && noteHasRefs(it.note)) {
+    const map = (l: NoteLeader): NoteLeader => {
+      const ref = l.ref;
+      if (!ref) return l;
+      if (copied.has(ref.elementId)) return { ...l, ref: { ...ref, elementId: newId(ref.elementId) } };
+      if (!unsafe(ref.elementId)) return l;
+      if (!detach) return refuse(ref.elementId);
+      const { ref: _ref, ...rest } = l;
+      const r = resolveReference(reader.model, from, ref);
+      return r.state === "ok" ? { ...rest, to: r.at } : rest;
+    };
+    out = { ...out, note: { ...it.note, ...(it.note.leader ? { leader: map(it.note.leader) } : {}), ...(it.note.leaders ? { leaders: it.note.leaders.map(map) } : {}) } };
+  }
+  return out;
 }
 
 function checkPoints(shape: DrawingItem["shape"], points: readonly Vec2[], text: string | undefined, itemId: string, dim?: DimSpec, tag?: TagSpec): void {
@@ -2785,23 +2852,49 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
           mustBeNew(model, nid);
           // Tags label the model: they copy only into a plan or section.
           if (it.tag && !(target.kind === "view" && MODEL_VIEW_TYPES.has(target.viewType))) fail("Tags copy only into a plan or a section.", [it.id]);
-          const refs = it.dim?.refs?.map((r) => (r && copied.has(r.elementId) ? { ...r, elementId: newId(r.elementId) } : r));
-          const note = it.note ? { ...it.note, ...(it.note.leader ? { leader: { ...it.note.leader, to: shift(it.note.leader.to), ...(it.note.leader.elbow ? { elbow: shift(it.note.leader.elbow) } : {}) } } : {}), ...(it.note.leaders ? { leaders: it.note.leaders.map((l) => ({ ...l, to: shift(l.to), ...(l.elbow ? { elbow: shift(l.elbow) } : {}) })) } : {}) } : undefined;
+          const base = copyFollowing(reader, it, fromView?.kind === "view" ? fromView : null, copied, newId, d, command.detachReferences === true);
+          const note = base.note ? { ...base.note, ...(base.note.leader ? { leader: { ...base.note.leader, to: shift(base.note.leader.to), ...(base.note.leader.elbow ? { elbow: shift(base.note.leader.elbow) } : {}) } } : {}), ...(base.note.leaders ? { leaders: base.note.leaders.map((l) => ({ ...l, to: shift(l.to), ...(l.elbow ? { elbow: shift(l.elbow) } : {}) })) } : {}) } : undefined;
           const tag = it.tag?.elbow && it.tag.elbow !== "auto" ? { ...it.tag, elbow: shift(it.tag.elbow) } : it.tag;
-          const { detailGroup, ...rest } = it;
+          const { detailGroup, ...rest } = base;
           write({
             ...rest,
             ...NEW_META,
             id: asElementId(nid),
             ownerId: target.id,
-            points: it.points.map(shift),
+            points: base.points.map(shift),
             ...(tag ? { tag } : {}),
-            ...(it.dim ? { dim: { ...it.dim, ...(refs ? { refs } : {}) } } : {}),
+            ...(base.dim ? { dim: base.dim } : {}),
             ...(note ? { note } : {}),
             ...(detailGroup ? { detailGroup: derivedId(`${command.idPrefix}-${detailGroup}`, DETAIL_GROUP_MAX_LENGTH) } : {}),
             partition: target.partition,
           });
         }
+        break;
+      }
+      case "detach_drawing_item_references": {
+        const sources = command.itemIds.map((itemId) => live(reader, itemId, "drawing_item", "That drawing item"));
+        const owner = sources[0]?.ownerId;
+        if (sources.some((it) => it.ownerId !== owner)) fail("Detach references in one sheet or view at a time.", command.itemIds);
+        const ownerEl = owner ? reader.find(owner) : undefined;
+        const view = ownerEl?.kind === "view" ? ownerEl : null;
+        if (view?.viewType === "three_d") fail("Notes and dimensions on a 3D view follow points in the model through their `anchor`s; delete one to let go of it.", command.itemIds);
+        let detached = 0;
+        for (const it of sources) {
+          if (it.pinned) fail(`${describe(it)} is pinned. Unpin it first.`, [it.id], "in_use");
+          if (it.dim?.refs?.some((r) => r !== null)) {
+            const { refs: _refs, ...dim } = it.dim;
+            write({ ...it, points: dimensionPoints(reader.model, view, it).points.map(roundVec), dim });
+            authored.push({ elementId: it.id, field: F.dim, value: canonicalJson(dim) });
+            detached += 1;
+          } else if (it.note && noteHasRefs(it.note)) {
+            const note = detachNoteReferences(reader.model, view, it.note);
+            const next = { ...it, note };
+            write(next);
+            authored.push({ elementId: it.id, field: NOTE_FIELDS.box, value: noteFieldValue(next, NOTE_FIELDS.box) ?? "" });
+            detached += 1;
+          }
+        }
+        if (detached === 0) fail("None of those follows anything, so there is nothing to detach.", command.itemIds);
         break;
       }
       case "delete_drawing_item": {

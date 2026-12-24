@@ -1363,6 +1363,7 @@ describe("createShowcaseDemoModel", () => {
       "S-533",
       "S-534",
       "S-535",
+      "S-536",
       "S-601",
       "S-602",
       "S-603",

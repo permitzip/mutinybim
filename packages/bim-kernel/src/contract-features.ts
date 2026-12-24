@@ -26,3 +26,9 @@ export const SLABS_EDGE_THICKENING_FEATURE = "slabs:edge_thickening";
  * point-placed element's plan box (`edge_minx` ... `edge_maxy`). A peer without it is sent none of these.
  */
 export const PLACEMENT_ANCHORS_FEATURE = "placement:anchors";
+
+/**
+ * A 2D note's leader that names what it points at (`NoteLeader.ref`, the dimension `AnchorRef`), so the arrow follows
+ * the element or drawing item. A peer without it is sent none, and an edit that would drop one is refused.
+ */
+export const NOTE_LEADER_REFS_FEATURE = "annotation:leader_refs";

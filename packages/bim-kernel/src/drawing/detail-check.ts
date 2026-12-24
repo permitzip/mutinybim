@@ -5,6 +5,7 @@ import { viewCrop } from "../crop";
 import { detailItemBounds } from "../annotation/detailing";
 import { boxToPaper, noteCornersInModel, noteDrawing, textBlockCorners, type TextBlock } from "../annotation/text-note";
 import { dimensionPoints } from "../annotation/annotations";
+import { noteIn2dView, noteReferenceProblems } from "../annotation/anchor-resolution";
 import type { ModelState, Vec2, ViewElement } from "../types";
 import { buildViewScene } from "./views";
 
@@ -47,6 +48,8 @@ export interface DetailCheckReport {
   readonly lineCrossings: readonly DetailLineCrossing[];
   readonly clippedItems: readonly string[];
   readonly orphanedDimensions: readonly string[];
+  /** Notes with a leader whose reference no longer resolves (deleted target, or one this view can't place). Present only when there are some; they also keep `clean` false and stop the sheet from printing or issuing. */
+  readonly unresolvedNoteLeaders?: readonly string[];
   readonly boundsMm: Box2 | null;
 }
 
@@ -225,13 +228,15 @@ export function checkDetailView(model: ModelState, viewId: string): DetailCheckR
 
   const clippedItems: string[] = [];
   const orphanedDimensions: string[] = [];
+  const unresolvedNoteLeaders: string[] = [];
   let noteCount = 0;
   let dimensionCount = 0;
 
   for (const item of items) {
     if (item.shape === "text") {
       noteCount += 1;
-      const drawn = noteDrawing(item, toPaper, undefined, unitSystemOf(model));
+      if (noteReferenceProblems(model, view, item).length > 0) unresolvedNoteLeaders.push(item.id);
+      const drawn = noteDrawing(noteIn2dView(model, view, item), toPaper, undefined, unitSystemOf(model));
       if (drawn) {
         for (const [s, e] of drawn.leader) {
           leaderKeys.add(segKey(s, e));
@@ -319,7 +324,7 @@ export function checkDetailView(model: ModelState, viewId: string): DetailCheckR
   return {
     viewId: view.id,
     scale: frame.scale,
-    clean: textOverlaps.length === 0 && lineCrossings.length === 0 && clippedItems.length === 0 && orphanedDimensions.length === 0,
+    clean: textOverlaps.length === 0 && lineCrossings.length === 0 && clippedItems.length === 0 && orphanedDimensions.length === 0 && unresolvedNoteLeaders.length === 0,
     itemCount: items.length,
     noteCount,
     dimensionCount,
@@ -327,6 +332,7 @@ export function checkDetailView(model: ModelState, viewId: string): DetailCheckR
     lineCrossings,
     clippedItems,
     orphanedDimensions,
+    ...(unresolvedNoteLeaders.length > 0 ? { unresolvedNoteLeaders } : {}),
     boundsMm,
   };
 }

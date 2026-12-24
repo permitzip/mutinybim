@@ -4938,7 +4938,15 @@ export interface StructuralSymbolLink {
 }
 export type DraftRectGeometry = { corner: PlanPoint; opposite: PlanPoint } | { at: PlanPoint; width: Measure; height: Measure };
 export interface DetailViewSpec { name: string; scale?: number; discipline?: string; crop?: { from: PlanPoint; to: PlanPoint }; id?: string }
-export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
+/** A target for a note leader to follow on a plan, section, elevation or detail; made by drafting.follow. */
+export interface DraftFollow { follows: string; anchor?: string; index?: number }
+/** Where a reference stands in a view: ok carries the point in view mm; the others say why not. */
+export type ReferenceResolution =
+  | { state: "ok"; at: PlanPoint }
+  | { state: "orphaned"; elementId: string }
+  | { state: "unresolved_in_view"; elementId: string; reason: string }
+  | { state: "invalid"; elementId: string; reason: string };
+export interface DraftLeaderSpec { to: PlanPoint | Model3dTarget | DraftFollow; elbow?: "auto" | PlanPoint | null; arrow?: NoteLeaderArrow }
 export interface DraftNoteSpec {
   view: string; at: PlanPoint; text?: string;
   paragraphs?: readonly { align?: NoteAlign; list?: "bullet" | "number"; runs: readonly { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number }[] }[];
@@ -4963,7 +4971,7 @@ export interface DraftCalloutStackSpec {
 }
 export type DraftModifyOp =
   | { op: "move"; dx: Measure; dy: Measure; disjoin?: boolean }
-  | { op: "copy"; dx: Measure; dy: Measure }
+  | { op: "copy"; dx: Measure; dy: Measure; detachReferences?: boolean }
   | { op: "rotate"; center: PlanPoint; angleDeg: number; copy?: boolean }
   | { op: "scale"; center: PlanPoint; factor: number }
   | { op: "mirror"; axisFrom: PlanPoint; axisTo: PlanPoint; copy?: boolean }
@@ -4991,6 +4999,8 @@ export interface DetailAudit {
   readonly lineCrossings: readonly { readonly itemId: string; readonly text: string; readonly crossingCount: number }[];
   readonly clippedItems: readonly string[];
   readonly orphanedDimensions: readonly string[];
+  /** Notes whose leader follows something that is gone or that the view can't place; the sheet cannot be printed or issued until each is repaired, detached or deleted. */
+  readonly unresolvedNoteLeaders?: readonly string[];
   readonly issues: readonly string[];
   /** Present only when drafting.check was called with { annotations: true }. */
   readonly annotationConflicts?: AnnotationConflictReport;

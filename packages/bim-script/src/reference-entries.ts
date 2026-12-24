@@ -5169,6 +5169,39 @@ export default defineScript({
     topics: ["annotation conflict", "crossing leaders", "leader collision", "text overlap", "text over linework", "annotation qa", "collision detection", "drafting quality"],
   },
   {
+    name: "drafting.follow",
+    summary: "A target for a note leader to follow on a plan, section, elevation or detail view: an element or a drawn item and one of its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, or for a footing or column the middle of a box side). Pass it as a leader's `to`. The arrow then follows the target when it moves; the position it was authored at is only a fallback, drawn with a red mark if the target is later deleted. A sheet with such a leader can't be printed or issued until it is repaired, detached (`drafting.detachReferences`) or deleted. Splitting what it follows moves the leader to the piece that now holds that point; copying without the target is refused unless the copy detaches.",
+    signature: "follow(ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["leader follows element", "associative leader", "anchor", "note leader", "attach leader", "geometry associated annotation", "orphaned leader", "drafting"],
+  },
+  {
+    name: "drafting.anchorState",
+    summary: "Read-only: whether a reference resolves in a view, and if it doesn't, why. Returns `{ state: \"ok\", at }` (view coordinates, mm), `{ state: \"orphaned\" }` (the target was deleted or never existed), `{ state: \"unresolved_in_view\", reason }` (it exists but this view can't place that point, for example a room a section doesn't cut, or an element the view hides) or `{ state: \"invalid\", reason }` (an unknown anchor name, or a point the item doesn't have). Changes nothing.",
+    signature: "anchorState(ctx: ScriptContext, view: string, target: string, anchor?: string, index?: number): ReferenceResolution",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["anchor state", "orphaned reference", "unresolved in view", "leader target", "reference check", "drafting"],
+  },
+  {
+    name: "drafting.detachReferences",
+    summary: "Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last pointed when its target is gone, so nothing moves. This is how a dimension or note leader that `drafting.check` reports (and that blocks printing or issuing the sheet) is repaired without a target. To copy something that must not follow the original, use `drafting.modify` with a copy op and `detachReferences: true` instead.",
+    signature: "detachReferences(ctx: ScriptContext, spec: { view: string; items: string[] }): void",
+    example: layout(`    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.detachReferences(ctx, { view: detail, items: [note] });\n    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });`),
+    topics: ["detach reference", "detach leader", "fixed position", "orphaned leader repair", "copy without following", "drafting"],
+  },
+  {
     name: "plumbing.setSystemDesign",
     summary: "Configures design inputs on a pipe system via `set_system_design`: fuel gas (inlet pressure, allowable drop, `longest_length` vs `branch_length`, natural gas/propane, heating value), domestic water (static pressure, WS-1 `flowTest` curve, demand curve, fixed losses), DHWR (`dhwr` loop settings), storm (`rainfallInPerHr`), and drainage slopes/rules.",
     signature: "setSystemDesign(ctx: ScriptContext, systemRef: string, spec: PlumbingSystemDesignSpec): { readonly systemId: string }",

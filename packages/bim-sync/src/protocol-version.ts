@@ -25,7 +25,7 @@ import { QUANTITY_DELTA_FEATURE } from "./delta/messages";
 import { REFERENCE_MEASUREMENTS_FEATURE, UNDERLAYS_CAD_3D_FEATURE } from "@permitzip/bim-kernel";
 import { VIEW_FLYTHROUGH_FEATURE, VIEW_LINKED_HIDDEN_ELEMENTS_FEATURE, VIEW_WALK_COURSE_FEATURE } from "@permitzip/bim-kernel";
 import { SHEET_PDF_FEATURE, SHEET_INLINE_IMAGES_FEATURE, TITLE_BLOCK_BORDERS_FEATURE } from "@permitzip/bim-kernel";
-import { PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE } from "@permitzip/bim-kernel";
+import { NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE, VIEW_LINK_CORNER_RADIUS_FEATURE } from "@permitzip/bim-kernel";
 
 /**
  * Wire protocol version and features (MIGRATION-PLAN §3, "Protocol").
@@ -347,6 +347,8 @@ export const PROTOCOL_FEATURES = {
   viewProfile: VIEW_PROFILE_FEATURE,
   /** Geographic site location, climate reference, and design-day conditions on `SiteElement` (`set_site_location`). */
   siteLocation: SITE_LOCATION_FEATURE,
+  /** A note leader on a plan, section, elevation or detail that follows an element or drawn item (`NoteLeader.ref`); a peer without it would drop the field on its next edit of the note, so writers refuse first. Advertised by both peers. */
+  noteLeaderRefs: NOTE_LEADER_REFS_FEATURE,
   /** 3D plane placement (level, reference plane, section/elevation view plane, explicit 3D plane), layer toggles, and vector geometry on `DrawingUnderlay`. */
   underlaysCad3d: UNDERLAYS_CAD_3D_FEATURE,
   /** `asin`, `acos`, `atan` and `atan2` in part formulas. A peer from before them can't evaluate such a formula, so writers refuse to store one while it is connected, and a model server doesn't send one to it. Advertised by both peers. */

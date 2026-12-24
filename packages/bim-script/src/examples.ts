@@ -1188,6 +1188,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["annotation conflict", "crossing leaders", "text overlap", "collision detection", "drafting quality", "audit", "drafting.annotationConflicts"],
   },
   {
+    name: "leader-follows-target",
+    title: "Note leaders that follow what they point at",
+    builds: "Three small details in different trades, each with a note whose leader follows a line's named point (drafting.follow) rather than a coordinate: one split in two so the leader moves onto the piece that holds that end, one moved, and one detached on purpose. drafting.anchorState and drafting.check report whether each reference still resolves.",
+    topics: ["leader follows element", "associative leader", "geometry associated annotation", "orphaned leader", "detach reference", "drafting.follow", "drafting.anchorState", "drafting.detachReferences", "drafting quality"],
+  },
+  {
     name: "structural-reinforcement-details",
     title: "Reinforced structural details",
     builds: "A pad footing with pedestal and L-bar dowels, a wall on a strip footing, a slab on grade and a tied column section composed from general drafting primitives (drafting.path, drafting.distribute, drafting.regionBelow, drafting.elevationMarker, drafting.chain, drafting.breakLine, drafting.calloutStack) under graphic styles. Each detail is drawn from its own dimensions, so the same helpers draw any size at any scale. Every engineering input is stated and none is assumed; the values are illustrations, not a design.",

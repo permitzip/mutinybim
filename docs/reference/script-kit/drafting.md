@@ -41,6 +41,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`drafting.catalog`](#draftingcatalog): Lists all available 2D detail components (kernel + active discipline packs, with each parametric component's options), hatch patterns, region tones, line styles, line patterns, line weights, and leader arrows.
 - [`drafting.check`](#draftingcheck): Audits a drafting view for CAD legibility & print quality: text-vs-text overlaps, unmasked text crossing linework, items clipped outside crop, and orphaned dimensions.
 - [`drafting.annotationConflicts`](#draftingannotationconflicts): Read-only: where a view's annotations collide.
+- [`drafting.follow`](#draftingfollow): A target for a note leader to follow on a plan, section, elevation or detail view: an element or a drawn item and one of its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, or for a footing or column the middle of a box side).
+- [`drafting.anchorState`](#draftinganchorstate): Read-only: whether a reference resolves in a view, and if it doesn't, why.
+- [`drafting.detachReferences`](#draftingdetachreferences): Lets dimensions and notes go of what they follow, on purpose.
 
 ## drafting.view
 
@@ -1100,6 +1103,97 @@ export default defineScript({
     drafting.fitCrop(ctx, detail);
     const found = drafting.annotationConflicts(ctx, detail, { extended: true, clearance: { defaultMm: 1 } });
     ctx.report("Annotation conflicts", { total: found.counts.total, conflicts: found.conflicts.map((c) => ({ type: c.type, kind: c.kind, items: c.itemIds, severity: c.severity })) });
+  },
+});
+```
+
+</details>
+
+## drafting.follow
+
+A target for a note leader to follow on a plan, section, elevation or detail view: an element or a drawn item and one of its named points (`start`, `end`, `mid`, `center`, `insertion`, `edge_left`, `edge_right`, or for a footing or column the middle of a box side). Pass it as a leader's `to`. The arrow then follows the target when it moves; the position it was authored at is only a fallback, drawn with a red mark if the target is later deleted. A sheet with such a leader can't be printed or issued until it is repaired, detached (`drafting.detachReferences`) or deleted. Splitting what it follows moves the leader to the piece that now holds that point; copying without the target is refused unless the copy detaches.
+
+```ts
+follow(ctx: ScriptContext, target: string, anchor?: string, index?: number): DraftFollow
+```
+
+Topics: leader follows element, associative leader, anchor, note leader, attach leader, geometry associated annotation, orphaned leader, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });
+  },
+});
+```
+
+</details>
+
+## drafting.anchorState
+
+Read-only: whether a reference resolves in a view, and if it doesn't, why. Returns `{ state: "ok", at }` (view coordinates, mm), `{ state: "orphaned" }` (the target was deleted or never existed), `{ state: "unresolved_in_view", reason }` (it exists but this view can't place that point, for example a room a section doesn't cut, or an element the view hides) or `{ state: "invalid", reason }` (an unknown anchor name, or a point the item doesn't have). Changes nothing.
+
+```ts
+anchorState(ctx: ScriptContext, view: string, target: string, anchor?: string, index?: number): ReferenceResolution
+```
+
+Topics: anchor state, orphaned reference, unresolved in view, leader target, reference check, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });
+  },
+});
+```
+
+</details>
+
+## drafting.detachReferences
+
+Lets dimensions and notes go of what they follow, on purpose. Each keeps where it points now, or where it last pointed when its target is gone, so nothing moves. This is how a dimension or note leader that `drafting.check` reports (and that blocks printing or issuing the sheet) is repaired without a target. To copy something that must not follow the original, use `drafting.modify` with a copy op and `detachReferences: true` instead.
+
+```ts
+detachReferences(ctx: ScriptContext, spec: { view: string; items: string[] }): void
+```
+
+Topics: detach reference, detach leader, fixed position, orphaned leader repair, copy without following, drafting
+
+<details><summary>Example script</summary>
+
+```ts
+import { defineScript, units, routes, parts, building, equipment, documents, markups, drafting, checks, electrical, plumbing, mechanical, civil, rendering, branches } from "@permitzip/bim-script";
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true },
+  parameters: {},
+  run(ctx) {
+    const detail = drafting.view(ctx, { name: "Follow Demo", scale: 16 });
+    const sill = drafting.line(ctx, { view: detail, from: { x: units.in(0), y: units.in(0) }, to: { x: units.in(36), y: units.in(0) }, lineStyle: "wide" });
+    const note = drafting.note(ctx, { view: detail, at: { x: units.in(40), y: units.in(6) }, text: "SEAL ALL JOINTS", width: units.in(1.6), leaders: [{ to: drafting.follow(ctx, sill, "end") }] });
+    drafting.detachReferences(ctx, { view: detail, items: [note] });
+    drafting.fitCrop(ctx, detail);
+    ctx.report("Where the leader points", { state: drafting.anchorState(ctx, detail, sill, "end"), note });
   },
 });
 ```

@@ -261,6 +261,8 @@ export interface SheetScene {
   readonly schedule: readonly ScheduleRow[];
   /** Set only when something on the sheet names a graphic style (`drawing/graphic-style.ts`). PDF writers refuse the scene when a reference is unresolved or a surface it uses is not drawn yet. */
   readonly graphicStyleUse?: SheetGraphicStyleUse;
+  /** Set only when a view on the sheet has a note leader whose reference no longer resolves (`drawing/annotation-ref-check.ts`). PDF writers refuse such a scene: the working view shows the leader where it last pointed, with a mark; a print or issue would show an arrow that looks valid. */
+  readonly annotationRefProblems?: readonly string[];
   /** Notes, laid out once for screen and print (`annotation/text-note`). */
   readonly textBlocks?: readonly TextBlock[];
   /** Pictures placed on the sheet (`annotation/figures`); the screen and the PDF writer fetch their bytes from the host. */

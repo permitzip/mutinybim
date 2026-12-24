@@ -93,6 +93,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`delete_view_template`](#delete_view_template) | kernel |
 | [`delete_zones`](#delete_zones) | kernel |
 | [`demolish_elements`](#demolish_elements) | kernel |
+| [`detach_drawing_item_references`](#detach_drawing_item_references) | kernel |
 | [`detach_part_from_load_point`](#detach_part_from_load_point) | kernel |
 | [`discard_branch_changes`](#discard_branch_changes) | kernel |
 | [`disconnect_run`](#disconnect_run) | kernel |
@@ -540,6 +541,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - toOwnerId: string
 - offset?: { x: number; y: number }
 - idPrefix: string
+- detachReferences?: boolean
 
 ## copy_elements
 
@@ -785,7 +787,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - mask?: boolean
 - paragraphs: { runs: { text: string; bold?: boolean; italic?: boolean; underline?: boolean; size?: number; font?: "sans"; color?: string }[]; align?: "left"|"center"|"right"|"justify"; list?: { kind: "bullet"|"numbered"; level: number; start?: number } }[]
 - leader?: { x: number; y: number } | null
-- leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string } }[]
+- leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string }; ref?: { elementId: string; anchor: string; index?: number } }[]
 - detailGroup?: string
 
 ## create_text_style
@@ -944,6 +946,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 - ids: string[]
 - phaseId?: string
+
+## detach_drawing_item_references
+
+- itemIds: string[]
 
 ## detach_part_from_load_point
 
@@ -1286,7 +1292,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - rotation?: number
 - mask?: boolean
 - leader?: { x: number; y: number } | null
-- leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string } }[]
+- leaders?: { to: { x: number; y: number }; elbow?: { x: number; y: number }; arrow?: "arrow"|"filled_arrow"|"dot"|"filled_dot"|"tick"|"none"; anchor?: { point: {…}; elementId?: string }; ref?: { elementId: string; anchor: string; index?: number } }[]
 
 ## move_viewport
 
