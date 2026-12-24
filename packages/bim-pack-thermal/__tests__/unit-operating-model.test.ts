@@ -150,6 +150,10 @@ describe("a unit's operating model", () => {
     expect(m.controls.map((c) => c.id).filter((id) => /economizer|humidity/.test(id))).toEqual([]);
     const sequence = [setting("economizer.high_limit", F(72))];
     expect(operating(modelWith({}, { fan: "blow_through", economizer: false }, false), sequence).conflicts[0]!.message).toBe("RTU-1 closes free cooling above 72 °F in its sequence, and its data says it has no economizer, so its EnergyPlus run has no free cooling");
+    // A limit that can't be used is no disagreement: a reader may pass one on unchecked.
+    const unusable = (written: SequenceControlSetting) => operating(modelWith({}, { fan: "blow_through", economizer: false }, false), [written]).conflicts;
+    expect(unusable(setting("economizer.high_limit", F(720)))).toEqual([]);
+    expect(unusable(setting("economizer.high_limit", F(72), "is out of date"))).toEqual([]);
   });
 
   it("reads the economizer from its damper when the type lists its sections without linking them", () => {

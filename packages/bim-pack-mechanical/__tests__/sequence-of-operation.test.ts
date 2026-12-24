@@ -307,7 +307,7 @@ describe("sequence of operation", () => {
     const m = new Plant();
     m.unit("u1", type("t-rh", [...(HEAT_PUMP_LIKE.definition.sections ?? [])], { supply_cfm: 1600, outdoor_cfm: 500, dehumidification_setpoint_rh_pct: 60 }), 0, "RTU-1");
     m.starter("u1", { rhsp: "5,,5", rhrel: "50", co2sp: "1,,100", co2rel: "950", boost: "6,50" });
-    const why = "which isn't a number: commas only group thousands, as in 1,200.5";
+    const why = "which can't be read as a number: commas only group thousands, as in 1,200.5";
     const warnings = findings(m.head);
     expect(warnings).toContainEqual(expect.stringContaining(`can't use Dehumidification setpoint: it is "5,,5", ${why}`));
     expect(warnings).toContainEqual(expect.stringContaining(`can't use Outdoor airflow on CO2: it is "6,50", ${why}`));

@@ -102,7 +102,7 @@ export interface SequenceVentilationSettings {
   readonly airflowM3PerS: number | null;
   /** Names of the settings that hold no number. */
   readonly blank: readonly string[];
-  /** Settings with text that can't be read as a number, with why: `is "5,,5", which isn't a number`. */
+  /** Settings with text that can't be read as a number, with why: `is "5,,5", which can't be read as a number`. */
   readonly unreadable?: readonly { readonly name: string; readonly problem: string }[];
   /** The records read. */
   readonly recordIds: readonly ElementId[];

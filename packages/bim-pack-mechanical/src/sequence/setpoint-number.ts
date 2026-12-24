@@ -17,7 +17,7 @@ export function numberProblem(text: string): string | null {
   const digits = DIGITS.exec(text.trim())?.[0];
   return digits === undefined || PLAIN.test(digits)
     ? null
-    : `is "${text.trim()}", which isn't a number: commas only group thousands, as in 1,200.5`;
+    : `is "${text.trim()}", which can't be read as a number: commas only group thousands, as in 1,200.5`;
 }
 
 /** "1,100", "1100 ppm" or "700 CFM" as a number of zero or more. Text is why it can't be read. */

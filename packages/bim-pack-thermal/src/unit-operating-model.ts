@@ -269,16 +269,18 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
   // ---------------------------------------------------------------- controls
   const bySequence = new Map<string, SequenceControlSetting>();
   for (const s of sequenceControlSettings(elements, unitId)) if (!bySequence.has(s.id)) bySequence.set(s.id, s);
+  /** A reader may pass a value on without checking it, so its range is checked here too. */
+  const problemOf = (written: SequenceControlSetting | undefined): string | null => written?.problem ?? (written?.value ? controlProblem(written.id, written.value) : null);
   const controls: UnitControlValue[] = [];
   type Own = { readonly value: Measure; readonly from: string } | { readonly invalid: string; readonly from: string } | null;
   const addControl = (id: UnitControlId, opts: { readonly unit?: Own; readonly run?: { readonly value: Measure; readonly from: string }; readonly alsoSet?: string; readonly optional?: boolean; readonly differs?: (sequence: string, unit: string) => string } = {}): void => {
     const label = unitControlDef(id)?.label ?? id;
     const written = bySequence.get(id);
     const recordIds = written ? [asElementId(String(written.recordId))] : [];
-    const problem = written?.problem ?? (written?.value ? controlProblem(id, written.value) : null);
+    const problem = problemOf(written);
     const sequence = written?.value && problem === null ? written.value : null;
     const push = (value: UnitValue): void => void controls.push({ ...value, id, label, text: value.value ? controlText(id, value.value) : null, recordIds });
-    if (problem !== null && problem !== undefined) unusable(id, "sequence", `${label} in the unit's sequence of operation ${problem}.`, recordIds);
+    if (problem !== null) unusable(id, "sequence", `${label} in the unit's sequence of operation ${problem}.`, recordIds);
     const own = opts.unit ?? null;
     if (own && "invalid" in own) {
       unusable(id, "unit", own.invalid);
@@ -294,7 +296,7 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
     if (sequence) return push(stated(sequence, "sequence", `its sequence of operation (${id})`));
     if (opts.run) return push(stated(opts.run.value, "run", opts.run.from));
     if (opts.optional && !written) return;
-    if (problem === null || problem === undefined) {
+    if (problem === null) {
       missing(id, `${label} is not set. ${written ? "The unit's sequence of operation lists it with no value: give that control point a setpoint" : `Give the unit's sequence of operation a control point with the purpose ${id}`}${opts.alsoSet ? `, ${opts.alsoSet}` : ""}.`, recordIds);
     }
     push(none(written ? (problem ? "its sequence of operation has a value that can't be used" : "its sequence of operation lists it with no value") : "not stated"));
@@ -359,7 +361,7 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
     if (coolingStages > 0) addControl("economizer.compressor_delay");
   }
   const freeCooling = bySequence.get("economizer.high_limit");
-  if (economizer.present !== true && freeCooling?.value) {
+  if (economizer.present !== true && freeCooling?.value && problemOf(freeCooling) === null) {
     const says = economizer.present === false ? "its data says it has no economizer" : "its data doesn't say it has an economizer";
     conflicts.push({ id: freeCooling.id, unitValue: null, sequenceValue: freeCooling.value, message: `${mark} closes free cooling above ${controlText(freeCooling.id, freeCooling.value)} in its sequence, and ${says}, so its EnergyPlus run has no free cooling`, recordIds: [asElementId(String(freeCooling.recordId))] });
   }
