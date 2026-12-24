@@ -3,6 +3,7 @@ import type { BimElement, ModelState } from "@permitzip/bim-kernel/types";
 import type { RuleContext, RuleDef } from "@permitzip/bim-pack/runtime";
 import { unitSystemOf } from "@permitzip/bim-kernel";
 import { wallFramingOf } from "./wall-framing-from-model";
+import type { FramingFinding } from "./wall-framing-members";
 import { isWallFraming } from "./wall-framing-settings";
 
 /**
@@ -35,12 +36,20 @@ function runFor(severity: "error" | "warning", rule: string) {
         rule,
         severity,
         elementIds: [el.id, ...(read.wallId && wall ? [read.wallId] : []), ...(f.openingId && ctx.model.elements[f.openingId] ? [f.openingId] : [])],
+        // The finding's code and what it is about (a wall end, a tee, an opening) tell apart findings with the same
+        // elements: without it both ends of one wall, or two codes on one opening, share an id and one is lost.
+        subject: framingFindingSubject(f),
         at,
         message: f.message.slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Change the framing with structural.frameWall, or fix the wall or opening it names" },
       });
     }
   };
+}
+
+/** A framing finding's stable discriminator: its code, then its wall end, tee or opening when it has one. */
+export function framingFindingSubject(f: Pick<FramingFinding, "code" | "subject" | "openingId">): string {
+  return [f.code, f.subject ?? (f.openingId ? `opening:${f.openingId}` : "")].filter(Boolean).join("/");
 }
 
 /** The elements a framing set is worked out from: a change to one rechecks it. */

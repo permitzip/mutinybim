@@ -9,10 +9,10 @@
  * (packages/bim-first-party/__tests__/showcase-wood-design-s608.test.ts).
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, KINDS_ADDON_OWNED_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { buildSheetBaseScene, DEFAULT_SETTINGS, KINDS_ADDON_OWNED_FEATURE, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, renderFieldBlock, sheetBaseSceneStats, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { building, checks, defineScript, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput, type WallHeaderDesignInfo, type WallStudDesignInfo, type WoodDesignRecordInfo } from "@permitzip/bim-script";
-import { readFramingSettings, SAMPLE_SAWN_VALUES, SAVE_WOOD_DESIGN, wallFramingOf, WOOD_DESIGN_REVIEW_RULE_ID, woodDesignRecordId, woodDesignRecords, woodDesignSheetSpec } from "../src";
+import { readFramingSettings, SAMPLE_SAWN_VALUES, SAVE_WOOD_DESIGN, wallFramingOf, WOOD_DESIGN_REVIEW_RULE_ID, WOOD_DESIGN_SHEET_ID, woodDesignRecordId, woodDesignRecords, woodDesignSheetSpec } from "../src";
 
 installFirstPartyAddOns();
 
@@ -325,5 +325,44 @@ describe("the project's NDS Code of Record", () => {
     // A second confirmed record makes the edition ambiguous.
     const two = recordNds(model, "2024", { id: "det-nds-b" });
     expect((await designs(two))[0]?.staleReasons.join(" ")).toMatch(/2 confirmed NDS Codes of Record \(NDS 2018, NDS 2024\)/);
+  });
+});
+
+/**
+ * A sheet holding only the live calculation block: no plan on it, so nothing but the block's own dependencies can make
+ * it redraw. Read through the kernel's cached sheet scene, as the editor and the PDF do.
+ */
+describe("the live calculation block follows the NDS Code of Record", () => {
+  const block = { template: "Header design", subjectId: "F1" as never, calc: { template: WOOD_DESIGN_SHEET_ID, options: { opening: "N1" } } };
+  const onSheet = (model: ModelState) => apply(model, [
+    { type: "create_sheet", sheetId: "S1", number: "S-1", name: "DESIGN", discipline: "structure" },
+    { type: "add_field_block", itemId: "calc-1", sheetId: "S1", at: { x: 40, y: 24 }, textSize: 1.6, block } as unknown as Command,
+  ]);
+  const sheetText = (model: ModelState) => JSON.stringify(buildSheetBaseScene(model, "S1", { projectName: "P" }).primitives);
+  const dependsOn = (model: ModelState) => withModelStatePacks(model, () => renderFieldBlock(model, block).dependsOn);
+
+  it("redraws the sheet when the record is superseded, and keeps the cached drawing on an unrelated edit", async () => {
+    const model = onSheet((await savedHeader(await framedWall())).model);
+    expect(sheetText(model)).not.toMatch(/STALE/);
+    expect(dependsOn(model)).toEqual(expect.arrayContaining(["F1", "det-nds", woodDesignRecordId("F1", "N1")]));
+    // Unrelated: another decision. The sheet's drawing is kept, not rebuilt.
+    const other = apply(model, [{ type: "record_determination", determinationId: "det-other", subject: { kind: "model" }, key: "code_of_record.structural.aisc_360", ...ndsDecision("2022") } as Command]);
+    const builds = sheetBaseSceneStats().builds;
+    sheetText(other);
+    expect(sheetBaseSceneStats().builds).toBe(builds);
+    // Superseded, by a new edition: the same sheet now says so.
+    const next = supersedeNds(model, "2024");
+    expect(sheetText(next)).toMatch(/STALE/);
+    // Both the record the design ran under and the project's record now.
+    expect(dependsOn(next)).toEqual(expect.arrayContaining(["det-nds", "det-nds-2"]));
+  });
+
+  it("depends on every NDS Code of Record in the project, so settling two that conflict redraws the sheet", async () => {
+    const two = recordNds(onSheet((await savedHeader(await framedWall())).model), "2024", { id: "det-nds-b" });
+    expect(sheetText(two)).toMatch(/STALE/);
+    expect(dependsOn(two)).toEqual(expect.arrayContaining(["det-nds", "det-nds-b"]));
+    // The second is removed without touching the first: the design is current again, and the sheet says so.
+    const settled = apply(two, [{ type: "delete_elements", ids: ["det-nds-b"], policy: "disconnect" } as Command]);
+    expect(sheetText(settled)).not.toMatch(/STALE/);
   });
 });

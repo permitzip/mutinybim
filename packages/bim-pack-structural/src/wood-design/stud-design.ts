@@ -17,6 +17,10 @@ import { sizesOf, sourceLine, woodValueSetSchema, type WoodSize, type WoodValueS
  * - slenderness, le/d ≤ 50 (3.7.1.4);
  * - bearing of the stud ends on the plates, perpendicular to the plates'
  *   grain (3.10.2), with the bearing area factor (3.10.4) only where stated.
+ *   The bearing length along the plate is the whole group's: the studs are
+ *   taken as tight side by side, each bearing over its full thickness, so the
+ *   plate sees one contiguous area. Studs with gaps between them are not one
+ *   bearing and are checked one at a time (plies 1, with its share of load);
  *
  * What is not checked is refused, not ignored: bending from wind or an
  * eccentric load with the axial load (3.9) is outside this calc, so its input
@@ -27,7 +31,19 @@ import { sizesOf, sourceLine, woodValueSetSchema, type WoodSize, type WoodValueS
  */
 
 export const WOOD_STUD_CALC_ID = "struct.wood_stud";
-export const WOOD_STUD_VERSION = "1.0.0";
+/** 1.0.1: Cb takes the bearing length of the whole group, not one stud's. */
+export const WOOD_STUD_VERSION = "1.0.1";
+/** Below this bearing length along the grain, in inches, the bearing area factor applies (NDS 3.10.4). */
+const CB_LENGTH_LIMIT_IN = 6;
+
+/**
+ * The bearing area factor Cb (NDS Eq. 3.10-2) for one contiguous bearing of
+ * `lengthIn` along the plate's grain: (lb + 0.375)/lb under 6 in., when the
+ * bearing is at least 3 in. from the plate's end; otherwise 1.
+ */
+export function bearingAreaFactor(lengthIn: number, clearOfEnd: boolean): number {
+  return clearOfEnd && lengthIn < CB_LENGTH_LIMIT_IN ? (lengthIn + 0.375) / lengthIn : 1;
+}
 
 const needed = (what: string) => ({ error: `State ${what}` });
 const wetFactor = z.number().finite().positive().max(1).optional();
@@ -63,7 +79,7 @@ export const woodStudInputSchema = z.object({
 
   /** The plates' design values, or "same_as_stud". */
   plate_values: z.union([z.literal("same_as_stud"), woodValueSetSchema], needed("the plates' design values, or \"same_as_stud\"")),
-  /** Whether each stud end bears at least 3 in. from the end of the plate (NDS 3.10.4): then Cb applies. */
+  /** Whether the bearing (the whole group's, for studs side by side) is at least 3 in. from the end of the plate (NDS 3.10.4): then Cb applies when it is under 6 in. long. */
   bearing_clear_of_plate_end: z.boolean(needed("whether the studs bear at least 3 in. from a plate end (bearing_clear_of_plate_end)")),
 
   wet_service: z.boolean().default(false),
@@ -166,7 +182,8 @@ export function woodStud(input: unknown): { readonly ok: true; readonly result: 
   const d = size.depthIn;
   const area = b * d;
   const ct = temperatureFactors(i.sustained_temperature_f, i.wet_service);
-  const cb = i.bearing_clear_of_plate_end && size.thicknessIn < 6 ? (size.thicknessIn + 0.375) / size.thicknessIn : 1;
+  // The studs' thicknesses lie along the plate's grain, so b, all plies together, is the bearing length.
+  const cb = bearingAreaFactor(b, i.bearing_clear_of_plate_end);
   const factors = {
     cmFc: i.cm_fc ?? 1, cmFcPerp: i.cm_fc_perp ?? 1, cmE: i.cm_e ?? 1,
     ctStrength: ct.strength, ctE: ct.e,
