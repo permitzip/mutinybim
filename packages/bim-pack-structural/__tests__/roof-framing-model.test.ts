@@ -20,7 +20,7 @@ installFirstPartyAddOns();
 
 // The roof is an add-on kind with a shape, and a truss type has unit codes: the peers must store both.
 const FEATURES: string[] = [ELEMENTS_CREATE_FEATURE, ELEMENTS_CORE_FEATURE, GEOMETRY_SOLID_PROGRAM_2_FEATURE, PARTS_PACK_VALUES_FEATURE, KINDS_ADDON_OWNED_FEATURE, "kinds:addon_shapes", "parts:unit_codes", "parts:long_text_values"];
-const { ft, in: inch } = units;
+const { ft, in: inch, mm } = units;
 const IN = 25.4;
 const empty = (): ModelState => ({ modelId: "roof-framing", revision: 0 as Revision, elements: {}, connections: [], settings: DEFAULT_SETTINGS });
 
@@ -170,6 +170,46 @@ describe("roof framing from the model", () => {
     expect(tails.filter((t) => t.key.endsWith("-hi")).every((t) => t.bearsOn?.[0] === "hole1-header-hi" && t.bearsOn?.[1] === "wHi-1")).toBe(true);
     // A shed rafter seats on both walls.
     expect(member(m, "R1-f0")?.bearsOn).toEqual(["wLo-1", "wHi-1"]);
+  });
+
+  it("frames a gable with a skylight drawn in one slope from its two whole planes", async () => {
+    // A roof's planes come with its own holes cut out, in pieces: framing still reads two planes and one ridge.
+    const hole = [{ x: ft(10), y: ft(4) }, { x: ft(13), y: ft(4) }, { x: ft(13), y: ft(8) }, { x: ft(10), y: ft(8) }];
+    const m = (await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.wall(ctx, { id: "wS", level: "L1", from: { x: ft(0), y: inch(2.75) }, to: { x: ft(30), y: inch(2.75) }, thickness: inch(5.5), height: inch(WALL_H) });
+      building.wall(ctx, { id: "wN", level: "L1", from: { x: ft(0), y: inch(288 - 2.75) }, to: { x: ft(30), y: inch(288 - 2.75) }, thickness: inch(5.5), height: inch(WALL_H) });
+      building.roof(ctx, { id: "RF", level: "L1", points: [{ x: ft(0), y: ft(-1) }, { x: ft(30), y: ft(-1) }, { x: ft(30), y: ft(25) }, { x: ft(0), y: ft(25) }], holes: [hole], form: "gable", slopeDirectionDeg: 90, slopeRise: 0.5, thickness: inch(1), baseOffset: inch(BASE) });
+      structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x8", spacing: inch(16), supports: ["wS-1", "wN-1"], headerPlies: 2, trimmerPlies: 2, id: "RFF",
+        ridge: { kind: "beam", size: "3-2x12", posts: [inch(2.75), ft(15), inch(360 - 2.75)], postSize: "6x6", postBase: ft(0) } });
+    })).model;
+    expect(errors(m)).toEqual([]);
+    const r = read(m);
+    expect(r.facets.map((f) => f.slope)).toEqual([0.5, 0.5]);
+    expect(r.openings.map((o) => o.id)).toEqual(["hole1"]);
+    expect(r.members.filter((x) => x.role === "ridge_beam")).toHaveLength(6);
+    // Away from the opening, and on the whole other slope, the members are the plain gable's.
+    const plain = await gable();
+    for (const key of ["R1-f0", "R1-f1", "RB1-1p2"]) {
+      expect(member(m, key)?.lengthMm).toBeCloseTo(member(plain, key)?.lengthMm ?? NaN, 6);
+      expect(member(m, key)?.bearsOn).toEqual(member(plain, key)?.bearsOn);
+    }
+    const north = (x: ModelState) => read(x).members.filter((k) => k.key.endsWith("-f1")).map((k) => k.key).sort();
+    expect(north(m)).toEqual(north(plain));
+  });
+
+  it("refuses a roof that falls to its drains in slope zones: their valleys are not framed", async () => {
+    const zone = (x0: number, x1: number, slopeDirectionDeg: number) => ({ points: [{ x: mm(x0), y: mm(0) }, { x: mm(x1), y: mm(0) }, { x: mm(x1), y: mm(6000) }, { x: mm(x0), y: mm(6000) }], slopeRise: 0.02, slopeDirectionDeg });
+    const m = (await run(empty(), (ctx) => {
+      building.level(ctx, { id: "L1", name: "Level 1", elevation: ft(0) });
+      building.wall(ctx, { id: "wS", level: "L1", from: { x: mm(0), y: mm(70) }, to: { x: mm(8000), y: mm(70) }, thickness: mm(140), height: mm(2700) });
+      // Two zones falling to a valley down the middle.
+      building.roof(ctx, { id: "RF", level: "L1", points: [{ x: mm(0), y: mm(0) }, { x: mm(8000), y: mm(0) }, { x: mm(8000), y: mm(6000) }, { x: mm(0), y: mm(6000) }], thickness: mm(25), baseOffset: mm(2900),
+        zones: [zone(0, 4000, 180), zone(4000, 8000, 0)] });
+      structural.frameRoof(ctx, { roof: "RF", rafterSize: "2x8", spacing: inch(16), supports: ["wS-1"], id: "RFF" });
+    })).model;
+    expect(errors(m).join(" ")).toMatch(/slope zones: they meet in valleys, which this release does not frame/);
+    expect(read(m).members).toHaveLength(0);
   });
 
   it("frames a hosted skylight as it frames a drawn hole, and refuses openings that overlap", async () => {
