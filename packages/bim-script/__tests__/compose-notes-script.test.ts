@@ -4,10 +4,10 @@
  * `drafting.composeNotes` and `drafting.applyComposition`: a preview that sends no edits, applying as note moves only,
  * a stale proposal refused, lock and only, the plain refusals, and the applied layout the same in scene, SVG and PDF.
  */
-import { buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, leaderRoutes, sceneToSvg, withUpgradePolicy, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, DEFAULT_SETTINGS, executeCommand, leaderRoutes, sceneToSvg, withUpgradePolicy, type Command, type ModelState, type Revision, type ViewComposition } from "@permitzip/bim-kernel";
 import { renderSheetPdf } from "@permitzip/bim-sheets";
 import { PROTOCOL_FEATURES } from "@permitzip/bim-sync";
-import { defineScript, drafting, runScript, sliceModel, units, type ScriptContext, type ViewComposition } from "../src";
+import { defineScript, drafting, runScript, sliceModel, units, type ScriptContext } from "../src";
 
 const FEATURES = Object.values(PROTOCOL_FEATURES);
 const pt = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
