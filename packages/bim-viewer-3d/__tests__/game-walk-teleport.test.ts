@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { asElementId } from "@permitzip/bim-kernel";
 import { DEFAULT_ATMOSPHERE_STATE } from "../src/atmosphere-controller";
 import { GameWalkController } from "../src/game-walk";
+import { WalkAvatars } from "../src/walk-avatars";
 import { SiteContextRenderer } from "../src/site-context";
 import { ModelViewer3D } from "../src/viewer";
 import { WalkMotion } from "../src/walk";
@@ -51,6 +52,8 @@ function viewerRig(floorMesh: THREE.Mesh) {
     gameWalk: new GameWalkController(),
     walkPlay,
     gameWalkOn: false,
+    avatars: new WalkAvatars({ definition: () => null, types: () => [], meshes: () => [], material: () => new THREE.MeshBasicMaterial() }),
+    walkEyesSet: false,
     pendingTeleport: null,
     gameWalkListeners: new Set(),
     releaseGameWalkMode: null,

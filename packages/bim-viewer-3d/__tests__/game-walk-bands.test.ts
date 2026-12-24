@@ -154,7 +154,7 @@ function walk(top: number, resolveHorizontal?: HorizontalResolver, fps = 60) {
   try {
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
     controller.setCrouch(true);
-    for (let i = 0; i < fps / 2; i++) controller.step(1 / fps);
+    for (let i = 0; i < fps; i++) controller.step(1 / fps);
     return camera.position.z;
   } finally {
     controller.stop();
