@@ -3065,6 +3065,13 @@ export default defineScript({
     topics: ["alignment guides", "sheet guides", "column boundaries", "column centerlines", "four columns", "snap to guides", "hide guides", "title block guides"],
   },
   {
+    name: "documents.titleBlocksInUse",
+    summary: "The title blocks this model's sheets print with, most used first, each with the `sheetNumbers` that carry it. Pass the first one's `titleBlock` and `titleBlockRow` to `documents.sheet` so a new sheet matches the set, for example in a model started from an office template. Empty when the model has no sheets. Read `sheet` in `reads.kinds`.",
+    signature: "titleBlocksInUse(ctx: ScriptContext): readonly { titleBlock: TitleBlock; titleBlockRow?: TitleBlockDefinitionRef; sheetNumbers: readonly string[] }[]",
+    example: kitExampleSource("sheet-matching-set"),
+    topics: ["title block", "same title block", "match the set", "office template", "model template", "starter", "firm standard", "house style", "new sheet"],
+  },
+  {
     name: "documents.sheet",
     summary: "Creates a sheet (number, name, `titleBlock` or `titleBlockRow`, title block `fields`, optional `discipline`, `group`, `sortOrder`); returns its id. A number takes up to 40 characters, a name up to 200 (a view's name up to 120); bim_check_output warns about a longer literal before the run. `discipline` takes the same ids as a view (`architecture`, `structure`, `civil`, `mechanical`, `plumbing`, `electrical`, `fire_protection`, `general`, and add-ons' ids); an id the model doesn't know is refused with the closest ones (`structural` → `structure`). Built-ins: ARCH D (default), ANSI B, ISO A0–A4 (`iso_a0_mutinybim`..`iso_a4_mutinybim`). A long name or field value fits its title block slot: it wraps at word boundaries where the slot has room, then shrinks to no less than 1.8 mm text, the same on screen and in the PDF; one that still does not fit prints cut short and `documents.proofSheet` reports `title_block_overflow` (example `title-block-fit`).",
     signature: "sheet(ctx: ScriptContext, spec: { number: string; name: string; titleBlock?: TitleBlock; showAlignmentGuides?: boolean; titleBlockRow?: TitleBlockDefinitionRef; fields?: Record<string, string>; discipline?: string; group?: string; sortOrder?: number; id?: string }): string",

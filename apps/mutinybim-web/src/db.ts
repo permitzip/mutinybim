@@ -45,6 +45,8 @@ export interface ModelRow {
   readonly name: string;
   readonly created_at: string;
   readonly updated_at: string;
+  /** Its owner starts new models from it. It opens and edits like any other model. */
+  readonly is_template: boolean;
 }
 
 export type ShareRole = "view" | "edit";
@@ -485,6 +487,8 @@ export interface WebStore {
   modelById(id: string): Promise<ModelRow | null>;
   countModelsOf(userId: string): Promise<number>;
   renameModel(id: string, name: string, ownerId: string): Promise<boolean>;
+  /** Lists a model among its owner's templates. False when it is not theirs. */
+  markTemplate(id: string, ownerId: string): Promise<boolean>;
   touchModel(id: string): Promise<void>;
   deleteModel(id: string, ownerId: string): Promise<boolean>;
 
@@ -585,7 +589,8 @@ export function toUser(row: unknown): UserRow | null {
 
 export function toModel(row: unknown): ModelRow | null {
   if (!isRecord(row)) return null;
-  return { id: str(row, "id"), owner_id: str(row, "owner_id"), name: str(row, "name"), created_at: str(row, "created_at"), updated_at: str(row, "updated_at") };
+  return { id: str(row, "id"), owner_id: str(row, "owner_id"), name: str(row, "name"), created_at: str(row, "created_at"), updated_at: str(row, "updated_at"),
+    is_template: row.is_template === true || row.is_template === 1 };
 }
 
 export function toModelAccess(row: unknown, userId: string): { model: ModelRow; access: ModelAccess } | null {
@@ -761,6 +766,7 @@ const UPGRADES: readonly string[] = [
   "ALTER TABLE assistant_clients ADD COLUMN secret_hash TEXT",
   SQLITE_TRANSFER_SCHEMA,
   SQLITE_TEAM_SCHEMA,
+  "ALTER TABLE models ADD COLUMN is_template INTEGER NOT NULL DEFAULT 0 CHECK (is_template IN (0, 1))",
 ];
 
 // This account upgrade can run before or after the numbered model and team upgrades.
@@ -1114,6 +1120,9 @@ export function openDb(file: string): WebStore {
     },
     async renameModel(id, name, ownerId) {
       return db.prepare("UPDATE models SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ?").run(name, now(), id, ownerId).changes === 1;
+    },
+    async markTemplate(id, ownerId) {
+      return db.prepare("UPDATE models SET is_template = 1 WHERE id = ? AND owner_id = ?").run(id, ownerId).changes === 1;
     },
     async touchModel(id) {
       db.prepare("UPDATE models SET updated_at = ? WHERE id = ?").run(now(), id);

@@ -987,6 +987,37 @@ export function sheetTitleBlock(sheet: { readonly props?: Pick<SheetProps, "titl
   return { source: "built_in", name, paperMm: PAPER_SIZES[name] };
 }
 
+/** One title block and the sheets that print with it, as `create_sheet` takes it. */
+export interface TitleBlockUse {
+  readonly titleBlock: TitleBlockType;
+  /** Absent: the built-in `titleBlock`. */
+  readonly titleBlockRow?: TitleBlockRow;
+  readonly sheetNumbers: readonly string[];
+}
+
+/**
+ * The title blocks these sheets print with, most used first, then in sheet
+ * order. The first is what the next sheet of the set should start with. A
+ * library title block saved at two revisions is one entry, at the newer.
+ */
+export function titleBlocksInUse(sheets: Iterable<{ readonly number: string; readonly props?: Pick<SheetProps, "titleBlock" | "titleBlockRow">; readonly deleted?: boolean }>): readonly TitleBlockUse[] {
+  const uses = new Map<string, { titleBlock: TitleBlockType; titleBlockRow?: TitleBlockRow; sheetNumbers: string[] }>();
+  for (const { number, props, deleted } of sheets) {
+    if (deleted) continue;
+    const row = props?.titleBlockRow;
+    const titleBlock = props?.titleBlock ?? "arch_d_mutinybim";
+    const key = row ? `row:${row.id}` : `built_in:${titleBlock}`;
+    const use = uses.get(key);
+    if (!use) {
+      uses.set(key, { titleBlock, ...(row ? { titleBlockRow: row } : {}), sheetNumbers: [number] });
+      continue;
+    }
+    use.sheetNumbers.push(number);
+    if (row && use.titleBlockRow && row.revision > use.titleBlockRow.revision) use.titleBlockRow = row;
+  }
+  return [...uses.values()].sort((a, b) => b.sheetNumbers.length - a.sheetNumbers.length);
+}
+
 export const DEFAULT_PLAN_SCALE = 48;
 export const DEFAULT_DETAIL_SCALE = 8;
 export const DEFAULT_CUT_HEIGHT_MM = 1219.2;
