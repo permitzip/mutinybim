@@ -179,6 +179,28 @@ export function roomOutdoorAirNeed(room: Pick<RoomOutdoorAirRates, "perPersonM3P
   return room.share * (room.perPersonM3PerS * people + room.areaM3PerS) * (warmSupply ? (room.warmSupplyFactor ?? 1) : 1);
 }
 
+export interface FloorAreaBounds {
+  /** What the rooms need with nobody in them, m³/s, with cool supply air in every one. */
+  readonly cool: number;
+  /** The same with warm supply air in every room. */
+  readonly warm: number;
+  /** The most they can need at any one time. Each thermostat calls for heat by itself, so this is the larger case of each thermostat's rooms, added up. */
+  readonly most: number;
+  /** The thermostats whose rooms need more with warm supply air than with cool. */
+  readonly warmLarger: ReadonlySet<string>;
+}
+
+/** The outdoor air a unit owes its rooms' floor area, bounded over every mix of heating and cooling calls its thermostats can make. */
+export function floorAreaBounds(rooms: readonly (Parameters<typeof roomOutdoorAirNeed>[0] & { readonly thermostatZoneName: string })[]): FloorAreaBounds {
+  const cases = new Map<string, { cool: number; warm: number }>();
+  for (const r of rooms) {
+    const at = cases.get(r.thermostatZoneName) ?? { cool: 0, warm: 0 };
+    cases.set(r.thermostatZoneName, { cool: at.cool + roomOutdoorAirNeed(r, 0, false), warm: at.warm + roomOutdoorAirNeed(r, 0, true) });
+  }
+  const sum = (of: (c: { readonly cool: number; readonly warm: number }) => number): number => [...cases.values()].reduce((a, c) => a + of(c), 0);
+  return { cool: sum((c) => c.cool), warm: sum((c) => c.warm), most: sum((c) => Math.max(c.cool, c.warm)), warmLarger: new Set([...cases].flatMap(([zone, c]) => (c.warm > c.cool ? [zone] : []))) };
+}
+
 /** A unit's stated control, before the energy model checks it against the unit's air loop. */
 export interface StatedVentilationControl extends UnitVentilationControlInput {
   /** Where it was read: "RTU-1's data", "RTU-1's sequence of operation", "this run". */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { spaceLabel, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import { activePackSet } from "@permitzip/bim-pack/runtime";
-import { cfmWords, OCCUPANT_DIVERSITY_POINT, readVentilationControl, roomOutdoorAirNeed, roomOutdoorAirRates, type RoomOutdoorAirRates, type StatedVentilationControl, type UnitVentilationControlInput, type VentilationControl } from "../ventilation-control";
+import { cfmWords, floorAreaBounds, OCCUPANT_DIVERSITY_POINT, readVentilationControl, roomOutdoorAirNeed, roomOutdoorAirRates, type FloorAreaBounds, type RoomOutdoorAirRates, type StatedVentilationControl, type UnitVentilationControlInput, type VentilationControl } from "../ventilation-control";
 import type { HvacTopologyAirLoopSummary, HvacTopologySummary } from "./hvac-topology";
 
 /**
@@ -249,7 +249,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
   }
 
   // ---- What each unit asks for, checked against its air loop before anything is written.
-  interface Plan { readonly index: number; readonly loop: HvacTopologyAirLoopSummary; readonly stated: StatedVentilationControl; readonly controllerName: string; readonly controller: Obj; readonly rooms: readonly CompiledVentilationRoom[]; readonly floor: number | null; readonly warmFloor: number | null; readonly notes: readonly string[] }
+  interface Plan { readonly index: number; readonly loop: HvacTopologyAirLoopSummary; readonly stated: StatedVentilationControl; readonly controllerName: string; readonly controller: Obj; readonly rooms: readonly CompiledVentilationRoom[]; readonly bounds: FloorAreaBounds | null; readonly notes: readonly string[] }
   const plans: Plan[] = [];
   const controllers = doc["Controller:OutdoorAir"] ?? {};
   const markOf = (loop: HvacTopologyAirLoopSummary): string => loop.equipmentMark || String(loop.equipmentId);
@@ -321,8 +321,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
       const other = topology?.zoneEquipments.find((z) => loop.servedZoneNames.includes(z.zoneName) && (z.doasAirLoopName ?? z.airLoopName) !== loop.name);
       if (other) warnings.push(`${mark} shares ${labelOf(other.spaceId)} with another unit. Its CO2 control answers for its own outdoor air only.`);
     }
-    const floorWith = (warm: boolean): number | null => (roomProblems.length > 0 ? null : rooms.reduce((a, r) => a + roomOutdoorAirNeed(r, 0, warm), 0));
-    plans.push({ index, loop, stated, controllerName, controller, rooms, floor: floorWith(false), warmFloor: bySupply.length > 0 ? floorWith(true) : null, notes: planNotes });
+    plans.push({ index, loop, stated, controllerName, controller, rooms, bounds: roomProblems.length > 0 ? null : floorAreaBounds(rooms), notes: planNotes });
   }
   // A unit with no air loop has no outdoor air controller for a sensor to move.
   for (const e of topology?.equipment ?? []) {
@@ -402,8 +401,10 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
   // ---- Each unit's control.
   const units: CompiledUnitVentilation[] = [];
   const zoneWithSetpoint = new Set<string>();
-  for (const { index: i, loop, stated, controllerName, controller, rooms, floor, warmFloor, notes: planNotes } of plans) {
+  for (const { index: i, loop, stated, controllerName, controller, rooms, bounds, notes: planNotes } of plans) {
     const mark = markOf(loop);
+    const floor = bounds?.cool ?? null;
+    const warmFloor = bounds && rooms.some((r) => r.warmSupplyFactor !== undefined) ? bounds.warm : null;
     const notes: string[] = [...planNotes];
     if (curveFitCoilOf(doc, loop)) {
       notes.push("EnergyPlus 26.1 loses CO2 across this unit's coil object (Coil:Cooling:DX). The export measures what is lost and returns it to the rooms the unit supplies, one timestep later.");
@@ -420,9 +421,11 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
     /** The thermostats that say whether a room with two Ez gets warm air, and the EMS sensor on one. */
     const callZones = [...new Set(rooms.filter((r) => r.warmSupplyFactor !== undefined).map((r) => r.thermostatZoneName))];
     const callOf = (zone: string): string => sensor(emsName(i, `Call${callZones.indexOf(zone) + 1}`), zone, VENTILATION_VARIABLES.thermostatCall);
-    const warmest = Math.max(floor ?? 0, warmFloor ?? 0);
-    // The indoor air quality procedure takes one least airflow for all day, so it has to do for cool and for warm supply air.
-    const areaFloor = iaq ? warmest : (floor ?? 0);
+    /** Every room's supply air is warm or cool at once: one thermostat decides for all of them. */
+    const oneThermostat = new Set(rooms.map((r) => r.thermostatZoneName)).size <= 1;
+    const mostFloor = bounds?.most ?? 0;
+    // The indoor air quality procedure takes one least airflow for all day, so it has to do for every mix of warm and cool supply air.
+    const areaFloor = iaq ? mostFloor : (floor ?? 0);
     const raised = (what: string, v: number, needed = areaFloor): number => {
       if (v >= needed - 1e-9) return v;
       notes.push(`${what} (${cfmWords(v)}) is under what the rooms' floor area needs, ${cfmWords(needed)}. The simulation uses ${cfmWords(needed)}.`);
@@ -435,7 +438,7 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
     const ask = stated.maximumM3PerS;
     if (ask !== undefined && supply !== undefined && ask > supply * 1.0001) problems.push(`${mark}: the most outdoor airflow (${cfmWords(ask)}) is over its supply airflow (${cfmWords(supply)}).`);
     if (ask !== undefined && ask < minimum - 1e-9) problems.push(`${mark}: the most outdoor airflow (${cfmWords(ask)}) is under the least (${cfmWords(minimum)}).`);
-    else if (ask !== undefined && ask < warmest - 1e-9) problems.push(`${mark}: the most outdoor airflow (${cfmWords(ask)}) is under what the rooms' floor area needs with warm supply air (${cfmWords(warmest)}).`);
+    else if (ask !== undefined && ask < mostFloor - 1e-9) problems.push(`${mark}: the most outdoor airflow (${cfmWords(ask)}) is under what the rooms' floor area ${oneThermostat ? "needs with warm supply air" : "can need when some thermostats call for heat and others don't"} (${cfmWords(mostFloor)}).`);
     /** Free cooling keeps its own range. A unit without it opens no further than its control asks. */
     const most = ask === undefined ? controller.maximum_outdoor_air_flow_rate : free ? (wasMost === undefined ? controller.maximum_outdoor_air_flow_rate : Math.max(wasMost, round(ask, 6))) : round(ask, 6);
     const shared = { ...base, minimumM3PerS: minimum, contaminantSetpointPpm: null, lowPpm: null, highPpm: null, sensorZoneNames: [] as readonly string[] };
@@ -479,7 +482,8 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
         const coil = heatingCoilOf(doc, loop);
         if (!coil) notes.push("The unit has no heating coil in the simulation, so its heating minimum isn't used.");
         else {
-          const heatMin = raised("The heating minimum", stated.heatingMinimumM3PerS, warmFloor ?? areaFloor);
+          // With a thermostat in each room, a unit that heats doesn't mean every room gets warm air. The floor below follows each one.
+          const heatMin = raised("The heating minimum", stated.heatingMinimumM3PerS, oneThermostat ? (warmFloor ?? areaFloor) : areaFloor);
           if (heatMin > maximum + 1e-9) problems.push(`${mark}: the heating minimum (${cfmWords(heatMin)}) exceeds the most outdoor airflow (${cfmWords(maximum)}).`);
           const heat = sensor(emsName(i, "Heating"), coil, "Heating Coil Heating Rate");
           lines.push(`IF ${heat} > 0`, `SET ${least} = ${round(heatMin, 8)}`, "ENDIF");
@@ -522,10 +526,12 @@ export function applyVentilation(input: VentilationExportInput): VentilationExpo
       const factor = iaq ? 1 : (r.warmSupplyFactor ?? 1);
       // The rates are the larger case's. A schedule, which can't pass 1, takes them down in the other one.
       const largest = Math.max(1, factor);
-      const schedule = factor === 1 ? undefined : constant(`${loop.name}_${r.zoneName}_EzNow`, 1);
+      const [warm, cool] = [round(factor / largest, 8), round(1 / largest, 8)];
+      // Until the program first runs, the larger case of all the rooms on this thermostat.
+      const schedule = factor === 1 ? undefined : constant(`${loop.name}_${r.zoneName}_EzNow`, bounds?.warmLarger.has(r.thermostatZoneName) ? warm : cool);
       if (schedule !== undefined) {
         const now = scheduleActuator(emsName(i, `Ez${n + 1}`), schedule);
-        modes.push(`IF ${callOf(r.thermostatZoneName)} > 0`, `SET ${now} = ${round(factor / largest, 8)}`, "ELSE", `SET ${now} = ${round(1 / largest, 8)}`, "ENDIF");
+        modes.push(`IF ${callOf(r.thermostatZoneName)} > 0`, `SET ${now} = ${warm}`, "ELSE", `SET ${now} = ${cool}`, "ENDIF");
       }
       put("DesignSpecification:OutdoorAir", name, {
         outdoor_air_method: "Sum", outdoor_air_flow_per_person: round(r.share * r.perPersonM3PerS * largest, 8), outdoor_air_flow_per_zone: round(r.share * r.areaM3PerS * largest, 8),

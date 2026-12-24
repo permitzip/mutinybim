@@ -233,6 +233,55 @@ describe("CO2 and outdoor airflow control", () => {
     expect(refusal({ units: { [UNIT]: { control: "return_co2", lowDifferencePpm: 100, highDifferencePpm: 600, minimumM3PerS: 0.17, maximumM3PerS: 0.19 } } }, withBothEz(model, 1, 0.8))).toMatch(/most outdoor airflow \(403 cfm\) is under what the rooms' floor area needs with warm supply air \(430 cfm\)/);
   });
 
+  describe("rooms with opposite Ez on one air loop", () => {
+    // By floor area the gym needs 308.16 cfm and the office 36, before Ez. Cool/warm Ez: gym 1 / 0.8, office 0.8 / 1.
+    // All cool: 308.16 + 45 = 353.16. All warm: 385.20 + 36 = 421.20. Gym warm and office cool: 385.20 + 45 = 430.20.
+    const opposite = (from: ModelState): ModelState => {
+      const [gym, office] = [withBothEz(from, 1, 0.8), withBothEz(from, 0.8, 1)];
+      return { ...from, elements: Object.fromEntries(Object.entries(from.elements).map(([id, e]) => [id, e.kind === "space" ? ((e.number === "G101" ? gym : office).elements[id] ?? e) : e])) };
+    };
+    // A VAV unit's rooms each have a terminal and a thermostat of their own.
+    const separate = (): ModelState => opposite(retyped((t) => ({ ...t.definition, typeName: "VAV air handler (synthetic)" })));
+    const reset = (cfm: number, extra: Partial<UnitVentilationControlInput> = {}): Partial<VentilationRunOptions> => ({ units: { [UNIT]: { control: "return_co2", lowDifferencePpm: 100, highDifferencePpm: 600, minimumM3PerS: 0.17, maximumM3PerS: cfm * CFM, ...extra } } });
+    const unitOf = (ventilation: Partial<VentilationRunOptions>, from: ModelState) => {
+      const run = compile(ventilation, from);
+      expect(validateEpJsonDocument(run.epJson).errors).toEqual([]);
+      const [unit] = run.ventilation!.units;
+      return { unit: unit!, doc: run.epJson as Doc };
+    };
+
+    it("takes 425 cfm when one thermostat decides for both, and refuses it when each has its own", () => {
+      const shared = unitOf(reset(425), opposite(model)).unit;
+      expect(new Set(shared.rooms.map((r) => r.thermostatZoneName)).size).toBe(1);
+      expect([shared.areaFloorM3PerS, shared.areaFloorWarmM3PerS].map((v) => Math.round((v ?? 0) / CFM))).toEqual([353, 421]);
+      const own = unitOf(reset(431), separate()).unit;
+      expect(new Set(own.rooms.map((r) => r.thermostatZoneName)).size).toBe(2);
+      expect([own.areaFloorM3PerS, own.areaFloorWarmM3PerS]).toEqual([shared.areaFloorM3PerS, shared.areaFloorWarmM3PerS]);
+      expect(refusal(reset(425), separate())).toMatch(/most outdoor airflow \(425 cfm\) is under what the rooms' floor area can need when some thermostats call for heat and others don't \(430 cfm\)/);
+      expect(refusal({ units: { [UNIT]: { control: "occupancy_schedule", maximumM3PerS: 425 * CFM } } }, separate())).toMatch(/can need .*\(430 cfm\)/);
+      expect(refusal(reset(420), opposite(model))).toMatch(/needs with warm supply air \(421 cfm\)/);
+    });
+
+    it("gives the indoor air quality procedure one least airflow that covers every mix of calls", () => {
+      const iaq: Partial<VentilationRunOptions> = { units: { [UNIT]: { control: "iaq_co2", setpointPpm: 1000 } } };
+      expect((unitOf(iaq, opposite(model)).unit.minimumM3PerS ?? 0) / CFM).toBeCloseTo(421.2, 0);
+      expect((unitOf(iaq, separate()).unit.minimumM3PerS ?? 0) / CFM).toBeCloseTo(430.2, 0);
+    });
+
+    it("doesn't take a unit that heats for warm air in every room, and starts each occupancy rate in its thermostat's larger case", () => {
+      const heating = { heatingMinimumM3PerS: 0.17 };
+      expect(unitOf(reset(431, heating), opposite(model)).unit.notes.join(" ")).toMatch(/The heating minimum \(360 cfm\) is under .* 421 cfm/);
+      expect(unitOf(reset(431, heating), separate()).unit.notes.join(" ")).not.toMatch(/The heating minimum/);
+      // Rate × schedule, by floor area: one thermostat starts all warm, 385 + 36. Two start at each one's larger case, 385 + 45.
+      const start = (from: ModelState): number => {
+        const { doc } = unitOf({ units: { [UNIT]: { control: "occupancy_schedule" } } }, from);
+        return Object.entries(doc["DesignSpecification:OutdoorAir"] ?? {}).filter(([n]) => n.startsWith("Ventilation_DSOA")).reduce((a, [, d]) => a + Number(d.outdoor_air_flow_per_zone) * Number(doc["Schedule:Constant"]?.[String(d.outdoor_air_schedule_name)]?.hourly_value ?? 1), 0) / CFM;
+      };
+      expect(start(opposite(model))).toBeCloseTo(421.2, 0);
+      expect(start(separate())).toBeCloseTo(430.2, 0);
+    });
+  });
+
   it("counts a room two units supply once, by the supply air each brings", () => {
     // RTU-G1's gym diffusers are 3 × 550 = 1,650 cfm. RTU-G2 brings 550 more: 75% and 25% of the gym's 20 × 10 + 308 = 508 cfm.
     const shared = steady(withSecondUnit(model, 550), 480);
