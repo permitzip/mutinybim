@@ -314,3 +314,13 @@ it("simulates up to the last moment asked for and no further", () => {
   const until = (maxSeconds: number) => { const { phase, elapsedSeconds } = simulateWalkGame(g, corridor({}), { maxSeconds }); return [phase, Math.round(elapsedSeconds * 1000)]; };
   expect([until(0.05), until(0.099), until(0.1), until(0.25)]).toEqual([["playing", 50], ["playing", 99], ["complete", 100], ["complete", 100]]);
 });
+
+it("walks a round that starts where they stand on an aisle", () => {
+  const g = game({
+    bindings: { places: { near: { level: "floor", x: 0, y: 0 }, far: { level: "floor", x: 0, y: 4000 } }, aisles: [{ level: "floor", points: [{ x: 0, y: 0 }, { x: 0, y: 4000 }] }] },
+    roles: [{ id: "me", name: "Me", start: "near" }, { id: "host", name: "Host", start: "near", npc: true, speedMmPerSec: 1000, does: [{ kind: "patrol", places: ["far"] }] }],
+  });
+  const play = playing(g, corridor({}));
+  for (let i = 0; i < 20; i++) play.step(0.1, on(0));
+  expect(play.npc("host")?.at.y).toBeCloseTo(2000, 3);
+});

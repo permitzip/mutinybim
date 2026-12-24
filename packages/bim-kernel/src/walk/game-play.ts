@@ -1003,6 +1003,8 @@ export class WalkGamePlay {
       doing.route = this.route(from, target, short);
       doing.next = 0;
     }
+    // A route often begins where they stand. That is no reason to call it walked.
+    while (doing.next < doing.route.length && walkDistanceMm(from, doing.route[doing.next] ?? from) === 0) doing.next++;
     const to = doing.route[doing.next];
     if (to) return this.stride(role, from, to, left, () => doing.next++);
     doing.route = null;

@@ -256,7 +256,8 @@ it("keeps a door and a thermostat a game has locked shut under the hand, and say
   try {
     use.setTargets([{ ...fixture, open: jest.fn(() => null) }]);
     use.step(.1);
-    expect(report).toHaveBeenLastCalledWith("Locked · D");
+    // The key still does something here: it says why.
+    expect(report).toHaveBeenLastCalledWith("Locked · D", true);
     key("KeyE");
     use.setTargets([{ ...fixture, kind: "thermostat", point: new THREE.Vector3(0, 1.6, -1) }]);
     key("Equal");
