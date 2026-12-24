@@ -14,6 +14,8 @@ export const WALK_LETTERS = {
   crouch: "C",
   /** Hides and shows the list of keys. */
   help: "H",
+  /** Turns your microphone on and off in a meeting. */
+  microphone: "M",
 } as const;
 
 type Taken = (typeof WALK_LETTERS)[keyof typeof WALK_LETTERS];

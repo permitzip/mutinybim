@@ -107,6 +107,8 @@
       "@permitzip/bim-moves": ["./bim-moves/src/index.ts"],
       "@permitzip/bim-geometry": ["./bim-geometry/src/index.ts"],
       "@permitzip/bim-sync": ["./bim-sync/src/index.ts"],
+      "@permitzip/bim-sync/meetings": ["./bim-sync/src/meetings/protocol.ts"],
+      "@permitzip/bim-meetings/*": ["./bim-meetings/src/*.ts"],
       "@permitzip/bim-sync/lineages": ["./bim-sync/src/lineages/index.ts"],
       "@permitzip/bim-sync/import-land": ["./bim-sync/src/branches/import-land.ts"],
       "@permitzip/bim-formula": ["./bim-formula/src/index.ts"],
