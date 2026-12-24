@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { IFC4_ARCHITECTURE_SCHEMA, IFC_SCHEMA, Ifc4ArchitectureRefusal, exportIfc, exportIfc4Architecture } from "@permitzip/bim-ifc";
-import { buildSheetSceneFor, canonicalJson, compareSheetNumbers, elementValues, externalPlotExpectationSchema, FederationError, payloadDigest, sceneToSvg, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, canonicalJson, compareSheetNumbers, elementValues, FederationError, payloadDigest, sceneToSvg, type ModelState } from "@permitzip/bim-kernel";
 import { compareSharedSiteClashes, RULESETS, type Ruleset } from "@permitzip/bim-lint";
 import { extractErrorLineNumber, loadSolidEngine, renderScriptRequests } from "@permitzip/bim-mcp";
 import { runExample, runScriptThroughCoreTools, type CoreToolRun } from "@permitzip/bim-mcp/examples";
@@ -690,20 +690,6 @@ export async function runModelCommand(argv: readonly string[], io: MutinyIo): Pr
         return await cmdRender(io, parsed, out);
       case "review":
         return await cmdReview(io, parsed, out);
-      case "plot-receipt": {
-        const [file] = parsed.positional, expectation = parsed.named.get("expect");
-        const dest = parsed.named.get("out");
-        if (!file || parsed.positional.length !== 1 || !expectation) throw new UsageError("Use mutiny plot-receipt <author.pdf> --expect <review.json> [--out <receipt.json>].");
-        if (dest && !dest.toLowerCase().endsWith(".json")) throw new UsageError("Write the receipt to a new .json file, separate from the author PDF.");
-        if (dest && await io.readFileIfExists(dest) !== null) throw new Refusal("Choose a new receipt filename. Existing files are not overwritten.");
-        const { drawings } = await import("@permitzip/bim-mcp-packs");
-        const receipt = await drawings.inspectReceivedPlot(await io.readFile(file),
-          externalPlotExpectationSchema.parse(JSON.parse(decode(await io.readFile(expectation)))));
-        const result = JSON.stringify(receipt, null, 2) + "\n";
-        if (dest) await io.writeFile(dest, encode(result));
-        out(receipt, result);
-        return receipt.assessment.status === "matches_selected_controls" ? 0 : 1;
-      }
       case "title-block-review": {
         const [original] = parsed.positional, selection = parsed.named.get("expect");
         if (!original || parsed.positional.length !== 1 || !selection) throw new UsageError("Use mutiny title-block-review <original.pdf> --expect <review.json>.");

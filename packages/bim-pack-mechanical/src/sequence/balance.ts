@@ -2,6 +2,7 @@
 import type { BimElement } from "@permitzip/bim-kernel";
 import { controlName, controlsIndexOf, type ResolvedControlPoint } from "../controls/resolve";
 import { unitNames } from "./aliases";
+import { setpointIn } from "./setpoint-number";
 import { exhaustCfmOf, unitFactsOf, unitPointsOf, type Airflow, type UnitFacts } from "./unit";
 
 /**
@@ -12,7 +13,7 @@ import { exhaustCfmOf, unitFactsOf, unitPointsOf, type Airflow, type UnitFacts }
  * value missing has no numbers for what depends on it.
  *
  * Neutral design balance: relief = outdoor air - exhaust. Transfer and
- * infiltration are not included. Needs licensed review.
+ * infiltration are not included.
  */
 
 type Elements = Readonly<Record<string, BimElement>>;
@@ -42,8 +43,10 @@ const sum = (values: readonly (number | null)[]): number | null => (values.some(
 /** The outdoor airflow CO2 control raises to: the setting's own setpoint, read as CFM. */
 function cfmSetpoint(point: ResolvedControlPoint | undefined): Airflow | null {
   if (!point) return null;
-  const n = Number(point.point.setpoint.replace(/,/g, "").replace(/\s*cfm$/i, "").trim() || Number.NaN);
-  return Number.isFinite(n) && n >= 0 ? { cfm: n } : { cfm: null, reason: `${point.point.name} has no airflow` };
+  const { name, setpoint } = point.point;
+  if (setpoint.trim() === "") return { cfm: null, reason: `${name} has no airflow` };
+  const cfm = setpointIn(setpoint, "CFM");
+  return typeof cfm === "number" ? { cfm } : { cfm: null, reason: `${name} ${cfm}` };
 }
 
 export function airBalanceOf(elements: Elements, unitId: string): AirBalance | null {
