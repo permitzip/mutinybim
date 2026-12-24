@@ -8388,14 +8388,15 @@ const mm = units.mm;
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Placed a forklift to drive while walking, in a small warehouse." },
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["slab"] },
   parameters: {},
   run(ctx) {
-    const wheelGrip = (side: -1 | 1) => ({ kind: "bar", at: [mm(side * 107), mm(277), mm(1180)], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thickness: mm(28) }) as const;
+    const wheelGrip = (side: -1 | 1) => ({ kind: "bar", body: "steering", at: [mm(side * 107), mm(277), mm(1180)], out: [0, -0.45, 0.89], along: [0.71, side * -0.71, 0], thickness: mm(28) }) as const;
     const steel = "architecture.charcoal_metal";
     const truck = parts.part("Forklift", { type: "3 m lift", category: "generic" });
     truck.instanceParam("lift", { label: "Forks raised", kind: "length", min: 0, max: 3000, default: 0 });
     truck.instanceParam("tilt", { label: "Mast tilted back", kind: "angle", min: -4, max: 8, default: 0 });
+    truck.instanceParam("steer", { label: "Steered left", kind: "angle", min: -40, max: 40, default: 0 });
     // The truck. Its front is toward +y.
     truck.box({ length: mm(1080), width: mm(1900), height: mm(480) }, { y: mm(-250), base: mm(150), id: "chassis" });
     truck.box({ length: mm(1040), width: mm(500), height: mm(420) }, { y: mm(-950), base: mm(630), id: "counterweight" });
@@ -8409,7 +8410,7 @@ export default defineScript({
     for (const x of [-480, 480]) {
       for (const y of [-1050, 560]) truck.box({ length: mm(70), width: mm(70), height: mm(1520) }, { x: mm(x), y: mm(y), base: mm(630), material: steel });
       truck.cylinder({ diameter: mm(620), length: mm(200), axis: "x" }, { x: mm(x), y: mm(420), base: mm(0), material: steel });
-      truck.cylinder({ diameter: mm(460), length: mm(180), axis: "x" }, { x: mm(x), y: mm(-880), base: mm(0), material: steel });
+      truck.cylinder({ diameter: mm(460), length: mm(180), axis: "x" }, { x: mm(x), y: mm(-880), base: mm(0), id: x < 0 ? "rear_left" : "rear_right", material: steel });
     }
     truck.box({ length: mm(1080), width: mm(1700), height: mm(60) }, { y: mm(-240), base: mm(2150), id: "guard", material: steel });
     // The mast tilts, the inner rails rise half as far as the carriage, and the forks go with the carriage.
@@ -8421,6 +8422,8 @@ export default defineScript({
     for (const x of [-250, 250]) truck.box({ length: mm(120), width: mm(1070), height: mm(45) }, { x: mm(x), y: mm(1465), base: mm(50), id: x < 0 ? "fork_left" : "fork_right", material: steel });
     truck.mechanism({
       bodies: [
+        { id: "steering", name: "Steering wheel", features: ["steering_wheel", "spoke"] },
+        ...["left", "right"].map((side) => ({ id: `rear_${side}`, name: `Rear wheel, ${side}`, features: [`rear_${side}`] })),
         { id: "mast", name: "Mast", features: ["outer_left", "outer_right"] },
         { id: "inner", name: "Inner rails", features: ["inner_left", "inner_right"] },
         { id: "carriage", name: "Carriage", features: ["carriage"] },
@@ -8428,6 +8431,9 @@ export default defineScript({
         { id: "forks", name: "Forks", features: ["fork_left", "fork_right"] },
       ],
       joints: [
+        // It steers from the back: to go left, the rear wheels point right, and the driver's wheel goes round further than they do.
+        { kind: "revolute", id: "steering", name: "Steering column", parent: "ground", child: "steering", axis: { at: { x: 0, y: 170, z: 0 }, along: "z" }, value: { formula: "1.5 * steer" } },
+        ...[-480, 480].map((x) => ({ kind: "revolute" as const, id: x < 0 ? "steer_left" : "steer_right", name: "Kingpin", parent: "ground", child: x < 0 ? "rear_left" : "rear_right", axis: { at: { x, y: -880, z: 230 }, along: "z" as const }, value: { formula: "-steer" } })),
         { kind: "revolute", id: "tilt", name: "Tilt cylinders", parent: "ground", child: "mast", axis: { at: { x: 0, y: 700, z: 300 }, along: "x" }, value: { param: "tilt" } },
         { kind: "prismatic", id: "inner_lift", name: "Inner lift", parent: "mast", child: "inner", axis: { at: { x: 0, y: 800, z: 0 }, along: "z" }, value: { formula: "lift / 2" } },
         { kind: "prismatic", id: "carriage_lift", name: "Carriage lift", parent: "mast", child: "carriage", axis: { at: { x: 0, y: 800, z: 0 }, along: "z" }, value: { param: "lift" } },
@@ -8436,9 +8442,9 @@ export default defineScript({
       closures: [],
     });
     truck.drive({
-      name: "Forklift", seat: { y: mm(-400), z: mm(930) }, topSpeed: mm(6000), acceleration: mm(3000), turnDegPerSec: 95,
+      name: "Forklift", seat: { y: mm(-400), z: mm(930) }, topSpeed: mm(6000), acceleration: mm(3000), turnDegPerSec: 95, steered: "steer",
       controls: [{ name: "Forks", param: "lift", perSecond: mm(700) }, { name: "Mast", param: "tilt", perSecond: 8 }],
-      // The driver's hands stay on the far side of the wheel until they get off.
+      // The driver's hands go round with the wheel, because their grips name its body, until they get off.
       grips: { left: wheelGrip(-1), right: wheelGrip(1) },
     });
 
@@ -8460,14 +8466,17 @@ export default defineScript({
       ],
     });
     const level = building.level(ctx, { name: "Warehouse", elevation: mm(0) });
-    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    // East of the floors already here, so the warehouse never lands in a building. In an empty model it starts at the origin.
+    const beside = ctx.model.ofKind("slab").filter(({ outline }) => outline.some(({ y }) => y > 0) && outline.some(({ y }) => y < 16000));
+    const east = Math.max(0, ...beside.flatMap(({ outline }) => outline.map(({ x }) => x + 5000)));
+    const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
     building.floor(ctx, { level, points: [at(0, 0), at(26000, 0), at(26000, 16000), at(0, 16000)], thickness: mm(150) });
     equipment.place(ctx, { level, type: "example.forklift", mark: "FL-1", at: at(3000, 3000), rotationDeg: -90 });
     // Two rows with a 4 m aisle round each, so there is a lap to drive.
     for (const [row, y] of [5600, 10400].entries()) {
       for (let bay = 0; bay < 5; bay++) equipment.place(ctx, { level, type: "example.rack-bay", mark: `R-${row + 1}${bay + 1}`, at: at(6700 + 2800 * bay, y) });
     }
-    for (const [n, [x, y]] of [[3000, 13000], [22500, 8000], [13000, 8000]].entries()) equipment.place(ctx, { level, type: "example.loaded-pallet", mark: `P-${n + 1}`, at: at(x, y) });
+    for (const [n, [x, y]] of ([[3000, 13000], [22500, 8000], [13000, 8000]] as const).entries()) equipment.place(ctx, { level, type: "example.loaded-pallet", mark: `P-${n + 1}`, at: at(x, y) });
     ctx.label("Place a forklift to drive in a small warehouse: press W in 3D, walk up to it and press E");
   },
 });
@@ -8496,7 +8505,8 @@ Run it: `npm run example -- site-vehicles`, or paste it to an assistant connecte
  * scissor lift 72 x 32 in, a crew-cab pickup 5.9 m long with a 5.5 ft bed, and a
  * 6 x 8 ft leveler with a 16 in lip on a 48 in dock.
  *
- * Every part stands on z = 0, the lift, the pickup and the dock facing +x. Run it:
+ * The yard goes 5 m east of the floors already beside it. Every part stands on
+ * z = 0, the lift, the pickup and the dock facing +x. Run it:
  * `npm run example -- site-vehicles`. Then press W in 3D, walk up to the lift
  * and press E. W A S D drives; R F raise it and T G roll its deck out. E gets
  * off: on the mezzanine when you are level with it, else on the platform. In the
@@ -8969,14 +8979,14 @@ function pickup(): PartBuilder {
     slab("front", "#7fb2d6", soft([268, 1238, 492, 1308], 20), 2346, 2351),
     ...row([block(STEEL, [2640, 310, 600], [20, 70, 110])], "y", 2, 130),
   ]);
-  // The wheel turns on a column that leans, so the lean is a body of its own. It goes round twice as far as the front
-  // wheels do: hands that hold it could not follow much more.
+  // The wheel turns on a column that leans, so the lean is a body of its own. It goes round half as far again as
+  // the front wheels do, 45 degrees each way. Past 50, the lower hand would have to let go and turn over.
   const [WX, WY, WZ, LEAN] = [2230, 380, 1195, 24];
   hang("column", "Steering column", "ground", near(() => [rod(TRIM, "x", [WX + 110, WY, WZ], 70, 190)]), "y", [WX, WY, WZ], `${LEAN}`);
   hang("steering_wheel", "Steering wheel", "column", near(() => [
     slab("front", TRIM, band(WY, WZ, 160, 188, 0.2, 359.8, 28), WX - 13, WX + 13), panel("front", TRIM, [[WX - 26, soft([WY - 60, WZ - 45, WY + 60, WZ + 45], 26, 8)], [WX + 20, soft([WY - 60, WZ - 45, WY + 60, WZ + 45], 26)]]),
     block(TRIM, [WX, WY, WZ - 14], [14, 330, 30]), block(TRIM, [WX, WY, WZ - 170], [14, 34, 150]),
-  ]), "x", [WX, WY, WZ], "-2 * steer");
+  ]), "x", [WX, WY, WZ], "-1.5 * steer");
 
   const spoke = (x: number): Outline => [[x - 34, R + 52], [x + 34, R + 52], [x + 50, R + 248], [x + 14, R + 248], [x, R + 150], [x - 14, R + 248], [x - 50, R + 248]];
   const wheel = (x: number) => {
@@ -9007,11 +9017,10 @@ function pickup(): PartBuilder {
     box(-1092, -862, 586, 862), soft([780, -806, 2220, 806], 90), [[2700, -935], [2212, -775], [2212, 775], [2700, 935]], [[2790, -860], [4420, -860], [4560, -640], [4560, 640], [4420, 860], [2790, 860]], ...twice(2532, 1060, 2628, 1240), ...twice(-496, 625, 496, 862),
   ]);
   done();
-  /** One side of the steering wheel, a little above its middle, where the lean of the column puts it. */
+  /** One side of the steering wheel, a little above its middle, as it is drawn: the column leans it, and it takes the hand round. */
   const rim = (side: 1 | -1) => {
-    const up = 20 / DEG, half = 174, lean = Math.sin(LEAN / DEG), flat = Math.cos(LEAN / DEG);
-    const [high, rise] = [Math.sin(up) * half, Math.cos(up)];
-    return { kind: "bar", at: [mm(WX + high * lean), mm(WY + side * rise * half), mm(WZ + high * flat)], out: [-flat, 0, lean], along: [rise * lean, -side * Math.sin(up), rise * flat], thickness: mm(27) } as const;
+    const [rise, across] = [Math.sin(25 / DEG), Math.cos(25 / DEG)];
+    return { kind: "bar", body: "steering_wheel", at: [mm(WX), mm(WY + side * across * 174), mm(WZ + rise * 174)], out: [-1, 0, 0], along: [0, -side * rise, across], thickness: mm(27) } as const;
   };
   return b.drive({
     name: "Pickup truck", seat: { x: mm(1720), y: mm(380), z: mm(872) }, forwardDeg: 0, topSpeed: mm(11_000), acceleration: mm(3500), turnDegPerSec: 32, rolled: "rolled", steered: "steer",
@@ -9023,13 +9032,16 @@ function pickup(): PartBuilder {
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Placed a scissor lift and a pickup truck to drive, a mezzanine the lift reaches, two buttons that call it and a loading dock with a leveler." },
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["slab"] },
   parameters: {},
   run(ctx) {
     const types = { lift: scissorLift(), mezzanine: mezzanine(), button: callButton(), dock: dock(), truck: pickup() };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.site-${name}`, definition: part.build() })) });
     const level = building.level(ctx, { name: "Yard", elevation: mm(0) });
-    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    // East of the floors already here, so the yard never lands in a building. In an empty model it starts at the origin.
+    const beside = ctx.model.ofKind("slab").filter(({ outline }) => outline.some(({ y }) => y > 0) && outline.some(({ y }) => y < 12000));
+    const east = Math.max(0, ...beside.flatMap(({ outline }) => outline.map(({ x }) => x + 5000)));
+    const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
     building.floor(ctx, { level, points: [at(0, 0), at(16000, 0), at(16000, 12000), at(0, 12000)], thickness: mm(150) });
     const place = (type: keyof typeof types, mark: string, x: number, y: number, more: { readonly values?: Record<string, string>; readonly height?: ReturnType<typeof mm> } = {}) =>
       equipment.place(ctx, { level, type: `example.site-${type}`, mark, at: at(x, y), ...more });

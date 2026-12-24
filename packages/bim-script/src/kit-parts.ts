@@ -1150,6 +1150,12 @@ export interface PartGripQuery {
 
 const PART_GRIP_QUERY = knownOptionKeys<PartGripQuery>({ interaction: true, eye: true, facing: true, from: true, turn: true });
 
+/** What one of a driver's hands holds. */
+export interface DriveGripSpec extends PartGripSpec {
+  /** The moving body it is on, by id: the hand goes round with a wheel and over with a lever. Default: the body the seat is on. */
+  readonly body?: string;
+}
+
 /** How a person drives a part while walking (`PartBuilder.drive`). */
 export interface PartDriveSpec {
   /** What they get on, as the prompt names it: "Forklift". */
@@ -1181,8 +1187,8 @@ export interface PartDriveSpec {
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
   }[];
-  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn. They go with the body the seat is on. */
-  readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn (every joint at 0). Hands turn with a wheel when its joint follows `steered` and each grip's `body` names it. */
+  readonly grips?: { readonly left?: DriveGripSpec; readonly right?: DriveGripSpec };
   /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. The driver sees exactly the ground covered; anyone watching sees an estimate, worked out from where the part was and is. */
   readonly rolled?: string;
   /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
@@ -1196,11 +1202,12 @@ function fixedMm(value: Length, what: string): number {
 }
 
 /** A driver's grip, whose sizes can't follow a parameter. */
-function heldGrip({ at: [x, y, z], thickness, ...grip }: PartGripSpec) {
+function heldGrip({ at: [x, y, z], thickness, body, ...grip }: DriveGripSpec) {
   const { kind, out, along, free } = gripOf({ ...grip, at: [x, y, z] });
   return {
     kind, at: [fixedMm(x, "A grip's x"), fixedMm(y, "A grip's y"), fixedMm(z, "A grip's z")] satisfies [number, number, number], out,
     ...(along ? { along } : {}), ...(free ? { free } : {}), ...(thickness !== undefined ? { thicknessMm: fixedMm(thickness, "A grip's thickness") } : {}),
+    ...(body !== undefined ? { body } : {}),
   };
 }
 

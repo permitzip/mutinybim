@@ -8,9 +8,10 @@
  */
 import { join } from "node:path";
 import { showcaseVehicleType } from "@permitzip/bim-first-party/seed";
-import { driveControls, driveFollowers, driveOf, driveSeat, partDrawnMeshes, partPoser, partTypeDefinitionSchema, partTypeIssues, playInteractions, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import { asElementId, driveControls, driveFollowers, driveOf, driveSeat, elementsOfKind, partDrawnMeshes, partPoser, partTypeDefinitionSchema, partTypeIssues, playInteractions, type ModelState, type ParamValue, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import forklift from "../examples/drivable-forklift";
 import example from "../examples/site-vehicles";
-import { madeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
+import { commandsOf, madeBy, modelMadeBy, modelOf, must, plain, record, writeRecording } from "./support/record-part";
 
 const RECORDING = join(__dirname, "../../bim-first-party/src/seed/showcase-site-vehicles.recorded.ts");
 const NAMES = ["lift", "mezzanine", "button", "dock", "truck"] as const;
@@ -106,6 +107,38 @@ it.each(MOVING)("the %s holds together and stays on the floor through all its tr
     expect([values, lowest > -1 && lowest < 1 ? "on the floor" : lowest]).toEqual([values, "on the floor"]);
     const apart = carriers.filter(({ child, by }) => !by.some((id) => touch(must(boxes.get(id), id), must(boxes.get(child), child)))).map(({ child }) => child);
     expect([values, apart]).toEqual([values, []]);
+  }
+}, 60_000);
+
+it.each([["site vehicles", example, 16_000], ["forklift", forklift, 26_000]] as const)("the %s example starts at the origin, and lands clear of the floors already there", async (_, script, wide) => {
+  const there = await modelMadeBy(script);
+  const floor = must(elementsOfKind(there.elements, "slab")[0], "floor");
+  expect([Math.min(...floor.outline.map(({ x }) => x)), Math.max(...floor.outline.map(({ x }) => x))]).toEqual([0, wide]);
+  // One far off to the north is not in its way.
+  const far = { ...floor, id: asElementId("far"), outline: floor.outline.map(({ x, y }) => ({ x: x + 500_000, y: y + 100_000 })) };
+  const westmost = async (model?: ModelState) => Math.min(...(await commandsOf(script, model)).flatMap((command) => (command.type === "place_part" ? [command.position.x] : [])));
+  expect(await westmost({ ...there, elements: { ...there.elements, far } }) - await westmost()).toBe(wide + 5000);
+}, 60_000);
+
+it("keeps the pickup driver's hands on the rim of the wheel, each on its own side and neither so low it would turn over", () => {
+  const definition = madeOf("truck");
+  const drive = must(driveOf(definition), "drive");
+  const { left, right } = must(drive.grips, "grips");
+  const pose = must(partPoser(definition), "poser");
+  const at = (steer: number, grip: typeof left) => {
+    const { at: [x, y, z], body } = must(grip, "grip");
+    return driveSeat({ ...drive, seat: { x, y, z }, ...(body ? { seatBody: body } : {}) }, must(pose({ steer }), "pose"));
+  };
+  const [l, r] = [at(0, left), at(0, right)];
+  for (const steer of [-30, -15, 0, 15, 30]) {
+    const [a, b] = [at(steer, left), at(steer, right)];
+    // The middle of the wheel is where its column puts it.
+    for (const hand of [a, b]) expect(Math.hypot(hand.x - 2230, hand.y - 380, hand.z - 1195)).toBeCloseTo(174, 1);
+    expect([steer, a.y > 380, b.y < 380]).toEqual([steer, true, true]);
+    // A left turn takes the left hand down and the right hand up.
+    if (steer !== 0) expect([steer, Math.sign(l.z - a.z), Math.sign(b.z - r.z)]).toEqual([steer, Math.sign(steer), Math.sign(steer)]);
+    // Past 50 degrees round, the viewer's hand has to turn over to hold it from outside: 25 up at the start, 45 round, so 20 down.
+    expect(Math.min(a.z, b.z)).toBeGreaterThan(1195 - 174 * Math.sin(Math.PI / 7.2));
   }
 }, 60_000);
 

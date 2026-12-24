@@ -86,17 +86,28 @@ export function record(definition: PartTypeDefinition): RecordedPart {
   return { familyName, typeName, instanceParams, ...(behaviors ? { behaviors } : {}), ...(interactions ? { interactions } : {}), solids, ...(fine.length > 0 ? { fine } : {}), ...(near.length > 0 ? { near } : {}), ...(planSymbols.length > 0 ? { planSymbols } : {}), bodies: model.bodies.map(({ id, name, features }) => ({ id, name, solids: features.map(number) })), joints: model.joints, ...(model.closures.length > 0 ? { closures: model.closures } : {}) };
 }
 
-/** The part types an example saves, by id, with the geometry engine on. */
-export async function madeBy(example: Parameters<typeof runScript>[0], ids: readonly string[]): Promise<PartTypeDefinition[]> {
-  setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
-  const empty: ModelState = { modelId: "recording", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
-  const out = await runScript(example, { slice: sliceModel(empty, example.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "recording" });
+const EMPTY: ModelState = { modelId: "recording", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+
+/** What an example would do to a model, command by command. */
+export async function commandsOf(example: Parameters<typeof runScript>[0], model: ModelState = EMPTY): Promise<readonly Command[]> {
+  const out = await runScript(example, { slice: sliceModel(model, example.manifest.reads, [], SERVER_FEATURES), values: {}, scriptHash: "recording" });
   if (out.kind !== "edits") throw new Error(JSON.stringify(out));
-  const model = out.batches.flatMap((b) => ("commands" in b ? (b.commands as readonly Command[]) : [b as unknown as Command])).reduce((at, command) => {
+  return out.batches.flatMap((b) => ("commands" in b ? (b.commands as readonly Command[]) : [b as unknown as Command]));
+}
+
+/** An empty model with an example run in it, with the geometry engine on. */
+export async function modelMadeBy(example: Parameters<typeof runScript>[0]): Promise<ModelState> {
+  setPartMeshProvider(new MeshCache(await nodeManifoldEngine()));
+  return (await commandsOf(example)).reduce((at, command) => {
     const result = withUpgradePolicy(() => true, () => executeCommand(at, command));
     if (!result.ok) throw new Error(`${command.type}: ${result.error.message}`);
     return result.model;
-  }, empty);
+  }, EMPTY);
+}
+
+/** The part types an example saves, by id. */
+export async function madeBy(example: Parameters<typeof runScript>[0], ids: readonly string[]): Promise<PartTypeDefinition[]> {
+  const model = await modelMadeBy(example);
   return ids.map((id) => {
     const type = model.elements[id];
     if (type?.kind !== "part_type") throw new Error(`the example saved no ${id}`);

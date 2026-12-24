@@ -22,7 +22,7 @@ const walkStateSchema = z.object({
   /**
    * A part to drive: where it is, measured from where the model has it, the
    * floor its driver has under it there, and its controls. Its `value` is 1 while the sender is at the wheel, else 0.
-   * The hub lets one walker at a time be there (walk-drivers.ts).
+   * The hub lets one walker at a time be there (walk-leases.ts).
    */
   drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional() }).optional(),
 });
@@ -68,6 +68,24 @@ const walkPointSchema = z.object({
 });
 export type WalkPoint = z.infer<typeof walkPointSchema>;
 
+/** The most one update of a round may take, and the most someone who doesn't run it may say about it. */
+export const MAX_WALK_ROUND_CHARS = 32 * 1024;
+export const MAX_WALK_ROUND_ASK_CHARS = 2 * 1024;
+/**
+ * A round that everyone in the walk is in: a saved game being played. The
+ * server hands out who runs it, one person at a time (walk-leases.ts), and
+ * passes on what only they say as `runs`. What is `said` is between the pages:
+ * the server never reads it.
+ */
+const walkRoundSchema = z.object({
+  /** What is being played: the saved view's id. */
+  id: z.string().min(1).max(200),
+  /** The sender runs it, or asks to. Without it, the one who had it lets go. */
+  runs: z.literal(true).optional(),
+  said: z.string().max(MAX_WALK_ROUND_CHARS),
+}).refine((r) => r.runs || r.said.length <= MAX_WALK_ROUND_ASK_CHARS);
+export type WalkRoundMessage = z.infer<typeof walkRoundSchema>;
+
 /** Ephemeral activity: never persisted, never a model edit. */
 export const presenceSchema = z.object({
   actor: actorSchema,
@@ -85,6 +103,8 @@ export const presenceSchema = z.object({
       action: walkInteractionSchema.optional(),
       /** "Look at this", sent once. An older server or page drops it and shows nothing. */
       point: walkPointSchema.optional().catch(undefined),
+      /** One that is too long or can't be read costs the round's update, never the position. */
+      round: walkRoundSchema.optional().catch(undefined),
       /** Where everything used so far stands, sent when someone joins. A driver sends the one thing they drive each time. */
       states: z.array(walkStateSchema).max(MAX_WALK_STATES).optional(),
     }).optional() }),
