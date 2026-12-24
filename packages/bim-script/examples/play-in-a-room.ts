@@ -79,17 +79,20 @@ export default defineScript({
       intro: "Follow the caretaker, or go and see what is in the chest.",
       level,
       parts: { door, toys },
-      places: { desk: at(1000, 3000), window: at(6800, 1200), byChest: { ...at(6800, 4300), radius: mm(1200) }, doorway: { ...at(4000, 3000), radius: mm(1300) } },
+      places: { desk: at(1000, 3000), window: at(6800, 1200), stop: at(6800, 4300), byChest: { part: "toys", ...at(0, 0), radius: mm(1200) }, doorway: { ...at(4000, 3000), radius: mm(1300) } },
       roles: [
         { id: "you", name: "Visitor", start: at(1200, 1200), many: 8 },
         { id: "caretaker", name: "Caretaker", start: "desk", npc: true, avatar: "example.caretaker", does: [
-          { kind: "patrol", places: ["window", "byChest"] }, { kind: "say", text: "All in order" }, { kind: "wait", seconds: 4 }, { kind: "patrol", places: ["desk"] },
+          { kind: "patrol", places: ["window", "stop"] }, { kind: "say", text: "All in order" }, { kind: "wait", seconds: 4 }, { kind: "patrol", places: ["desk"] },
         ] },
       ],
+      // One person leaving must not shut the lid on someone still there. Count the caretaker too.
+      counters: [{ id: "nearby" }],
       rules: [
         { id: "door-opens", when: { kind: "enter", place: "doorway" }, do: { kind: "set", part: "door", interaction: "door", state: "Open" } },
-        { id: "chest-opens", when: { kind: "enter", place: "byChest" }, do: [{ kind: "set", part: "toys", interaction: "lid", state: "Open" }, { kind: "sound", sound: "chime", place: "byChest" }] },
-        { id: "chest-shuts", when: { kind: "leave", place: "byChest" }, do: { kind: "set", part: "toys", interaction: "lid", state: "Shut" } },
+        { id: "chest-opens", when: { kind: "enter", place: "byChest" }, do: [{ kind: "count", counter: "nearby", by: 1 }, { kind: "set", part: "toys", interaction: "lid", state: "Open" }, { kind: "sound", sound: "chime", place: "byChest" }] },
+        { id: "step-away", when: { kind: "leave", place: "byChest" }, do: { kind: "count", counter: "nearby", by: -1 } },
+        { id: "chest-shuts", when: { kind: "counter", counter: "nearby", atMost: 0 }, do: { kind: "set", part: "toys", interaction: "lid", state: "Shut" } },
       ],
       // Through the door, not through the wall.
       aisles: [[at(1000, 3000), at(6800, 3000)], [at(6800, 1200), at(6800, 4300)]],
