@@ -34,6 +34,7 @@ export * from "./solver/native-design-day";
 export * from "./solver/analytical-design-day";
 export * from "./solver/room-airflow";
 export * from "./solver/unit-peak";
+export { COOLING_HOURS_SOURCE, COOLING_HOURS_SOURCE_ID } from "./charts/cooling-hours";
 export * from "./load-record";
 export * from "./saved-loads";
 export * from "./writeback";

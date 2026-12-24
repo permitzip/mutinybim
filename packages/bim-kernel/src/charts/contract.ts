@@ -39,6 +39,8 @@ export interface ChartRows {
   readonly columns: readonly ChartColumn[];
   /** The element behind each row, for selecting it from the chart. Absent: none. */
   readonly elementIds?: readonly (string | null)[];
+  /** What the numbers rest on, printed under the chart ("Quick estimate, not EnergyPlus"). */
+  readonly notes?: readonly string[];
 }
 
 /**
