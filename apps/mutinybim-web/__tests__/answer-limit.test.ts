@@ -46,7 +46,10 @@ const read = (url: string, limit: number) => withinLimit(limit, async (signal) =
 
 describe("the limit on another service's answer", () => {
   it("reads an answer that came in time, even when other work held the loop past the limit", async () => {
+    asked.length = 0;
     await read("/", 5000);
+    // Its answer can get here before the service's note that it was asked.
+    while (asked.length < 1) await new Promise((resolve) => setTimeout(resolve, 10));
     asked.length = 0;
     const answer = read("/", 1000);
     // The request leaves, and the answer comes back while the loop is held.
