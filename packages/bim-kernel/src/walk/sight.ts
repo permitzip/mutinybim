@@ -58,6 +58,11 @@ export class WalkSight {
     this.open.clear();
   }
 
+  /** Whatever stood open in the model as it was before someone changed it still does. */
+  goOnFrom(was: WalkSight): void {
+    for (const id of was.open.keys()) this.moved(id, 1);
+  }
+
   /** Make the index now, so the first look isn't a slow frame. It is made once per model and shared. */
   prepare(): void {
     spatialOcclusionOf({ elements: this.elements });

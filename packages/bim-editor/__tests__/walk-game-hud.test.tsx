@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { bindWalkGame, WalkGamePlay, type WalkGame } from '@permitzip/bim-kernel'
 import { MutinyThemeProvider, mutinyDarkTheme, mutinyDefaultTheme } from '@permitzip/bim-ui'
 import type { ModelViewer3D, WalkGameView } from '@permitzip/bim-viewer-3d'
-import { clockText, walkedText, WalkGameHud } from '../src/editor/WalkGameHud'
+import { clockText, walkedText, WalkGameHud, WalkGames } from '../src/editor/WalkGameHud'
 
 const at = (x: number) => ({ x, y: 0, z: 0 })
 const start = (x: number) => ({ x, y: 0 })
@@ -25,20 +25,25 @@ const game: WalkGame = {
 }
 
 /** The viewer's half, on the kernel's own rules: the chef stands where the test says. */
-function playing(missing: readonly string[] = [], said: WalkGameView['said'] = []) {
+function playing(missing: readonly string[] = [], said: WalkGameView['said'] = [], together: Partial<WalkGameView> = {}) {
   let report: (view: WalkGameView | null) => void = () => {}
   let play: WalkGamePlay | null = null
   let role: string | null = null
-  const show = () => play && report({ status: play.status(), role, lastPenalty: play.status().penalties[0]?.times ? { label: 'Crossed the line', points: 3 } : null, said })
+  const show = () => play && report({ status: play.status(), role, lastPenalty: play.status().penalties[0]?.times ? { label: 'Crossed the line', points: 3 } : null, said, seat: role, others: 0, waits: false, ...together })
   const begin = jest.fn((as: string | null) => {
     role = as
     play = new WalkGamePlay(game, bindWalkGame(game, {}), { people: as === null ? [] : [as] })
     show()
   })
   const dispose = jest.fn()
-  const viewer = { startWalkGame: (_game: WalkGame, to: typeof report) => { report = to; return { missing, begin, end: () => report(null), dispose } } }
+  const gentle = jest.fn()
+  const change = jest.fn((_game: WalkGame): readonly string[] => ['part "ghost"'])
+  const end = jest.fn(() => { if (!together.others) report(null) })
+  const played: { tell: ((id: string) => void) | null } = { tell: null }
+  const startWalkGame = jest.fn((_game: WalkGame, to: typeof report, _id?: string) => { report = to; return { missing, begin, gentle, end, change, dispose } })
+  const viewer = { startWalkGame, onWalkRound: (tell: (id: string) => void) => { played.tell = tell; return () => { played.tell = null } } }
   const step = (seconds: number, x: number) => act(() => { play?.step(seconds, new Map([['chef', at(x)]])); show() })
-  return { viewer: viewer as unknown as ModelViewer3D, begin, dispose, step }
+  return { viewer: viewer as unknown as ModelViewer3D, begin, gentle, end, change, dispose, step, startWalkGame, played }
 }
 
 const hud = (viewer: ModelViewer3D, theme = mutinyDefaultTheme, played = game) => render(
@@ -59,7 +64,7 @@ it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('plays a rol
   // Nobody can take a role only an NPC plays.
   expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Play Chef', 'Play Server', 'Watch'])
   fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
-  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: false })
+  expect(begin).toHaveBeenLastCalledWith('chef')
   expect(screen.getByText('You are the Chef · 0 of 2 done')).toBeTruthy()
   expect(within(screen.getByRole('list', { name: 'To do now' })).getAllByRole('listitem').map((i) => i.textContent)).toEqual(['Heat the pan'])
   expect(screen.getByRole('timer').textContent).toBe('1:30')
@@ -86,13 +91,66 @@ it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('plays a rol
   ])
   fireEvent.click(screen.getByRole('button', { name: 'Play again' }))
   expect(begin).toHaveBeenCalledTimes(2)
-  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: false })
+  expect(begin).toHaveBeenLastCalledWith('chef')
   fireEvent.click(screen.getByRole('button', { name: 'Stop game' }))
   fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
-  expect(begin).toHaveBeenLastCalledWith(null, { gentle: false })
+  expect(begin).toHaveBeenLastCalledWith(null)
   expect(screen.getByText('Watching everyone · 0 of 3 done')).toBeTruthy()
   unmount()
   expect(dispose).toHaveBeenCalledTimes(1)
+})
+
+it('goes on with the round when someone changes the game', () => {
+  const { viewer, begin, change, dispose, startWalkGame } = playing()
+  const shown = (now: WalkGame) => <MutinyThemeProvider theme={mutinyDefaultTheme}><WalkGameHud viewer={viewer} game={now} viewId="dinner" units="metric" /></MutinyThemeProvider>
+  const { rerender } = render(shown(game))
+  fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
+  const next = { ...game, title: 'Dinner with a ghost' }
+  rerender(shown(next))
+  expect(change).toHaveBeenCalledWith(next)
+  expect([startWalkGame.mock.calls.length, begin.mock.calls.length, dispose.mock.calls.length]).toEqual([1, 1, 0])
+  expect(screen.getByTestId('walk-game-playing')).toBeTruthy()
+})
+
+it('says who else is in the round, and lets someone sit out and come back in', () => {
+  const inIt = playing([], [], { others: 1 })
+  hud(inIt.viewer)
+  fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
+  expect(screen.getByTestId('walk-game-others').textContent).toBe('1 other person is in this round')
+  fireEvent.click(screen.getByRole('button', { name: 'Sit out' }))
+  expect(inIt.end).toHaveBeenCalledTimes(1)
+  act(() => inIt.begin(null))
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }))
+  expect(inIt.begin).toHaveBeenLastCalledWith('chef')
+  // Over: choosing another role leaves the others' result alone.
+  inIt.step(90, 0)
+  fireEvent.click(screen.getByRole('button', { name: 'Change role' }))
+  expect(inIt.end).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Play Server' }))
+  expect(inIt.begin).toHaveBeenLastCalledWith('server')
+  expect(screen.getByTestId('walk-game-playing')).toBeTruthy()
+})
+
+it('says so when every role is taken', () => {
+  const full = playing([], [], { others: 4, waits: true })
+  hud(full.viewer)
+  fireEvent.click(screen.getByRole('button', { name: 'Watch' }))
+  expect(screen.getByText('4 other people are in this round')).toBeTruthy()
+  expect(screen.getByText('Every role is taken. You play as soon as one is free.')).toBeTruthy()
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Sit out'])
+})
+
+it('joins the game others in the walk play, whichever view someone walked in from', () => {
+  const { viewer, startWalkGame, played } = playing()
+  const views = [{ id: 'plan', viewType: 'floor_plan' }, { id: 'dinner', viewType: 'three_d', props: { walkGame: game } }]
+  const { container } = render(<MutinyThemeProvider theme={mutinyDefaultTheme}><WalkGames viewer={viewer} view={null} views={views} units="metric" /></MutinyThemeProvider>)
+  expect(startWalkGame).not.toHaveBeenCalled()
+  act(() => played.tell?.('gone'))
+  expect(container.querySelector('[data-testid]')).toBeNull()
+  act(() => played.tell?.('dinner'))
+  expect(startWalkGame).toHaveBeenCalledWith(game, expect.any(Function), 'dinner')
+  act(() => played.tell?.('dinner'))
+  expect(startWalkGame).toHaveBeenCalledTimes(1)
 })
 
 it('names what a game lacks before it starts', () => {
@@ -119,18 +177,24 @@ it('prints times and distances short', () => {
 const spooky: WalkGame = { ...game, rules: [{ id: 'dark', when: [{ kind: 'begin' }], do: [{ kind: 'look', atmosphere: { darkness: 0.9 } }] }] }
 
 it.each([['light', mutinyDefaultTheme], ['dark', mutinyDarkTheme]])('offers a gentle game where one can startle (%s)', (_name, theme) => {
-  const { viewer, begin } = playing()
+  const { viewer, gentle } = playing()
   hud(viewer, theme, spooky)
+  expect(gentle).toHaveBeenLastCalledWith(false)
   fireEvent.click(screen.getByRole('switch', { name: 'Gentle: soft sounds, no sudden surprises' }))
+  expect(gentle).toHaveBeenLastCalledWith(true)
+  // Someone who comes into a round already on gets a role without this card, so they can still choose while they play.
   fireEvent.click(screen.getByRole('button', { name: 'Play Chef' }))
-  expect(begin).toHaveBeenLastCalledWith('chef', { gentle: true })
+  fireEvent.click(screen.getByRole('switch', { name: 'Gentle: soft sounds, no sudden surprises' }))
+  expect(gentle).toHaveBeenLastCalledWith(false)
 })
 
 it('is gentle from the start for whoever asks for less motion, and never asks where nothing startles', () => {
   const before = window.matchMedia
   window.matchMedia = ((query: string) => ({ matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
   try {
-    const { unmount } = hud(playing().viewer, mutinyDefaultTheme, spooky)
+    const { viewer, gentle } = playing()
+    const { unmount } = hud(viewer, mutinyDefaultTheme, spooky)
+    expect(gentle).toHaveBeenLastCalledWith(true)
     expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true')
     unmount()
     hud(playing().viewer)

@@ -94,7 +94,12 @@ export type GameIf =
   | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
   /** `role` is `within` this of the role `other` now (default 1.2 m). */
   | { readonly kind: "near"; readonly other: string; readonly role?: string; readonly within?: Measure; readonly sees?: boolean; readonly not?: boolean }
-  /** Whoever plays asked for a gentle game: nothing sudden, loud or flashing. */
+  /**
+   * For people who asked for a gentle game: nothing sudden, loud or flashing.
+   * Everyone plays the same round and each chooses for themselves, so a rule
+   * that asks this may only `say`, `sound`, `look`, or `move` an NPC that
+   * starts away, and only those it is for see and hear it.
+   */
   | { readonly kind: "gentle"; readonly not?: boolean }
   | GameAddedWord;
 
@@ -165,6 +170,8 @@ export interface GameRoleSpec {
   readonly speedPerSecond?: Measure;
   /** Never played by a person. */
   readonly npc?: boolean;
+  /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
+  readonly many?: number;
   readonly does?: readonly GameActivity[];
   /** Whom its NPC goes after. What happens when it reaches them is a rule's to say: `{ kind: "near", other: <this role>, sees: true }`. */
   readonly chases?: GameChaseSpec;
@@ -178,6 +185,8 @@ export interface GameItemSpec {
   readonly name?: string;
   /** Where people stand to pick it up. Default: at the part. */
   readonly at?: GameAt;
+  /** While one person carries it, everyone counts as holding it. */
+  readonly team?: boolean;
 }
 
 export interface GameStepSpec {
@@ -245,6 +254,8 @@ export interface GameCounterSpec {
   /** Shown while playing. Default: kept quiet. */
   readonly label?: string;
   readonly start?: number;
+  /** Each person has their own. Default: one for everybody. */
+  readonly each?: boolean;
 }
 /** When any of `when` happens and all of `if` hold, do each of `do` in order. */
 export interface GameRuleSpec {
@@ -279,6 +290,8 @@ export interface GameSpec {
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
   readonly counters?: readonly GameCounterSpec[];
+  /** Each person has a score of their own. Default: one score for everybody. */
+  readonly scoreEach?: boolean;
   readonly roles: readonly GameRoleSpec[];
   readonly items?: readonly GameItemSpec[];
   /** When all are done the game is won. */
@@ -318,17 +331,17 @@ export interface GameInfo {
 
 const GAME_OPTIONS = knownOptionKeys<GameSpec>({
   id: true, name: true, title: true, intro: true, level: true, parts: true, places: true, timeLimitSeconds: true, ordered: true,
-  pointsPerSecondLeft: true, counters: true, roles: true, items: true, objectives: true, penalties: true, locks: true, hides: true, rules: true, aisles: true,
+  pointsPerSecondLeft: true, counters: true, scoreEach: true, roles: true, items: true, objectives: true, penalties: true, locks: true, hides: true, rules: true, aisles: true,
 });
 const REUSE_OPTIONS = knownOptionKeys<GameReuseSpec>({ id: true, name: true, game: true, levels: true, parts: true, places: true });
-const ROLE_OPTIONS = knownOptionKeys<GameRoleSpec>({ id: true, name: true, start: true, avatar: true, speedPerSecond: true, npc: true, does: true, chases: true, away: true });
+const ROLE_OPTIONS = knownOptionKeys<GameRoleSpec>({ id: true, name: true, start: true, avatar: true, speedPerSecond: true, npc: true, many: true, does: true, chases: true, away: true });
 const CHASE_OPTIONS = knownOptionKeys<GameChaseSpec>({ roles: true, sees: true, near: true, speedPerSecond: true, lookSeconds: true, avoids: true, if: true });
 const HIDE_OPTIONS = knownOptionKeys<GameHideSpec>({ place: true, if: true });
-const ITEM_OPTIONS = knownOptionKeys<GameItemSpec>({ part: true, name: true, at: true });
+const ITEM_OPTIONS = knownOptionKeys<GameItemSpec>({ part: true, name: true, at: true, team: true });
 const PLACE_OPTIONS = knownOptionKeys<GamePlace>({ x: true, y: true, z: true, level: true, part: true, radius: true, size: true, turnDeg: true });
 const PENALTY_OPTIONS = knownOptionKeys<GamePenaltySpec>({ id: true, label: true, points: true, role: true, when: true, if: true });
 const LOCK_OPTIONS = knownOptionKeys<GameLockSpec>({ part: true, interaction: true, if: true, say: true });
-const COUNTER_OPTIONS = knownOptionKeys<GameCounterSpec>({ id: true, label: true, start: true });
+const COUNTER_OPTIONS = knownOptionKeys<GameCounterSpec>({ id: true, label: true, start: true, each: true });
 const RULE_OPTIONS = knownOptionKeys<GameRuleSpec>({ id: true, when: true, if: true, do: true, afterSeconds: true, times: true });
 const STEP = ["id", "label", "role", "points", "after", "withinSeconds", "latePoints", "kind", "at"];
 const OBJECTIVE_OPTIONS = {
@@ -582,7 +595,7 @@ class GameReader {
       items: each("items", spec.items, ITEM_OPTIONS, (item, what) => {
         const part = this.part(item.part, what);
         const el = this.model.elements[this.tables.parts[part] ?? ""];
-        return { part, name: item.name ?? (el?.kind === "part" && el.mark ? el.mark : part), at: item.at && this.place(item.at, `${what} at`, part) };
+        return { part, name: item.name ?? (el?.kind === "part" && el.mark ? el.mark : part), at: item.at && this.place(item.at, `${what} at`, part), team: item.team };
       }),
       roles: each("roles", spec.roles, ROLE_OPTIONS, ({ speedPerSecond, ...role }, what) => ({
         ...role, start: this.place(role.start, `${what} start`, `${role.id}-start`), avatar: this.avatar(role.avatar, what),
@@ -603,7 +616,7 @@ class GameReader {
     };
     const aisles = spec.aisles && listOf(spec.aisles, `${this.caller} aisles`).map((line, i) => this.aisle(line, `${this.caller} aisles[${i}]`));
     return said({
-      version: 1, title, intro: spec.intro, timeLimitSeconds: spec.timeLimitSeconds, ordered: spec.ordered, pointsPerSecondLeft: spec.pointsPerSecondLeft,
+      version: 1, title, intro: spec.intro, timeLimitSeconds: spec.timeLimitSeconds, ordered: spec.ordered, pointsPerSecondLeft: spec.pointsPerSecondLeft, scoreEach: spec.scoreEach,
       bindings: said({ ...this.tables, aisles }), ...body,
     });
   }

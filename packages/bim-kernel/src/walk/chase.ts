@@ -6,7 +6,7 @@ export const DEFAULT_WALK_CHASE_NEAR_MM = 600;
 export const DEFAULT_WALK_LOOK_SECONDS = 4;
 /** How far apart the points of its way back are, and how many it keeps. */
 const CRUMB_MM = 1000;
-const MAX_CRUMBS = 64;
+export const WALK_CHASE_MAX_CRUMBS = 64;
 const THERE_MM = 1;
 
 const whole = ({ x, y, z }: RunPoint): RunPoint => ({ x: Math.round(x), y: Math.round(y), z: Math.round(z) });
@@ -92,7 +92,7 @@ export class WalkChaser {
     const last = this.crumbs[this.crumbs.length - 1];
     if (last && walkDistanceMm(last, at) < CRUMB_MM) return;
     // Too long a chase to keep it all: every other point still shows the way, and the first is where it left.
-    if (this.crumbs.length >= MAX_CRUMBS) this.crumbs.splice(0, this.crumbs.length, ...this.crumbs.filter((_, i) => i % 2 === 0));
+    if (this.crumbs.length >= WALK_CHASE_MAX_CRUMBS) this.crumbs.splice(0, this.crumbs.length, ...this.crumbs.filter((_, i) => i % 2 === 0));
     this.crumbs.push(at);
   }
 

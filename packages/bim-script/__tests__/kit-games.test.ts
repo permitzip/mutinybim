@@ -273,7 +273,28 @@ it.each<[string, Partial<GameSpec>, RegExp]>([
   ["a chase after nobody", { roles: tag.roles.map((r) => (r.id === "it" ? { ...r, chases: { roles: ["who"] } } : r)) }, /"who"/],
   ["a misspelled chase", { roles: tag.roles.map((r) => (r.id === "it" ? { ...r, chases: { sight: units.m(2) } as object } : r)) }, /"sight"/],
   ["a distance with no units", { rules: [{ when: { kind: "near", other: "it", within: 2 as never }, do: { kind: "end" } }] }, /must be a length/],
+  ["a score only gentle people get", { rules: [{ when: { kind: "begin" }, if: [{ kind: "gentle" }], do: { kind: "count", counter: "score", by: 1 } }] }, /can only say, sound, look/],
   ["coming near a role that isn't there", { rules: [{ when: { kind: "near", other: "nobody" }, do: { kind: "end" } }] }, /"nobody"/],
 ])("refuses %s", async (_name, change, message) => {
   await expect(run(kitchen(), (ctx) => { games.save(ctx, { ...tag, ...change }); })).rejects.toThrow(message);
+});
+
+it("saves a game for a crowd: several people in a role, a score and a counter each, and a key one carries for all", async () => {
+  const base = kitchen();
+  const crowd: GameSpec = {
+    id: "crowd", name: "Crowd", level: "Upstairs", scoreEach: true, counters: [{ id: "coins", label: "Coins", each: true }],
+    roles: [{ id: "runner", name: "Runner", start: at(0, 0), many: 8 }], items: [{ part: "pan", team: true }],
+    rules: [{ when: { kind: "enter", place: at(3, 0), role: "runner" }, do: [{ kind: "count", counter: "coins", by: 1 }, { kind: "count", counter: "score", by: 5 }] }],
+  };
+  const saved = applied(base, await run(base, (ctx) => { games.save(ctx, crowd); }));
+  let game: WalkGame | null = null;
+  let played: WalkGameSimulation | null = null;
+  await run(saved, (ctx) => {
+    game = games.data(ctx, "crowd");
+    played = games.simulate(ctx, "crowd", { maxSeconds: 5, people: { runner: [{ kind: "patrol", places: ["enter"] }] } });
+    ctx.report("Played", true);
+  });
+  expect(game).toMatchObject({ scoreEach: true, counters: [{ id: "coins", each: true }], roles: [{ id: "runner", many: 8 }], items: [{ part: "pan", team: true }] });
+  expect(played).toMatchObject({ score: 5, each: { "runner~1": { score: 5, coins: 1 } }, counters: [{ id: "coins", value: 1 }] });
+  await expect(run(base, (ctx) => { games.save(ctx, { ...crowd, roles: [{ id: "runner", name: "Runner", start: at(0, 0), many: 8, npc: true }] }); })).rejects.toThrow("nobody can play it");
 });

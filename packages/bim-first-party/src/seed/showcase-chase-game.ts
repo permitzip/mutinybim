@@ -131,7 +131,7 @@ export function showcaseChaseGameSheet(): readonly Command[] {
         { runs: [{ text: "Open the 3D view, start a walk and play the visitor. The night robot walks its round and goes after you while it sees you. Walls and the shut wardrobe hide you. When it loses you it looks about, then goes back to its round. Being tagged puts you back on the mat. The tired trampoline creaks, then lets go. Gentle play softens the sounds and slows changes of light. All of it is data: chases, near, hides, look, move and away are words any script can use through games.save. The haunted-gym and hide-and-seek examples build whole games with them." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g448-walk", sheetId, viewId: walkId, center: { x: 108, y: 145 }, scale: 80 },
-    { type: "place_viewport", viewportId: "vp-g448-plan", sheetId, viewId: planId, center: { x: 280, y: 148 }, scale: 96 },
+    { type: "place_viewport", viewportId: "vp-g448-walk", sheetId, viewId: walkId, center: { x: 105, y: 145 }, scale: 88 },
+    { type: "place_viewport", viewportId: "vp-g448-plan", sheetId, viewId: planId, center: { x: 262, y: 148 }, scale: 96 },
   ];
 }

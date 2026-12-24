@@ -1,7 +1,7 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
 import {
-  bindWalkGame, simulateWalkGame, WALK_WORD_POINT, WalkGamePlay, walkGameProblems, walkGameSchema, walkGameStartles, WalkChaser,
+  bindWalkGame, simulateWalkGame, WALK_WORD_POINT, WalkGamePlay, walkGameProblems, walkGameSchema, walkGameStartles, walkIsFor, WalkChaser, readWalkState, WalkStateSent,
   type BimElement, type RunPoint, type UseEvent, type WalkGame, type WalkGameEffect, type WalkRole, type WalkRule, type WalkWordRow,
 } from "../src";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
@@ -24,7 +24,7 @@ const game = (more: Partial<WalkGame> = {}, it: Partial<WalkRole> = {}): WalkGam
 };
 const caught: WalkRule = { id: "caught", when: [{ kind: "near", other: "it", withinMm: 1000, sees: true }], do: [{ kind: "count", counter: "score", by: 1 }, { kind: "move", place: "start" }] };
 const on = (x: number, y = 0, more: object = {}) => new Map([["me", { x, y, z: 0, ...more }]]);
-const playing = (g: WalkGame, gentle = false) => new WalkGamePlay(g, bindWalkGame(g, rooms), { people: ["me"], gentle });
+const playing = (g: WalkGame) => new WalkGamePlay(g, bindWalkGame(g, rooms), { people: ["me"] });
 const swung = (value: number): UseEvent => ({ element: "door", use: "door", value, state: value ? "Open" : "Closed", cause: "used" });
 const at = (play: WalkGamePlay): RunPoint => {
   const npc = play.npc("it");
@@ -190,11 +190,13 @@ describe("a surprise", () => {
     expect(play.npc("it")).toBeNull();
     const feet = on(0, 0, { facing: { x: 0, y: 1 } });
     expect(run(play, 1.05, feet)).toEqual([
-      { type: "move", role: "it", at: { x: 0, y: 1500, z: 0 }, turnDeg: -90 },
-      { type: "look", atmosphere: { lightingPreset: "night" } },
+      { type: "move", role: "it", at: { x: 0, y: 1500, z: 0 }, turnDeg: -90, gentle: false },
+      { type: "look", atmosphere: { lightingPreset: "night" }, gentle: false },
     ]);
     expect(play.npc("it")).toMatchObject({ at: { x: 0, y: 1500 } });
-    expect(run(play, 1, feet)).toEqual([{ type: "away", role: "it" }, { type: "look", atmosphere: { lightingPreset: "night", emitterDimmer: 0.2 } }]);
+    expect(run(play, 1, feet)).toEqual([
+      { type: "away", role: "it", gentle: false }, { type: "look", atmosphere: { lightingPreset: "night", emitterDimmer: 0.2 }, gentle: false }, { type: "look", atmosphere: { emitterDimmer: 0.2 }, gentle: true },
+    ]);
     expect(play.npc("it")).toBeNull();
   });
 
@@ -205,7 +207,13 @@ describe("a surprise", () => {
   });
 
   it("leaves out what a gentle game doesn't want", () => {
-    expect(run(playing(g, true), 1.05, on(0))).toEqual([]);
+    const play = playing(g);
+    const shown = run(play, 1.05, on(0));
+    // Everyone plays the same round. Each screen leaves out what isn't for its own person.
+    expect(shown.filter((e) => walkIsFor(e, false)).map((e) => e.type)).toEqual(["move", "look"]);
+    expect(shown.filter((e) => walkIsFor(e, true))).toEqual([]);
+    expect(play.npc("it")).toMatchObject({ gentle: false });
+    expect([play.lighting(false), play.lighting(true)]).toEqual([{ lightingPreset: "night" }, {}]);
     expect(simulateWalkGame(g, rooms, { maxSeconds: 3, gentle: true }).log.map((e) => e.type)).toEqual(["look"]);
     expect(walkGameStartles(g)).toBe(true);
     expect(walkGameStartles(game())).toBe(false);
@@ -259,4 +267,67 @@ it("hands its mind over as plain data, mid-chase", () => {
   // Both finish the chase, look about and go home the same way, and neither changes the other.
   expect(go(second, { x: 1000, y: 0, z: 0 }, [])).toEqual(home);
   expect(first.chasing()).toBe("me");
+});
+
+describe("a chase several screens share", () => {
+  const news = (state: object) => readWalkState(JSON.parse(JSON.stringify(state)));
+  const feet = new Map([["me", { x: 1500, y: 0, z: 0 }]]);
+
+  it("goes on when someone else takes the round over: who is chased, the way back, who met whom, who is away and the light", () => {
+    const g = game({
+      roles: [{ id: "me", name: "Me", start: "start" }, { id: "it", name: "It", start: "den", npc: true, chases: { nearMm: 300 } }, { id: "shade", name: "Shade", start: "far", npc: true, away: true }],
+      rules: [
+        { id: "near", when: [{ kind: "near", other: "it", withinMm: 2000 }], do: [{ kind: "count", counter: "score", by: 1 }] },
+        { id: "boo", when: [{ kind: "timer", seconds: 0.5 }], if: [{ kind: "gentle", not: true }], do: [{ kind: "move", role: "shade", place: "far" }, { kind: "look", atmosphere: { darkness: 0.8 } }] },
+      ],
+    });
+    const first = playing(g);
+    run(first, 2, feet);
+    const state = first.save();
+    expect(Object.keys(state).map((key) => key.split(":")[0])).toEqual(expect.arrayContaining(["chase", "trail", "met", "away", "only", "look"]));
+    const read = news(state);
+    if (!read) throw new Error("the state didn't read");
+    const second = playing(g);
+    second.restore(read, first.secondsPlayed());
+    expect(second.save()).toEqual(state);
+    expect(second.npc("shade")).toMatchObject({ gentle: false });
+    expect([second.lighting(false), second.lighting(true)]).toEqual([{ darkness: 0.8 }, {}]);
+    // They walk off. Both look for them, then go home the same way, and the meeting that was on isn't a second one.
+    const gone = new Map([["me", { x: 1500, y: 0, z: 9000 }]]);
+    for (const play of [first, second]) run(play, 1, feet);
+    expect(second.status().score).toBe(1);
+    for (const play of [first, second]) run(play, 12, gone);
+    expect(Math.hypot(at(first).x - at(second).x, at(first).y - at(second).y)).toBeLessThan(1);
+    expect(at(second).x).toBeCloseTo(4000, -1);
+  });
+
+  it("says nothing more while someone it sees stands still", () => {
+    const g = game({}, { chases: { nearMm: 300, speedMmPerSec: 1000 } });
+    const play = playing(g);
+    run(play, 6, feet);
+    const sent = new WalkStateSent();
+    sent.changes(play.save());
+    run(play, 3, feet);
+    expect(Object.keys(sent.changes(play.save()).set).filter((key) => /^(chase|trail|npc)/.test(key))).toEqual([]);
+  });
+
+  it("chases and meets each of several people in one role", () => {
+    const g = game({
+      roles: [{ id: "me", name: "Me", start: "start", many: 4 }, { id: "it", name: "It", start: "den", npc: true, chases: {} }],
+      rules: [{ id: "near", when: [{ kind: "near", other: "it", withinMm: 1500 }], do: [{ kind: "count", counter: "score", by: 1 }, { kind: "move", place: "far" }] }],
+    });
+    const play = new WalkGamePlay(g, bindWalkGame(g, rooms), { people: ["me", "me"] });
+    const [one, two] = play.players().filter((p) => p.role === "me").map((p) => p.id);
+    const stand = new Map([[one ?? "", { x: 3000, y: 0, z: 0 }], [two ?? "", { x: 0, y: 0, z: 0 }]]);
+    // Only whoever came near is sent off, and is met once although old news of where they stood goes on for a while.
+    const moves = run(play, 0.5, stand).filter((e) => e.type === "move");
+    expect(moves).toMatchObject([{ role: one }]);
+    expect(play.status().score).toBe(1);
+  });
+});
+
+it("refuses a rule whose answer to a gentle game would change it for everyone", () => {
+  const ask = (act: object) => walkGameProblems({ ...game(), rules: [{ id: "r", when: [{ kind: "begin" }], if: [{ kind: "gentle" }], do: [act] }] } as WalkGame).map((p) => p.message);
+  expect(ask({ kind: "count", counter: "score", by: 1 })).toEqual([expect.stringContaining("can only say, sound, look")]);
+  expect(ask({ kind: "sound", sound: "chime" })).toEqual([]);
 });

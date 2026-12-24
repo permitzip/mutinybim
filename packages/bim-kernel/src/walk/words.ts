@@ -33,6 +33,20 @@ export const WALK_SCORE = "score";
 export const WALK_SOUNDS = ["chime", "bell", "click", "buzzer", "alarm", "cheer", "creak", "thud", "whoosh", "heartbeat", "music_box"] as const;
 export type WalkSound = (typeof WALK_SOUNDS)[number] | (string & {});
 
+/**
+ * Who is who in a play. A role one person plays goes by the role's own name.
+ * Each of several playing one role goes by the role and a number, with this
+ * between them, which no name can hold.
+ */
+const SEAT_MARK = "~";
+export const walkSeatName = (role: string, n: number): string => `${role}${SEAT_MARK}${n}`;
+export const walkRoleOf = (seat: string): string => {
+  const mark = seat.indexOf(SEAT_MARK);
+  return mark < 0 ? seat : seat.slice(0, mark);
+};
+/** Whether `seat` is who `wanted` means: that very person, or anyone in that role. */
+export const isWalkSeatOf = (wanted: string, seat: string): boolean => wanted === seat || wanted === walkRoleOf(seat);
+
 /** An add-on's kind, `<pack>.<name>`. At run time a newer release's bare word can stand here too. */
 export type WalkAddedKind = `${string}.${string}`;
 export interface WalkAddedWord {
@@ -90,7 +104,11 @@ export type WalkIf =
   | ({ readonly kind: "done"; readonly objective: string } & Not)
   /** `role` is this near to `other` now. `sees`: and `other` can see them. */
   | ({ readonly kind: "near"; readonly other: string; readonly role?: string; readonly withinMm?: number; readonly sees?: boolean } & Not)
-  /** The person playing asked for a gentle game: nothing sudden, loud or flashing. */
+  /**
+   * For people who asked for a gentle game: nothing sudden, loud or flashing.
+   * Everyone plays the same round and each chooses for themselves, so a rule
+   * that asks this goes off for all, and only those it is for see and hear it.
+   */
   | ({ readonly kind: "gentle" } & Not)
   | WalkAddedWord;
 
@@ -129,7 +147,7 @@ const apart = z.number().finite().min(200).max(50_000);
 const near = { other: name, role: name.optional(), withinMm: apart.optional(), sees: z.boolean().optional() };
 
 /** A view's own settings, checked as a view checks them. One a newer release added is kept, and changes nothing here. */
-const atmosphere: z.ZodType<ViewAtmosphere> = z.custom<ViewAtmosphere>().superRefine((value: unknown, ctx) => {
+export const walkLookSchema: z.ZodType<ViewAtmosphere> = z.custom<ViewAtmosphere>().superRefine((value: unknown, ctx) => {
   const read = viewAtmosphereSchema.safeParse(value);
   for (const issue of read.success ? [] : read.error.issues) if (issue.code !== "unrecognized_keys") ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
 });
@@ -188,7 +206,7 @@ const DO: Fields = {
   sound: z.looseObject({ sound, place: name.optional() }),
   move: z.looseObject({ place: name.optional(), before: name.optional(), aheadMm: apart.optional(), role: name.optional() }),
   away: z.looseObject({ role: name }),
-  look: z.looseObject({ atmosphere }),
+  look: z.looseObject({ atmosphere: walkLookSchema }),
   end: z.looseObject({ won: z.boolean().optional() }),
 };
 
