@@ -11,6 +11,7 @@ Start a fresh Showcase with `npm run demo`. Choose **Trades → Building Automat
 | BA-105 | Read the air state at each numbered point, from a saved EnergyPlus run, and the EnergyPlus object behind each section. |
 | BA-201 to BA-205 | The same set for RTU-81: electric heat, hot gas reheat, a ceiling plenum return and the unit's own controller. |
 | BA-206 | RTU-81's operating modes and control settings, each with where it came from, and what is missing or disagrees. The EnergyPlus export reads the same model. |
+| M-317 | A rooftop unit's cooling capacity tables, with the cells that aren't the maker's own marked. Every number is made up. |
 
 Each 36 × 24 inch sheet has a live detail view. The seven working schedules expose the points, airflow, proof, sequence, BACnet map, alarms and commissioning records. Sheets and schedules use the same unit and controller links.
 

@@ -1781,8 +1781,14 @@ export interface CoolingCapacityRow {
   readonly totalBtuh: number; readonly sensibleBtuh: number; readonly compressorKw?: number;
 }
 /** A reheat mode's table: evaporator and reheat coil together. \`indoorFanW\` as on the stage, for a net table. */
-export interface CoolingModeTableSpec { readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>> }
-export interface CoolingCapacityStageSpec extends CoolingModeTableSpec {
+export interface CoolingModeTableSpec {
+  readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>>;
+  /** Work out blank cells that can exist, and keep them as estimates. */
+  readonly extrapolateMissing?: boolean;
+  /** For a table printed at one entering dry bulb: the maker's bypass factor at each airflow. */
+  readonly dryBulbCorrection?: { readonly tableDryBulbF: number; readonly bypassFactors: Readonly<Record<number, number>> };
+}
+export interface CoolingCapacityStageSpec extends Omit<CoolingModeTableSpec, "dryBulbCorrection"> {
   /** Supply airflow while this stage runs. */
   readonly airflowCfm: number;
   readonly subcooling?: CoolingModeTableSpec;
@@ -1795,6 +1801,16 @@ export interface CoolingCapacityTableSpec {
   /** Lowest stage first. */
   readonly stages: readonly CoolingCapacityStageSpec[];
 }
+type CoolingCell = { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number };
+/** One table's cells by where they come from. \`extrapolated\` lists every estimate. */
+export interface CoolingTableCoverage {
+  readonly stage: number; readonly mode: "cooling" | "subcooling" | "hot_gas_reheat";
+  readonly published: number; readonly impossible: number; readonly corrected: number; readonly heldAtTotal: number;
+  readonly correction?: { readonly tableDryBulbF: number; readonly bypassFactors: readonly { readonly airflowCfm: number; readonly factor: number }[] };
+  readonly extrapolated: readonly CoolingCell[];
+  readonly repeatedAirflows: readonly (readonly [number, number])[];
+}
+export interface CoolingTableReport { readonly tables: readonly CoolingTableCoverage[]; readonly notes: readonly string[] }
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
@@ -4048,7 +4064,7 @@ export interface DetachViewTemplateOptions {
 }
 export interface ViewTemplateSpec {
   id?: string; name: string; description?: string;
-  viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile")[];
+  viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile" | "chart")[];
   locks: readonly ViewTemplateLockKey[];
   discipline?: string; browserGroup?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited";
@@ -4729,13 +4745,78 @@ export interface PartInteractionSpec {
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
   readonly states?: PartInteractionState[];
+  /** A value a person turns up and down, in place of states. \`param\` is a parameter that moves its joints, or a new name, which moves nothing. */
+  readonly level?: { readonly param: string; readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
   readonly seconds?: number;
   /** It goes back to the first state by itself, this long after arriving. */
   readonly returnAfterSeconds?: number;
+  /** It starts to move this long after it is used. */
+  readonly delaySeconds?: number;
+  /** It waits to go back to its first state while a person is this close. */
+  readonly clear?: Length;
+  /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
+  readonly mover?: string;
+  /** What that mover needs to know. */
+  readonly how?: Record<string, unknown>;
   /** Throws a person standing on it this high. */
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
   readonly signal?: string;
+}
+/** Something placed in the model, or its id. */
+export type UseTarget = string | { readonly id: string };
+
+/** One thing a person walking through the model can do. */
+export interface UseInfo {
+  readonly element: string;
+  readonly mark: string;
+  /** Which of its uses, by id. */
+  readonly use: string;
+  /** What the prompt calls it. */
+  readonly name: string;
+  /** \`use\`: they press E at it. \`stand\`: they step on it. \`signal\`: only a signal works it. */
+  readonly trigger: string;
+  /** The states each use goes round, in order. */
+  readonly states?: readonly string[];
+  /** The value each use turns, in place of states. */
+  readonly level?: { readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
+  readonly seconds?: number;
+  readonly returnAfterSeconds?: number;
+  /** The signal it answers, when that was set on the element or its type. */
+  readonly hears?: string;
+}
+
+/** What using something does. A field left out stays as it is; null puts back what its type or add-on says. */
+export interface UseChange {
+  /** False: nobody can use it by hand, though a signal still can. */
+  readonly byHand?: boolean | null;
+  /** What the prompt calls it. */
+  readonly name?: string | null;
+  /** How long it takes to move, 0 to 60. */
+  readonly seconds?: number | null;
+  /** It goes back by itself this long after it is used, 0 to 600 seconds. */
+  readonly returnAfterSeconds?: number | null;
+  /** Using it also works everything that answers this signal. */
+  readonly sends?: string | null;
+  /** It moves when something that sends this signal is used. */
+  readonly hears?: string | null;
+}
+
+export interface UseStep {
+  readonly element: UseTarget;
+  /** Which of its uses. Needed only when it has several. */
+  readonly use?: string;
+  /** The state to go to by name, or the level to turn to. Absent: the next one. */
+  readonly to?: string | number;
+  /** Seconds to let pass after it. */
+  readonly wait?: number;
+}
+
+export interface UseOutcome {
+  /** Everything that was used, moved by a signal or went back by itself, in order. */
+  readonly events: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string; readonly cause: "used" | "peer" | "signal" | "returned" }[];
+  /** What no longer stands where the model has it. */
+  readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
 }
 export interface PartHeadroom { readonly limits: readonly { readonly limit: PartLimit; readonly used: number; readonly cap: number; readonly left: number }[]; readonly tightest: PartLimit; readonly summary: string; }
 /** A measured verdict and its display focus have separate provenance. Coordinates are in model millimetres. */
@@ -6999,6 +7080,128 @@ export interface IndoorAirQualityReport {
   readonly notes: readonly string[];
   readonly issues: readonly { readonly severity: string; readonly message: string }[];
 }
+/** A coefficient with its source, or \`assumed: true\` when nobody has confirmed it. The result and the schedule name assumed ones. */
+export type SourcedValue<T = number> = { readonly value: T; readonly source: string } | { readonly value: T; readonly assumed: true };
+
+export interface FabricDuctBodySpec {
+  readonly diameter: Measure;
+  /** From the inlet to the closed end. */
+  readonly length: Measure;
+  readonly cfm: number;
+  /** Absolute roughness of the cloth, as a length. */
+  readonly roughness: SourcedValue<Measure>;
+  /** Part of the lost velocity pressure that returns as static pressure, 0 to 1. Left out: 1, named as assumed. */
+  readonly staticRegain?: SourcedValue;
+  /** Cloth permeability, CFM per ft² at 0.5 in. w.g. Leave out for cloth that passes no air. */
+  readonly clothPermeability?: SourcedValue;
+  /** Of the site. Left out: sea level. */
+  readonly altitude?: Measure;
+  /** Air inside the duct. Left out: 68 °F. */
+  readonly airTemperature?: Measure;
+}
+
+export interface FabricDuctRowSpec {
+  readonly name?: string;
+  /** Clock position looking from the inlet to the closed end: 6 is straight down, 12 is up. */
+  readonly clock: number;
+  readonly outlet: "orifice" | "nozzle" | "micro_perforation";
+  readonly diameter: Measure;
+  readonly dischargeCoefficient: SourcedValue;
+  /** Give count or spacing. Outlets sit centered in equal bays from start to end. */
+  readonly count?: number;
+  readonly spacing?: Measure;
+  /** From the inlet. Left out: the whole length. */
+  readonly start?: Measure;
+  readonly end?: Measure;
+  /** For throw and air speed: the centerline velocity constant K, and the area it was published with (the open hole, or Cd times it). */
+  readonly jet?: { readonly constant: SourcedValue; readonly area: "free" | "effective"; readonly temperatureConstant?: SourcedValue };
+}
+
+export interface FabricDuctSpec extends FabricDuctBodySpec {
+  /** The placed fabric duct, an air terminal. It takes the airflow, the static pressure and the results. Leave out to calculate only. */
+  readonly part?: string | PlacedPart;
+  /** Its duct connector. Left out: the only one it has. */
+  readonly port?: string;
+  /** Static pressure available at the inlet, a measure or in. w.g. */
+  readonly staticPressure?: Measure | number;
+  readonly rows: readonly FabricDuctRowSpec[];
+  /** The speed throw is measured to. */
+  readonly terminalVelocity?: Measure;
+  /** Bottom of the duct above the floor. */
+  readonly bottomHeight?: Measure;
+  /** Height above the floor to report the air speed at. */
+  readonly speedAtHeight?: Measure;
+  /** Cool and warm air. Worked out for outlets pointing straight down or up. */
+  readonly conditions?: readonly { readonly name: string; readonly supply: Measure; readonly room: Measure }[];
+}
+
+export interface FabricDuctRowResult {
+  readonly name: string;
+  readonly clock: number;
+  readonly outlet: "orifice" | "nozzle" | "micro_perforation";
+  readonly diameterIn: number;
+  readonly count: number;
+  readonly spacingIn: number;
+  readonly cfm: number;
+  readonly minCfm: number;
+  readonly maxCfm: number;
+  /** Largest less smallest outlet, over the average. */
+  readonly unevennessPct: number;
+  readonly outlets: readonly { readonly atFt: number; readonly staticInWc: number; readonly cfm: number; readonly velocityFpm: number }[];
+  readonly oneOutletThrowFt: number | null;
+  /** With the row's neighbouring jets merged. */
+  readonly rowThrowFt: number | null;
+  readonly distanceToHeightFt: number | null;
+  readonly oneOutletSpeedAtHeightFpm: number | null;
+  readonly rowSpeedAtHeightFpm: number | null;
+  /** One outlet on its own. Null: no published equation, or no height given. */
+  readonly conditions: readonly { readonly name: string; readonly speedAtHeightFpm: number | null; readonly stopsAtFt: number | null }[];
+}
+
+export interface FabricDuctResult {
+  readonly inletStaticInWc: number;
+  readonly endStaticInWc: number;
+  readonly averageStaticInWc: number;
+  readonly inletVelocityFpm: number;
+  readonly inletVelocityPressureInWc: number;
+  readonly outletCfm: number;
+  readonly clothCfm: number;
+  readonly unevennessPct: number;
+  /** At \`staticPressure\`. */
+  readonly airflowAtStaticCfm: number | null;
+  readonly rows: readonly FabricDuctRowResult[];
+  readonly profile: readonly { readonly atFt: number; readonly staticInWc: number; readonly cfm: number }[];
+  readonly assumed: readonly string[];
+  /** What was written, and the duct run's airflow next to it. Null without \`part\`. */
+  readonly placed: { readonly partId: string; readonly port: string; readonly upstream: { readonly segmentId: string; readonly cfm: number } | null } | null;
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly citations: readonly string[];
+}
+
+export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {
+  readonly staticPressure: Measure | number;
+  /** One row of equal outlets at each clock position. */
+  readonly clocks: readonly number[];
+  readonly dischargeCoefficient: SourcedValue;
+  /** Give this to find how many outlets. */
+  readonly outletDiameter?: Measure;
+  /** Give this to find their size. */
+  readonly outletsPerRow?: number;
+  readonly start?: Measure;
+  readonly end?: Measure;
+}
+
+export interface FabricDuctOutletsResult {
+  readonly outletsPerRow: number;
+  readonly outletCount: number;
+  readonly outletDiameterIn: number;
+  readonly spacingIn: number;
+  readonly inletStaticInWc: number;
+  readonly unevennessPct: number;
+  readonly assumed: readonly string[];
+  readonly issues: readonly { readonly severity: string; readonly message: string }[];
+  readonly citations: readonly string[];
+}
 export type OctaveBandHz = 63 | 125 | 250 | 500 | 1000 | 2000 | 4000 | 8000;
 /** Decibels by band. Leave a band out where the source gives none: it is withheld, never guessed. */
 export type OctaveBandLevels = { readonly [Hz in OctaveBandHz]?: number | null };
@@ -8161,9 +8364,13 @@ export interface HvacCoolingTableRow {
     readonly referenceGrossTotalBtuh: number; readonly referenceSensibleHeatRatio: number; readonly referenceCop: number | null;
     /** Published points where the unit heats the air; EnergyPlus holds them at zero sensible. */
     readonly pointsBelowZeroSensible: number;
+    /** The most heating EnergyPlus leaves out at one of those points, and where. */
+    readonly mostHeatingLeftOut?: { readonly btuh: number; readonly at: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
     /** The fit's error over every published point. In a reheat mode the sensible error is a percent of the published total. */
     readonly residual: { readonly points: number; readonly totalMaxPct: number; readonly totalMeanPct: number; readonly sensibleMaxPct: number; readonly sensibleMeanPct: number; readonly worstAt: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
   }[];
+  /** Present when some of a table isn't printed by the maker, or two airflows repeat. */
+  readonly coverage?: readonly CoolingTableCoverage[];
   /** \`limits\` says what EnergyPlus's reheat coil leaves out, or why the modes are not simulated. */
   readonly dehumidification?: { readonly modes: readonly ("subcooling" | "hot_gas_reheat")[]; readonly simulated: boolean; readonly setpointRhPct: number | null; readonly setpointFrom: string; readonly limits: readonly string[] };
 }
@@ -8804,6 +9011,98 @@ export interface RenderingProjectLayerSetSpec {
 export interface RenderingLibraryEntryOptions {
   /** "personal" (default) or "community" (a proposal a maintainer reviews; needs author and Apache-2.0). */
   readonly scope?: "personal" | "community"; readonly author?: string; readonly license?: string; readonly tags?: readonly string[];
+}
+export type ChartMark = "line" | "step" | "bar" | "area" | "band" | "scatter";
+export type ChartAggregate = "sum" | "mean" | "min" | "max" | "count";
+/** Ends and step are in \`unit\` (a unit code such as "MBH", "degF" or "ft2"); without one the axis reads in the model's own units. */
+export interface ChartAxisDefinition { readonly label?: string; readonly scale?: "linear" | "log" | "category" | "time"; readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
+export interface ChartStyle { readonly pen?: "thin" | "medium" | "wide" | "heavy"; readonly dash?: "solid" | "dashed" | "dotted" | "dash_dot" | "long_dash"; readonly symbol?: "circle" | "square" | "diamond" | "triangle" | "cross" | "plus"; readonly grey?: number; readonly color?: string }
+/** Where a chart's rows come from: \`charts.schedule(...)\`, \`charts.table(...)\`, or an add-on's source by id (\`charts.sources\` lists them). */
+export interface ChartDataSpec {
+  readonly source: string;
+  readonly params?: Readonly<Record<string, unknown>>;
+}
+
+export interface ChartTableSpec {
+  /** Numbers under a column with a \`unit\` are in that unit ("MBH", "degF", "h"). */
+  readonly columns: readonly { readonly id: string; readonly label: string; readonly unit?: string }[];
+  readonly rows: readonly (readonly (string | number | null)[])[];
+}
+
+export interface ChartLayerSpec {
+  readonly mark: ChartMark;
+  /** Channel to column id: \`x\`, \`y\`, \`yTo\` (a band's other edge), \`series\` (one line or bar per value), \`label\`, or what the space takes. */
+  readonly fields: Readonly<Record<string, string>>;
+  /** Which of \`sources\` it draws. Leave out with \`data\`. */
+  readonly source?: string;
+  /** How rows that share a place become one value. Without it they are refused. */
+  readonly aggregate?: ChartAggregate;
+  /** Print each bar's number at its end. Default: when there are few enough bars to read them. */
+  readonly values?: boolean;
+  readonly stacked?: boolean;
+  /** \`rows\` joins points as the source lists them; \`x\` from left to right. */
+  readonly order?: "x" | "rows";
+  readonly label?: string;
+  readonly style?: ChartStyle;
+}
+
+export interface ChartReferenceSpec {
+  readonly axis: "x" | "y";
+  /** A number in \`unit\`, or a value read from a source's column. */
+  readonly at: { readonly value: number; readonly unit?: string } | { readonly source?: string; readonly field: string; readonly aggregate: ChartAggregate };
+  readonly label?: string;
+  readonly style?: ChartStyle;
+}
+
+export interface ChartSpec {
+  readonly id?: string;
+  /** The view's name; it prints as the drawing title under the chart. */
+  readonly name: string;
+  /** One source for every layer. Give \`sources\` instead when layers read different ones. */
+  readonly data?: ChartDataSpec;
+  readonly sources?: Readonly<Record<string, ChartDataSpec>>;
+  readonly layers: readonly ChartLayerSpec[];
+  /** Ends and step are in the axis's \`unit\`. */
+  readonly x?: ChartAxisDefinition;
+  readonly y?: ChartAxisDefinition;
+  readonly references?: readonly ChartReferenceSpec[];
+  /** The axis system (default \`xy\`); \`charts.spaces\` lists the add-ons' own. */
+  readonly space?: string;
+  readonly spaceOptions?: Readonly<Record<string, unknown>>;
+  /** Heading printed inside the chart. */
+  readonly title?: string;
+  readonly note?: string;
+  readonly legend?: "auto" | "none";
+  /** Size on paper, default 200 mm by 130 mm. */
+  readonly width?: Measure;
+  readonly height?: Measure;
+}
+
+/** One axis as it prints. */
+export interface ChartAxisValues {
+  readonly label: string;
+  /** Unit code the values below are in; absent for text and plain numbers. */
+  readonly unit?: string;
+  readonly min: number;
+  readonly max: number;
+  readonly categories?: readonly string[];
+}
+
+export interface ChartValues {
+  readonly x: ChartAxisValues;
+  readonly y: ChartAxisValues;
+  /** Each series' points in the axes' units (a category is its place in \`categories\`). Null: the line breaks there. */
+  readonly series: readonly {
+    readonly layer: string;
+    readonly label: string;
+    readonly mark: ChartMark;
+    readonly points: readonly ({ readonly x: number; readonly y: number; readonly from?: number; readonly label?: string; readonly elementId?: string } | null)[];
+  }[];
+  readonly references: readonly { readonly axis: "x" | "y"; readonly at: number; readonly label?: string }[];
+  /** What prints about the data ("TYPED VALUES", "OUT OF DATE: ..."). Empty: live from the model. */
+  readonly statuses: readonly string[];
+  /** Everything else printed under the chart, what was left off included. */
+  readonly notes: readonly string[];
 }
 /** A point in model mm (x east, y north, z above project zero). */
 export interface SightlinePoint { readonly x: number; readonly y: number; readonly z: number }

@@ -76,12 +76,17 @@ import {
   HVAC_RATING_PARAM_DEFS,
   SELECTION_BASIS_PARAM_DEFS,
   buildCoolingCapacityTables,
+  coolingModeTables,
+  coolingTableCoverage,
+  coolingTableNotes,
+  readCoolingCapacityTables,
   coolingStageAirflowParam,
   unitAirPath,
   type UnitAirPath,
   type UnitAirPathSpec,
   type CoolingCapacityStageSpec,
   type CoolingCapacityTableSpec,
+  type CoolingTableCoverage,
   type CoolingModeTableSpec,
   type HvacHeatingType,
   ENERGY_CODE_EXCEPTION_ID,
@@ -765,9 +770,15 @@ export function energyCodeValues(data: EnergyCodeData & Omit<Partial<HvacRatings
   }
   return out;
 }
+/** What `PartBuilder.coolingTableReport` gives: each table's cells by where they come from, and the same in words. */
+export interface CoolingTableReport {
+  readonly tables: readonly CoolingTableCoverage[];
+  readonly notes: readonly string[];
+}
 const COOLING_TABLE_OPTIONS = knownOptionKeys<CoolingCapacityTableSpec>({ basis: true, source: true, stages: true });
-const COOLING_STAGE_OPTIONS = knownOptionKeys<CoolingCapacityStageSpec>({ airflowCfm: true, rows: true, indoorFanW: true, subcooling: true, hotGasReheat: true });
-const COOLING_MODE_OPTIONS = knownOptionKeys<CoolingModeTableSpec>({ rows: true, indoorFanW: true });
+const COOLING_STAGE_OPTIONS = knownOptionKeys<CoolingCapacityStageSpec>({ airflowCfm: true, rows: true, indoorFanW: true, extrapolateMissing: true, subcooling: true, hotGasReheat: true });
+const COOLING_MODE_OPTIONS = knownOptionKeys<CoolingModeTableSpec>({ rows: true, indoorFanW: true, extrapolateMissing: true, dryBulbCorrection: true });
+const DRY_BULB_CORRECTION_OPTIONS = knownOptionKeys<NonNullable<CoolingModeTableSpec["dryBulbCorrection"]>>({ tableDryBulbF: true, bypassFactors: true });
 /** The built-in air terminals' instance parameter names and airflow ceiling (bim-pack-mechanical library/mechanical.ts). */
 const TERMINAL_AIRFLOW = "airflow";
 const TERMINAL_ROOM = "room";
@@ -1064,9 +1075,19 @@ export interface PartInteractionSpec {
   readonly body?: string;
   /** Where the part goes, in order. Each use moves to the next. */
   readonly states?: InteractionState[];
+  /** A value a person turns up and down, in place of states. `param` is a parameter that moves its joints, or a new name, which moves nothing. */
+  readonly level?: { readonly param: string; readonly min: number; readonly max: number; readonly step: number; readonly start: number; readonly unit?: string };
   readonly seconds?: number;
   /** It goes back to the first state by itself, this long after arriving. */
   readonly returnAfterSeconds?: number;
+  /** It starts to move this long after it is used. */
+  readonly delaySeconds?: number;
+  /** It waits to go back to its first state while a person is this close. */
+  readonly clear?: Length;
+  /** What moves its drawing, by an add-on's id. Absent: the part's own bodies and joints. */
+  readonly mover?: string;
+  /** What that mover needs to know. */
+  readonly how?: PartInteraction["how"];
   /** Throws a person standing on it this high. */
   readonly bounce?: Length;
   /** The text parameter whose value links it to other parts. */
@@ -1153,6 +1174,7 @@ export class PartBuilder {
   private readonly clearances: NonNullable<PartTypeDefinition["clearances"]> = [];
   private motion: Mechanism | undefined;
   private tableCurves: PartTypeDefinition["curves"];
+  private tableReport: CoolingTableReport | undefined;
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
   private readonly behaviors = new Map<string, PartBehavior>();
@@ -1190,10 +1212,12 @@ export class PartBuilder {
    * positions can be used between them without this; `still` stops that.
    */
   interaction(spec: PartInteractionSpec): this {
-    const { bounce, ...stored } = spec;
+    const { bounce, clear, ...stored } = spec;
+    const clearMm = clear === undefined ? undefined : mm(clear, "Clear distance");
+    if (clearMm !== undefined && typeof clearMm !== "number") throw new PartBuildError("A clear distance is a fixed length, not a parameter.");
     const bounceMm = bounce === undefined ? undefined : mm(bounce, "Bounce");
     if (bounceMm !== undefined && typeof bounceMm !== "number") throw new PartBuildError("A bounce is a fixed height, not a parameter.");
-    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}) });
+    (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}) });
     return this;
   }
 
@@ -1441,25 +1465,42 @@ export class PartBuilder {
   /**
    * The unit's published cooling capacity by compressor stage: total and
    * sensible Btu/h at each airflow, entering wet bulb, entering dry bulb and
-   * outdoor temperature the manufacturer lists. Every combination of the
-   * values listed is required; a missing cell is refused, never filled in.
+   * outdoor temperature the manufacturer lists. Leave out what the maker
+   * leaves blank: a wet bulb above the dry bulb can't happen and is never
+   * asked for. Any other missing combination is refused, unless that table says
+   * `extrapolateMissing: true`: it is then worked out from the published cells
+   * and stays marked as an estimate.
    * `basis: "net"` needs the indoor fan power the table has deducted.
    * A stage's `subcooling` and `hotGasReheat` hold the tables published for
    * the unit's reheat coil, evaporator and reheat coil together; their
-   * sensible may be zero or negative. Each placed unit then takes a
+   * sensible may be zero or negative. One printed at a single entering dry
+   * bulb takes `dryBulbCorrection`, with that dry bulb and the maker's bypass
+   * factor at each airflow. Each placed unit then takes a
    * `dehumidification_setpoint_rh_pct` value: the room humidity that calls for
    * those modes. It has no default.
    * `thermal.compileEpJson` runs the unit's DX coil from the tables, one speed
    * per stage, and `mechanical.selectUnit` checks loads against them.
+   * `coolingTableReport()` says what in them is not the maker's own.
    */
   coolingCapacityTables(spec: CoolingCapacityTableSpec): this {
     assertKnownOptions(spec, COOLING_TABLE_OPTIONS, "PartBuilder.coolingCapacityTables");
     spec.stages.forEach((st) => {
       assertKnownOptions(st, COOLING_STAGE_OPTIONS, "PartBuilder.coolingCapacityTables stage");
-      for (const mode of [st.subcooling, st.hotGasReheat]) if (mode) assertKnownOptions(mode, COOLING_MODE_OPTIONS, "PartBuilder.coolingCapacityTables mode");
+      for (const mode of [st.subcooling, st.hotGasReheat]) {
+        if (mode) assertKnownOptions(mode, COOLING_MODE_OPTIONS, "PartBuilder.coolingCapacityTables mode");
+        if (mode?.dryBulbCorrection) assertKnownOptions(mode.dryBulbCorrection, DRY_BULB_CORRECTION_OPTIONS, "PartBuilder.coolingCapacityTables dryBulbCorrection");
+      }
     });
     const built = buildCoolingCapacityTables(spec);
     if (built.issues.length > 0) throw new PartBuildError(`coolingCapacityTables: ${built.issues.slice(0, 5).join(" ")}`);
+    const def = {
+      curves: built.curves, typeParams: [], instanceParams: [],
+      typeValues: { [COOLING_TABLE_SOURCE_PARAM]: spec.source, ...Object.fromEntries(built.stageAirflowCfm.map((cfm, i) => [coolingStageAirflowParam(i + 1), cfm])) },
+    };
+    const { tables, issues } = readCoolingCapacityTables({ def });
+    if (!tables) throw new PartBuildError(`coolingCapacityTables: ${issues.slice(0, 5).join(" ")}`);
+    const modes = coolingModeTables(tables);
+    this.tableReport = { tables: modes.map(coolingTableCoverage), notes: modes.flatMap(coolingTableNotes) };
     this.tableCurves = built.curves;
     this.param(COOLING_TABLE_SOURCE_PARAM, { kind: "text", label: "Cooling capacity source", value: spec.source.trim() });
     built.stageAirflowCfm.forEach((cfm, i) =>
@@ -1470,6 +1511,18 @@ export class PartBuilder {
       this.instanceParam(DEHUMIDIFICATION_SETPOINT_PARAM, { kind: "number", label: "Dehumidification setpoint, room RH", unit: "%", min: 1, max: 99 });
     }
     return this;
+  }
+
+  /**
+   * How much of each table given to `coolingCapacityTables` is the maker's own:
+   * cells published, cells that can't exist, cells from the maker's dry bulb
+   * correction, and every extrapolated cell by its conditions. `notes` says the
+   * same in words, with airflows that repeat each other. Put it in the result:
+   * `ctx.report("Capacity tables", unit.coolingTableReport().notes)`.
+   */
+  coolingTableReport(): CoolingTableReport {
+    if (!this.tableReport) throw new PartBuildError("coolingTableReport: give the unit its tables with coolingCapacityTables first.");
+    return this.tableReport;
   }
 
   /**
