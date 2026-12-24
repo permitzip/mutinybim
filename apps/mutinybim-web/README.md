@@ -1112,8 +1112,10 @@ The automated checks of a pull request or a proposed branch lay out every sheet
 the branch changes. One sheet can take seconds in one piece, so they run in a
 process of their own too (`proposalChecksApart` in the same file, started by
 `src/hosted-checks.ts`). A made-up branch that adds a whole building (7,800
-elements, 75 sheets) takes 75 to 95 s. In the web process, a page request made
-meanwhile waited up to 10 to 23 s. With the checks apart it waits 3 ms, 0.5 s at worst.
+elements, 75 sheets) takes 70 to 95 s. In the web process, one request in ten
+waited 2 to 6 s meanwhile and the longest 8 to 23 s. With the checks apart,
+half of them take 15 ms or less. Comparing the branch with its parent is still
+the web process's own work, and holds it for up to 2.5 s on a branch that size.
 
 - **Limits** (`PROPOSAL_CHECK_LIMITS`): one run at a time over the whole
   server, 10 minutes, 1.5 GB of JavaScript heap and 2 GB in all. That made-up
@@ -1127,10 +1129,10 @@ meanwhile waited up to 10 to 23 s. With the checks apart it waits 3 ms, 0.5 s at
 - **When they can't finish** (a crash, a limit, add-ons that differ from the
   server's) the answer says "The checks could not finish" and why. It never
   counts as passed. They run again after 5 minutes, or as soon as the branch
-  changes. Drafting and discussion go on.
+  changes.
 - **A save on the branch** stops the run and starts one for the new head. **A
-  restart** stops it as well: whoever waits is told to try again, and nothing
-  is saved.
+  restart** stops it as well. Nothing is saved, and whoever waits is refused or
+  loses the connection, so they ask again once the server is back.
 - **The log** gets the model's id, its revision and the reason, never what the
   process printed.
 
