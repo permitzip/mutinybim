@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PDFDocument } from "pdf-lib";
@@ -70,11 +70,22 @@ it("reviews received files without loading the model code", async () => {
   for (const folder of ["mount", "private"]) await mkdir(at(folder));
   await writeFile(at("mount/identity.txt"), "identity");
   await writeFile(at("mount/note.txt"), "note");
-  const source = mutiny("source", "health", await json("manifest.json", { projectId: "test-project", store: "private", requests: [],
+  const manifest = await json("manifest.json", { projectId: "test-project", store: "private",
     mounts: [{ id: "survey", sentinel: { path: "identity.txt", sha256: sha256("identity") }, candidates: [{ id: "only", root: "mount" }],
-      files: [{ id: "note", path: "note.txt", sha256: sha256("note") }] }] }));
-  expect(source.stderr).toBe("");
-  expect(JSON.parse(source.stdout)).toMatchObject({ status: "source-health", mounts: [{ id: "survey", candidateId: "only" }] });
+      files: [{ id: "note", path: "note.txt", sha256: sha256("note") }] }],
+    requests: [{ id: "one", mountId: "survey", fileId: "note", destination: "Notes/Note.txt", transfer: "copy" }] });
+  const source = (...args: string[]) => {
+    const run = mutiny("source", ...args);
+    expect(run.stderr).toBe("");
+    return JSON.parse(run.stdout);
+  };
+  expect(source("health", manifest)).toMatchObject({ status: "source-health", mounts: [{ id: "survey", candidateId: "only" }] });
+  const { approval } = source("preview", manifest);
+  expect(source("apply", manifest, "--approve-digest", approval)).toMatchObject({ status: "recorded", rows: [{ status: "recorded" }] });
+  expect(source("verify", manifest, "--alias", "Notes/Note.txt")).toMatchObject({ status: "verified", transfer: "copy" });
+  const copies = (await readdir(at("private"), { recursive: true })).filter((name) => name.endsWith(sha256("note")));
+  expect(copies).toHaveLength(1);
+  expect(await readFile(join(at("private"), copies[0]!), "utf8")).toBe("note");
 
   const board = mutiny("intake", "board", await json("inventory.json", { project: "Synthetic workspace", inventory: [], confirmations: [], requirements: [] }));
   expect(board).toMatchObject({ exit: 0, stderr: "" });

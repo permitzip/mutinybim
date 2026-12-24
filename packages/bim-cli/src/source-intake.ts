@@ -219,7 +219,7 @@ async function prepareAliasFiles(review: SourceIntakeReview, verified: ReadonlyM
 async function saveCopies(store: string, projectId: string, copies: ReadonlyMap<string, Buffer>) {
   if (!copies.size) return;
   const directory = (await subdirectory(store, "objects", true))!;
-  const { localStoreProjectFile } = await import("@permitzip/bim-mcp-packs/drawings/local");
+  const { localStoreProjectFile } = await import("@permitzip/bim-mcp-packs/drawings/local-files");
   const localStore = localStoreProjectFile(directory);
   for (const [sha, bytes] of copies) {
     const file = path.join(directory, sha);
