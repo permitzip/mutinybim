@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import type { ParamValue } from "@permitzip/bim-kernel";
+import type { ParamValue, RideOf } from "@permitzip/bim-kernel";
 import { defineExtensionPoint } from "@permitzip/bim-kernel/packs";
 import type { Solid } from "./native-geometry";
 
@@ -43,6 +43,20 @@ export interface WalkMoverJob {
   meshes(): THREE.Mesh[];
   /** What other elements draw that `fits`, near a point, handed over to move with this one. */
   take(near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean): THREE.Mesh[];
+  /**
+   * The same, piece by piece and with how each goes along: parts that say so
+   * or that an add-on says are put on this one, and near the point anything
+   * that `fits`. Call this or `take`, not both. Absent before contract 1.27.1.
+   */
+  riders?(near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean): WalkRider[];
+}
+
+/** Something another element draws, handed to a mover. */
+export interface WalkRider {
+  /** Where it is drawn. The mover's to add, move and dispose of, even when it stays still. */
+  readonly mesh: THREE.Mesh;
+  /** The piece it goes with, by the mover's own name for it, or that it stays. Null: see where it sits. A name the mover doesn't have counts as null. */
+  readonly ride: RideOf;
 }
 
 /** An element's drawing while people use it. */
@@ -60,6 +74,8 @@ export interface WalkReadout {
   aim(camera: THREE.PerspectiveCamera): number;
   /** Where that key is. */
   button(delta: number): THREE.Vector3;
+  /** Where the use key shows so it doesn't cover the value. Absent: on the thing itself. */
+  key?(): THREE.Vector3;
   hide(): void;
   dispose(): void;
 }

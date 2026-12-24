@@ -197,6 +197,39 @@ function finishMeshes(def: PartTypeDefinition, model: AnyPartModel, from: PartMe
   return out;
 }
 
+/** One drawn feature of a part by itself, where the part's joints now put it (the part's local frame, millimetres). */
+export interface PartFeatureMesh extends PartDrawnMesh {
+  readonly feature: string;
+}
+
+/**
+ * A modeled part feature by feature, with the cuts made in it. Solids that
+ * touch are one solid everywhere else; here each can be told from the next
+ * and moved by itself. It builds a solid for every feature, so ask for one
+ * part when it is needed and never for a whole model. A part drawn by a mesh
+ * file has none.
+ */
+export function partFeatureMeshes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartFeatureMesh[] {
+  const model = def.model;
+  if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
+  if (meshFileMesh(def, detail)) return [];
+  if (!provider) throw new PartGeometryUnavailableError();
+  const { forId } = featureMaterials(model);
+  const key = isPartModel3(model) ? bodiesKey(def, model, values, detail) : partMeshKey(def, values, detail);
+  const bodies = isPartModel3(model) ? posedBodies(def, model, values, detail) : [{ id: GROUND_BODY, program: programOf(def, model, values, detail), transform: IDENTITY_MOVE }];
+  const out: PartFeatureMesh[] = [];
+  for (const { id, program, transform } of bodies) {
+    program.steps.forEach((step, i) => {
+      if (step.operation !== "join") return;
+      const mesh = provider?.get(`${key}|body:${id}|step:${i}`, () => ({ steps: [step, ...program.steps.slice(i + 1).filter((s) => s.operation !== "join")], circularSegments: program.circularSegments }));
+      if (!mesh?.triangleCount) return;
+      const material = forId(step.id);
+      out.push({ bodyId: id, feature: step.id, ...(material ? { material } : {}), mesh: movedMesh(mesh, transform) });
+    });
+  }
+  return out;
+}
+
 /** One rigid piece of a part, as triangles where the part's joints now put it (the part's local frame, millimetres). */
 export interface PartBodyMesh {
   /** The body's id; `ground` for the part's fixed piece, and for the whole of a part that doesn't move. */

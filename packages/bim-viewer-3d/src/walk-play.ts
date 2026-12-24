@@ -13,6 +13,7 @@ import {
   playInteractions,
   stepDriveControl,
   type ParamValue,
+  type RideOf,
   type PartInstance,
   type PartDrive,
   type PartTypeDefinition,
@@ -22,6 +23,7 @@ import {
 } from "@permitzip/bim-kernel";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
+import type { WalkRider } from "./walk-mover-point";
 import { findRoom } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
 import { WalkNear, type WalkUsable } from "./walk-near";
@@ -94,6 +96,8 @@ export interface WalkPlayHost {
   /** The part body by body, each as it was drawn. Empty when it can't be drawn that way. */
   solids(part: PartInstance): readonly PartBodySolid[];
   mesh(solid: PartBodySolid): THREE.Mesh;
+  /** What other parts draw that goes along with this one, taken from where they are drawn until `restore`. */
+  riders?(id: string, restore: (() => void)[]): readonly WalkRider[];
   /** Hide the part's still drawing. Returns what brings it back; empty when nothing of it is showing. */
   hide(id: string): readonly (() => void)[];
   /** A part came to rest somewhere new, or its drawing was swapped. */
@@ -109,6 +113,7 @@ class Rig {
   /** Where each mesh is before anything carries the whole part. */
   private readonly posed = new Map<THREE.Mesh, THREE.Matrix4>();
   private carried: THREE.Matrix4 | null = null;
+  private values: PartInstance["values"] = {};
   private restore: readonly (() => void)[] | null = null;
 
   constructor(private readonly host: WalkPlayHost, readonly part: PartInstance, private readonly definition: PartTypeDefinition) {
@@ -141,13 +146,17 @@ class Rig {
       // A joint at its limit: the part jams where it is.
       return false;
     }
+    this.values = values;
     for (const body of poses) {
       const meshes = this.bodies.get(body.id);
       if (!meshes) continue;
       const moved = new THREE.Matrix4().fromArray(body.transform).premultiply(this.place).multiply(this.unplace);
       for (const mesh of meshes) {
         const placed: unknown = mesh.userData.placed;
-        if (placed instanceof THREE.Matrix4) mesh.matrix.multiplyMatrices(placed, moved);
+        const frame: unknown = mesh.userData.carriedBy;
+        // What another part draws has a frame of its own, so the move is taken out to the scene first.
+        if (placed instanceof THREE.Matrix4 && frame instanceof THREE.Matrix4) mesh.matrix.copy(frame).multiply(moved).multiply(frame.clone().invert()).multiply(placed);
+        else if (placed instanceof THREE.Matrix4) mesh.matrix.multiplyMatrices(placed, moved);
         this.posed.set(mesh, mesh.matrix.clone());
         if (this.carried) mesh.matrix.premultiply(this.carried);
         mesh.updateMatrixWorld(true);
@@ -212,9 +221,42 @@ class Rig {
     if (this.meshes.length === 0) return false;
     const restore = this.host.hide(this.part.id);
     if (restore.length === 0) return false;
-    this.restore = restore;
+    const back = [...restore];
+    this.restore = back;
+    const own = this.meshes.length;
+    for (const { mesh, ride } of this.host.riders?.(this.part.id, back) ?? []) this.join(mesh, ride);
+    // What just joined goes where the bodies are now, before anything carries them.
+    if (this.meshes.length > own) this.pose(this.values);
     root.add(...this.meshes);
     return true;
+  }
+
+  /** Something another part draws goes with one of this part's bodies: the one it names, or the one it is nearest. */
+  private join(mesh: THREE.Mesh, ride: RideOf): void {
+    mesh.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    this.meshes.push(mesh);
+    if (ride === "stays") return;
+    // As drawn, before anything moved.
+    const drawn = (m: THREE.Mesh) => {
+      m.geometry.computeBoundingBox();
+      const placed: unknown = m.userData.placed;
+      return (m.geometry.boundingBox?.clone() ?? new THREE.Box3()).applyMatrix4(placed instanceof THREE.Matrix4 ? placed : m.matrix);
+    };
+    const at = drawn(mesh).getCenter(new THREE.Vector3());
+    let carrier = ride ? this.bodies.get(ride.piece) : undefined;
+    if (!carrier) {
+      let nearest = Infinity;
+      for (const meshes of this.bodies.values()) {
+        const away = Math.min(...meshes.filter((m) => m.userData.carriedBy === undefined).map((m) => drawn(m).distanceToPoint(at)));
+        if (away < nearest) [carrier, nearest] = [meshes, away];
+      }
+    }
+    const frame: unknown = carrier?.[0]?.userData.placed;
+    if (!carrier || !(frame instanceof THREE.Matrix4)) return;
+    mesh.userData.placed = mesh.matrix.clone();
+    mesh.userData.carriedBy = frame;
+    carrier.push(mesh);
   }
 
   /** `restoreStill` is false when the still drawing has itself been replaced. */
@@ -320,6 +362,8 @@ export class WalkPlay {
     const shown = rig.shown();
     if (!rig.show(this.root)) return false;
     if (!shown) this.host.settled();
+    // Whatever goes along with it is drawn now, and can run into things too.
+    driven.fit(rig);
     const held = new Set<string>();
     const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey) held.add(e.code); };
     const release = (e: KeyboardEvent) => { held.delete(e.code); };
@@ -479,7 +523,7 @@ export class WalkPlay {
     this.drivable = null;
     for (const [id, driven] of this.driven) {
       const rig = this.driveOf(id) === driven.drive ? this.rig(id) : null;
-      if (rig && driven.fit(rig) && rig.show(this.root)) {
+      if (rig && driven.fit(rig) && rig.show(this.root) && driven.fit(rig)) {
         rig.carry(driven.carry);
         continue;
       }
