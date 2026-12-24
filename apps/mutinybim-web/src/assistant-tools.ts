@@ -72,6 +72,8 @@ import { MergeRefusal, stale } from "./hosted-pull-access";
 export interface ModelEndpoint {
   send(data: string): void;
   close(code: number, reason: string): void;
+  /** Bytes sent that the network hasn't taken yet. */
+  waitingBytes?(): number;
 }
 
 /** One connection's half of the model server: messages in, leave on close. */

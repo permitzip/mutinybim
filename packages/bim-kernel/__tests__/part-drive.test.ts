@@ -65,6 +65,7 @@ describe("a drive on a part type", () => {
     expect(keys([control, { ...control, keys: ["F", "R"] }])).toEqual(["TG", "FR"]);
     // Saved before a walk took one of its keys: it gets a free pair.
     expect(keys([{ ...control, keys: ["Y", "H"] }])).toEqual(["RF"]);
+    expect(keys([{ ...control, keys: ["N", "M"] }])).toEqual(["RF"]);
     expect(keys(Array.from({ length: MAX_DRIVE_CONTROLS }, () => control))).toHaveLength(MAX_DRIVE_CONTROLS);
   });
 });

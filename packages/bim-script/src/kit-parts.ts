@@ -44,6 +44,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
   type PartDrive,
@@ -55,6 +56,7 @@ import {
   type InteractionState,
   type InteractionTrigger,
   type PartInteraction,
+  type PartRide,
   type AvatarMotionKind,
   type PartAvatar,
   type PartPosition,
@@ -1178,6 +1180,7 @@ export class PartBuilder {
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
   private readonly behaviors = new Map<string, PartBehavior>();
+  private readonly rideLines: PartRide[] = [];
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
@@ -1219,6 +1222,17 @@ export class PartBuilder {
     if (bounceMm !== undefined && typeof bounceMm !== "number") throw new PartBuildError("A bounce is a fixed height, not a parameter.");
     (this.interactions ??= []).push({ ...stored, ...(bounceMm !== undefined ? { bounceMm } : {}), ...(clearMm !== undefined ? { clearMm } : {}) });
     return this;
+  }
+
+  /**
+   * How the part goes along when what it is put on moves in a walk: a hinge
+   * up with its door, a track not. Call it once for each body or drawn
+   * feature that needs saying, and once with no `body` for all the rest.
+   * What nobody says is told from where it sits.
+   */
+  rides(spec: PartRide): this {
+    this.rideLines.push(spec);
+    return this.behavior({ kind: RIDES_BEHAVIOR.kind, bodies: [...this.rideLines] });
   }
 
   /**
