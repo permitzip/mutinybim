@@ -3,8 +3,8 @@ import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, t
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
-import type { OnRungs } from "./walk-rungs";
-import { clearAhead, findHold, findLedge, holds, rungsBeside, type Climbable, type Climber, type Hold } from "./walk-climb";
+import type { HandHold } from "./walk-grip";
+import { clearAhead, findHold, findLedge, handhold, holds, ledgeHold, type Climbable, type Climber, type HandRange, type Hold } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -704,12 +704,31 @@ export class GameWalkController {
     return this.climb !== null;
   }
 
-  /** The run of rungs a climber is on, for their hands. Null off one. */
-  onRungs(): OnRungs | null {
+  /** A climber's eyes, for their hands. Null while they hang on to nothing. */
+  climbingAt(): number | null {
+    return this.climb && "hold" in this.climb ? this.footY + this.config.eyeHeightM : null;
+  }
+
+  /** What a climber's hand could take on this side. */
+  handhold(side: -1 | 1, range: HandRange): HandHold | null {
     const { climb, camera } = this;
-    if (!climb || !("hold" in climb) || !climb.hold.rungs || !camera) return null;
-    const { hold, dir } = climb;
-    return { dir, footY: this.footY, rungs: (side) => rungsBeside(this.spatialIndex, this.climber(camera.position, dir), hold, side) };
+    return climb && "hold" in climb && camera ? handhold(this.spatialIndex, this.climber(camera.position, climb.dir), climb.hold, side, range) : null;
+  }
+
+  /** The climb over an edge a walker is on, the same one until they stand on it. */
+  pullingUp(): object | null {
+    const { climb } = this;
+    return climb && !("hold" in climb) && !climb.then && climb.to.y > climb.from.y ? climb : null;
+  }
+
+  /** Where this hand goes on that edge. */
+  edgeHold(side: -1 | 1): HandHold | null {
+    const { climb, camera } = this;
+    if (!climb || "hold" in climb || !camera) return null;
+    const dir = { x: climb.to.x - climb.from.x, z: climb.to.z - climb.from.z };
+    const far = Math.hypot(dir.x, dir.z);
+    if (far < 1e-3) return null;
+    return ledgeHold(this.spatialIndex, this.climber(camera.position, { x: dir.x / far, z: dir.z / far }), climb.to.y, side);
   }
 
   /** Sit down in something that moves: the keys steer it (`steering`), and `carry` puts the eyes where its seat goes. */

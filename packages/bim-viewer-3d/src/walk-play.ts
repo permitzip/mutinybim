@@ -40,7 +40,7 @@ import type { PartBodySolid } from "./native-geometry";
 import type { HandHold, Held } from "./walk-grip";
 import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
-import { findRoom } from "./walk-climb";
+import { findRoom, type ClimbedPart } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
 import { isTyping } from "./walk-keys";
 import { WalkNear, type WalkUsable } from "./walk-near";
@@ -1053,10 +1053,12 @@ export class WalkPlay implements SharedDriving {
     return this.ray.intersectObjects(walker.collidersNear(x, z, 0.1), false).some((hit) => this.host.partIdOf(hit) === id);
   }
 
-  /** Whether what was hit is made for climbing: a ladder, a net, a climbing wall. */
-  climbable(hit: THREE.Intersection, ray: THREE.Raycaster): boolean {
+  /** Whether what was hit is made for climbing: a net, a climbing wall. Its own grip says how hands hold it. */
+  climbable(hit: THREE.Intersection, ray: THREE.Raycaster): ClimbedPart | null {
     const id = this.host.partIdOf(hit);
-    return id !== null && this.found(id, hit, ray, "climb") !== null;
+    const climbed = id === null ? null : this.found(id, hit, ray, "climb");
+    if (id === null || !climbed) return null;
+    return climbed.grip ? { hold: (near) => this.rig(id)?.hold(climbed, this.play.valuesOf(id), { at: 0, turn: 1, eye: near, facing: near }, Infinity) ?? null } : {};
   }
 
   /** Feet coming down on something set off its `stand` interactions, once until they leave it. */

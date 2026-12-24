@@ -40,6 +40,8 @@ export interface HandHold {
   readonly frame: THREE.Object3D;
   /** How long after the walker acted it goes on moving (s). The hand lets go then, or sooner when it is carried out of reach. */
   readonly seconds: number;
+  /** How long the hand takes to get there (s). Absent: as long as a use takes. */
+  readonly contact?: number;
 }
 
 /** What the left and the right hand hold on to for as long as this stays the same: a wheel, two rungs. Their `seconds` is Infinity. */
@@ -233,8 +235,12 @@ function shape(kind: HandShapeKind, r: number): Grasp {
         wrap(finger, closed, 4 * i, centre.y, centre.z, r);
       });
       const bar = { a: new THREE.Vector3(-0.2, centre.y, centre.z), b: new THREE.Vector3(0.2, centre.y, centre.z), radius: r };
-      const reach = r + THUMB.radii[3];
-      placeThumb(closed, new THREE.Vector3(-0.046, centre.y - 0.4 * reach, centre.z - 0.92 * reach), [bar, ...fingerSolids(closed, [0, 1])]);
+      // The thumb goes round the other way and shuts over the ends of the first two fingers.
+      const fingers = fingerSolids(closed, [0, 1]);
+      const over = fingers[2]?.b.clone().setX(0) ?? centre.clone();
+      const from = new THREE.Vector3(0, centre.y, centre.z);
+      const goal = over.add(over.clone().sub(from).setLength(FINGERS[0].radii[3] + THUMB.radii[3])).setX(-0.024);
+      placeThumb(closed, goal, [bar, ...fingers]);
       return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "hook": {
