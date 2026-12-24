@@ -24,20 +24,20 @@ export function showcaseDimensionText(): readonly Command[] {
   type Dim = Extract<Command, { type: "add_drawing_item" }>["dim"];
   const dim = (itemId: string, ownerId: string, points: { x: number; y: number }[], spec: NonNullable<Dim>): Command => ({ type: "add_drawing_item", itemId, ownerId, shape: "dimension", points, dim: spec });
   const overall = (itemId: string, offsetMm: number, more: Partial<NonNullable<Dim>> = {}): Command =>
-    dim(itemId, DIMENSION_TEXT_PLAN, [at(0, 32), at(48, 32)], { kind: "linear", direction: "horizontal", refs: [{ elementId: "x-g1", anchor: "end" }, { elementId: "x-g3", anchor: "end" }], offsetMm, ...more });
+    dim(itemId, DIMENSION_TEXT_PLAN, [at(0, 12), at(48, 12)], { kind: "linear", direction: "horizontal", refs: [{ elementId: "x-g1", anchor: "mid" }, { elementId: "x-g3", anchor: "mid" }], offsetMm, ...more });
   return [
-    { type: "create_view", viewId: DIMENSION_TEXT_PLAN, name: "Overall dimension text", viewType: "floor_plan", crop: { min: at(-10, -6), max: at(58, 34) }, props: { ...props, scale: 96 } },
-    overall("s534-overall", 12),
-    overall("s534-overall-moved", 22, { textMoves: [{ along: 14 }] }),
-    overall("s534-overall-masked", 32, { mask: true }),
-    { type: "create_view", viewId: DIMENSION_TEXT_DETAIL, name: "Footing X-F1", viewType: "floor_plan", crop: { min: at(-5, -3.5), max: at(2.5, 3.5) }, props: { ...props, scale: 24 } },
-    dim("s534-edge-to-grid", DIMENSION_TEXT_DETAIL, [at(-4, 0), at(0, -8)], { kind: "linear", direction: "horizontal", refs: [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-g1", anchor: "start" }], offsetMm: 52 }),
-    dim("s534-face-to-grid", DIMENSION_TEXT_DETAIL, [at(-1.5, 2.5), at(-8, 0)], { kind: "linear", direction: "vertical", refs: [{ elementId: "x-f1", anchor: "edge_maxy" }, { elementId: "x-gA", anchor: "start" }], offsetMm: -58 }),
+    { type: "create_view", viewId: DIMENSION_TEXT_PLAN, name: "Overall dimension text", viewType: "floor_plan", crop: { min: at(-10, -10), max: at(58, 34) }, props: { ...props, scale: 48 } },
+    overall("s534-overall", -24),
+    overall("s534-overall-moved", 0, { textMoves: [{ along: 14 }] }),
+    overall("s534-overall-masked", 24, { mask: true }),
+    { type: "create_view", viewId: DIMENSION_TEXT_DETAIL, name: "Footing X-F1", viewType: "floor_plan", crop: { min: at(-5, -3.5), max: at(2.5, 3.5) }, props: { ...props, scale: 12 } },
+    dim("s534-edge-to-grid", DIMENSION_TEXT_DETAIL, [at(-4, 0), at(0, 32)], { kind: "linear", direction: "horizontal", refs: [{ elementId: "x-f1", anchor: "edge_minx" }, { elementId: "x-g1", anchor: "end" }], offsetMm: -76 }),
+    dim("s534-face-to-grid", DIMENSION_TEXT_DETAIL, [at(-1.5, 2.5), at(56, 0)], { kind: "linear", direction: "vertical", refs: [{ elementId: "x-f1", anchor: "edge_maxy" }, { elementId: "x-gA", anchor: "end" }], offsetMm: -92 }),
     { type: "create_sheet", sheetId: DIMENSION_TEXT_SHEET, number: "S-534", name: "DIMENSION TEXT AND CROPPED DETAILS", discipline: "structure", group: "Structural", sortOrder: 534 },
-    { type: "place_viewport", viewportId: "vp-s534-plan", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_PLAN, center: { x: 190, y: 190 }, scale: 96 },
-    { type: "place_viewport", viewportId: "vp-s534-detail", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_DETAIL, center: { x: 470, y: 190 }, scale: 24 },
+    { type: "place_viewport", viewportId: "vp-s534-plan", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_PLAN, center: { x: 285, y: 215 }, titleOffsetMm: { x: 0, y: 26 }, scale: 48 },
+    { type: "place_viewport", viewportId: "vp-s534-detail", sheetId: DIMENSION_TEXT_SHEET, viewId: DIMENSION_TEXT_DETAIL, center: { x: 660, y: 215 }, titleOffsetMm: { x: 0, y: 26 }, scale: 12 },
     {
-      type: "create_text_note", itemId: "note-s534", ownerId: DIMENSION_TEXT_SHEET, at: { x: 40, y: 400 }, width: 480, textSize: 2.3,
+      type: "create_text_note", itemId: "note-s534", ownerId: DIMENSION_TEXT_SHEET, at: { x: 40, y: 450 }, width: 480, textSize: 2.3,
       paragraphs: [
         { runs: [{ text: "DIMENSION TEXT", bold: true }] },
         { runs: [{ text: "1. THE THREE 48'-0\" STRINGS MEASURE THE SAME GRIDS. THE FIRST PRINTS ITS TEXT IN THE MIDDLE, ON GRID X2. THE SECOND HAS ITS TEXT MOVED ALONG THE LINE. THE THIRD HAS AN OPAQUE BACKGROUND, SO THE GRID BREAKS BEHIND IT." }] },
