@@ -4,7 +4,7 @@ import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
 import type { HandHold } from "./walk-grip";
-import { clearAhead, findHold, findLedge, GUARD_M, handhold, holds, ledgeHold, roomNear, standsFree, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
+import { clearAhead, findHold, findLedge, GUARD_M, handhold, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -117,6 +117,8 @@ const MAX_SLICE_M = 0.8;
 const SOLE_RADIUS_M = 0.12;
 const MAX_GROUND_DROP_M = 24;
 const RAY_EPS = 1e-3;
+/** The part of their radius people have at least while they walk along a wall. */
+const WALKING_ROOM = 0.75;
 const GROUND_SMOOTH_RATE = 18;
 /** A crouch starts gently, falls fast and settles without a bounce, in about a quarter of a second. */
 const CROUCH_RATE = 18;
@@ -522,7 +524,8 @@ export class GameWalkController {
   private collidersDirty = true;
   private groundSettled = false;
   private modelChanged = false;
-  private stoodFree = true;
+  /** The room round the walker before the model changed (`roomOf`), metres. Null when nobody looked. */
+  private hadRoom: number | null = null;
 
   private cleanupListeners: Array<() => void> = [];
 
@@ -658,9 +661,11 @@ export class GameWalkController {
     this.groundSettled = false;
   }
 
-  /** The model is about to be drawn again. Whoever stands clear now is kept clear of what it brings (`keepClear`). */
+  /** The model is about to be drawn again. Whoever has room now keeps it, whatever that brings (`keepClear`). */
   modelChanging(): void {
-    if (this.active && this.camera && !this.collidersDirty) this.stoodFree = this.riding || this.flying || this.climb !== null || standsFree(this.spatialIndex, this.standing(this.camera.position));
+    if (this.active && this.camera && !this.collidersDirty) {
+      this.hadRoom = this.riding || this.flying || this.climb ? null : roomOf(this.spatialIndex, this.standing(this.camera.position));
+    }
     this.modelChanged = true;
     this.invalidateColliders();
   }
@@ -675,7 +680,9 @@ export class GameWalkController {
     if (this.climb && "hold" in this.climb && !holds(this.spatialIndex, this.climber(position, this.climb.dir), this.climb.hold, this.climbable)) this.letGo();
     if (this.climb || this.flying) return;
     this.modelChanged = false;
-    const to = this.stoodFree ? roomNear(this.spatialIndex, this.standing(position)) : null;
+    const had = this.hadRoom ?? this.config.collisionRadiusM * WALKING_ROOM;
+    this.hadRoom = null;
+    const to = had > 0 ? roomNear(this.spatialIndex, this.standing(position), had) : null;
     if (!to) return;
     this.resetAir();
     this.velocity.set(0, 0, 0);

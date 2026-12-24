@@ -132,18 +132,27 @@ const ASIDE_M = [0.35, 0.65, 1, 1.4, 1.9, 2.4] as const;
 const ASIDE_FIRST_M = 1;
 const ACROSS = [[1, 0], [0, 1], [Math.SQRT1_2, Math.SQRT1_2], [Math.SQRT1_2, -Math.SQRT1_2]] as const;
 const TOWARD = new THREE.Vector3();
+/** Less than this is the same room. */
+const SAME_ROOM_M = 0.002;
 
 /**
- * Whether something solid stands where this body does. Only the outsides of
- * things are hit, so a body in the middle of a thick wall touches nothing:
- * there, more is entered on the way in to them than on the way out.
+ * How much room a body has round it here, up to its own radius. 0 when
+ * something solid stands where it does. Only the outsides of things are hit,
+ * so a body in the middle of a thick wall touches nothing: there, more is
+ * entered on the way in to them than on the way out.
  */
-function crowded(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM }: Pick<Standing, "eyeHeightM" | "stepM">, reachM = 0.2): boolean {
+function roomRound(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM, radiusM }: Standing): number {
   const low = Math.min(stepM + 0.1, eyeHeightM);
   const met = (px: number, up: number, pz: number, dx: number, dz: number, far: number) => new Set(cast(near, px, y + up, pz, TOWARD.set(dx, 0, dz), far).map((hit) => Math.round(hit.distance * 1000))).size;
   const inside = (up: number, dx: number, dz: number) => met(x + dx * NEAR_M, up, z + dz * NEAR_M, -dx, -dz, NEAR_M) > met(x, up, z, dx, dz, NEAR_M);
-  return [low, (low + eyeHeightM) / 2, eyeHeightM].some((up) => ACROSS.some(([dx, dz]) => !clear(near, x, y + up, z, TOWARD.set(dx, 0, dz), reachM) || !clear(near, x, y + up, z, TOWARD.set(-dx, 0, -dz), reachM)
-    || (inside(up, dx, dz) && inside(up, -dx, -dz))));
+  let room = radiusM;
+  for (const up of [low, (low + eyeHeightM) / 2, eyeHeightM]) {
+    for (const [dx, dz] of ACROSS) {
+      if (inside(up, dx, dz) && inside(up, -dx, -dz)) return 0;
+      for (const way of [1, -1]) room = Math.min(room, cast(near, x, y + up, z, TOWARD.set(dx * way, 0, dz * way), radiusM)[0]?.distance ?? room);
+    }
+  }
+  return room;
 }
 
 /** Someone on their feet, and how high they step. */
@@ -158,23 +167,24 @@ function risen(near: THREE.Object3D[], { foot, eyeHeightM, stepM }: Standing): n
   return top && facesUp(top) ? top.point.y : null;
 }
 
-/** Whether they stand clear of everything. */
-export function standsFree(index: ColliderSpatialIndex, body: Standing): boolean {
-  const { foot } = body;
-  const near = index.query(foot.x, foot.z, NEAR_M);
-  return !crowded(near, foot, body) && risen(near, body) === null;
+/** How much room they have where they stand, up to their own radius. 0 when something is in their place. */
+export function roomOf(index: ColliderSpatialIndex, body: Standing): number {
+  const near = index.query(body.foot.x, body.foot.z, NEAR_M);
+  return risen(near, body) === null ? roomRound(near, body.foot, body) : 0;
 }
 
 /**
  * The building changed round someone standing: the nearest place to stand if
  * something is now where they are, or the floor if that came up. Null when
- * they are fine where they are, or there is nowhere better.
+ * they are fine where they are, or there is nowhere better. `had` is the room
+ * they had before (`roomOf`): walking along a wall takes people closer to it
+ * than their radius, and that is no reason to move them.
  */
-export function roomNear(index: ColliderSpatialIndex, body: Standing): THREE.Vector3 | null {
-  if (standsFree(index, body)) return null;
+export function roomNear(index: ColliderSpatialIndex, body: Standing, had: number): THREE.Vector3 | null {
+  if (roomOf(index, body) >= had - SAME_ROOM_M) return null;
   const { foot, stepM, eyeHeightM, radiusM } = body;
   const near = index.query(foot.x, foot.z, NEAR_M);
-  const free = (at: THREE.Vector3 | null) => (at && !crowded(near, at, body, radiusM) ? at : null);
+  const free = (at: THREE.Vector3 | null) => (at && roomRound(near, at, body) >= radiusM ? at : null);
   const aside = (reach: number) => {
     for (let n = 0; n < 12; n++) {
       const turn = (n * Math.PI) / 6;
