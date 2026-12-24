@@ -95,6 +95,7 @@ export * from "./kit-use";
 export * from "./kit-civil";
 export * from "./kit-rendering";
 export * from "./kit-sightlines";
+export * from "./kit-charts";
 export { pullRequests } from "./kit-pull-requests";
 export { type BranchLine, type SliceBranchQuestions } from "./branch-questions";
 export * from "./kit-ifc";

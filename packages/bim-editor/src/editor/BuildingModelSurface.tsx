@@ -234,7 +234,7 @@ import { newViewDisplay, useViewDisplayPrefsFrom } from './views-sheets/use-view
 import { useViewCameraMemoryFrom } from './views-sheets/use-view-camera-memory'
 import { CameraPlacement, cameraMemoryKey, framingSignature, startsGameWalk } from './views-sheets/view-camera-memory'
 import { FREE_3D_KEY } from '../contracts/building-model/view-camera-prefs'
-import { VIEW_TYPE_LABEL, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
+import { VIEW_TYPE_LABEL, isDrawingOnlyView, newId, sameOpen, type CreatableViewType, type OpenItem, type ProjectHubSection, type SubmitCommand } from './views-sheets/types'
 import { DocumentTabBar } from './views-sheets/DocumentTabBar'
 import { closeOpenTab, documentTabText, openItemKey, restoredTabSession, retainOpenTabs, sameTabList, tabStillThere, withOpenedTab } from './views-sheets/document-tabs'
 import { useSheetImagesFrom } from '@permitzip/bim-editor/editor/views-sheets/use-sheet-images'
@@ -995,7 +995,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   const [calcDialog, setCalcDialog] = useState(false)
   const [placedFigure, setPlacedFigure] = useState<{ readonly id: string } | null>(null)
   // Detail views are only a drawing; ALL schedule views (scheduleV2, legacy list schedules, and form schedules such as panel / gas / lighting controls) open directly in the unified interactive schedule viewer unless the user switches to Print Preview (`viewDisplay === 'drawing'`).
-  const showDrawing = open.kind === 'sheet' || (openView !== null && (openView.viewType === 'detail' || viewDisplay === 'drawing'))
+  const showDrawing = open.kind === 'sheet' || (openView !== null && (isDrawingOnlyView(openView) || viewDisplay === 'drawing'))
   /** A schedule view on its live side opens as the editable grid. */
   const scheduleGridOpen = openView !== null && openView.viewType === 'schedule' && !showDrawing
   const savedInitialItem = useMemo(
@@ -1061,7 +1061,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     return () => clearInterval(timer)
   }, [showDrawing, scheduleGridOpen])
   /** A saved view with a live model is showing its drawing: the model tools switch it to the live model. */
-  const liveViewOnDrawing = openView !== null && openView.viewType !== 'detail' && showDrawing
+  const liveViewOnDrawing = openView !== null && !isDrawingOnlyView(openView) && showDrawing
   const planOpen = openView !== null && (openView.viewType === 'floor_plan' || openView.viewType === 'ceiling_plan') && viewDisplay === 'model'
   /** Views drawn on screen as they print: every view on the open sheet, or the open view's drawing. */
   const drawingViews = useMemo(() => {
@@ -3344,7 +3344,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       : openSheet
         ? `${openSheet.number} · ${openSheet.title}`
         : openView
-          ? `${openView.name} · ${openView.viewType === 'profile' ? 'Profile' : VIEW_TYPE_LABEL[openView.viewType]}`
+          ? `${openView.name} · ${VIEW_TYPE_LABEL[openView.viewType]}`
           : ''
 
   useEffect(() => {
@@ -3904,7 +3904,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     crop:
       (() => {
         const targetView = resolveActiveInspectedView(openView, openSheet, sheetModelView, index?.views ?? [], model?.elements)
-        return targetView && targetView.viewType !== 'detail'
+        return targetView && targetView.viewType !== 'detail' && targetView.viewType !== 'chart'
           ? {
               on: targetView.props?.cropView !== false,
               shown: targetView.props?.showCropBox !== false,
@@ -4028,7 +4028,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         ? {
             lines: () => focusViewSection(surfaceRef.current, 'view-lines'),
             range: targetView.viewType === 'floor_plan' || targetView.viewType === 'ceiling_plan' ? () => focusViewSection(surfaceRef.current, 'view-range') : null,
-            linked: currentReferences.length > 0 && targetView.viewType !== 'detail' ? () => focusViewSection(surfaceRef.current, 'view-linked-models') : null,
+            linked: currentReferences.length > 0 && !isDrawingOnlyView(targetView) ? () => focusViewSection(surfaceRef.current, 'view-linked-models') : null,
           }
         : null
     })(),

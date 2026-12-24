@@ -1952,6 +1952,89 @@ export default defineScript({
 });
 ```
 
+## Charts that follow the model
+
+Four rooms on two levels, a room schedule, a stacked bar chart of room area by level that reads the schedule (charts.create with charts.schedule), and a cooling load line with a capacity reference typed with charts.table, which prints TYPED VALUES. Places all three on G-101 and reads the drawn values back with charts.values.
+
+Run it: `npm run example -- live-charts`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/live-charts.ts`](../../packages/bim-script/examples/live-charts.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Live charts on a sheet: room area by level from a room schedule, and a
+ * cooling load profile typed as a table.
+ *
+ * The first chart reads the schedule's rows, so it redraws when a room moves,
+ * grows or is added. The second has nothing in the model to read, so its
+ * numbers are typed and it prints TYPED VALUES. Neither stores a line.
+ * The rooms and loads here are made up.
+ *
+ * Run it: `npm run example -- live-charts`.
+ */
+import { building, charts, defineScript, documents, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const ROOMS = [
+  { floor: "Level 1", number: "101", name: "LOBBY", width: 40 },
+  { floor: "Level 1", number: "102", name: "CAFE", width: 30 },
+  { floor: "Level 2", number: "201", name: "OPEN OFFICE", width: 60 },
+  { floor: "Level 2", number: "202", name: "CONFERENCE", width: 20 },
+] as const;
+/** Hour of day, cooling load in MBH. */
+const PROFILE = [[0, 30], [3, 28], [6, 34], [9, 72], [12, 110], [15, 138], [18, 96], [21, 48], [24, 30]] as const;
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["view", "sheet", "viewport", "space", "room"] },
+  notes: { publicNote: "Added two charts: room area by level from the room schedule, and a typed cooling profile." },
+  parameters: {},
+  run(ctx) {
+    const level = (name: string, elevation: number) =>
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id ?? building.level(ctx, { name, elevation: ft(elevation) });
+    const levels = { "Level 1": level("Level 1", 0), "Level 2": level("Level 2", 14) };
+    const start = { "Level 1": 0, "Level 2": 0 };
+    for (const { floor, number, name, width } of ROOMS) {
+      const x = start[floor];
+      start[floor] += width + 1;
+      building.space(ctx, { level: levels[floor], number, name, outline: [[x, 0], [x + width, 0], [x + width, 25], [x, 25]].map(([px = 0, py = 0]) => ({ x: ft(px), y: ft(py) })) });
+    }
+    const rooms = documents.schedule(ctx, { id: "sched-chart-rooms", name: "Room schedule", classes: ["gen.space"], columns: ["number", "name", "level", "area"], sort: ["number"], totals: true });
+
+    // 1. Live: one bar per level, one shade per room.
+    const area = charts.create(ctx, {
+      name: "Room area by level",
+      data: charts.schedule(rooms),
+      layers: [{ mark: "bar", fields: { x: "level", y: "area", series: "name" }, aggregate: "sum", stacked: true }],
+      x: { label: "Level" },
+      y: { label: "Area", unit: "ft2" },
+    });
+
+    // 2. Typed: the chart says so on the sheet.
+    const load = charts.create(ctx, {
+      name: "Cooling load, design day",
+      data: charts.table({
+        columns: [{ id: "hour", label: "Hour", unit: "h" }, { id: "load", label: "Cooling load", unit: "MBH" }],
+        rows: PROFILE,
+      }),
+      layers: [{ mark: "line", fields: { x: "hour", y: "load" } }],
+      x: { label: "Hour of day", scale: "time" },
+      y: { label: "Cooling load", unit: "MBH", min: 0 },
+      references: [{ axis: "y", at: { value: 150, unit: "MBH" }, label: "UNIT CAPACITY 150 MBH" }],
+    });
+
+    const sheet = documents.sheet(ctx, { number: "G-101", name: "Load and area charts" });
+    documents.place(ctx, sheet, area, { x: units.mm(180), y: units.mm(330) });
+    documents.place(ctx, sheet, load, { x: units.mm(420), y: units.mm(330) });
+    documents.place(ctx, sheet, rooms, { x: units.mm(180), y: units.mm(150) });
+
+    const drawn = charts.values(ctx, area);
+    ctx.report("Room area by level", drawn.series.map((s) => ({ room: s.label, areaSqFt: s.points.map((p) => Math.round((p?.y ?? 0) - (p?.from ?? 0))) })));
+    ctx.report("What prints under each chart", { area: charts.values(ctx, area).statuses, load: charts.values(ctx, load).statuses });
+    ctx.label("Two charts on G-101");
+  },
+});
+```
+
 ## Air terminal design airflow
 
 Saves a 6x6 ceiling exhaust grille drawn without an airflow parameter, connects three with mechanical.connectDiffusers, then uses mechanical.setTerminalAirflow to give each already connected grille 50 CFM and sizes the ERV exhaust run from their combined 150 CFM.
@@ -6074,6 +6157,38 @@ export default defineScript({
 });
 ```
 
+## Assigned door type
+
+Places a door type tag on a plan and reads the same type from the door schedule.
+
+Run it: `npm run example -- door-type-tag`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/door-type-tag.ts`](../../packages/bim-script/examples/door-type-tag.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// The type on the plan follows the same assignment as the schedule.
+import { building, defineScript, documents, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["wall", "opening", "element_type", "view", "drawing_item"] },
+  parameters: {},
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: units.ft(0) });
+    const pt = (x: number, y: number) => ({ x: units.ft(800 + x), y: units.ft(800 + y) });
+    const wall = building.walls(ctx, { level, points: [pt(0, 0), pt(16, 0)], thickness: units.in(6), height: units.ft(9) });
+    const door = building.door(ctx, { wall: wall.element(1), along: units.ft(8), width: units.in(36), mark: "EX-467" });
+    building.setType(ctx, door, "architecture.type.door_single_flush_3070");
+    const plan = documents.planView(ctx, { name: "Door type plan", level: "Level 1", scale: 48 });
+    const tag = documents.tag(ctx, { view: plan, element: door, fields: ["mark", "type"], at: pt(8, 4), leader: true });
+    const schedule = documents.schedule(ctx, { name: "Tagged doors", classes: ["arch.door"], columns: ["mark", "type"] });
+    const row = documents.scheduleRows(ctx, schedule).rows.find(r => r.element === door);
+    ctx.report("Door type", { door, tag, schedule, assigned: row?.cells.type });
+    ctx.note({ publicNote: "Show the assigned door type on both the plan and schedule." });
+    ctx.label("Tag and schedule a sample door");
+  },
+});
+```
+
 ## Short pipe takeoff
 
 Continues a level branch into its main across a 30 mm gap with one takeoff and no short straight stub.
@@ -6114,7 +6229,7 @@ Run it: `npm run example -- fixture-count-review`, or paste it to an assistant c
 // SPDX-License-Identifier: Apache-2.0
 // Compare the modelled plumbing fixtures with the counts a fixture table requires for an occupant load.
 // The table below is synthetic: replace its rows and source with the ones your code official accepts.
-// The kit ships no code table. Needs a licensed reviewer before a result is relied on.
+// The kit ships no code table. Check the table and the result before relying on them.
 import { building, defineScript, equipment, plumbing, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -11427,8 +11542,8 @@ Run it: `npm run example -- utility-demand-letter`, or paste it to an assistant 
  *
  * Every rate is a default with its citation: give `sewerRates`, `meterSchedule`
  * or `peakFactor` to use the serving utility's own, which govern. The table on
- * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: a licensed engineer
- * reviews it before it goes to a utility.
+ * the sheet is marked PRELIMINARY, FOR COORDINATION ONLY: check it
+ * before it goes to a utility.
  *
  * The templates' fixture units are illustrative: use the firm's adopted
  * private-use values (the code's table, IPC Table E103.3(2), is not in the
@@ -11472,7 +11587,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.label("Utility demand summary for a service-availability letter");
-    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; a licensed engineer reviews it before it is sent." });
+    ctx.note({ publicNote: "Preliminary water and sewer demand for the utility's service-availability letter, for coordination; check it before it is sent." });
     const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
 
     building.loadTemplate(ctx, unitTemplate("P801-1BR", "P-801 One bedroom", 1));
@@ -14858,7 +14973,7 @@ Run it: `npm run example -- structural-load-path`, or paste it to an assistant c
  * and deflection and each footing's load, the same numbers the beam, column
  * and footing fields show. A member with no counted load reports null, not a
  * zero nobody calculated. One service-level case (dead + live + equipment,
- * unfactored): a licensed engineer checks it before anyone relies on it.
+ * unfactored): check it before relying on it.
  *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
  * Beam Schedule shows the same deflections); it changes nothing.
@@ -15331,7 +15446,7 @@ Run it: `npm run example -- envelope-code-check-1a`, or paste it to an assistant
  * (`climateZone: "1A"`): without it the site's own zone is used, estimated from
  * its latitude/longitude with a warning when the site does not set one.
  *
- * The IECC values are for review by a licensed professional against the
+ * Check the IECC values against the
  * edition and amendments the authority having jurisdiction adopted.
  *
  * Run it: `npm run example -- envelope-code-check-1a`.
@@ -17305,7 +17420,7 @@ Run it: `npm run example -- concrete-foundation-design`, or paste it to an assis
  * Loads are service dead and live; each calc factors them (the larger of
  * 1.4D and 1.2D + 1.6L) and reports every check with its clause. The
  * allowable bearing pressure is the geotechnical report's number: 4,000 psf
- * here is an assumption for the example. A licensed engineer reviews any
+ * here is an assumption for the example. Check any
  * result before it is used.
  *
  * Set showcase to true on the Showcase model to check pad footing F2B with
@@ -17338,7 +17453,7 @@ export default defineScript({
         largestDemandOverCapacity: v("max_utilisation")?.value ?? v("utilisation")?.value,
         values: Object.fromEntries(keys.map((k) => [k, `${v(k)?.value} ${v(k)?.unit === "1" ? "" : (v(k)?.unit ?? "")}`.trim()])),
         errors,
-        // A passing ratio still needs the engineer's review and the limits of the method.
+        // A passing ratio still rests on the inputs and the limits of the method.
         notices: r.run.issues.filter((i) => i.severity !== "error").map((i) => i.message),
       };
     };
@@ -17397,7 +17512,7 @@ export default defineScript({
 
 ## Wood header size check (NDS 2018)
 
-Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade. A licensed engineer must review the result.
+Tries a two-ply wood header at four depths with struct.wood_beam (bending with beam stability, shear, bearing, live and total deflection by allowable stress design), reports what governs each, draws the shallowest one within its limits and places its live calculation on a new sheet. The loads and design values are sample numbers: replace them with the values for your species and grade.
 
 Run it: `npm run example -- wood-header-check`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/wood-header-check.ts`](../../packages/bim-script/examples/wood-header-check.ts).
 
@@ -17411,7 +17526,7 @@ Run it: `npm run example -- wood-header-check`, or paste it to an assistant conn
  * The loads and design values below are round SAMPLE numbers. Replace Fb, Fv,
  * Fc-perp, E, Emin and CF with the values for your species and grade, and say
  * where they come from: the calc has no built-in table and refuses if one is
- * missing. A licensed engineer must review any result before it is used.
+ * missing. Check any result before it is used.
  *
  * Run it: `npm run example -- wood-header-check`.
  */
@@ -17444,7 +17559,7 @@ const HEADER = {
 export default defineScript({
   kind: "layout",
   reads: { levels: true },
-  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values. A licensed engineer must review it." },
+  notes: { publicNote: "Header H-1 sized with a wood beam check on sample loads and design values." },
   parameters: { span_ft: { type: "number", label: "Header design span, ft", default: 6 } },
   run(ctx, { span_ft }) {
     const tried = DEPTHS.map((size) => {
@@ -19631,7 +19746,7 @@ Run it: `npm run example -- rtu-real-performance`, or paste it to an assistant c
  * The humidity targets are parameters: change them and run again.
  *
  * Every number for the unit is synthetic. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow.
  *
  * Run it: `npm run example -- rtu-real-performance`.
  */
@@ -19953,8 +20068,8 @@ Run it: `npm run example -- hvac-energy-code-check`, or paste it to an assistant
  * `energy-code-option-missing` warns about it too, once the project records its
  * energy code and the site states its climate zone.
  *
- * Every number is synthetic. For review by a licensed professional against the
- * locally adopted, amended code.
+ * Every number is synthetic. Check a real result against the locally adopted,
+ * amended code.
  *
  * Run it: `npm run example -- hvac-energy-code-check`.
  */
@@ -20060,8 +20175,7 @@ Run it: `npm run example -- energy-code-local-amendment`, or paste it to an assi
  * rule `energy-code-option-missing` follows the same record.
  *
  * The city, its amendments and the unit are made up. Transcribe real ones from
- * the adopted text, say where you read them in `source`, and have a licensed
- * professional review the result.
+ * the adopted text, and say where you read them in `source`.
  *
  * Run it: `npm run example -- energy-code-local-amendment`.
  */
@@ -20168,7 +20282,6 @@ Run it: `npm run example -- co2-outdoor-air-control`, or paste it to an assistan
  * EnergyPlus carries CO2 and one other contaminant in a run. Give the other one
  * its source rate, outdoor level and limit from a test report or a named
  * standard. There is no built-in rate. Every number for the unit is synthetic.
- * Needs licensed review.
  *
  * Run it: `npm run example -- co2-outdoor-air-control`.
  */
@@ -20294,8 +20407,7 @@ Run it: `npm run example -- return-plenum`, or paste it to an assistant connecte
  *    means Btu/h. Do not count lighting twice or add it to a coil result.
  *
  * The share of the lights' heat that goes to the return air is an input: take
- * it from the light's data. Every number for the unit is synthetic. Needs
- * licensed review.
+ * it from the light's data. Every number for the unit is synthetic.
  *
  * Run it: `npm run example -- return-plenum`.
  */
@@ -26777,7 +26889,7 @@ export default defineScript({
 
 ## Prestressed double tee check
 
-A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee. Needs licensed review.
+A field-topped 12DT34-like double tee over a 60 ft parking bay, checked with struct.prestressed_member to ACI 318-19: strand stresses, concrete stresses at transfer and service (Class U / T / C), φMn against Mu, 1.2 Mcr, shear at h/2, camber with the PCI long-time multipliers and live-load deflection. The same check goes on sheet S-502 as a live calculation block that reads the span from the tee.
 
 Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/prestressed-double-tee.ts`](../../packages/bim-script/examples/prestressed-double-tee.ts).
 
@@ -26787,7 +26899,7 @@ Run it: `npm run example -- prestressed-double-tee`, or paste it to an assistant
 // stresses at transfer and service, φMn against Mu, 1.2 Mcr, shear at h/2, camber and live deflection.
 // The section properties are an idealised 12DT34 (not the PCI table): a precast section catalogue is
 // issue #1209. The live calc block on S-502 reads the span from the tee it names as its subject.
-// Needs licensed review: a licensed structural engineer has not reviewed this method.
+// A design aid: check the loads, the inputs and the result before relying on it.
 import { building, defineScript, documents, units } from "@permitzip/bim-script";
 
 /** The member and its loads in the calc's own inputs (plain numbers, unit in the name). */
@@ -27033,7 +27145,7 @@ Run it: `npm run example -- sequence-of-operation`, or paste it to an assistant 
  * - the live sheets BA-102 and BA-103.
  *
  * Every value here is made up for the example. The words are a start for the
- * engineer to edit, and the result needs licensed review.
+ * engineer to edit.
  *
  * Run it: `npm run example -- sequence-of-operation`.
  */
@@ -27169,7 +27281,7 @@ Run it: `npm run example -- unit-operating-model`, or paste it to an assistant c
  * - both put right with `controls.addPoints` and `controls.setPoint`;
  * - sheet BA-107, which prints the modes and settings live.
  *
- * Every number is made up for the example. Needs licensed review.
+ * Every number is made up for the example.
  *
  * Run it: `npm run example -- unit-operating-model`.
  */
@@ -27261,9 +27373,167 @@ export default defineScript({
 });
 ```
 
+## A rooftop unit's cooling tables as the maker prints them, with estimated cells marked
+
+Two classrooms on a made-up two-stage rooftop unit. Its catalog tables are blank where the wet bulb would be above the dry bulb, print subcooling at 80 °F and hot gas reheat at 75 °F entering dry bulb with the coil's bypass factors, and have many reheat rows with sensible below zero. One impossible row is left out and estimated. Reports what isn't the maker's own (PartBuilder.coolingTableReport), what the unit selection and the load report say about it, and the reheat EnergyPlus runs from a humidity setpoint stated only in the sequence. Sheet M-615 prints the tables live with the cells marked.
+
+Run it: `npm run example -- published-cooling-tables`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/published-cooling-tables.ts`](../../packages/bim-script/examples/published-cooling-tables.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Type in a rooftop unit's cooling tables the way its maker prints them.
+ *
+ * A catalog table is not a full grid:
+ *
+ * - it is blank where the wet bulb would be above the dry bulb, which can't
+ *   happen. Leave those rows out;
+ * - a reheat table can be printed at one entering dry bulb, with the coil's
+ *   bypass factor at each airflow to correct it to others (`dryBulbCorrection`).
+ *   Its sensible capacity can be below zero while the unit dries the air: hot
+ *   gas reheat then heats the room. Type it in as it is printed;
+ * - one row here prints a sensible capacity above the total, which can't be
+ *   right. It is left out, and `extrapolateMissing` works it out from the rows
+ *   beside it. It stays marked as an estimate wherever it is read.
+ *
+ * `coolingTableReport()` says what in the tables isn't the maker's own. So do
+ * `mechanical.selectUnit`, the load calculation report, the warnings of
+ * `thermal.compileEpJson`, and sheet M-615, which marks the cells.
+ *
+ * The humidity that calls for reheat is stated only in the unit's sequence of
+ * operation. The EnergyPlus model reads it from there.
+ *
+ * Every number for the unit is made up. Use the submitted unit's own tables,
+ * at its own altitude and airflow. Compare the numbers with the maker's own table.
+ *
+ * Run it: `npm run example -- published-cooling-tables`.
+ */
+import { building, controls, defineScript, documents, equipment, mechanical, parts, routes, sequence, thermal, units } from "@permitzip/bim-script";
+
+const ft = units.ft;
+const inch = units.in;
+const degF = (v: number) => units.of("temperature", v, "degF");
+// An isolated area, away from the building and other Showcase demos.
+const at = (x: number, y: number) => ({ x: ft(2600 + x), y: ft(1500 + y) });
+
+const WET_BULB = [62, 67, 72, 77];
+const OUTDOOR = [85, 95, 105];
+/** Two compressor stages. The bypass factor is the share of the air that passes the coil untouched. */
+interface Stage { readonly airflowCfm: number; readonly btuh: number; readonly bypassFactors: Readonly<Record<number, number>> }
+const STAGES: readonly Stage[] = [
+  { airflowCfm: 1300, btuh: 38_000, bypassFactors: { 1100: 0.05, 1300: 0.06, 1500: 0.08 } },
+  { airflowCfm: 1900, btuh: 60_000, bypassFactors: { 1600: 0.06, 1900: 0.08, 2200: 0.11 } },
+];
+
+/** Made-up rows at the dry bulbs a table is printed at, in hundreds of Btu/h. `share` of the cooling comes back from the reheat coil as heat. */
+function printed(stage: Stage, dryBulbs: readonly number[], share = 0) {
+  const { airflowCfm: rated, btuh, bypassFactors } = stage;
+  const hundred = (v: number) => Math.round(v / 100) * 100;
+  return Object.keys(bypassFactors).map(Number).flatMap((airflowCfm) => WET_BULB.flatMap((ewbF) => dryBulbs.filter((edbF) => edbF >= ewbF).flatMap((edbF) => OUTDOOR.map((odbF) => {
+    const total = btuh * (1 + 0.012 * (ewbF - 67)) * (1 - 0.006 * (odbF - 95)) * (1 + (0.1 * (airflowCfm - rated)) / rated);
+    const sensible = Math.min(total, total * (0.72 + 0.03 * (edbF - 80) - 0.035 * (ewbF - 67)));
+    return { airflowCfm, ewbF, edbF, odbF, totalBtuh: hundred(total * (1.04 - share) - (share ? 0 : 0.04 * total)), sensibleBtuh: hundred(sensible - share * total) };
+  }))));
+}
+
+function rooftopUnit() {
+  const path = parts.unitAirPath({ fan: "draw_through", economizer: false, reheat: "hot_gas", heat: "electric", coolingStages: 2 });
+  const unit = parts.part("Rooftop unit", { type: "Catalog tables, two-stage with reheat (made up)", category: "mechanical_equipment", assembly: { ...path, sections: path.sections.map((s) => (s.role === "heating_coil" ? { ...s, params: { ...s.params, stages: 1 } } : s)) } });
+  unit.box({ length: inch(90), width: inch(54), height: inch(42) });
+  unit.connector("bottom", { id: "sa", label: "Supply", domain: "duct", systemKind: "supply_air", shape: "rect", width: inch(20), height: inch(14), offset: [inch(-24), inch(0)], flowDirection: "out" });
+  unit.connector("bottom", { id: "ra", label: "Return", domain: "duct", systemKind: "return_air", shape: "rect", width: inch(20), height: inch(16), offset: [inch(24), inch(0)], flowDirection: "in" });
+  unit.hvacRatings({ heating: "electric_resistance", coolingBtuh: 57_000, heatingBtuh: 51_200, airflowCfm: 1900, outdoorAirCfm: 300, seer2: 14 });
+  unit.coolingCapacityTables({
+    basis: "gross",
+    source: "Made-up catalog table CAT-EXAMPLE, not a manufacturer's data",
+    stages: STAGES.map((stage) => ({
+      airflowCfm: stage.airflowCfm,
+      rows: printed(stage, [75, 80, 85]),
+      subcooling: { rows: printed(stage, [80], 0.25), dryBulbCorrection: { tableDryBulbF: 80, bypassFactors: stage.bypassFactors } },
+      hotGasReheat: {
+        // The made-up catalog prints sensible above total in this row, so it is left out and estimated.
+        rows: printed(stage, [75], 0.65).filter((r) => !(r.airflowCfm === 2200 && r.ewbF === 62 && r.odbF === 105)),
+        extrapolateMissing: true,
+        dryBulbCorrection: { tableDryBulbF: 75, bypassFactors: stage.bypassFactors },
+      },
+    })),
+  });
+  return unit;
+}
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Load a rooftop unit's cooling tables as the maker prints them, and list every cell that isn't the maker's own." },
+  reads: { all: true, calc: ["mech.load_calculation_report", "mech.unit_selection"] },
+  parameters: { reheat_setpoint: { type: "number", label: "Humidity that calls for reheat, in the sequence, %", default: 55 } },
+  run(ctx, { reheat_setpoint }) {
+    // A model with no weather yet gets a made-up site; one with its own keeps it.
+    if (thermal.compileEpJson(ctx).summary.defaultDesignDays) {
+      building.setSiteLocation(ctx, {
+        location: { latitudeDeg: 37.5, longitudeDeg: -77.3, elevation: ft(160), timeZoneOffsetHours: -5, label: "Made-up site" },
+        climate: { climateZone: "4A" },
+        designConditions: [
+          { id: "summer", label: "Summer", season: "summer", basis: "cooling_dry_bulb", dryBulb: degF(95), wetBulb: degF(76), dailyRange: units.of("temperature_delta", 20, "delta_degF"), month: 7, day: 21 },
+          { id: "winter", label: "Winter", season: "winter", basis: "heating_dry_bulb", dryBulb: degF(18), month: 1, day: 21 },
+        ],
+      });
+    }
+
+    // 1. The unit's type, and what in its tables isn't the maker's own.
+    const rtu = rooftopUnit();
+    const { tables, notes } = rtu.coolingTableReport();
+    ctx.report("Capacity tables", notes);
+    ctx.report("Cells", tables.map((t) => ({ stage: t.stage, mode: t.mode, published: t.published, corrected: t.corrected, estimated: t.extrapolated.length, cannotHappen: t.impossible, heldAtTotal: t.heldAtTotal })));
+    ctx.edit({ type: "save_part_types", label: "Rooftop unit with catalog tables", types: [{ typeId: "example.catalog-rtu", definition: rtu.build() }] });
+
+    // 2. Two classrooms, with the unit on the roof over them.
+    const level = building.level(ctx, { name: "Catalog unit classrooms", elevation: ft(0) });
+    const outline = [at(0, 0), at(56, 0), at(56, 24), at(0, 24)];
+    building.walls(ctx, { level, points: outline, closed: true, thickness: inch(8), height: ft(12) });
+    building.wall(ctx, { level, from: at(28, 0), to: at(28, 24), thickness: inch(5), height: ft(12) });
+    const rooms = [at(14, 12), at(42, 12)].map((inside, i) => building.spaceInWalls(ctx, { level, inside, number: `20${i + 1}`, name: "Classroom", use: "classroom_9_plus" }));
+    building.roof(ctx, { level, points: outline, form: "flat", baseOffset: ft(12) });
+    const unit = equipment.place(ctx, { level, type: "example.catalog-rtu", at: at(5, 9), height: ft(13), mark: "RTU-K1" });
+    const diffusers = [8, 20, 36, 48].map((x, i) => equipment.place(ctx, { level, type: "builtin:supply-diffuser-10@1", at: at(x, 6), height: ft(9), mark: `SD-K${i + 1}`, values: { airflow: 475 } }));
+    const main = routes.along(ctx, { id: "rtuk1-sa", level, domain: "duct", size: routes.rect(inch(20), inch(14)), system: { id: "rtuk1-supply", kind: "supply_air", name: "RTU-K1 supply" }, height: ft(10.5), from: unit.connector("sa"), points: [at(3, 9), at(52, 9)] });
+    mechanical.connectDiffusers(ctx, { from: diffusers, into: main.segment(2) });
+    ctx.edit({ type: "create_zone", zoneId: "zone-catalog-unit", name: "Classrooms 201 and 202", purpose: "thermal", spaceIds: rooms, servedBy: unit.id });
+
+    // 3. Its sequence of operation: the only place the reheat humidity is stated.
+    controls.addPoints(ctx, { device: unit, points: controls.starterPoints(ctx, unit) });
+    sequence.addStarter(ctx, unit, { setpoints: { uhsp: "62", ucsp: "84", hdif: "1", cdif: "1", cs2t: "300", cs2d: "2", con: "180", coff: "300", rhsp: String(reheat_setpoint), rhrel: String(reheat_setpoint - 5) } });
+
+    // 4. Who reads the tables, and what each says about the cells that aren't published.
+    const selection = mechanical.selectUnit(ctx, {
+      unit: unit.id,
+      room: { dryBulb: degF(75), relativeHumidityPct: 50, maxRelativeHumidityPct: 60, humiditySetpointPct: reheat_setpoint },
+      outdoorAir: 300,
+      roomLoad: { sensible: 26_000, latent: 9_000 },
+      fan: { watts: 850, position: "draw_through", stageWatts: [{ stage: 1, watts: 330 }] },
+    });
+    ctx.report("Selection", selection.ok ? { verdict: selection.verdict, issues: selection.issues } : { problem: selection.summary });
+    const loads = mechanical.loadCalculationReport(ctx, { spaceIds: rooms.map(String) });
+    ctx.report("Load report, to confirm on the unit", loads.ok ? loads.toConfirm.filter((i) => i.topic === "equipment") : { problem: loads.problem });
+    const { summary } = thermal.compileEpJson(ctx, { hvacMode: "auto" });
+    const row = summary.hvacTopology?.equipment.find((e) => e.equipmentId === unit.id);
+    if (!row?.coolingTable?.dehumidification?.simulated) throw new Error(`RTU-K1's reheat isn't in the EnergyPlus model: ${JSON.stringify(row)}`);
+    ctx.report("EnergyPlus reheat", row.coolingTable.dehumidification);
+    // Runs on a host with an EnergyPlus worker.
+    thermal.runEnergyPlus(ctx, { label: "RTU-K1 on its design days", hvacMode: "auto", writeback: false });
+
+    // 5. The tables on a sheet, read from the model each time it is drawn, with the cells marked.
+    const viewId = ctx.id("view");
+    ctx.edit({ type: "create_view", viewId, name: "RTU-K1 cooling capacity tables", viewType: "detail", props: { discipline: "mechanical", diagram: { kind: "mechanical.capacity_table", hints: { roots: [unit.id] } } } });
+    const sheet = documents.sheet(ctx, { number: "M-615", name: "RTU-K1 COOLING CAPACITY TABLES", discipline: "mechanical" });
+    documents.place(ctx, sheet, viewId, { x: units.mm(407), y: units.mm(305) });
+    ctx.label(`RTU-K1: ${tables.length} capacity tables, ${tables.reduce((n, t) => n + t.extrapolated.length, 0)} estimated cells`);
+  },
+});
+```
+
 ## Path of travel from every seat of a full dining room
 
-A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination: needs licensed review.
+A 12 m by 8 m dining room with eight four-seat tables, a host stand and two 36 in. exit doors, routed from every seat to the nearest exit for a 36 in. body narrowing to 32 in. in a doorway (building.pathOfTravel): empty, then full, with each seated guest kept clear as a zone 19 in. out from the table's edge. Empty, every seat has a route; full, the side seats between tables and the back row's north seats are shut in. Reports each route's length, the 75 ft limit, the narrowest width and what bounds it, and puts the full room's routes on sheet A-901. A layout check, not a code determination.
 
 Run it: `npm run example -- path-of-travel`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/path-of-travel.ts`](../../packages/bim-script/examples/path-of-travel.ts).
 
@@ -27289,7 +27559,7 @@ Run it: `npm run example -- path-of-travel`, or paste it to an assistant connect
  * Each route is checked exactly: every straight piece keeps 18 in. clear of
  * everything, or 16 in. inside a doorway. A "not_found" seat is one the search
  * could not route at its grid step, which is not a proof that no route exists.
- * This is a layout check, not a code determination: it needs licensed review.
+ * This is a layout check, not a code determination.
  *
  * The plan with the full room's routes goes on sheet A-901.
  *
