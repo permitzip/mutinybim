@@ -22,7 +22,7 @@
  * operation. The EnergyPlus model reads it from there.
  *
  * Every number for the unit is made up. Use the submitted unit's own tables,
- * at its own altitude and airflow. Needs licensed review.
+ * at its own altitude and airflow. Compare the numbers with the maker's own table.
  *
  * Run it: `npm run example -- published-cooling-tables`.
  */
