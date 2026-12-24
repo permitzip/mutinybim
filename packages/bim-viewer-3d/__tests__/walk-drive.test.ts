@@ -147,8 +147,8 @@ describe("driving a part while walking", () => {
     const names = ["sign", "box"] as const;
     // Over the plate, 1.6 m ahead of its middle, and over the body, 1.2 m up.
     const riders = (): WalkRider[] => [
-      { mesh: Object.assign(block([0.4, 0.3, 0.02], [0, 0.4, -1.6]), { name: "sign" }), ride: { piece: "forks" } },
-      { mesh: Object.assign(block([0.2, 0.2, 0.2], [0, 1.2, 0.5]), { name: "box" }), ride: null },
+      { mesh: Object.assign(block([0.4, 0.3, 0.02], [0, 0.4, -1.6]), { name: "sign" }), putOn: true, ride: { piece: "forks" } },
+      { mesh: Object.assign(block([0.2, 0.2, 0.2], [0, 1.2, 0.5]), { name: "box" }), putOn: true, ride: null },
     ];
     const { play, tick, use, redraw } = yard([], { riders });
     const at = () => {
@@ -174,7 +174,7 @@ describe("driving a part while walking", () => {
 
   it("runs into things with what it carries, from the first move", () => {
     // A board on the forks that sticks out 1 m past the plate, and a wall across the way.
-    const riders = (): WalkRider[] => [{ mesh: block([0.8, 0.3, 1], [0, 0.4, -2.5]), ride: { piece: "forks" } }];
+    const riders = (): WalkRider[] => [{ mesh: block([0.8, 0.3, 1], [0, 0.4, -2.5]), putOn: true, ride: { piece: "forks" } }];
     const stops = (extra: Parameters<typeof yard>[1]) => {
       const { play, camera, tick, use } = yard([block([4, 2, 0.2], [0, 1, -5.1])], extra);
       use();
@@ -208,6 +208,68 @@ describe("driving a part while walking", () => {
     expect(camera.position.z - 0.2).toBeCloseTo(gone, 3);
     expect(where().min.y).toBeCloseTo(0.1);
     expect(JSON.stringify(model())).toBe(before);
+  });
+
+  it("gives the driver's hands what they hold, which goes with the part until they get off", () => {
+    const side = (x: number) => ({ kind: "bar", at: [x, 300, 1100] as [number, number, number], out: [0, 0, 1] as [number, number, number], along: [0, 1, 0] as [number, number, number], thicknessMm: 28 });
+    const { play, camera, tick, use, redraw } = yard([], { drive: { ...HOW, grips: { left: side(-150), right: side(150) } } });
+    expect(play.holding()).toBeNull();
+    use();
+    tick(0.6);
+    const held = play.holding();
+    /** Where a hand's hold is, seen by the driver. */
+    const seen = (hand: 0 | 1) => {
+      const hold = held?.[hand];
+      if (!hold) throw new Error("each hand has something to hold");
+      hold.frame.updateWorldMatrix(true, false);
+      camera.updateMatrixWorld();
+      return hold.grip.at.clone().applyMatrix4(hold.frame.matrixWorld).applyMatrix4(camera.matrixWorldInverse).toArray();
+    };
+    const [left, right] = [seen(0), seen(1)];
+    expect(left[0]).toBeCloseTo(-0.15);
+    expect(right[0]).toBeCloseTo(0.15);
+    // 1.1 m off the floor and half a metre ahead of the seat, from eyes at 1.58 m.
+    expect(Math.hypot(right[1] ?? NaN, right[2] ?? NaN)).toBeCloseTo(Math.hypot(0.48, 0.5));
+    tick(2, "W", "A");
+    const inPlace = () => {
+      // The very same thing to hold, or the hands would let go of it and take it again.
+      expect(play.holding()).toBe(held);
+      for (const [i, at] of [left, right].entries()) for (const [axis, value] of seen(i ? 1 : 0).entries()) expect(value).toBeCloseTo(at[axis] ?? NaN, 2);
+    };
+    inPlace();
+    // Someone edits the model on the way.
+    redraw();
+    inPlace();
+    tick(1, "W");
+    inPlace();
+    use();
+    expect(play.holding()).toBeNull();
+  });
+
+  it("puts a hand where the walker points on a part that was driven away", () => {
+    const forks: Usable = { id: "forks", name: "Forks", trigger: "use", body: "forks", seconds: 1, states: [{ name: "Down", values: { lift: 0 } }, { name: "Up", values: { lift: 1000 } }] };
+    const { play, walk, camera, tick, use, where } = yard([], { uses: [forks] });
+    /** How far along the forks from where they point the hand goes, from beside forks that are `away` from where they were placed. */
+    const off = (away: number) => {
+      const pointed = new THREE.Vector3(-0.35, 0.25, -1.5 + away);
+      camera.position.set(-1.2, 1.65, pointed.z);
+      camera.lookAt(pointed);
+      camera.updateMatrixWorld();
+      const hold = play.use(walk, camera)?.hold;
+      if (!hold) throw new Error("the forks can be used");
+      hold.frame.updateWorldMatrix(true, false);
+      return hold.grip.at.clone().applyMatrix4(hold.frame.matrixWorld).z - pointed.z;
+    };
+    use();
+    const start = where().min.z;
+    tick(2, "W");
+    tick(3, "Space");
+    use();
+    tick(1);
+    expect(play.driving()).toBeNull();
+    const away = where().min.z - start;
+    expect(away).toBeLessThan(-4);
+    expect(off(away)).toBeCloseTo(0, 2);
   });
 
   it("steers left with A, and the view turns with it", () => {
@@ -453,8 +515,8 @@ describe("a part someone else in the walk drives", () => {
   it("brings along what is fixed to it, the sign on its mast up with the forks", () => {
     const { said, box } = driveOf12();
     const riders = (): WalkRider[] => [
-      { mesh: Object.assign(block([0.4, 0.3, 0.02], [0, 0.4, -1.6]), { name: "sign" }), ride: { piece: "forks" } },
-      { mesh: Object.assign(block([0.2, 0.2, 0.2], [0, 1.2, 0.5]), { name: "box" }), ride: null },
+      { mesh: Object.assign(block([0.4, 0.3, 0.02], [0, 0.4, -1.6]), { name: "sign" }), putOn: true, ride: { piece: "forks" } },
+      { mesh: Object.assign(block([0.2, 0.2, 0.2], [0, 1.2, 0.5]), { name: "box" }), putOn: true, ride: null },
     ];
     const { play, tick, redraw } = yard([], { riders });
     for (const states of said) { play.hear(states, BEN); tick(0.08); }
