@@ -28,7 +28,9 @@ function playTextures(from: MaterialTextureMaps): MaterialTextureMaps {
 
 /** A finish as a guest sees it, whether the model, a part or an add-on has it. */
 export function playMaterial(def: MaterialDef): MaterialDef {
-  return { ...sentOf(def, MATERIAL), ...(def.textures ? { textures: playTextures(def.textures) } : {}), name: GLASS.exec(def.name)?.[0] ?? "Material" };
+  // Both daylight and enclosed-interior detection recognize this exact category. All user labels stay private.
+  const glazing = def.category === "glazing" ? { category: "glazing" } : {};
+  return { ...sentOf(def, MATERIAL), ...glazing, ...(def.textures ? { textures: playTextures(def.textures) } : {}), name: GLASS.exec(def.name)?.[0] ?? "Material" };
 }
 
 /** Pictures of a stored finish that a guest does without, read as they are stored: one the reader doesn't take is still one the host may see somewhere. */

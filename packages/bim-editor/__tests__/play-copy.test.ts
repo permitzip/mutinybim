@@ -103,7 +103,7 @@ test("a finish that looks different is seen to be different, and never shares it
   expect(guests((m) => ({ ...m, name: "Behind the bar" }))).toEqual(asMade);
   const looks: readonly Partial<PartMaterial>[] = [
     { color: "#123456" }, { roughness: 0.123 }, { metalness: 0.123 }, { opacity: 0.123 }, { clearcoat: 0.123 }, { clearcoatRoughness: 0.123 }, { ior: 1.123 }, { transmission: 0.123 }, { reflectance: 0.123 },
-    { pattern: "brushed_metal" }, { textures: { tileWidthMm: 123 } }, { textures: PAINT_FOR_GUESTS as PartMaterial["textures"] },
+    { pattern: "metal" }, { textures: { tileWidthMm: 123 } }, { textures: PAINT_FOR_GUESTS as PartMaterial["textures"] },
     { textures: { ...(PAINT_FOR_GUESTS as PartMaterial["textures"]), faces: ["left"] } }, { textures: { paint: PAINT_FOR_GUESTS.paint } as PartMaterial["textures"] },
   ];
   const others = looks.map((look) => guests((m) => ({ ...m, ...look })));
