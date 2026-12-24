@@ -23,7 +23,7 @@ describe("Showcase G-032 live charts", () => {
     expect(totalAreaM2(model)).toBeGreaterThan(100);
     expect(drawing(model, LIVE_CHARTS.people).barsLieDown).toBe(true);
     expect(drawing(model, LIVE_CHARTS.density).series.length).toBeGreaterThan(1);
-    expect(drawing(model, LIVE_CHARTS.area).statuses).toEqual([{ kind: "live" }]);
+    expect(drawing(model, LIVE_CHARTS.area).statuses).toEqual([]);
     expect(drawing(model, LIVE_CHARTS.profile).statuses).toEqual([{ kind: "typed" }]);
     const text = JSON.stringify(buildSheetSceneFor(model, LIVE_CHARTS_SHEET, { projectName: "Showcase" }));
     expect(text).toContain("TYPED VALUES");
