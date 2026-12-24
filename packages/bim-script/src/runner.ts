@@ -40,7 +40,7 @@ export interface DiscoveryRequest {
   readonly addOns: readonly ScriptAddOn[];
 }
 
-export const DISCOVERY_CAPS = { memoryMb: 128, wallMs: 2500, outputBytes: 32 * 1024 } as const;
+export const DISCOVERY_CAPS = { memoryMb: 160, wallMs: 2500, outputBytes: 32 * 1024 } as const;
 
 export interface ScriptRunRequest {
   /** The module's source (imports only the kit; default export is `defineScript(...)`). */
