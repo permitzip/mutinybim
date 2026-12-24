@@ -12,6 +12,8 @@ const REDUCED = { contact: 0.12, hold: 0.12, release: 0.16 } as const;
 /** How far off a held thing may go before the hand lets it go, and how much further than where it was taken (m). */
 const LET_GO_M = 0.9;
 const FOLLOW_M = 0.3;
+/** How far out to its side the shoulder of a raised arm is. */
+const RAISED_M = 0.65;
 /** The furthest from the eye a hand goes, with a lean. For anything further it stops here, in line with it (m). */
 const REACH_M = 1.45;
 /** The lens the resting hands were laid out for: 45°. Another lens shows them the same. */
@@ -41,6 +43,8 @@ class Hand {
   private until = 0;
   private near = 0;
   private reduced = false;
+  /** Seconds it takes to get there. */
+  private contact = CONTACT_SECONDS;
   /** Where it set out from, which is where it is when a second use follows the first. */
   private readonly fromAt = new THREE.Vector3();
   private readonly fromTurn = new THREE.Quaternion();
@@ -75,6 +79,7 @@ class Hand {
     this.shape = shapeFor(hold.grip.kind, now, forearm, up);
     this.grasp = graspFor(this.shape, hold.grip.radius);
     this.reduced = reduced;
+    this.contact = reduced ? REDUCED.contact : hold.contact ?? CONTACT_SECONDS;
     this.elapsed = 0;
     this.near = 0;
     this.until = hold.seconds === Infinity ? Infinity : reduced ? REDUCED.contact + Math.min(hold.seconds, REDUCED.hold) : Math.max(hold.seconds, CONTACT_SECONDS + 0.1);
@@ -92,6 +97,14 @@ class Hand {
   /** Let go to make way for a use by the other hand, unless it is holding on. */
   makeWay(): void {
     if (!this.keeps()) this.letGo();
+  }
+
+  /** The model was drawn again: what it used may have moved or gone, and its drawing with it. */
+  redrawn(scene: THREE.Object3D): void {
+    if (!this.hold || this.keeps()) return;
+    let top: THREE.Object3D = this.hold.frame;
+    while (top.parent) top = top.parent;
+    if (top !== scene) this.letGo();
   }
 
   /** Hold on to this until it is another or null. A use in between is finished first, and what is out of view is taken when they look back. */
@@ -123,7 +136,7 @@ class Hand {
     let reach = 0;
     let closed = 0;
     if (hold && grasp) {
-      const contact = this.reduced ? REDUCED.contact : CONTACT_SECONDS;
+      const { contact } = this;
       const release = this.reduced ? REDUCED.release : RELEASE_SECONDS;
       this.locate(hold);
       this.posedAt.copy(now.at);
@@ -152,7 +165,8 @@ class Hand {
       this.pose[i] = lerp(start, held, Math.min(1, reach * 1.25));
     }
     this.reach = back ? lerp(this.fromReach, 1, reach) : reach;
-    shoulder.set(side * 0.21, -0.33, 0.08);
+    // An arm that reaches up goes out to the side, clear of the face.
+    shoulder.set(side * lerp(0.21, RAISED_M, smoothstep(this.at.y, -0.2, 0.1)), -0.33, 0.08);
     this.bones.pose(this.at, this.turn, this.pose, shoulder);
     // Resting hands draw close to the eye, in front of any wall. Reaching ones come out to their true place, so what they hold can stand in front of them.
     const s = Math.exp(Math.log(clamp(near / 0.27, 0.2, 1)) * (1 - smoothstep(this.reach, 0, 0.75)));
@@ -225,7 +239,7 @@ export class WalkHands {
   private posedLens = NaN;
 
   /** `actorId` is whose hands these are: their gloves take the colour other walkers see them in. */
-  constructor(scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = prefersReducedMotion) {
+  constructor(private readonly scene: THREE.Scene, private readonly actorId?: string, private readonly reduced: () => boolean = prefersReducedMotion) {
     const [left, right] = this.body.hands;
     this.hands = [new Hand(-1, left), new Hand(1, right)];
     this.group.name = "Walk hands";
@@ -264,6 +278,11 @@ export class WalkHands {
 
   letGo(): void {
     for (const hand of this.hands) hand.letGo();
+  }
+
+  /** The model was drawn again. A hand lets go, where it was, of anything that isn't drawn any more. What it keeps hold of, `keep` answers for. */
+  redrawn(): void {
+    for (const hand of this.hands) hand.redrawn(this.scene);
   }
 
   private look(camera: THREE.Camera): void {

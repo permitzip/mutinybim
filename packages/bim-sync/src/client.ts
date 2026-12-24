@@ -196,6 +196,10 @@ const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access",
 /** What this server can pass on. An older one refuses a whole message over an action it can't read, and the walker would vanish. */
 function presenceFor(server: Protocol | undefined, activity: Presence["activity"]): Presence["activity"] {
   if (activity.kind !== "idle" || !activity.walk) return activity;
+  if (activity.walk.round && !peerHas(server, PROTOCOL_FEATURES.walkRound)) {
+    const { round: _round, ...alone } = activity.walk;
+    return presenceFor(server, { ...activity, walk: alone });
+  }
   const { states, action, ...walk } = activity.walk;
   if (!peerHas(server, PROTOCOL_FEATURES.walkUses)) {
     if (action?.kind === undefined) return { ...activity, walk };
