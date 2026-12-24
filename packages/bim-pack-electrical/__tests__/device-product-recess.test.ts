@@ -8,6 +8,7 @@
 import {
   asElementId,
   builtinPartType,
+  builtinPartTypes,
   DEFAULT_SETTINGS,
   executeCommand,
   wallRecessOf,
@@ -17,7 +18,7 @@ import {
   type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { deviceProducts } from "../src/library/device-products";
+import { deviceProducts, earlierDeviceProducts } from "../src/library/device-products";
 
 const IN = 25.4;
 
@@ -84,5 +85,32 @@ describe("manufacturer device wall pockets", () => {
     for (const name of ["ceiling-receptacle", "junction-box-4sq", "equipment-connection-2p", "exterior-wall-pack-led"]) {
       expect(wallRecessOf(product(name))).toBeNull();
     }
+  });
+
+  it("publishes each pocketed body as @2 and leaves the pinned @1 as it was", () => {
+    const bases = builtinPartTypes();
+    const current = deviceProducts(bases).filter((entry) => wallRecessOf(entry.definition));
+    const earlier = earlierDeviceProducts(bases);
+    expect(earlier).toHaveLength(12);
+    expect(earlier.map((e) => e.id)).toEqual(current.map((e) => e.id.replace(/@2$/, "@1")));
+    for (const [i, old] of earlier.entries()) {
+      expect(current[i]!.id.endsWith("@2")).toBe(true);
+      expect(wallRecessOf(old.definition)).toBeNull();
+      // The published catalogue serves both, and only @2 is offered for new placements.
+      expect(builtinPartType(old.id)!.definition).toEqual(old.definition);
+      expect(builtinPartType(current[i]!.id)!.definition).toEqual(current[i]!.definition);
+      expect(builtinPartTypes().map((e) => e.id)).not.toContain(old.id);
+    }
+  });
+
+  it("lets a model that pins @1 take @2 beside it", () => {
+    const id = "builtin:duplex-receptacle-leviton-5362-sw";
+    let model: ModelState = { modelId: "m", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = apply(model, { type: "create_level", levelId: "l1", name: "Level 1", elevationMm: 0 });
+    for (const [n, version] of [[1, "@1"], [2, "@2"]] as const) {
+      model = apply(model, { type: "place_part", partId: `d${n}`, typeId: id + version, partType: builtinPartType(id + version)!.definition, levelId: "l1", position: { x: 0, y: n * 1000 }, offsetMm: 500, mark: `D${n}` });
+    }
+    expect(model.elements[id + "@1"]).toBeDefined();
+    expect(model.elements[id + "@2"]).toBeDefined();
   });
 });

@@ -42,11 +42,25 @@ const GFCI = "https://leviton.com/content/dam/leviton/residential/product_docume
 
 /** The wall pocket a manufacturer body needs, centred `z` above the insertion point.
  * It holds everything the body draws behind the finish face, so the clash check
- * clears the box itself and still reports whatever reaches past it. */
+ * clears the box itself and still reports whatever reaches past it. It is a
+ * changed definition, so it takes the next version (see `earlierDeviceProducts`). */
 function recessed(entry: LibraryEntry, width: number, height: number, depth: number, z: number): LibraryEntry {
   const [w, h, d] = WALL_RECESS_PARAMS;
   const params = [{ ...w, default: width }, { ...h, default: height }, { ...d, default: depth }, { ...WALL_RECESS_OFFSET, default: z }];
-  return { ...entry, definition: { ...entry.definition, typeParams: [...entry.definition.typeParams, ...params] } };
+  return { id: atVersion(entry.id, 1), definition: { ...entry.definition, typeParams: [...entry.definition.typeParams, ...params] } };
+}
+
+/** The same id, `step` versions on. */
+const atVersion = (id: string, step: number): string => id.replace(/@(\d+)$/, (_, v: string) => `@${Number(v) + step}`);
+
+/** The bodies as published before they declared a wall pocket. A model may pin one,
+ * so each stays readable under its own id, unchanged. */
+export function earlierDeviceProducts(bases: readonly LibraryEntry[]): LibraryEntry[] {
+  return deviceProducts(bases).flatMap((entry) => {
+    if (!wallRecessOf(entry.definition)) return [];
+    const typeParams = entry.definition.typeParams.filter((p) => !p.name.startsWith("wall_recess_"));
+    return [{ id: atVersion(entry.id, -1), definition: { ...entry.definition, typeParams } }];
+  });
 }
 
 function junction(base: LibraryEntry, equipment: boolean, pocket = false): LibraryEntry {
