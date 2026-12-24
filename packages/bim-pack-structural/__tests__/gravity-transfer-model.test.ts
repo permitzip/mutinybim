@@ -12,10 +12,10 @@
  * framing set carried twice, a changed load and moved geometry.
  */
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
-import { DEFAULT_SETTINGS, levelOf, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
+import { buildSheetBaseScene, DEFAULT_SETTINGS, levelOf, ELEMENTS_CORE_FEATURE, ELEMENTS_CREATE_FEATURE, executeCommand, GEOMETRY_SOLID_PROGRAM_2_FEATURE, KINDS_ADDON_OWNED_FEATURE, PARTS_PACK_VALUES_FEATURE, withUpgradePolicy, type BimElement, type Command, type ModelState, type Revision } from "@permitzip/bim-kernel";
 import { building, checks, defineScript, routes, runScript, sliceModel, structural, units, type ScriptContext, type ScriptOutput } from "@permitzip/bim-script";
 import house from "../../bim-script/examples/residential-gravity-transfer";
-import { forceSum, GRAVITY_TRANSFER_PLAN_GRAPHICS, gravityTransferOf, gravityTransferSets, gravityTransferSheetSpec, TRANSFER_KEYS, type GravityTransferRead } from "../src";
+import { forceSum, GRAVITY_TRANSFER_PLAN_GRAPHICS, GRAVITY_TRANSFER_SHEET_ID, gravityTransferOf, gravityTransferSets, gravityTransferSheetSpec, TRANSFER_KEYS, type GravityTransferRead } from "../src";
 
 import { skylightCommand, withSkylights } from "./fixtures/roof-skylight-pack";
 
@@ -189,6 +189,25 @@ describe("gravity load transfer from the model", () => {
     expect(lb(forceSum(r.result.equilibrium.missing))).toBeCloseTo(lb(forceSum(pad.load)), 0);
     expect(Math.abs(lb(forceSum(r.result.equilibrium.residual)))).toBeLessThan(0.01);
     expect(r.result.proposals.some((p) => p.kind === "support" && p.in === g2.id)).toBe(true);
+  });
+
+  it("a sheet holding only the path's calculation redraws when the missing footing is added", async () => {
+    const pad = readOf(built).result.foundations.find((f) => f.from.some((id) => id.includes("G1-post-2")))!;
+    const block = { template: "Gravity load path schedule", subjectId: transferOf(built).id, calc: { template: GRAVITY_TRANSFER_SHEET_ID, options: {} } };
+    const missing = apply(edit(built, { type: "delete_elements", ids: [pad.id] } as Command), [
+      { type: "create_sheet", sheetId: "S1", number: "S-1", name: "LOADS", discipline: "structure" },
+      { type: "add_field_block", itemId: "calc-1", sheetId: "S1", at: { x: 40, y: 24 }, textSize: 1.6, block } as unknown as Command,
+    ]);
+    const text = (m: ModelState) => JSON.stringify(buildSheetBaseScene(m, "S1", { projectName: "P" }).primitives);
+    const drawn = text(missing);
+    // The drawn sheet can't list a footing that wasn't there.
+    const at = readOf(missing).result.missing[0]!.at;
+    const { model } = await run(missing, (ctx) => {
+      const l1 = ctx.model.levels().find((l) => l.name === "GT Level 1")!;
+      building.footing(ctx, { level: l1.id, at: { x: units.mm(at.x), y: units.mm(at.y) }, width: inch(30), thickness: inch(12), mark: "P2" });
+    });
+    expect(readOf(model).complete).toBe(true);
+    expect(text(model)).not.toBe(drawn);
   });
 
   it("a lower bearing wall with no footing under it is a discontinuous wall", () => {
