@@ -1252,7 +1252,8 @@ own words. Every name is trade-neutral.
   `STRUCTURAL_CODE_IDENTITIES`. No model record changes.
   Also additive: a `kernel.block_dependency` row may say `couldRead`, which elements not in the model
   yet its block would read (a second Code of Record), so adding one redraws a sheet that holds the
-  block. A row without it behaves as before.
+  block. A row without it behaves as before. Anything new hosted on an element the block lists (an
+  opening in a framed wall) redraws it too.
 - 1.33.0 (Dec 24 2026), additive: what someone with a guest link gets of an add-on. They walk in a copy
   of the building that holds only what a walk reads. `ElementKindItem.play` says it for a kind: the
   `fields` that go as they are, `blank` for fields a reader expects, and `shape` for the rest. `false`

@@ -129,4 +129,9 @@ export const GRAVITY_TRANSFER_BLOCK_DEPENDENCY: BlockDependencyDef = {
     for (const dep of gravityTransferOf(elements, el)?.dependsOn ?? []) if (elements[dep]) out.add(elements[dep].id);
     return true;
   },
+  // A wall, beam, post or footing put under a load that reached nothing, or nearer than what carries it now: the path finds them by place.
+  couldRead(elements, id, candidate) {
+    const el = elements[id];
+    return !!el && isGravityTransfer(el) && (candidate.kind === "wall" || candidate.kind === "beam" || candidate.kind === "component");
+  },
 };
