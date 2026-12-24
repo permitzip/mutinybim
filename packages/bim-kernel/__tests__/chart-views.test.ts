@@ -336,7 +336,7 @@ describe("telling lines apart", () => {
     const [x0, y] = [word.at.x - 9.5, word.at.y - 1.2];
     const near = (p: { x: number; y: number }) => p.x >= x0 - 0.1 && p.x <= x0 + 8.1 && Math.abs(p.y - y) < 1.5;
     const move = (p: { x: number; y: number }) => [Math.round((p.x - x0) * 10), Math.round((p.y - y) * 10)];
-    return JSON.stringify(list.flatMap((p) => (p.kind === "line" && near(p.a) && near(p.b) ? [move(p.a), move(p.b)] : p.kind === "fill" && p.points.every(near) ? [p.points.map(move)] : [])));
+    return JSON.stringify(list.flatMap((p) => (p.kind === "line" && near(p.a) && near(p.b) ? [move(p.a), move(p.b)] : p.kind === "fill" && p.points.every(near) ? p.points.map(move) : [])));
   };
 
   it("never gives two legend entries one look, whatever dash was asked for", () => {

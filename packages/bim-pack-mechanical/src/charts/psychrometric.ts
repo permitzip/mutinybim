@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { defineChartSpace, siteElevationMm, siteOf, siteBarometricPressurePa, SITE_ID, type ChartGridLine, type Vec2 } from "@permitzip/bim-kernel";
+import { defineChartSpace, siteOf, siteBarometricPressurePa, SITE_ID, type ChartGridLine, type Vec2 } from "@permitzip/bim-kernel";
 import { fromSI, toSI } from "@permitzip/bim-units";
 import { z } from "zod";
 import { humidityRatioKgPerKg, saturationVaporPressurePa, type PsychrometricStateInput } from "../calc/psychrometrics/engine";

@@ -31,7 +31,7 @@ export const UNIT_AIR_STATES_SOURCE = defineChartSource({
     const part = model.elements[unit];
     const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
     const reads = { ids: [unit, SITE_ID, ...(part?.kind === "part" ? [part.typeId] : [])] };
-    if (part?.kind !== "part" || part.deleted) return { refused: "The unit this chart reads isn't in the model any more. Pick another", reads };
+    if (part?.kind !== "part") return { refused: "The unit this chart reads isn't in the model any more. Pick another", reads };
     const name = partLabelOf(model.elements, part);
     if (type?.kind !== "part_type") return { refused: `${name} has no part type, so its air states can't be worked out`, reads };
     const ran = selectionFromUnit(model.elements, { def: type.definition, values: part.values, label: name });

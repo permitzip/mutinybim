@@ -613,7 +613,7 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
     const at = referenceValue(r, guide.kind, sources);
     const path = frame.guide?.(id, at) ?? refuse(`${referenceName(r)}: there is no ${guide.label.toLowerCase()} line at that value`);
     if (!path.some(inPlot)) notes.push(`${referenceName(r)} is off the chart`);
-    return { axis: id, at, path, unit: ("value" in r.at ? axisUnit(guide.label, guide.kind, r.at.unit) : undefined) ?? displayUnit(guide.kind, displayProfileOf(model)), ...rest };
+    return { axis: id, at, path, unit: ("value" in r.at && r.at.unit !== undefined ? axisUnit(guide.label, guide.kind, r.at.unit) : undefined) ?? displayUnit(guide.kind, displayProfileOf(model)), ...rest };
   });
   return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0, noValue: [] };
 }
