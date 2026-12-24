@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import {
-  asElementId, DEFAULT_SETTINGS, drawingSetupOf, executeCommand, organizationOf, projectParametersOf, titleBlocksInUse, validateModel, withUpgradePolicy,
+  asElementId, branchApprovalsOf, DEFAULT_SETTINGS, drawingSetupOf, executeCommand, independentFork, organizationOf, projectParametersOf, titleBlocksInUse, validateModel, withUpgradePolicy,
   type BimElement, type Command, type ModelState, type Revision, type Sheet, type TitleBlockRow, type Wall,
 } from "../src";
 import { titleBlockRowSchema } from "../src/drawing/title-block-definition";
@@ -120,6 +120,16 @@ describe("a model's drawing setup", () => {
     const unknown = { id: "x-1", kind: "newer.record", version: 1, authoredRev: {}, client: "Example client" } as unknown as BimElement;
     expect(drawingSetupOf({ ...project, elements: { ...project.elements, "x-1": unknown } }, "newer").elements["x-1"]).toBeUndefined();
   });
+});
+
+test("a new model keeps drawing preferences but requires its own opt-in to unattended branch edits", () => {
+  const model = build([]);
+  const source: ModelState = { ...model, settings: { ...model.settings, branchApprovals: "none" } };
+  for (const copy of [drawingSetupOf(source, "setup"), independentFork(source, "full")]) {
+    expect(branchApprovalsOf(copy.settings)).toBe("each_step");
+    expect(copy.settings.unitSystem).toBe("metric");
+  }
+  expect(branchApprovalsOf(source.settings)).toBe("none");
 });
 
 test("title blocks in use come most used first, one entry per library block at its newest revision", () => {
