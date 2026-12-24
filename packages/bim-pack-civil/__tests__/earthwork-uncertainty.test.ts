@@ -110,7 +110,9 @@ function boundEarthwork(
   );
   const unknownAreaM2 = Math.max(0, expectedAreaM2 - coveredAreaM2);
 
-  if (uEx === null || uPr === null || targetAreaM2 === null || !Number.isFinite(targetAreaM2) || targetAreaM2 <= 0) {
+  // The overlay integrates the entire overlap. An area alone cannot clip it to a smaller target.
+  const outsideTarget = targetAreaM2 !== null && targetAreaM2 > 0 && coveredAreaM2 - targetAreaM2 > AREA_EPS_M2;
+  if (uEx === null || uPr === null || targetAreaM2 === null || !Number.isFinite(targetAreaM2) || targetAreaM2 <= 0 || outsideTarget) {
     return {
       status: "Not assessed",
       method: "deterministic opposing surface shifts; not probabilistic",
@@ -120,7 +122,9 @@ function boundEarthwork(
       cutBankM3: null,
       fillBankM3: null,
       netBankM3: null,
-      reason: "Both surface uncertainties (>= 0) and a positive target area must be declared.",
+      reason: outsideTarget
+        ? "The overlap exceeds the target area. Clip the surfaces to the target before comparing them."
+        : "Both surface uncertainties (>= 0) and a positive target area must be declared.",
     };
   }
 
@@ -267,6 +271,20 @@ describe("#2401 earthwork quantity bounds under declared surface uncertainty", (
       status: "Withheld (incomplete coverage)",
       coveredAreaM2: 100,
       unknownAreaM2: 0,
+      cutBankM3: null,
+      fillBankM3: null,
+      netBankM3: null,
+    });
+  });
+
+  it("refuses to report the full 100 m² overlay as a bound for a 50 m² target", () => {
+    const existing = squareTin("gs-existing", "existing", () => 10);
+    const proposed = squareTin("gs-proposed", "proposed", () => 9);
+    const report = boundEarthwork(existing, proposed, { ...UNCERTAINTY_005_M, targetArea: qty("area", 50, "m2") });
+    expect(report).toMatchObject({
+      status: "Not assessed",
+      coveredAreaM2: 100,
+      targetAreaM2: 50,
       cutBankM3: null,
       fillBankM3: null,
       netBankM3: null,
