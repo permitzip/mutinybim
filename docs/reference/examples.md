@@ -28039,7 +28039,8 @@ export default defineScript({
       points: [duct, { ...duct, elevationMm: 4300 }],
     });
 
-    const roofs = building.spaceBoundaries(ctx, room).surfaces.filter((s) => s.category === "roof");
+    const bounds = building.spaceBoundaries(ctx, room);
+    const roofs = "surfaces" in bounds ? bounds.surfaces.filter((s) => s.category === "roof") : [];
     const envelope = mechanical.envelopeSchedule(ctx, { spaceIds: [room] });
     const name = (id: string) => { const el = ctx.model.get(id); return (el && "mark" in el && el.mark) || id; };
     ctx.report("Roof openings in the energy model", {
