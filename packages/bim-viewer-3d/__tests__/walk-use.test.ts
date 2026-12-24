@@ -69,6 +69,29 @@ it("opens and closes with E, restores the original when leaving and never relays
   expect(open).toHaveBeenCalledTimes(2);
 });
 
+it("shows the use key clear of a reading, and asks for no more drawings to keep it there", () => {
+  const scene = new THREE.Scene();
+  const use = new WalkUse(scene, camera, document.createElement("canvas"), () => true, jest.fn());
+  use.setTargets([{ ...fixture, kind: "thermostat", standoff: .05, point: new THREE.Vector3(0, 1.6, -1) }]);
+  use.show(true);
+  let drawn = 0;
+  for (let i = 0; i < 40; i++) {
+    const changed = use.step(.1);
+    use.show(true);
+    if (i >= 20) drawn += Number(changed);
+  }
+  const key = scene.getObjectByName("Walk markers")?.children[1];
+  const face = scene.getObjectByName("Walk thermostat");
+  if (!key?.visible || !face) throw new Error("Expected the key and the reading");
+  scene.updateMatrixWorld(true);
+  const panel = new THREE.Box3().setFromObject(face).max.y;
+  // The cap is this tall wherever it stands: it doesn't shrink with distance.
+  const half = key.scale.y / 2 * (camera.position.z - key.position.z);
+  expect(key.position.y - half).toBeGreaterThan(panel);
+  expect(drawn).toBe(0);
+  use.dispose();
+});
+
 it("a thermostat key changes only the targeted display and ignores focused controls", () => {
   const show = jest.spyOn(WalkThermostat.prototype, "show").mockImplementation(() => {});
   const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, jest.fn());

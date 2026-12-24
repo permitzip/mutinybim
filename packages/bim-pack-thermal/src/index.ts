@@ -9,6 +9,7 @@ export * from "./epjson/ventilation-export";
 export * from "./epjson/hvac-topology";
 export * from "./epjson/hvac-product-data";
 export * from "./epjson/cooling-capacity-table";
+export type { CellOrigin, DryBulbCorrection } from "./epjson/cooling-table-cells";
 export * from "./epjson/unit-air-path";
 export { economizerHighLimit, economizerLimitText, unitSections, type EconomizerHighLimit, type UnitSections } from "./epjson/unit-sections";
 export * from "./epjson/unit-state-points";

@@ -1,13 +1,14 @@
 import { elementsOfKind } from "../store";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
+import type { PackSet } from "../packs/set";
 import { withElementReads, type UnchangedIn } from "../elements/reads";
 import type { PartInteraction } from "../part-model/interactions";
 import { driveOf, DRIVE_USE_ID } from "../part-model/drive";
 import { playInteractions } from "../part-model/play";
 import type { PartTypeDefinition } from "../parts";
-import { asElementId, type BimElement, type ModelState, type Vec2 } from "../types";
-import { withUseSettings } from "./settings";
+import { asElementId, type BimElement, type ModelState, type PartInstance, type Vec2 } from "../types";
+import { rideSettings, withUseSettings } from "./settings";
 
 /**
  * What a person can use while walking through a model, whatever it is and
@@ -59,6 +60,12 @@ export interface UsableSourceRow {
    * makes it depend on the whole model.
    */
   ofElement?(el: BimElement, elements: Elements): readonly Usable[];
+  /**
+   * Whether this placed part is put on `carrier`, one of this row's kinds, so
+   * it goes along when that moves (ride.ts). Asked about parts near the
+   * carrier when it starts to move, never about the whole model.
+   */
+  carries?(carrier: BimElement, part: PartInstance, elements: Elements): boolean;
 }
 
 /** Things people use while walking (v1). A part type's own interactions come first. */
@@ -142,6 +149,8 @@ export function usableKinds(): ReadonlySet<string> {
 interface Entry {
   readonly el: BimElement;
   readonly uses: readonly Usable[];
+  /** What it says it goes along with (`use.rides_on`). */
+  readonly on?: string;
   readonly unchangedIn: UnchangedIn;
 }
 
@@ -153,16 +162,21 @@ interface Entry {
 export class UsableIndex {
   private entries = new Map<string, Entry>();
   private elements: Elements | null = null;
+  private packs: PackSet | null = null;
   private rows: readonly UsableSourceRow[] = [];
+  private riders: Map<string, string[]> | null = null;
   private types = new WeakMap<BimElement, readonly Usable[]>();
   /** How many elements the last `read` had to ask about. */
   asked = 0;
 
+  /** Read with the model's add-ons in force: switching one on or off asks again. */
   read(elements: Elements): void {
-    if (elements === this.elements) return;
+    const packs = activePackSet();
+    if (elements === this.elements && packs === this.packs) return;
     this.asked = 0;
-    const rows = sourceRows();
-    if (rows !== this.rows) {
+    const rows = packs.items(USABLE_SOURCE_POINT);
+    this.packs = packs;
+    if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
       this.rows = rows;
       this.entries = new Map();
       this.types = new WeakMap();
@@ -175,26 +189,42 @@ export class UsableIndex {
       }
     }
     this.entries = next;
+    this.riders = null;
     this.elements = elements;
   }
 
   private ask(el: BimElement, elements: Elements): Entry {
     this.asked++;
-    const { result: uses, unchangedIn } = withElementReads(elements, (read) => {
+    const { result, unchangedIn } = withElementReads(elements, (read) => {
       const given = givenUses(el, read, this.rows, (type) => {
         if (!type) return NONE;
         let known = this.types.get(type);
         if (!known) this.types.set(type, (known = typeUses(type, this.rows)));
         return known;
       });
-      return withUseSettings(given, el, read);
+      const on = el.kind === "part" ? rideSettings(el, read).on : undefined;
+      return { uses: withUseSettings(given, el, read), ...(on !== undefined ? { on } : {}) };
     });
-    return { el, uses, unchangedIn };
+    return { el, ...result, unchangedIn };
   }
 
   /** What people can do with this element: the same list until something it depends on changes. */
   usesOf(id: string): readonly Usable[] {
     return this.entries.get(id)?.uses ?? NONE;
+  }
+
+  /** Parts that name this element as what they go along with, wherever they are. */
+  ridersOf(id: string): readonly string[] {
+    if (!this.riders) {
+      this.riders = new Map();
+      for (const [rider, { on }] of this.entries) {
+        if (on === undefined) continue;
+        const listed = this.riders.get(on);
+        if (listed) listed.push(rider);
+        else this.riders.set(on, [rider]);
+      }
+    }
+    return this.riders.get(id) ?? [];
   }
 
   /** Every element with something to use. */

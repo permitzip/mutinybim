@@ -182,6 +182,11 @@ export class WalkTogether {
     }
   }
 
+  /** Where someone last said they are. */
+  poseOf(connection: string): WalkPose | undefined {
+    return this.peers.get(connection)?.target;
+  }
+
   step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {
     // At most 12 updates/s while moving. A stationary person still greets new arrivals.
     if (now - this.sampled >= 1000 / 12) {
