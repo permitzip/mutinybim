@@ -1075,13 +1075,14 @@ export class ModelViewer3D {
     this.renderDirty = false;
     // Before any pass draws the scene (reflections included): CSM re-suppresses the sun if a re-apply this frame lit it.
     this.aimLights(cam, Boolean(realisticFrame));
+    // In every pass of the frame or in none: three.js sets up each material again whenever the number of lights changes.
+    this.walkLighting?.show(this.gameWalkOn, cam);
     if (this.mode === "3d" && cam instanceof THREE.PerspectiveCamera && this.planarReflectionController.activePlaneCount() > 0) {
       this.planarReflectionController.render(this.renderer, this.scene, cam);
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
-    this.walkLighting?.show(this.gameWalkOn, cam);
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.gameRun) this.gameRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
@@ -5727,7 +5728,7 @@ function shownInScene(object: THREE.Object3D): boolean {
 
 /** What only reads the viewer, or runs inside every frame. A call to anything else draws the picture again. */
 export const READS: ReadonlySet<string> = new Set([
-  "requestRedraw", "tick", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
+  "requestRedraw", "tick", "aimLights", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
   "hitElementId", "inModel", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
