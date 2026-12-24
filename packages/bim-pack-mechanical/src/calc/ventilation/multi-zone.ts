@@ -1666,7 +1666,8 @@ function solveSystem(
   const recirculation = checkRecirculation({
     systemLabel: unitMark,
     systemSupplyCfm: result.vpsCfm,
-    unitOutdoorAirCfm,
+    // The all-outdoor exemption must hold in both modes. A missing cooling rate proves neither.
+    unitOutdoorAirCfm: unitOutdoorAirCfm === null || heatingOutdoorCfm === null ? unitOutdoorAirCfm : Math.min(unitOutdoorAirCfm, heatingOutdoorCfm),
     zones: drawn.map(({ zone, supplyCfm: zoneSupplyCfm }): RecirculationZone => ({
       zoneId: zone.id,
       name: zone.name,

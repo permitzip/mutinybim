@@ -168,6 +168,19 @@ describe("a unit with its own outdoor airflow for heating", () => {
   };
   const shortOf = (r: ReturnType<typeof read>) => r.calc.issues.filter((i) => i.code === "unit_short").map((i) => i.message);
 
+  it("checks recirculation when only cooling uses all outdoor air", () => {
+    const art = { ...CLASS, id: "art", name: "Art", use: "art_classroom", x: 20 };
+    const screen = (cool: number, warm: number) => {
+      const m = model(type, unit(cool, { heating_outdoor_cfm: warm }), space(CLASS), space(art),
+        zone("Z1", [CLASS], "rtu-1", { supply_cfm: 1000 }), zone("Z2", [art], "rtu-1", { supply_cfm: 1000 }));
+      return read(m).calc.recirculation;
+    };
+    // No exhaust fan drawn. The art room can return 1,000 of 2,000 cfm, above the 10% limit.
+    expect(screen(2000, 1000)).toMatchObject({ status: "over", groups: [{ share: 0.5, maxSupplyFraction: 0.1 }] });
+    expect(screen(1000, 2000)?.status).toBe("over");
+    expect(screen(2000, 2000)?.status).toBe("not_applicable");
+  });
+
   it("gets a verdict for warm supply air as well", () => {
     const none = heating(750, null);
     expect(none.row.slice(4)).toEqual(["750", "717 (776 with warm supply air)", "not compared"]);

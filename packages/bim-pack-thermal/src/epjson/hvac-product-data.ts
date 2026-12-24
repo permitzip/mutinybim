@@ -139,15 +139,16 @@ export interface HvacProductDataInput {
   readonly sections: readonly PartSection[];
 }
 
-const positive = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
+const rating = (name: string, v: unknown): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) && (v > 0 || (v === 0 && name === HVAC_RATING_PARAMS.heatingOutdoorAirCfm)) ? v : undefined;
 
 /** The part's own value of a parameter (instance, then type), then the first section that states it. */
 function readParam(input: HvacProductDataInput, name: string, sectionRole?: RegExp): Sourced<number> | undefined {
-  const own = positive(input.values[name]) ?? positive(paramValue(input.def, input.values as never, name));
+  const own = rating(name, input.values[name]) ?? rating(name, paramValue(input.def, input.values as never, name));
   if (own !== undefined) return { value: own, from: name };
   for (const sec of input.sections) {
     if (sectionRole && !sectionRole.test(`${sec.role} ${sec.name}`.toLowerCase())) continue;
-    const v = positive(sec.params?.[name]);
+    const v = rating(name, sec.params?.[name]);
     if (v !== undefined) return { value: v, from: `${sec.name || sec.role} section ${name}` };
   }
   return undefined;
@@ -155,11 +156,7 @@ function readParam(input: HvacProductDataInput, name: string, sectionRole?: RegE
 
 /** The outdoor airflow a unit states for heating, m³/s. Everything that needs it reads it here. A stated 0 is an answer: none while heating. */
 export function readHeatingOutdoorAirflow(input: HvacProductDataInput): Sourced<number> | undefined {
-  const name = HVAC_RATING_PARAMS.heatingOutdoorAirCfm;
-  const value = paramValue(input.def, input.values as never, name);
-  if (typeof value === "number" && Number.isFinite(value) && value >= 0) return { value: value * CFM_TO_M3S, from: name };
-  const section = readParam(input, name);
-  return section && { value: section.value * CFM_TO_M3S, from: section.from };
+  return first(input, [[HVAC_RATING_PARAMS.heatingOutdoorAirCfm, CFM_TO_M3S]]);
 }
 
 function first(input: HvacProductDataInput, names: readonly (readonly [string, number])[], sectionRole?: RegExp): Sourced<number> | undefined {
