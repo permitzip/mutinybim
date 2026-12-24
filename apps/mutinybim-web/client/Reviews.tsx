@@ -4,7 +4,7 @@ import type { EditorRouter } from '@permitzip/bim-editor-host'
 import { BRANCH_PARAM, branchIdFromHref } from '@permitzip/bim-editor/contracts/building-model/branch-href'
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Spinner } from '@permitzip/bim-ui'
 import { usePublicationReview, type PublicationAccess, type PublicationComparison } from './PublishReview'
-import { SharedSheet, type AlternativeAccess } from './SharedSheet'
+import { SharedSheet, useAlternative, type AlternativeAccess } from './SharedSheet'
 import { watchReview } from '../src/review-watch'
 import { parseReviewListRequest, type ReviewListRequest, parseModelReviews, parseReviewContext, parseReviewDetail, type ReviewDetail, type ReviewDetailRequest, type ModelReview, type ReviewContext, type ReviewSelection as Selection } from '../src/model-reviews'
 
@@ -162,6 +162,9 @@ function ReviewDialog({ modelName, modelId, branchId, userId, onOpen, onComparis
       : 'Shared sheet closed. Refresh to check your access.' })
   }, [])
 
+  const sheet = result && 'reviews' in result ? result : undefined
+  const alternative = useAlternative({ detail: sheet?.detail, access: sheet?.access, invalidate, onSubmissionPending })
+
   const close = useCallback(() => {
     pending.current?.abort()
     setResult(null)
@@ -299,8 +302,7 @@ function ReviewDialog({ modelName, modelId, branchId, userId, onOpen, onComparis
                     {result.detail.comparison && result.watch && onComparison && <Button type="button" onClick={() => setShowComparison(true)}>
                       Compare in model
                     </Button>}
-                    <SharedSheet detail={result.detail} title={review.title} access={result.access}
-                      invalidate={invalidate} onSubmissionPending={onSubmissionPending} />
+                    <SharedSheet detail={result.detail} title={review.title} alternative={alternative} />
                   </>
                 ) : review.detailKey && result.context?.selected ? (
                   <Button type="button" variant="outline" size="sm"
