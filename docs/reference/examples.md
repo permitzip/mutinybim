@@ -1989,7 +1989,9 @@ export default defineScript({
   notes: { publicNote: "Added two charts: room area by level from the room schedule, and a typed cooling profile." },
   parameters: {},
   run(ctx) {
-    const levels = { "Level 1": building.level(ctx, { name: "Level 1", elevation: ft(0) }), "Level 2": building.level(ctx, { name: "Level 2", elevation: ft(14) }) };
+    const level = (name: string, elevation: number) =>
+      ctx.model.levels().find((l) => l.kind === "level" && l.name === name)?.id ?? building.level(ctx, { name, elevation: ft(elevation) });
+    const levels = { "Level 1": level("Level 1", 0), "Level 2": level("Level 2", 14) };
     const start = { "Level 1": 0, "Level 2": 0 };
     for (const { floor, number, name, width } of ROOMS) {
       const x = start[floor];

@@ -152,10 +152,10 @@ function readLayer(layer: ChartLayer, space: ChartSpace, rows: ChartRows): Layer
   return { layer, mark: layer.mark, rows, columns, position };
 }
 
-/** Rows split by the layer's `series` field, in the order the values first appear. */
 /** What the rows with nothing in the series column are called: "No use set". */
 const unset = (label: string) => `No ${/^[A-Z][a-z]|^[^a-z]+$/.test(label) ? label.toLowerCase() : label} set`;
 
+/** Rows split by the layer's `series` field, in the order the values first appear, or in the column's own. */
 function split(l: LayerRows): readonly (readonly [string | null, readonly number[]])[] {
   const by = new Map<string | null, number[]>();
   const column = l.columns.series;
@@ -227,8 +227,7 @@ function setValue(name: string, kind: Kind, value: number, unit: string | undefi
   return difference ? toSI(value, code) - toSI(0, code) : toSI(value, code);
 }
 
-/** About one gridline each 14 mm of a chart at its own size; `layout.ts` prints fewer labels where they would touch. */
-/** Steps an axis this long aims for: enough to read a value from, and not so many that the grid is what you see. */
+/** Steps an axis this long aims for: one each 14 mm, and at most ten, so the grid isn't what you see. `layout.ts` prints fewer labels where they would touch. */
 const target = (mm: number) => Math.min(10, Math.max(2, Math.round(mm / 14)));
 
 function buildAxis(name: string, subject: ReturnType<typeof axisSubject>, def: ChartAxisDefinition | undefined, data: Extent, model: ModelState, mm: number): ChartAxisScale {
@@ -454,12 +453,13 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
 
   const positive = (def: ChartAxisDefinition | undefined, n: number) => def?.scale !== "log" || n > 0;
   for (const s of raw) {
-    const kept = s.points.filter((p) => positive(baseDef, p.base) && positive(valueDef, p.value));
+    const kept = s.points.filter((p) => positive(baseDef, p.base) && positive(valueDef, p.value) && (p.from === undefined || positive(valueDef, p.from)));
     off.notPositive += s.points.length - kept.length;
     s.points.splice(0, s.points.length, ...kept);
   }
 
   const references = (def.references ?? []).map((r) => ({ axis: r.axis, at: referenceValue(r, r.axis === "x" ? x.kind : y.kind, sources), ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) }));
+  for (const r of references) if (!positive(r.axis === "x" ? xDef : yDef, r.at)) refuse(`${referenceName(r)} is at zero or below, and the ${r.axis} axis is logarithmic, which has no such place. Move the line above zero, or make the axis linear`);
   const baseExtent: Extent = { min: Infinity, max: -Infinity };
   const valueExtent: Extent = fromZero ? { min: 0, max: 0 } : { min: Infinity, max: -Infinity };
   for (const s of raw) {
@@ -544,7 +544,9 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
     if (layer.aggregate || layer.stacked) refuse(`${layerName(layer)}: points on ${space.label.toLowerCase()} can't be combined or stacked`);
     const byX = (layer.order ?? space.lineOrder ?? "x") === "x";
     for (const [key, rows] of split(l)) {
-      const points: (ChartPoint | null)[] = [];
+      /** `x`: where it stands along the axis. A row with no place of its own breaks the line right after the row before it. */
+      const points: { readonly x: number; readonly point: ChartPoint | null }[] = [];
+      let last = -Infinity;
       for (const row of rows) {
         const channels: Record<string, number> = {};
         let whole = true;
@@ -558,14 +560,15 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
           channels[ch.id] = n;
         }
         const p = whole ? place(channels) : null;
+        if (p) last = p.x;
         if (whole && !p) off.impossible++;
         if (p && (p.x < x.min || p.x > x.max || p.y < y.min || p.y > y.max || (frame.region && !pointInPolygon(p, frame.region, 0)))) {
           off.offChart++;
-          points.push(null);
-        } else points.push(p ? { ...p, ...extra(l, row) } : null);
+          points.push({ x: last, point: null });
+        } else points.push({ x: last, point: p ? { ...p, ...extra(l, row) } : null });
       }
-      if (mark === "line" && byX) points.sort((a, b) => (a && b ? a.x - b.x : 0));
-      series.push({ layerId: layer.id, mark, label: seriesLabel(l, key, layer.id), ...(layer.style ? { style: layer.style } : {}), points });
+      if (mark === "line" && byX) points.sort((a, b) => (a.x === b.x ? 0 : a.x - b.x));
+      series.push({ layerId: layer.id, mark, label: seriesLabel(l, key, layer.id), ...(layer.style ? { style: layer.style } : {}), points: points.map((p) => p.point) });
     }
   }
   seriesLimit(series);
@@ -640,7 +643,8 @@ const kept = new WeakMap<ModelState["elements"], WeakMap<ChartDefinition, Entry>
 /** What a chart shows on this state of the model. Kept per state, so a sheet, its dependency check and a preview share one reading. */
 export function evaluateChart(model: ModelState, def: ChartDefinition): ChartResult {
   return withDefaultModelStatePacks(model, () => {
-    const on: readonly unknown[] = [model.connections, model.settings, activePackSet()];
+    // Two models can share elements (a copy, a partial read), so everything else a source can read is part of the key.
+    const on: readonly unknown[] = [model.modelId, model.connections, model.settings, model.storedFlows, activePackSet()];
     let table = kept.get(model.elements);
     if (!table) kept.set(model.elements, (table = new WeakMap()));
     const hit = table.get(def);

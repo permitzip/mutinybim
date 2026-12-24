@@ -11,10 +11,11 @@ export function chartViewPrimitives(model: ModelState, view: ViewElement, at: Ve
   return drawChart(def ? evaluateChart(model, def) : { refused: "This chart has no definition. Edit it to pick what it shows.", reads: {} }, at, size);
 }
 
-/** Whether a changed element (absent: removed) reaches a chart that read `reads`. */
+/** Whether a changed element reaches a chart that read `reads`. Absent: removed and its kind isn't known, so it reaches any chart that read a kind. */
 export function chartReadsChange(reads: ChartReads): (elementId: string, el: BimElement | undefined) => boolean {
   if (reads.whole) return () => true;
   const ids = new Set(reads.ids);
   const kinds = new Set(reads.kinds);
-  return (elementId, el) => ids.has(elementId) || (el !== undefined && (kinds.has(el.kind) || (reads.connections === true && NETWORK_KINDS.has(el.kind))));
+  const network = reads.connections === true;
+  return (elementId, el) => ids.has(elementId) || (el ? kinds.has(el.kind) || (network && NETWORK_KINDS.has(el.kind)) : network || kinds.size > 0);
 }

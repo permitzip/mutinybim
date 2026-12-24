@@ -17,19 +17,19 @@ export function showcaseLiveCharts(): readonly Command[] {
     { type: "create_sheet", sheetId: LIVE_CHARTS_SHEET, number: "G-032", name: "LIVE CHARTS", discipline: "general", group: "Coordination", sortOrder: 816 },
     {
       type: "create_view", viewId: LIVE_CHARTS.area, name: "Room area by use", viewType: "chart",
-      props: { chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "Area" }, y: { label: "Use" } }, layers: [{ id: "area", source: "rooms", mark: "bar", fields: { y: "space_use", x: "area" }, aggregate: "sum" }] } },
+      props: { discipline: "general", chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "Area" }, y: { label: "Use" } }, layers: [{ id: "area", source: "rooms", mark: "bar", fields: { y: "space_use", x: "area" }, aggregate: "sum" }] } },
     },
     {
       type: "create_view", viewId: LIVE_CHARTS.people, name: "People by room use", viewType: "chart",
-      props: { chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "People" }, y: { label: "Use" } }, layers: [{ id: "people", source: "rooms", mark: "bar", fields: { y: "space_use", x: "occupants" }, aggregate: "sum" }] } },
+      props: { discipline: "general", chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "People" }, y: { label: "Use" } }, layers: [{ id: "people", source: "rooms", mark: "bar", fields: { y: "space_use", x: "occupants" }, aggregate: "sum" }] } },
     },
     {
       type: "create_view", viewId: LIVE_CHARTS.density, name: "People and room area", viewType: "chart",
-      props: { chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "Room area" }, y: { label: "People" } }, layers: [{ id: "rooms", source: "rooms", mark: "scatter", fields: { x: "area", y: "occupants", series: "space_use" } }] } },
+      props: { discipline: "general", chart: { v: 1, space: "xy", size, sources: [rooms], axes: { x: { label: "Room area" }, y: { label: "People" } }, layers: [{ id: "rooms", source: "rooms", mark: "scatter", fields: { x: "area", y: "occupants", series: "space_use" } }] } },
     },
     {
       type: "create_view", viewId: LIVE_CHARTS.profile, name: "Cooling load, design day", viewType: "chart",
-      props: { chart: {
+      props: { discipline: "general", chart: {
         v: 1, space: "xy", size,
         sources: [{ id: "typed", source: "table", params: { columns: [{ id: "hour", label: "Hour", unit: "h" }, { id: "sensible", label: "Sensible", unit: "MBH" }, { id: "latent", label: "Latent", unit: "MBH" }], rows: PROFILE } }],
         axes: { x: { label: "Hour of day", scale: "time" }, y: { label: "Cooling load", unit: "MBH", min: 0 } },

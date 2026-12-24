@@ -4250,7 +4250,9 @@ registerRevisionCarry("drawing.sheet-base-scene", (from, to, changedIds) => {
       let dirty = false;
       for (let i = 0; i < changedIds.length; i++) {
         const id = changedIds[i]!;
-        if (entry.dependsOn(id, from[id]) || entry.dependsOn(id, to[id])) {
+        const [a, b] = [from[id], to[id]];
+        // Ask only about the sides that exist: a new element was nothing before, and a removed one is judged by what it was.
+        if ((a && entry.dependsOn(id, a)) || (b && entry.dependsOn(id, b))) {
           dirty = true;
           break;
         }

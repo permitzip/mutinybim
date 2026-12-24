@@ -22,10 +22,8 @@ Make one from a script with `charts.create`, then put it on a sheet with
 | `OUT OF DATE` | A stored result whose listed inputs have changed |
 | `INPUTS NOT LISTED` | A stored result that doesn't say what it read, so nothing can tell whether it is current |
 
-These words are about the data only. A chart never prints who reviewed it, a
-license, a signature, a date block, or words like "approved", "certified" or
-"sealed". A review is a courtesy between people, and it must never look like an
-engineer's stamp.
+These words are about the data only. A chart prints no names, signatures or
+dates.
 
 ## What a bar chart prints without being asked
 

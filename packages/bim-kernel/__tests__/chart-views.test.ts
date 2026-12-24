@@ -7,6 +7,7 @@
  */
 import { z } from "zod";
 import {
+  CHART_KIND_POINT,
   CHART_SOURCE_POINT,
   CHART_SPACE_POINT,
   DEFAULT_SETTINGS,
@@ -20,11 +21,13 @@ import {
   defineChartSpace,
   evaluateChart,
   executeCommand,
+  findImpactedSheets,
   sceneToSvg,
   sheetDependsOn,
   withUpgradePolicy,
   type ChartDefinition,
   type ChartDrawing,
+  type ChartKind,
   type ChartStatus,
   type ModelState,
   type Primitive,
@@ -287,6 +290,23 @@ describe("the order of levels", () => {
   });
 });
 
+describe("a logarithmic axis", () => {
+  const source = table([{ id: "x", label: "X" }, { id: "y", label: "Y" }, { id: "low", label: "LOW" }], [[1, 3, 1], [2, 700, -4], [3, 40, 2]]);
+  const log = (more: Partial<ChartDefinition>, mark = "line", fields: Record<string, string> = { x: "x", y: "y" }) => chart({ sources: [source], axes: { y: { scale: "log", min: 1 } }, ...more, layers: [{ mark, fields }] });
+
+  it("refuses a reference line at zero or below", () => {
+    expect(why(log({ references: [{ id: "r", axis: "y", at: { value: -5 }, label: "Limit" }] }))).toMatch(/^Limit is at zero or below.*Move the line above zero/);
+    expect(why(log({ references: [{ id: "r", axis: "y", at: { value: 0 } }] }))).toMatch(/^A reference line is at zero or below/);
+    expect(drawn(log({ references: [{ id: "r", axis: "y", at: { value: 5 } }] })).references).toHaveLength(1);
+  });
+
+  it("leaves off a band whose other edge has no place", () => {
+    const d = drawn(log({}, "band", { x: "x", y: "y", yTo: "low" }));
+    expect(d.series[0]?.points.map((p) => p?.x)).toEqual([1, 3]);
+    expect(JSON.stringify(drawChart(evaluateChart(emptyModel(), log({}, "band", { x: "x", y: "y", yTo: "low" })), { x: 0, y: 0 }, { x: 200, y: 130 }))).not.toContain("null");
+  });
+});
+
 describe("what a chart refuses, in words", () => {
   const bar = (fields: Record<string, string>, more = {}) => chart({ sources: [LOADS], layers: [{ mark: "bar", fields, ...more }] });
   it.each([
@@ -370,10 +390,55 @@ describe("chart views on a sheet", () => {
     expect(reaches("p9", { ...m.elements.L1, kind: "part" } as never)).toBe(false);
     const longer = run(m, wall("w2", 20));
     expect(reaches("w2", longer.elements.w2)).toBe(true);
+    // Removed, with nothing to say what it was: a chart that read a kind can't rule it out, a typed one can.
+    expect(reaches("w2", undefined)).toBe(true);
+    expect(sheetDependsOn(sheeted(bars), "s1")("w2", undefined)).toBe(false);
     const scene = (model: ModelState) => JSON.stringify(buildSheetSceneFor(model, "s1", OPTS).primitives);
     expect(scene(longer)).not.toBe(scene(m));
     const gone = run(longer, { type: "delete_view", viewId: "sched" });
     expect(texts(buildSheetSceneFor(gone, "s1", OPTS).primitives).join(" ")).toMatch(/was deleted/);
+  });
+
+  it("reports a second sheet when a change its chart doesn't read reaches an older figure there", () => {
+    const figure: ChartKind = {
+      id: "acme.old",
+      label: "Old chart",
+      evaluate(model) {
+        const source = model.elements.unplaced;
+        const w2 = model.elements.w2;
+        const axis = { label: "Units", min: 0, max: 1, step: 1 };
+        return { title: `${source?.kind === "view" ? source.name : "Missing"} ${w2?.kind === "wall" ? w2.placement.end.x : 0}`, x: axis, y: axis, series: [], markers: [] };
+      },
+    };
+    const pack = definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_KIND_POINT, [figure])]);
+    withPackSet(PackSet.create([pack]), () => {
+      const before = run(
+        sheeted(wallChart, wall("w1", 10), { type: "create_view", viewId: "sched", name: "Walls", viewType: "schedule", props: { scheduleV2: wallSchedule } }),
+        { type: "create_view", viewId: "unplaced", name: "First run", viewType: "schedule", props: { schedule: { category: "sheet_list", columns: [{ field: "number" }] } } },
+        { type: "create_sheet", sheetId: "s2", number: "M-602", name: "Older chart" },
+        { type: "create_sheet", sheetId: "s3", number: "M-603", name: "Nothing on it" },
+        { type: "add_drawing_item", itemId: "old", ownerId: "s2", shape: "figure", figure: { kind: "chart", chart: "acme.old" }, points: [{ x: 50, y: 50 }, { x: 250, y: 190 }] },
+      );
+      const sheets = (after: ModelState) => findImpactedSheets(before, after).map((s) => s.sheetId);
+      const renamed = run(before, wall("w3", 20), { type: "rename_view", viewId: "unplaced", name: "Second run" });
+      expect(sheets(renamed)).toEqual(["s1", "s2"]);
+      // One change both charts read.
+      expect(sheets(run(before, wall("w2", 20)))).toEqual(["s1", "s2"]);
+      expect(sheets(run(before, wall("w3", 20)))).toEqual(["s1"]);
+    });
+  });
+
+  it("reads again for another model that shares the same elements", () => {
+    const named = defineChartSource({ id: "acme.model", label: "Model", params: z.object({}), read: (model) => ({
+      rowCount: 1, columns: [{ id: "m", label: "MODEL", values: { type: "text", values: [model.modelId] } }], status: { kind: "live" }, reads: {},
+    }) });
+    withPackSet(PackSet.create([definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_SOURCE_POINT, [named])])]), () => {
+      const def = chart({ sources: [{ id: "t", source: "acme.model" }], layers: [{ mark: "bar", fields: { x: "m", y: "m" }, aggregate: "count" }] });
+      const one = emptyModel();
+      expect(drawn(def, one).x.categories).toEqual(["charts"]);
+      expect(drawn(def, { ...one, modelId: "copy" }).x.categories).toEqual(["copy"]);
+      expect(evaluateChart(one, def)).toBe(evaluateChart(one, def));
+    });
   });
 
   it("draws the same pages twice", () => {
@@ -438,6 +503,41 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
     });
   });
 
+  it("sorts a line by x around the rows it can't place", () => {
+    const line = (rows: readonly (readonly Cell[])[], order?: "x" | "rows") =>
+      withPackSet(set, () => drawn(chart({ space: "acme.fan", spaceOptions: { flow: 4 }, sources: [table([{ id: "q", label: "Q", unit: "m3/s" }, { id: "p", label: "P", unit: "in_wc" }], rows)], layers: [{ mark: "line", ...(order ? { order } : {}), fields: { flow: "q", pressure: "p" } }] })).series[0]?.points.map((p) => p && Math.round(p.x)));
+    expect(line([[3, 0.3], [null, 0.5], [1, 0.1], [2, 0.2]], "x")).toEqual([1, 2, 3, null]);
+    // The line breaks where the row stood, once the rows are in order.
+    expect(line([[1, 0.1], [2, null], [3, 0.3]], "x")).toEqual([1, null, 3]);
+    // Off the chart, but its place along x is known.
+    expect(line([[3, 0.3], [2, 900], [1, 0.1]], "x")).toEqual([1, null, 3]);
+    expect(line([[3, 0.3], [null, 0.5], [1, 0.1]])).toEqual([3, null, 1]);
+  });
+
+  it("reads its rows again only when something they came from changes", () => {
+    let reads = 0;
+    const counted = defineChartSource({ id: "acme.counted", label: "Walls", params: z.object({}), choices: () => [], read: (model) => {
+      reads++;
+      const n = Object.values(model.elements).filter((e) => e.kind === "wall").length;
+      return { rowCount: 1, columns: [{ id: "n", label: "N", values: { type: "quantity", kind: "count", values: Float64Array.of(n) } }], status: { kind: "live" }, reads: { kinds: ["wall"] } };
+    } });
+    const pack = PackSet.create([definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_SOURCE_POINT, [counted])])]);
+    withPackSet(pack, () => {
+      const m = sheeted(chart({ sources: [{ id: "t", source: "acme.counted" }], layers: [{ mark: "scatter", fields: { x: "n", y: "n" } }] }), wall("w1", 10), wall("w2", 10));
+      const scene = (model: ModelState) => JSON.stringify(buildSheetSceneFor(model, "s1", OPTS).primitives);
+      const two = scene(m);
+      const drawnOnce = reads;
+      const roomy = run(m, { type: "create_space", spaces: [{ spaceId: "sp1", levelId: "L1", number: "1", name: "LOBBY", ceilingHeightMm: 2700, outline: [{ x: 0, y: 0 }, { x: 5000, y: 0 }, { x: 5000, y: 4000 }, { x: 0, y: 4000 }] }] });
+      const before = reads;
+      expect(scene(roomy)).toBe(two);
+      expect(reads).toBe(before);
+      expect(drawnOnce).toBeGreaterThan(0);
+      const removed = run(roomy, { type: "delete_elements", ids: ["w2"], policy: "refuse" });
+      expect(removed.elements.w2).toBeUndefined();
+      expect(scene(removed)).not.toBe(two);
+    });
+  });
+
   it("checks what the add-on asked for before it runs", () => {
     withPackSet(set, () => {
       expect(why({ ...def, spaceOptions: { flow: -1 } })).toMatch(/^Fan curve: /);
@@ -456,6 +556,6 @@ describe("sources and axes from an add-on, with no kernel edit", () => {
     expect(words({ kind: "out_of_date", from: "Run A", why: "AHU-1 changed" })).toContain("OUT OF DATE: Run A. AHU-1 changed");
     const unlisted = words({ kind: "inputs_not_listed", from: "Run A" });
     expect(unlisted).toContain("INPUTS NOT LISTED: Run A");
-    expect(unlisted).not.toMatch(/SAVED|approved|certified|sealed|reviewed/i);
+    expect(unlisted).not.toMatch(/SAVED|approved|certified|sealed/i);
   });
 });

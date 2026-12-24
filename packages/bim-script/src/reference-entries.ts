@@ -5963,6 +5963,7 @@ export default defineScript({
     summary: "Replaces what a chart shows (data, layers, axes, references), keeping its view, name, size and place on the sheet. Rename the view with documents.setView.",
     signature: 'update(ctx: ScriptContext, chart: string, spec: Omit<ChartSpec, "id" | "name">): void',
     example: chartLayout(`    const [chart] = ctx.model.ofKind("view").filter((v) => v.viewType === "chart");\n    if (!chart) throw new Error("No chart in this model.");\n    charts.update(ctx, chart.id, { data: charts.table({ columns: [{ id: "size", label: "Size" }, { id: "count", label: "Count" }], rows: [["6 in", 12], ["8 in", 5]] }), layers: [{ mark: "bar", fields: { x: "size", y: "count" } }] });`, "{ kinds: [\"view\"] }"),
+    needsModelContent: true,
     topics: ["chart", "edit a chart", "change a graph"],
   },
   {
