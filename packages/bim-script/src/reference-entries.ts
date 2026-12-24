@@ -1378,10 +1378,10 @@ export default defineScript({
   },
   {
     name: "PartBuilder.interaction",
-    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on. Bodies stop short of anyone in their way by themselves and go on once they step aside: whoever has a hand on what moves is not in its way, and whoever stands on it goes up with it. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Climbing hands find what they can reach: they close round a rung or a strand, go over a block, or lie flat on a wall. A climb's own grip replaces that, and they hold it anywhere along its along: a pole, a rail. Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
+    summary: "Says what a person can do with the part while walking through the model in 3D: open a door, throw a breaker, press a button, bounce on a trampoline. trigger is use (face it within 2.5 m and press E), stand (feet come down on it), signal (another part's interaction with the same link value), climb (walk into it to climb it: a net, a climbing wall, a pole; ladders with rungs need nothing) or carry (they carry the part in a game: its grip says how a hand holds it, one for one hand and two for both; without it the hands go by its shape). states name 2 to 12 sets of instance parameter values that move the part's joints, so call mechanism first; each use goes to the next one. body limits it to one body, seconds is how long the move takes, returnAfterSeconds sends it back by itself, and bounce throws a person standing on it that high. signal names a text parameter: parts that share its value work together. level turns a value up and down in place of states, delaySeconds waits before it moves, clear keeps it from going back while a person is that close, and mover hands its drawing to an add-on. Bodies stop short of anyone in their way by themselves and go on once they step aside: whoever has a hand on what moves is not in its way, and whoever stands on it goes up with it. To change a door or a placed part, use use.set. The walker's hand takes hold of the body that moves in a way that suits its shape; grip says where and how when that guess is wrong (kind lever, bar, push, knob, press, flick, hook or carry, the point at, the direction out toward the person, and optionally along, free and thickness), and parts.grip shows which one it will use. Climbing hands find what they can reach: they close round a rung or a strand, go over a block, or lie flat on a wall. A climb's own grip replaces that, and they hold it anywhere along its along: a pole, a rail. In a model with circuits, needsSupply keeps a motor still while its circuit is off, and turns makes a drawn breaker or switch work the circuit or switch leg the model gives it. Trigger run goes round the states while the part runs, such as a fan's blades from 0 to 360, and follow stands in the last state while it runs (see use.follow and wired-room). Play never edits the model, and leaving the walk puts every part back. A part with two or more parked positions that set values can be used between them without this. See playable-parts.",
     signature: 'interaction(spec: PartInteractionSpec): PartBuilder',
     example: part(`${FOLDING_DOOR}\n    b.interaction({ id: "leaves", name: "Folding door", trigger: "use", seconds: 1, states: [{ name: "Shut", action: "Shut", values: { fold: 0 } }, { name: "Folded", action: "Open", values: { fold: 90 } }] });\n    ctx.parts.define("example.folding-door", b.build());`),
-    topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder", "hand", "grip", "handle", "lever", "knob"],
+    topics: ["interactive parts", "interaction", "game", "play", "walk", "use key", "open a door", "switch", "breaker", "button", "trampoline", "bounce", "signal", "gate", "elevator", "climb", "ladder", "power door", "motor", "fan", "needsSupply", "turns", "follow", "hand", "grip", "handle", "lever", "knob"],
   },
   {
     name: "PartBuilder.drive",
@@ -1410,7 +1410,7 @@ export default defineScript({
   },
   {
     name: "use.list",
-    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, and the timing and signals set on it. Set reads: { all: true }.",
+    summary: "Everything a person walking through the model can use, or what is on one element: doors, thermostats, breakers, switches, parts with interactions, and whatever other add-ons offer. Each has its use's id, the name the prompt gives it, its states or the level it turns, the timing and signals set on it, whether it needs power, and what it turns on and off. Set reads: { all: true }.",
     signature: "list(ctx: ScriptContext, element?: UseTarget): readonly UseInfo[]",
     example: kitExampleSource("walk-uses"),
     searchPhrases: ["what can people use in this model", "which doors open in a walk", "what does pressing E do here"],
@@ -1418,7 +1418,7 @@ export default defineScript({
   },
   {
     name: "use.play",
-    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
+    summary: "Uses things in order, the way people walking would, and returns every event (what was used, moved by a signal or went back by itself, and the state it is now in) and what ended up changed. A step names the element, its use when it has several, the state or level to go to, and the seconds to wait after it. A breaker, a switch or a thermostat turns off or on what the model links to it, and a step that has no power does nothing and is listed in stopped. It tests a game, a button or a self-closing door without a viewer, and never edits the model. Set reads: { all: true }.",
     signature: "play(ctx: ScriptContext, steps: readonly UseStep[]): UseOutcome",
     example: kitExampleSource("walk-uses"),
     searchPhrases: ["test a button without walking", "try a door in a script", "simulate using parts"],
@@ -1439,6 +1439,14 @@ export default defineScript({
     example: kitExampleSource("door-hardware-rides"),
     searchPhrases: ["make a part move with a door", "attach a sign to a gate", "stop hardware moving with the door"],
     topics: ["ride", "attach", "hardware", "door", "gate", "walk", "use", "override"],
+  },
+  {
+    name: "use.follow",
+    summary: "Makes one thing run only while another does: a light that comes on with a door, a fan that goes with a wall switch, a sign that shows while a machine runs. The target is an element, or { element, use } for one thing people use on it, or { element, position } for a numbered position such as a circuit on a panel. A door or a button counts as on anywhere but its first state, and anything else follows whether the target itself is running. A light goes on and off; a part moves by its run and follow interactions. null stops it. It stands beside the links read from the model's circuits and controls, and never replaces them. It is saved as an ordinary value (use.follows), so a schedule can list it. It changes how a walk plays, and says nothing about how a building is wired.",
+    signature: "follow(ctx: ScriptContext, element: UseTarget, target: UseTarget | FollowTarget | null): void",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["turn a light on when a door opens", "make a part follow a switch", "link a switch to a machine", "make something happen when this is on"],
+    topics: ["use", "follow", "link", "switch", "light", "door", "walk", "cause and effect", "interactive parts", "game"],
   },
   {
     name: "use.riders",
@@ -3494,7 +3502,7 @@ export default defineScript({
   },
   {
     name: "games.save",
-    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
+    summary: "Saves a game people play while walking through the model in 3D. Rules make any game: when something happens (a part, door or thermostat is used or changes, someone enters a place, a timer, a counter), if something holds, do something (move a part, count, say, make a sound, move a person, end the game). Locks keep a part or a door shut until something holds. `hearing`, on the game or on one of its places, says how far meeting voices and the game's sounds carry. `use.list` gives everything people can use here and each interaction's id and states: a door's is `door`, Closed or Open; a dial's is turned with `to` and waited for with `reading`. A breaker, a wall switch and a thermostat are parts to use too, wherever the model's circuits, switch legs and control links lead from them: \"lights out\" is a rule that sets that circuit Off, and what it feeds goes off in the walk. Trying a part that has no power counts as `used`, with the state it stays in, and does no objective. Objectives and penalties are the common case written shorter. An NPC plays every role nobody takes, and `does` on a role says what it does with nothing to work on. For a crowd, `many` on a role lets that many people play it; `scoreEach`, and `each` on a counter, give each their own, and `team` on an item lets one person carry it for everybody. (`PartBuilder.behavior` is something else: what a part type is made for in any walk, such as being driven or worn.) Everyone in the walk is in the same round: whoever is there or comes in later gets a free role, and it goes on when someone leaves or when you save the game again or edit the building while they play. It is data: no script runs while someone plays, and playing never edits the model. Returns the 3D view's id; saving to the same id replaces the game. Open the view, start walking and pick a role.",
     signature: "save(ctx: ScriptContext, spec: GameSpec): string",
     example: gameLayout(`    games.save(ctx, {
       name: "Night watch", level: "L1", timeLimitSeconds: 120, pointsPerSecondLeft: 1,
@@ -3520,7 +3528,7 @@ export default defineScript({
   },
   {
     name: "games.simulate",
-    summary: "Plays a saved game through without a viewer, on the model's real parts, so a door that can't open or a rule that never fires is found first. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case.",
+    summary: "Plays a saved game through without a viewer, on the model's real parts and what they are wired to, so a door that can't open or has no power, or a rule that never fires is found first. Read the whole model (`reads: { all: true }`) when circuits matter. Reads how long it took, how far each role walked and waited, what the rules did, a log of what happened, and why an objective is stuck. NPCs play every role; `people` says what a person in a role does instead, in order. Nobody is stopped by walls or shut doors, so read times as a best case.",
     signature: "simulate(ctx: ScriptContext, view: string, options?: { readonly maxSeconds?: number; readonly people?: Readonly<Record<string, readonly GameActivity[]>> }): WalkGameSimulation",
     example: gameLayout(`    const id = games.save(ctx, {
       name: "Dish run", level: "L1",
@@ -6232,6 +6240,29 @@ export default defineScript({
     signature: "table(ctx: ScriptContext, spec: SightlineTableSpec): string",
     example: kitExampleSource("sightline-study"),
     topics: ["sightline table", "line of sight", "visibility summary", "screening table", "schedule", "sheet"],
+  },
+  {
+    name: "effects.simulate",
+    summary: "Turns breakers, switches and thermostats on and off in order and returns every part that ends up different: whether it is running, whether it still has its supply, and what is off above it by name. It is the same working-out a walk through the 3D model uses when someone presses E at a switch or a panel, so a script can test it without a viewer. It reads what the model states: circuits and feeders and their positions, a panel's main, disconnects, a switch leg shared by a switch and its lights on one level, and a thermostat's control link, or else the equipment that serves its space's zone. Lights with no switch leg don't answer a switch, and an unswitched emergency light doesn't either. A link the model leaves open is listed in unstated and changes nothing. A thermostat's equipment starts off, until the thermostat is turned on to call for it. This shows how the design is connected; it is no load calculation and no safety check. Set reads: { all: true }. For the rooms an outage reaches, read electrical.outage.",
+    signature: "simulate(ctx: ScriptContext, steps: readonly EffectStep[]): EffectOutcome",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["what happens when this breaker opens", "what happens when this is switched off", "does this switch turn on these lights", "test the light switches", "make the building work like the drawings"],
+    topics: ["effects", "simulate", "power", "breaker", "circuit", "switch", "switch leg", "lights", "thermostat", "fan", "no power", "walk", "interactive parts", "cause and effect"],
+  },
+  {
+    name: "effects.feeds",
+    summary: "Every part that follows one breaker, main, disconnect, switch or thermostat, through whatever panels are between. Name a panel's circuit with position; leave it out for the main or for a switch. Set reads: { all: true }.",
+    signature: "feeds(ctx: ScriptContext, from: EffectHandleRef): readonly EffectPart[]",
+    example: kitExampleSource("wired-room"),
+    searchPhrases: ["what does this breaker feed", "what is on this circuit", "what does this switch control"],
+    topics: ["effects", "feeds", "breaker", "circuit", "downstream", "switch", "panel"],
+  },
+  {
+    name: "effects.handles",
+    summary: "Everything a person could turn on or off in the model, or what is on one part: each panel's circuits by position with their descriptions, mains, disconnects, switches with their switch leg, and thermostats that run something. Set reads: { all: true }.",
+    signature: "handles(ctx: ScriptContext, part?: string | PlacedPart): readonly EffectHandleInfo[]",
+    example: kitExampleSource("wired-room"),
+    topics: ["effects", "handles", "switches", "breakers", "thermostats", "what can be turned off"],
   },
   {
     name: "ifc.keptSets",

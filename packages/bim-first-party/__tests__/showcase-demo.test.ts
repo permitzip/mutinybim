@@ -55,11 +55,12 @@ import { SEQUENCE_PART_IDS } from "../src/seed/showcase-sequence";
 import { FABRIC_DUCT_PART } from "../src/seed/showcase-fabric-duct";
 import { LINED_RETURN_GRILLES } from "../src/seed/showcase-lined-return-sound";
 import { PART_LEVEL_GRILLES } from "../src/seed/showcase-part-level";
+import { POWERED_ROOM } from "../src/seed/showcase-powered-room";
 import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-terminals";
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
-import { avatarOf, codesOfRecord, driveOf, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
+import { avatarOf, codesOfRecord, driveOf, effectLinksOf, EffectRun, PartPlay, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
@@ -1261,6 +1262,7 @@ describe("createShowcaseDemoModel", () => {
       "G-444",
       "G-445",
       "G-446",
+      "G-447",
       "G-700",
       "G-704",
       "G-705",
@@ -1520,6 +1522,33 @@ describe("createShowcaseDemoModel", () => {
         const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
         expect(drive?.controls?.map((c) => c.param)).toEqual(["raise", "extend"]);
         expect(drive).toMatchObject({ rolled: "rolled", steered: "steer", seatBody: "deck", standing: true, grips: { left: { kind: "bar" }, right: { kind: "bar" } } });
+      } else if (sh.number === "G-447") {
+        // A room that works as it is wired: its switch, its breakers and its thermostat, read from the model's own links.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["PWR-P1", "PWR-S1", "PWR-D1", "PWR-F1", "PWR-I1"]) expect(svg).toContain(mark);
+        const { uses, graph } = effectLinksOf(model.elements);
+        const run = new EffectRun(graph);
+        const play = new PartPlay((id) => {
+          const el = model.elements[id];
+          const type = el?.kind === "part" ? model.elements[el.typeId] : undefined;
+          return el?.kind === "part" && type?.kind === "part_type" ? { definition: type.definition, values: el.values, uses: uses.usesOf(id) } : null;
+        }, () => uses.ids());
+        play.connect(run);
+        const { panel, wallSwitch, thermostat, door, flag, fan, lights, nightLight } = POWERED_ROOM;
+        const lit = () => [lights[0], nightLight].map((id) => run.isRunning(id));
+        play.use(wallSwitch, "toggle");
+        expect(lit()).toEqual([false, true]);
+        play.use(wallSwitch, "toggle");
+        play.use(thermostat, "thermostat");
+        expect(run.isRunning(fan)).toBe(true);
+        // The flag follows the door, which moves only with its circuit on.
+        play.use(panel, "ckt_3");
+        expect([play.use(door, "slide"), run.without(door), run.isRunning(fan), run.isRunning(flag)]).toEqual([false, "No power", true, false]);
+        play.use(panel, "ckt_3");
+        play.use(door, "slide");
+        expect(run.isRunning(flag)).toBe(true);
+        play.use(panel, "main");
+        expect([...lit(), run.isRunning(fan)]).toEqual([false, false, false]);
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

@@ -123,6 +123,58 @@ it("keeps a driver's hands on the wheel as it turns and rolls on, and gives them
   expect(middle(body, "Left glove").distanceTo(at)).toBeLessThan(0.03);
 });
 
+it.each([["sitting", false, 1.71, 1.18, 0.677], ["standing", true, 1.65, 1.05, 0.62]] as const)("leans over to a wheel or a rail further off than an arm is long, %s, and sits up again", (_, standing, eyes, high, ahead) => {
+  const frame = new THREE.Object3D();
+  const grip = (x: number): HandHold => ({ grip: { kind: "bar", at: new THREE.Vector3(x, high, -ahead), out: new THREE.Vector3(0, 1, 0), along: new THREE.Vector3(1, 0, 0), radius: 0.014 }, frame, seconds: Infinity });
+  const hands: Held = [grip(-0.12), grip(0.12)];
+  let aboard = false;
+  const { say, run, body } = watcher({ said: () => undefined, left: () => {}, seatOf: () => (aboard ? { eyes: new THREE.Vector3(0, eyes, 0), topM: 2.1, standing, hands } : null) });
+  run(1);
+  const head = () => middle(body, "Vest").z;
+  const upright = head();
+  aboard = true;
+  run(1.5);
+  for (const [name, x] of [["Left glove", -0.12], ["Right glove", 0.12]] as const) expect(middle(body, name).distanceTo(new THREE.Vector3(x, high, -ahead))).toBeLessThan(0.05);
+  expect(head()).toBeLessThan(upright - 0.02);
+  aboard = false;
+  say({});
+  run(2);
+  expect(head()).toBeCloseTo(upright, 2);
+});
+
+it("leans out after a rail that swings away and back, once and evenly, without bowing on the way", () => {
+  const frame = new THREE.Object3D();
+  const grip = (x: number): HandHold => ({ grip: { kind: "bar", at: new THREE.Vector3(x, 1.05, 0), out: new THREE.Vector3(0, 1, 0), along: new THREE.Vector3(1, 0, 0), radius: 0.014 }, frame, seconds: Infinity });
+  const hands: Held = [grip(-0.12), grip(0.12)];
+  const { say, run, body } = watcher({ said: () => undefined, left: () => {}, seatOf: () => ({ eyes: new THREE.Vector3(0, 1.65, 0), topM: 2.1, standing: true, hands }) });
+  const over = () => -(body.getObjectByName("Vest")?.parent?.rotation.x ?? NaN);
+  frame.position.z = -0.4;
+  run(1);
+  expect(over()).toBe(0);
+  // Three times over the edge of their reach, and far past what a lean makes up for.
+  let seconds = 0, turns = 0, way = 0, most = 0;
+  let last = over();
+  const watch = () => {
+    seconds += 1 / 60;
+    frame.position.z = -0.4 - 0.4 * Math.sin((seconds * Math.PI) / 2) ** 2;
+    const by = over() - last;
+    last += by;
+    most = Math.max(most, last);
+    expect(Math.abs(by)).toBeLessThan(0.03);
+    if (Math.abs(by) > 1e-4 && Math.sign(by) !== way) {
+      way = Math.sign(by);
+      turns++;
+    }
+  };
+  for (let n = 0; n < 6; n++) {
+    say({});
+    run(1, watch);
+  }
+  expect(most).toBeGreaterThan(0.3);
+  expect(most).toBeLessThanOrEqual(0.6);
+  expect(turns).toBeLessThanOrEqual(6);
+});
+
 it("sends a climber's holds as a hand moves on and once a second, never with every pose", () => {
   const walk = new GameWalkController();
   const eyes = new THREE.PerspectiveCamera();

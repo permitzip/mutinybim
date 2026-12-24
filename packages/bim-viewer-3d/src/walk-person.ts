@@ -29,6 +29,8 @@ const ARM_M = UPPER_ARM_M + FORE_ARM_M + FIST_M;
 /** Someone climbing keeps their middle this far from what they hold, and comes up at most this much for a high one. */
 const HANG_M = 0.3;
 const TIPTOE_M = 0.16;
+/** At most how far over someone else leans to what their arms don't reach (radians). */
+const LEAN = 0.6;
 /** A hand is this long on its way to the next hold, and so is a foot (s). */
 const HAND_OVER_SECONDS = 0.13;
 /** How far above the ground they would stand on a foot takes and leaves its rung, and how much longer it stays with none to take. */
@@ -255,6 +257,15 @@ function footing(at: number, other: number, ground: number, rung: number, pitch:
   return top >= low ? top : ground + (FOOT_LOW_M + FOOT_HIGH_M) / 2;
 }
 
+/** How far the shoulders go forward from over the hips for this arm to reach `at`, which is in the hips' frame. 0 when it does anyway. */
+function leanTo(at: THREE.Vector3, side: number): number {
+  const aside = at.x - side * SHOULDER.x;
+  const far = Math.hypot(at.y, at.z);
+  // The law of cosines, for the shoulder's way round the hips.
+  const near = (aside * aside + far * far + SHOULDER.y * SHOULDER.y - ARM_M * ARM_M) / (2 * SHOULDER.y * far);
+  return THREE.MathUtils.clamp(Math.atan2(-at.z, at.y) - Math.acos(THREE.MathUtils.clamp(near, -1, 1)), 0, LEAN);
+}
+
 const POINT = new THREE.Vector3();
 const SPOT = new THREE.Vector3();
 const POLE = new THREE.Vector3();
@@ -281,6 +292,8 @@ export class PersonFigure implements Figure {
   /** How far ahead of them what they climb is, and how far up they come for a high hold. */
   private ahead = HANG_M;
   private tiptoe = 0;
+  /** How far over they lean to what they hold, radians. */
+  private lean = 0;
   /** How far apart the rungs seem to be. */
   private pitch = Infinity;
   /** Where each foot stands, scene metres up. */
@@ -365,18 +378,28 @@ export class PersonFigure implements Figure {
       foreArm.rotation.x = THREE.MathUtils.lerp(foreArm.rotation.x, 0.05, reach);
     }
     if (climb || this.climbing > 0) this.hang(seconds, climb, holds);
-    if (holds || this.holding) this.hold(seconds, holds);
+    if (holds || this.holding) this.hold(seconds, holds, pitch);
   }
 
   /** Each hand on what it holds, over the pose of the moment. Only someone who holds something pays for it. */
-  private hold(seconds: number, holds: FigureStep["holds"]): void {
-    this.holding = false;
+  private hold(seconds: number, holds: FigureStep["holds"], pitch: number): void {
+    const { torso, hips } = this;
+    // A climber's whole body comes closer (`hang`).
+    let over = 0;
+    if (holds && this.climbing === 0) for (const [i, { side }] of this.limbs.entries()) {
+      const hold = holds[i];
+      if (hold) over = Math.max(over, leanTo(hips.worldToLocal(SPOT.copy(hold.at)), side));
+    }
+    this.lean += (over - this.lean) * (1 - Math.exp(-10 * seconds));
+    torso.rotation.x = -this.lean;
+    this.head.rotation.x = pitch - hips.rotation.x + this.lean;
+    this.holding = this.lean > 1e-3;
     for (const [i, { side, arm, hand }] of this.limbs.entries()) {
       arm.lower.localToWorld(POINT.set(0, -arm.lowerM, 0));
       hand.step(seconds, holds?.[i] ?? null, POINT);
       if (hand.weight === 0) continue;
       this.holding = true;
-      reachWith(arm, this.torso.worldToLocal(SPOT.copy(hand.at)), POLE.set(side * 0.7, -1, 0.25), hand.weight);
+      reachWith(arm, torso.worldToLocal(SPOT.copy(hand.at)), POLE.set(side * 0.7, -1, 0.25), hand.weight);
     }
   }
 
