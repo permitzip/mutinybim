@@ -212,20 +212,30 @@ export type Climbable = (hit: THREE.Intersection, ray: THREE.Raycaster) => Climb
 /** Something to climb, and how far in front of the climber it is. */
 export interface Hold {
   readonly distance: number;
+  /** How far to the climber's right the middle of it is, metres. Their body goes there. */
+  readonly aside: number;
   /** Rungs are held one above the other. A face can be held anywhere. */
   readonly rungs: boolean;
   readonly part?: ClimbedPart;
 }
 
-/** Rungs or a climbable face straight ahead, or null. At most 21 rays. */
+/** Just off the middle of the body, so a ray never runs along the seam of a round thing they face squarely. */
+const MIDDLE_M = 0.003;
+/** To each side of there, the nearest first: close enough together to meet a pole, and as far as both hands reach round one. */
+const BESIDE_M = [0, -0.04, 0.04, -0.08, 0.08, -0.12, 0.12] as const;
+
+/** Rungs straight ahead, or a climbable face there or within a hand's breadth of it, or null. At most 27 rays. */
 export function findHold(index: ColliderSpatialIndex, body: Climber, climbable?: Climbable): Hold | null {
   const { x, z, dir, footY, radiusM } = body;
   const far = radiusM + 0.2;
   const near = index.query(x, z, far);
   if (near.length === 0) return null;
-  const face = climbable && cast(near, x, footY + 1, z, FACING.set(dir.x, 0, dir.z), far)[0];
-  const part = face && climbable(face, RAY);
-  if (part) return { distance: face.distance, rungs: false, ...(part === true ? {} : { part }) };
+  if (climbable) for (const aside of BESIDE_M) {
+    const from = beside(body, aside + MIDDLE_M, 0, 0);
+    const face = cast(near, from.x, footY + 1, from.z, FACING.set(dir.x, 0, dir.z), far)[0];
+    const part = face && climbable(face, RAY);
+    if (part) return { distance: face.distance, aside, rungs: false, ...(part === true ? {} : { part }) };
+  }
   // One pitch of the run, scanned finely enough that no rung falls between two rays.
   let distance = Infinity;
   for (let up = 0; up < RUNG_PITCH_MAX_M; up += RUNG_SCAN_M) {
@@ -245,7 +255,7 @@ export function findHold(index: ColliderSpatialIndex, body: Climber, climbable?:
   // Nothing goes on behind the run, as shelves and treads do.
   const behind = at + RUNG_DEPTH_M;
   const deep = cast(near, x + dir.x * behind, footY + 2.1, z + dir.z * behind, DOWN, 2.1).filter(facesUp);
-  return deep.length >= RUNGS_NEEDED ? null : { distance, rungs: true };
+  return deep.length >= RUNGS_NEEDED ? null : { distance, aside: 0, rungs: true };
 }
 
 /** How far to its side of the body each hand reaches, and where else it feels for something on a face. */
@@ -384,6 +394,7 @@ export function holds(index: ColliderSpatialIndex, body: Climber, hold: Hold, cl
     const at = hold.distance + 0.008;
     return cast(near, x + dir.x * at, footY + HAND_M, z + dir.z * at, DOWN, HAND_M - 0.9).length > 0;
   }
-  const face = cast(near, x, footY + 1.1, z, FACING.set(dir.x, 0, dir.z), hold.distance + 0.15)[0];
+  const from = beside(body, MIDDLE_M, 0, 0);
+  const face = cast(near, from.x, footY + 1.1, from.z, FACING.set(dir.x, 0, dir.z), hold.distance + 0.15)[0];
   return face !== undefined && Boolean(climbable?.(face, RAY));
 }

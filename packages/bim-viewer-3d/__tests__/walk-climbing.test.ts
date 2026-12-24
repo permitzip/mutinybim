@@ -147,6 +147,20 @@ test("hands feel for the shape of a part whose own grip comes to nothing", () =>
   }
 });
 
+test.each([[0, 32], [0, 24], [0.06, 32], [-0.1, 32]])("a round pole %s m off to one side is climbed, with the body in front of it", (x, sides) => {
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 6, sides), new THREE.MeshBasicMaterial());
+  pole.position.set(x, 3, -0.8);
+  const { walk, run, camera } = climbing([pole], () => ({}));
+  try {
+    key("keydown", "KeyW");
+    run(1.5);
+    key("keyup", "KeyW");
+    expect(walk.isClimbing()).toBe(true);
+    expect(walk.pose()?.y).toBeGreaterThan(0.8);
+    expect(Math.abs(camera.position.x - x)).toBeLessThan(0.023);
+  } finally { walk.stop(); }
+});
+
 test("both hands go on a ledge while the body comes up over it", () => {
   const { walk, run } = climbing([block(4, 1.2, 3, 0, 0, -2.6)]);
   try {

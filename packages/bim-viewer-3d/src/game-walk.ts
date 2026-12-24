@@ -1384,7 +1384,7 @@ export class GameWalkController {
     if (!hold) return;
     // Close enough to hold on, never pushed back into whatever is behind.
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
-    const to = new THREE.Vector3(position.x + dir.x * nearer, this.footY, position.z + dir.z * nearer);
+    const to = new THREE.Vector3(position.x + dir.x * nearer - dir.z * hold.aside, this.footY, position.z + dir.z * nearer + dir.x * hold.aside);
     this.glide(position, to, 0.16, { hold: { ...hold, distance: hold.distance - nearer }, dir });
   }
 
@@ -1397,7 +1397,7 @@ export class GameWalkController {
     const hold = findHold(this.spatialIndex, { ...this.climber(at, dir, this.footY - 1.3), radiusM: 0.6 }, this.climbable);
     if (!hold) return;
     const nearer = Math.max(0, hold.distance - HOLD_DISTANCE_M);
-    at.set(at.x + dir.x * nearer, this.footY - 0.9, at.z + dir.z * nearer);
+    at.set(at.x + dir.x * nearer - dir.z * hold.aside, this.footY - 0.9, at.z + dir.z * nearer + dir.x * hold.aside);
     this.climbDown = this.heldKeys.has("forward");
     this.glide(position, at, 0.6, { hold: { ...hold, distance: hold.distance - nearer }, dir });
   }
