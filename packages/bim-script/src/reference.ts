@@ -6180,6 +6180,33 @@ export interface FormScheduleSpec {
   readonly graphics?: SheetTableGraphics;
   readonly id?: string;
 }
+/** documents.checkKeynoteConsistency: two or more exact live sheet IDs, and one keynote dictionary's exact stored ID. */
+export interface KeynoteConsistencyOptions {
+  readonly sheetIds: readonly string[];
+  readonly tableId: string;
+}
+/** Where a keynote list printed a key: the sheet, its keynote block, the dictionary revision it holds, and the sheet whose plans supply its keys. */
+export interface SheetKeynoteLocation {
+  readonly sheetId: string;
+  readonly sheetNumber: string;
+  readonly blockId: string;
+  readonly tableRevision: number;
+  readonly keySourceSheetId: string;
+}
+/** Keys printed with different descriptions on the chosen sheets, and what could not be compared. A key is compared only when at least two sheets print it with a description. */
+export interface KeynoteConsistencyReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly tableId: string;
+  readonly sheetIds: readonly string[];
+  readonly keysCompared: number;
+  readonly disagreements: readonly { readonly key: string; readonly occurrences: readonly (SheetKeynoteLocation & { readonly text: string })[] }[];
+  readonly notChecked: readonly (
+    | { readonly sheetId: string; readonly reason: "no_table" }
+    | (SheetKeynoteLocation & { readonly reason: "no_rendered_keys" })
+    | (SheetKeynoteLocation & { readonly reason: "missing_description"; readonly key: string })
+  )[];
+}
 /** Options for placing a live sheet Keynote List (Plan Reference Notes table) onto a sheet. */
 export interface KeynoteListOptions {
   readonly id?: string; readonly title?: string; readonly tableId?: string; readonly tableName?: string;

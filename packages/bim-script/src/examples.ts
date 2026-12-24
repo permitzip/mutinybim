@@ -390,6 +390,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   { name: "storefront-door", title: "Storefront with a door and a window", builds: "A storefront wall with a double door and a window. Its mullions land at each jamb, bars at each head and raised sill, and the bays between are even.", topics: ["storefront", "curtain wall", "mullion", "door", "window", "glazing"] },
   { name: "storefront-mullions", title: "Storefront mullion settings", builds: "A storefront with exact mullion positions, a 50 mm face width, two transoms and a single glazed door, and one with even bays of 1500 mm or less and no transom.", topics: ["storefront", "curtain wall", "mullion spacing", "mullion positions", "transom", "glazed door"] },
   { name: "sectional-door", title: "High-lift sectional door clearance", builds: "A synthetic 15 in high-lift door with six panels, fixed clearance zones and a duct that clears the modeled track by 70 mm while entering headroom by 200 mm.", topics: ["sectional door", "overhead door", "clearance", "headroom", "duct", "coordination"] },
+  {
+    name: "cross-sheet-keynotes",
+    title: "Compare keynotes across sheets",
+    builds: "Two synthetic plan sheets print conflicting descriptions for an exact shared keynote table and key; the report identifies both sheets and native drawing blocks.",
+    topics: ["sheets", "keynotes", "coordination", "contradictions", "drawing review", "keynote conflict", "cross-sheet"],
+  },
   { name: "technical-room-fit", title: "Technical room fit",
     builds: "One fixed equipment instance and two native room outlines. Compares its footprint, named inlet and service envelope while leaving an unmeasurable clearance explicit.",
     topics: ["technical room", "equipment fit", "service clearance", "space", "variants", "coordination"] },
