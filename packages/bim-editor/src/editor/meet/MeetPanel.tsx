@@ -22,11 +22,16 @@ interface Props {
   /** This project's address that joins on open. */
   readonly link: () => string
   readonly assistant: AssistantTarget
+  readonly open: boolean
+  readonly onOpen: () => void
   readonly onClose: () => void
 }
 
-/** People, voice and chat. Small, beside the walk, and gone with the other walk controls when H hides them. */
-export default function MeetPanel({ meet, room, link, assistant, onClose }: Props) {
+/**
+ * People, voice and chat. Small, beside the walk, and gone with the other walk controls when H hides them.
+ * It stays for the whole meeting: closed, it shows nothing, and the walk's meeting keys still work.
+ */
+export default function MeetPanel({ meet, room, link, assistant, open, onOpen, onClose }: Props) {
   const state = useSyncExternalStore(room.subscribe, room.snapshot, () => null)
   const hidden = useWalkControlsHidden() && meet.walking
   const [chatOpen, setChatOpen] = useState(false)
@@ -34,13 +39,16 @@ export default function MeetPanel({ meet, room, link, assistant, onClose }: Prop
   const chatInput = useRef<HTMLInputElement | null>(null)
   const [asking, setAsking] = useState<{ readonly place: AskPlace | undefined } | null>(null)
   const askInput = useRef<HTMLInputElement | null>(null)
+  // What someone was about to ask goes with the panel. They may stand elsewhere when they open it again.
+  if (!open && asking) setAsking(null)
 
   const openChat = useCallback(() => {
     // Typing needs the pointer back from the walk.
     if (document.pointerLockElement) document.exitPointerLock()
+    onOpen()
     setChatOpen(true)
     requestAnimationFrame(() => chatInput.current?.focus())
-  }, [])
+  }, [onOpen])
 
   const { askPlace } = meet
   const openAsk = useCallback(() => {
@@ -48,8 +56,9 @@ export default function MeetPanel({ meet, room, link, assistant, onClose }: Prop
     if (document.pointerLockElement) document.exitPointerLock()
     // Now, while they look at what they mean. They may turn away as they type.
     setAsking({ place: askPlace() })
+    onOpen()
     requestAnimationFrame(() => askInput.current?.focus())
-  }, [askPlace])
+  }, [askPlace, onOpen])
 
   // The walk keeps M, Enter and / for this. Outside a walk they belong to the editor.
   useEffect(() => {
@@ -67,7 +76,7 @@ export default function MeetPanel({ meet, room, link, assistant, onClose }: Prop
     return () => window.removeEventListener('keydown', onKey, true)
   }, [meet.walking, room, hidden, openChat, openAsk, askPlace])
 
-  if (!state || hidden) return null
+  if (!state || hidden || !open) return null
   const last = state.chat.at(-1)?.id ?? 0
   const seen = chatOpen ? last : read
   const unread = state.chat.filter((line) => line.id > seen && line.from !== state.you).length

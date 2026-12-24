@@ -1,7 +1,7 @@
 'use client'
 
 import { Bot, Send, X } from 'lucide-react'
-import { useEffect, useState, type RefObject } from 'react'
+import { useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import { ASK_CHARS, type AskPlace, type MeetingAsk } from '@permitzip/bim-sync/meetings'
 import { Button } from '../../ui/button'
@@ -14,9 +14,6 @@ export interface AssistantTarget {
   readonly modelId: string
 }
 
-/** An assistant that listens takes a request at once. Between two of its calls there can be a few seconds. */
-const NOBODY_LISTENS_MS = 20_000
-
 /** Each open request in the meeting on a line of its own. Its person can take theirs back. */
 export function AskLines({ state, room, prompt }: { readonly state: RoomState; readonly room: MeetRoom; readonly prompt: () => string }) {
   if (state.asks.length === 0) return null
@@ -25,7 +22,7 @@ export function AskLines({ state, room, prompt }: { readonly state: RoomState; r
       {state.asks.map((ask) => (
         <li key={ask.id} className="flex flex-col gap-1">
           {ask.from === state.you
-            ? <OwnAsk key={ask.state} ask={ask} prompt={prompt} cancel={() => room.act({ kind: 'withdraw' })} />
+            ? <OwnAsk ask={ask} alone={ask.id === state.unheard && ask.state === 'waiting'} prompt={prompt} cancel={() => room.act({ kind: 'withdraw' })} />
             : <AskWords ask={ask} says={othersLine(state.people.find((p) => p.id === ask.from)?.name ?? 'Someone', ask)} />}
         </li>
       ))}
@@ -42,13 +39,7 @@ function AskWords({ ask, says }: { readonly ask: MeetingAsk; readonly says: stri
   )
 }
 
-function OwnAsk({ ask, prompt, cancel }: { readonly ask: MeetingAsk; readonly prompt: () => string; readonly cancel: () => void }) {
-  const [alone, setAlone] = useState(false)
-  useEffect(() => {
-    if (ask.state !== 'waiting') return
-    const timer = setTimeout(() => setAlone(true), NOBODY_LISTENS_MS)
-    return () => clearTimeout(timer)
-  }, [ask.state])
+function OwnAsk({ ask, alone, prompt, cancel }: { readonly ask: MeetingAsk; readonly alone: boolean; readonly prompt: () => string; readonly cancel: () => void }) {
   return (
     <>
       <div className="flex items-start gap-1">

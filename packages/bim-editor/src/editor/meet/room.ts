@@ -9,6 +9,8 @@ import type { AskPlace, MeetingAct, MeetingAsk, MeetingEvent, MeetingPerson } fr
 const CHAT_KEPT = 100
 /** Ask for new relay access this long before it runs out. */
 const RELAY_EARLY_MS = 5 * 60_000
+/** An assistant that listens takes a request at once. Between two of its calls there can be a few seconds. */
+const NOBODY_LISTENS_MS = 20_000
 
 export interface Relay {
   readonly iceServers: RTCIceServer[]
@@ -50,6 +52,8 @@ export interface RoomState {
   readonly chat: readonly ChatLine[]
   /** What people here asked their own assistants for, one each. */
   readonly asks: readonly MeetingAsk[]
+  /** This person's own request that no assistant took in time. */
+  readonly unheard: string | null
   /** The browser wants a click before it plays sound. */
   readonly soundBlocked: boolean
   /** People whose voice couldn't connect, for the retry button. */
@@ -84,6 +88,8 @@ export class MeetRoom {
   private sentFlags = ''
   private lines = 0
   private passingTimer: ReturnType<typeof setTimeout> | undefined
+  /** This person's own request that waits to be taken, and when to say that nobody listens. */
+  private waiting: { readonly id: string; readonly timer: ReturnType<typeof setTimeout> } | null = null
   /** The microphone was on when the line dropped. */
   private speakAgain = false
 
@@ -169,6 +175,7 @@ export class MeetRoom {
         return this.change({ chat: [...state.chat, { id: ++this.lines, from: event.from, name, text: event.text }].slice(-CHAT_KEPT) })
       }
       case 'asks':
+        this.waitForAssistant(event.asks.find((ask) => ask.from === state.you && ask.state === 'waiting')?.id)
         return this.change({ asks: event.asks })
       case 'muted':
         if (this.mesh && !this.mesh.muted()) void this.mesh.toggleMic()
@@ -177,6 +184,14 @@ export class MeetRoom {
         this.change({ notice: `${state.people.find((p) => p.id === event.to)?.name ?? 'The host'} brought everyone together.` })
         return this.port.gather(event.to)
     }
+  }
+
+  /** The time a request has belongs to the request, whatever is on screen meanwhile and through a dropped line. */
+  private waitForAssistant(id: string | undefined): void {
+    if (this.waiting?.id === id) return
+    clearTimeout(this.waiting?.timer)
+    this.waiting = id === undefined ? null : { id, timer: setTimeout(() => this.change({ unheard: id }), NOBODY_LISTENS_MS) }
+    this.change({ unheard: null })
   }
 
   private enter(event: Extract<MeetingEvent, { kind: 'state' }>): void {
@@ -188,7 +203,7 @@ export class MeetRoom {
     this.closeMesh()
     this.state = {
       you: event.you, host: event.host, startedAt: event.startedAt, people: event.people, canEnd: event.canEnd,
-      muted: true, noVoice: null, fading: previous?.fading ?? false, chat: previous?.chat ?? [], asks: [], soundBlocked: false, failed: [], notice: null, passing: null,
+      muted: true, noVoice: null, fading: previous?.fading ?? false, chat: previous?.chat ?? [], asks: [], unheard: previous?.unheard ?? null, soundBlocked: false, failed: [], notice: null, passing: null,
     }
     this.sentFlags = JSON.stringify([true, false])
     const noVoice = this.startVoice(event)
@@ -337,6 +352,7 @@ export class MeetRoom {
     this.stopped.abort()
     clearTimeout(this.relayTimer)
     clearTimeout(this.passingTimer)
+    clearTimeout(this.waiting?.timer)
     this.closeMesh()
     this.state = null
     this.port.over(message)
