@@ -76,7 +76,7 @@ describe("the cooling load by hour", () => {
   });
 
   it("changes with the model: a warmer room needs less cooling", () => {
-    const warmer = run(model, { type: "set_element_values", elementId: "sp-201", values: { "mechanical.cooling_setpoint_c": 26.5 } });
+    const warmer = run(model, { type: "set_element_values", elementIds: ["sp-201"], values: { "mechanical.cooling_setpoint_c": 26.5 } });
     const top = (m: ModelState) => Math.max(...numbers(read(m, { rooms: ["sp-201"] }), "total"));
     expect(top(warmer)).toBeLessThan(top(model));
   });

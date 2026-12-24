@@ -259,6 +259,7 @@ import { showcaseUnitSelectionSheet } from "./showcase-unit-selection";
 import { showcaseReturnPlenum, showcaseReturnPlenumSheet } from "./showcase-return-plenum";
 import { NECK_SWAP_GROUP, NECK_SWAP_SYSTEM, showcaseTerminalNeckSwap, showcaseTerminalNeckSwapRuns, showcaseTerminalNeckSwapSheet } from "./showcase-terminal-neck-swap";
 import { showcaseLiveCharts } from "./showcase-live-charts";
+import { showcaseCoolingHours } from "./showcase-cooling-hours";
 import { showcasePsychrometric } from "./showcase-psychrometric";
 import { AIRFLOW_GROUP, AIRFLOW_SYSTEM, showcaseAirTerminalAirflowRuns, showcaseAirTerminalAirflowSheet } from "./showcase-air-terminal-airflow";
 import {
@@ -9458,6 +9459,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseUnitSchematicView());
   m = runCmds(m, showcaseUnitSchematicSheet(m));
   m = runCmds(m, showcasePsychrometric());
+  // M-321: the cooling load of RTU-1's rooms by hour, live from the quick estimate.
+  m = runCmds(m, showcaseCoolingHours());
   // M-317: a rooftop unit's capacity tables typed in as a maker prints them, with every cell that isn't the maker's own marked.
   m = runCmds(m, showcaseCapacityTableSheet());
   // M-310: the building's load calculation report as live tables (mechanical.placeLoadReport).
