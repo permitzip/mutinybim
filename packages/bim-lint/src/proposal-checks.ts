@@ -381,10 +381,14 @@ const oneProposalCheckAtATime = oneAtATime();
  * next step.
  */
 export async function mergeProposalChecksAsync(model: ModelState, changedIds: readonly string[] | null, options: MergeProposalCheckOptions = {}, signal?: AbortSignal): Promise<MergeProposalChecks> {
+  return keptProposalChecks(model, changedIds, options) ?? (options.queue ?? oneProposalCheckAtATime)(() => inTurns(proposalSteps(model, changedIds, options), signal));
+}
+
+/** The answer these checks already have in `options.reuse`, without running anything. A check that failed has none. */
+export function keptProposalChecks(model: ModelState, changedIds: readonly string[] | null, options: MergeProposalCheckOptions): MergeProposalChecks | undefined {
   const key = answerKey(changedIds, options);
   const kept = key === null ? undefined : options.reuse?.answer(model, key);
-  if (kept) return withScope(model, changedIds, kept, options);
-  return (options.queue ?? oneProposalCheckAtATime)(() => inTurns(proposalSteps(model, changedIds, options), signal));
+  return kept && withScope(model, changedIds, kept, options);
 }
 
 /** What a kept answer is found by: everything that shapes it but the head it is kept on. Null: it isn't kept. */
