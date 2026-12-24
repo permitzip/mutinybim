@@ -468,9 +468,37 @@ describe("a part someone else in the walk drives", () => {
     expect(here.where().min.z).toBeCloseTo(mine);
   });
 
+  it("stands on the floor its driver left it on, far from where it was placed and higher, for someone who joins", () => {
+    // One slab where it is placed, a road, and 30 m off three pads that go up 100 mm at a time.
+    const far = () => yard([block([6, 0.1, 20], [0, -0.05, -20]), ...[0.1, 0.2, 0.3].map((up, i) => block([20, 2 * up, 14 - i], [0, 0, -31 - i]))], { floor: [20, 0] });
+    const ben = far();
+    ben.use();
+    ben.tick(0.5);
+    ben.tick(8.5, "W");
+    ben.tick(1.5, "Space");
+    const box = ben.where();
+    const eye = ben.camera.position.clone();
+    expect(box.max.z).toBeLessThan(-29);
+    expect(box.min.y).toBeCloseTo(0.4);
+    const aboard = wire([ben.play.said()]);
+    ben.use();
+    const off = wire([ben.play.said()]);
+    for (const states of [aboard, off]) {
+      const joiner = far();
+      joiner.play.hear(states, BEN);
+      joiner.tick(0.02);
+      const seat = joiner.play.seatOf("ben");
+      if (states === aboard) expect(seat?.eyes.distanceTo(eye)).toBeLessThan(0.01);
+      for (const seconds of [0, 1]) {
+        joiner.tick(seconds);
+        expect(joiner.where().min.distanceTo(box.min)).toBeLessThan(0.01);
+      }
+    }
+  });
+
   it("moves only what its type says can be driven, and only its own controls within their limits", () => {
     const { play, tick, where, still } = yard([], { parked: 1 });
-    const state = (id: string, controls: Record<string, number>): WalkState => ({ id, use: "drive", value: 1, drive: { pose: { xMm: 1000, yMm: 0, headingDeg: 0 }, controls } });
+    const state = (id: string, controls: Record<string, number>): WalkState => ({ id, use: "drive", value: 1, drive: { pose: { xMm: 1000, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 }, controls } });
     play.hear([state("gone", {}), state("truck", { lift: 1e6, width: 9 })], BEN);
     tick(1);
     expect(where().max.y).toBeCloseTo(1.75);

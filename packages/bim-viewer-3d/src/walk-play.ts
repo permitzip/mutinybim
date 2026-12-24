@@ -17,6 +17,7 @@ import {
   stepDriveControl,
   type ParamValue,
   type PartInstance,
+  type DriveFloor,
   type DrivePose,
   type PartDrive,
   type PartTypeDefinition,
@@ -91,6 +92,7 @@ interface PeerDrive {
   /** Null once they are off it. */
   by: WalkSender | null;
   to: DrivePose;
+  floor: DriveFloor;
   controls: Record<string, number>;
   /** Nobody here has seen it move yet, so it is put there at once. */
   first: boolean;
@@ -360,13 +362,14 @@ export class WalkPlay implements SharedDriving {
     const { id, drive } = driven;
     const { xMm, yMm, headingDeg } = this.peers.get(id)?.to ?? driven.state;
     const heard = this.peers.get(id)?.controls ?? {};
+    const { backMm, frontMm } = this.peers.get(id)?.floor ?? driven.floorNow();
     const hundredth = (n: number) => Math.round(n * 100) / 100;
     const controls = Object.fromEntries((drive.controls ?? []).flatMap(({ param }) => {
       // Where it is going, not where it is: this may be the last word on something still moving.
       const at = heard[param] ?? this.play.goalOf(id, param);
       return typeof at === "number" ? [[param, at] as const] : [];
     }));
-    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, controls } };
+    return { id, use: DRIVE_USE_ID, value, drive: { pose: { xMm: hundredth(xMm), yMm: hundredth(yMm), headingDeg: hundredth(driveHeading(headingDeg)) }, floor: { backMm: hundredth(backMm), frontMm: hundredth(frontMm) }, controls } };
   }
 
   /**
@@ -394,7 +397,7 @@ export class WalkPlay implements SharedDriving {
       this.driven.set(id, driven);
       const controls = readDriveControls(definition, drive, said.controls ?? {});
       this.peers.set(id, {
-        by: aboard ? from : null, to: said.pose, first, rolling: known?.rolling ?? false,
+        by: aboard ? from : null, to: said.pose, floor: said.floor, first, rolling: known?.rolling ?? false,
         // Each control by itself: someone may have worked the forks here before hearing where the truck was left.
         controls: aboard || theirs ? controls : Object.fromEntries(Object.entries(controls).filter(([param]) => !this.play.worked(id, param))),
       });
@@ -427,7 +430,7 @@ export class WalkPlay implements SharedDriving {
       }
       const worked = this.followControls(id, peer, rig, seconds);
       if (worked) driven.fit(rig);
-      const moved = driven.follow(peer.to, seconds, this.nearBut(rig, driven, walker), peer.first);
+      const moved = driven.follow(peer.to, peer.floor, seconds, peer.first);
       if (moved) rig.carry(driven.carry);
       if (moved !== peer.rolling) {
         peer.rolling = moved;
@@ -502,7 +505,7 @@ export class WalkPlay implements SharedDriving {
     this.driven.set(id, driven);
     if (peer) {
       // It was still on its way to where they left it.
-      driven.follow(peer.to, 0, this.nearBut(rig, driven, walker), true);
+      driven.follow(peer.to, peer.floor, 0, true);
       rig.carry(driven.carry);
       rig.castShadows(true);
       this.peers.delete(id);
@@ -552,12 +555,6 @@ export class WalkPlay implements SharedDriving {
     walker.setMovers(this.movers());
     walker.unsettle();
     this.sinceAim = Infinity;
-  }
-
-  /** What is around a part that is itself among the movers. */
-  private nearBut(rig: Rig, driven: DrivenPart, walker: GameWalkController): (radius: number) => THREE.Object3D[] {
-    const own = new Set<THREE.Object3D>(rig.meshes);
-    return (radius) => this.around(driven, walker, radius).filter((o) => !own.has(o));
   }
 
   /** Where a control stands now: what play or the model says, else its parameter's default. */

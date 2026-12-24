@@ -127,6 +127,16 @@ export const drivePoseSchema: z.ZodType<DrivePose> = z.object({
   yMm: z.number().min(-FAR_MM).max(FAR_MM),
   headingDeg: z.number().min(-360).max(360),
 });
+/** How high the floor is under its back and its front, millimetres from where it was placed. */
+export interface DriveFloor {
+  readonly backMm: number;
+  readonly frontMm: number;
+}
+/** The floor its driver has under it. Whoever hears of it draws it there and never looks for a floor of their own, which could be on another storey. */
+export const driveFloorSchema: z.ZodType<DriveFloor> = z.object({
+  backMm: z.number().min(-FAR_MM).max(FAR_MM),
+  frontMm: z.number().min(-FAR_MM).max(FAR_MM),
+});
 /** Where a drive's controls stand, by parameter, as it arrives from someone else. */
 export const driveControlValuesSchema: z.ZodType<Readonly<Record<string, number>>> = z
   .record(z.string().regex(PARAM_NAME), z.number().finite())

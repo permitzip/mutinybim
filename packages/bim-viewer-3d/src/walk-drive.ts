@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveInput, type DrivePose, type DriveState, type PartDrive } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveFloor, type DriveInput, type DrivePose, type DriveState, type PartDrive } from "@permitzip/bim-kernel";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -162,18 +162,24 @@ export class DrivenPart {
     return true;
   }
 
-  /** Go toward where someone else drives it; at once when it is `first` heard of. True while it is still on its way. `near` leaves out its own bodies. */
-  follow(to: DrivePose, seconds: number, near: (radius: number) => THREE.Object3D[], first: boolean): boolean {
+  /** The floor under it, to tell others. */
+  floorNow(): DriveFloor {
+    return { backMm: this.floor.back / MM, frontMm: this.floor.front / MM };
+  }
+
+  /**
+   * Go toward where someone else drives it; at once when it is `first` heard
+   * of. True while it is still on its way. It stands on the floor its driver
+   * has under it, so nothing is looked up here.
+   */
+  follow(to: DrivePose, { backMm, frontMm }: DriveFloor, seconds: number, first: boolean): boolean {
     const { state } = this;
     const gap = Math.hypot(to.xMm - state.xMm, to.yMm - state.yMm) * MM;
     const jump = first || gap > JUMP_M + this.drive.topSpeedMmPerSec * MM * JUMP_SECONDS;
     const moved = first || gap > 0 || to.headingDeg !== state.headingDeg;
-    if (moved) {
-      this.state = easeDrive(state, to, jump ? 1 : 1 - Math.exp(-seconds * FOLLOW_RATE));
-      const around = near(this.reach());
-      if (first) this.floating = !this.floorUnder(this.state, around);
-      this.settleFloor(this.state, around);
-    }
+    if (moved) this.state = easeDrive(state, to, jump ? 1 : 1 - Math.exp(-seconds * FOLLOW_RATE));
+    this.floor.back = backMm * MM;
+    this.floor.front = frontMm * MM;
     const settling = this.level(jump ? 1 : 1 - Math.exp(-seconds * LEVEL_RATE));
     if (!moved && !settling) return false;
     this.place(this.state);

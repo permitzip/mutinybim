@@ -60,7 +60,7 @@ it("sends no more than one message holds", () => {
 });
 
 describe("someone at the wheel", () => {
-  const at = (value: 0 | 1, xMm: number): WalkState => ({ id: "truck", use: "drive", value, drive: { pose: { xMm, yMm: 0, headingDeg: 0 } } });
+  const at = (value: 0 | 1, xMm: number): WalkState => ({ id: "truck", use: "drive", value, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 } } });
 
   function cab() {
     let said: WalkState | undefined;

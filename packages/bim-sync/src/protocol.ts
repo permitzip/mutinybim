@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { actorSchema, commandRequestSchema, driveControlValuesSchema, drivePoseSchema, interestSchema, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
+import { actorSchema, commandRequestSchema, driveControlValuesSchema, driveFloorSchema, drivePoseSchema, interestSchema, type BimElement, type Connection, type Interest } from "@permitzip/bim-kernel";
 import { protocolSchema, type Protocol } from "./protocol-version";
 import { scheduleClientMessageSchemas, type ScheduleServerMessage } from "./schedules/protocol";
 import { branchClientMessageSchemas, type BranchServerMessage } from "./branches/protocol";
@@ -19,11 +19,11 @@ const walkUse = { id: z.string().trim().min(1).max(200), use: z.string().min(1).
 const walkStateSchema = z.object({
   ...walkUse,
   /**
-   * A part to drive: where it is, measured from where the model has it, and
-   * its controls. Its `value` is 1 while the sender is at the wheel, else 0.
+   * A part to drive: where it is, measured from where the model has it, the
+   * floor its driver has under it there, and its controls. Its `value` is 1 while the sender is at the wheel, else 0.
    * The hub lets one walker at a time be there (walk-drivers.ts).
    */
-  drive: z.object({ pose: drivePoseSchema, controls: driveControlValuesSchema.optional() }).optional(),
+  drive: z.object({ pose: drivePoseSchema, floor: driveFloorSchema, controls: driveControlValuesSchema.optional() }).optional(),
 });
 export type WalkState = z.infer<typeof walkStateSchema>;
 export const MAX_WALK_STATES = 256;

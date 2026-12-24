@@ -9,7 +9,7 @@ import { WalkDrivers } from "../src/walk-drivers";
 import { avery, jordan, settle, startHost } from "./support/b8-branch-host";
 
 const pose = { x: 4, y: 0, z: -8, yaw: 1.6, pitch: -0.2, eyeHeight: 1.65 };
-const truck = (value: 0 | 1, xMm = 0, id = "truck-1"): WalkState => ({ id, use: "drive", value, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, controls: { lift: 300 } } });
+const truck = (value: 0 | 1, xMm = 0, id = "truck-1"): WalkState => ({ id, use: "drive", value, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 }, controls: { lift: 300 } } });
 const door: WalkState = { id: "door-1", use: "door", value: 1 };
 
 describe("who has the wheel", () => {
@@ -101,7 +101,10 @@ it("says nothing of driving to a server that would let two people drive", () => 
 it("bounds what a driver says", () => {
   const read = (drive: object) => presenceSchema.safeParse({ actor: avery, activity: { kind: "idle", walk: { ...pose, states: [{ id: "truck-1", use: "drive", value: 1, drive }] } } }).success;
   const at = { xMm: 1, yMm: 2, headingDeg: 3 };
-  expect(read({ pose: at })).toBe(true);
-  expect(read({ pose: { ...at, xMm: 1e12 } })).toBe(false);
-  expect(read({ pose: at, controls: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`c${i}`, 1])) })).toBe(false);
+  const floor = { backMm: 0, frontMm: 100 };
+  expect(read({ pose: at, floor })).toBe(true);
+  expect(read({ pose: at })).toBe(false);
+  expect(read({ pose: at, floor: { ...floor, frontMm: 1e12 } })).toBe(false);
+  expect(read({ pose: { ...at, xMm: 1e12 }, floor })).toBe(false);
+  expect(read({ pose: at, floor, controls: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`c${i}`, 1])) })).toBe(false);
 });
