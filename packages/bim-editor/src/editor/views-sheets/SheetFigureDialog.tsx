@@ -63,7 +63,7 @@ export function SheetFigureDialog({ mode, sheet, model, images, canEdit = true, 
   const preview = useMemo(() => (mode === 'chart' && chart ? evaluateFigure(model, { kind: 'chart', chart }) : null), [mode, chart, model])
   const paper = sheetPaper(sheet)
   const fileProblem = mode === 'picture' && file && !isMime(file.type) ? `${file.name} is not a PNG or JPEG picture; sheets print those two.` : null
-  const blocked = mode === 'chart' ? (chart ? null : 'This MutinyBIM has no charts to place.') : !file ? 'Choose a PNG or JPEG picture first.' : fileProblem
+  const blocked = mode === 'chart' ? (chart ? null : 'None of the add-ons on this model has a chart to place.') : !file ? 'Choose a PNG or JPEG picture first.' : fileProblem
 
   const place = async (e: React.FormEvent) => {
     e.preventDefault()

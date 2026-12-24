@@ -37,6 +37,10 @@ describe("chart figures on sheets", () => {
     expect(chartKinds().map((k) => k.id)).toContain("plumbing.hunter_curve");
   });
 
+  it("stays drawable: a model can't turn the plumbing add-on off", () => {
+    expect(() => commit(sampleMarketModel(), { type: "set_model_addon", packId: "plumbing_gas", version: "1.0.0", on: false })).toThrow(/is built in: every model has it/);
+  });
+
   it("reads the Hunter chart live from the model: the restaurant's 43.25 WSFU at 48 gpm on Curve A", () => {
     const data = evaluateFigure(sampleMarketModel(), { kind: "chart", chart: HUNTER_CHART_KIND.id });
     if ("reason" in data) throw new Error(data.reason);
@@ -95,7 +99,7 @@ describe("chart figures on sheets", () => {
   });
 
   it("says why inside the frame when it can't draw, never a blank box", () => {
-    expect(texts(figurePrimitives(sampleMarketModel(), { kind: "chart", chart: "nope" }, MIN, MAX))).toEqual(['This MutinyBIM has no "nope" chart']);
+    expect(texts(figurePrimitives(sampleMarketModel(), { kind: "chart", chart: "nope" }, MIN, MAX))).toEqual(['No add-on installed here has the "nope" chart']);
     expect(texts(figurePrimitives(sampleMarketModel(), { kind: "chart", chart: HUNTER_CHART_KIND.id, params: { curves: "zz" } }, MIN, MAX))[0]).toMatch(/^No demand curve zz/);
   });
 });

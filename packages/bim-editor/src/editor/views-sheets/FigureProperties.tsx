@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { PdfMargins } from './SheetPdf'
-import { FULL_PDF_PAGE, pdfAspect, pdfCropSchema, type SheetPdf, SHEET_IMAGE_MIMES, chartKind, figureFrame, type Command, type DrawingItem, type ModelState } from '@permitzip/bim-kernel'
+import { FULL_PDF_PAGE, pdfAspect, pdfCropSchema, type SheetPdf, SHEET_IMAGE_MIMES, chartKind, figureFrame, missingAddOnWords, type Command, type DrawingItem, type ModelState } from '@permitzip/bim-kernel'
 import { Button } from '../../ui/button'
 import { Field, FieldDescription, FieldLabel } from '../../ui/field'
 import { Input } from '../../ui/input'
@@ -44,6 +44,7 @@ export function FigureProperties({ item, model, canEdit, blockedReason, images, 
   const stillOpen = usePictureTarget(images, item.id, canEdit)
   const frame = figureFrame(item.points)
   const figure = item.figure
+  const missing = figure?.kind === 'chart' && !chartKind(figure.chart, model) ? missingAddOnWords(model, figure.chart, 'chart') : null
   if (!frame || !figure) return null
   const w = frame.max.x - frame.min.x
   const h = frame.max.y - frame.min.y
@@ -93,7 +94,8 @@ export function FigureProperties({ item, model, canEdit, blockedReason, images, 
   return (
     <div className="flex flex-col gap-3" data-testid="figure-properties">
       <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{figure.kind === 'chart' ? 'Chart' : 'Picture'}</span>
-      <span className="text-sm font-medium">{figure.kind === 'chart' ? (chartKind(figure.chart, model)?.label ?? figure.chart) : figure.image.name}</span>
+      <span className="text-sm font-medium">{figure.kind === 'chart' ? (chartKind(figure.chart, model)?.label ?? figure.title ?? figure.chart) : figure.image.name}</span>
+      {missing && <FieldDescription className="text-danger-600" role="alert">{missing}.</FieldDescription>}
       {pictureError && (
         <FieldDescription className="text-danger-600" role="alert">
           {pictureError}. {canEdit ? 'Replace the picture before printing.' : 'Ask a project editor to check the picture before printing.'}

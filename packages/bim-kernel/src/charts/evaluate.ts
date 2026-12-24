@@ -1,7 +1,7 @@
 import { KINDS, UNITS, displayUnit, formatter, fromSI, isUnitCode, toSI, unitAllowed, type Kind, type UnitCode } from "@permitzip/bim-units";
 import { pointInPolygon } from "../drawing/polygon-clip";
 import { displayProfileOf, unitSystemOf } from "../display-units";
-import { packNotLoadedMessage } from "../packs/set";
+import { missingAddOnWords } from "../organization/setup";
 import { activePackSet, withDefaultModelStatePacks } from "../packs/scope";
 import type { ModelState, Vec2 } from "../types";
 import { categoryAxis, linearAxis, logAxis, timeAxis, type ChartAxisScale } from "./axis";
@@ -567,23 +567,22 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
   return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0, noValue: [] };
 }
 
-const addOnOf = (id: string) => (id.includes(".") ? id.slice(0, id.indexOf(".")) : null);
-function missing(what: string, id: string): never {
-  const pack = addOnOf(id);
-  return refuse(pack ? packNotLoadedMessage(pack) : `This chart uses ${what} "${id}", which this version doesn't know. Update to draw it`);
+/** An id with a prefix comes from an add-on; one without is the kernel's, from a newer version. */
+function missing(model: ModelState, what: string, id: string): never {
+  return refuse(id.includes(".") ? missingAddOnWords(model, id, what) : `This chart uses the ${what} "${id}", which this version doesn't know. Update to draw it`);
 }
 
 function evaluate(model: ModelState, def: ChartDefinition): ChartResult {
   const reads: ChartReads[] = [];
   try {
-    const space = chartSpace(def.space) ?? missing("the axes", def.space);
+    const space = chartSpace(def.space) ?? missing(model, "axis system", def.space);
     const frame = space.frame({ model, units: unitSystemOf(model) }, def.spaceOptions);
     if ("refused" in frame) return { refused: frame.refused, reads: { whole: true } };
     reads.push(frame.reads ?? {});
     const sources = new Map<string, Exclude<ChartSourceResult, { refused: string }>>();
     let refused: string | null = null;
     for (const s of def.sources) {
-      const source: ChartSource = chartSource(s.source) ?? missing("the source", s.source);
+      const source: ChartSource = chartSource(s.source) ?? missing(model, "chart source", s.source);
       const result = source.read(model, s.params);
       reads.push(result.reads);
       if ("refused" in result) refused ??= result.refused;

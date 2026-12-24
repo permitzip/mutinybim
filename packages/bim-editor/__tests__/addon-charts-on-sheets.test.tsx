@@ -36,3 +36,8 @@ it("names that chart in the panel of a placed one", () => {
   render(<FigureProperties item={item} model={model} canEdit blockedReason="" images={images} send={() => true} onDelete={jest.fn()} />)
   expect(screen.getByText('A sample curve')).toBeVisible()
 })
+
+it("says why a placed chart is empty when no add-on here draws it", () => {
+  render(<FigureProperties item={item} model={{ ...model, modelId: 'no-addon' }} canEdit blockedReason="" images={images} send={() => true} onDelete={jest.fn()} />)
+  expect(screen.getByRole('alert')).toHaveTextContent('No add-on installed here has the "sample.a_curve" chart.')
+})

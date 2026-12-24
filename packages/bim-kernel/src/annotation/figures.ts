@@ -3,6 +3,7 @@ import type { Primitive } from "../drawing/sheet";
 import { estimateTextWidthMm, fitTextToWidth } from "../drawing/table-blocks";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet, withDefaultModelStatePacks, type ModelPackState } from "../packs/scope";
+import { missingAddOnWords } from "../organization/setup";
 import type { ModelState, Vec2 } from "../types";
 import { SHEET_IMAGE_MAX_URI_CHARS, readInlinePicture } from "../drawing/inline-picture";
 
@@ -200,7 +201,7 @@ export function chartKinds(model?: ModelPackState): readonly ChartKind[] {
 /** A figure's chart now, or why not. */
 export function evaluateFigure(model: ModelState, figure: Extract<SheetFigureSpec, { kind: "chart" }>): ChartData | { readonly reason: string } {
   const kind = chartKind(figure.chart, model);
-  if (!kind) return { reason: `This MutinyBIM has no "${figure.chart}" chart` };
+  if (!kind) return { reason: missingAddOnWords(model, figure.chart, "chart") };
   const data = withDefaultModelStatePacks(model, () => kind.evaluate(model, figure.params ?? {}));
   return "reason" in data || !figure.title ? data : { ...data, title: figure.title };
 }
@@ -352,12 +353,25 @@ export function chartPrimitives(data: ChartData, min: Vec2, max: Vec2): Primitiv
   return out;
 }
 
+/** A reason broken between words, so it stays inside the frame. */
+function reasonLines(text: string, width: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(" ")) {
+    const last = lines[lines.length - 1];
+    if (last !== undefined && estimateTextWidthMm(`${last} ${word}`, LABEL_MM) <= width) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
 /** A chart figure in its frame: the chart, or a framed note saying why it can't be drawn (never a blank box). */
 export function figurePrimitives(model: ModelState, figure: Extract<SheetFigureSpec, { kind: "chart" }>, min: Vec2, max: Vec2): Primitive[] {
   const data = evaluateFigure(model, figure);
   if (!("reason" in data)) return chartPrimitives(data, min, max);
+  const lines = reasonLines(data.reason, max.x - min.x - 2 * LABEL_MM);
+  const top = (min.y + max.y) / 2 - ((lines.length - 1) / 2) * LABEL_MM * 1.5;
   return [
     { kind: "rect", at: min, size: { x: max.x - min.x, y: max.y - min.y }, pen: "thin" },
-    { kind: "text", at: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2 }, text: data.reason, size: LABEL_MM, anchor: "middle" },
+    ...lines.map((text, i): Primitive => ({ kind: "text", at: { x: (min.x + max.x) / 2, y: top + i * LABEL_MM * 1.5 }, text, size: LABEL_MM, anchor: "middle" })),
   ];
 }

@@ -256,7 +256,7 @@ describe("what a chart refuses, in words", () => {
     ["two text axes", bar({ x: "level", y: "part" }), /must be a number/],
     ["a mark from a newer version", chart({ sources: [LOADS], layers: [{ mark: "violin", fields: { x: "level", y: "load" } }] }), /"violin".*Update/],
     ["an unknown field", bar({ x: "level", y: "load", size: "load" }), /"size"/],
-    ["a source from a missing add-on", chart({ sources: [{ id: "t", source: "acme.runs" }], layers: [{ mark: "line", fields: { x: "a", y: "b" } }] }), /acme, which isn't loaded here/],
+    ["a source from a missing add-on", chart({ sources: [{ id: "t", source: "acme.runs" }], layers: [{ mark: "line", fields: { x: "a", y: "b" } }] }), /No add-on installed here has the "acme.runs" chart source/],
   ])("%s", (_name, def, words) => expect(why(def)).toMatch(words));
 
   it("adds loads but never temperatures", () => {
