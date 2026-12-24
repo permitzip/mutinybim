@@ -50,7 +50,7 @@ jest.mock('@permitzip/bim-meetings/voice-lock', () => ({
 import { MeetRoom } from '../src/editor/meet/room'
 
 const person = (id: string, more: Partial<MeetingPerson> = {}): MeetingPerson => ({ id, actorId: id, name: id, muted: true, talking: false, voice: `voice-${id}`, ...more })
-const entered = (you: string, people = [person('a'), person('b')], host = 'a'): MeetingEvent => ({ kind: 'state', you, host, startedAt: 1, people, canEnd: false, voiceKey: { epoch: 1, key: 'first' } })
+const entered = (you: string, people = [person('a'), person('b')], host = 'a', startedAt = 1): MeetingEvent => ({ kind: 'state', you, host, startedAt, people, canEnd: false, voiceKey: { epoch: 1, key: 'first' } })
 
 function setup(online = true, voiceWorker: (() => Worker) | null = () => new EventTarget() as Worker) {
   const sent: MeetingAct[] = []
@@ -133,6 +133,26 @@ test('after a dropped line everything reconnects under the new id, the chat stay
   expect(mesh()).not.toBe(before)
   expect(mesh().mic).not.toBeNull()
   expect(room.snapshot()).toMatchObject({ you: 'b2', chat: [{ name: 'a', text: 'Look at the stairs' }] })
+})
+
+test('a different meeting on the same project starts muted and without the previous chat after reconnect', async () => {
+  const { room, sent, line, mesh } = await joined()
+  room.receive(entered('b'))
+  room.receive({ kind: 'chat', from: 'a', text: 'First meeting' })
+  await room.toggleMic()
+  line.online = false
+  room.dropped()
+
+  // The meeting ended while this person was offline. The same host started another one.
+  line.online = true
+  sent.length = 0
+  await room.join(room.alone())
+  room.receive(entered('b2', [person('a'), person('b2')], 'a', 2))
+  expect(mesh().mic).toBeNull()
+  expect(room.snapshot()).toMatchObject({ you: 'b2', startedAt: 2, muted: true, chat: [] })
+  expect(sent).toEqual([{ kind: 'join', start: false }])
+  await room.toggleMic()
+  expect(mesh().mic).not.toBeNull()
 })
 
 test('leaving, being taken out and a full meeting each end it once, with words only when it was not their choice', async () => {

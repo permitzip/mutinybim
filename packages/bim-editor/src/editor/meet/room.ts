@@ -160,20 +160,21 @@ export class MeetRoom {
   }
 
   private enter(event: Extract<MeetingEvent, { kind: 'state' }>): void {
-    // After a dropped line this person has a new id, so every connection starts over. The chat they saw stays.
+    // Reconnecting can land in a new meeting on the same project, even with the same host.
+    // Only resume the microphone and chat when the original meeting is still running.
+    const previous = this.state?.startedAt === event.startedAt ? this.state : null
+    const resumeMic = previous !== null && this.speakAgain
+    this.speakAgain = false
     this.closeMesh()
     this.state = {
       you: event.you, host: event.host, startedAt: event.startedAt, people: event.people, canEnd: event.canEnd,
-      muted: true, noVoice: null, chat: this.state?.chat ?? [], soundBlocked: false, failed: [], notice: null,
+      muted: true, noVoice: null, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null,
     }
     this.sentFlags = JSON.stringify([true, false])
     const noVoice = this.startVoice(event)
     if (noVoice) this.state = { ...this.state, noVoice }
     this.setPeople(event.people)
-    if (this.speakAgain) {
-      this.speakAgain = false
-      void this.toggleMic()
-    }
+    if (resumeMic) void this.toggleMic()
   }
 
   /** Voice needs our own encryption on it and a strong certificate. Without either there is none, and this says why. */
