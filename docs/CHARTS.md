@@ -1,0 +1,73 @@
+# Charts
+
+A chart is a view (`viewType: "chart"`). It stores where its numbers come from,
+which fields go on which axis and how each layer is drawn. It stores no points
+and no lines, so it redraws when what it reads changes, the same on screen, in
+the PDF and in renders.
+
+Never draw a graph from lines, shapes or a typed table when the model holds the
+numbers. If something can't be charted yet, add a source or a space for it.
+
+Make one from a script with `charts.create`, then put it on a sheet with
+`documents.place`. See the
+[live-charts example](../packages/bim-script/examples/live-charts.ts).
+
+## What prints about the data
+
+| Under the chart | When |
+| --- | --- |
+| Nothing | Worked out from the model for this drawing |
+| `TYPED VALUES` | Someone typed or pasted the numbers |
+| `SAVED RESULT` | A stored result whose listed inputs haven't changed since |
+| `OUT OF DATE` | A stored result whose listed inputs have changed |
+| `INPUTS NOT LISTED` | A stored result that doesn't say what it read, so nothing can tell whether it is current |
+
+These words are about the data only. A chart never prints who reviewed it, a
+license, a signature, a date block, or words like "approved", "certified" or
+"sealed". A review is a courtesy between people, and it must never look like an
+engineer's stamp.
+
+## Add a source of numbers
+
+A source gives rows. Contribute one from an add-on at `CHART_SOURCE_POINT`
+(`kernel.chart_source`):
+
+```ts
+const PUMP_POINTS = defineChartSource({
+  id: "my_pack.pump_points",
+  label: "Pump operating points",
+  params: z.object({ systemId: z.string() }),
+  choices: (model) => systemsOf(model).map((s) => ({ label: s.name, params: { systemId: s.id } })),
+  read: (model, { systemId }) => ({
+    rowCount: 2,
+    columns: [
+      { id: "flow", label: "Flow", unit: "gpm", values: { type: "quantity", kind: "flow_liquid", values: Float64Array.of(0.003, 0.006) } },
+      { id: "head", label: "Head", unit: "ft_wc", values: { type: "quantity", kind: "pressure", values: Float64Array.of(90000, 60000) } },
+    ],
+    status: { kind: "live" },
+    reads: { ids: [systemId], kinds: ["part"], connections: true },
+  }),
+});
+```
+
+- Numbers are in SI. `NaN` is an empty cell.
+- `reads` lists everything the rows depend on. A sheet redraws the chart only
+  when one of those changes, so a missing entry prints an old chart. Use
+  `{ whole: true }` when you can't say.
+- When there is nothing to draw, return `{ refused, reads }` with a sentence
+  that says what to do. It prints in place of the chart.
+- Don't walk every element in `read`. It runs on each print. Use the model's
+  indexes.
+
+## Add an axis system
+
+A space gives the axes, their grid and where a row lands. Contribute one at
+`CHART_SPACE_POINT` (`kernel.chart_space`) with `defineChartSpace`. `positions`
+lists the fields that can place a point, `frame` returns fixed axes, grid lines,
+the region that means anything, and `place`, which turns a row's fields into axis
+values or `null` when they are impossible.
+
+A space never draws. The kernel lays out every chart, so a new one prints like
+the others with no kernel change. The test
+[chart-views.test.ts](../packages/bim-kernel/__tests__/chart-views.test.ts) adds
+a fan curve this way.
