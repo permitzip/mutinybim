@@ -78,6 +78,13 @@ describe("continuous surface split advisory", () => {
     expect(check(state, { partial: true })).toEqual([]);
   });
 
+  it("keeps the exact minimum seam after translation but rejects one grid step less", () => {
+    // 2048.006 - 1748.006 is exactly 300 mm on the model grid.
+    const a = roof("a", 0, 48.006);
+    expect(check(model(a, roof("b", 3000, 1748.006)))).toHaveLength(1);
+    expect(check(model(a, roof("b", 3000, 1748.007)))).toEqual([]);
+  });
+
   it("leaves roofs that fall in slope zones unchecked", () => {
     // Two planes fall to one valley. Their matching outer edges are not one continuous plane.
     const zoned = (id: string, x: number) => roof(id, x, 0, { values: { ...metal, ...Object.fromEntries([[0, 270], [1000, 90]].map(([y = 0, directionDeg], i) =>

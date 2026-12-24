@@ -563,12 +563,12 @@ export class LintEngine {
   }
 
   /** Which rules this configuration runs, and which can't run on this model yet (and why). */
-  availability(given: LintConfig): RuleAvailability[] {
+  availability(given: LintConfig, { partial }: Pick<LintRunOptions, "partial"> = {}): RuleAvailability[] {
     const model = this.current;
     return this.inModelPacks(() => {
       const config = model ? effectiveLintConfig(model, given) : given;
       return rulesFor(this.rules, config).map((r) => {
-        const reason = model && r.available ? r.available({ model, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
+        const reason = model && r.available ? r.available({ model, partial, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false }) : null;
         const skipped = model && reason === null ? ruleNotChecked(r, model) : null;
         return { rule: r.id, pack: r.pack, title: r.title, available: reason === null, reason, ...(skipped ? { notChecked: skipped } : {}) };
       });

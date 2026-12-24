@@ -86,7 +86,8 @@ function seam(a: PlanarPlate, b: PlanarPlate, minMm: number): Vec2 | null {
       const start = sub(r, p), end = sub(next, p);
       const from = dot(u, end), to = dot(u, start);
       const lo = Math.max(0, from), hi = Math.min(distance(p, q), to);
-      if (hi - lo < minMm) continue;
+      // Subtracting projected stations can round an exact minimum down by a few ulps.
+      if (hi - lo < minMm - EPS_MM) continue;
       // Measure across the shared run. A far corner would magnify the rounding.
       const near = cross(u, end), turn = (cross(u, start) - near) / (to - from);
       if (Math.abs(near + turn * (lo - from)) > JOIN_MM || Math.abs(near + turn * (hi - from)) > JOIN_MM) continue;

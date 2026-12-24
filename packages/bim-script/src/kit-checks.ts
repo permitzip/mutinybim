@@ -739,14 +739,15 @@ function* scopedClashSteps(
     : only;
   yield;
   yield* engine.buildSteps(model, linkedIndexes);
+  const coverage = { partial: !!options.partialModel || (!!slice && !slice.complete) };
   const raw = yield* engine.checkSteps({
-    config, partial: !!options.partialModel || (!!slice && !slice.complete),
+    config, ...coverage,
     ...(slice ? { readIssue: (el: BimElement) => arrivalReadIssue(slice, model, el) } : {}),
     ...(ids && ids.length > 0 ? { ids } : {}),
     ...(running ? { onlyRules: running } : {}),
   });
   // Ask the engine that just ran, so the linked models, settings and words are the ones the editor's coverage panel shows.
-  for (const { rule, title, reason } of unavailable ? engine.availability(config) : []) {
+  for (const { rule, title, reason } of unavailable ? engine.availability(config, coverage) : []) {
     if (rules && !rules.has(rule)) {
       if (only?.includes(rule)) unavailable?.push({ rule, title, reason: `The types asked for (${options.types?.join(", ")}) leave it out` });
     } else if (reason !== null) unavailable?.push({ rule, title, reason: slice && !slice.complete ? `${reason} (in what this script read)` : reason });
