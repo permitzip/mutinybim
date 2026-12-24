@@ -286,6 +286,7 @@ import { showcaseBeamConcreteSheet, showcaseConcreteTieBeams } from "./showcase-
 import { EXCLUDE_FOOTING_BODIES, showcaseFootingBodies, showcaseFootingBodiesSheet } from "./showcase-footing-bodies";
 import { showcaseSlabEdges, showcaseSlabEdgesSheet } from "./showcase-slab-edges";
 import { EXCLUDE_FOUNDATION_ANCHORS, showcaseFoundationAnchors, showcaseFoundationAnchorsSheet } from "./showcase-foundation-anchors";
+import { showcaseDimensionText } from "./showcase-dimension-text";
 import { showcaseSectionOutlines, showcaseSectionOutlinesSheet } from "./showcase-section-outlines";
 import { showcaseHssTubes, showcaseHssTubesSheet } from "./showcase-hss-tubes";
 import { showcaseTypicalDetailSheet, showcaseTypicalDetailSource } from "./showcase-typical-details";
@@ -8583,6 +8584,8 @@ function buildShowcase(modelId: string): ModelState {
   // S-520: footings anchored to a column and a grid intersection (a combined footing left free), with dimensions that follow them.
   m = runCmds(m, showcaseFoundationAnchors());
   m = runCmds(m, showcaseFoundationAnchorsSheet(m));
+  // S-534: the same grids and footings, with dimension text moved off a grid line, masking it, and extension lines that stop at a detail's crop.
+  m = runCmds(m, showcaseDimensionText());
   m = runCmds(m, showcaseSectionOutlines());
   m = runCmds(m, showcaseSectionOutlinesSheet(m));
   // S-510: square and rectangular steel tubes drawn hollow (a void inside the section outline).

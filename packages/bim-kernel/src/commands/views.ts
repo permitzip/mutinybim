@@ -16,7 +16,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { DIMENSION_TEXT_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -103,7 +103,7 @@ import { normalizeWorkingAngleDeg } from "../work-frame";
 import { noteLabel, richTextNoteSchema } from "../annotation/rich-text";
 import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } from "../annotation/text-note-commands";
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
-import { BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
+import { BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecNeedsTextPeers, dimSpecSchema, dimTextMovesProblem, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
 import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
@@ -1723,6 +1723,8 @@ function checkPoints(shape: DrawingItem["shape"], points: readonly Vec2[], text:
     const [lo, hi] = dimensionPointRange(dim);
     if (points.length < lo || points.length > hi) fail(`A ${dim.kind.replace(/_/g, " ")} dimension${dim.chain ? ` (${dim.chain})` : ""} needs ${lo === hi ? lo : `${lo} to ${hi}`} points; it has ${points.length}.`, [itemId]);
     if ((dim.refs?.length ?? 0) > points.length) fail("A dimension has more references than points.", [itemId]);
+    const moves = dimTextMovesProblem(dim, points.length);
+    if (moves) fail(moves, [itemId]);
     if ((dim.kind === "linear" || dim.kind === "aligned") && !dim.chain) {
       const [a, b] = points;
       if (a && b && distance(a, b) < 0.5) fail("The dimension's two points are on top of each other.", [itemId]);
@@ -1847,8 +1849,11 @@ function checkTagStored(itemId: string, tag: TagSpec | undefined): void {
   }
 }
 
-/** A dimension to the middle of a side of an element's plan box is stored only by peers that read `placement:anchors`. */
+/** Moved or opaque dimension text, and a dimension to the middle of a side of an element's plan box, are stored only by peers that read them. */
 function checkDimStored(itemId: string, dim: DimSpec | undefined): void {
+  if (dim && dimSpecNeedsTextPeers(dim) && !peerReads(DIMENSION_TEXT_FEATURE)) {
+    fail("This dimension's moved or opaque text can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [itemId]);
+  }
   const edges: readonly string[] = BOX_EDGE_ANCHORS;
   if (dim?.refs?.some((r) => r !== null && edges.includes(r.anchor)) && !peerReads(PLACEMENT_ANCHORS_FEATURE)) {
     fail("A dimension to the side of a footing or column can't be saved yet: the model server this model is open on is an older version. Dimension to its centre, or try again once it is updated.", [itemId]);

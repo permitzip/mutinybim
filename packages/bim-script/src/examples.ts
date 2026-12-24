@@ -470,6 +470,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dimensions", "grid dimensions", "dimension grid lines", "chain dimension", "overall dimension", "grid bubbles", "framing plan", "structural", "parking garage", "precast", "bays"],
   },
   {
+    name: "dimension-text",
+    title: "Dimension text clear of the grid lines",
+    builds: "Two overall dimensions across a middle grid line, one with its text moved along the line and one with an opaque background that breaks the grid behind it, and a cropped column detail dimensioned to a grid line whose ends are far outside the crop.",
+    topics: ["dimension text", "move dimension text", "mask dimension", "overall dimension", "text on grid line", "extension lines", "cropped detail", "grid dimensions", "dimensions"],
+  },
+  {
     name: "print-proof",
     title: "Proof a printed sheet against the model",
     builds: "Print Proof locates two overlapping room labels and a sheet note printed across the left border (note_overhang).",

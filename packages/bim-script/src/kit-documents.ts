@@ -318,7 +318,7 @@ import {
   listStandardNoteSets,
   type FormatStandardNoteOptions,
 } from "./standard-notes";
-import { drafting, type DetailViewSpec } from "./kit-drafting";
+import { dimensionTextFields, drafting, type DetailViewSpec, type DimensionTextSpec } from "./kit-drafting";
 import { resolveDrawingOwner, resolveSheetElement } from "./sheet-reference";
 import { onCompleteWorking, onUneditedInput, onWorking, onWorkingWithTouched, sliceOf } from "./working";
 import { isModel3dTarget, pictureMeasures, resolveModel3dTarget, view3dForAnnotation, type BodySpot, type Model3dTarget, type ModelPoint3 } from "./view3d-targets";
@@ -538,6 +538,8 @@ export interface AutoDimensionSpec {
   readonly overall?: boolean;
   /** Distance between the two strings on paper when overall is true (default 3/8"). */
   readonly overallSpacing?: Measure;
+  /** An opaque background under every dimension's text. */
+  readonly mask?: boolean;
 }
 
 export interface PackSheetSpec {
@@ -805,7 +807,7 @@ export interface HomeRunSpec {
   readonly labelOffset?: { readonly x: Measure; readonly y: Measure };
 }
 
-export interface DimensionInViewSpec {
+export interface DimensionInViewSpec extends DimensionTextSpec {
   /** The view (plan or detail) it is drawn in. */
   readonly view: string;
   /** The two ends, on plan. */
@@ -827,7 +829,7 @@ export interface DimensionInViewSpec {
  * camera makes of it on paper. Give the two ends (`from`, `to`), or `along`
  * for one edge of an element's body.
  */
-export interface Dimension3dSpec {
+export interface Dimension3dSpec extends DimensionTextSpec {
   /** The locked saved 3D view it is drawn in. */
   readonly view: string;
   /** The two ends: model points, or points on elements (they then follow the element). */
@@ -4846,6 +4848,7 @@ export const documents = {
         ...(spec.at ? { at: { x: mm(spec.at.x, "Dimension line x"), y: mm(spec.at.y, "Dimension line y") } } : {}),
         ...(spec.overall ? { overall: true } : {}),
         ...(spec.overallSpacing ? { overallSpacingMm: mm(spec.overallSpacing, "Overall spacing") } : {}),
+        ...(spec.mask !== undefined ? { mask: spec.mask } : {}),
         idPrefix: ctx.id("adim"),
       });
     });
@@ -5279,7 +5282,7 @@ export const documents = {
     });
     if (in3d) {
       const axis = (spec as Dimension3dSpec).axis;
-      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}) } });
+      ctx.edit({ type: "add_drawing_item", itemId, ownerId: spec.view, shape: "dimension", points: in3d.points, dim: { kind: "aligned", offsetMm: in3d.offsetMm, anchors3d: in3d.anchors3d, ...(axis ? { axis3d: axis } : {}), ...dimensionTextFields(spec, "documents.dimension") } });
       return itemId;
     }
     if (!("from" in spec) || !spec.from || !spec.to || isModel3dTarget(spec.from) || isModel3dTarget(spec.to) || "along" in spec) {
@@ -5295,9 +5298,27 @@ export const documents = {
         { x: mm(flat.from.x, "Dimension start x"), y: mm(flat.from.y, "Dimension start y") },
         { x: mm(flat.to.x, "Dimension end x"), y: mm(flat.to.y, "Dimension end y") },
       ],
-      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}) },
+      dim: { kind: flat.kind ?? "aligned", offsetMm: flat.offset ? mm(flat.offset, "Dimension offset") : -8, ...(flat.direction ? { direction: flat.direction } : {}), ...(flat.refs ? { refs: flat.refs } : {}), ...dimensionTextFields(flat, "documents.dimension") },
     });
     return itemId;
+  },
+  /**
+   * Moves an existing dimension's text or gives it an opaque background. `textMove` replaces every move the
+   * dimension stores, and null puts all its text back where it prints by itself; `mask: null` makes it see-through.
+   */
+  updateDimensionText(ctx: ScriptContext, dimensionId: string, changes: { readonly textMove?: DimensionTextSpec["textMove"] | null; readonly mask?: boolean | null }): void {
+    const dim = onWorking(ctx, "documents.updateDimensionText", (m) => {
+      const el = m.elements[dimensionId];
+      if (el?.kind !== "drawing_item" || el.deleted || !el.dim) throw new ScriptRunError(`No dimension "${dimensionId}" on this model. Give its id, and add "drawing_item" to reads.kinds.`);
+      return el.dim;
+    });
+    const { textMoves, mask, ...rest } = dim;
+    const next = dimensionTextFields({ ...(changes.textMove ? { textMove: changes.textMove } : {}), ...(typeof changes.mask === "boolean" ? { mask: changes.mask } : {}) }, "documents.updateDimensionText");
+    ctx.edit({
+      type: "update_drawing_item",
+      itemId: dimensionId,
+      dim: { ...rest, ...(changes.textMove === undefined && textMoves ? { textMoves } : {}), ...(changes.mask === undefined && mask !== undefined ? { mask } : {}), ...next },
+    });
   },
   /**
    * Where a place in the model is in a saved 3D view's picture: the frame its notes' and tags' text is

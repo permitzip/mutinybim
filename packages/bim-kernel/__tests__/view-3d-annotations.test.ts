@@ -17,6 +17,7 @@ import {
   bodyInView,
   bodySeenAt,
   buildSheetSceneFor,
+  buildViewScene,
   dimensionLabels,
   dimensionValues,
   elementBodyBox,
@@ -405,4 +406,21 @@ describe("a dimension along a body's edge", () => {
     const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     expect(far(mid(line.a, line.b))).toBeGreaterThan(far(mid(paper(edge.points[0]), paper(edge.points[1]))) + 10);
   });
+});
+
+it("moves a slanted dimension's text along its own line, and hides what is behind it", () => {
+  const spec = { kind: "aligned", offsetMm: -10, anchors3d: LENGTH };
+  const add = (dim: object) => commit(lock(base()), { type: "add_drawing_item", itemId: "d-1", ownerId: "v-3d", shape: "dimension", points: [{ x: 0, y: 0 }, { x: 1000, y: 0 }], dim });
+  const text = (m: ModelState) => {
+    const found = buildViewScene(m, "v-3d").scene.primitives.find((p): p is Extract<Primitive, { kind: "text" }> => p.kind === "text" && p.noteId === "d-1");
+    if (!found) throw new Error("the dimension prints no text");
+    return found;
+  };
+  const before = text(add(spec));
+  const after = text(add({ ...spec, textMoves: [{ along: 10 }], mask: true }));
+  const slope = ((before.rotate ?? 0) * Math.PI) / 180;
+  expect(Math.abs(slope)).toBeGreaterThan(0.1);
+  expect(after.at.x - before.at.x).toBeCloseTo(10 * Math.cos(slope), 6);
+  expect(after.at.y - before.at.y).toBeCloseTo(10 * Math.sin(slope), 6);
+  expect([before.mask, after.mask, after.rotate, after.text]).toEqual([undefined, true, before.rotate, before.text]);
 });
