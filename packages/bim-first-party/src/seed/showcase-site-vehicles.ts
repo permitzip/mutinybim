@@ -68,7 +68,7 @@ export function showcaseSiteVehiclesSheet(): readonly Command[] {
         { runs: [{ text: "Open the 3D view \"Site vehicles, walk\", start a walk, face LIFT-1 and press E. W A S D drives it, Space brakes, R and F raise and lower the platform, and T and G roll its deck out. E gets off: on the ground when it is down, on MEZZ-1 when it is level with it, else on the platform. PICKUP-1 drives the same way, and R and F work its tailgate. CALL-1 and CALL-2 send LIFT-1 up and down. The button by DOCK-1 works its leveler. Whatever moves stops short of a person in its way, and goes on once they step aside. Sizes are nominal, no maker's. None of it edits the model. Each is an ordinary part, built by the site-vehicles script example. Copy it to make your own." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g446-3d", sheetId, viewId: printedId, center: { x: 133, y: 142 }, scale: 80 },
+    { type: "place_viewport", viewportId: "vp-g446-3d", sheetId, viewId: printedId, center: { x: 122, y: 118 }, scale: 90 },
     { type: "place_viewport", viewportId: "vp-g446-plan", sheetId, viewId: planId, center: { x: 276, y: 118 }, scale: 192 },
   ];
 }
