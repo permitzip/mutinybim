@@ -16,7 +16,7 @@ import { peersReadStoredFeature } from "../schema-version/registry";
 import { parseLinkedElementKey } from "../reference-geometry/index-geometry";
 import { ANNOTATION_LINKED_ANCHORS_FEATURE } from "../reference-geometry/linked-anchors";
 import { GRAPHIC_STYLES_FEATURE, TAGS_MASK_LEADER_FEATURE } from "../organization/model";
-import { PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
+import { NOTE_LEADER_REFS_FEATURE, PLACEMENT_ANCHORS_FEATURE } from "../contract-features";
 import { DIAGRAM_FAULT_CURRENT_FEATURE, DIAGRAM_FILTERS_FEATURE, DIAGRAM_LINK_LOADS_FEATURE, DIAGRAM_SCHEMATIC_HINTS_FEATURE } from "../diagrams/definition";
 import { newViewGraphicsHints, viewGraphicsHintsRefusal, viewGraphicsRowByKey, type ViewGraphicsHints } from "../layout/view-graphics-point";
 import { SCHEDULE_LIST_FILTER_OPS, SCHEDULE_VALUE_FILTER_OPS, normalizeScheduleDefinitionV2, staticScheduleSourceSchema } from "../schedules/definition";
@@ -1482,6 +1482,18 @@ function checkGraphicStyleRef(model: ModelState, shape: DrawingItem["shape"], pa
   if (next !== undefined && !organizationOf(model).graphicStyleById.has(next)) fail(`There is no graphic style "${next}". Create it first.`, [itemId], "element_not_found");
 }
 
+function withoutFromStyle(fill: NonNullable<DrawingItem["fill"]>): NonNullable<DrawingItem["fill"]> {
+  const { fromStyle: _from, ...own } = fill;
+  return own;
+}
+
+/** A fill that takes its kind and pattern from the item's style needs a style to take them from. */
+function checkFillFromStyle(item: { readonly fill?: DrawingItem["fill"]; readonly styleRef?: string | null }, itemId: string): void {
+  if (!item.fill?.fromStyle) return;
+  if (typeof item.styleRef !== "string") fail("Only a region that names a graphic style can take its fill from the style. Name the style, or give the region its own hatch.", [itemId]);
+  if (!peerReads(GRAPHIC_STYLES_FEATURE)) fail(GRAPHIC_STYLES_OLD_PEER, [itemId]);
+}
+
 /** Copying a styled view or item writes a new reference, so it needs the same peers a first write does. */
 function checkStyledCopy(styled: boolean, newId: string): void {
   if (styled && !peerReads(GRAPHIC_STYLES_FEATURE)) fail(GRAPHIC_STYLES_OLD_PEER, [newId]);
@@ -1989,9 +2001,25 @@ function checkReferences(reader: TrackedReader, ownerId: string, itemId: string,
 
 // ── Executor ─────────────────────────────────────────────────────────────────
 
+/**
+ * A note whose leader follows something is written only when every peer reads followed leaders. An older model server
+ * (or an older open copy whose edits a server of its own version stores) rebuilds a leader from the fields it knows and
+ * drops the reference without a word, so no write of such a note may go to one. Deleting the note, detaching its
+ * leaders (the result follows nothing) and undo, which puts back a stored record exactly, are not refused.
+ */
+function checkFollowedNoteWrites(working: Readonly<Record<string, BimElement>>, touched: readonly ElementId[]): void {
+  if (decidingUndo() || peerReads(NOTE_LEADER_REFS_FEATURE)) return;
+  for (const id of touched) {
+    const el = working[id];
+    if (el?.kind !== "drawing_item" || el.deleted || !el.note || !noteHasRefs(el.note)) continue;
+    fail("This note's leader follows a drawing item or element, and an open copy or the model server is an older version that would drop what the leader follows when it saves the note. Detach the leader on purpose (detach_drawing_item_references) or edit the note once every copy is updated.", [id]);
+  }
+}
+
 function finishDocs(reader: TrackedReader, working: Record<string, BimElement>, touched: readonly ElementId[], authored: AuthoredWrite[]): ExecuteResult {
   const base = reader.model;
   checkStoredDisciplines(base.elements, working, touched);
+  checkFollowedNoteWrites(working, touched);
   const derived = recomputeDerivedAfter(base, working, touched);
   const changed = [...new Set<ElementId>([...touched, ...derived.changedIds])];
   const check = checkEdit(base, base, derived.model, changed, touched);
@@ -2736,6 +2764,7 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         checkCallout(reader, command.shape, command.callout, owner.id, command.itemId, points);
         checkDetail(command.shape, command, command.itemId, unitSystemOf(reader.model));
         checkGraphicStyleRef(reader.model, command.shape, command.styleRef, undefined, command.itemId);
+        checkFillFromStyle(command, command.itemId);
         checkReferences(reader, owner.id, command.itemId, command.dim, command.tag);
         checkTagStored(command.itemId, command.tag);
         checkDimStored(command.itemId, command.dim);
@@ -2818,7 +2847,10 @@ export function executeViewCommand(model: ModelState, command: ViewCommand): Exe
         };
         // `styleRef: null` takes the reference off; absent leaves the item's own.
         const { styleRef: _cleared, ...mergedNoRef } = mergedWithRef;
-        const merged: DrawingItem = command.styleRef === null ? mergedNoRef : mergedWithRef;
+        // Without a style, a fill that took its pattern from the style draws the pattern it stores: the mark goes with the reference.
+        const unstyled: DrawingItem = mergedNoRef.fill?.fromStyle ? { ...mergedNoRef, fill: withoutFromStyle(mergedNoRef.fill) } : mergedNoRef;
+        const merged: DrawingItem = command.styleRef === null ? unstyled : mergedWithRef;
+        checkFillFromStyle(merged, item.id);
         checkDetail(item.shape, merged, item.id, unitSystemOf(reader.model));
         write(merged);
         const detailChanged = [command.lineStyle, command.closed, command.ccw, command.fill, command.component, command.batt, command.category, command.detailGroup, command.pinned, command.styleRef].some((v) => v !== undefined);

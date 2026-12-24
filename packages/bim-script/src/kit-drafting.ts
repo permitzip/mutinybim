@@ -1028,6 +1028,8 @@ export const drafting = {
         : {
             fill: {
               pattern: spec.masking ? "solid" : (spec.hatch ?? "diagonal"),
+              // A styled region that sets only its boundary, tone or spacing still takes the style's fill and pattern.
+              ...(spec.style && !spec.masking && !spec.hatch ? { fromStyle: true as const } : {}),
               ...(spec.masking ? { masking: true } : {}),
               ...(spec.tone ? { tone: spec.tone } : {}),
               ...(spec.grey !== undefined ? { grey: spec.grey } : {}),

@@ -1,4 +1,4 @@
-import { elementValues, lengthText, unitSystemOf, type DrawingItem, type ModelState } from "@permitzip/bim-kernel";
+import { elementsOfKind, lengthText, unitSystemOf, type ModelState } from "@permitzip/bim-kernel";
 import { measure, measureIn, type Measure } from "@permitzip/bim-units";
 import { ScriptRunError, type ScriptContext } from "./context";
 import type { DraftArcSpec, DraftCircleSpec, DraftGroupSpec, DraftLineSpec, DraftNoteSpec, DraftPoint, DraftRegionSpec, DraftStyleSpec } from "./kit-drafting";
@@ -274,7 +274,7 @@ export function regionBelow(d: DraftingEmit, ctx: ScriptContext, spec: DraftRegi
 
 function levelElevation(model: ModelState, ref: string, caller: string): number {
   const levels: Array<{ readonly id: string; readonly name: string; readonly elevationMm: number }> = [];
-  for (const e of elementValues(model.elements)) if (e.kind === "level") levels.push(e);
+  for (const e of elementsOfKind(model.elements, "level")) levels.push(e);
   const hit = levels.find((l) => l.id === ref) ?? levels.find((l) => l.name.toLowerCase() === ref.toLowerCase());
   if (!hit) throw new ScriptRunError(`${caller}: no level "${ref}". Levels: ${levels.map((l) => l.name).join(", ") || "none"}.`);
   return hit.elevationMm;
@@ -335,9 +335,8 @@ export function groupsOf(ctx: ScriptContext, view: string): readonly DraftGroupI
   return onWorking(ctx, "drafting.groups", (model) => {
     const owner = resolveDrawingOwner(ctx, model, view, "exact");
     const byGroup = new Map<string, { items: number; kinds: Record<string, number>; min: V2; max: V2 }>();
-    for (const el of elementValues(model.elements)) {
-      if (el.kind !== "drawing_item" || (el as { deleted?: boolean }).deleted) continue;
-      const item = el as DrawingItem;
+    for (const item of elementsOfKind(model.elements, "drawing_item")) {
+      if (item.deleted) continue;
       if (item.ownerId !== owner.id || !item.detailGroup) continue;
       const g = byGroup.get(item.detailGroup) ?? { items: 0, kinds: {}, min: { x: Infinity, y: Infinity }, max: { x: -Infinity, y: -Infinity } };
       g.items += 1;

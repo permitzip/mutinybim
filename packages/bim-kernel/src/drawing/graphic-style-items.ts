@@ -30,9 +30,13 @@ export const penNamed = (name: string | undefined): Pen | undefined => (name !==
 const ANNOTATION_SHAPES: ReadonlySet<string> = new Set(["text", "dimension", "tag", "callout", "cloud", "figure", "field_block", "markup"]);
 export const isAnnotationShape = (shape: DrawingItem["shape"]): boolean => ANNOTATION_SHAPES.has(shape);
 
-/** The region's own fill choices, as style fields, so they can be laid over the style. Nothing for an item with no fill. */
+/**
+ * The region's own fill choices, as style fields, so they can be laid over the style. Nothing for an item with no fill.
+ * A fill marked `fromStyle` chose no kind or pattern: only its hatch spacing is its own.
+ */
 function ownFillFields(fill: RegionFill | undefined): GraphicStyleFields {
   if (!fill) return {};
+  if (fill.fromStyle) return fill.spacingMm !== undefined ? { hatchSpacingMm: fill.spacingMm } : {};
   return fill.pattern === "solid"
     ? { fill: "solid", ...(fill.grey !== undefined ? { grey: fill.grey } : {}) }
     : { fill: "hatch", hatch: fill.pattern, ...(fill.spacingMm !== undefined ? { hatchSpacingMm: fill.spacingMm } : {}) };

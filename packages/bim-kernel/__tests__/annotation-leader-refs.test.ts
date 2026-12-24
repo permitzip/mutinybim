@@ -15,6 +15,7 @@ import {
   gatedRecordFeatures,
   leadersOf,
   modifyCommand,
+  noteContentFingerprint,
   noteIn2dView,
   resolveReference,
   sheetAnnotationReferenceProblems,
@@ -330,5 +331,40 @@ describe("collision analysis", () => {
     const r = analyzeAnnotationConflicts(m.head, "det", { extended: true });
     expect(r.analyzed).not.toHaveProperty("anchoredLeaders");
     expect(r.excluded).not.toHaveProperty("anchoredTerminations");
+  });
+});
+
+describe("older writers: no write of a followed note reaches a peer that would drop the reference", () => {
+  it.each([
+    ["moving the note", (_m: ModelState) => ({ type: "move_text_note", itemId: "N", at: P(2500, 1500) })],
+    ["editing its words", (m: ModelState) => ({ type: "edit_text_note", itemId: "N", expectedContent: noteContentFingerprint(item(m, "N")), paragraphs: [{ runs: [{ text: "SEAL ALL" }] }] })],
+    ["resizing it", (_m: ModelState) => ({ type: "resize_text_note", itemId: "N", width: 60 })],
+  ])("refuses %s while a peer can't read followed leaders, and allows it once every peer can", (_what, make) => {
+    const m = noted();
+    const command = make(m.head);
+    expect(m.refused(command, OLDER)).toMatch(/older version that would drop what the leader follows/);
+    expect(first(m.head, "N")?.ref).toMatchObject({ elementId: "A", anchor: "end" });
+    m.ok(command);
+    expect(first(m.head, "N")?.ref).toMatchObject({ elementId: "A", anchor: "end" });
+  });
+
+  it("refuses a split whose remap would rewrite the follower", () => {
+    const m = noted();
+    const plan = modifyCommand(items(m.head), ["A"], { op: "split", at: P(400) }, "det", "s");
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(m.refused(commandSchema.parse(plan.command) as never, OLDER)).toMatch(/older version/);
+  });
+
+  it("still allows deleting the note, detaching it on purpose, moving its target, undo, and every coordinate-only note", () => {
+    const m = noted();
+    m.ok({ type: "update_drawing_item", itemId: "A", points: [P(0, 200), P(1000, 200)] }, OLDER);
+    const moved = m.ok({ type: "move_text_note", itemId: "N", at: P(2600, 1500) });
+    m.ok({ type: "undo", revision: moved.revision }, OLDER);
+    m.ok(NOTE("plain", [{ to: P(0) }]), OLDER);
+    m.ok({ type: "move_text_note", itemId: "plain", at: P(2800, 1500) }, OLDER);
+    m.ok({ type: "detach_drawing_item_references", itemIds: ["N"] }, OLDER);
+    expect(first(m.head, "N")?.ref).toBeUndefined();
+    m.ok({ type: "move_text_note", itemId: "N", at: P(2700, 1500) }, OLDER);
+    m.ok({ type: "delete_text_note", itemId: "N" }, OLDER);
   });
 });

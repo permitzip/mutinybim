@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { HATCH_PATTERNS, LINE_PATTERNS, regionFillNeedsCadStandards, type HatchPattern } from "../annotation/detailing";
-import { elementValues } from "../store";
+import { elementsOfKind } from "../store";
 import type { ModelState } from "../types";
 import { organizationOf, type GraphicStyleEntry, type GraphicStyleSetEntry } from "./model";
 
@@ -47,8 +47,9 @@ export function referencesToGraphicStyle(model: Pick<ModelState, "elements" | "c
   for (const [id, set] of organizationOf(model).graphicStyleSetById) {
     if (set.entry.bindings.some((b) => b.styleId === styleId)) out.push(`style set "${set.entry.name}" (${id})`);
   }
-  for (const el of elementValues(model.elements)) {
-    if (el.kind === "drawing_item" && !el.deleted && el.styleRef === styleId) out.push(`drawing item ${el.id}`);
+  // Only drawing items name a style: read them from the kind index, not the whole model.
+  for (const el of elementsOfKind(model.elements, "drawing_item")) {
+    if (!el.deleted && el.styleRef === styleId) out.push(`drawing item ${el.id}`);
   }
   return out;
 }
@@ -56,8 +57,9 @@ export function referencesToGraphicStyle(model: Pick<ModelState, "elements" | "c
 /** What still refers to a style set: views and templates that name it, and a newer version that supersedes it. */
 export function referencesToGraphicStyleSet(model: Pick<ModelState, "elements" | "connections">, setId: string): string[] {
   const out: string[] = [];
-  for (const el of elementValues(model.elements)) {
-    if ((el.kind === "view" || el.kind === "view_template") && !el.deleted && (el.props as { graphicStyleSetId?: string } | undefined)?.graphicStyleSetId === setId) {
+  // Only views and view templates name a style set: read them from the kind index, in model order.
+  for (const el of elementsOfKind(model.elements, "view", "view_template")) {
+    if (!el.deleted && (el.props as { graphicStyleSetId?: string } | undefined)?.graphicStyleSetId === setId) {
       out.push(`${el.kind === "view" ? "view" : "view template"} "${el.name}"`);
     }
   }
