@@ -220,7 +220,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
 
 interface McpCall {
   body: unknown;
-  /** The tool server has the call, so it may have run: nobody may say that it didn't. */
+  /** The tool server has the message, whatever it was, so it may have run: nobody may say that it didn't. */
   handedOver: boolean;
 }
 
@@ -1339,13 +1339,12 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
       await handleMcp(req, res, family, call);
     } catch (err) {
       const late = typeof err === "object" && err !== null && "name" in err && err.name === "TimeoutError";
-      if (res.headersSent || !late) throw err;
+      if (call.handedOver || res.headersSent || !late) throw err;
       // The sign-in is checked before the body is read.
       if (req.method === "POST" && !req.readableEnded) call.body = await readRaw(req, BODY_LIMIT).then((raw) => JSON.parse(raw ?? "null") as unknown).catch(() => undefined);
       const id = toolCallId(call.body);
-      if (id !== null && call.handedOver) throw err;
       console.error("[mutinybim-web] a tool request ended before it ran: the database didn't answer in time", { method: req.method });
-      const words = "The server's records didn't answer in time, so this call wasn't run and nothing changed. Send it again.";
+      const words = `The server's records didn't answer in time, so this ${id === null ? "request" : "call"} wasn't run and nothing changed. Send it again.`;
       if (id === null) return rpcError(res, 503, -32000, words, { "retry-after": "2" });
       sendJson(res, 200, { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: words }], isError: true } });
     }
