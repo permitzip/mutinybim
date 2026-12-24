@@ -3972,7 +3972,7 @@ export interface DetachViewTemplateOptions {
 }
 export interface ViewTemplateSpec {
   id?: string; name: string; description?: string;
-  viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile")[];
+  viewTypes?: readonly ("floor_plan" | "ceiling_plan" | "section" | "elevation" | "three_d" | "detail" | "schedule" | "profile" | "chart")[];
   locks: readonly ViewTemplateLockKey[];
   discipline?: string; browserGroup?: string; scale?: number; cutHeight?: Measure;
   viewTop?: Measure; viewTopRef?: "associated_level" | "level_above" | "unlimited";
