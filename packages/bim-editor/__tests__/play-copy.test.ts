@@ -4,7 +4,7 @@
  * building to look at and use, and nothing else that was written in it.
  */
 import { z } from "zod";
-import { avatarOf, canonicalJson, elementsOfKind, elementValues, GLOBAL_LEVEL, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, walkGameSchema, type BimElement, type ModelState, type WalkGame } from "@permitzip/bim-kernel";
+import { avatarOf, canonicalJson, elementsOfKind, elementValues, GLOBAL_LEVEL, partOwnMaterial, playCopy, simulateWalkGame, storedPartTypeDefinitionSchema, updatePlayCopy, usablesOf, walkGameSchema, type BimElement, type ModelState, type PartMaterial, type WalkGame } from "@permitzip/bim-kernel";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
 import { liveView, modelSolids, type Solid } from "@permitzip/bim-viewer-3d";
@@ -57,10 +57,11 @@ beforeAll(() => {
 /** The solids by what they belong to, without the names nobody sees. */
 function drawn(solids: readonly Solid[]): Map<string, string> {
   const byId = new Map<string, string[]>();
-  for (const { elementId, version: _, mesh, visualAsset, materialId, ...rest } of solids) {
+  // A part's own finish is numbered by all it says, its name too, so a guest's has another number. All it looks like is compared.
+  const unnumbered = (id: string | undefined) => id?.replace(/^(part\.\w+)@\w+$/, "$1");
+  for (const { elementId, version: _, mesh, visualAsset, materialId, finish, ...rest } of solids) {
     const list = byId.get(elementId) ?? [];
-    // A part's own material is numbered by all it says, its name too. What it looks like is checked by itself.
-    list.push(JSON.stringify([rest, materialId?.replace(/^(part\.\w+)@.*/, "$1"), visualAsset?.uri, mesh && [[...mesh.positions], [...mesh.indices]]]));
+    list.push(canonicalJson([rest, unnumbered(materialId) ?? null, finish ? { ...finish, id: unnumbered(finish.id), name: "" } : null, visualAsset?.uri ?? null, mesh ? [[...mesh.positions], [...mesh.indices]] : null]));
     byId.set(elementId, list);
   }
   return new Map([...byId].map(([id, list]) => [id, list.join("\n")]));
@@ -83,6 +84,31 @@ test("a guest's copy draws exactly what the model does, but for files they can't
   for (const id of [...fromFile, ...civil(model)]) for (const map of [full, own]) map.delete(id);
   expect(differences(full, own, model)).toEqual([]);
   expect(full.size).toBeGreaterThan(500);
+});
+
+test("a finish that looks different is seen to be different, and never shares its number", () => {
+  const trampoline = model.elements["showcase-painted-1"];
+  const type = trampoline?.kind === "part" ? model.elements[trampoline.typeId] : undefined;
+  if (!trampoline || type?.kind !== "part_type" || !type.definition.materials) throw new Error("the Showcase lost its painted trampoline");
+  const { definition } = type;
+  const guests = (change: (finish: PartMaterial) => PartMaterial) => {
+    const other = { ...type, definition: { ...definition, materials: definition.materials?.map((m) => (m.id === "part.plate" ? change(m) : m)) } };
+    const own = playCopy({ ...model, elements: { [type.id]: other, [trampoline.id]: trampoline } } as ModelState).model;
+    const kept = own.elements[type.id];
+    return { drawn: drawn(modelSolids(own)), number: kept?.kind === "part_type" ? partOwnMaterial(kept.definition, "part.plate")?.id : undefined };
+  };
+  const asMade = guests((m) => m);
+  expect(asMade.number).toMatch(/^part\.plate@\w{32}$/);
+  // Two that differ in name alone are one to a guest.
+  expect(guests((m) => ({ ...m, name: "Behind the bar" }))).toEqual(asMade);
+  const looks: readonly Partial<PartMaterial>[] = [
+    { color: "#123456" }, { roughness: 0.123 }, { metalness: 0.123 }, { opacity: 0.123 }, { clearcoat: 0.123 }, { clearcoatRoughness: 0.123 }, { ior: 1.123 }, { transmission: 0.123 }, { reflectance: 0.123 },
+    { pattern: "brushed_metal" }, { textures: { tileWidthMm: 123 } }, { textures: PAINT_FOR_GUESTS as PartMaterial["textures"] },
+    { textures: { ...(PAINT_FOR_GUESTS as PartMaterial["textures"]), faces: ["left"] } }, { textures: { paint: PAINT_FOR_GUESTS.paint } as PartMaterial["textures"] },
+  ];
+  const others = looks.map((look) => guests((m) => ({ ...m, ...look })));
+  for (const other of others) expect(differences(asMade.drawn, other.drawn, model)).toHaveLength(1);
+  expect(new Set([asMade, ...others].map((one) => one.number)).size).toBe(looks.length + 1);
 });
 
 test("a part whose drawing can't be read is counted, never lost in silence", () => {

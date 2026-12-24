@@ -1087,7 +1087,7 @@ export interface PartGripSpec {
    * straight on. `flick`: one finger beside it, pushing it over. `hook`: fingers round a free edge. `carry`: the palm on its side.
    */
   readonly kind: PartGripKind;
-  /** The middle of what is held, or the point touched. */
+  /** The middle of what is held, or the point touched. On something to climb, one point of it: hands go anywhere along `along` from there. */
   readonly at: readonly [Length, Length, Length];
   /** Out of its face, toward the person: [0, 1, 0]. */
   readonly out: readonly [number, number, number];

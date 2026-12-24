@@ -373,6 +373,20 @@ export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<s
   return posedBodies(def, model, values, detail);
 }
 
+/** A rigid piece of a part: where it is now, and the boxes of its solid features as drawn. */
+export type PartPiece = Pick<ResolvedBody, "id" | "transform" | "drawnBounds">;
+const stillPieces = new Map<string, readonly PartPiece[]>();
+
+/** Every rigid piece of a part: its bodies, or for one that doesn't move the whole of it as its fixed piece. No solid is built for it. */
+export function partPieces(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): readonly PartPiece[] {
+  const { model } = def;
+  if (!model) return [];
+  if (isPartModel3(model)) return posedBodies(def, model, values, detail);
+  const key = partMeshKey(def, values, detail);
+  return recent(stillPieces, key)
+    ?? remember(stillPieces, key, [{ id: GROUND_BODY, transform: IDENTITY_MOVE, drawnBounds: resolvePartModel(model, (d) => resolveDim(def, values, d), { detail }).featureBounds }]);
+}
+
 /**
  * `partBodyPoses` for a part posed again and again: its solids and joints are
  * read once, so each pose costs its bodies and no sketch or solid. The values

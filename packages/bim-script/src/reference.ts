@@ -4747,7 +4747,7 @@ export interface PartInteractionState { readonly name: string; readonly action?:
 /** Where a person's hand holds what they use, in the part's own frame as drawn. It moves with the interaction's body. \`hook\` needs \`free\`: toward the edge's free side. */
 export interface PartGripSpec {
   readonly kind: "lever" | "bar" | "push" | "knob" | "press" | "flick" | "hook" | "carry" | (string & {});
-  /** The middle of what is held, or the point touched. */
+  /** The middle of what is held, or the point touched. On something to climb, one point of it: hands go anywhere along \`along\` from there. */
   readonly at: readonly [Length, Length, Length];
   /** Out of its face, toward the person: [0, 1, 0]. */
   readonly out: readonly [number, number, number];

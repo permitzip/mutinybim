@@ -8,9 +8,13 @@ import * as THREE from "three";
 import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, partBodyPoses, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { parts, units } from "@permitzip/bim-script";
+import playableParts from "../../bim-script/examples/playable-parts";
+import { madeBy } from "../../bim-script/__tests__/support/record-part";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
-import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partPlace, type Solid } from "../src/native-geometry";
+import { ClimbingHands } from "../src/walk-climbing";
+import type { HandHold } from "../src/walk-grip";
 import { WalkPlay } from "../src/walk-play";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
@@ -26,7 +30,7 @@ const pad: PartTypeDefinition = {
   interactions: [{ id: "bounce", name: "Pad", trigger: "stand", bounceMm: 2000 }],
 };
 
-type Place = { readonly partType: PartTypeDefinition; readonly rotationDeg?: number; readonly mount?: "on_side" | "upside_down"; readonly offsetMm?: number };
+type Place = { readonly partType: PartTypeDefinition; readonly position?: { readonly x: number; readonly y: number }; readonly rotationDeg?: number; readonly mount?: "on_side" | "upside_down"; readonly offsetMm?: number };
 
 function modelWith(places: Record<string, Place>): ModelState {
   let state: ModelState = { modelId: "walk-play", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -50,6 +54,12 @@ function meshOf(solid: Solid): THREE.Mesh {
   mesh.rotation.y = solid.yaw;
   mesh.userData.elementId = solid.elementId;
   return mesh;
+}
+
+/** Where a hand holds something, in the scene. */
+function spotOf({ grip, frame }: HandHold): THREE.Vector3 {
+  frame.updateWorldMatrix(true, false);
+  return grip.at.clone().applyMatrix4(frame.matrixWorld);
 }
 
 function boxOf(meshes: readonly THREE.Object3D[]): THREE.Box3 {
@@ -79,6 +89,10 @@ function walkIn(model: ModelState, eye: readonly [number, number, number], lookA
     partIdOf: (hit) => { const id: unknown = hit.object.userData.elementId; return typeof id === "string" ? id : null; },
     solids: (part) => partBodySolids(part, DEFAULT_ELEVATIONS, model),
     mesh: ({ solid }) => meshOf(solid),
+    placed: (part) => {
+      const { center, yaw } = partPlace(part, DEFAULT_ELEVATIONS, model);
+      return new THREE.Matrix4().makeRotationY(yaw).setPosition(...center);
+    },
     hide: (id) => still.children.filter((o) => o.visible && o.userData.elementId === id).map((o) => { o.visible = false; return () => { o.visible = true; }; }),
     settled,
   });
@@ -244,6 +258,45 @@ describe("a part used while walking", () => {
     expect(still.children.some((o) => o.visible)).toBe(false);
     redrawWith({ ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => id !== "door")) });
     expect(play.root.children).toHaveLength(0);
+    walk.stop();
+  });
+
+  it("is climbed hand over hand when it is one piece, such as the pole a script makes", async () => {
+    const [pole] = await madeBy(playableParts, ["example.climbing-pole"]);
+    if (!pole) throw new Error("the example makes a pole");
+    // Away from the origin, turned round and raised, and met 50 mm to one side of the middle.
+    const model = modelWith({ pole: { partType: pole, position: { x: 3000, y: 2000 }, rotationDeg: 180, offsetMm: 100 } });
+    const { play, walk, tick } = walkIn(model, [3.05, 1.65, -1.2], [3.05, 1.65, -2]);
+    walk.setClimbable((hit, ray) => play.climbable(hit, ray));
+    const hands = new ClimbingHands();
+    const held = [new Set<number>(), new Set<number>()];
+    for (let i = 0; i < 90; i++) {
+      tick(0.02, "forward");
+      hands.holding(walk)?.forEach((hold, side) => {
+        if (!hold) return;
+        const { x, y, z } = spotOf(hold);
+        expect(hold.grip.kind).toBe("bar");
+        expect(hold.grip.radius).toBeCloseTo(0.022);
+        expect(Math.hypot(x - 3, z + 2)).toBeLessThan(0.023);
+        expect(y).toBeGreaterThan(0.1);
+        expect(y).toBeLessThan(3.7);
+        held[side]?.add(Math.round(y * 100));
+      });
+    }
+    expect(walk.pose()?.y).toBeGreaterThan(1);
+    for (const heights of held) expect(heights.size).toBeGreaterThan(1);
+    walk.stop();
+  });
+
+  it("answers someone else within reach when it is one piece, such as a plate that sends a signal", () => {
+    const { mm } = units;
+    const plate = parts.part("Plate", { type: "One piece", category: "generic" });
+    plate.instanceParam("link", { label: "Works with", kind: "text", default: "gate" });
+    plate.box({ length: mm(100), width: mm(40), height: mm(100) }, { base: mm(1100), id: "plate" });
+    plate.interaction({ id: "press", name: "Plate", trigger: "use", signal: "link" });
+    const { play, walk } = walkIn(modelWith({ plate: { partType: plate.build() } }), [0, 1.65, 0.7], [0, 1.15, 0]);
+    expect(play.receive("plate", "press", 0, new THREE.Vector3(0, 1.65, 8))).toBe(false);
+    expect(play.receive("plate", "press", 0, new THREE.Vector3(0, 1.65, 1))).toBe(true);
     walk.stop();
   });
 

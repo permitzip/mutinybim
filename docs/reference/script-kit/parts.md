@@ -560,7 +560,7 @@ export default defineScript({
 
 ## parts.grip
 
-How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn ("up" or "down") which way a level goes. At its limit a level is held as though it went on. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.
+How a walker's hand will take hold of a part when they use it: the body it moves with, and the grip's kind, point, directions and thickness in the part's own frame (mm). It is the interaction's own grip, or the one worked out from the shape of the body that moves and which way it goes, by the same rule a building's doors use. eye is where the person's eyes are and facing the point they look at, both in the part's frame. from says where the part is: a state by name (the first by default), or a level's value (where the part stands by default), and turn ("up" or "down") which way a level goes. At its limit a level is held as though it went on. For something to climb it is the hold nearest facing. Check it before a walk, and give the interaction a grip when the guess is wrong. Null when nothing it moves can be held.
 
 ```ts
 grip(definition: PartTypeDefinition, spec: PartGripQuery): InteractionGrip | null
