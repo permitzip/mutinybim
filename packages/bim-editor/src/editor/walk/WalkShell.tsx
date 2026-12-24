@@ -16,14 +16,17 @@ import { typingInField } from '../input/typing-in-field'
 import { MeetButton } from '../meet/MeetButton'
 import type { GuestInvite } from '../meet/use-guest-link'
 import { WalkControls } from '../WalkControls'
-import { WalkGameHud } from '../WalkGameHud'
+import { WalkGames, type GameView } from '../WalkGameHud'
 import { WalkTools } from './WalkTools'
 import type { Walk } from './use-walk'
 
+const NO_VIEWS: readonly GameView[] = []
 const MeetPanel = clientOnly(() => import('../meet/MeetPanel'), { ssr: false })
 
 interface Props {
   readonly walk: Walk
+  /** The saved views, for a game others in the walk play on another one. */
+  readonly views?: readonly GameView[] | undefined
   /** The 3D model is showing, not a drawing or a plan laid over it. */
   readonly shown: boolean
   readonly units: UnitSystem
@@ -36,11 +39,11 @@ interface Props {
 }
 
 /** Everything drawn over a walk: what you can use, the course, the meeting and the keys. */
-export function WalkShell({ walk, shown, units, link, invite, alone = false }: Props) {
+export function WalkShell({ walk, views, shown, units, link, invite, alone = false }: Props) {
   const { viewer, walking, meet } = walk
   return (
     <>
-      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} units={units} />}
+      {walking && viewer && shown && <OnFoot viewer={viewer} walk={walk} views={views} units={units} />}
       {meet.room && walk.panelOpen && <MeetPanel meet={meet} room={meet.room} link={link} invite={invite} onClose={() => walk.setPanelOpen(false)} />}
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
@@ -56,7 +59,7 @@ export function WalkShell({ walk, shown, units, link, invite, alone = false }: P
   )
 }
 
-function OnFoot({ viewer, units, walk: { me, view } }: Pick<Props, 'walk' | 'units'> & { readonly viewer: ModelViewer3D }) {
+function OnFoot({ viewer, units, views = NO_VIEWS, walk: { me, view } }: Pick<Props, 'walk' | 'units' | 'views'> & { readonly viewer: ModelViewer3D }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -105,7 +108,7 @@ function OnFoot({ viewer, units, walk: { me, view } }: Pick<Props, 'walk' | 'uni
           <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
         </div>
       )}
-      {view?.props?.walkGame && <WalkGameHud viewer={viewer} game={view.props.walkGame} units={units} />}
+      <WalkGames viewer={viewer} view={view} views={views} units={units} />
       <TouchKeys />
       <div
         className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"

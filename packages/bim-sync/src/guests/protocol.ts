@@ -1,5 +1,5 @@
 import { sentOf, type Actor, type BimElement, type Decided, type ModelState } from "@permitzip/bim-kernel";
-import { readClientMessage, type ClientMessage, type Presence, type ServerMessage, type WalkInteraction, type WalkState } from "../protocol";
+import { readClientMessage, type ClientMessage, type Presence, type ServerMessage, type WalkInteraction, type WalkRoundMessage, type WalkState } from "../protocol";
 import type { Protocol } from "../protocol-version";
 import type { MeetingAct } from "../meetings/protocol";
 
@@ -44,9 +44,11 @@ export type GuestRead = { readonly ok: true; readonly message: GuestClientMessag
 
 type Walk = NonNullable<Extract<Presence["activity"], { kind: "idle" }>["walk"]>;
 /** What people walking tell each other, to a guest and from one. A field added to a walk doesn't compile until somebody decides it here. */
-const WALK: Decided<Walk> = { x: true, y: true, z: true, yaw: true, pitch: true, eyeHeight: true, stance: true, avatar: true, action: true, point: true, states: true };
+const WALK: Decided<Walk> = { x: true, y: true, z: true, yaw: true, pitch: true, eyeHeight: true, stance: true, avatar: true, action: true, point: true, round: true, states: true };
 const ACTION: Decided<WalkInteraction> = { id: true, kind: true, use: true, value: true, seq: true, reached: true };
 const STATE: Decided<WalkState> = { id: true, use: true, value: true, drive: true };
+/** The server never reads what is said of a round. Every page checks it as anything else from outside. */
+const ROUND: Decided<WalkRoundMessage> = { id: true, runs: true, said: true };
 const states = (from: readonly WalkState[]): WalkState[] => from.map((one) => sentOf(one, STATE));
 
 /** The walk of an idle person, and nothing else they are doing. Null when they are doing something else. */
@@ -59,6 +61,7 @@ export function walkOnly({ activity }: Presence): Presence["activity"] | null {
     if (walk.action.reached) walk.action.reached = states(walk.action.reached);
   }
   if (walk.states) walk.states = states(walk.states);
+  if (walk.round) walk.round = sentOf(walk.round, ROUND);
   return { kind: "idle", walk };
 }
 

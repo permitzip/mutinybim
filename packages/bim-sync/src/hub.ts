@@ -52,6 +52,7 @@ import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { commandPartDefinitions } from "./part-command-definitions";
 import { WalkDrivers } from "./walk-drivers";
+import { WALK_ROUND_QUIET_MS, WALKER_GONE_MS, WalkLeases } from "./walk-leases";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -94,6 +95,10 @@ export interface JoinTiming {
 export const WELCOME_PART_CHARS = 256 * 1024;
 /** Past this much unsent data, a connection is skipped for meeting notes the browser can send again. */
 const MEETING_BEHIND_BYTES = 1024 * 1024;
+/** What one person may say of a round, in characters: a whole one in several updates, and room for more around it. Each message costs something, however short. */
+const ROUND_TALK_AT_ONCE = 128 * 1024;
+const ROUND_TALK_PER_SECOND = 32 * 1024;
+const ROUND_TALK_EACH = 200;
 const JOIN_HISTORY = 50;
 const MAX_WELCOME_READS = 4;
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
@@ -219,6 +224,13 @@ export class SyncHub {
   /** How often each walking person may still point at a spot. */
   private readonly pointing = new Map<string, Budget>();
   private readonly drivers = new WalkDrivers();
+  /** Who runs which round of a game. */
+  private readonly rounds = new WalkLeases(WALK_ROUND_QUIET_MS);
+  /** When each walking member whose page can run a round was last heard, and the rounds members ran since one was here. */
+  private readonly membersWalk = new Map<string, number>();
+  private readonly memberRounds = new Set<string>();
+  /** How much each walking person may still say about a round, in characters. */
+  private readonly roundTalk = new Map<string, Budget>();
   private readonly presence = new Map<string, Presence>();
   /** Loaded areas per connection; absent means the whole model. */
   private readonly interests = new Map<string, Interest>();
@@ -520,6 +532,9 @@ export class SyncHub {
   /** Out of the walk. Guests hear only of people in it, so to them this person is gone. Members hear that of a guest. */
   private stopWalking(id: string): void {
     this.drivers.leave(id);
+    this.rounds.leave(id);
+    this.roundTalk.delete(id);
+    if (this.membersWalk.delete(id) && this.membersWalk.size === 0) this.memberRounds.clear();
     if (!this.walkers.delete(id)) return;
     const left = { type: "left" as const, connectionId: id };
     if (this.guests.has(id)) this.broadcast(left);
@@ -542,10 +557,11 @@ export class SyncHub {
       }
       this.walkers.add(id);
     }
+    if (!guest && peerHas(this.peers.get(id), PROTOCOL_FEATURES.walkRound)) this.membersWalk.set(id, Date.now());
     const { states, ...walk } = activity.walk;
     const told = states && this.drivers.admit(id, states);
     const passed: Presence = told ? { actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
-    const message = { type: "presence" as const, presence: this.pointsWithin(id, passed), connectionId: id, ...(guest ? { guest: true as const } : {}) };
+    const message = { type: "presence" as const, presence: this.pointsWithin(id, this.roundWithin(id, passed)), connectionId: id, ...(guest ? { guest: true as const } : {}) };
     this.broadcast(message, id, this.walkers);
     for (const to of this.guests.ids()) if (to !== id && this.walkers.has(to)) this.guests.pass(to, message);
   }
@@ -560,6 +576,33 @@ export class SyncHub {
     if (left.take(now)) return presence;
     const { point: _, ...walk } = activity.walk;
     return { ...presence, activity: { ...activity, walk } };
+  }
+
+  /** The same presence, without what it says of a round someone else runs, or once this person said too much. Their walk goes on. */
+  private roundWithin(id: string, presence: Presence): Presence {
+    const { activity } = presence;
+    if (activity.kind !== "idle" || !activity.walk?.round) return presence;
+    const { round, ...walk } = activity.walk;
+    const now = Date.now();
+    let left = this.roundTalk.get(id);
+    if (!left) this.roundTalk.set(id, left = new Budget(ROUND_TALK_AT_ONCE, ROUND_TALK_PER_SECOND, now));
+    if (left.take(now, round.said.length + ROUND_TALK_EACH)) {
+      if (!round.runs) this.rounds.free(round.id, id, now);
+      if (!round.runs || this.runRound(round.id, id, now)) return presence;
+    }
+    return { ...presence, activity: { ...activity, walk } };
+  }
+
+  /** Whoever runs a round says how it stands. A guest gives way to a member, and never says it of a round a member ran while one is still in the walk. */
+  private runRound(round: string, id: string, now: number): boolean {
+    const guest = this.guests.has(id);
+    if (guest && this.memberRounds.has(round)) {
+      for (const heardAt of this.membersWalk.values()) if (now - heardAt < WALKER_GONE_MS) return false;
+      this.memberRounds.clear();
+    }
+    if (!this.rounds.hold(round, id, now, guest ? 0 : 1)) return false;
+    if (!guest) this.memberRounds.add(round);
+    return true;
   }
 
   /** Evaluate schedule commits received so far now instead of on the next tick (tests). */

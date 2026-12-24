@@ -112,14 +112,15 @@ function projected(el: BimElement, face: KindPlayFace, ctx: PlayContext, model: 
   return Object.assign(out, face.blank, extra) as Record<string, unknown> & BimElement;
 }
 
-function leftOf(el: BimElement, face: KindPlayFace | false | undefined, model: ModelState, { startViewId, viewWords }: Omit<PlayContext, "elements">): Left | null {
+function leftOf(el: BimElement, face: KindPlayFace | false | undefined, model: ModelState, ctx: Omit<PlayContext, "elements">): Left | null {
+  const { startViewId, viewWords } = ctx;
   if (face === undefined) return { kind: el.kind, fileParts: 0, pictures: 0, sounds: 0 };
   if (!face || gone(el)) return null;
   const type = typeOfPlaced(el);
   const def = type === undefined ? undefined : model.elements[asElementId(type)];
   if (def?.kind === "part_type" && def.definition.model && !playPartType(def.definition, viewWords).definition.model) return { kind: el.kind, fileParts: 0, pictures: 0, sounds: 0 };
   const fileParts = def?.kind === "part_type" && hasOutsideFile(def.definition) ? 1 : 0;
-  const pictures = face.picturesLeft?.(el) ?? 0;
+  const pictures = face.picturesLeft?.(el, ctx) ?? 0;
   const sounds = el.id === startViewId && el.kind === "view" && el.props?.walkGame ? soundsLeft(el.props.walkGame) : 0;
   return fileParts + pictures + sounds > 0 ? { fileParts, pictures, sounds } : null;
 }

@@ -17,7 +17,7 @@ export interface KindPlayFace {
   /** What picking whole fields can't do. Its answer replaces the fields it names. Null: this record stays out. */
   shape?(el: BimElement, ctx: PlayContext): Readonly<Record<string, unknown>> | null;
   /** How many of this record's pictures stay behind, for the host to be told. */
-  picturesLeft?(el: BimElement): number;
+  picturesLeft?(el: BimElement, ctx: Pick<PlayContext, "usesType">): number;
 }
 
 /** What one record's play copy may depend on besides the record. */

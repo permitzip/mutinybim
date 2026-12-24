@@ -13,13 +13,22 @@ installFirstPartyAddOns();
 
 let model: ModelState;
 let copy: ReturnType<typeof playCopy>;
+const picture = { kind: "picture", picture: { fileId: "file-of-the-project", contentHash: `sha384:${"a".repeat(96)}` }, x: 0, y: 0, width: 64, height: 64 };
+const words = { kind: "text", text: "Jump here", x: 32, y: 32, height: 12, fill: "#ffffff" };
+const dot = { kind: "ellipse", x: 8, y: 8, rx: 2, ry: 2, fill: "#112233" };
+const ring = { kind: "ring", x: 32, y: 32, count: 12 };
+/** Drawn and written, with a picture file laid straight on it and one inside a ring. */
+const PAINTED = { fit: "once", faces: ["top"], paint: { color: { width: 64, height: 64, marks: [picture, words, { ...ring, marks: [picture, dot] }] }, glow: { width: 64, height: 64, marks: [picture] } } };
+const PAINT_FOR_GUESTS = { fit: "once", faces: ["top"], paint: { color: { width: 64, height: 64, marks: [words, { ...ring, marks: [dot] }] } } };
 /** The Showcase, and what a project can hold that it doesn't. */
 function withMore(from: ModelState): ModelState {
   const [wall] = elementsOfKind(from.elements, "wall");
   const [group] = elementsOfKind(from.elements, "organization").filter((el) => el.entry.type === "group");
   const [site] = elementsOfKind(from.elements, "site");
   const [material] = elementsOfKind(from.elements, "service_catalog").filter((el) => (el.entry as { type?: string }).type === "material");
-  if (!wall || !group || !site || !material) throw new Error("the Showcase lost a wall, a group, its site or its materials");
+  const [seat] = elementsOfKind(from.elements, "part");
+  const type = seat && from.elements[seat.typeId];
+  if (!wall || !group || !site || !material || type?.kind !== "part_type") throw new Error("the Showcase lost a wall, a group, its site, its materials or its parts");
   const square = [{ x: 0, y: 0 }, { x: 9000, y: 0 }, { x: 9000, y: 9000 }];
   const more = [
     // It says which level it is on by a name no level has.
@@ -31,6 +40,11 @@ function withMore(from: ModelState): ModelState {
       imageryDrape: { uri: "https://tiles.example/photo" }, decals: [{ id: "d1", label: "Sign", imageUri: "/api/files/9" }],
     } },
     { ...material, id: "pictured", entry: { ...material.entry, id: "project.pictured", textures: { albedo: "https://pictures.example/a.png", normal: "/api/files/7", roughness: "preset:brushed" } } },
+    { ...material, id: "painted", entry: { ...material.entry, id: "project.painted", textures: PAINTED } },
+    { ...type, id: "painted-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Behind the bar", category: "Vinyl", color: "#223344", textures: PAINTED }] } },
+    { ...seat, id: "painted-part", typeId: "painted-type" },
+    // Nobody placed one, so a guest gets none of it and the host isn't told of its picture.
+    { ...type, id: "unplaced-type", definition: { ...type.definition, materials: [{ id: "part.seat", name: "Spare", color: "#223344", textures: PAINTED }] } },
   ];
   return { ...from, elements: { ...Object.fromEntries(elementValues(from.elements).map((el) => [el.id, el])), ...Object.fromEntries(more.map((el) => [el.id, el])) } as unknown as ModelState["elements"] };
 }
@@ -43,9 +57,10 @@ beforeAll(() => {
 /** The solids by what they belong to, without the names nobody sees. */
 function drawn(solids: readonly Solid[]): Map<string, string> {
   const byId = new Map<string, string[]>();
-  for (const { elementId, version: _, mesh, visualAsset, ...rest } of solids) {
+  for (const { elementId, version: _, mesh, visualAsset, materialId, ...rest } of solids) {
     const list = byId.get(elementId) ?? [];
-    list.push(JSON.stringify([rest, visualAsset?.uri, mesh && [[...mesh.positions], [...mesh.indices]]]));
+    // A part's own material is numbered by all it says, its name too. What it looks like is checked by itself.
+    list.push(JSON.stringify([rest, materialId?.replace(/^(part\.\w+)@.*/, "$1"), visualAsset?.uri, mesh && [[...mesh.positions], [...mesh.indices]]]));
     byId.set(elementId, list);
   }
   return new Map([...byId].map(([id, list]) => [id, list.join("\n")]));
@@ -132,6 +147,8 @@ const SHARED: readonly RegExp[] = [
   /^element_type\.forKinds/, /^part\.(?:mount|positionId)$/,
   /^organization\.entry\.(?:type|color|defaultVisibility|activeGroupId|activePhaseId|statuses\.\w+|packId|version)$/,
   /^service_catalog\.entry\.(?:type|id|color|pattern|ripples|layers.*)$/,
+  // What is painted on a finish, words and all. Its picture files never go: the test on pictures says so.
+  /^(?:service_catalog\.entry|part_type\.definition\.materials\[\])\.textures\.(?:fit|faces|paint)\b/, /^part_type\.definition\.materials\[\]\.(?:id|color|pattern|ripples)$/,
   /^site\.visualContext\.(?:scatterGroups|surroundingMassing)\[\]\.(?:assetId|materialId|id)$/,
   /^view\.(?:viewType|props\..*)$/,
   // Words people see while walking. The next test says whose.
@@ -146,7 +163,7 @@ const SHARED: readonly RegExp[] = [
 ];
 const MARK = "ZQMARK";
 /** Read through a strict schema, or by one, so a field it doesn't name spoils the record before it could get out. */
-const STRICT = /^(?:service_catalog\.entry|part\.host|view\.props|part_type\.definition\.(?:model|positions|datumFrames|geometry|visualAsset))\b/;
+const STRICT = /^(?:service_catalog\.entry|part\.host|view\.props|part_type\.definition\.(?:model|positions|datumFrames|geometry|visualAsset|materials))\b/;
 /** Small shapes sent as they are, all they hold: numbers, ids and sizes that draw. */
 const WHOLE = new RegExp(`\\.(?:${[
   "(?:outline|points|path|boundary|faces|sectionOutline|sectionHole|bodyProfile|zones|edgeThickenings|ports)\\[\\]", "holes\\[\\]\\[\\]",
@@ -275,8 +292,8 @@ function textsOf(schema: unknown, at: string, out: Map<string, string>, seen: re
 
 /**
  * Every text in what a guest gets of a part whole: its shape, and what people do with it. Formulas and parameter names
- * aside, all of it is ids that join the drawing, materials, what a file is, and the words people see as they use it.
- * `name`s with an id beside them, `types`, `symbols` and `fileId` are taken out on the way (the test above).
+ * aside, all of it is ids that join the drawing, materials and what is painted on them, what a file is, and the words people see as they use it.
+ * `name`s with an id beside them, `types`, `symbols`, `fileId`, painted `picture`s and what a material is on sheets are taken out on the way (the test above).
  */
 const PART_TEXTS = {
   "datumFrames[]": "name",
@@ -285,6 +302,11 @@ const PART_TEXTS = {
   "interactions[].grip": "kind",
   "interactions[].level": "unit",
   "interactions[].states[]": "action name values{}",
+  "materials[]": "category color id name planCutFill",
+  ...Object.fromEntries(["color", "relief", "roughness", "glow"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
+    const at = `materials[].textures.paint.${layer}.${marks}`;
+    return [[at, "colors[] fill stroke text"], [`${at}.fill`, "from to"], [`${at}.picture`, "contentHash fileId"]];
+  }))),
   "model": "id schema (anything)",
   "model.bodies[]": "features[] id name",
   "model.closures[]": "id name",
@@ -314,7 +336,7 @@ const PART_TEXTS = {
 test("every text a part's drawing can hold is known here, so a new one is decided about before a guest gets it", () => {
   const found: Record<string, string[]> = {};
   for (const [at, what] of textsOf(storedPartTypeDefinitionSchema, "", new Map())) {
-    if (!/^(?:model|geometry|datumFrames|visualAsset|interactions)\b/.test(at) || /\.(?:formula|param)$/.test(at)) continue;
+    if (!/^(?:model|materials|geometry|datumFrames|visualAsset|interactions)\b/.test(at) || /\.(?:formula|param)$/.test(at)) continue;
     const cut = at.lastIndexOf(".");
     (found[at.slice(0, cut)] ??= []).push(`${at.slice(cut + 1)}${what === "text" ? "" : ` (${what})`}`);
   }
@@ -336,8 +358,13 @@ test("the project's words about its own site, groups, levels and pictures stay b
     scatterGroups: [{ id: "s1", assetId: "tree", instances: [{ x: 1, y: 2 }] }],
   });
   expect(own("pictured")).toMatchObject({ entry: { id: "project.pictured", name: "Material" } });
-  expect(copy.leftOut.pictures).toBe(2);
-  expect(JSON.stringify(copy.model)).not.toMatch(/pictures\.example|tiles\.example|\/api\/files/);
+  // A painting goes without its picture files, wherever in it they are.
+  expect(own("painted")).toMatchObject({ entry: { id: "project.painted", name: "Material", textures: PAINT_FOR_GUESTS } });
+  expect(own("painted-type")).toMatchObject({ definition: { materials: [{ id: "part.seat", name: "Material", color: "#223344", textures: PAINT_FOR_GUESTS }] } });
+  expect(own("unplaced-type")).toBeUndefined();
+  // Two on the first finish, and three on each of the others.
+  expect(copy.leftOut.pictures).toBe(8);
+  expect(JSON.stringify(copy.model)).not.toMatch(/pictures\.example|tiles\.example|\/api\/files|file-of-the-project|sha384:a{96}|Behind the bar|Vinyl/);
 });
 
 const sameAs = (own: ReturnType<typeof playCopy>) => ({ leftOut: own.leftOut, settings: own.model.settings, elements: Object.fromEntries(elementValues(own.model.elements).map((el) => [el.id, { ...el, version: 0 }])) });

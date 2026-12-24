@@ -15,6 +15,8 @@ interface WalkLinePort {
   readonly line: () => WalkSender | null
   /** Who is here, so another page of theirs isn't drawn as somebody else. */
   readonly me: () => string
+  /** This page came in by a guest link. */
+  readonly guest?: true
 }
 
 /**
@@ -39,7 +41,7 @@ export class WalkLine {
     const { actor } = presence
     if (actor.id !== this.port.me() && actor.kind === 'human') {
       // Nobody checked a guest's name, so it always says so: over their head, where they point, on what they drive.
-      viewer?.updateWalker(connectionId, { ...actor, name: guest ? `${actor.name} (guest)` : actor.name, pose })
+      viewer?.updateWalker(connectionId, { ...actor, name: guest ? `${actor.name} (guest)` : actor.name, pose, guest })
     }
     return true
   }
@@ -68,7 +70,7 @@ export class WalkLine {
       }, (n) => {
         next.others = n
         for (const tell of counts) tell(n)
-      })
+      }, this.port.guest)
       if (!stop) return
       next.stop = stop
       share = this.sharing = next

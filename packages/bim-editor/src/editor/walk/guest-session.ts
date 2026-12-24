@@ -41,7 +41,7 @@ export interface GuestLine {
  * It is what `ModelSession` is to the editor, with nothing to edit, pick or undo.
  */
 export class GuestSession {
-  readonly walks = new WalkLine({ viewer: () => this.state.viewer, line: () => (this.state.online ? this.client : null), me: () => this.state.me.id })
+  readonly walks = new WalkLine({ viewer: () => this.state.viewer, line: () => (this.state.online ? this.client : null), me: () => this.state.me.id, guest: true })
   private readonly client: GuestClient
   private socket: WebSocket | null = null
   private state: GuestState = { me: { id: 'guest', kind: 'human', name: 'Guest' }, viewer: null, model: null, view: null, ready: false, online: false, arrived: 0, problem: null, endsAt: null }

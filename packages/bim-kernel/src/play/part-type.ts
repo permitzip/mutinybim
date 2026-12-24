@@ -7,6 +7,7 @@ import type { PartPosition } from "../part-model/clearance";
 import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { OPENING_ACCESSORY_PARAM, referencedParams, storedPartTypeDefinitionSchema, WALL_RECESS_OFFSET, WALL_RECESS_PARAMS, type ParamDef, type PartConnector, type PartTypeDefinition } from "../parts";
+import { playMaterial } from "./material";
 import { namedOnly, sentOf, travels, type Decided } from "./named";
 import { playValueKept } from "./values";
 
@@ -100,7 +101,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
   const made = played.get(def);
   const packs = activePackSet();
   if (made?.words === words && made.packs === packs) return made.type;
-  const { hosting, datumFrames, visualAsset, model, positions, interactions, behaviors } = def;
+  const { hosting, datumFrames, visualAsset, model, positions, interactions, behaviors, materials } = def;
   const does = behaviors && playedBehaviors(behaviors);
   const drawn = namedOnly(storedPartTypeDefinitionSchema, {
     // People pick who to walk as by name. Any other part shows what its interactions are called, never its product.
@@ -120,6 +121,7 @@ export function playPartType(def: PartTypeDefinition, words: ReadonlySet<string>
     ...(datumFrames ? { datumFrames } : {}),
     ...(positions ? { positions: positions.map((p) => ({ ...sentOf(p, POSITION), envelopes: [] })) } : {}),
     ...(interactions ? { interactions } : {}),
+    ...(materials ? { materials: materials.map(playMaterial) } : {}),
   }) as PartTypeDefinition;
   const params = new Map([...def.typeParams, ...def.instanceParams].map((p) => [p.name, p]));
   const kept = new Set<string>();

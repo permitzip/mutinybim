@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
 import { TooltipProvider } from '../src/ui/tooltip'
 import { useWalk, type WalkInput, type WalkView } from '../src/editor/walk/use-walk'
+import { WalkLine } from '../src/editor/walk/walk-line'
 import { WalkShell } from '../src/editor/walk/WalkShell'
 
 // Radix watches sizes; jsdom has no way to.
@@ -44,7 +45,7 @@ function viewerWith() {
   return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string) => hint(text, true), reach: (n: number) => reached(n) }
 }
 
-const VIEW = { id: 'v1', props: { walkProfile: { eyeHeightMm: 1200 }, walkCourse: { checkpoints: [{ x: 0, y: 0, z: 0, label: 'Lobby' }] } } } as unknown as WalkView
+const VIEW = { id: 'v1', viewType: 'three_d', props: { walkProfile: { eyeHeightMm: 1200 }, walkCourse: { checkpoints: [{ x: 0, y: 0, z: 0, label: 'Lobby' }] } } } as unknown as WalkView
 const me = { id: 'ana', name: 'Ana' }
 const nothing = () => undefined
 
@@ -83,9 +84,23 @@ test('the game saved on the view is played from the shell, so a guest plays it t
   render(<Page viewer={as3d} alone view={{ ...VIEW, props: { ...VIEW.props, walkGame } } as unknown as WalkView} />)
   expect(screen.queryByTestId('walk-game-roles')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
-  expect(startWalkGame).toHaveBeenCalledWith(walkGame, expect.any(Function))
+  expect(startWalkGame).toHaveBeenCalledWith(walkGame, expect.any(Function), 'v1')
   fireEvent.click(screen.getByRole('button', { name: 'Play Guard' }))
   expect(begin).toHaveBeenCalledWith('guard')
+})
+
+test("the 3D view is told who came in by a guest link, this page's own person too", () => {
+  const updateWalker = jest.fn()
+  const shareWalk = jest.fn(() => nothing)
+  const line = { publishPresence: nothing, meet: () => true, servesMeetings: () => true }
+  const port = { viewer: () => ({ updateWalker, shareWalk }) as unknown as ModelViewer3D, line: () => line, me: () => 'ana' }
+  const walk = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, eyeHeight: 1.6 }
+  const sam = { actor: { id: 'sam', name: 'Sam', kind: 'human' as const }, activity: { kind: 'idle' as const, walk } }
+  new WalkLine(port).heard('c1', sam, true)
+  expect(updateWalker).toHaveBeenLastCalledWith('c1', { id: 'sam', name: 'Sam (guest)', kind: 'human', pose: walk, guest: true })
+  new WalkLine(port).shareWalk(nothing)
+  new WalkLine({ ...port, guest: true }).shareWalk(nothing)
+  expect(shareWalk.mock.calls.map((call: unknown[]) => call[2])).toEqual([undefined, true])
 })
 
 test('nothing is drawn while a drawing covers the model', () => {

@@ -4757,6 +4757,42 @@ export interface PartGripSpec {
   readonly free?: readonly [number, number, number];
   readonly thickness?: Length;
 }
+/** One colour, or an even change from one to another. 0 degrees runs left to right, 90 top to bottom. */
+export type PaintFill = string | { readonly from: string; readonly to: string; readonly angleDeg?: number };
+export interface PaintShapeStyle {
+  readonly fill?: PaintFill; readonly stroke?: string; readonly strokeWidth?: number; readonly opacity?: number;
+  /** Takes away what is under it, so the material's colour shows. */
+  readonly erase?: true;
+}
+/** A mark on a painting, in its pixels: x right, y down from the top left. */
+export type PaintSimpleMark =
+  | (PaintShapeStyle & { readonly kind: "rect"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly radius?: number; readonly turnDeg?: number })
+  /** x, y is its centre. */
+  | (PaintShapeStyle & { readonly kind: "ellipse"; readonly x: number; readonly y: number; readonly rx: number; readonly ry: number; readonly turnDeg?: number })
+  /** points: x, y, x, y, … */
+  | (PaintShapeStyle & { readonly kind: "path"; readonly points: readonly number[]; readonly closed?: boolean; readonly smooth?: boolean })
+  /** x, y is the middle of the line of text. */
+  | { readonly kind: "text"; readonly text: string; readonly x: number; readonly y: number; readonly height: number; readonly fill: string; readonly bold?: boolean; readonly turnDeg?: number; readonly opacity?: number }
+  /** Dots thrown over a box, the same ones every time for the same seed. */
+  | { readonly kind: "speckle"; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly count: number; readonly seed: number; readonly minSize: number; readonly maxSize: number; readonly colors: readonly string[]; readonly opacity?: number }
+  /** A PNG, JPEG or WebP file this project keeps. contentHash is sha384:<hex> or sha512:<hex> of its bytes. */
+  | { readonly kind: "picture"; readonly picture: { readonly fileId: string; readonly contentHash: string }; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly turnDeg?: number; readonly opacity?: number };
+export type PaintMark = PaintSimpleMark
+  /** Its marks again in columns and rows, dx right and dy down each time. */
+  | { readonly kind: "repeat"; readonly marks: readonly PaintSimpleMark[]; readonly dx: number; readonly dy: number; readonly columns: number; readonly rows: number }
+  /** Its marks again count times, turned evenly round x, y. */
+  | { readonly kind: "ring"; readonly marks: readonly PaintSimpleMark[]; readonly x: number; readonly y: number; readonly count: number; readonly sweepDeg?: number };
+/** 8 to 2048 pixels a side. */
+export interface Painting { readonly width: number; readonly height: number; readonly marks: readonly PaintMark[] }
+/** What is drawn on a material. relief is height (#808080 is flat), roughness is black for polished and white for matt, glow is light on black. */
+export interface MaterialPaint { readonly color?: Painting; readonly relief?: Painting; readonly roughness?: Painting; readonly glow?: Painting }
+/** A finish a part type brings with it (\`PartBuilder.material\`, \`parts.paint\`). */
+export interface PartMaterialSpec extends Omit<RenderingProjectMaterialSpec, "id" | "name" | "provenance"> {
+  /** Lower case letters, digits or underscores: "seat". Solids name it as "part.seat". */
+  readonly id: string;
+  /** Its words from the id when left out. */
+  readonly name?: string;
+}
 /** What a person can do with a part while walking (\`PartBuilder.interaction\`). */
 export interface PartInteractionSpec {
   readonly id: string;
@@ -5079,6 +5115,8 @@ export interface GameRoleSpec {
   readonly speedPerSecond?: Measure;
   /** Never played by a person. */
   readonly npc?: boolean;
+  /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
+  readonly many?: number;
   readonly does?: readonly GameActivity[];
 }
 export interface GameItemSpec {
@@ -5087,6 +5125,8 @@ export interface GameItemSpec {
   readonly name?: string;
   /** Where people stand to pick it up. Default: at the part. */
   readonly at?: GameAt;
+  /** While one person carries it, everyone counts as holding it. */
+  readonly team?: boolean;
 }
 export interface GameStepSpec {
   readonly id: string;
@@ -5147,6 +5187,8 @@ export interface GameCounterSpec {
   /** Shown while playing. Default: kept quiet. */
   readonly label?: string;
   readonly start?: number;
+  /** Each person has their own. Default: one for everybody. */
+  readonly each?: boolean;
 }
 /** When any of \`when\` happens and all of \`if\` hold, do each of \`do\` in order. */
 export interface GameRuleSpec {
@@ -5180,6 +5222,8 @@ export interface GameSpec {
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
   readonly counters?: readonly GameCounterSpec[];
+  /** Each person has a score of their own. Default: one score for everybody. */
+  readonly scoreEach?: boolean;
   readonly roles: readonly GameRoleSpec[];
   readonly items?: readonly GameItemSpec[];
   /** When all are done the game is won. */
@@ -5250,8 +5294,10 @@ export interface WalkGameStatus {
   readonly objectives: readonly WalkGameObjectiveStatus[];
   readonly roles: readonly WalkGameRoleReport[];
   readonly penalties: readonly { readonly id: string; readonly label: string; readonly points: number; readonly times: number }[];
-  /** What each person carries, by role. */
+  /** What each person carries, by role. One of several in a role goes by the role and a number. */
   readonly carrying: Readonly<Record<string, string>>;
+  /** Each person's own score and counters, for a game that keeps them apart. \`score\` and \`counters\` are then everyone's together. */
+  readonly each?: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly counters: readonly { readonly id: string; readonly label?: string; readonly value: number }[];
   /** stopped: it kept setting itself off, so it was switched off for the rest of the play. */
   readonly rules: readonly { readonly id: string; readonly fired: number; readonly stopped: boolean }[];
@@ -9390,6 +9436,11 @@ export interface RenderingProjectMaterialSpec {
   readonly displayColorOnly?: true;
   readonly clearcoat?: number; readonly clearcoatRoughness?: number;
   readonly planCutFill?: string | number; readonly planCutHatch?: string; readonly surfaceHatch?: string;
+  readonly paint?: MaterialPaint;
+  /** "repeat": the painting at its real size (tile), again and again. "once": fitted to each side of a body. */
+  readonly fit?: "repeat" | "once";
+  /** With fit "once", only these sides: "front" (+x), "back", "left" (+y), "right", "top", "bottom". */
+  readonly faces?: readonly ("front" | "back" | "left" | "right" | "top" | "bottom")[];
   readonly provenance?: RenderingAssetProvenance;
 }
 /** One layer, exterior (or top) first: an add-on's or a project material, a thickness, and a function. */

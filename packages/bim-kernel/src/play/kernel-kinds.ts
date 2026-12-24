@@ -6,11 +6,12 @@ import { partHostSchema, type PartHost } from "../spatial";
 import type { SiteContextMassing, SiteScatterGroup, SiteScatterInstance } from "../site";
 import type { view3dPropsShape } from "../view3d";
 import type { ViewAtmosphere, ViewSiteContextVisibility } from "../view-atmosphere";
-import type { MaterialDef, MaterialTextureMaps } from "../materials/contract";
+import { partWithoutPictures } from "../materials/part-materials";
 import { layerSetOfEntry, materialDefOfEntry, PROJECT_LAYER_SET_ENTRY_TYPE, PROJECT_MATERIAL_ENTRY_TYPE } from "../materials/project";
 import { usablesOf } from "../use/usable";
 import type { KindPlayFace, PlayContext } from "./face";
 import { playGame } from "./game";
+import { picturesLeft, playMaterial } from "./material";
 import { namedOnly, sentOf, travels, type Decided } from "./named";
 import { playPartType } from "./part-type";
 import { playValues } from "./values";
@@ -22,14 +23,14 @@ type KindOf<K extends Kernel> = Extract<BimElement, { kind: K }>;
 function play<K extends Kernel>(
   kind: K,
   fields: readonly Exclude<keyof KindOf<K>, "values" | "version" | "provenance">[],
-  rest: { readonly blank?: Partial<KindOf<K>>; readonly shape?: (el: KindOf<K>, ctx: PlayContext) => Partial<KindOf<K>> | null; readonly picturesLeft?: (el: KindOf<K>) => number } = {},
+  rest: { readonly blank?: Partial<KindOf<K>>; readonly shape?: (el: KindOf<K>, ctx: PlayContext) => Partial<KindOf<K>> | null; readonly picturesLeft?: (el: KindOf<K>, ctx: Pick<PlayContext, "usesType">) => number } = {},
 ): readonly [K, KindPlayFace] {
   const { blank, shape, picturesLeft } = rest;
   return [kind, {
     fields: fields as readonly string[],
     ...(blank ? { blank: blank as Readonly<Record<string, unknown>> } : {}),
     ...(shape ? { shape: (el, ctx) => (el.kind === kind ? (shape(el as KindOf<K>, ctx) as Readonly<Record<string, unknown>> | null) : null) } : {}),
-    ...(picturesLeft ? { picturesLeft: (el) => (el.kind === kind ? picturesLeft(el as KindOf<K>) : 0) } : {}),
+    ...(picturesLeft ? { picturesLeft: (el, ctx) => (el.kind === kind ? picturesLeft(el as KindOf<K>, ctx) : 0) } : {}),
   }];
 }
 
@@ -106,37 +107,7 @@ const SECTION_NAME = /(?<=^|\s)(?=\S*\d)[A-Za-z0-9.\/×-]+(?=\s|$)/;
 const markShown = (el: BimElement & { readonly mark?: string }, ctx: PlayContext): { mark?: string } =>
   (el.mark === undefined ? {} : { mark: el.mark && usablesOf(ctx.elements, el.id).length > 0 ? el.mark : "" });
 
-/** The light takes a material for glass by one of these words in its name. */
-const GLASS = /\b(?:glass|glazing|storefront|curtain)\b/i;
-
-/** How a finish looks and how light meets it. Who makes it, what it weighs, how it is drawn on sheets and what it does for heat stay behind. */
-const MATERIAL: Decided<MaterialDef> = {
-  id: true, name: false, category: false, color: true, roughness: true, metalness: true, opacity: true, pattern: true, ripples: true, supportsPlacement: true,
-  planCutFill: false, planCutHatch: false, surfaceHatch: false, thermalConductivityWPerMK: false, densityKgPerM3: false, specificHeatJPerKgK: false,
-  shgc: true, reflectance: true, displayColorOnly: true, visibleTransmittance: true, solarReflectance: false, thermalEmittance: false,
-  clearcoat: true, clearcoatRoughness: true, ior: true, transmission: true, sheen: true, sheenColor: true, emissive: true, emissiveIntensity: true,
-  planarReflection: true, planarReflectionOpacity: true, textures: false,
-};
-/** Each picture on a finish, and whether it can go at all: see `travels`. */
-const PICTURES = ["albedo", "normal", "roughness", "ao", "metalness", "emissive", "bump"] as const satisfies readonly (keyof MaterialTextureMaps)[];
-const TEXTURES: Decided<MaterialTextureMaps> = {
-  albedo: false, normal: false, roughness: false, ao: false, metalness: false, emissive: false, bump: false, tileWidthMm: true, tileHeightMm: true, rotationDeg: true, normalScale: true,
-};
 const LAYER: Decided<MaterialLayer> = { materialId: true, thicknessMm: true, function: true, studSpace: true };
-
-function playTextures(from: MaterialTextureMaps): MaterialTextureMaps {
-  const pictures = PICTURES.flatMap((key) => (from[key] !== undefined && travels(from[key]) ? [[key, from[key]] as const] : []));
-  return { ...sentOf(from, TEXTURES), ...Object.fromEntries(pictures) };
-}
-
-/** Pictures of a stored finish that a guest does without, read as they are stored: one the reader doesn't take is still one the host may see somewhere. */
-function picturesLeft(entry: object): number {
-  const textures = "textures" in entry && typeof entry.textures === "object" ? entry.textures : null;
-  return PICTURES.filter((key) => {
-    const uri: unknown = textures && Reflect.get(textures, key);
-    return typeof uri === "string" && !travels(uri);
-  }).length;
-}
 
 /** The project's own finishes, as they look. Every other catalog record stays behind. */
 function playCatalog(stored: object): Readonly<Record<string, unknown>> | null {
@@ -146,7 +117,7 @@ function playCatalog(stored: object): Readonly<Record<string, unknown>> | null {
     return set && { type: entry.type, id: set.id, name: "Layers", layers: set.layers.map((layer) => sentOf(layer, LAYER)) };
   }
   const def = entry.type === PROJECT_MATERIAL_ENTRY_TYPE ? materialDefOfEntry(entry) : null;
-  return def && { type: entry.type, ...sentOf(def, MATERIAL), ...(def.textures ? { textures: playTextures(def.textures) } : {}), name: GLASS.exec(def.name)?.[0] ?? "Material" };
+  return def && { type: entry.type, ...playMaterial(def) };
 }
 
 /** What stands around the building, as shapes. */
@@ -187,7 +158,8 @@ export const KERNEL_PLAY: Readonly<Partial<Record<Kernel, KindPlayFace | false>>
         return { ...markShown(part, ctx), values: playValues(part.values, own), ...(host && !("linkedModelId" in host) ? { host: playHost(host) } : {}) };
       },
     }),
-    play("part_type", [], { shape: (type, ctx) => (ctx.usesType(type.id) ? { definition: playPartType(type.definition, ctx.viewWords).definition } : null) }),
+    play("part_type", [], { shape: (type, ctx) => (ctx.usesType(type.id) ? { definition: playPartType(type.definition, ctx.viewWords).definition } : null),
+      picturesLeft: (type, ctx) => (ctx.usesType(type.id) ? partWithoutPictures(type.definition).pictures : 0) }),
     play("element_type", ["forKinds", "size"], { shape: (type) => ({ name: type.id }) }),
     play("mep_system", ["systemKind", "domain"], {
       blank: { name: "" },

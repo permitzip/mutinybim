@@ -139,6 +139,88 @@ test("only a walk goes in a guest's position, under the name and id the server g
   expect(a.heard).toEqual([{ type: "left", connectionId: "g" }]);
 });
 
+test("a guest runs a round of a game only while no member is in the walk, and can always ask", async () => {
+  const { hub, a } = await start();
+  const g = await guest(hub, "g");
+  const h = await guest(hub, "h");
+  const ask = { id: "game", said: "may I play" };
+  const run = (said: string) => ({ id: "game", runs: true, said });
+  /** What the last one heard of the round. */
+  const round = (one: typeof a) => { const activity = one.of("presence").at(-1)?.presence.activity; return activity?.kind === "idle" ? activity.walk?.round : undefined; };
+  await h.say(walking(claimed));
+  await g.say(walking(claimed, { round: { ...run("one"), more: "and a thing nobody asked for" } }));
+  expect(round(h)).toEqual(run("one"));
+  // A member who comes in hears how it stands, and takes it over.
+  await a.say(walking(avery));
+  await g.say(walking(claimed, { round: run("two") }));
+  expect(round(a)).toEqual(run("two"));
+  await a.say(walking(avery, { round: run("mine now") }));
+  expect([round(g), round(h)]).toEqual([run("mine now"), run("mine now")]);
+  await g.say(walking(claimed, { round: run("no, mine") }));
+  expect([round(a), a.of("presence").at(-1)?.connectionId]).toEqual([undefined, "g"]);
+  await g.say(walking(claimed, { round: ask }));
+  expect(round(a)).toEqual(ask);
+  // Their page says nothing of the round for a while, or lets go of it. They are still there, so it stays a member's.
+  const clock = jest.spyOn(Date, "now");
+  const now = Date.now();
+  clock.mockImplementation(() => now + 2000);
+  await g.say(walking(claimed, { round: ask }));
+  await g.say(walking(claimed, { round: run("now, then") }));
+  expect(round(a)).toBeUndefined();
+  await a.say(walking(avery, { round: { id: "game", said: "on" } }));
+  await g.say(walking(claimed, { round: run("now, then") }));
+  expect(round(a)).toBeUndefined();
+  // Not heard from at all for so long that nobody draws them.
+  clock.mockImplementation(() => now + 7000);
+  await g.say(walking(claimed, { round: run("four") }));
+  expect(round(h)).toEqual(run("four"));
+  await a.say(walking(avery, { round: run("back") }));
+  expect(round(h)).toEqual(run("back"));
+  await a.say(idle(avery));
+  await g.say(walking(claimed, { round: run("three") }));
+  expect(round(h)).toEqual(run("three"));
+  clock.mockRestore();
+});
+
+test.each<[string, (hub: SyncHub, conn: ReturnType<typeof connect>["conn"]) => void | Promise<void>]>([
+  ["leaves", (hub, conn) => hub.leave(conn)],
+  ["is removed", (hub) => hub.putOut("g", "removed")],
+  ["is out because the link ended", async (hub) => { hub.closeToGuests("ended"); await hub.openToGuests(link); }],
+])("the round a guest ran is free as soon as that guest %s", async (_how, out) => {
+  const { hub } = await start();
+  const g = await guest(hub, "g");
+  const round = { id: "game", runs: true, said: "mine" };
+  // Not a moment passes, so it is not because they went quiet.
+  const now = Date.now();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    await g.say(walking(claimed, { round }));
+    await out(hub, g.conn);
+    const [h, w] = [await guest(hub, "h"), await guest(hub, "w")];
+    await w.say(walking(claimed));
+    await h.say(walking(claimed, { round }));
+    const activity = w.of("presence").at(-1)?.presence.activity;
+    expect(activity?.kind === "idle" && activity.walk?.round).toEqual(round);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("what a guest says of a round is counted, and too much of it isn't passed on", async () => {
+  const { hub } = await start();
+  const [g, h] = [await guest(hub, "g"), await guest(hub, "h")];
+  await h.say(walking(claimed));
+  h.forget();
+  const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    for (let i = 0; i < 6; i += 1) await g.say(walking(claimed, { round: { id: "game", runs: true, said: "x".repeat(32 * 1024) } }));
+  } finally {
+    clock.mockRestore();
+  }
+  const rounds = h.of("presence").map(({ presence: { activity } }) => activity.kind === "idle" && activity.walk?.round !== undefined);
+  expect(rounds).toEqual([true, true, true, false, false, false]);
+});
+
 test("a guest sees people in the walk and the meeting, never who is only looking, an account's id or an email address", async () => {
   const { hub, a } = await start();
   const b = await member(hub, jordan, "b", "jordan@example.com");

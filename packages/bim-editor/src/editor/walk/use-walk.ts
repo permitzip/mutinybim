@@ -4,7 +4,7 @@ import type { ViewElement } from '@permitzip/bim-kernel'
 import { useMeet, type Meet, type MeetInput } from '../meet/use-meet'
 
 /** The saved view people walk: how they move and what there is to play. */
-export type WalkView = Pick<ViewElement, 'id' | 'props'>
+export type WalkView = Pick<ViewElement, 'id' | 'viewType' | 'props'>
 
 export interface WalkInput extends Omit<MeetInput, 'walking' | 'goWalk'> {
   readonly viewer: ModelViewer3D | null
