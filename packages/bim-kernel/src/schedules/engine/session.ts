@@ -84,7 +84,7 @@ const COUNTED_AT_TARGET: Readonly<Record<string, string>> = {
 };
 
 /** Element kinds that carry the network a `connections` dependency walks. */
-const NETWORK_KINDS: ReadonlySet<ElementKind> = new Set<ElementKind>(["run_segment", "run_fitting", "riser_segment", "service_link", "mep_system", "load_point"]);
+export const NETWORK_KINDS: ReadonlySet<ElementKind> = new Set<ElementKind>(["run_segment", "run_fitting", "riser_segment", "service_link", "mep_system", "load_point"]);
 
 const COLLATOR = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
