@@ -168,7 +168,8 @@ function colorToHex(color: Color | undefined | null): string | undefined {
 function cleanMText(raw: string): string {
   return raw
     // A backslash before a brace or another backslash prints that character. Any other brace only groups formatting.
-    .replace(/\\([\\{}])|\\P|\\~|\\[A-Za-z][^;]*;|[{}]/gi, (code, printed?: string) => printed ?? (/^\\[P~]$/i.test(code) ? " " : ""))
+    // \P starts a new line, and \L, \O and \K with their small letters turn a line under, over or through the words on and off. Every other code runs to its semicolon.
+    .replace(/\\([\\{}])|\\[PLlOoKk~]|\\[A-Za-z][^;]*;|[{}]/g, (code, printed?: string) => printed ?? (code === "\\P" || code === "\\~" ? " " : ""))
     .replace(/%%c/gi, "Ø")
     .replace(/%%d/gi, "°")
     .replace(/%%p/gi, "±")

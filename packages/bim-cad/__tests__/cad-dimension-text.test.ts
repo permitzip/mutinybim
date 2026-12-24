@@ -1,7 +1,7 @@
 /** @jest-environment node */
 /** A dimension's text lands in CAD where it prints: centred on its anchor, moved by hand, and hiding what is behind it when it is masked. */
 import { asElementId, asRevision, buildViewScene, DEFAULT_SETTINGS, executeCommand, paperTextWidth, withUpgradePolicy, type Command, type ModelState, type Primitive } from "@permitzip/bim-kernel";
-import { DwgReader, DxfReader, MText, TextEntity } from "@node-projects/acad-ts";
+import { ACadVersion, CadDocument, DwgReader, DxfReader, DxfWriter, MText, TextEntity, XYZ } from "@node-projects/acad-ts";
 import { exportDwg, exportDxf, parseCadFile } from "../src";
 
 const STAMP = "2026-12-24T12:00:00.000Z";
@@ -67,4 +67,19 @@ it.each(["dxf", "dwg"] as const)("a masked number linked back in from %s keeps i
   expect(linked).toHaveLength(1);
   expect(linked[0]!.x).toBeCloseTo(frame.modelCenter.x + (number.at.x - paperTextWidth(number.text, number.size) / 2 - frame.center.x) * frame.scale, 1);
   expect(linked[0]!.y).toBeCloseTo(frame.modelCenter.y - (number.at.y - frame.center.y) * frame.scale, 1);
+});
+
+it.each([
+  ["\\pxqc;GRID PLAN", "GRID PLAN"],
+  ["{\\fArial|b0|i0;\\pi0,l0;GRID\\PPLAN}", "GRID PLAN"],
+  ["\\H0.7x;\\LGRID PLAN\\l; NTS", "GRID PLAN; NTS"],
+])("a linked file's MTEXT %s reads as its words alone", (value, words) => {
+  const doc = new CadDocument(ACadVersion.AC1032);
+  const label = new MText(value);
+  label.insertPoint = new XYZ(10, 20, 0);
+  label.height = 3;
+  doc.entities!.add(label);
+  const chunks: string[] = [];
+  DxfWriter.writeToStream({ write: (chunk: string) => chunks.push(chunk) }, doc);
+  expect(parseCadFile(new TextEncoder().encode(chunks.join("")), { format: "dxf" }).vectors.texts?.map((t) => t.text)).toEqual([words]);
 });
