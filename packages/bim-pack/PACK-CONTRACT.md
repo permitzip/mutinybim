@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.26.0
+# MutinyBIM pack contract, version 1.27.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -1221,7 +1221,13 @@ own words. Every name is trade-neutral.
 - 1.25.0 (Dec 23 2026), additive: `PackParameter.yieldsTo` names the parameter used in place of this
   one while the same record has a value for it. `set_element_values` then refuses to set this one
   until the other is cleared, since it would change nothing. Optional; no model record changes.
-- 1.26.0 (Dec 23 2026), additive: the structural edition catalogue on `@permitzip/bim-pack/runtime`.
+- 1.26.0 (Dec 23 2026), additive: `kernel.part_behavior` (`PART_BEHAVIOR_POINT`) says what a part
+  type does while people walk through the model: one row per kind, with a schema that reads it and
+  checks on what the part can do. Being driven and being worn are the built-in kinds. A part type
+  stores its own in `behaviors`, written only to peers advertising `parts:behaviors_1`; a new kind
+  needs no new feature, and a reader keeps a kind whose add-on isn't on. `behaviorReader` reads
+  one kind back. A script writes one with `PartBuilder.behavior`.
+- 1.27.0 (Dec 24 2026), additive: the structural edition catalogue on `@permitzip/bim-pack/runtime`.
   `resolveStructuralEdition(family, record)` turns a confirmed Code of Record into one edition, or a
   reason (no confirmed record, another instrument, an edition outside the catalogue, no source).
   `requireStructuralRule(resolved, rule, implemented)` lets a calc run a rule only for an edition it
@@ -1240,6 +1246,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.26.0: what a part does while people walk.
 - 1.25.0: a parameter that another one is used in place of.
 - 1.24.0: a space's people beside its use's table count, with the reason for a difference.
 - 1.22.0: how a class of framed host sets out its uprights and rails.
