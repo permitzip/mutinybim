@@ -107,7 +107,7 @@ import { executeTextNoteCommand, isTextNoteCommand, textNoteCommandSchemas } fro
 import { DOCUMENT_FIELDS, documentFieldValue, propValue } from "../document-fields";
 import { BOX_EDGE_ANCHORS, dimensionPointRange, dimSpecSchema, tagSpecNeedsMaskLeaderPeers, tagSpecSchema, tagStyleCategoryOf, type DimSpec, type TagSpec } from "../annotation/annotations";
 import { DRAFTING_COMPONENT_OPTIONS_FEATURE, componentFormOf, componentOptionProblems } from "../annotation/component-forms";
-import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
+import { DRAFTING_CAD_STANDARDS_FEATURE, DRAFTING_CALLOUTS_FEATURE, DRAFTING_LINE_COLOUR_FEATURE, DRAFTING_CATEGORIES, battSpecSchema, componentPlacementSchema, detailComponent, detailPointRange, lineStyleSchema, regionFillNeedsCadStandards, regionFillSchema } from "../annotation/detailing";
 import { carryOrganization, organizationOf, viewOrganizationProblem } from "../organization/model";
 import { carryClassIndexes } from "../registry/recognition";
 import { carryRevision } from "../revision-carry";
@@ -1725,7 +1725,7 @@ function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id"
 }
 
 /** What a detailing shape needs besides its points: a known component for components and repeats, a thickness for batts. */
-function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string, units: UnitSystem): void {
+function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill" | "lineStyle">, itemId: string, units: UnitSystem): void {
   if (shape === "component" || shape === "repeat") {
     if (!fields.component) fail(`A ${shape === "repeat" ? "repeating detail" : "detail component"} needs a component.`, [itemId]);
     if (!detailComponent(fields.component.symbolId)) fail(`There is no detail component "${fields.component.symbolId}". List detail components first.`, [itemId], "element_not_found");
@@ -1737,6 +1737,9 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   }
   if (shape === "batt" && !fields.batt) fail("Insulation needs its thickness.", [itemId]);
   if (fields.fill && shape !== "region") fail("Only a region takes a fill.", [itemId]);
+  if (fields.lineStyle?.colour && !peerReads(DRAFTING_LINE_COLOUR_FEATURE)) {
+    fail("Line colours can't be saved yet: the model server this model is open on is an older version. Leave the colour off, or try again once it is updated.", [itemId]);
+  }
   if (fields.fill && regionFillNeedsCadStandards(fields.fill) && !peerReads(DRAFTING_CAD_STANDARDS_FEATURE)) {
     fail("Halftone/screened region hatches and extended hatch patterns can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [itemId]);
   }
