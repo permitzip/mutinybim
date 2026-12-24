@@ -71,7 +71,7 @@ function overhead(hardware = boxes(HARDWARE), values: Record<string, string | nu
     { type: "create_element_type", typeId: "ohd", name: "Overhead door", classId: "arch.sectional_door", forKinds: ["opening"], values: { "architecture.sectional_section_count": 4 } },
     ...sectionalDoorCommands({ type: "create_hosted", elementId: "d", kind: "opening", openingType: "door", hostId: "w", s: 3000, side: 1, typeId: "ohd", mark: "OH", size: { widthMm: 2400, heightMm: 2100 } }),
     { type: "place_part", partId: "hw", typeId: "hw-type", partType: hardware, levelId: "L1", position: { x: 3000, y: 100 }, mark: "HW", host: { kind: "wall_face", elementId: "w", stationMm: 3000, side: 1 } },
-    ...(Object.keys(values).length > 0 ? [{ type: "set_element_values", elementIds: ["hw"], values } as Command] : []),
+    ...(Object.keys(values).length > 0 ? [{ type: "set_element_values", elementIds: ["hw"], values } satisfies Command] : []),
   ]);
 }
 
@@ -169,7 +169,7 @@ it("goes with the door it is put on and no other, unless it names one", () => {
 });
 
 it("goes with the door on its own floor when it stands on no wall, and not with the one below it", () => {
-  const loose = { ...boxes(HARDWARE), hosting: "none" } as PartTypeDefinition;
+  const { hosting: _wall, ...loose } = boxes(HARDWARE);
   const model = run(overhead(), [
     { type: "create_level", levelId: "L2", name: "Level 2", elevationMm: 4000 },
     ...["L1", "L2"].map((levelId): Command => ({ type: "place_part", partId: `loose-${levelId}`, typeId: "loose", partType: loose, levelId, position: { x: 3000, y: 100 } })),
@@ -196,8 +196,8 @@ it("rides on a scripted part's own moving body, however either is turned", () =>
   const { hosting: _wall, ...sign } = boxes({ plate: [-50, 0, 0, 50, 10, 100] }, riding([{ piece: body }]));
   const model = run(EMPTY, [
     { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
-    { type: "place_part", partId: "carrier", typeId: "c-type", partType: leaves, levelId: "L1", position: { x: 1000, y: 500 }, rotationDeg: 30, mark: "C" } as Command,
-    { type: "place_part", partId: "sign", typeId: "s-type", partType: sign, levelId: "L1", position: { x: 1100, y: 700 }, rotationDeg: 75, mark: "S" } as Command,
+    { type: "place_part", partId: "carrier", typeId: "c-type", partType: leaves, levelId: "L1", position: { x: 1000, y: 500 }, rotationDeg: 30, mark: "C" },
+    { type: "place_part", partId: "sign", typeId: "s-type", partType: sign, levelId: "L1", position: { x: 1100, y: 700 }, rotationDeg: 75, mark: "S" },
     { type: "set_element_values", elementIds: ["sign"], values: { "use.rides_on": "carrier" } },
   ]);
   const partOf = (id: string) => { const el = model.elements[asElementId(id)]; if (el?.kind !== "part") throw new Error(id); return el; };

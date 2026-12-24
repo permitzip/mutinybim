@@ -835,7 +835,7 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
     const now = dimension3d(model as ModelState, view, item);
     return now ? [now.valueMm] : [];
   }
-  const { points } = dimensionPoints(model, view, item);
+  const { points, orphaned } = dimensionPoints(model, view, item);
   const [p0, p1, p2] = points;
   if (!p0 || !p1) return [];
   switch (spec.kind) {
@@ -882,8 +882,14 @@ export function dimensionValues(model: Pick<ModelState, "elements">, view: ViewE
       if (sample) return [sample.elevationMm];
       return z !== undefined ? [z] : [];
     }
-    case "spot_coordinate":
-      return [p0.x, p0.y];
+    case "spot_coordinate": {
+      if (view?.viewType !== "section" && view?.viewType !== "elevation" && view?.viewType !== "detail") return [p0.x, p0.y];
+      // Only a plan's points are places on the ground: elsewhere, where the element it is tied to stands.
+      // Off that element (a cut moved past its room), the arrow is only where it last pointed.
+      const ref = spec.refs?.[0];
+      const at = ref && !orphaned.includes(0) ? modelAnchor(model, ref) : null;
+      return at ? [at.x, at.y] : [];
+    }
   }
 }
 
@@ -915,7 +921,7 @@ export function dimensionLabels(model: Pick<ModelState, "elements"> & { readonly
     }
     case "spot_coordinate": {
       const [x, y] = values;
-      if (x === undefined || y === undefined) return [];
+      if (x === undefined || y === undefined) return [dimText(spec, "N ?"), dimText(spec, "E ?")];
       const shared = modelToShared(siteOf(model), { x, y, z: 0 });
       return [dimText(spec, `N ${formatSharedFt(shared.northSouth)}`), dimText(spec, `E ${formatSharedFt(shared.eastWest)}`)];
     }

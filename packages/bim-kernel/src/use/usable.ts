@@ -1,6 +1,7 @@
 import { elementsOfKind } from "../store";
 import { defineExtensionPoint } from "../packs/contract";
 import { activePackSet } from "../packs/scope";
+import type { PackSet } from "../packs/set";
 import { withElementReads, type UnchangedIn } from "../elements/reads";
 import type { PartInteraction } from "../part-model/interactions";
 import { driveOf, DRIVE_USE_ID } from "../part-model/drive";
@@ -161,17 +162,21 @@ interface Entry {
 export class UsableIndex {
   private entries = new Map<string, Entry>();
   private elements: Elements | null = null;
+  private packs: PackSet | null = null;
   private rows: readonly UsableSourceRow[] = [];
-  private riders: Map<string, readonly string[]> | null = null;
+  private riders: Map<string, string[]> | null = null;
   private types = new WeakMap<BimElement, readonly Usable[]>();
   /** How many elements the last `read` had to ask about. */
   asked = 0;
 
+  /** Read with the model's add-ons in force: switching one on or off asks again. */
   read(elements: Elements): void {
-    if (elements === this.elements) return;
+    const packs = activePackSet();
+    if (elements === this.elements && packs === this.packs) return;
     this.asked = 0;
-    const rows = sourceRows();
-    if (rows !== this.rows) {
+    const rows = packs.items(USABLE_SOURCE_POINT);
+    this.packs = packs;
+    if (rows.length !== this.rows.length || rows.some((row, i) => row !== this.rows[i])) {
       this.rows = rows;
       this.entries = new Map();
       this.types = new WeakMap();
@@ -212,7 +217,12 @@ export class UsableIndex {
   ridersOf(id: string): readonly string[] {
     if (!this.riders) {
       this.riders = new Map();
-      for (const [rider, { on }] of this.entries) if (on !== undefined) this.riders.set(on, [...(this.riders.get(on) ?? []), rider]);
+      for (const [rider, { on }] of this.entries) {
+        if (on === undefined) continue;
+        const listed = this.riders.get(on);
+        if (listed) listed.push(rider);
+        else this.riders.set(on, [rider]);
+      }
     }
     return this.riders.get(id) ?? [];
   }
