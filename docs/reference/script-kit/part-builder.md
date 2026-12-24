@@ -38,7 +38,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`PartBuilder.connectorAt`](#partbuilderconnectorat): Place a connector at a local point (x forward, y left, z up).
 - [`PartBuilder.instanceParam`](#partbuilderinstanceparam): Declare a value per placement.
 - [`PartBuilder.terminalParams`](#partbuilderterminalparams): Give a drawn air terminal (a grille, register, diffuser, wall cap) the instance parameters the built-in terminals have: `airflow` (CFM, default from `{ airflow }`, 0 to 20,000) and `room` (text).
-- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`.
+- [`PartBuilder.hvacRatings`](#partbuilderhvacratings): Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `heatingOutdoorAirCfm` (when heating has an outdoor airflow of its own), `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`.
 - [`PartBuilder.coolingCapacityTables`](#partbuildercoolingcapacitytables): Put a packaged unit's published cooling capacity on its type: `{ basis: "gross" | "net", source, stages }`, one stage per compressor stage, lowest first, each `{ airflowCfm, rows, indoorFanW?, extrapolateMissing?, subcooling?, hotGasReheat? }`.
 - [`PartBuilder.coolingTableReport`](#partbuildercoolingtablereport): What in the unit's published cooling tables isn't the maker's own, after `coolingCapacityTables`. `tables` counts each table's cells: `published`, `impossible` (wet bulb above dry bulb), `corrected` (the maker's dry bulb correction), and lists every `extrapolated` estimate. `notes` says it in words and names two airflows with the same capacity in every row.
 - [`PartBuilder.energyCodeData`](#partbuilderenergycodedata): Puts a unit's options, fans, dampers and controls on its type for `mechanical.energyCodeCheck` and the check rule `energy-code-option-missing`: equipment class, IEER, COP at 17 °F, zones served, economizer with its high limit, relief and fault detection, demand control ventilation, energy recovery ratio, damper type and leakage, fan motor and brake horsepower, fan volume control and low speed, automatic start, setback, strip heat lockout, and `exceptions` claimed, as the project's code lists them.
@@ -232,7 +232,7 @@ export default defineScript({
 
 ## PartBuilder.drive
 
-Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. One person at a time drives it, and everyone else in the walk sees it move with them in the seat. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
 
 ```ts
 drive(spec: PartDriveSpec): PartBuilder
@@ -1297,7 +1297,7 @@ export default defineScript({
 
 ## PartBuilder.hvacRatings
 
-Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess.
+Put an HVAC unit's product data on its type, for the energy export: `heating` (`heat_pump`, `electric_resistance`, `gas`, `hot_water` or `none`; required), and any of `coolingBtuh`, `heatingBtuh` (net, AHRI), `supplementalHeatKw`, `airflowCfm`, `outdoorAirCfm`, `heatingOutdoorAirCfm` (when heating has an outdoor airflow of its own), `seer2`, `eer2`, `hspf2`, `eer`, `cop47`, `afue`, `economizer`, `economizerHighLimitF`, `economizerHighLimitBtuLb`. Set `economizer: true` for an installed air-side economizer. Limits alone do not enable one. It compares outdoor and return dry bulb and closes to minimum above either cutoff (°F or ASHRAE Btu/lb at a 0 °F datum). An `economizer_high_limit_f` or `economizer_high_limit_btu_lb` parameter on the outdoor air damper section wins. With neither stated, the export compares outdoor and return dry bulb only and warns that humid air is not limited. `thermal.compileEpJson` hard-sizes what is stated (net to gross with fan heat; SEER2/EER2/HSPF2 to COP by ASHRAE 90.1 App. G) and autosizes the rest, saying which per unit; it picks a PTHP or a PTAC by `heating`, and leaves a unit with no stated heating out rather than guess. `heatingOutdoorAirCfm` is the heating outdoor airflow of a PTHP or PTAC. An air loop and a fan coil have one minimum in EnergyPlus, so there it is left out and a warning says so.
 
 ```ts
 hvacRatings(ratings: HvacRatings): PartBuilder
@@ -1330,8 +1330,11 @@ Topics: hvac ratings, product data, heating type, heat pump, electric resistance
  * with no stated heating is left out and reported (`unmapped: heating type
  * unknown`), never guessed.
  *
- * AHU-1's control zone: no thermostat or design loads here, so the zone with
- * the largest floor area (Living). The row says so.
+ * AHU-1's control zone is Bedroom: a room temperature sensor there is linked to
+ * the unit with `controls.link`. Living is larger and has a thermostat, but
+ * that one runs a radiant panel. With nothing linked, a lone unlinked
+ * thermostat decides, then the largest design cooling load, then the largest
+ * floor area. The row says which.
  *
  * The roof takes a type of its own: `create_element_type` with
  * `forKinds: ["architecture.roof"]`, then `building.roof(..., { typeId })`.
@@ -1341,7 +1344,7 @@ Topics: hvac ratings, product data, heating type, heat pump, electric resistance
  *
  * Run it: `npm run example -- hvac-zone-map`.
  */
-import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+import { building, controls, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -1410,6 +1413,20 @@ export default defineScript({
     const run = routes.along(ctx, { id: "ahu1-sa", level, domain: "duct", size: routes.round(inch(10)), system: { id: "ahu1-supply", kind: "supply_air", name: "AHU-1 supply" }, height: ft(9.5), from: ahu1.connector("sa"), points: [at(24, 12), at(1.5, 12)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: run.segment(3) });
 
+    // A temperature sensor in the bedroom runs AHU-1. The living room's thermostat runs a radiant panel, not AHU-1.
+    const box = (typeId: string, name: string, size: number, sections: { id: string; name: string; role: string; params?: Record<string, string> }[]) => {
+      const part = parts.part(name, { type: "Wall", category: "mechanical_equipment", assembly: { sections } });
+      part.box({ length: inch(size), width: inch(2), height: inch(size) });
+      ctx.edit({ type: "save_part_types", label: name, types: [{ typeId, definition: part.build() }] });
+      return typeId;
+    };
+    const reads = { sensor_kind: "temperature" };
+    const sensor = equipment.place(ctx, { level, type: box("example.room-sensor", "Room sensor", 4, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(30, 10), height: ft(4), mark: "TS-1" });
+    const stat = equipment.place(ctx, { level, type: box("example.thermostat", "Thermostat", 5, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(2, 10), height: ft(4), mark: "T-1" });
+    const panel = equipment.place(ctx, { level, type: box("example.radiant-panel", "Electric radiant panel", 24, [{ id: "element", name: "Element", role: "heating_coil", params: { medium: "electric" } }]), at: at(9, 1), height: ft(1), mark: "ERP-1" });
+    controls.link(ctx, { controller: ahu1, devices: [sensor], description: "Bedroom temperature" });
+    controls.link(ctx, { controller: stat, devices: [panel], description: "Radiant panel" });
+
     // 4. Compile and check the object graph: this apartment's three units (a model can hold others).
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto" });
     const mine = [ahu1.id, ptac1.id, vpak1.id];
@@ -1425,6 +1442,7 @@ export default defineScript({
     check(ahuRow?.systemObject === "AirLoopHVAC:UnitarySystem" && [...ahuRow.zoneNames].sort().join() === [zoneOf(living), zoneOf(bedroom)].sort().join(), "AHU-1 is one unitary system serving 101 and 102");
     check(ahuRow?.terminals?.length === 2 && count("AirLoopHVAC") === 1 && count("AirLoopHVAC:UnitarySystem") === 1, "one air loop, one unitary system, a terminal in each room");
     check(count("Fan:OnOff") === 1 && count("AirTerminal:SingleDuct:ConstantVolume:NoReheat") === 2, "one supply fan and two terminals on the loop");
+    check(ahuRow?.controlZone === zoneOf(bedroom), "the bedroom's sensor runs AHU-1");
     check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
     check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
     check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
@@ -1437,6 +1455,7 @@ export default defineScript({
         zones: u.zoneNames,
         controlZone: u.controlZone,
         controlZoneBasis: u.controlZoneBasis,
+        controlZoneDetail: u.controlZoneDetail,
         heating: u.heating?.type,
         capacity: u.sizing?.coolingCapacity?.source,
         airflow: u.sizing?.airflow.source,
@@ -1444,7 +1463,7 @@ export default defineScript({
         terminals: u.terminals?.map((t) => `${t.zoneName}: ${t.airflow.detail}`),
       })),
     );
-    ctx.label("AHU-1 one air loop for 101 and 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
+    ctx.label("AHU-1 one air loop for 101 and 102, run by the sensor in 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
   },
 });
 ```

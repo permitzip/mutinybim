@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAX_WALK_STATES, type WalkInteraction, type WalkState } from "@permitzip/bim-sync";
+import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkState } from "@permitzip/bim-sync";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
@@ -45,6 +45,22 @@ function nameTag(name: string, accent: THREE.Color) {
   return { sprite: tag, aspect: canvas.width / canvas.height };
 }
 
+/** Who sent something: which connection, and the name people know them by. */
+export interface WalkSender {
+  readonly connection: string;
+  readonly name: string;
+}
+
+/** Parts driven in a shared walk (walk-play.ts): what this walker says of theirs, and what others do. */
+export interface SharedDriving {
+  /** The part this walker drives, or drove last. The same until they drive again. */
+  said(): WalkState | undefined;
+  /** They stopped walking or went quiet: what they drove stays where it is. */
+  left(connection: string): void;
+  /** Where the eyes of someone at the wheel are, and the height of the top of what they drive, as it is drawn. */
+  seatOf(connection: string): { readonly eyes: THREE.Vector3; readonly topM: number } | null;
+}
+
 /** A type that couldn't be drawn yet (its shapes are still loading) is tried again this often. */
 const DRESS_AGAIN_SECONDS = 1;
 
@@ -72,6 +88,10 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   let eye = person.pose.eyeHeight;
   let elapsed = Infinity;
   let hold = 0;
+  let seated = false;
+  // How far they still are from the seat they are getting onto.
+  const aside = new THREE.Vector3();
+  const seat = new THREE.Vector3();
   return {
     target: person.pose,
     seen: now,
@@ -80,7 +100,7 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       elapsed = 0;
       hold = kind === "door" ? .60 : .32;
     },
-    step(dt: number, camera: THREE.Camera) {
+    step(dt: number, camera: THREE.Camera, driver: ReturnType<SharedDriving["seatOf"]> = null) {
       const p = this.target;
       sinceDressed += dt;
       const wanted = wardrobe?.wearable(p.avatar) ?? null;
@@ -92,10 +112,19 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
         root.add(figure.root);
       }
       const alpha = 1 - Math.exp(-16 * dt);
-      const gap = root.position.distanceTo(p);
-      const snap = gap > 4;
-      const stride = snap ? 0 : Math.hypot(p.x - root.position.x, p.z - root.position.z) * alpha;
-      root.position.lerp(p, snap ? 1 : alpha);
+      let stride = 0;
+      if (driver) {
+        // They ride with the part as it is drawn, so neither slides about on the other.
+        seat.set(driver.eyes.x, driver.eyes.y - eye, driver.eyes.z);
+        if (!seated) aside.subVectors(root.position, seat);
+        if (aside.length() > 4) aside.set(0, 0, 0);
+        root.position.addVectors(seat, aside.multiplyScalar(1 - alpha));
+      } else {
+        const snap = root.position.distanceTo(p) > 4;
+        if (!snap) stride = Math.hypot(p.x - root.position.x, p.z - root.position.z) * alpha;
+        root.position.lerp(p, snap ? 1 : alpha);
+      }
+      seated = driver !== null;
       const turn = p.yaw - root.rotation.y;
       root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * alpha;
       pitch += (p.pitch - pitch) * alpha;
@@ -105,13 +134,14 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
       elapsed += dt;
       const reach = elapsed >= hold + .33 ? 0 : THREE.MathUtils.smoothstep(elapsed, 0, .26)
         * (1 - THREE.MathUtils.smoothstep(elapsed, hold, hold + .33));
-      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", reach });
+      figure.step({ seconds: dt, movedM: stride, pitch, eyeHeightM: eye, crouched: p.stance === "crouch", airborne: p.stance === "air", seated, reach });
       const distance = root.position.distanceTo(camera.position);
       // Never fill the screen when two people drop at exactly the same spot.
       root.visible = Math.hypot(root.position.x - camera.position.x, root.position.z - camera.position.z) > .48 || distance > 2.3;
       if (tag) {
         const h = THREE.MathUtils.clamp(distance * .032, .12, .68);
-        tag.sprite.position.y = figure.topM + .2 + h * .6;
+        // Over the roof of what they drive, where it can be read.
+        tag.sprite.position.y = Math.max(figure.topM, driver ? driver.topM - root.position.y : 0) + .2 + h * .6;
         tag.sprite.scale.set(h * tag.aspect, h, 1);
       }
     },
@@ -134,6 +164,7 @@ export class WalkTogether {
   private sampled = -Infinity;
   /** Someone joined since the last pose: the next one says where everything used so far stands. */
   private greet = false;
+  private lastDrive: string | undefined;
 
   readonly group = new THREE.Group();
 
@@ -146,7 +177,8 @@ export class WalkTogether {
     private wardrobe?: Wardrobe,
     private readWorn?: () => string | undefined,
     private readStates?: () => readonly WalkState[],
-    private receiveStates?: (states: readonly WalkState[]) => void,
+    private receiveStates?: (states: readonly WalkState[], from: WalkSender) => void,
+    private driving?: SharedDriving,
   ) {
     this.group.visible = false;
     scene.add(this.group);
@@ -158,6 +190,7 @@ export class WalkTogether {
       if (!peer) return;
       peer.dispose();
       this.peers.delete(connection);
+      this.driving?.left(connection);
       this.lastReceivedSeq.delete(connection);
       this.count(this.peers.size);
       return;
@@ -174,7 +207,7 @@ export class WalkTogether {
       this.count(this.peers.size);
       this.greet = true;
     }
-    if (states) this.receiveStates?.(states);
+    if (states) this.receiveStates?.(states, { connection, name: person.name });
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
@@ -198,27 +231,43 @@ export class WalkTogether {
       // A new action wakes a stationary walker for one sample only. No heartbeat or replay.
       const pending = p ? this.readAction?.() : undefined;
       const action = pending && pending.seq > this.lastSentSeq ? pending : undefined;
-      const states = p && this.greet ? this.readStates?.().slice(0, MAX_WALK_STATES) : undefined;
-      if (p) this.greet = false;
-      const told = states && states.length > 0 ? states : undefined;
-      if (p && (action || told || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
+      const drive = p ? this.driving?.said() : undefined;
+      const driveNow = drive && JSON.stringify(drive);
+      const drove = drive !== undefined && driveNow !== this.lastDrive;
+      // At the wheel every pose says so, which is what keeps the seat theirs. Getting off is said once.
+      const states = drive && (drove || drive.value === 1) ? [drive] : [];
+      const greeting = p && this.greet ? this.readStates?.().filter((s) => !states.some((told) => told.id === s.id && told.use === s.use)) ?? [] : [];
+      const told = [...states, ...greeting].slice(0, MAX_WALK_STATES);
+      if (p) {
+        this.greet = false;
+        this.lastDrive = driveNow;
+      }
+      if (p && (action || drove || greeting.length > 0 || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
           Math.abs(p.yaw-l.yaw) + Math.abs(p.pitch-l.pitch) > .002)) {
         this.sent = now;
         this.last = p;
         if (action) this.lastSentSeq = action.seq;
-        this.publish(action || told ? { ...p, ...(action ? { action } : {}), ...(told ? { states: told } : {}) } : p);
+        this.publish(action || told.length > 0 ? { ...p, ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}) } : p);
       }
     }
     const hadPeers = this.peers.size > 0;
     for (const [id, peer] of this.peers) {
-      if (now - peer.seen > 4500) this.receive(id, null);
-      else peer.step(dt, camera);
+      if (now - peer.seen > WALKER_GONE_MS) this.receive(id, null);
+      else peer.step(dt, camera, this.driving?.seatOf(id));
     }
     return hadPeers;
   }
 
+  /** Feet of the others, where they are drawn. */
+  people(): THREE.Vector3[] {
+    return [...this.peers.values()].map(({ root }) => root.position);
+  }
+
   dispose() {
-    for (const peer of this.peers.values()) peer.dispose();
+    for (const [connection, peer] of this.peers) {
+      peer.dispose();
+      this.driving?.left(connection);
+    }
     this.peers.clear();
     this.lastReceivedSeq.clear();
     this.group.removeFromParent();

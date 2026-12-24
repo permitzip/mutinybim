@@ -46,6 +46,7 @@ import { readOnlyWords } from "./lineages/rights";
 import { HISTORY_COVERAGE_READ_FEATURE } from "./branches/coverage";
 import { HISTORY_EDIT_PENDING, stateAtReadsThisCopy, type BranchService } from "./branches/service";
 import { commandPartDefinitions } from "./part-command-definitions";
+import { WalkDrivers } from "./walk-drivers";
 import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from "./merge/messages";
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
@@ -204,6 +205,7 @@ export class SyncHub {
   private readonly connections = new Map<string, HubConnection>();
   private readonly principals = new Map<string, ConnectionPrincipal>();
   private readonly walkers = new Set<string>();
+  private readonly drivers = new WalkDrivers();
   private readonly presence = new Map<string, Presence>();
   /** Loaded areas per connection; absent means the whole model. */
   private readonly interests = new Map<string, Interest>();
@@ -402,6 +404,7 @@ export class SyncHub {
     this.connections.delete(conn.id);
     this.principals.delete(conn.id);
     this.walkers.delete(conn.id);
+    this.drivers.leave(conn.id);
     this.presence.delete(conn.id);
     this.interests.delete(conn.id);
     this.peers.delete(conn.id);
@@ -743,10 +746,14 @@ export class SyncHub {
             this.broadcast({ type: "presence", presence: idle, connectionId: conn.id }, conn.id);
             this.walkers.add(conn.id);
           }
-          this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id, this.walkers);
+          const { states, ...walk } = presence.activity.walk;
+          const told = states && this.drivers.admit(conn.id, states);
+          const passed: Presence = told ? { actor: presence.actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
+          this.broadcast({ type: "presence", presence: passed, connectionId: conn.id }, conn.id, this.walkers);
           return;
         }
         this.walkers.delete(conn.id);
+        this.drivers.leave(conn.id);
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;
