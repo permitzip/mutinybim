@@ -57,5 +57,8 @@ A door type's `OperationType` comes before the door's, so doors of one type that
 different ones each go under a copy of the type that says theirs.
 
 On conversion, a door the file turns round in its wall comes back opening to that side,
-hinged on the same jamb. A door written along its wall comes in as it always has,
-including from files exported before doors were turned.
+hinged on the same jamb. Our own files also say on each door that it faces the way it
+opens (`MutinyBIM_Placement.OpensToward`, `+Y`). That matters in a wall we convert running
+the other way than the file has it, such as one with a sloped top: a door written along
+that wall is then on its other side. A door that stands along its wall in a file that
+doesn't say this comes in as it always has, including from files exported before.

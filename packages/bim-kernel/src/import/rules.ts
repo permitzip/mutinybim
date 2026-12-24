@@ -1182,11 +1182,13 @@ const opening: ImportRuleDef = {
     const offset = extent.offset + (into?.along ?? 0);
     const bottom = b.min.z + (into?.up ?? 0);
     if (offset - width / 2 < -1 || offset + width / 2 > length + 1) return fail("it doesn't fit on the wall it is in");
-    // One the file turns round in its wall says the side it opens to, and its left and right are as seen from there. The
-    // wall can have come in running the other way, so the side is read against the wall as it is here. One the file
-    // stands along its wall says no side, as before.
+    // One the file turns round in its wall opens toward its own +y, with its left and right as seen from there, and so
+    // does one whose file says it does. The wall can have come in running the other way, so the side is read against the
+    // wall as it is here. One that only stands along its wall says no side, as before.
     const inFile = p.turnedEnumAttributes ? ctx.product?.(p.hostId)?.placement : null;
-    const side = inFile && facesBack(p, inFile.xAxis) ? (facesBack(p, { x: dx / length, y: dy / length }) ? -1 : 1) : null;
+    const turned = inFile ? facesBack(p, inFile.xAxis) : false;
+    const against = turned || (p.turnedEnumAttributes && p.opensTowardY) ? facesBack(p, { x: dx / length, y: dy / length }) : false;
+    const side = against ? -1 : turned ? 1 : null;
     const own = base(ctx, side === -1 ? { ...p, enumAttributes: p.turnedEnumAttributes } : p, level);
     const plain: Opening = {
       ...own,

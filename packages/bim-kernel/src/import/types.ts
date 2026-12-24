@@ -366,6 +366,8 @@ export interface ImportProduct {
    * side: left and right change places. Absent: the way the product faces says nothing about it.
    */
   readonly turnedEnumAttributes?: ImportProduct["enumAttributes"];
+  /** The file says it stands facing the way it opens (this exporter does, for a door). Absent: it doesn't say, as in files from before. */
+  readonly opensTowardY?: boolean;
   /** Measured occurrence attributes, by schema name and in canonical SI. Separate from property sets. */
   readonly measuredAttributes?: Readonly<Record<string, Measure>>;
   /** Other complete readings of the same source attributes, also in canonical SI. Compare each as a unit. */
