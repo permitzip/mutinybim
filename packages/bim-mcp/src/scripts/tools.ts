@@ -4,7 +4,7 @@ import { cappedElementIds, stringifyToolJson } from "../answers";
 import { createHash, randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, GLOBAL_LEVEL, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, timedWork, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
+import { withTypeInstances, DEFAULT_SETTINGS, DISCARD_ON_MAIN, branchApprovalsOf, MAIN_LINE_ID, MAX_EDIT_BATCH_STEPS, assistantSelectionContextSchema, branchAcceptsEdits, commandSchema, parseBranchModelId, modelSetupHostPacks, canonicalJson, checkAssistantSelection, draftElements, elementCount, elementLevel, elementValues, executeCommand, gatedRecordFeatures, HOST_VOID_POINT, hostedIds, inInterest, isDeterminationRecord, orphanedMarkups, markupOwnerWarning, elementsOfKind, partitionOf, recordsOfKinds, renameLevelReferences, slabCutKinds, summarizeMergeConflicts, surfaceBoundPlacement, timedWork, withUpgradePolicy, type AssistantSelectionContext, type BimElement, type BranchBase, type BranchRef, type Command, type LinkedSurfaceSource, type MergeConflict, type ModelState } from "@permitzip/bim-kernel";
 import { renderNeedsLinked3d } from "./render-images";
 import { contentHashOf, makeItem, scriptItemSchema, scriptReadsSchema, type ScriptItem, type ScriptReads } from "@permitzip/bim-library";
 import { installedFirstPartyPacks, activePackSet, PackSet, withModelStatePacks, withPackSet } from "@permitzip/bim-kernel/packs";
@@ -95,7 +95,7 @@ import {
 } from "@permitzip/bim-script";
 import { PROTOCOL_FEATURES, type AgentSession } from "@permitzip/bim-sync";
 import { CHANGING_TOOL, READ_ONLY_TOOL } from "../annotations";
-import { interestOf } from "../area";
+import { interestOf, NO_AREA, withoutElements } from "../area";
 import { BRANCH_RULE_NOTE, MAX_TOUCHED_IDS, approvalAsks, gateFor, type ApprovalIo, type ApprovalProposal, type BranchRuleGrant } from "../approvals";
 import {
   MERGE_REVIEWS_UNAVAILABLE_MESSAGE,
@@ -1229,7 +1229,7 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
       ...(hostLinkedSources !== undefined ? { hostLinkedSources } : {}),
       ...(linkedNote ? { linkedNote } : {}),
       ...(interveningChangedIds ? { interveningChangedIds } : {}),
-      readBranchBase: (ids: readonly string[]) => helpers.withModel(extra, modelArgs, async (s) =>
+      readBranchBase: (ids: readonly string[]) => helpers.withModel(extra, withoutElements(modelArgs), async (s) =>
         typeof s.branchBase === "function" ? s.branchBase(ids) : { ok: false as const, reason: DISCARD_ON_MAIN }),
     };
   });
@@ -1333,7 +1333,7 @@ async function runScriptInput(helpers: ScriptToolHelpers, extra: unknown, args: 
   const proposed = input.slice.branches?.filter((branch) => branch.proposal) ?? [];
   if (proposed.length) {
     const permission = await helpers.authorize(extra, { action: "script.run", projectId: args.project_id });
-    const target = { project_id: args.project_id, model_id: input.head.modelId, ...(!input.branchRef ? { branch: "main" } : {}) };
+    const target = { project_id: args.project_id, model_id: input.head.modelId, level: NO_AREA, ...(!input.branchRef ? { branch: "main" } : {}) };
     const stillVisible = permission.ok && await helpers.withModel(extra, target, async (session) => {
       const visible = new Set((await listSessionBranches(session)).filter((b) => branchAcceptsEdits(b.state)).map((b) => b.branchId));
       return session.model().modelId === input.head.modelId && proposed.every((b) => visible.has(b.id));
@@ -2876,7 +2876,7 @@ async function canReadLanding(helpers: ScriptToolHost, extra: unknown, args: Mod
 
 // Pending polls and landed-preview retries share the same read boundary.
 async function canReplayLanding(helpers: ScriptToolHost, extra: unknown, args: ModelArgs, access?: ApplyAccess): Promise<ReplayAllowed> {
-  const allowed = await helpers.withModel(extra, args, async (session): Promise<ReplayAllowed> => {
+  const allowed = await helpers.withModel(extra, withoutElements(args), async (session): Promise<ReplayAllowed> => {
     if (!access) return true; // Still checking, before reading a model or creating an approval.
     if (session.model().modelId !== access.modelId || (session.branch?.()?.branchId ?? null) !== access.branch) return false;
     if (!await canReadLanding(helpers, extra, args, access)) return false;
@@ -5275,7 +5275,7 @@ async function readBranchRule(helpers: ScriptToolHost, extra: unknown, projectId
   if (!on || (merge && (merge.target.modelId !== ranOn || merge.source.baseModelId !== on.baseModelId))) return undefined;
   try {
     if (!(await helpers.authorize(extra, { action: "script.run", projectId })).ok) return undefined;
-    const verified = await helpers.withModel(extra, { project_id: projectId, model_id: on.baseModelId, branch: "main", level: GLOBAL_LEVEL }, async (main) => {
+    const verified = await helpers.withModel(extra, { project_id: projectId, model_id: on.baseModelId, branch: "main", level: NO_AREA }, async (main) => {
       if (main.model().modelId !== on.baseModelId || main.branch() || branchApprovalsOf(main.model().settings) !== "none") return false;
       // An unsupported request or missing permission cannot prove the copy's
       // role. A merge also needs proof for the copy supplying the work.

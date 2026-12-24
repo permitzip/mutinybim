@@ -121,7 +121,8 @@ export function showcaseWalkGameSheet(): readonly Command[] {
   const floor = 0;
   return [
     { type: "create_group", groupId, name: "G-443 Game to play while walking", description: "Synthetic restaurant; show on its own views only.", defaultVisibility: "hide" },
-    { type: "create_element", elementId: floorId, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(-2500, -7000), at(5500, -7000), at(5500, 4000), at(-2500, 4000)] }, size: { thicknessMm: 150 } },
+    // It goes on past the back door, so there is somewhere to step out to and the door is no exit from a building.
+    { type: "create_element", elementId: floorId, levelId: "L1", kind: "slab", placement: { kind: "area", outline: [at(-3700, -7000), at(5500, -7000), at(5500, 4000), at(-3700, 4000)] }, size: { thicknessMm: 150 } },
     ...placed.map(({ id, partType, x, y, mark, offsetMm }): Command => ({ type: "place_part", partId: `showcase-dinner-${id}`, typeId: typeOf(id), partType, levelId: "L1", position: at(x, y), mark, ...(offsetMm ? { offsetMm } : {}) })),
     { type: "create_element", elementId: wallId, levelId: "L1", kind: "wall", placement: { kind: "line", start: at(-2400, -2200), end: at(-2400, 200) }, size: { heightMm: 2700, thicknessMm: 100 } },
     { type: "create_hosted", elementId: doorId, kind: "opening", openingType: "door", hostId: wallId, s: 1200, side: -1, mark: "BACK-1", size: { widthMm: 915, heightMm: 2134 } },
@@ -131,10 +132,10 @@ export function showcaseWalkGameSheet(): readonly Command[] {
       type: "set_3d_view_camera", viewId: walkId,
       camera: { eye: { ...at(-2000, -6500), z: floor + 1700 }, target: { ...at(1500, 500), z: floor + 1000 }, up: { x: 0, y: 0, z: 1 }, fovDeg: 75, orthoHeightMm: 5000 },
     },
-    { type: "set_3d_crop_box", viewId: walkId, box: { center: { ...at(1500, -1500), z: floor + 1200 }, halfSize: { x: 4000, y: 5500, z: 1400 }, rotationDeg: 0 } },
+    { type: "set_3d_crop_box", viewId: walkId, box: { center: { ...at(900, -1500), z: floor + 1200 }, halfSize: { x: 4600, y: 5500, z: 1400 }, rotationDeg: 0 } },
     {
       type: "create_view", viewId: planId, name: "Dinner before the clock, plan", viewType: "floor_plan",
-      crop: { min: at(-3300, -7300), max: at(5800, 4300) }, props: { ...show, level: "Level 1", scale: 96 },
+      crop: { min: at(-4000, -7300), max: at(5800, 4300) }, props: { ...show, level: "Level 1", scale: 96 },
     },
     { type: "create_sheet", sheetId, number: "G-443", name: "GAME TO PLAY WHILE WALKING", discipline: "general", group: "Coordination", sortOrder: 8443, titleBlock: "ansi_b_mutinybim" },
     {
@@ -144,7 +145,7 @@ export function showcaseWalkGameSheet(): readonly Command[] {
         { runs: [{ text: "Open the 3D view, start a walk and pick a role. The chef roasts a turkey and rings the bell. The server sets table 2 and serves it. An NPC plays whichever role nobody takes, and a host makes the rounds. The wine cabinet and the back door open only while you carry the key. The summary shows how far each one walked and how long they waited. Playing never edits the model. Script your own with games.save: rules say what happens when. Time a layout with games.simulate, or play the game in another project with games.reuse." }] },
       ],
     },
-    { type: "place_viewport", viewportId: "vp-g443-walk", sheetId, viewId: walkId, center: { x: 119, y: 145 }, scale: 64 },
-    { type: "place_viewport", viewportId: "vp-g443-plan", sheetId, viewId: planId, center: { x: 268, y: 148 }, scale: 96 },
+    { type: "place_viewport", viewportId: "vp-g443-walk", sheetId, viewId: walkId, center: { x: 115, y: 145 }, scale: 72 },
+    { type: "place_viewport", viewportId: "vp-g443-plan", sheetId, viewId: planId, center: { x: 272, y: 148 }, scale: 96 },
   ];
 }

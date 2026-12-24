@@ -216,6 +216,12 @@ export interface ImportPort {
    * unit (the reader converts). A rule keeps the ones the connector schema takes. Absent or null: the file gives none.
    */
   readonly rated?: Readonly<Record<string, number>> | null;
+  /**
+   * True when `rated.flow` at a pipe port is a volume rate the file gives (gallons per minute), not a load in the unit
+   * its system counts. A system whose flow counts in a non-volumetric unit can't take it as its flow, so a rule leaves
+   * it off rather than misread a volume rate in another unit (#1315).
+   */
+  readonly flowIsRate?: boolean;
   /** Public connector inputs mapped by the reader, keyed exactly as in the connector schema. */
   readonly values?: Readonly<Record<string, ParamValue>>;
 }
