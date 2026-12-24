@@ -21,9 +21,9 @@ describe("where a walk starts", () => {
 
   it("is the room being looked at, the inner one where two overlap", () => {
     const m = model(...levels, space("zone", "l1", rect(0, 0, 20000, 20000)), space("office", "l1", rect(1000, 1000, 3000, 3000)));
-    expect(walkStart(m, { x: 2000, y: 2000 })?.elementId).toBe("office");
-    expect(walkStart(m, { x: 15000, y: 15000 })?.elementId).toBe("zone");
-    expect(walkStart(m, { x: 90000, y: 0 })?.elementId).toBe("zone");
+    expect(walkStart(m, { near: { x: 2000, y: 2000 } })?.elementId).toBe("office");
+    expect(walkStart(m, { near: { x: 15000, y: 15000 } })?.elementId).toBe("zone");
+    expect(walkStart(m, { near: { x: 90000, y: 0 } })?.elementId).toBe("zone");
   });
 
   it("stands clear of the walls of a bent room and looks down its length", () => {
@@ -43,11 +43,15 @@ describe("where a walk starts", () => {
     const hall = space("hall", "l1", rect(0, 0, 9000, 6000));
     expect(walkStart(model(...levels, yard, hall, slab("floor", rect(0, 0, 9000, 6000))))?.elementId).toBe("hall");
     expect(walkStart(model(...levels, yard, hall))?.elementId).toBe("yard");
+    // A wing the open view hides has no floor to stand on.
+    const wing = model(...levels, yard, hall, slab("yard-floor", rect(50000, 0, 40000, 40000)), slab("floor", rect(0, 0, 9000, 6000)));
+    expect(walkStart(wing)?.elementId).toBe("yard");
+    expect(walkStart(wing, { shown: (id) => id !== "yard-floor" })?.elementId).toBe("hall");
   });
 
   it("spreads people who start together, all inside the room and clear of its walls", () => {
     const m = model(...levels, space("corridor", "l1", thinL));
-    const spots = Array.from({ length: 8 }, (_, place) => walkStart(m, undefined, place)?.at);
+    const spots = Array.from({ length: 8 }, (_, place) => walkStart(m, { place })?.at);
     spots.forEach((p, i) => {
       if (!p) throw new Error("no start");
       expect(containsPoint(thinL, p)).toBe(true);
@@ -56,7 +60,7 @@ describe("where a walk starts", () => {
     });
     // A closet has room for one: nobody is put outside it.
     const closet = rect(0, 0, 900, 900);
-    expect(walkStart(model(...levels, space("closet", "l1", closet)), undefined, 7)?.at).toEqual(walkStart(model(...levels, space("closet", "l1", closet)))?.at);
+    expect(walkStart(model(...levels, space("closet", "l1", closet)), { place: 7 })?.at).toEqual(walkStart(model(...levels, space("closet", "l1", closet)))?.at);
   });
 
   it("falls back to the floors, and to nothing in an empty model", () => {

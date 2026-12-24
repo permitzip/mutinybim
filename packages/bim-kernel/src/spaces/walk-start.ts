@@ -12,6 +12,15 @@ export interface WalkStart {
   readonly elementId: ElementId;
 }
 
+export interface WalkStartOptions {
+  /** What they were looking at, plan mm. */
+  readonly near?: Vec2;
+  /** Spreads people who start together over the room: 0 is its middle. */
+  readonly place?: number;
+  /** Whether the open view draws an element. Absent: everything is drawn. */
+  readonly shown?: (id: ElementId) => boolean;
+}
+
 /** A floor below grade by no more than this still counts as the ground floor. */
 const GROUND_TOLERANCE_MM = 100;
 const GRID = 12;
@@ -118,9 +127,9 @@ function standAt(outline: readonly Vec2[], center: Vec2, place: number): Vec2 {
 /**
  * Where to put someone who starts walking: the room at `near` (what they were looking at), else the largest room on
  * the ground floor, one with a floor drawn under it if there is one. With no rooms drawn, the same rule over the
- * floors. `place` spreads people who start together over the room: 0 is its middle. Null when the model has neither.
+ * floors. Null when the model has neither.
  */
-export function walkStart(elements: Readonly<Record<string, BimElement>>, near?: Vec2, place = 0): WalkStart | null {
+export function walkStart(elements: Readonly<Record<string, BimElement>>, { near, place = 0, shown }: WalkStartOptions = {}): WalkStart | null {
   const levels = elementsOfKind(elements, "level").sort((a, b) => a.elevationMm - b.elevationMm);
   const ground = levels.find((level) => level.elevationMm >= -GROUND_TOLERANCE_MM) ?? levels[0];
   const levelOf = new Map(levels.flatMap((level) => [[level.id as string, level], [level.name, level]] as const));
@@ -132,7 +141,7 @@ export function walkStart(elements: Readonly<Record<string, BimElement>>, near?:
       return outlines.filter((outline) => outline.length >= 3).map((outline) => ({ elementId: id, outline, floorMm: ground?.elevationMm ?? 0 }));
     });
 
-  const slabs = floorsOf(elementsOfKind(elements, "slab").map((slab) => ({ id: slab.id, level: slab.partition?.level, outlines: [slab.outline] })));
+  const slabs = floorsOf(elementsOfKind(elements, "slab").filter((slab) => !shown || shown(slab.id)).map((slab) => ({ id: slab.id, level: slab.partition?.level, outlines: [slab.outline] })));
 
   const pick = (floors: readonly Floor[]): WalkStart | null => {
     const sized = floors.map((floor) => ({ floor, area: outlineAreaMm2(floor.outline) }));
@@ -145,7 +154,7 @@ export function walkStart(elements: Readonly<Record<string, BimElement>>, near?:
       if (!middle) continue;
       const at = standAt(floor.outline, middle, place);
       const start = { at, floorMm: floor.floorMm, toward: longestView(floor.outline, middle), elementId: floor.elementId };
-      if (under.length > 0 || slabs.some((slab) => containsPoint(slab.outline, middle))) return start;
+      if (slabs.some((slab) => containsPoint(slab.outline, middle))) return start;
       bare ??= start;
     }
     return bare;

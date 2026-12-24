@@ -4039,7 +4039,11 @@ export class ModelViewer3D {
     const whole = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
     const zoomedIn = this.camera().position.distanceTo(target) < whole / 2;
     const elements = this.lastAuthored?.view.elements;
-    const start = elements && walkStart(elements, zoomedIn ? { x: target.x / MM, y: -target.z / MM } : undefined, place);
+    const start = elements && walkStart(elements, {
+      place,
+      shown: (id) => this.solidsById.has(id) && !this.hiddenElements.has(id),
+      ...(zoomedIn ? { near: { x: target.x / MM, y: -target.z / MM } } : {}),
+    });
     if (start) {
       const y = start.floorMm * MM;
       this.dropIntoGameWalk(

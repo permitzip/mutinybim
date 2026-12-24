@@ -420,7 +420,7 @@ describe("walk mode teleportCamera (#903)", () => {
 
   it("walks straight into the building from a bird's-eye view", () => {
     const { viewer, perspective, gameWalk } = viewerRig(makeFloorMesh(12, 8, 6, 0, -4));
-    Object.assign(viewer, { lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
+    Object.assign(viewer, { solidsById: new Map(), hiddenElements: new Set(), lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
     perspective.position.set(30, 25, 30);
     viewer.enterWalk(0);
     expect(viewer.gameWalking()).toBe(true);
@@ -436,7 +436,7 @@ describe("walk mode teleportCamera (#903)", () => {
     const { viewer, perspective } = viewerRig(makeFloorMesh(12, 8, 6, 0, -4));
     const upper = makeFloorMesh(12, 8, 6, 8, -4);
     viewer["nativeRoot"].add(upper);
-    Object.assign(viewer, { lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
+    Object.assign(viewer, { solidsById: new Map(), hiddenElements: new Set(), lastAuthored: { accepted: { elements: hall }, view: { elements: hall } } });
     perspective.position.set(2, 9.7, -2);
     viewer.enterWalk();
     expect(perspective.position.x).toBeCloseTo(2, 3);
