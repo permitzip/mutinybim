@@ -1428,8 +1428,8 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   {
     name: "hvac-zone-map",
     title: "HVAC systems in epJSON",
-    builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.",
-    topics: ["EnergyPlus", "epJSON", "hvacMode", "zone mapping", "thermal zone", "ducted split", "air handler", "heat pump", "air loop", "unitary system", "PTAC", "PTHP", "VPAK", "packaged terminal unit", "hvacRatings", "heating type", "sizing", "unmapped equipment", "roof type", "create_element_type"],
+    builds: "One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.",
+    topics: ["EnergyPlus", "epJSON", "hvacMode", "control zone", "room temperature sensor", "thermostat", "zone mapping", "thermal zone", "ducted split", "air handler", "heat pump", "air loop", "unitary system", "PTAC", "PTHP", "VPAK", "packaged terminal unit", "hvacRatings", "heating type", "sizing", "unmapped equipment", "roof type", "create_element_type"],
   },
 
   {

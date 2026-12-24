@@ -20934,7 +20934,7 @@ export default defineScript({
 
 ## HVAC systems in epJSON
 
-One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports each unit's control zone and what is hard-sized from product data or autosized.
+One apartment with a ducted split heat pump air handler serving two rooms, a PTAC with electric heat and a heat-pump VPAK, each type carrying its ratings (PartBuilder.hvacRatings). Compiles epJSON with hvacMode auto and checks the split is one AirLoopHVAC with one UnitarySystem and a terminal per room, the PTAC is a PackagedTerminalAirConditioner and the VPAK a PackagedTerminalHeatPump, and reports what is hard-sized from product data or autosized. A room temperature sensor linked with controls.link picks the split's control zone; a thermostat that runs a radiant panel doesn't.
 
 Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/hvac-zone-map.ts`](../../packages/bim-script/examples/hvac-zone-map.ts).
 
@@ -20961,8 +20961,11 @@ Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connecte
  * with no stated heating is left out and reported (`unmapped: heating type
  * unknown`), never guessed.
  *
- * AHU-1's control zone: no thermostat or design loads here, so the zone with
- * the largest floor area (Living). The row says so.
+ * AHU-1's control zone is Bedroom: a room temperature sensor there is linked to
+ * the unit with `controls.link`. Living is larger and has a thermostat, but
+ * that one runs a radiant panel. With nothing linked, a lone unlinked
+ * thermostat decides, then the largest design cooling load, then the largest
+ * floor area. The row says which.
  *
  * The roof takes a type of its own: `create_element_type` with
  * `forKinds: ["architecture.roof"]`, then `building.roof(..., { typeId })`.
@@ -20972,7 +20975,7 @@ Run it: `npm run example -- hvac-zone-map`, or paste it to an assistant connecte
  *
  * Run it: `npm run example -- hvac-zone-map`.
  */
-import { building, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
+import { building, controls, defineScript, equipment, mechanical, parts, routes, thermal, units } from "@permitzip/bim-script";
 
 const ft = units.ft;
 const inch = units.in;
@@ -21041,6 +21044,20 @@ export default defineScript({
     const run = routes.along(ctx, { id: "ahu1-sa", level, domain: "duct", size: routes.round(inch(10)), system: { id: "ahu1-supply", kind: "supply_air", name: "AHU-1 supply" }, height: ft(9.5), from: ahu1.connector("sa"), points: [at(24, 12), at(1.5, 12)] });
     mechanical.connectDiffusers(ctx, { from: diffusers, into: run.segment(3) });
 
+    // A temperature sensor in the bedroom runs AHU-1. The living room's thermostat runs a radiant panel, not AHU-1.
+    const box = (typeId: string, name: string, size: number, sections: { id: string; name: string; role: string; params?: Record<string, string> }[]) => {
+      const part = parts.part(name, { type: "Wall", category: "mechanical_equipment", assembly: { sections } });
+      part.box({ length: inch(size), width: inch(2), height: inch(size) });
+      ctx.edit({ type: "save_part_types", label: name, types: [{ typeId, definition: part.build() }] });
+      return typeId;
+    };
+    const reads = { sensor_kind: "temperature" };
+    const sensor = equipment.place(ctx, { level, type: box("example.room-sensor", "Room sensor", 4, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(30, 10), height: ft(4), mark: "TS-1" });
+    const stat = equipment.place(ctx, { level, type: box("example.thermostat", "Thermostat", 5, [{ id: "room", name: "Room temperature", role: "sensor", params: reads }]), at: at(2, 10), height: ft(4), mark: "T-1" });
+    const panel = equipment.place(ctx, { level, type: box("example.radiant-panel", "Electric radiant panel", 24, [{ id: "element", name: "Element", role: "heating_coil", params: { medium: "electric" } }]), at: at(9, 1), height: ft(1), mark: "ERP-1" });
+    controls.link(ctx, { controller: ahu1, devices: [sensor], description: "Bedroom temperature" });
+    controls.link(ctx, { controller: stat, devices: [panel], description: "Radiant panel" });
+
     // 4. Compile and check the object graph: this apartment's three units (a model can hold others).
     const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto" });
     const mine = [ahu1.id, ptac1.id, vpak1.id];
@@ -21056,6 +21073,7 @@ export default defineScript({
     check(ahuRow?.systemObject === "AirLoopHVAC:UnitarySystem" && [...ahuRow.zoneNames].sort().join() === [zoneOf(living), zoneOf(bedroom)].sort().join(), "AHU-1 is one unitary system serving 101 and 102");
     check(ahuRow?.terminals?.length === 2 && count("AirLoopHVAC") === 1 && count("AirLoopHVAC:UnitarySystem") === 1, "one air loop, one unitary system, a terminal in each room");
     check(count("Fan:OnOff") === 1 && count("AirTerminal:SingleDuct:ConstantVolume:NoReheat") === 2, "one supply fan and two terminals on the loop");
+    check(ahuRow?.controlZone === zoneOf(bedroom), "the bedroom's sensor runs AHU-1");
     check(byMark.get("PTAC-1")?.systemObject === "ZoneHVAC:PackagedTerminalAirConditioner" && byMark.get("PTAC-1")?.zoneNames.join() === zoneOf(studio), "PTAC-1 is a PTAC in 103");
     check(byMark.get("VPAK-1")?.systemObject === "ZoneHVAC:PackagedTerminalHeatPump" && byMark.get("VPAK-1")?.zoneNames.join() === zoneOf(office), "VPAK-1 is a PTHP in 104");
     check(!rows.some((u) => u.unmapped), "every unit is in the simulation");
@@ -21068,6 +21086,7 @@ export default defineScript({
         zones: u.zoneNames,
         controlZone: u.controlZone,
         controlZoneBasis: u.controlZoneBasis,
+        controlZoneDetail: u.controlZoneDetail,
         heating: u.heating?.type,
         capacity: u.sizing?.coolingCapacity?.source,
         airflow: u.sizing?.airflow.source,
@@ -21075,7 +21094,7 @@ export default defineScript({
         terminals: u.terminals?.map((t) => `${t.zoneName}: ${t.airflow.detail}`),
       })),
     );
-    ctx.label("AHU-1 one air loop for 101 and 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
+    ctx.label("AHU-1 one air loop for 101 and 102, run by the sensor in 102; PTAC-1 in 103; VPAK-1 a heat pump in 104; roof typed");
   },
 });
 ```

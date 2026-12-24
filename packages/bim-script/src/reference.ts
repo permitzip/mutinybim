@@ -8400,6 +8400,13 @@ export interface HvacEquipmentRow {
   readonly terminals?: readonly { readonly zoneName: string; readonly object: string; readonly name: string; readonly airflow: HvacSizingRow }[];
   /** Supply airflow the model states for a zone on its air loop, m³/s, by zone name. */
   readonly zoneSupplyM3PerS?: Readonly<Record<string, number>>;
+  /**
+   * The room that runs a unit serving several. In order: the thermostat or room temperature sensor linked to it
+   * (\`controls.link\`, directly or through a shared panel); the only unlinked thermostat in its rooms, or with no
+   * thermostat the only unlinked sensor; the largest design cooling load; the largest floor area. Linked sensors in
+   * several rooms: load, then area, choose among those rooms. A thermostat linked only to other equipment never counts.
+   * \`controlZoneDetail\` says what decided.
+   */
   readonly controlZone?: string; readonly controlZoneBasis?: "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone"; readonly controlZoneDetail?: string;
   readonly heating?: { readonly type: HvacRatings["heating"]; readonly from: string };
   readonly sizing?: { readonly coolingCapacity?: HvacSizingRow; readonly heatingCapacity?: HvacSizingRow; readonly airflow: HvacSizingRow; readonly coolingEfficiency?: HvacSizingRow; readonly heatingEfficiency?: HvacSizingRow };

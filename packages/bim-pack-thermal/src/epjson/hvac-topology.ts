@@ -57,6 +57,7 @@ import {
   type HvacRatingConfiguration,
   type Sourced,
 } from "./hvac-product-data";
+import { carriesAirOrWater, CONTROLS_LINK_ADAPTER, isRoomSensorType, mayCarrySignal, sensorEquipmentReader } from "../room-sensors";
 import {
   DEHUMIDIFICATION_MODES,
   coolingModeTables,
@@ -258,9 +259,11 @@ export interface HvacTerminalSummary {
 }
 
 /**
- * How the zone that runs a shared unit was chosen: the thermostat linked to
- * it (or the only one in its zones), the largest design cooling load from
- * the model's load points, the largest floor area, or its only zone.
+ * How the zone that runs a shared unit was chosen: the thermostat or room
+ * temperature sensor linked to it (or the only unlinked one in its zones), the
+ * largest design cooling load from the model's load points, the largest floor
+ * area, or its only zone. When sensors in several rooms are linked to it, the
+ * load and then the floor area choose among those rooms only.
  */
 export type HvacControlZoneBasis = "thermostat" | "largest_design_cooling_load" | "largest_floor_area" | "only_zone";
 
@@ -285,7 +288,7 @@ export interface HvacTopologyEquipmentSummary {
   readonly zoneSupplyM3PerS?: Readonly<Record<string, number>>;
   readonly controlZone?: string;
   readonly controlZoneBasis?: HvacControlZoneBasis;
-  /** Why that zone: "TSTAT-1 is linked to it", "largest design cooling load (2,872 W)". */
+  /** Why that zone: "room temperature sensor TS-1 is linked to it", "largest design cooling load (2,872 W from its load points)". */
   readonly controlZoneDetail?: string;
   /** The heating the product data states, and where it says so. */
   readonly heating?: { readonly type: HvacHeatingType; readonly from: string };
@@ -1591,18 +1594,43 @@ export function compileHvacTopologyToEpJson(
   }
 
   // The zone that runs a shared unit.
-  let thermostatParts: { readonly part: PartInstance; readonly mark: string }[] | undefined;
-  const thermostats = (): readonly { readonly part: PartInstance; readonly mark: string }[] => {
-    if (!thermostatParts) {
-      thermostatParts = [];
-      for (const part of allParts) {
-        const t = model.elements[part.typeId];
-        if (t?.kind !== "part_type") continue;
-        const text = `${t.definition.familyName} ${t.definition.typeName} ${t.definition.typeMark ?? ""}`.toLowerCase();
-        if (/\bthermostat\b|\bt-?stat\b/.test(text)) thermostatParts.push({ part, mark: part.mark || part.id });
-      }
+  interface PlacedStat {
+    readonly part: PartInstance;
+    readonly mark: string;
+    /** "thermostat" by its type's name, or "room temperature sensor" by its sections. */
+    readonly what: "thermostat" | "room temperature sensor";
+    readonly spaceId: ElementId | undefined;
+  }
+  let placedStats: readonly PlacedStat[] | undefined;
+  const isNamedThermostat = (def: PartTypeDefinition): boolean =>
+    /\bthermostat\b|\bt-?stat\b/.test(`${def.familyName} ${def.typeName} ${def.typeMark ?? ""}`.toLowerCase()) &&
+    // A thermostat in a duct doesn't read a room. A heater with its own thermostat is not one that runs this unit.
+    !carriesAirOrWater(def) &&
+    (def.sections ?? []).every((s) => s.role === "sensor" || s.role === "controls");
+  /** Every thermostat and room temperature sensor. */
+  const stats = (): readonly PlacedStat[] =>
+    (placedStats ??= allParts.flatMap((part): PlacedStat[] => {
+      const t = model.elements[part.typeId];
+      if (t?.kind !== "part_type") return [];
+      const what = isNamedThermostat(t.definition) ? "thermostat" : isRoomSensorType(t.definition, "temperature") ? "room temperature sensor" : undefined;
+      if (!what) return [];
+      watchedIds.add(part.id);
+      return [{ part, mark: part.mark || part.id, what, spaceId: findSpaceContainingPart(model, part, allSpaces, spaceOutlinesBySpaceId, leavesOf) }];
+    }));
+  let equipmentReader: ReturnType<typeof sensorEquipmentReader> | undefined;
+  /** What a thermostat or sensor runs, by its control links. */
+  const runBy = (stat: PlacedStat, unitId: ElementId): ReadonlyMap<ElementId, readonly ElementId[]> => {
+    if (!equipmentReader) {
+      // `controls.link` writes its own adapter, so these are not among the airflow links above.
+      const controlLinks = elementsOfKind(model.elements, "service_link").filter((l) => l.adapter === CONTROLS_LINK_ADAPTER);
+      for (const link of controlLinks) watchedIds.add(link.id);
+      equipmentReader = sensorEquipmentReader(model.elements, [...mechLinks.filter(mayCarrySignal), ...controlLinks].sort((a, b) => byLex(a.id, b.id)), (part) => {
+        const type = model.elements[part.typeId];
+        if (type?.kind === "part_type" && isNamedThermostat(type.definition)) return "sensor";
+        return resolvedParts.has(part.id) ? "equipment" : undefined;
+      });
     }
-    return thermostatParts;
+    return equipmentReader(stat.part.id, unitId);
   };
   const designCoolingW = (spaceId: ElementId): number | undefined => {
     let total = 0;
@@ -1624,27 +1652,51 @@ export function compileHvacTopologyToEpJson(
   ): { readonly zone: HvacTopologyZoneInput; readonly basis: HvacControlZoneBasis; readonly detail: string } => {
     if (servedZones.length === 1) return { zone: servedZones[0]!, basis: "only_zone", detail: "its only zone" };
     const bySpace = new Map(servedZones.map((z) => [z.spaceId, z] as const));
-    const linkedTo = new Set([...(logicalChildren.get(rp.part.id) ?? []), ...(logicalParents.get(rp.part.id) ?? [])]);
-    const placed = thermostats()
-      .map((t) => {
-        watchedIds.add(t.part.id);
-        const sid = findSpaceContainingPart(model, t.part, allSpaces, spaceOutlinesBySpaceId, leavesOf);
-        return { ...t, zone: sid ? bySpace.get(sid) : undefined, linked: linkedTo.has(t.part.id) };
-      })
-      .filter((t) => t.zone !== undefined);
-    const linked = placed.filter((t) => t.linked);
-    if (linked.length === 1) return { zone: linked[0]!.zone!, basis: "thermostat", detail: `thermostat ${linked[0]!.mark} is linked to it` };
-    if (linked.length === 0 && placed.length === 1) return { zone: placed[0]!.zone!, basis: "thermostat", detail: `thermostat ${placed[0]!.mark} is in it` };
-    const loads = servedZones.map((z) => ({ z, w: designCoolingW(z.spaceId) }));
-    if (loads.every((l) => l.w !== undefined)) {
-      const top = [...loads].sort((a, b) => b.w! - a.w! || byLex(a.z.zoneName, b.z.zoneName))[0]!;
-      return { zone: top.z, basis: "largest_design_cooling_load", detail: `largest design cooling load (${Math.round(top.w!).toLocaleString("en-US")} W from its load points); no thermostat modelled` };
+    const inRooms = stats().flatMap((stat) => {
+      const zone = stat.spaceId ? bySpace.get(stat.spaceId) : undefined;
+      if (!zone) return [];
+      const runs = runBy(stat, rp.part.id);
+      return [{ ...stat, zone, via: runs.get(rp.part.id), runsOther: runs.size > 0 && !runs.has(rp.part.id) }];
+    });
+    const named = (list: readonly PlacedStat[]): string => {
+      const kinds = [...new Set(list.map((t) => t.what))];
+      const marks = list.map((t) => t.mark).join(", ");
+      return kinds.length === 1 ? `${kinds[0]!}${list.length > 1 ? "s" : ""} ${marks}` : `sensors ${marks}`;
+    };
+    // Wired to the unit's own controller comes before sharing a panel with it.
+    const wired = inRooms.flatMap((t) => (t.via ? [{ ...t, via: t.via }] : []));
+    const nearest = Math.min(...wired.map((t) => t.via.length));
+    const linked = wired.filter((t) => t.via.length === nearest);
+    const linkedZones = [...new Set(linked.map((t) => t.zone))];
+    if (linkedZones.length === 1) {
+      const through = [...new Set(linked.flatMap((t) => t.via))].map((id) => {
+        const panel = model.elements[id];
+        return (panel?.kind === "part" && panel.mark) || id;
+      });
+      return { zone: linkedZones[0]!, basis: "thermostat", detail: `${named(linked)} ${linked.length === 1 ? "is" : "are"} linked to it${through.length > 0 ? ` through ${through.join(", ")}` : ""}` };
     }
-    const top = [...servedZones].sort((a, b) => (b.floorAreaM2 ?? 0) - (a.floorAreaM2 ?? 0) || byLex(a.zoneName, b.zoneName))[0]!;
+    if (linked.length === 0) {
+      const free = inRooms.filter((t) => !t.runsOther);
+      const thermostats = free.filter((t) => t.what === "thermostat");
+      const lone = thermostats.length > 0 ? thermostats : free;
+      if (lone.length === 1) return { zone: lone[0]!.zone, basis: "thermostat", detail: `${named(lone)} is in it` };
+    }
+    // Sensors in several rooms are linked to it: only those rooms can run it.
+    const among = linkedZones.length > 0 ? linkedZones : servedZones;
+    const ofRooms = linkedZones.length > 0 ? ` of the ${linkedZones.length} rooms with linked sensors (${linked.map((t) => t.mark).join(", ")})` : "";
+    const noSensor = linkedZones.length > 0 ? "" : inRooms.length === 0 ? "no thermostat or room temperature sensor modelled in its rooms" : `${named(inRooms)} ${inRooms.length === 1 ? "is" : "are"} in its rooms but not linked to it`;
+    const because = (...reasons: readonly string[]): string => reasons.filter(Boolean).map((r) => `; ${r}`).join("");
+    const byArea = (a: HvacTopologyZoneInput, b: HvacTopologyZoneInput): number => (b.floorAreaM2 ?? 0) - (a.floorAreaM2 ?? 0) || byLex(a.zoneName, b.zoneName);
+    const loads = among.map((z) => ({ z, w: designCoolingW(z.spaceId) }));
+    if (loads.every((l) => l.w !== undefined)) {
+      const top = [...loads].sort((a, b) => b.w! - a.w! || byArea(a.z, b.z))[0]!;
+      return { zone: top.z, basis: "largest_design_cooling_load", detail: `largest design cooling load${ofRooms} (${Math.round(top.w!).toLocaleString("en-US")} W from its load points)${because(noSensor)}` };
+    }
+    const top = [...among].sort(byArea)[0]!;
     return {
       zone: top,
       basis: "largest_floor_area",
-      detail: `largest floor area (${roundN(top.floorAreaM2 ?? 0, 1)} m²); no thermostat or design cooling loads modelled`,
+      detail: `largest floor area${ofRooms} (${roundN(top.floorAreaM2 ?? 0, 1)} m²)${because(noSensor, "not every room has a design cooling load")}`,
     };
   };
 
