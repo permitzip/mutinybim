@@ -91,8 +91,24 @@ describe.each(RATES)("at %i frames a second", (fps) => {
     }
   });
 
+  it("lands on the same grate after jumping in place, but not over a wide gap", () => {
+    const jump = (gap: number) => {
+      const decks = [-1, 1].map((sign) => box(4, 0.1, 2, 0, HIGH, sign * (1 + gap / 2)));
+      return walk(decks, { x: 0, z: 0 }, ["Space"], 2, fps);
+    };
+    expect(jump(0.1).feet).toBeCloseTo(HIGH, 3);
+    expect(jump(0.14).feet).toBeCloseTo(0, 3);
+  });
+
   it("comes off a post too small to walk on", () => {
     for (const key of ["KeyW", "KeyA", "KeyS", "KeyD"]) expect(walk([box(0.06, HIGH, 0.06, 0, HIGH, 0)], { x: 0, z: 0 }, [key], 1.5, fps).feet).toBeCloseTo(0, 2);
+  });
+
+  it("keeps a walker on a narrow beam when two keys take them toward its side", () => {
+    const beam = box(0.06, 0.1, 8, 0, HIGH, 0);
+    // W and S lead along the beam. None of the four diagonals do.
+    expect(walk([beam], { x: 0, z: 0 }, ["KeyW"], 0.5, fps).far).toBeGreaterThan(1);
+    expect(walk([beam], { x: 0, z: 0 }, ["KeyW", "KeyD"], 1, fps).lowest).toBeCloseTo(HIGH, 2);
   });
 
   it("walks along a narrow beam and doesn't step off its side", () => {

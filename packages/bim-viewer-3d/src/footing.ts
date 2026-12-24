@@ -21,7 +21,13 @@ function readable(target: THREE.Object3D): target is THREE.Mesh {
  * targets costs. Rays at a few points would miss a thin bar between them.
  */
 export function standsAcross(targets: readonly THREE.Object3D[], x: number, z: number, spanM: number, minY: number, maxY: number): boolean {
+  return supportAcross(targets, x, z, spanM, minY, maxY) !== null;
+}
+
+/** Height of the supporting edges within a downward sweep. Land on the higher edge of a seam. */
+export function supportAcross(targets: readonly THREE.Object3D[], x: number, z: number, spanM: number, minY: number, maxY: number): number | null {
   const near = new Float64Array(WAYS).fill(Infinity);
+  const heights = new Float64Array(WAYS);
   for (const target of targets) {
     if (!readable(target)) continue;
     const { geometry, material, matrixWorld } = target;
@@ -61,29 +67,33 @@ export function standsAcross(targets: readonly THREE.Object3D[], x: number, z: n
           if (distance < 0 || distance >= (near[way] ?? 0)) continue;
           const along = (sx * dz - sz * dx) / slant;
           const height = sy + along * ey;
-          if (along >= 0 && along <= 1 && height >= minY && height <= maxY) near[way] = distance;
+          if (along >= 0 && along <= 1 && height >= minY && height <= maxY) {
+            near[way] = distance;
+            heights[way] = height;
+          }
         }
       }
     }
   }
-  return between(near, spanM);
+  return between(near, heights, spanM);
 }
 
-/** Whether the middle lies between two or three of these points, each no further than `spanM` from the others. `near` is how far off the point each way is. */
-function between(near: Float64Array, spanM: number): boolean {
+/** Two or three points must surround the middle, each no further than `spanM` from the others. */
+function between(near: Float64Array, heights: Float64Array, spanM: number): number | null {
+  const height = (way: number) => heights[way % WAYS] ?? -Infinity;
   const half = WAYS / 2;
   const far = (way: number) => near[way % WAYS] ?? Infinity;
   const close = (a: number, b: number) => {
     const [da, db] = [far(a), far(b)];
     return da * da + db * db - 2 * da * db * (COS[Math.abs(a - b) % WAYS] ?? 1) <= spanM * spanM;
   };
-  for (let a = 0; a < half; a++) if (far(a) + far(a + half) <= spanM) return true;
+  for (let a = 0; a < half; a++) if (far(a) + far(a + half) <= spanM) return Math.max(height(a), height(a + half));
   for (let a = 0; a < WAYS; a++) {
     if (far(a) > spanM) continue;
     for (let b = a + 1; b < a + half; b++) {
       if (far(b) > spanM || !close(a, b)) continue;
-      for (let c = a + half + 1; c < b + half; c++) if (far(c) <= spanM && close(a, c) && close(b, c)) return true;
+      for (let c = a + half + 1; c < b + half; c++) if (far(c) <= spanM && close(a, c) && close(b, c)) return Math.max(height(a), height(b), height(c));
     }
   }
-  return false;
+  return null;
 }

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, type WalkProfile } from "@permitzip/bim-kernel";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
 import { firstKeptHit } from "./crop-box";
-import { standsAcross } from "./footing";
+import { standsAcross, supportAcross } from "./footing";
 import { isInstancedMesh } from "./scene-objects";
 import type { HandHold } from "./walk-grip";
 import { clearAhead, findHold, findLedge, GUARD_M, handhold, HOLD_DISTANCE_M, holds, ledgeHold, roomNear, roomOf, type Climbable, type Climber, type HandRange, type Hold, type Standing } from "./walk-climb";
@@ -952,8 +952,13 @@ export class GameWalkController {
 
   /** Whether none of the four ways the keys go leads anywhere from here: a post, a bar end, a beam that runs askew. */
   private perched(at: THREE.Vector3, step: THREE.Vector3, colliders: readonly THREE.Object3D[]): boolean {
-    const { x, z } = step.clone().setLength(TREAD_SAMPLE_M);
-    // Back first: at the edge of any ordinary floor that is the way they came, and the only look this takes.
+    // Sliding, coasting or holding two keys can turn the step away from the four directions the keys actually go.
+    // Try the key closest to the way back first, usually the only look needed at an ordinary edge.
+    const forward = step.dot(this.scratchForward), right = step.dot(this.scratchRight);
+    const along = Math.abs(forward) >= Math.abs(right);
+    const axis = along ? this.scratchForward : this.scratchRight;
+    const distance = (along ? forward : right) < 0 ? -TREAD_SAMPLE_M : TREAD_SAMPLE_M;
+    const x = axis.x * distance, z = axis.z * distance;
     return [[-x, -z], [z, -x], [-z, x], [x, z]].every(([dx = 0, dz = 0]) =>
       this.floorAt(this.supportProbe.set(at.x + dx, at.y, at.z + dz), colliders) === null);
   }
@@ -1024,8 +1029,14 @@ export class GameWalkController {
     const offset = rising ? this.currentEyeHeight + HEAD_CLEARANCE_M : 0;
     const origin = this.footY + offset;
     const hit = this.verticalHit(position, origin, dy, slide);
-    if (hit) {
-      this.footY = hit.point.y - offset;
+    // A jump over a grate can miss every bar with the centre ray. Check the same footprint as a step,
+    // only on the way down and only over the height swept this slice.
+    const span = Math.min(FOOT_SPAN_M, this.config.collisionRadiusM);
+    const contact = hit?.point.y ?? (!rising && !this.flying
+      ? supportAcross(this.spatialIndex.query(position.x, position.z, span), position.x, position.z, span, origin + dy - RAY_EPS, origin + RAY_EPS)
+      : null);
+    if (contact !== null) {
+      this.footY = contact - offset;
       // Finish this frame level after contact. Input is sampled again on the next frame.
       if (this.flying) {
         this.velocity.y = 0;
