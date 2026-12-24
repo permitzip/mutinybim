@@ -232,13 +232,13 @@ export default defineScript({
 
 ## PartBuilder.drive
 
-Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
+Lets a person get on the part and drive it while walking through the model in 3D: a forklift, a scissor lift, a cart, a digger. E gets on and off, W A S D drives it, Space brakes, and it stops at walls, columns, racking and edges. seat is the top of the seat, and its body names the moving body it is on, so the driver goes up with a platform and round with a cab. standing: true for someone who drives on their feet, with seat where the feet are. topSpeed and acceleration are distances per second, turnDegPerSec is full lock, turnsInPlace is for tracks, and reverses: false goes only forward. controls move up to 8 instance parameters with keys (R and F, then T and G, or your own), each between that parameter's min and max: forks, a mast, a boom. rolled and steered name a length and an angle that the drive itself sets as it goes, for wheels that turn and steer: rolled goes round between its min and max, a whole number of turns apart, and steered runs from its min at full right to its max at full left. Call mechanism first, and give each control's parameter a min and a max. Each body meets the building as a box around it, so forks need a body apart from the carriage behind them. Driving never edits the model, and leaving the walk puts the part back. See drivable-forklift.
 
 ```ts
 drive(spec: PartDriveSpec): PartBuilder
 ```
 
-Topics: drive, drivable, vehicle, forklift, truck, scissor lift, excavator, crane, cart, forks, boom, game, racing, play, walk, interactive parts, controls, keys, WASD
+Topics: drive, drivable, vehicle, forklift, truck, scissor lift, excavator, crane, cart, forks, boom, platform, seat, standing, wheels, wheels turn, steering, tires, game, racing, play, walk, interactive parts, controls, keys, WASD
 
 <details><summary>Example script</summary>
 
@@ -258,7 +258,7 @@ const b = parts.part("Lift table", { type: "1500 raised", category: "generic" })
       joints: [{ kind: "prismatic", id: "lift", name: "Lift", parent: "ground", child: "deck", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "raise" } }],
       closures: [],
     });
-    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(900) }, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
+    b.drive({ name: "Lift table", seat: { y: units.mm(-500), z: units.mm(730), body: "deck" }, standing: true, topSpeed: units.mm(1500), acceleration: units.mm(1200), turnDegPerSec: 60, turnsInPlace: true, controls: [{ name: "Deck", param: "raise", perSecond: units.mm(300) }] });
     ctx.parts.define("example.lift-table", b.build());
   },
 });

@@ -4708,8 +4708,10 @@ export interface BlockingInput { readonly input: string; readonly blocks: number
 export interface PartDriveSpec {
   /** What they get on, as the prompt names it: "Forklift". */
   readonly name: string;
-  /** The top of the seat, in the part's own frame. */
-  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length };
+  /** The top of the seat, in the part's own frame as drawn (every joint at 0). \`body\` is the moving body it is on, by id: the driver goes up with a platform and round with a cab. */
+  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length; readonly body?: string };
+  /** They stand to drive it, and \`seat\` is where their feet are. Default: they sit. */
+  readonly standing?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
   /** How far it goes in a second at full speed. */
@@ -4724,6 +4726,10 @@ export interface PartDriveSpec {
   readonly reverses?: boolean;
   /** Joints that extra keys move, each between its parameter's own min and max. \`perSecond\` is a length, or a plain number of degrees for an angle. \`keys\` raise and lower it. Default: R and F, then T and G, Y and H. */
   readonly controls?: readonly { readonly name: string; readonly param: string; readonly perSecond: Length; readonly keys?: readonly [DriveKey, DriveKey] }[];
+  /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. */
+  readonly rolled?: string;
+  /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
+  readonly steered?: string;
 }
 /** Letters a walk leaves free, by the key's place on the keyboard. */
 export type DriveKey = "R" | "F" | "T" | "G" | "U" | "J" | "I" | "K" | "O" | "L" | "Z" | "X" | "V" | "B" | "Y" | "N";

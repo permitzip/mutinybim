@@ -1,8 +1,12 @@
 import { z } from "zod";
 import { PARAM_NAME } from "../part-dim";
 import type { PartIssue } from "../parts";
+import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { FREE_WALK_PAIRS, type FreeWalkPair } from "../walk/keys";
 import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "./behaviors";
+import { applyMat4 } from "./mat4";
+import type { ResolvedBody } from "./resolve-common";
+import { GROUND_BODY, isPartModel3 } from "./schema-3";
 
 /**
  * How a person drives a part while walking through the model: where they sit,
@@ -41,8 +45,12 @@ export type DriveControl = z.infer<typeof driveControlSchema>;
 export const partDriveSchema = z.looseObject({
   /** What a person gets on, as the prompt names it. */
   name,
-  /** The top of the seat in the part's own frame, millimetres. */
+  /** The top of the seat in the part's own frame as drawn (every joint at 0), millimetres. Where the feet are, when the driver stands. */
   seat: z.object({ x: mm, y: mm, z: mm }),
+  /** The body the seat is on, by id: the driver goes where it goes. Absent: the part's fixed piece. */
+  seatBody: z.string().min(1).max(80).optional(),
+  /** They stand to drive it. Absent: they sit. */
+  standing: z.boolean().optional(),
   /** Which way is forward, degrees counterclockwise from the part's x axis. Absent: 90, along its y axis. */
   forwardDeg: z.number().min(-360).max(360).optional(),
   topSpeedMmPerSec: z.number().min(100).max(60_000),
@@ -54,6 +62,10 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
+  /** The length parameter that says how far it has rolled, backward down. It goes round between that parameter's min and max, so whole turns apart they look the same. */
+  rolled: z.string().regex(PARAM_NAME).optional(),
+  /** The angle parameter that says how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
+  steered: z.string().regex(PARAM_NAME).optional(),
 });
 export type PartDrive = z.infer<typeof partDriveSchema>;
 
@@ -71,13 +83,48 @@ export function driveControls(drive: PartDrive): (DriveControl & { readonly keys
   });
 }
 
+/** How high the driver's eyes are above the seat, millimetres. */
+export const driverEyeMm = (drive: PartDrive): number => (drive.standing ? DEFAULT_WALKER_BODY.eyeHeightMm : DRIVER_EYE_MM);
+
+/** Where the seat is with the part's bodies where they are now (`partPoser`), in the part's own frame, millimetres. */
+export function driveSeat({ seat, seatBody }: PartDrive, bodies: readonly Pick<ResolvedBody, "id" | "transform">[]): PartDrive["seat"] {
+  const on = seatBody === undefined ? undefined : bodies.find(({ id }) => id === seatBody);
+  if (!on) return seat;
+  const [x, y, z] = applyMat4(on.transform, [seat.x, seat.y, seat.z]);
+  return { x, y, z };
+}
+
+/** What is wrong with the parameters a drive sets by itself as it goes (drive-follow.ts). */
+function followerIssues(drive: PartDrive, { definition, moves, redraws, standsAt }: PartBehaviorSubject): PartIssue[] {
+  const issues: PartIssue[] = [];
+  for (const [field, kind, says] of [["rolled", "length", "how far it has rolled"], ["steered", "angle", "how far it is steered"]] as const) {
+    const param = drive[field];
+    if (param === undefined) continue;
+    const say = (why: string) => issues.push({ field, message: `${drive.name} says ${says} with ${param}, which ${why}` });
+    const p = definition.instanceParams.find((q) => q.name === param);
+    if (!p || p.kind !== kind || p.formula) say(`isn't ${kind === "angle" ? "an angle" : "a length"} that a placed part can set`);
+    else if (drive.controls?.some((c) => c.param === param)) say("one of its controls already moves; give each its own parameter");
+    else if (p.min === undefined || p.max === undefined || p.max <= p.min) say(field === "rolled" ? "needs a smallest and a largest value to go round between, a whole number of turns apart" : "needs a smallest and a largest value: full right and full left");
+    else if (field === "steered" && (p.min > 0 || p.max < 0)) say("can't be 0, straight ahead");
+    else if (redraws(param)) say("changes a body's drawn shape; name one that only turns joints");
+    else if (moves) for (const value of [p.min, p.max]) issues.push(...standsAt({ [param]: value }, field, `${drive.name} with ${p.label} at ${value}`));
+  }
+  return issues;
+}
+
 /** What a drive says that the part can't do. As with interactions, a control only moves joints. */
-function driveIssues(drive: PartDrive, { definition, moves, redraws, standsAt }: PartBehaviorSubject): PartIssue[] {
+function driveIssues(drive: PartDrive, part: PartBehaviorSubject): PartIssue[] {
+  const { definition, moves, redraws, standsAt } = part;
   const issues: PartIssue[] = [];
   if (!moves) issues.push({ field: "", message: `${drive.name} is driven as a part with bodies; give it bodies and joints` });
   for (const { id, trigger, body } of definition.interactions ?? []) {
     if (id === DRIVE_USE_ID) issues.push({ field: "", message: `Getting on ${drive.name} is the use "${DRIVE_USE_ID}", so give the interaction with that id another one` });
     else if (trigger === "use" && body === undefined) issues.push({ field: "", message: `${drive.name} can't be got on, because an interaction is used wherever a person faces the part; name that interaction's body` });
+  }
+  const { seatBody } = drive;
+  if (seatBody !== undefined && definition.model && isPartModel3(definition.model)) {
+    const bodies = [GROUND_BODY, ...definition.model.bodies.map((b) => b.id)];
+    if (!bodies.includes(seatBody)) issues.push({ field: "seatBody", message: `${drive.name}'s seat is on the body ${seatBody}, which the part doesn't have (it has ${bodies.join(", ")})` });
   }
   const keys = new Set<string>();
   for (const { name: control, param, keys: own } of drive.controls ?? []) {
@@ -98,6 +145,7 @@ function driveIssues(drive: PartDrive, { definition, moves, redraws, standsAt }:
       for (const value of [p.min, p.max]) issues.push(...standsAt({ [param]: value }, field, `${control} with ${p.label} at ${value}`));
     }
   }
+  issues.push(...followerIssues(drive, part));
   if (driveControls(drive).length < (drive.controls?.length ?? 0)) issues.push({ field: "controls", message: `${drive.name} has more controls than there are pairs of keys; take one off, or name the keys of each` });
   return issues;
 }
@@ -120,6 +168,14 @@ export interface DriveState extends DrivePose {
   readonly speedMmPerSec: number;
 }
 export const DRIVE_START: DriveState = Object.freeze({ xMm: 0, yMm: 0, headingDeg: 0, speedMmPerSec: 0 });
+
+/** What one step covered, which its two ends alone don't say: it can turn on the way, meet something, or take less time than the frame. */
+export interface DriveTravel {
+  /** Ground its wheels rolled over, millimetres. Backward is negative. */
+  readonly rolledMm: number;
+  /** The time it moved for. A very slow frame counts for less than it took. */
+  readonly seconds: number;
+}
 
 export interface DriveInput {
   /** 1 forward, -1 back. */
@@ -144,13 +200,23 @@ const MAX_STEP_SECONDS = 0.1;
 const toward = (from: number, to: number, by: number) => (from < to ? Math.min(to, from + by) : Math.max(to, from - by));
 const one = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 0);
 
+/** How much of the steering takes at this speed, less than nothing going backward. */
+export function steerGrip({ turnsInPlace, topSpeedMmPerSec }: PartDrive, speedMmPerSec: number): number {
+  return turnsInPlace ? (speedMmPerSec < 0 ? -1 : 1) : one(speedMmPerSec / (topSpeedMmPerSec * FULL_LOCK_SPEED));
+}
+
 /**
  * Advance a driven part. `fits` answers whether it can stand somewhere. What
  * is in the way stops it, though it can still turn, or slide on unturned.
  * Pure, so a viewer, a test and a game script drive alike.
  */
 export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput, seconds: number, fits: (pose: DrivePose) => boolean): DriveState {
-  if (!(seconds > 0)) return state;
+  return travelDrive(drive, state, input, seconds, fits).state;
+}
+
+/** `stepDrive`, with what the step covered: wheels turn by that (drive-follow.ts). */
+export function travelDrive(drive: PartDrive, state: DriveState, input: DriveInput, seconds: number, fits: (pose: DrivePose) => boolean): { readonly state: DriveState; readonly travel: DriveTravel } {
+  if (!(seconds > 0)) return { state, travel: { rolledMm: 0, seconds: 0 } };
   const elapsed = Math.min(seconds, MAX_STEP_SECONDS);
   const throttle = one(input.throttle);
   const top = drive.topSpeedMmPerSec;
@@ -166,11 +232,11 @@ export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput
   const fastest = Math.max(Math.abs(was), Math.abs(endSpeed));
   const dt = fastest * elapsed > MAX_TESTS * TEST_MM ? (MAX_TESTS * TEST_MM) / fastest : elapsed;
   let speed = dt === elapsed ? endSpeed : toward(was, goal, rate * dt);
-  const grip = drive.turnsInPlace ? (speed < 0 ? -1 : 1) : one(speed / (top * FULL_LOCK_SPEED));
-  const turn = one(input.steer) * drive.turnDegPerSec * grip * dt;
+  const turn = one(input.steer) * drive.turnDegPerSec * steerGrip(drive, speed) * dt;
   const tests = Math.min(MAX_TESTS, Math.max(1, Math.ceil(Math.max((Math.abs(speed) * dt) / TEST_MM, Math.abs(turn) / TEST_DEG))));
   let { xMm, yMm, headingDeg } = state;
-  if (speed === 0 && turn === 0) return was === 0 ? state : { xMm, yMm, headingDeg, speedMmPerSec: 0 };
+  if (speed === 0 && turn === 0) return { state: was === 0 ? state : { xMm, yMm, headingDeg, speedMmPerSec: 0 }, travel: { rolledMm: 0, seconds: dt } };
+  let rolledMm = 0;
   for (let i = 0; i < tests; i++) {
     const heading = headingDeg + turn / tests;
     const along = ((headingDeg + heading) / 2) * (Math.PI / 180);
@@ -179,15 +245,17 @@ export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput
     if (fits({ ...there, headingDeg: heading })) {
       ({ xMm, yMm } = there);
       headingDeg = heading;
+      rolledMm += ahead;
     } else if (turn !== 0 && ahead !== 0 && fits({ ...there, headingDeg })) {
       ({ xMm, yMm } = there);
+      rolledMm += ahead;
     } else {
       speed = 0;
       if (turn === 0 || !fits({ xMm, yMm, headingDeg: heading })) break;
       headingDeg = heading;
     }
   }
-  return { xMm, yMm, headingDeg, speedMmPerSec: speed };
+  return { state: { xMm, yMm, headingDeg, speedMmPerSec: speed }, travel: { rolledMm, seconds: dt } };
 }
 
 /** Move a control's value while its key is held: `direction` 1 raises, -1 lowers, between the parameter's limits. */
