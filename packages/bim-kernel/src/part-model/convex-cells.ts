@@ -11,7 +11,7 @@ import { apply, rotation } from "./resolve-2";
  * the browser then measure one shape, whether or not the engine is loaded.
  *
  * Each feature that adds material gives convex blocks: an extrusion one per
- * convex piece of its outline, a loft one per span, a revolve one wedge per
+ * convex piece of its outline, a loft one per piece and span, a revolve one wedge per
  * segment the engine draws. A convex tool is taken out of a convex block
  * exactly: for each face of the tool in turn, what lies outside that face is
  * one convex cell, and the rest goes on to the next face.
@@ -307,20 +307,57 @@ function cornersMatch(a: readonly Vec3Tuple[], b: readonly Vec3Tuple[]): boolean
 }
 
 function loftBlocks(op: LoftOp, pose: (p: Vec3Tuple) => Vec3Tuple): ConvexCell[] | null {
-  const rings: Vec3Tuple[][] = [];
-  for (const { frame, loop } of op.sections) {
-    const ring = loop.map(([x, y]) => ({ x, y }));
-    if (areaRingsProblem(ring) || !isConvexRing(ring)) return null;
-    rings.push(ring.map((p) => pose(inFrame(frame, p.x, p.y, 0))));
-  }
-  const out: ConvexCell[] = [];
+  const outlines = op.sections.map(({ loop }) => loop.map(([x, y]) => ({ x, y })));
+  if (outlines.some((ring) => areaRingsProblem(ring))) return null;
+  const at = (ring: readonly PlanPoint[], i: number) => ring.map((p) => pose(inFrame(nth(op.sections, i).frame, p.x, p.y, 0)));
+  const rings = outlines.map(at);
   for (let i = 0; i + 1 < rings.length; i++) {
     const a = nth(rings, i), b = nth(rings, i + 1);
-    const cell = a.length === b.length && cornersMatch(a, b) ? spanCell(a, b) : null;
-    if (!cell) return null;
-    out.push(cell);
+    if (a.length !== b.length || !cornersMatch(a, b)) return null;
+  }
+  const pieces = outlines.every((ring) => isConvexRing(ring)) ? outlines.map((ring) => [ring]) : carriedPieces(outlines);
+  if (!pieces) return null;
+  const out: ConvexCell[] = [];
+  for (let i = 0; i + 1 < pieces.length; i++) {
+    const from = nth(pieces, i), to = nth(pieces, i + 1);
+    for (const [k, piece] of from.entries()) {
+      const cell = spanCell(at(piece, i), at(nth(to, k), i + 1));
+      if (!cell || out.push(cell) > MAX_CELLS) return null;
+    }
   }
   return out.length ? out : null;
+}
+
+/**
+ * The first outline's convex pieces, carried to every section of a loft: for
+ * a folded sheet or any other outline with a hollow side. Exact only when
+ * each outline is the first one moved, scaled or sheared, because then the
+ * pieces fill every cross-section between them too. Null for any other.
+ */
+function carriedPieces(outlines: readonly (readonly PlanPoint[])[]): PlanPoint[][][] | null {
+  const first = nth(outlines, 0);
+  const furthest = (reach: (p: PlanPoint) => number): number => first.reduce((best, p, i) => (reach(p) > reach(nth(first, best)) ? i : best), 0);
+  const o = nth(first, 0);
+  const i = furthest((p) => Math.hypot(p.x - o.x, p.y - o.y));
+  const u = nth(first, i);
+  const across = (p: PlanPoint): number => (u.x - o.x) * (p.y - o.y) - (u.y - o.y) * (p.x - o.x);
+  const j = furthest((p) => Math.abs(across(p)));
+  const v = nth(first, j), area = across(v);
+  if (Math.abs(area) < 1e-6) return null;
+  const pieces = areaConvexPieces(first);
+  const out: PlanPoint[][][] = [];
+  for (const ring of outlines) {
+    if (ring.length !== first.length) return null;
+    const o2 = nth(ring, 0), u2 = nth(ring, i), v2 = nth(ring, j);
+    // Where a point of the first outline comes to, from three corners the two have in common.
+    const carry = (p: PlanPoint): PlanPoint => {
+      const a = ((p.x - o.x) * (v.y - o.y) - (p.y - o.y) * (v.x - o.x)) / area, b = across(p) / area;
+      return { x: o2.x + a * (u2.x - o2.x) + b * (v2.x - o2.x), y: o2.y + a * (u2.y - o2.y) + b * (v2.y - o2.y) };
+    };
+    if (first.some((p, k) => { const q = carry(p), r = nth(ring, k); return Math.hypot(q.x - r.x, q.y - r.y) > FLAT_MM; })) return null;
+    out.push(pieces.map((piece) => piece.map(carry)));
+  }
+  return out;
 }
 
 interface StepCells {

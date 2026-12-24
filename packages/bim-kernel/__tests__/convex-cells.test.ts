@@ -72,6 +72,23 @@ it.each<[string, SolidProgram]>([
   expectSameSolid(solid, blocks!.flatMap((b) => b.cells));
 });
 
+it("splits a folded sheet with a notch, and one that tapers", () => {
+  // A ribbed panel in 2.5 mm sheet, rising 1 in 12.
+  const top: Loop = [[0, 75], [0, 0], [200, 0], [220, 40], [260, 40], [280, 0], [600, 0], [600, 75]];
+  const sheet = (y: number, grow = 1): Loop => [...top, ...[...top].reverse().map(([x, z]): [number, number] => [x === 0 ? 2.5 : x === 600 ? 597.5 : x, z === 75 ? 75 : z + 2.5])].map(([x, z]) => [x * grow, z * grow + y / 12]);
+  const loft = (grow: number): SolidStep["op"] => ({ kind: "loft", sections: [0, 3000, 6000].map((y) => ({ frame: { ...side, origin: [0, y, 0] }, loop: sheet(y, y === 6000 ? grow : 1) })) });
+  const notch: SolidStep["op"] = { kind: "extrude", frame: up, loops: [rect(250, 2500, 700, 3500)], start: -100, end: 900 };
+  for (const grow of [1, 0.8]) {
+    const solid = program(["join", loft(grow)], ["cut", notch]);
+    const blocks = convexCells([{ program: solid }]);
+    expect(blocks).not.toBeNull();
+    expectSameSolid(solid, blocks!.flatMap((b) => b.cells));
+  }
+  // One rib taller at the far end: the pieces of one outline don't fill the other.
+  const uneven: SolidStep["op"] = { kind: "loft", sections: [0, 6000].map((y) => ({ frame: { ...side, origin: [0, y, 0] }, loop: sheet(y).map(([x, z]): [number, number] => [x, y > 0 && x > 215 && x < 265 ? z + 30 : z]) })) };
+  expect(convexCells([{ program: program(["join", uneven]) }])).toBeNull();
+});
+
 it("splits the example parts the kernel ships, moving ones in their place", () => {
   for (const def of [exampleRooftopUnit(), exampleFloorDrain(), exampleFoldingLeaves()]) expect(partClashCells(def)?.length).toBeGreaterThan(0);
   const at = (fold_q: number) => partClashCells(exampleFoldingLeaves(), { fold_q })!.flatMap((b) => b.cells.flatMap((c) => c.points));

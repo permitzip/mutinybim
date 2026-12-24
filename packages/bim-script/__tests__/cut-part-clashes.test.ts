@@ -105,6 +105,32 @@ it("keeps a block inside a bent plate clear, and one touching its web in", async
   expect(await clashingPairs([["angle", angle, 0, 0, 0], ["inside", cube, 2, -12, 4], ["web", cube, -4, 12, 4]])).toEqual(["angle + web"]);
 });
 
+/** A folded sheet 24 in. wide with a 2 in. rib, 0.1 in. thick, 240 in. along y, rising 1 in 12. */
+const folded = () => {
+  const top = [[0, 0.1], [8, 0.1], [9, 2.1], [11, 2.1], [12, 0.1], [24, 0.1]] as const;
+  const under = [...top].reverse().map(([x, z]) => [x, z - 0.1] as const);
+  const end = (y: number) => ({ on: "side" as const, at: I(y), profile: parts.polygon([...top, ...under].map(([x, z]): [ReturnType<typeof I>, ReturnType<typeof I>] => [I(x), I(z + y / 12)])) });
+  return part("Folded panel").loft([end(0), end(240)]);
+};
+
+it("keeps a curb in the notch of a folded panel clear, and hits the same curb without the notch", async () => {
+  const curb = block(30, 30, 20);
+  const panel = folded().cut(parts.polygon([[I(10), I(100)], [I(30), I(100)], [I(30), I(140)], [I(10), I(140)]]), { on: "plan", from: I(-10), to: I(40) }).build();
+  expect(await clashingPairs([
+    ["panel-cut", panel, 0, 0, 100], ["curb-clear", curb, 30, 120, 100],
+    ["panel-whole", folded().build(), 200, 0, 100], ["curb-hit", curb, 230, 120, 100],
+  ])).toEqual(["curb-hit + panel-whole"]);
+});
+
+it("keeps folded panels that lap clear, and hits a support pressed into one", async () => {
+  const panel = folded().build(), post = block(2, 2, 12);
+  // The upper sheet sits 1/8 in. over the lower one, rib over rib. At y = 120 in. the panel is 10 in. up.
+  expect(await clashingPairs([
+    ["lower", panel, 0, 0, 100], ["upper", panel, 0, 0, 100.125], ["under", post, 4, 120, 97.75],
+    ["other", panel, 100, 0, 100], ["pressed", post, 118, 120, 98.75],
+  ])).toEqual(["other + pressed"]);
+});
+
 it("says a shape it can't split was measured on an outline box, and never as an error", async () => {
   // An intersection of two solids needs the solid engine.
   const both = part("Lens").box({ length: I(40), width: I(40), height: I(10) }).extrude(parts.circle(I(40)), { from: I(0), to: I(10) }).build();
