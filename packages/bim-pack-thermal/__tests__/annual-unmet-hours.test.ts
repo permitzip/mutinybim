@@ -40,4 +40,49 @@ describe("annual unmet setpoint hours", () => {
       expect(report.unmetCoolingHours).toBe(0);
     }
   });
+
+  it("reads occupied facility hours from the System Summary by column name", () => {
+    const tabularCsv = [
+      "REPORT:,System Summary",
+      "FOR:,Entire Facility",
+      "Time Setpoint Not Met",
+      "",
+      ",,During Heating [hr],During Cooling [hr],During Occupied Cooling [hr],During Occupied Heating [hr]",
+      ",ZONE ONE,63,50,5,7",
+      ",Facility,71,60,0,12.5",
+      "Aggregated over the RunPeriods for Weather",
+    ].join("\n");
+    for (const input of [tabularCsv, { tabularCsv }]) {
+      const report = parseAnnualEnergyResults(input, 100);
+      expect(report.unmetHeatingHours).toBe(12.5);
+      expect(report.unmetCoolingHours).toBe(0);
+      expect(report.warnings.join(" ")).not.toContain("unmet");
+    }
+  });
+
+  it("uses the System Summary only for gaps in JSON and the annual comfort summary", () => {
+    const system = [
+      "Time Setpoint Not Met",
+      ",,During Occupied Heating [hr],During Occupied Cooling [hr]",
+      ",Facility,9,4.5",
+    ].join("\n");
+    const annual = "Comfort and Setpoint Not Met Summary\n,Time Setpoint Not Met During Occupied Heating,0";
+    for (const tabularCsv of [system + "\n" + annual, annual + "\n" + system]) {
+      expect(parseAnnualEnergyResults({ tabularCsv }, 100)).toMatchObject({ unmetHeatingHours: 0, unmetCoolingHours: 4.5 });
+    }
+    const report = parseAnnualEnergyResults({ tabularCsv: system, summaryJson: { unmetCoolingHours: 0 } }, 100);
+    expect(report).toMatchObject({ unmetHeatingHours: 9, unmetCoolingHours: 0 });
+  });
+
+  it("ignores zone hours, unoccupied totals, invalid cells and a later unrelated facility row", () => {
+    const tabularCsv = [
+      "Time Setpoint Not Met",
+      ",,During Heating [hr],During Cooling [hr],During Occupied Heating [hr],During Occupied Cooling [hr]",
+      ",ZONE ONE,63,50,5,7",
+      ",Facility,71,60,,N/A",
+      "Unmet Degree-Hours",
+      ",Facility,9,8,7,6",
+    ].join("\n");
+    expect(parseAnnualEnergyResults({ tabularCsv }, 100)).toMatchObject({ unmetHeatingHours: null, unmetCoolingHours: null });
+  });
 });

@@ -317,6 +317,8 @@ export function parseAnnualEnergyResults(
     let skipDuplicateMonthlyTable = false;
     let seenMonthsInTable = new Set<number>();
     const seenMonthlyTableKeys = new Set<string>();
+    let systemHeatingHours: number | null = null;
+    let systemCoolingHours: number | null = null;
     const tabularMonthly = new Array<number>(12).fill(0);
     let hasTabularMonthly = false;
 
@@ -357,7 +359,10 @@ export function parseAnnualEnergyResults(
       }
 
       const cells = splitCsvLine(trimmed);
-      if (cells.length < 2) continue;
+      if (cells.length < 2) {
+        if (section === "unmet") section = "none";
+        continue;
+      }
 
       if (section === "site_source") {
         if (headers.length === 0 && cells.some((c) => /total energy/i.test(c))) {
@@ -422,6 +427,19 @@ export function parseAnnualEnergyResults(
       } else if (section === "unmet") {
         const labelIndex = cells[0] === "" ? 1 : 0;
         const label = cells[labelIndex] ?? "";
+        // The System Summary puts occupied hours in columns, alongside all-hours
+        // totals. Read the facility row directly rather than summing overlapping zones.
+        if (!label) {
+          headers = cells;
+          continue;
+        }
+        if (/^facility$/i.test(label)) {
+          const heating = headers.findIndex((h) => /^during occupied heating \[hr\]$/i.test(h));
+          const cooling = headers.findIndex((h) => /^during occupied cooling \[hr\]$/i.test(h));
+          if (heating >= 0) systemHeatingHours ??= reportedHours(cells[heating]);
+          if (cooling >= 0) systemCoolingHours ??= reportedHours(cells[cooling]);
+          continue;
+        }
         const hours = reportedHours(cells[labelIndex + 1]);
         if (/time setpoint not met during (?:occupied )?heating/i.test(label)) unmetHeatingHours ??= hours;
         if (/time setpoint not met during (?:occupied )?cooling/i.test(label)) unmetCoolingHours ??= hours;
@@ -465,6 +483,9 @@ export function parseAnnualEnergyResults(
       }
     }
 
+    // JSON and the annual comfort summary take precedence in either report order.
+    unmetHeatingHours ??= systemHeatingHours;
+    unmetCoolingHours ??= systemCoolingHours;
     if (hasTabularMonthly && !hasSummaryMonthly) {
       for (let i = 0; i < 12; i += 1) {
         monthly[i] = tabularMonthly[i]!;
