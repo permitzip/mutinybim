@@ -16,6 +16,8 @@ function lightViewer(viewer: Viewer, value: AtmosphereControlsValue): void {
     dayOfYear: value.dayOfYear,
     hdriMode: viewAtmosphereFromControls(value).hdriMode ?? 'auto',
     hdriUri: value.customHdriUrl.trim() || null,
+    hdriIntensity: value.hdriIntensity ?? 1,
+    hdriRotationDeg: value.hdriRotationDeg ?? 0,
     hdriAsBackground: value.hdriAsBackground,
     exposureOffset: value.exposureOffset ?? 0,
     emitterDimmer: value.emitterDimmer,

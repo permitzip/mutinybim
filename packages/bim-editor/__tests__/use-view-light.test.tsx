@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { act, renderHook } from '@testing-library/react'
 import type { ViewAtmosphere } from '@permitzip/bim-kernel'
+import { viewAtmosphereFromControls } from '../src/editor/lighting/view-atmosphere-adapter'
 import { useViewLight } from '../src/editor/lighting/use-view-light'
 
 const HAUNTED: ViewAtmosphere = { useSolarTime: true, localTimeHours: 21.5, dayOfYear: 300, darkness: 0.8, fog: { visibilityMm: 9000, color: '#223344' }, flicker: 0.4 }
@@ -19,6 +20,20 @@ describe('the light of a saved 3D view', () => {
     rerender({ viewer, viewId: 'room', saved: HAUNTED })
     expect(viewer.setAtmosphere).toHaveBeenLastCalledWith(expect.objectContaining(SHOWN))
     expect(result.current.value).toMatchObject({ localTimeHours: 21.5, mood: { darkness: 0.8 } })
+  })
+
+  it('keeps the saved environment through a preset change and clears it for the next saved view', () => {
+    const viewer = newViewer()
+    const saved: ViewAtmosphere = { hdriMode: 'studio', hdriIntensity: 0, hdriRotationDeg: -45 }
+    const { result, rerender } = open({ viewer: null, viewId: 'room', saved })
+    rerender({ viewer, viewId: 'room', saved })
+    expect(viewer.setAtmosphere).toHaveBeenLastCalledWith(expect.objectContaining(saved))
+    act(() => result.current.setPreset('evening'))
+    expect(viewAtmosphereFromControls(result.current.value)).toMatchObject(saved)
+    rerender({ viewer, viewId: 'hall', saved: { lightingPreset: 'overcast', hdriMode: 'auto' } })
+    expect(viewer.setAtmosphere).toHaveBeenLastCalledWith(expect.objectContaining({ hdriMode: 'auto', hdriIntensity: 1, hdriRotationDeg: 0 }))
+    rerender({ viewer, viewId: 'hall', saved: { lightingPreset: 'overcast' } })
+    expect(viewer.setAtmosphere).toHaveBeenLastCalledWith(expect.objectContaining({ hdriMode: 'overcast' }))
   })
 
   it('is given to a second viewer too', () => {
