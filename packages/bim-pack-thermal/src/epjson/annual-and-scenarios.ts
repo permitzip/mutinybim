@@ -199,15 +199,18 @@ function isDesignDayOrSizingTimestamp(raw: string): boolean {
 // annual fields read by this parser can establish JSON as a report source.
 function hasAnnualReading(summary: Record<string, unknown>): boolean {
   const reported = (raw: unknown) => Number.isFinite(finiteNum(raw, Number.NaN));
+  // Site totals use the first defined key, even when its value is null.
+  const site = summary.totalSiteKwh !== undefined ? summary.totalSiteKwh
+    : summary.totalSiteEnergyGJ !== undefined ? summary.totalSiteEnergyGJ
+    : summary.totalSiteKbtu;
+  if (reported(site)) return true;
+  // A blank or invalid primary field must not hide a measured alternate.
+  // Only demand and comfort hours require nonnegative readings here.
   if ([
-    // Site totals use the first defined key, even when its value is null.
-    summary.totalSiteKwh !== undefined ? summary.totalSiteKwh
-      : summary.totalSiteEnergyGJ !== undefined ? summary.totalSiteEnergyGJ
-      : summary.totalSiteKbtu,
-    summary.unmetHeatingHours ?? summary.timeSetpointNotMetHeatingHours,
-    summary.unmetCoolingHours ?? summary.timeSetpointNotMetCoolingHours,
-    summary.peakDemandKw ?? summary.peakElectricDemandKw,
-  ].some(reported)) return true;
+    summary.unmetHeatingHours, summary.timeSetpointNotMetHeatingHours,
+    summary.unmetCoolingHours, summary.timeSetpointNotMetCoolingHours,
+    summary.peakDemandKw, summary.peakElectricDemandKw,
+  ].some((raw) => finiteNum(raw, Number.NaN) >= 0)) return true;
   if (Array.isArray(summary.monthlyKwh) && summary.monthlyKwh.slice(0, 12).some(reported)) return true;
   const eu = summary.endUses;
   return isPlainRecord(eu) && [
