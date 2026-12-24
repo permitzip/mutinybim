@@ -89,6 +89,31 @@ export function layerToleranceMm(thicknessMm: number): number {
   return Math.max(LAYER_TOLERANCE_MM, LAYER_TOLERANCE_SHARE * Math.abs(thicknessMm));
 }
 
+/** An element's layer total beside the thickness of its body, mm. */
+export interface LayerFit {
+  readonly layerSet: string;
+  /** Sum of its layers. */
+  readonly layersMm: number;
+  /** Its body's thickness, or null when it states none. The fields below are then null too. */
+  readonly bodyMm: number | null;
+  /** `layersMm` less `bodyMm`: positive when the layers are thicker than the body. */
+  readonly differenceMm: number | null;
+  readonly toleranceMm: number | null;
+  readonly fits: boolean | null;
+}
+
+/** Whether an element's layers add up to its body within `layerToleranceMm`. Null when it names no layer set, or one the model doesn't have. */
+export function layerFitOf(elements: Readonly<Record<string, BimElement>>, el: BimElement): LayerFit | null {
+  const set = layerSetOf(elements, el);
+  if (!set) return null;
+  const layersMm = layerSetThicknessMm(set);
+  const own: unknown = "thickness" in el ? el.thickness : "thicknessMm" in el ? el.thicknessMm : null;
+  if (typeof own !== "number" || !Number.isFinite(own) || own <= 0) return { layerSet: set.id, layersMm, bodyMm: null, differenceMm: null, toleranceMm: null, fits: null };
+  const differenceMm = layersMm - own;
+  const toleranceMm = layerToleranceMm(own);
+  return { layerSet: set.id, layersMm, bodyMm: own, differenceMm, toleranceMm, fits: Math.abs(differenceMm) <= toleranceMm };
+}
+
 /** Two layer thicknesses this close (mm) are the same. */
 const SAME_THICKNESS_MM = 0.01;
 

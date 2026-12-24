@@ -12,6 +12,7 @@ import {
 import { withDefaultModelStatePacks, withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { arrivalReadIssue, previousArrivalReaders } from "./stair-reads";
 export type { DecisionReview } from "@permitzip/bim-lint";
+import { layerThicknessRule } from "@permitzip/bim-pack-architecture";
 import { DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, prepareClashDecision, type DecisionReview, type Steps, ALL_RULES, findingId, finish, stepsWithin, findingOnLevel, LintEngine, ruleNotChecked, activeLintRules, ruleOverrideProblems, type RuleParamValue, effectiveLintConfig, inspectLintRules, linkedIndexesFromSources, notCheckedWords, planRuleSettings, readLintConfig, ruleSettingSources, rulesFor, rulesTurnedOff, type RuleTurnedOff, type Finding, type LinkedRef, type RuleParamEntry, type RuleSettingPatch, type RuleSettingSource, type Ruleset, type Severity } from "@permitzip/bim-lint";
 import {
   DEFAULT_SETTINGS,
@@ -187,9 +188,10 @@ export function clashOptionsIssue(spec: { readonly scope?: unknown; readonly min
 // These checks require a named top/base surface or end join. Geometric checks can run independently.
 const WALL_ATTACHMENT_RULES = ["wall-junction-target", "wall-junction-coverage", "wall-junction-base-target", "wall-junction-clearance", "wall-floor-junction-clearance", "wall-top-slab-clearance", "wall-end-junction"];
 
-// These proximity reviews run only when requested by clash type or by the
-// rule ID returned in a finding. Keep them out of ordinary coordination runs.
-const PROXIMITY_REVIEWS = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE];
+// These reviews run only when requested by clash type or by the rule ID
+// returned in a finding. Keep them out of ordinary coordination runs.
+const REVIEWS_ON_REQUEST = [DUPLICATE_PIPE_RULE, NEARBY_FAMILY_RULE, layerThicknessRule];
+const reviewsNamed = (only: readonly string[] | null | undefined) => REVIEWS_ON_REQUEST.filter((rule) => only?.includes(rule.id));
 
 const RULES_FOR_TYPE: Readonly<Record<ClashType, readonly string[]>> = {
   duplicates: ["duplicate-footprint", DUPLICATE_PIPE_RULE.id],
@@ -520,7 +522,7 @@ function sessionRuleParams(params: RawClashReportOptions["ruleParams"]): Record<
 function namedRules(model: ModelState, only: readonly string[] | undefined, ruleset: Ruleset, disabled: readonly string[]): readonly string[] | null {
   if (only === undefined) return null;
   if (only.length === 0) throw new ScriptBuildError("onlyRules is empty: name at least one rule (checks.rules(ctx) lists them), or leave onlyRules out to run the whole rule set.");
-  const all = [...activeLintRules(), ...PROXIMITY_REVIEWS];
+  const all = [...activeLintRules(), ...REVIEWS_ON_REQUEST];
   const known = new Set(all.map((r) => r.id));
   const unknown = only.filter((id) => !known.has(id));
   if (unknown.length > 0) {
@@ -591,7 +593,7 @@ export function clashChecksRead(model: ModelState, options: RawClashReportOption
   const types = allowedRules(options.types);
   const only = options.onlyRules ? new Set(options.onlyRules) : null;
   const config = readLintConfig({ ruleset: options.ruleset ?? (only ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor([...activeLintRules(), ...PROXIMITY_REVIEWS], effectiveLintConfig(model, config))
+  return rulesFor([...activeLintRules(), ...REVIEWS_ON_REQUEST], effectiveLintConfig(model, config))
     .filter((rule) => (!types || types.has(rule.id)) && (!only || only.has(rule.id)))
     .some((rule) => !rule.kinds || [...rule.kinds, ...(rule.reads ?? [])].some((kind) => asked.includes(kind)));
 }
@@ -699,7 +701,7 @@ function* scopedClashSteps(
   const partial = slice && !slice.complete && !slice.reads.all
     ? { holdsAll: (kind: string) => sliceHoldsAll(slice, kind) } : null;
   if (partial || (selected && !involving)) {
-    for (const rule of rulesFor(activeLintRules(), effectiveLintConfig(model, config))) {
+    for (const rule of rulesFor([...activeLintRules(), ...reviewsNamed(only)], effectiveLintConfig(model, config))) {
       if ((rules && !rules.has(rule.id)) || (only && !only.includes(rule.id))) continue;
       if (partial && only) {
         const issue = rule.partialModelReadIssue?.(model, partial);
@@ -728,7 +730,7 @@ function* scopedClashSteps(
       }
     }
   }
-  const reviews = PROXIMITY_REVIEWS.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
+  const reviews = REVIEWS_ON_REQUEST.filter((rule) => rules ? rules.has(rule.id) : only?.includes(rule.id));
   const fixed = reviews.length ? [...activeLintRules().filter((rule) => !rules || rules.has(rule.id)), ...reviews] : null;
   const engine = new LintEngine(fixed);
   // Findings of other types are dropped below, so their rules don't run: one of them draws every sheet.
@@ -853,7 +855,7 @@ function rulesNotChecked(model: ModelState, options: RawClashReportOptions, touc
   const allowed = allowedRules(options.types);
   const asked = askedElements(model, options, touchedIds);
   const config = readLintConfig({ ruleset: options.ruleset ?? (options.onlyRules ? "issue" : "coordination"), ...(options.skipRules ? { disabled_rules: [...options.skipRules] } : {}) });
-  return rulesFor(activeLintRules(), effectiveLintConfig(model, config)).flatMap((rule) => {
+  return rulesFor([...activeLintRules(), ...reviewsNamed(options.onlyRules)], effectiveLintConfig(model, config)).flatMap((rule) => {
     if ((allowed && !allowed.has(rule.id)) || (options.onlyRules && !options.onlyRules.includes(rule.id))) return [];
     if (unavailable.some((r) => r.rule === rule.id)) return [];
     const skipped = ruleNotChecked(rule, model, asked);
