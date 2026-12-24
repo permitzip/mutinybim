@@ -38,6 +38,16 @@ function inTriangle2(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
   return cross2(a, b, p) >= -1e-9 && cross2(b, c, p) >= -1e-9 && cross2(c, a, p) >= -1e-9;
 }
 
+/** Whether `p` lies inside the corner at `i` of a counter-clockwise ring: between its two edges, on the ring's inner side. */
+function facesFrom(ring: readonly Vec2[], i: number, p: Vec2): boolean {
+  const before = ring[(i + ring.length - 1) % ring.length] as Vec2;
+  const at = ring[i] as Vec2;
+  const after = ring[(i + 1) % ring.length] as Vec2;
+  const arriving = cross2(before, at, p) > 0;
+  const leaving = cross2(at, after, p) > 0;
+  return cross2(before, at, after) > 0 ? arriving && leaving : arriving || leaving;
+}
+
 /** Merge interior holes into an outer CCW ring via visible bridge edges (Eberly method). */
 export function mergeHolesIntoRing(outerRaw: readonly Vec2[], holesRaw: readonly (readonly Vec2[])[]): Vec2[] {
   let outer = cleanRing2(outerRaw);
@@ -107,6 +117,12 @@ export function mergeHolesIntoRing(outerRaw: readonly Vec2[], holesRaw: readonly
         bestDist = dist;
         bridgeIdx = i;
       }
+    }
+    // An earlier bridge leaves its corner in the ring twice. The two copies look out on different sides of that bridge, and only one of them faces this hole.
+    const at = outer[bridgeIdx] as Vec2;
+    if (!facesFrom(outer, bridgeIdx, m)) {
+      const facing = outer.findIndex((q, i) => q.x === at.x && q.y === at.y && facesFrom(outer, i, m));
+      if (facing >= 0) bridgeIdx = facing;
     }
     // Splice hole loop at bridgeIdx: outer[0..bridgeIdx], h[maxIdx..], h[..maxIdx], outer[bridgeIdx..]
     const rotatedHole: Vec2[] = [];
