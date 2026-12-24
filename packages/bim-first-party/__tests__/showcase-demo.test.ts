@@ -59,12 +59,21 @@ import { SMALL_AIR_TERMINALS_PART_IDS } from "../src/seed/showcase-small-air-ter
 import { AIRFLOW_GRILLES, AIRFLOW_SYSTEM } from "../src/seed/showcase-air-terminal-airflow";
 import { NECK_SWAP_GRILLES } from "../src/seed/showcase-terminal-neck-swap";
 import { codeOfRecordCalcBasis, supportedCodeOfRecordEditionOf } from "@permitzip/bim-calc";
-import { avatarOf, codesOfRecord, driveOf, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, technicalRoomFitSchedule } from "@permitzip/bim-kernel";
+import { avatarOf, codesOfRecord, driveOf, partTypeDefinitionSchema, playInteractions, projectJurisdiction, commandSchema, highestRoofTopAt, simulateWalkGame, technicalRoomFitSchedule, view3dShownElements } from "@permitzip/bim-kernel";
 import { SHOWCASE_TECHNICAL_ROOM_FIT } from "../src/seed/showcase-technical-room";
 
 describe("createShowcaseDemoModel", () => {
   const model = createShowcaseDemoModel("showcase-test");
   const active = elementValues(model.elements).filter((el) => !("deleted" in el && el.deleted));
+
+  it("holds only part types that a script or a command could save", () => {
+    const refused = active.flatMap((el) => {
+      if (el.kind !== "part_type") return [];
+      const saved = partTypeDefinitionSchema.safeParse(el.definition);
+      return saved.success ? [] : [`${el.id}: ${saved.error.issues.map((issue) => `${issue.path.join(".")} ${issue.message}`).join("; ")}`];
+    });
+    expect(refused).toEqual([]);
+  });
 
   it("lists the recorded electrical, plumbing and fuel gas editions and resolves their tables at the project location", () => {
     const place = projectJurisdiction(model.elements);
@@ -800,8 +809,9 @@ describe("createShowcaseDemoModel", () => {
     expect(count("space")).toBe(22); // 19 parent spaces, the two sub-rooms in 219, and M-309's return plenum.
     expect(count("grid")).toBe(30); // 17, plus S-520's five anchored-footing grid lines and S-530's eight grid-head demonstration lines
     // Three building roofs plus the P-001 vent detail, M-212 wing, A-202 partition,
-    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's sloped wall follows and A-205's three.
-    expect(count("architecture.roof")).toBe(19);
+    // A-501 cool roof, A-1097 gable roof, A-1110 clay barrel tile gable, the M-307 stand-in roof, A-203's five bays, the one A-204's
+    // sloped wall follows, A-205's three and the A-1109 gable roof with openings.
+    expect(count("architecture.roof")).toBe(20);
     expect(count("architecture.stair")).toBe(1);
     expect(count("part")).toBeGreaterThanOrEqual(70);
     expect(count("run_segment")).toBeGreaterThanOrEqual(45);
@@ -1183,6 +1193,7 @@ describe("createShowcaseDemoModel", () => {
       "A-1103",
       "A-1104",
       "A-1105",
+      "A-1109",
       "A-1110",
       "A-151",
       "A-201",
@@ -1246,7 +1257,10 @@ describe("createShowcaseDemoModel", () => {
       "G-440",
       "G-441",
       "G-442",
+      "G-443",
       "G-444",
+      "G-445",
+      "G-446",
       "G-700",
       "G-704",
       "G-705",
@@ -1476,12 +1490,36 @@ describe("createShowcaseDemoModel", () => {
           const type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
           expect(type?.kind === "part_type" ? avatarOf(type.definition)?.motions?.map((m) => m.when) : []).toEqual(["still", "walk", "crouch", "air", ...(id === "dragon" ? [] : ["use"])]);
         }
-      } else if (sh.number === "G-444") {
-        // The warehouse, in 3D and in plan. The forklift can be driven while walking, and works its forks and mast. The ladder can be climbed.
+      } else if (sh.number === "G-443") {
+        // The dinner service: everything it names is in the model, NPCs get dinner out on time, and its rules work.
         const svg = sceneToSvg(scene);
-        for (const mark of ["TRUCK-1", "RACK-1", "RACK-6", "LOAD-1", "DECK-1", "LADDER-1"]) expect(svg).toContain(mark);
+        for (const mark of ["RANGE-1", "PASS-1", "TABLE-2"]) expect(svg).toContain(mark);
+        const view = model.elements["view-g443-walk-game"];
+        const game = view?.kind === "view" ? view.props?.walkGame : undefined;
+        if (!game || view?.kind !== "view") throw new Error("G-443 should hold a game");
+        // The restaurant is far from the building, so the view needs its own crop to print anything: a floor, a wall with its door, and ten parts.
+        expect(view3dShownElements(model, view)).toHaveLength(13);
+        const played = simulateWalkGame(game, model.elements);
+        expect(played).toMatchObject({ phase: "complete", missing: [], objectives: (game.objectives ?? []).map(({ id }) => ({ id, state: "done", late: false })), penalties: [{ times: 0 }, { times: 0 }] });
+        expect(played.log.filter((e) => e.type === "say").map((e) => e.text)).toEqual(expect.arrayContaining(["Welcome in", "Order up!"]));
+        // The cabinet and the ordinary back door open only for whoever carries the key.
+        const open = (["wine", "back-door"] as const).map((part) => ({ kind: "use", part, interaction: "door", state: "Open" }) as const);
+        const tries = [open, [{ kind: "pick", part: "key" } as const, ...open]].map((server) => simulateWalkGame(game, model.elements, { maxSeconds: 60, people: { server } }));
+        expect(tries.map((t) => [t.counters[0]?.value, t.log.some((e) => e.type === "say" && e.text === "The bread is here")])).toEqual([[0, false], [1, true]]);
+      } else if (sh.number === "G-444") {
+        // The warehouse, in 3D and in plan. The forklift can be driven while walking, and works its forks and mast. The ladder, the wall and the pole can be climbed.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["TRUCK-1", "RACK-1", "RACK-6", "LOAD-1", "DECK-1", "LADDER-1", "WALL-1", "POLE-1"]) expect(svg).toContain(mark);
         const type = model.elements["showcase-drive-truck-type"];
-        expect(type?.kind === "part_type" ? driveOf(type.definition)?.controls?.map((c) => c.param) : null).toEqual(["lift", "tilt"]);
+        expect(type?.kind === "part_type" ? driveOf(type.definition) : null).toMatchObject({ controls: [{ param: "lift" }, { param: "tilt" }], steered: "steer", grips: { left: { body: "steering" }, right: { body: "steering" } } });
+      } else if (sh.number === "G-446") {
+        // The yard, in 3D and in plan. The lift's driver stands on its deck and holds its controls, and its wheels turn and steer.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["LIFT-1", "LIFT-2", "MEZZ-1", "CALL-1", "DOCK-1"]) expect(svg).toContain(mark);
+        const type = model.elements["showcase-vehicle-lift-type"];
+        const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
+        expect(drive?.controls?.map((c) => c.param)).toEqual(["raise", "extend"]);
+        expect(drive).toMatchObject({ rolled: "rolled", steered: "steer", seatBody: "deck", standing: true, grips: { left: { kind: "bar" }, right: { kind: "bar" } } });
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

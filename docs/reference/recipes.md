@@ -474,6 +474,7 @@ A script exports IFC with `documents.exportModel(ctx, { format: "ifc" })`: the s
 2. An export-only script writes the current saved revision: `bim_run_script` returns the file's download link or path, its counts and its warnings in `exported_files`. Send `Authorization: Bearer` only to a GLB/IFC `download_url` on the tool server's origin when marked `download_auth`.
 3. A script that also changes the model previews an export manifest; the file is built from the saved model after approval, so a preview that wasn't applied isn't in the file.
 4. Where the app has Export IFC set up (the Sheets tab, Issue group), a person can export there too. It writes the same IFC 4.3 of the last saved model.
+5. A pipe's or a part's pipe connector's number is written in the unit its system counts it in: a port's `VolumetricFlowRate` only where the system counts gallons per minute, a gas input (MBH) as `MutinyBIM_Run.GasLoad` in watts, fixture units in `MutinyBIM_FixtureUnits`. A system that names no unit leaves the number out and says so in the warnings. See the `ifc-connector-flow-units` example.
 
 Uses: `documents.exportModel`, `ctx.export`
 

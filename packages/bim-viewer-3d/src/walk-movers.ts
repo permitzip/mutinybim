@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { z } from "zod";
 import type { Usable } from "@permitzip/bim-kernel";
-import { activePackSet } from "@permitzip/bim-kernel/packs";
+import { activePackSet, PackSetError } from "@permitzip/bim-kernel/packs";
 import { WalkDoor } from "./walk-door";
 import { fitsOpening, type DoorOpening } from "./walk-fittings";
 import type { Solid } from "./native-geometry";
@@ -45,9 +45,8 @@ interface BuiltinMover extends WalkMover {
 const DOOR: BuiltinMover = {
   id: "door",
   label: "A door's leaf or curtain",
-  reach: "door",
   plain: {
-    id: "door", name: "Door", trigger: "use", delaySeconds: 0.42, seconds: 0.52, clearMm: 720, aim: { missMm: 800 }, mover: "door",
+    id: "door", name: "Door", trigger: "use", delaySeconds: 0.34, seconds: 0.6, clearMm: 720, aim: { missMm: 800 }, mover: "door",
     states: [{ name: "Closed", action: "Close door", values: { open: 0 } }, { name: "Open", action: "Open door", values: { open: 1 } }],
   },
   problem(how) {
@@ -71,11 +70,24 @@ const DOOR: BuiltinMover = {
       return fits;
     };
   },
-  start({ elementId, scene, colliders, how, solids, material, take }) {
+  start({ elementId, scene, colliders, how, solids, material, take, riders }) {
     const read = doorHow.parse(how);
     const opening = openingOf(read, solids);
-    const fittings = take({ x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 }, (other) => fitsOpening(opening, other));
-    return new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
+    const near = { x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 };
+    const fits = (other: readonly Solid[]) => fitsOpening(opening, other);
+    const fittings = riders?.(near, fits) ?? take(near, fits).map((mesh) => ({ mesh, putOn: false, ride: null }));
+    const door = new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
+    const { smoothstep } = THREE.MathUtils;
+    let turned = 0;
+    return {
+      // Its levers turn once a hand has closed on them, and come up again when the leaf is away.
+      step(fraction, _values, lead) {
+        turned = lead < 1 ? (fraction === 0 ? smoothstep(lead, 0.6, 1) : 0) : Math.min(turned, 1 - smoothstep(fraction, 0.3, 0.75));
+        door.step(fraction, turned);
+      },
+      hold: (eye, seconds) => door.hold(eye, seconds),
+      dispose: () => door.dispose(),
+    };
   },
 };
 
@@ -92,20 +104,24 @@ export function plainUse(moverId: string): Usable | undefined {
   return BUILTIN.get(moverId)?.plain;
 }
 
-/** The mover with this id: one of the viewer's, or an add-on's. */
+/** One of the viewer's own movers, whatever add-ons are in force. */
+export function builtinMover(id: string): WalkMover | undefined {
+  return BUILTIN.get(id);
+}
+
+/** The mover with this id: one of the viewer's, or an add-on's. Ask with the model's add-ons in force, and keep the answer. */
 export function walkMover(id: string): WalkMover | undefined {
   const set = activePackSet();
   return BUILTIN.get(id) ?? set.memo("viewer.walk_mover#by_id", () => new Map(set.items(WALK_MOVER_POINT).map((m) => [m.id, m]))).get(id);
 }
 
-const checked = new WeakMap<object, string | null>();
+const checked = new WeakMap<object, { readonly mover: WalkMover; readonly why: string | null }>();
 
-/** Why this can't be moved here, in words; null when it can. Worked out once for each `how`. */
-export function moverProblem(use: Usable): string | null {
+/** Why this can't be moved here, in words; null when it can. Worked out once for each `how` and mover. */
+export function moverProblem(use: Usable, mover: WalkMover | undefined): string | null {
   if (use.mover === undefined) return null;
   const known = use.how && checked.get(use.how);
-  if (known !== undefined) return known;
-  const mover = walkMover(use.mover);
+  if (known && known.mover === mover) return known.why;
   let why: string | null;
   try {
     why = mover ? (mover.problem?.(use.how) ?? null) : `nothing here draws "${use.mover}"`;
@@ -113,6 +129,19 @@ export function moverProblem(use: Usable): string | null {
     why = `"${use.mover}" failed on it`;
   }
   // A missing mover may arrive with an add-on, so that answer isn't kept.
-  if (use.how && mover) checked.set(use.how, why);
+  if (use.how && mover) checked.set(use.how, { mover, why });
   return why;
+}
+
+/** What draws a use here, or why nothing can. Ask with the model's add-ons in force. */
+export function moverFor(use: Usable): { readonly mover?: WalkMover; readonly why: string | null } {
+  if (use.mover === undefined) return { why: null };
+  try {
+    const mover = walkMover(use.mover);
+    const why = moverProblem(use, mover);
+    return mover && why === null ? { mover, why } : { why };
+  } catch (err) {
+    // Written for another version of this point: the message names both.
+    return { why: err instanceof PackSetError ? err.message : `"${use.mover}" failed on it` };
+  }
 }

@@ -5,6 +5,7 @@ import { activePackSet } from "../packs/scope";
 import type { PackSet } from "../packs/set";
 import { dimSchema, PARAM_NAME, type Dim } from "../part-dim";
 import { mountBox, type PartMount } from "../part-mount";
+import { CLEARANCE_FACES, type ClearanceFace } from "./faces";
 
 /**
  * Clearance volumes: the space a part needs kept free around it (service
@@ -122,8 +123,7 @@ const purposeIdSchema = z.string().refine(isRegistryIdShape, "a clearance purpos
 export const CLEARANCE_EXCLUDES = ["solid", "foreign_systems"] as const;
 export type ClearanceExcludes = (typeof CLEARANCE_EXCLUDES)[number];
 
-export const CLEARANCE_FACES = ["front", "back", "left", "right", "top", "bottom"] as const;
-export type ClearanceFace = (typeof CLEARANCE_FACES)[number];
+export { CLEARANCE_FACES, type ClearanceFace };
 
 const ZONE_ID = /^[a-z][a-z0-9_-]{0,39}$/;
 const zoneIdSchema = z.string().regex(ZONE_ID, "lower case letters, digits, - and _, starting with a letter (40 at most)");
