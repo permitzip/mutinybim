@@ -209,11 +209,14 @@ export * from "./walk/body";
 export * from "./part-model/behaviors";
 export * from "./part-model/behavior-point";
 export * from "./part-model/drive";
+export * from "./part-model/drive-follow";
 export { WALK_LETTERS } from "./walk/keys";
 export * from "./part-model/interactions";
 export * from "./part-model/play";
 export * from "./use/usable";
 export * from "./use/settings";
+export * from "./use/ride-schema";
+export * from "./use/ride";
 export { withElementReads, type UnchangedIn } from "./elements/reads";
 export * from "./part-model/avatar";
 export * from "./part-model/avatar-gait";
@@ -427,6 +430,7 @@ export {
   MIN_AREA_MM2 as PLAN_OUTLINE_MIN_AREA_MM2, type UnionResult as PlanUnionResult, type RegionResult as PlanRegionResult,
 } from "./placement/outline-union";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
+export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
