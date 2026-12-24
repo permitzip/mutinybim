@@ -177,14 +177,14 @@ export class MeetRoom {
 
   private enter(event: Extract<MeetingEvent, { kind: 'state' }>): void {
     // Reconnecting can land in a new meeting on the same project, even with the same host.
-    // Only resume the microphone and chat when the original meeting is still running.
+    // Only restore the microphone, chat and listening choice for the original meeting.
     const previous = this.state?.startedAt === event.startedAt ? this.state : null
     const resumeMic = previous !== null && this.speakAgain
     this.speakAgain = false
     this.closeMesh()
     this.state = {
       you: event.you, host: event.host, startedAt: event.startedAt, people: event.people, canEnd: event.canEnd,
-      muted: true, noVoice: null, fading: this.state?.fading ?? false, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null, passing: null,
+      muted: true, noVoice: null, fading: previous?.fading ?? false, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null, passing: null,
     }
     this.sentFlags = JSON.stringify([true, false])
     const noVoice = this.startVoice(event)

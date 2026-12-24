@@ -519,6 +519,24 @@ describe("hearing voices from where people stand", () => {
     expect(audio.connected()).toBe(0);
   });
 
+  test("a browser that cannot create another context keeps ordinary playback and respects mute", () => {
+    const { rtc, muted } = meeting();
+    rtc.silence("b", true);
+    const timers = jest.getTimerCount();
+    mockGlobal("AudioContext", class {
+      constructor() { throw new Error("audio context limit reached"); }
+    });
+    const place = jest.fn(() => ({ volume: 0.2, balance: 0.5 }));
+    expect(() => rtc.placeVoices(place)).not.toThrow();
+    expect(muted()).toEqual([true, false]);
+    expect(jest.getTimerCount()).toBe(timers);
+    expect(place).not.toHaveBeenCalled();
+    mockGlobal("AudioContext", AudioStub);
+    rtc.placeVoices(place);
+    expect(muted()).toEqual([true, true]);
+    expect(AudioStub.at(0).voices).toHaveLength(1);
+  });
+
   test("a voice that can't be placed is heard the ordinary way", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
     const { rtc, muted } = meeting();

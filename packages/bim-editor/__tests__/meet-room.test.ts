@@ -161,10 +161,12 @@ test('after a dropped line everything reconnects under the new id, the chat stay
   expect(room.snapshot()).toMatchObject({ you: 'b2', chat: [{ name: 'a', text: 'Look at the stairs' }] })
 })
 
-test('a different meeting on the same project starts muted and without the previous chat after reconnect', async () => {
+test('a different meeting on reconnect starts muted with full playback volume and no previous chat', async () => {
   const { room, sent, line, mesh } = await joined()
   room.receive(entered('b'))
   room.receive({ kind: 'chat', from: 'a', text: 'First meeting' })
+  room.fadeVoices(true)
+  expect(mesh().places).not.toBeNull()
   await room.toggleMic()
   line.online = false
   room.dropped()
@@ -175,7 +177,8 @@ test('a different meeting on the same project starts muted and without the previ
   await room.join(room.alone())
   room.receive(entered('b2', [person('a'), person('b2')], 'a', 2))
   expect(mesh().mic).toBeNull()
-  expect(room.snapshot()).toMatchObject({ you: 'b2', startedAt: 2, muted: true, chat: [] })
+  expect(room.snapshot()).toMatchObject({ you: 'b2', startedAt: 2, muted: true, fading: false, chat: [] })
+  expect(mesh().places).toBeNull()
   expect(sent).toEqual([{ kind: 'join', start: false }])
   await room.toggleMic()
   expect(mesh().mic).not.toBeNull()

@@ -20,7 +20,13 @@ export type VoiceStage = NonNullable<ReturnType<typeof voiceStage>>;
  */
 export function voiceStage(changed: () => void) {
   if (typeof AudioContext === "undefined") return null;
-  const audio = new AudioContext();
+  let audio: AudioContext;
+  try {
+    audio = new AudioContext();
+  } catch {
+    // A browser at its audio context limit can still play the ordinary audio elements.
+    return null;
+  }
   // A browser may hold sound back until the person does something, and a phone takes it away for a call.
   const wake = () => { if (audio.state !== "running") audio.resume().catch(() => undefined); };
   const gestures = ["pointerdown", "keydown"] as const;
