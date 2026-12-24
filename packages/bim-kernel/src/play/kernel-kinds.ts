@@ -5,7 +5,7 @@ import { modelLevels } from "../levels";
 import { partHostSchema, type PartHost } from "../spatial";
 import type { SiteContextMassing, SiteScatterGroup, SiteScatterInstance } from "../site";
 import type { view3dPropsShape } from "../view3d";
-import type { ViewAtmosphere, ViewSiteContextVisibility } from "../view-atmosphere";
+import type { ViewAtmosphere, ViewFlashlight, ViewFog, ViewSiteContextVisibility } from "../view-atmosphere";
 import { partWithoutPictures } from "../materials/part-materials";
 import { layerSetOfEntry, materialDefOfEntry, PROJECT_LAYER_SET_ENTRY_TYPE, PROJECT_MATERIAL_ENTRY_TYPE } from "../materials/project";
 import { usablesOf } from "../use/usable";
@@ -43,16 +43,22 @@ const VIEW_PROPS: readonly (keyof ViewProps)[] = [...VIEW_LOOK, ...(Object.keys(
 const ATMOSPHERE: Decided<ViewAtmosphere> = {
   lightingPreset: true, useSolarTime: true, localTimeHours: true, dayOfYear: true, hdriMode: true, hdriUri: false, hdriIntensity: true, hdriRotationDeg: true,
   hdriAsBackground: true, exposureOffset: true, emitterDimmer: true, emitterColorTempK: true, interiorSpotShadows: true, siteContext: false,
+  darkness: true, fog: false, flicker: true, flashlight: false,
 };
+const FOG: Decided<ViewFog> = { visibilityMm: true, color: true };
+const FLASHLIGHT: Decided<ViewFlashlight> = { on: true, beamDeg: true, reachMm: true, brightness: true, color: true };
 const SITE_CONTEXT: Decided<ViewSiteContextVisibility> = { terrain: true, imagery: true, massing: true, scatter: true };
 
 /** A sky somebody uploaded, or one at an address, is a file; the rest of the light is not. */
 function playSky(from: ViewAtmosphere): ViewAtmosphere {
-  const { hdriUri, siteContext } = from;
+  const { hdriUri, siteContext, fog, flashlight } = from;
   return {
     ...sentOf(from, ATMOSPHERE),
     ...(hdriUri === undefined ? {} : hdriUri !== null && !travels(hdriUri) ? { hdriUri: null, hdriMode: "auto" } : { hdriUri }),
     ...(siteContext ? { siteContext: sentOf(siteContext, SITE_CONTEXT) } : {}),
+    // Null says there is none.
+    ...(fog === undefined ? {} : { fog: fog && sentOf(fog, FOG) }),
+    ...(flashlight === undefined ? {} : { flashlight: flashlight && sentOf(flashlight, FLASHLIGHT) }),
   };
 }
 

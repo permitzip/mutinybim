@@ -54,6 +54,7 @@ Panels, circuits, feeders and their loads; dedicated equipment space; electrical
 | Tag style presets | 1 |
 | Values a guest's walk reads | 1 |
 | View graphics | 2 |
+| What follows what | 1 |
 
 ### Plumbing and gas
 
@@ -164,6 +165,7 @@ Air and hydronic networks served by equipment; ventilation and pressurization.
 | Things people use while walking | 1 |
 | Unit settings from a sequence of operation | 1 |
 | View graphics | 1 |
+| What follows what | 1 |
 
 ### Fire protection
 

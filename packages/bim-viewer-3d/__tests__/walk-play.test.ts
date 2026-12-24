@@ -5,7 +5,7 @@
  * draw them, a walker meets them there, and leaving puts everything back.
  */
 import * as THREE from "three";
-import { asElementId, DEFAULT_SETTINGS, elementsOfKind, exampleFoldingLeaves, executeCommand, partBodyPoses, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { asElementId, DEFAULT_SETTINGS, EffectGraph, EffectRun, elementsOfKind, exampleFoldingLeaves, executeCommand, partBodyPoses, setPartMeshProvider, withUpgradePolicy, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
 import { MeshCache } from "@permitzip/bim-geometry";
 import { parts, units } from "@permitzip/bim-script";
 import playableParts from "../../bim-script/examples/playable-parts";
@@ -15,7 +15,7 @@ import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, partPlace, type Solid } from "../src/native-geometry";
 import { ClimbingHands } from "../src/walk-climbing";
 import type { HandHold } from "../src/walk-grip";
-import { WalkPlay } from "../src/walk-play";
+import { WalkPlay, type WalkPlayHost } from "../src/walk-play";
 
 beforeAll(async () => setPartMeshProvider(new MeshCache(await nodeManifoldEngine())));
 afterAll(() => setPartMeshProvider(null));
@@ -72,7 +72,7 @@ function expectBox(got: THREE.Box3, want: THREE.Box3): void {
   for (const end of ["min", "max"] as const) for (const axis of ["x", "y", "z"] as const) expect(got[end][axis]).toBeCloseTo(want[end][axis], 4);
 }
 
-function walkIn(model: ModelState, eye: readonly [number, number, number], lookAt: readonly [number, number, number]) {
+function walkIn(model: ModelState, eye: readonly [number, number, number], lookAt: readonly [number, number, number], links: Pick<WalkPlayHost, "without" | "followers"> = {}) {
   const still = new THREE.Group();
   const floor = new THREE.Mesh(new THREE.BoxGeometry(40, 0.1, 40), new THREE.MeshBasicMaterial());
   floor.position.y = -0.05;
@@ -95,6 +95,7 @@ function walkIn(model: ModelState, eye: readonly [number, number, number], lookA
     },
     hide: (id) => still.children.filter((o) => o.visible && o.userData.elementId === id).map((o) => { o.visible = false; return () => { o.visible = true; }; }),
     settled,
+    ...links,
   });
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(...eye);
@@ -107,6 +108,18 @@ function walkIn(model: ModelState, eye: readonly [number, number, number], lookA
     if (held) (walk as unknown as { heldKeys: Set<string> }).heldKeys.clear();
   };
   return { play, walk, camera, still, settled, tick, redrawWith: (next: ModelState) => { model = next; still.clear(); draw(); walk.invalidateColliders(); play.redraw(walk); } };
+}
+
+/** What the model's links say of one element, switched by hand. */
+function linkOf(id: string) {
+  let hear: (ids: ReadonlySet<string>) => void = () => undefined;
+  const link = {
+    on: true,
+    isSupplied: () => link.on, without: () => (link.on ? null : "No power"), isRunning: (of: string) => (of === id ? link.on : null), put: () => undefined,
+    onChange: (listener: typeof hear) => { hear = listener; return () => undefined; },
+    turn: (on: boolean) => { link.on = on; hear(new Set([id])); },
+  };
+  return link;
 }
 
 describe("a part used while walking", () => {
@@ -150,6 +163,64 @@ describe("a part used while walking", () => {
     expect(still.children.every((o) => o.visible)).toBe(true);
     expect(play.root.children).toHaveLength(0);
     walk.stop();
+  });
+
+  it("leaves a motorized door where it stands without power, says so, and works again when power is back", () => {
+    const powered: PartTypeDefinition = { ...leaves, interactions: leaves.interactions?.map((i) => ({ ...i, needsSupply: true })) };
+    const link = linkOf("door");
+    const { play, walk, camera, tick } = walkIn(modelWith({ door: { partType: powered } }), [1.9, 1.65, 1.5], [1.9, 1.65, 0], { without: () => (link.on ? null : "No power") });
+    play.play.connect(link);
+    link.turn(false);
+    tick(0.02);
+    expect(play.current()).toMatchObject({ partId: "door", action: "No power", idle: true });
+    expect(play.use(walk, camera)).toBeNull();
+    link.turn(true);
+    play.linksChanged();
+    tick(0.02);
+    expect(play.current()).toMatchObject({ action: "Open" });
+    expect(play.current()).not.toHaveProperty("idle");
+    expect(play.use(walk, camera)).toMatchObject({ state: 1 });
+    walk.stop();
+  });
+
+  it("puts back what people turned off when a game starts over, and still follows the links after that", () => {
+    const powered: PartTypeDefinition = { ...leaves, interactions: leaves.interactions?.map((i) => ({ ...i, needsSupply: true })) };
+    const { play, walk } = walkIn(modelWith({ door: { partType: powered } }), [1.9, 1.65, 1.5], [1.9, 1.65, 0]);
+    const run = new EffectRun(new EffectGraph([{ nodes: [{ id: "way", name: "Way 1" }], uses: [{ elementId: asElementId("door"), node: "way", as: "supply", without: "No power" }] }]));
+    const works = () => play.play.use("door", "leaves");
+    play.connect(run);
+    run.put("way", false);
+    expect([run.isSupplied("door"), works()]).toEqual([false, false]);
+    play.restart(walk);
+    expect([run.isSupplied("door"), works()]).toEqual([true, true]);
+    run.put("way", false);
+    expect(works()).toBe(false);
+    walk.stop();
+  });
+
+  it("has what runs near the walker already going, stops it with its link, and leaves what is far away", () => {
+    const fan: PartTypeDefinition = { ...leaves, interactions: leaves.interactions?.map((i) => ({ ...i, trigger: "run" as const })) };
+    const model = modelWith({ fan: { partType: fan } });
+    const at = (play: WalkPlay) => { const box = boxOf(play.root.children); return [...box.min.toArray(), ...box.max.toArray()].map((n) => Number(n.toFixed(4))); };
+    const link = linkOf("fan");
+    const { play, walk, tick } = walkIn(model, [1.9, 1.65, 4], [1.9, 1.65, 0], { followers: () => ["fan"] });
+    play.play.connect(link);
+    tick(0.4);
+    const turning = at(play);
+    tick(0.14);
+    expect(at(play)).not.toEqual(turning);
+    link.turn(false);
+    tick(0.2);
+    const stopped = at(play);
+    tick(0.4);
+    expect(at(play)).toEqual(stopped);
+    walk.stop();
+
+    const far = walkIn(model, [1.9, 1.65, 60], [1.9, 1.65, 0], { followers: () => ["fan"] });
+    far.play.play.connect(linkOf("fan"));
+    far.tick(0.6);
+    expect(far.play.root.children).toHaveLength(0);
+    far.walk.stop();
   });
 
   it("holds a level the way a script was told it would, up to its limit and against it", () => {
