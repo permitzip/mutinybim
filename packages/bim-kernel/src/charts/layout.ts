@@ -16,7 +16,11 @@ const LABEL = 2.8;
 const TICK = 2.4;
 const NOTE = 2.4;
 /** Clear paper between two neighbours that aren't one paragraph: numbers and the axis name, the name and the legend. */
-const GAP = 2.2;
+const GAP = 3;
+/** From the axis line to its numbers, so the corner's two zeros stay apart. */
+const OFF_AXIS = 2.4;
+/** A bar no thicker than this, however few there are. */
+const BAR = 24;
 const LINE = 1.5;
 const SYMBOL_R = 0.8;
 /** More points than this in one series are shaded by how many share a square. */
@@ -168,6 +172,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   if (c.legend) {
     let x = 0;
     c.series.forEach((s, index) => {
+      if (!s.points.some(Boolean)) return;
       const text = fitTextToWidth(s.label, TICK, size.x - swatch - 6);
       const width = swatch + 1.5 + wide(text, TICK) + 4;
       if (x > 0 && x + width > size.x - 2) {
@@ -184,7 +189,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
       for (const item of row) drawSwatch(out, c.series[item.index], ink[item.index], { x: start + item.at, y: foot - TICK / 2 }, swatch, item.text);
       foot -= TICK * 1.8;
     }
-    foot -= GAP - TICK * 0.8;
+    foot -= GAP - TICK * 0.4;
   }
 
   const onRight = c.y.side === "right";
@@ -202,7 +207,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const pitch = c.x.scale === "category" ? (x1 - x0) / Math.max(1, c.x.ticks.length) : Infinity;
   const longest = Math.max(...c.x.ticks.map((t) => wide(t.label, TICK)), 0);
   const upright = longest > pitch - 1;
-  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK + 1.6;
+  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK + OFF_AXIS;
   const y1 = foot - xRoom;
   const y0 = top;
   if (x1 - x0 < 15 || y1 - y0 < 12) return refusal("There is no room for the plot at this size. Make the chart larger.", min, size);
@@ -250,7 +255,9 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const centres = (p: ChartPoint) => (c.barsLieDown ? p.y : p.x);
   const spots = [...new Set(c.series.flatMap((s) => (s.mark === "bar" ? s.points.flatMap((p) => (p ? [centres(p)] : [])) : [])))].sort((a, b) => a - b);
   const gapOf = c.barsLieDown || c.x.scale === "category" ? 1 : spots.slice(1).reduce((least, s, i) => Math.min(least, s - (spots[i] ?? s)), Infinity);
-  const group = (Number.isFinite(gapOf) ? gapOf : (c.x.max - c.x.min) / 4) * 0.8;
+  const along = c.barsLieDown ? c.y : c.x;
+  const mmPerUnit = (c.barsLieDown ? y1 - y0 : x1 - x0) / (along.max - along.min);
+  const group = Math.min((Number.isFinite(gapOf) ? gapOf : (c.x.max - c.x.min) / 4) * 0.8, (BAR * bars) / mmPerUnit);
   const numbers: { readonly text: string; readonly box: Box; readonly down: boolean; readonly piled: boolean }[] = [];
   c.series.forEach((s, i) => {
     const mine = ink[i];
@@ -284,7 +291,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   c.x.ticks.forEach((t, i) => {
     if (!xShown.has(i)) return;
     if (upright) out.push({ kind: "text", at: { x: sx(t.at) + TICK / 2, y: y1 + 1 }, text: fitTextToWidth(t.label, TICK, xRoom - 1), size: TICK, anchor: "end", rotate: -90 });
-    else out.push({ kind: "text", at: { x: sx(t.at), y: y1 + TICK + 1.6 }, text: t.label, size: TICK, anchor: "middle" });
+    else out.push({ kind: "text", at: { x: sx(t.at), y: y1 + TICK + OFF_AXIS }, text: t.label, size: TICK, anchor: "middle" });
   });
   c.y.ticks.forEach((t, i) => {
     if (yShown.has(i)) out.push({ kind: "text", at: { x: onRight ? x1 + 1.4 : x0 - 1.4, y: syOf(t.at) + TICK / 2 }, text: fitTextToWidth(t.label, TICK, yWide), size: TICK, anchor: onRight ? "start" : "end" });
@@ -292,13 +299,12 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   if (c.y.label) out.push({ kind: "text", at: { x: onRight ? right - 0.6 : min.x + LABEL, y: (y0 + y1) / 2 }, text: fitTextToWidth(c.y.label, LABEL, y1 - y0), size: LABEL, anchor: "middle", rotate: -90 });
 
   if (numbers.every((n) => numberFits(n.box, n.text, n.piled, c.barsLieDown))) for (const n of numbers) barNumber(out, taken, n, c.barsLieDown, lo, hi);
-  const axis = c.barsLieDown ? c.y : c.x;
-  const along = (((c.barsLieDown ? y1 - y0 : x1 - x0) / (axis.max - axis.min)) * group) / bars;
-  for (const n of along < TICK ? [] : c.noValue) {
+  const thick = (mmPerUnit * group) / bars;
+  for (const n of thick < TICK ? [] : c.noValue) {
     const text = "no value";
     const at = n.at - group / 2 + ((n.slot + 0.5) * group) / bars;
     if (c.barsLieDown) out.push({ kind: "text", at: { x: x0 + 1.4, y: syOf(at) + TICK / 2 }, text, size: TICK, anchor: "start", italic: true });
-    else if (wide(text, TICK) < along) out.push({ kind: "text", at: { x: sx(at), y: y1 - 1.4 }, text, size: TICK, anchor: "middle", italic: true });
+    else if (wide(text, TICK) < thick) out.push({ kind: "text", at: { x: sx(at), y: y1 - 1.4 }, text, size: TICK, anchor: "middle", italic: true });
     else out.push({ kind: "text", at: { x: sx(at) + TICK / 2, y: y1 - 1.4 }, text, size: TICK, anchor: "start", rotate: -90, italic: true });
   }
 

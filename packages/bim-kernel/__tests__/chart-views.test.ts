@@ -154,6 +154,7 @@ describe("chart axes and marks", () => {
   it("counts rows, text included", () => {
     const d = drawn(chart({ sources: [LOADS], layers: [{ mark: "bar", aggregate: "count", fields: { x: "level", y: "part" } }] }));
     expect(d.series[0]?.points.map((p) => p?.y)).toEqual([2, 2, 2]);
+    expect(d.notes).toEqual([]);
   });
 
   it("breaks a line at a row with no value and says so", () => {
@@ -189,6 +190,19 @@ describe("what a bar chart prints without being asked", () => {
     expect(drawn(people(ROWS)).noValue).toEqual([{ at: 1, slot: 0 }]);
     expect(drawn(people(ROWS)).series[0]?.points.flatMap((p) => p?.value ?? [])).toEqual(["20", "0"]);
     expect(words).toContain("2 of 4 rows have no value for People");
+  });
+
+  it("counts a row that misses both its place and its value under both", () => {
+    expect(drawn(people([...ROWS, [null, null]])).notes).toEqual(["1 of 5 rows has no value for USE", "3 of 5 rows have no value for People"].reverse());
+  });
+
+  it("leaves a series with nothing drawn out of the legend", () => {
+    const def = chart({ sources: [LOADS], layers: [{ mark: "scatter", fields: { x: "load", y: "load", series: "level" } }] });
+    const none = chart({ sources: [table([{ id: "use", label: "USE" }, { id: "n", label: "N" }], [["Office", 2], ["Storage", null], ["Lobby", 4]])], layers: [{ mark: "scatter", fields: { x: "n", y: "n", series: "use" } }] });
+    const words = (d: ChartDefinition) => texts(drawChart(evaluateChart(emptyModel(), d), { x: 0, y: 0 }, { x: 200, y: 130 }));
+    expect(words(def)).toEqual(expect.arrayContaining(["Level 1", "Level 2", "Level 3"]));
+    expect(words(none)).toEqual(expect.arrayContaining(["Office", "Lobby"]));
+    expect(words(none)).not.toContain("Storage");
   });
 
   it("names a count once", () => {

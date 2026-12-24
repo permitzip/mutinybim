@@ -223,7 +223,8 @@ function setValue(name: string, kind: Kind, value: number, unit: string | undefi
 }
 
 /** About one gridline each 14 mm of a chart at its own size; `layout.ts` prints fewer labels where they would touch. */
-const target = (mm: number) => Math.max(2, Math.round(mm / 14));
+/** Steps an axis this long aims for: enough to read a value from, and not so many that the grid is what you see. */
+const target = (mm: number) => Math.min(10, Math.max(2, Math.round(mm / 14)));
 
 function buildAxis(name: string, subject: ReturnType<typeof axisSubject>, def: ChartAxisDefinition | undefined, data: Extent, model: ModelState, mm: number): ChartAxisScale {
   const end = (n: number | undefined, difference = false) => (n === undefined ? undefined : setValue(name, subject.kind, n, def?.unit, difference));
@@ -291,12 +292,12 @@ function rawSeries(l: LayerRows, base: string, value: string, names: { readonly 
     const points: RawSeries["points"] = [];
     const gaps: number[] = [];
     for (const row of rows) {
+      if (layer.aggregate !== "count" && (Number.isNaN(numberAt(valueColumn, row)) || (other && Number.isNaN(numberAt(other, row))))) off.missing(l, names.value, row);
       const at = categories ? (categories.get(textAt(baseColumn, row) ?? "") ?? Number.NaN) : numberAt(baseColumn, row);
       if (Number.isNaN(at)) {
         off.missing(l, names.base, row);
         continue;
       }
-      if (Number.isNaN(numberAt(valueColumn, row)) || (other && Number.isNaN(numberAt(other, row)))) off.missing(l, names.value, row);
       if (merges || layer.aggregate) {
         const group = groups.get(at);
         if (group) group.push(row);
