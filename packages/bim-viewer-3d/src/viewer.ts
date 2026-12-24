@@ -54,8 +54,11 @@ import { solidsTopMm } from "./live-view";
 import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
+import { layingKey } from "./paint-uvs";
+import { paintedGeometry } from "./paint-geometry";
+import { PaintTextures, type PictureReader } from "./paint-textures";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
-import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor } from "@permitzip/bim-kernel";
+import { isProjectAssetRef, materialFingerprint, materialIn, parseHexColor, type MaterialDef, type MaterialTextureMaps, type PictureRef } from "@permitzip/bim-kernel";
 import { readAuthoringTool, readReferenceItem, type ReferenceItemProperties } from "./item-properties";
 import { nearestTurn, type Orientation, type PlanRectMm } from "./orientation";
 import { screenBoxes, type ScreenRect } from "./box-select";
@@ -199,6 +202,10 @@ export interface ViewerOptions {
   readonly onStats?: (stats: ViewerStats) => void;
   /** On-screen colors from the host's theme; missing slots use neutral defaults. */
   readonly colors?: Partial<ViewerColors>;
+  /** Reads the picture files paintings name. Without it they show their other marks. */
+  readonly pictures?: PictureReader;
+  /** Told once for each picture that can't be drawn, and why. */
+  readonly onPictureProblem?: (ref: PictureRef, why: string) => void;
 }
 
 const GROUP_STYLE: Record<RenderGroup, { color: number; roughness: number; metalness: number; opacity?: number }> = {
@@ -522,9 +529,9 @@ export class ModelViewer3D {
     }),
     solids: (part) => (this.lastAuthored ? partBodySolids(part, this.elevations, this.lastAuthored.view) : []),
     mesh: ({ solid }) => {
-      const geometry = solidGeometry(solid);
+      const geometry = this.surface(solid);
       ensureBoxUVs(geometry);
-      const mesh = new THREE.Mesh(geometry, this.material(solid.group, solid.tint, solid.materialId));
+      const mesh = new THREE.Mesh(geometry, this.material(solid.group, solid.tint, solid));
       placeSolid(mesh, solid);
       mesh.userData.elementId = solid.elementId;
       mesh.castShadow = true;
@@ -548,8 +555,11 @@ export class ModelViewer3D {
     },
     types: () => (this.lastAuthored ? elementsOfKind(this.lastAuthored.view.elements, "part_type").map((type) => [type.id, type.definition] as const) : []),
     meshes: (definition) => (this.lastAuthored ? partTypeMeshes(definition, this.lastAuthored.view.modelId) : []),
-    material: ({ group, materialId }) => this.material(group, undefined, materialId),
+    material: (mesh) => this.material(mesh.group, undefined, mesh),
+    textures: (mesh) => this.finishOf(mesh)?.textures,
   });
+  /** What is painted on the model's materials. None until the first painted material is drawn. */
+  private paintings?: PaintTextures;
   /** The open view sets the height people see from, so an avatar doesn't. */
   private walkEyesSet = false;
   private paused = false;
@@ -1611,7 +1621,7 @@ export class ModelViewer3D {
     const skip = (s: Solid) => this.hiddenGroups.has(s.group) || this.hiddenElements.has(s.elementId);
     const materialFor = (s: Solid) => {
       const tone = tones.get(s.elementId);
-      return tone ? this.toneMaterial(s.group, tone, s.tint) : this.material(s.group, s.tint, s.materialId, this.waterDepthM(s));
+      return tone ? this.toneMaterial(s.group, tone, s.tint) : this.material(s.group, s.tint, s, this.waterDepthM(s));
     };
 
     const selectedId = this.selected?.source === "native" ? this.selected.elementId : null;
@@ -1630,6 +1640,8 @@ export class ModelViewer3D {
       const el = view.elements[s.elementId];
       const beam = s.group === "structure" && el?.kind === "beam" && solids.length > INSTANCE_THRESHOLD;
       if (!beam && s.group !== "wall") return null;
+      // A painting laid once is fitted to each wall, so walls that wear one can't be one mesh.
+      if (this.finishOf(s)?.textures?.fit === "once") return null;
       if (s.tint !== undefined || provisional.has(s.elementId) || tones.has(s.elementId) || needsIndividualSolid(s) || skip(s)) return null;
       if (beam) batchedBeams++;
       return `${el?.partition?.level ?? ""}:${s.group}:${s.materialId ?? ""}`;
@@ -1919,9 +1931,9 @@ export class ModelViewer3D {
       if (!this.positionPreview.restore.length) return null;
       for (const solid of solids) {
         if (this.hiddenGroups.has(solid.group)) continue;
-        const geometry = solidGeometry(solid);
+        const geometry = this.surface(solid);
         // The moved copy keeps its own surface; only the outline says it is selected.
-        const mesh = new THREE.Mesh(geometry, this.material(solid.group, solid.tint, solid.materialId));
+        const mesh = new THREE.Mesh(geometry, this.material(solid.group, solid.tint, solid));
         placeSolid(mesh, solid);
         mesh.userData.elementId = part.id;
         mesh.userData.positionPreview = true;
@@ -2219,7 +2231,22 @@ export class ModelViewer3D {
 
   /** Use each water body's depth for transmission, including on instanced rectangular slabs. */
   private waterDepthM(s: Solid): number | undefined {
-    return this.visualStyle === "realistic" && s.group === "slab" && s.materialId && materialIn(this.lastAuthored?.view.elements, s.materialId)?.pattern === "water" ? s.size[1] : undefined;
+    return this.visualStyle === "realistic" && s.group === "slab" && this.finishOf(s)?.pattern === "water" ? s.size[1] : undefined;
+  }
+
+  /** The material a solid or a body names: the one its part type brings, else an add-on's or this model's. */
+  private finishOf({ finish, materialId }: Finished): MaterialDef | null {
+    return finish ?? materialIn(this.lastAuthored?.view.elements, materialId);
+  }
+
+  private paintedTextures(): PaintTextures {
+    const { pictures, onPictureProblem } = this.options;
+    return (this.paintings ??= new PaintTextures(pictures, () => { this.renderDirty = true; }, (ref, why) => onPictureProblem?.(ref, why)));
+  }
+
+  /** A solid's shape, with any painting on its material laid on it. */
+  private surface(s: Solid): THREE.BufferGeometry {
+    return paintedSolid(s, this.finishOf(s)?.textures);
   }
 
   /**
@@ -2228,9 +2255,10 @@ export class ModelViewer3D {
    * resolves by id; a model's own project material (a catalog record) is read
    * from the drawn model and keyed by its definition too, so editing it redraws.
    */
-  private material(group: RenderGroup, tint?: number, materialId?: string, depthM?: number): THREE.MeshStandardMaterial {
+  private material(group: RenderGroup, tint?: number, of: Finished = {}, depthM?: number): THREE.MeshStandardMaterial {
     const physical = this.visualStyle === "realistic";
-    const matDef = materialIn(this.lastAuthored?.view.elements, materialId);
+    const { materialId } = of;
+    const matDef = this.finishOf(of);
     const own = matDef && isProjectAssetRef(matDef.id) ? matDef : null;
     const key = `${group}:${tint ?? ""}:${materialId ?? ""}:${physical ? "p" : "s"}:${depthM ?? ""}${own ? `:${materialFingerprint(own)}` : ""}`;
     let entry = this.materials.get(key);
@@ -2257,6 +2285,7 @@ export class ModelViewer3D {
         onTextureLoaded: () => {
           this.renderDirty = true;
         },
+        ...(matDef?.textures?.paint ? { paintings: this.paintedTextures() } : {}),
       });
       entry = { group, material: mat, drawnIn: this.authoredDraw, ...(tint !== undefined ? { tint } : matDef ? { tint: color } : {}) };
       this.styleMaterial(entry);
@@ -2272,7 +2301,7 @@ export class ModelViewer3D {
    * pattern limit they stay, ready to draw again.
    */
   private releaseUndrawnMaterials() {
-    if (!proceduralPatternsOverLimit()) return;
+    if (!proceduralPatternsOverLimit() && !this.paintings?.overLimit()) return;
     for (const [key, { material, drawnIn }] of this.materials) {
       if (drawnIn === this.authoredDraw) continue;
       this.materials.delete(key);
@@ -2874,9 +2903,9 @@ export class ModelViewer3D {
     const uv = modelEl && this.lastAuthored ? resolveElementMaterialUvTransform(this.lastAuthored.view, modelEl) : undefined;
     // Grid UVs depend on placement and transformed textures are edited in place.
     const shared = s.shape === "mesh" && s.mesh && modelEl?.kind !== "ceiling" && (!uv || isIdentityMaterialUvTransform(uv))
-      ? meshes?.body(s.mesh, () => solidGeometry(s))
+      ? meshes?.body(s.mesh, () => this.surface(s), layingKey(this.finishOf(s)?.textures))
       : undefined;
-    const geometry = shared ?? solidGeometry(s);
+    const geometry = shared ?? this.surface(s);
     if (modelEl?.kind === "ceiling") {
       const grid = modelEl.grid ?? { spacingXMm: 1219.2, spacingYMm: 609.6 };
       // Mesh vertices are local to `s.center` (Three.js metres where kernelX = x*1000, kernelY = -z*1000);
@@ -2962,12 +2991,13 @@ export class ModelViewer3D {
 
   /** One draw per level and material. Large beam sets omit edges like the instanced boxes. */
   private drawBatch(b: MeshBatch, outline = true) {
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(b.positions, 3));
-    geometry.setIndex(new THREE.BufferAttribute(b.indices, 1));
-    geometry.computeVertexNormals();
+    const joined = new THREE.BufferGeometry();
+    joined.setAttribute("position", new THREE.BufferAttribute(b.positions, 3));
+    joined.setIndex(new THREE.BufferAttribute(b.indices, 1));
+    joined.computeVertexNormals();
+    const geometry = paintedGeometry(joined, this.finishOf(b)?.textures);
     ensureBoxUVs(geometry);
-    const mesh = new THREE.Mesh(geometry, this.material(b.group, undefined, b.materialId));
+    const mesh = new THREE.Mesh(geometry, this.material(b.group, undefined, b));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.group = b.group;
@@ -3001,7 +3031,9 @@ export class ModelViewer3D {
   private drawInstanced(solids: Solid[], toneOf: (s: Solid) => string, materialFor: (s: Solid) => THREE.Material) {
     const byKey = new Map<string, Solid[]>();
     for (const s of solids) {
-      const key = `${s.group}:${s.shape}:${toneOf(s)}:${s.tint ?? ""}:${s.materialId ?? ""}:${this.waterDepthM(s) ?? ""}`;
+      // A painting keeps its real size, so painted solids share a shape only at one size.
+      const size = this.finishOf(s)?.textures?.paint ? s.size.join() : "";
+      const key = `${s.group}:${s.shape}:${toneOf(s)}:${s.tint ?? ""}:${s.materialId ?? ""}:${this.waterDepthM(s) ?? ""}:${size}`;
       const list = byKey.get(key) ?? [];
       list.push(s);
       byKey.set(key, list);
@@ -3010,11 +3042,12 @@ export class ModelViewer3D {
     for (const list of byKey.values()) {
       const first = list[0]!;
       const shape = first.shape;
-      const unit = shape === "box" ? new THREE.BoxGeometry(1, 1, 1) : new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
+      const painted = this.finishOf(first)?.textures?.paint !== undefined;
+      const unit = painted ? this.surface(first) : shape === "box" ? new THREE.BoxGeometry(1, 1, 1) : new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
       const mesh = new THREE.InstancedMesh(unit, materialFor(first), list.length);
       list.forEach((s, i) => {
         placeSolid(dummy, s);
-        dummy.scale.set(shape === "box" ? s.size[0] : s.size[1], shape === "box" ? s.size[1] : s.size[0], shape === "box" ? s.size[2] : s.size[1]);
+        if (!painted) dummy.scale.set(shape === "box" ? s.size[0] : s.size[1], shape === "box" ? s.size[1] : s.size[0], shape === "box" ? s.size[2] : s.size[1]);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
@@ -3899,7 +3932,7 @@ export class ModelViewer3D {
     const restore = mover.start ? this.hidePartForPreview(id) : [];
     if (restore.length === 0) return null;
     const giveBack = () => { for (const show of restore) show(); };
-    const material = (solid: Solid) => this.material(solid.group, solid.tint, solid.materialId);
+    const material = (solid: Solid) => this.material(solid.group, solid.tint, solid);
     let motion: WalkMoverMotion | null | undefined;
     try {
       motion = this.inModel(() => mover.start?.({
@@ -3933,7 +3966,7 @@ export class ModelViewer3D {
   }
 
   private solidMesh(solid: Solid, material: THREE.Material): THREE.Mesh {
-    const mesh = new THREE.Mesh(solidGeometry(solid), material);
+    const mesh = new THREE.Mesh(this.surface(solid), material);
     ensureBoxUVs(mesh.geometry);
     placeSolid(mesh, solid);
     return mesh;
@@ -3954,7 +3987,7 @@ export class ModelViewer3D {
     const features = partFeatureSolids(part, this.elevations, model);
     const drawn = features.length > 0 ? features : (this.solidsById.get(id) ?? []).map((solid) => ({ bodyId: GROUND_BODY, feature: undefined, solid }));
     return drawn.map(({ bodyId, feature, solid }) => {
-      const mesh = this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId));
+      const mesh = this.solidMesh(solid, this.material(solid.group, solid.tint, solid));
       mesh.userData.elementId = id;
       return { mesh, putOn: true, ride: ride.of(bodyId, feature) };
     });
@@ -3981,7 +4014,7 @@ export class ModelViewer3D {
       const shown = this.hidePartForPreview(asElementId(id));
       if (shown.length === 0) continue;
       restore.push(...shown);
-      for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)), putOn: false, ride: null });
+      for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid)), putOn: false, ride: null });
     }
     return riders;
   }
@@ -5448,6 +5481,7 @@ export class ModelViewer3D {
     disposeObject(this.selectedRoot);
     disposeObject(this.referencePickRoot);
     disposeObject(this.xrayRoot);
+    this.paintings?.dispose();
     for (const { texture } of this.planTextTextures.values()) texture.dispose();
     this.planTextTextures.clear();
     disposeObject(this.originAxes);
@@ -5504,6 +5538,21 @@ export class ModelViewer3D {
 }
 
 /** Box and cylinder solids are unit primitives; fittings carry their own sheet-metal triangles. */
+/** What names a material: a solid, a batch of them, or a part type's body. */
+interface Finished {
+  readonly materialId?: Solid["materialId"];
+  readonly finish?: Solid["finish"];
+}
+
+function paintedSolid(s: Solid, textures: MaterialTextureMaps | undefined): THREE.BufferGeometry {
+  const geometry = solidGeometry(s);
+  if (!textures?.paint) return geometry;
+  // From the solid's own frame, as it stands, to its part's.
+  const [rx, ry, rz] = solidRotation(s);
+  const toPart = s.partYaw === undefined ? undefined : new THREE.Matrix4().makeRotationY(-s.partYaw).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, "YXZ")));
+  return paintedGeometry(geometry, textures, s.drawn, toPart);
+}
+
 function solidGeometry(s: Solid): THREE.BufferGeometry {
   if (s.shape === "mesh" && s.mesh) {
     const g = new THREE.BufferGeometry();

@@ -33,6 +33,7 @@ import { GEOMETRY_PART_MECHANISM_1_FEATURE, partModelSchemaVersion } from "./par
 import { PARTS_POSITION_VALUES_FEATURE } from "./part-model/clearance";
 import { PARTS_INTERACTION_GRIPS_FEATURE } from "./part-model/grips";
 import { partBehaviorIssues, partBehaviorsSchema } from "./part-model/behavior-point";
+import { isPartMaterialRef, PARTS_MATERIALS_FEATURE, partMaterialsSchema, partOwnMaterial } from "./materials/part-materials";
 import { PARTS_BEHAVIORS_FEATURE, type PartBehaviorSubject } from "./part-model/behaviors";
 import { CARRY_TRIGGER, interactionNeedsFeature2, PARTS_INTERACTIONS_2_FEATURE, PARTS_INTERACTIONS_FEATURE, partInteractionsSchema } from "./part-model/interactions";
 import { PARTS_SECTIONS_FEATURE, partSectionCurveRefSchema, partSectionIssues, partSectionLinkSchema, partSectionLinksIssues, partSectionSchema } from "./part-model/sections";
@@ -591,6 +592,8 @@ export const partTypeDefinitionSchema = z.object({
   interactions: partInteractionsSchema.optional(),
   /** What else it does while someone walks through the model, one entry a kind: be driven, be worn, or what an add-on adds (`parts:behaviors_1`, part-model/behaviors.ts). */
   behaviors: partBehaviorsSchema.optional(),
+  /** Materials the part brings with it, which its bodies name as `part.<word>` (`parts:materials_1`, materials/part-materials.ts). */
+  materials: partMaterialsSchema.optional(),
   /** Ordered internal sections / sub-components along a flow or assembly path (`parts:sections_1`). */
   sections: z.array(partSectionSchema).max(64).optional(),
   /** Directed internal links between external connectors and internal section ports (`parts:schematic_1`). */
@@ -735,6 +738,11 @@ export function partTypeIssues(def: PartTypeDefinition, units?: UnitSystem): Par
       const why = checkParamValue(p, p.default);
       if (why) issues.push({ field: p.name, message: `Default: ${why}` });
     }
+  }
+  const modelFeatures: readonly object[] = def.model && "features" in def.model ? def.model.features : [];
+  const bodyMaterials = new Set([...def.geometry, ...modelFeatures].map((b: object) => ("material" in b && typeof b.material === "string" ? b.material : "")));
+  for (const ref of bodyMaterials) {
+    if (isPartMaterialRef(ref) && !partOwnMaterial(def, ref)) issues.push({ field: "materials", message: `A body names ${ref}, which isn't one of the part's own materials` });
   }
   const typeNames = new Map(def.typeParams.map((p) => [p.name, p]));
   for (const [name, value] of Object.entries(def.typeValues)) {
@@ -2053,6 +2061,7 @@ export function partTypeProtocolFeatures(def: PartTypeDefinition): string[] {
   if (def.interactions?.some((i) => i.grip)) out.push(PARTS_INTERACTION_GRIPS_FEATURE);
   if (def.interactions?.some(interactionNeedsFeature2)) out.push(PARTS_INTERACTIONS_2_FEATURE);
   if (def.behaviors) out.push(PARTS_BEHAVIORS_FEATURE);
+  if (def.materials) out.push(PARTS_MATERIALS_FEATURE);
   if ((def.sections && def.sections.length > 0) || (def.curves && Object.keys(def.curves).length > 0) || def.scheduleKey) {
     out.push(PARTS_SECTIONS_FEATURE);
   }

@@ -12,6 +12,7 @@ import { Badge, Button, Card, CardDescription, CardTitle, MutinyThemeProvider, S
 import { Ellipsis, Sparkles } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@permitzip/bim-editor/ui/dropdown-menu'
 import { hostedReferences } from './ifc-references'
+import { modelPictures } from './model-pictures'
 import { uploadFile } from './upload'
 import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -125,13 +126,7 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     },
   },
   sheetImages: {
-    async link({ fileId }) {
-      return /^[0-9a-f-]{36}$/.test(fileId) ? Response.json({ download_url: filesBase + fileId }) : Response.json({}, { status: 404 })
-    },
-    async bytes({ url }) {
-      if (!url.startsWith(filesBase) || !/^[0-9a-f-]{36}$/.test(url.slice(filesBase.length))) return new Response(null, { status: 404 })
-      return fetch(url)
-    },
+    ...modelPictures(filesBase, (url, signal) => fetch(url, { signal })),
     async upload({ file }) {
       if (!(file instanceof File) || new URLSearchParams(location.search).has('branch')) return Response.json({ error: 'Add pictures on the main model.' }, { status: 403 })
       try {
