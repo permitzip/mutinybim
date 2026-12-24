@@ -365,6 +365,15 @@ describe("the live calculation block follows the NDS Code of Record", () => {
     expect(sheetText(two)).toMatch(/STALE/);
   });
 
+  it("redraws when an opening is added to the framed wall, though the sheet was drawn before it existed", async () => {
+    const model = onSheet((await savedHeader(await framedWall())).model);
+    expect(sheetText(model)).not.toMatch(/STALE/);
+    const { model: next } = await run(model, (ctx) => { building.wallOpening(ctx, { id: "N2", wall: W, along: ft(17), sill: inch(36), width: ft(2), height: ft(4), mark: "N2" }); });
+    const builds = sheetBaseSceneStats().builds;
+    sheetText(next);
+    expect(sheetBaseSceneStats().builds).toBe(builds + 1);
+  });
+
   it("redraws a sheet drawn before the design was saved", async () => {
     const before = onSheet(await framedWall());
     const drawn = sheetText(before);
