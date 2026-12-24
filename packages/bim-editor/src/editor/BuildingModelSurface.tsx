@@ -20,14 +20,14 @@ import X from 'lucide-react/icons/x'
 import ArrowLeft from 'lucide-react/icons/arrow-left'
 import { AUTO_TAG_CATEGORIES, ORGANIZATION_ZONE, VIEW_CATEGORY_LABELS, activeCategoryRegistry, elementCategoryChain, elementViewCategory, elementsOfKind, planAutoTags, planReferenceViews, portInfo, resolveViewProps, runLabel, siteOf, siteOriginFromElement, type CategoryId, type RunFitting, type RunSegment, SYSTEM_KINDS, disciplineLabel, displayContextOf, documentIndex, viewCamera3d, type Aabb3, normalizeLevelName, organizationOf, sheetDependsOn, sheetViewports, type Actor, type DisplayContext, type GroupVisibility, type ModelState, type PartInstance, type PartTypeDefinition, type SectionCut, type Sheet, type Vec2, type ViewCategory, type ViewElement, type ViewPropsPatch, originPointPosition, viewFloorMm, viewModelLevel, canonicalViewLevel, modelLevels, viewRotationDeg, type OriginPoint, diagramKindLabel, type StoredDiagramKind, type ScheduleCategory, type ElementId, type WorkFrame, asElementId, type AuthorRef, type BranchRef, parseBranchModelId, type SubmittalCommand, matchingPlanCrop, projectParametersOf } from '@permitzip/bim-kernel'
 import { siteContextImportCommand } from './lighting/site-context-import-command'
-import type { AtmosphereControlsValue } from './lighting/AtmosphereControlsPopover'
-import { atmosphereControlsFromView, viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
+import { useViewLight } from './lighting/use-view-light'
+import { viewAtmosphereFromControls } from './lighting/view-atmosphere-adapter'
 import { useRenderExportController } from './lighting/useRenderExportController'
 import type { ConnectionStatus, Presence, SaveState } from '@permitzip/bim-sync'
 import { AWAITING_WRITE_ACCESS, type ConnectionProblem } from './operator-messages'
 import { SHEET_FIRM_NAME, type SheetTitle } from '../contracts/building-model/sheet-title'
 import { BUTTONS_RIGHT, panButtonOf } from '@permitzip/bim-viewer-3d/pan-buttons'
-import type { LoadedReference, ModelViewer3D, Pick as ViewerPick, SceneLightingPreset } from '@permitzip/bim-viewer-3d'
+import type { LoadedReference, ModelViewer3D, Pick as ViewerPick } from '@permitzip/bim-viewer-3d'
 import { currentHeapUtilization, elevationCut, GAME_WALK_HELP, getDeviceBudgets, kernelToScene, type Projection } from '@permitzip/bim-viewer-3d/startup'
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert'
 import { Avatar, AvatarFallback } from '../ui/avatar'
@@ -445,7 +445,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
   /** Print dialog: the saved revision and how many of your unsaved edits touch the sheet, taken when it opened. */
   const [printing, setPrinting] = useState<{ savedRevision: number; pendingOnSheet: number } | null>(null)
   const [viewer, setViewer] = useState<ModelViewer3D | null>(null)
-  const [lightingPreset, setLightingPresetState] = useState<SceneLightingPreset>('noon')
   const [renderQuality, setRenderQualityState] = useState<'draft' | 'standard' | 'high'>('standard')
   const [exportingGlb, setExportingGlb] = useState(false)
   const [librarySection, setLibrarySection] = useState<LibrarySection>('parts')
@@ -481,61 +480,6 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
       })
       .finally(() => setExportingGlb(false))
   }, [viewer, exportingGlb])
-  const [atmosphereControls, setAtmosphereControls] = useState<AtmosphereControlsValue>({
-    preset: 'noon',
-    useSolarTime: false,
-    localTimeHours: 14.0,
-    dayOfYear: 172,
-    hdriPreset: 'physical_sky',
-    customHdriUrl: '',
-    hdriAsBackground: false,
-    emitterDimmer: 1.0,
-    emitterColorTempK: null,
-    spotShadows: true,
-    siteLayers: { terrain: true, imagery: true, massing: true, scatter: true },
-  })
-  const applyLightingPreset = useCallback((next: SceneLightingPreset) => {
-    setLightingPresetState(next)
-    setAtmosphereControls((prev) => ({ ...prev, preset: next, useSolarTime: false }))
-    viewer?.setLightingPreset(next)
-  }, [viewer])
-  const applyAtmosphereControls = useCallback((next: AtmosphereControlsValue) => {
-    setAtmosphereControls(next)
-    setLightingPresetState(next.preset)
-    const hdriMode =
-      next.hdriPreset === 'physical_sky'
-        ? 'auto'
-        : next.hdriPreset === 'studio-neutral'
-          ? 'studio'
-          : next.hdriPreset === 'overcast-daylight'
-            ? 'overcast'
-            : next.hdriPreset === 'golden-hour'
-              ? 'golden_hour'
-              : 'custom'
-    viewer?.setAtmosphere({
-      useSolarTime: next.useSolarTime,
-      preset: next.preset,
-      localTimeHours: next.localTimeHours,
-      dayOfYear: next.dayOfYear,
-      hdriMode,
-      hdriUri: next.customHdriUrl.trim() ? next.customHdriUrl.trim() : null,
-      hdriAsBackground: next.hdriAsBackground,
-      exposureOffset: next.exposureOffset ?? 0,
-      emitterDimmer: next.emitterDimmer,
-      emitterColorTempK: next.emitterColorTempK,
-      interiorSpotShadows: next.spotShadows,
-      siteContext: {
-        terrain: next.siteLayers.terrain,
-        imagery: next.siteLayers.imagery,
-        massing: next.siteLayers.massing,
-        scatter: next.siteLayers.scatter,
-      },
-      darkness: next.mood?.darkness ?? 0,
-      fog: next.mood?.fog ?? null,
-      flicker: next.mood?.flicker ?? 0,
-      flashlight: next.mood?.flashlight ?? null,
-    })
-  }, [viewer])
   const [activeScalarHeatmap, setActiveScalarHeatmap] = useState<Parameters<ModelViewer3D['setScalarHeatmap']>[0]>(null)
   const setViewerScalarHeatmap = useCallback(
     (overlay: Parameters<ModelViewer3D['setScalarHeatmap']>[0]) => {
@@ -988,17 +932,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     if (!model || !openView || openView.viewType !== 'three_d') return undefined
     return resolveViewProps(model.elements, openView).props.atmosphere
   }, [model, openView])
-  const openViewAtmosphereKey = useMemo(
-    () => (openView && openViewAtmosphere ? `${openView.id}:${JSON.stringify(openViewAtmosphere)}` : null),
-    [openView, openViewAtmosphere],
-  )
-  const lastAppliedViewAtmKeyRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!openViewAtmosphereKey || !openViewAtmosphere) return
-    if (lastAppliedViewAtmKeyRef.current === openViewAtmosphereKey) return
-    lastAppliedViewAtmKeyRef.current = openViewAtmosphereKey
-    applyAtmosphereControls(atmosphereControlsFromView(openViewAtmosphere))
-  }, [openViewAtmosphereKey, openViewAtmosphere, applyAtmosphereControls])
+  const viewLight = useViewLight(viewer, openView?.id, openViewAtmosphere)
   const sheetImages = useSheetImagesFrom(host.data.sheetImages, projectId, documentsModel, host.data.drawingFiles)
   const [figureDialog, setFigureDialog] = useState<'chart' | 'picture' | 'pdf' | null>(null)
   const [contentLibraryDialog, setContentLibraryDialog] = useState(false)
@@ -3605,8 +3539,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
     ...(live3dOpen && viewer && !scheduleGridOpen ? { view3d: viewer } : {}),
     setScalarHeatmap: setViewerScalarHeatmap,
     setLightEmitters: setViewerLightEmitters,
-    setLightingPreset: applyLightingPreset,
-    lightingPreset,
+    setLightingPreset: viewLight.setPreset,
+    lightingPreset: viewLight.value.preset,
     subscribeHover: (listener) => sessionRef.current?.onHoverChange(listener) ?? (() => undefined),
     setClickHandler: (claimer) => {
       clickClaimerRef.current = claimer
@@ -6007,8 +5941,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               </DropdownMenu>
               <SelectionLocksBar
                 viewer={viewer}
-                lightingPreset={lightingPreset}
-                onLightingPresetChange={applyLightingPreset}
+                lightingPreset={viewLight.value.preset}
+                onLightingPresetChange={viewLight.setPreset}
                 realistic={liveStyle === 'realistic'}
                 onToggleRealistic={() => {
                   const next = liveStyle === 'realistic' ? 'shaded_edges' : 'realistic'
@@ -6047,8 +5981,8 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                 <>
                   <span className="mx-0.5 h-4 w-px bg-border" aria-hidden="true" />
                   <AtmosphereControlsPopover
-                    value={atmosphereControls}
-                    onChange={applyAtmosphereControls}
+                    value={viewLight.value}
+                    onChange={viewLight.setValue}
                     site={site}
                     align="end"
                     className="bg-background/95 shadow-xs"
@@ -6074,7 +6008,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
                     onSaveToView={
                       openView?.viewType === 'three_d'
                         ? () => {
-                            const nextAtmosphere = viewAtmosphereFromControls(atmosphereControls)
+                            const nextAtmosphere = viewAtmosphereFromControls(viewLight.value)
                             submitWithUndo(
                               {
                                 type: 'set_view_properties',
