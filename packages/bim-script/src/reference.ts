@@ -10161,7 +10161,7 @@ export function referenceMarkdown(): string {
     "",
     "A namespace function takes the script context first, as its signature below says: `rendering.setSiteContext(ctx, spec)`, `building.wall(ctx, spec)`. The bound form `rendering(ctx).setSiteContext(spec)` takes ctx once, up front. A call that leaves ctx out is flagged by the check and stopped in the run.",
     "",
-    "For a guest walkthrough, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
+    "To choose where guests with a link start walking, save an arrival camera with `rendering.walkthroughPreset(ctx, { id: 'guest-start', roomId })`. Only the owner can create or end links in the hosted editor.",
     "",
     "## Start here: whole example scripts",
     "",
