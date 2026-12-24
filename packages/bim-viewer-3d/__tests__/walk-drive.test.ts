@@ -799,6 +799,19 @@ describe("people under and beside what a driver works", () => {
       expect(liftOf(here)).toBeLessThan(90);
     });
 
+    it.each([["one look when nobody is near", 30, 1], ["a few looks when somebody is", 1.8, 5]])("takes %s", (_, away, most) => {
+      const here = yard([], { type: boom(45), people: [new THREE.Vector3(away, 0, 0)] });
+      here.use();
+      here.tick(0.5);
+      const rig = here.play["rig"]("truck");
+      if (!rig) throw new Error("no truck");
+      const posed = jest.spyOn(rig, "solid");
+      here.tick(0.02, "R");
+      const looks = posed.mock.calls.filter(([, values]) => values !== undefined).length;
+      expect(looks).toBeGreaterThan(0);
+      expect(looks).toBeLessThanOrEqual(most);
+    });
+
     it("goes by someone behind it, or just out of its reach", () => {
       expect(swung(45, [1.06, 0, -1.06])).toBe(90);
       // A box drawn round it square to the truck would reach them halfway.

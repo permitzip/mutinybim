@@ -38,6 +38,8 @@ function movedM(from: OBB, to: OBB): number {
   const turned = [from.halfSize.x, from.halfSize.y, from.halfSize.z].map((half, k) => half * Math.hypot(...[0, 1, 2].map((n) => (b[3 * k + n] ?? 0) - (a[3 * k + n] ?? 0))));
   return from.center.distanceTo(to.center) + turned.reduce((sum, by) => sum + by, 0);
 }
+/** The furthest any of its bodies goes. */
+const furthestM = (from: readonly OBB[], to: readonly OBB[]) => to.reduce((most, body, i) => { const was = from[i]; return was ? Math.max(most, movedM(was, body)) : most; }, 0);
 /** How far out from the middle of the part its bodies come. */
 const reachOf = (bodies: readonly OBB[]) => bodies.reduce((far, { center, halfSize }) => Math.max(far, Math.hypot(center.x, center.z) + halfSize.length()), 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -304,6 +306,13 @@ export class DrivenPart {
    */
   clearOfPeople(bodies: DrivenBodies, degrees: number, values: (share: number) => PartInstance["values"]): number {
     if (!this.people.length) return 1;
+    // Most often nobody is near, and one look says so: a step this small strays less from the straight line than it goes.
+    if (degrees <= 45) {
+      const end = bodies.solid(this.unframe, values(1));
+      if (!end) return 0;
+      const far = Math.max(reachOf(this.solid), reachOf(end)) + furthestM(this.solid, end) + 1;
+      if (!this.people.some((feet) => { const { x, z } = this.fromPose(this.state, this.local(feet)); return Math.hypot(x, z) < far; })) return 1;
+    }
     // An offset pivot can swing well beyond both endpoints. A full turn can
     // also end where it began, so split by the commanded angle before measuring travel.
     const spans = Math.max(4, Math.ceil(degrees / 45));
@@ -313,8 +322,7 @@ export class DrivenPart {
       if (!budget) return i / spans;
       const end = bodies.solid(this.unframe, values((i + 1) / spans));
       if (!end) return i / spans;
-      let most = 0;
-      end.forEach((body, j) => { const was = before[j]; if (was) most = Math.max(most, movedM(was, body)); });
+      const most = furthestM(before, end);
       // At 45 degrees the arc is less than 1.027 times its chord.
       const looks = Math.max(1, Math.ceil(most * (degrees ? 1.027 : 1) / SWEEP_M));
       for (let j = 1; j <= looks; j++) {
