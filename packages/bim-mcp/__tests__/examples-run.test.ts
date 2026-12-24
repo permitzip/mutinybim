@@ -2093,10 +2093,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(JSON.stringify(entry)).not.toContain("project-materials-assemblies");
   }, 120_000);
 
-  it("roof-opening keeps the courtyard open and takes the R2 thickness", async () => {
+  it("roof-opening keeps the courtyard, the curb opening and the chase, closes the wrong cut and takes the R2 thickness", async () => {
     const { model, report } = await run("roof-opening");
     expect(model.elements["courtyard-roof"]).toMatchObject({ typeId: "courtyard-r2", thicknessMm: 240 });
-    expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true } }]);
+    expect(report).toEqual([{ label: "Roof coverage", value: { courtyardOpen: true, deckPresent: true, openings: 3 } }]);
   }, 120_000);
 
   it("skylight-energy reads a skylight, a hatch, a duct and an empty opening in the energy model", async () => {
