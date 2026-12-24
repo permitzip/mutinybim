@@ -20,7 +20,7 @@ export type IfcAuthoringEvidence = LinkedAuthoringEvidence;
 /** Match a product and its optional version/locale, never a filename or the target of an export utility. */
 const product = (body: string) => new RegExp(`^(?:${body})®?(?:[ -]v?\\d+(?:\\.\\d+)*)?(?: \\([a-z]{2,4}\\))?$`, "iu");
 const KNOWN_TOOLS: readonly (readonly [string, RegExp])[] = [
-  ["Revit", product(String.raw`(?:autodesk®? )?revit(?: (?:architecture|structure|mep|lt))?`)],
+  ["Revit", product(String.raw`(?:autodesk\u00ae? )?revit(?: (?:architecture|structure|mep|lt))?`)],
   ["Archicad", product("(?:graphisoft )?archicad")],
   ["Tekla Structures", product("(?:trimble )?tekla structures")],
   ["Vectorworks", product("vectorworks(?: architect| landmark| spotlight| designer)?")],

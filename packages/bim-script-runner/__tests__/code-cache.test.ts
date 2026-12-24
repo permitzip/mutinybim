@@ -3,9 +3,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
-import { KIT_ENTRIES, SLICE_FORMAT } from "@permitzip/bim-script";
-import { buildScriptRunner } from "../src/build";
+import { DISCOVERY_CAPS, KIT_ENTRIES, SLICE_FORMAT } from "@permitzip/bim-script";
+import { asciiProgram, buildScriptRunner } from "../src/build";
 import { OPT_IN_INVENTORY_FILE } from "../src/opt-in";
 import { childEnv, childNodeArgs, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_CAPS, SCRIPT_RUNNER_FILE } from "../src/protocol";
 
@@ -58,6 +59,35 @@ it("runs the same part with a warm, rejected, stale or missing read-only cache",
     rmSync(dir, { recursive: true, force: true });
   }
 }, 120_000);
+
+it("leaves a lookup room to grow under its memory cap", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "script-lookup-memory-"));
+  try {
+    const { child } = await buildScriptRunner(dir, resolve(__dirname, "../../.."));
+    // One character outside ASCII would keep the whole program at two bytes a character.
+    expect(readFileSync(child + ".bundle").findIndex((byte) => byte > 0x7f)).toBe(-1);
+    const memoryMb = DISCOVERY_CAPS.memoryMb - 16;
+    const result = spawnSync(process.execPath, [...childNodeArgs({ ...SCRIPT_RUNNER_CAPS, memoryMb }, child), "--discovery"], {
+      env: childEnv(), encoding: "utf8",
+      input: JSON.stringify({ discover: 'kit => [kit.declarations("PlanPoint"), kit.example("building.grid"), kit.search("defineScript"), kit.lines("insulat")]', offset: 0, addOns: [] }),
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('"ok":true');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+it("writes special characters as escapes that mean the same", () => {
+  const program = "[/^\\d+\\s*[″²]$/u.test('5 ″'), 'π'.length]";
+  const ascii = asciiProgram(program);
+  expect(ascii).toMatch(/^[ -~]+$/);
+  expect(runInNewContext(ascii)).toEqual([true, 1]);
+  // Raw text keeps a backslash as a backslash, so it is left alone.
+  const raw = "String.raw`5″`";
+  expect(asciiProgram(raw)).toBe(raw);
+});
 
 it("canonicalizes a symlinked outDir so Node --permission allows reading the child", async () => {
   const root = mkdtempSync(join(tmpdir(), "script-cache-symlink-"));

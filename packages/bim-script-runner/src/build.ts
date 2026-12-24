@@ -72,6 +72,22 @@ export const SCRIPT_CHILD_BUNDLE = {
 } as const;
 
 /**
+ * The child's program as pure ASCII. V8 keeps a program's text in the heap the
+ * caps limit, one byte a character, or two for every character once a single
+ * one is outside Latin-1. One `″` doubled a 23 MB bundle, and lookups ran
+ * within a few megabytes of their cap before they were asked anything.
+ *
+ * esbuild already escapes strings. With comments stripped, what is left are
+ * regular expressions and names, where `\uXXXX` means the same character. In
+ * `String.raw` it doesn't, so a program with one there stays as it is: right,
+ * only bigger.
+ */
+export function asciiProgram(source: string): string {
+  if (/String\.raw`[^`]*[\u0080-\uffff]/.test(source)) return source;
+  return source.replace(/[\u0080-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/**
  * Loads each listed module once, in a throwaway process (never the script
  * child), and checks its `addOnPack`: an add-on, not first-party, its id not
  * a first-party one nor repeated. Throws, in words, when the list is wrong.
@@ -130,11 +146,16 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
   const inventory = join(dir, OPT_IN_INVENTORY_FILE);
   await build({ ...common, entryPoints: [entries.runner], outfile: runner });
   await build({ ...common, entryPoints: [join(dirname(entries.child), "loader.ts")], outfile: child });
-  await build({
+  const bundled = await build({
     ...childCommon, entryPoints: [entries.child], outfile: child + ".bundle", plugins: [optInPlugin(optInAddOns, repoRoot)],
+    // Whitespace and comments count against every run's heap too. Lines stay short enough to read in an error.
+    minifyWhitespace: true, lineLimit: 500, write: false,
     banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
     footer: { js: "})" },
   });
+  const program = bundled.outputFiles[0];
+  if (!program) throw new Error("The script machine's program wasn't built.");
+  writeFileSync(program.path, asciiProgram(program.text));
   // Same flags and empty environment as a real run. Only the builder writes files.
   const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, child), "--warm-cache"], {
     env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
