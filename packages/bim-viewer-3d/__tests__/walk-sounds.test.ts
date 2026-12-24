@@ -9,11 +9,15 @@ class FakeAudio {
   /** Every gain made, and the splitting into ears. */
   static gains: { gain: { value: number }; channelCount?: number }[] = [];
   static placed = 0;
-  readonly currentTime = 0;
+  /** The sound's own clock. */
+  static now = 0;
+  /** Where each ear was told to go. */
+  static told: number[] = [];
+  get currentTime() { return FakeAudio.now; }
   readonly destination = {};
   resume = () => Promise.resolve();
   close = () => Promise.resolve();
-  private readonly param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {} });
+  private readonly param = () => ({ setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime: (v: number) => { FakeAudio.told.push(v); } });
   private source(kind: string) {
     return { frequency: this.param(), type: "", buffer: null, onended: null, connect: (to: unknown) => to, start: () => { FakeAudio.started.push(kind); }, stop() {} };
   }
@@ -40,6 +44,8 @@ describe("a walk game's sounds", () => {
     FakeAudio.started = [];
     FakeAudio.gains = [];
     FakeAudio.placed = 0;
+    FakeAudio.now = 0;
+    FakeAudio.told = [];
     Reflect.set(globalThis, "AudioContext", FakeAudio);
   });
   afterEach(() => {
@@ -53,7 +59,7 @@ describe("a walk game's sounds", () => {
     for (const name of WALK_SOUNDS) {
       const sounds = new WalkSounds();
       FakeAudio.started = [];
-      sounds.play(name, { volume: 0.005, balance: 0.4 });
+      sounds.play(name, () => ({ volume: 0.005, balance: 0.4 }));
       expect(FakeAudio.started).toEqual([]);
       sounds.play(name, null);
       expect(FakeAudio.started.length).toBeGreaterThan(0);
@@ -64,11 +70,36 @@ describe("a walk game's sounds", () => {
 
   it("plays one at a place as loud in each ear as it is heard there, from one channel, and one with no place as it is", () => {
     const sounds = new WalkSounds();
-    sounds.play("click", { volume: 0.7, balance: 0.5 });
+    sounds.play("click", () => ({ volume: 0.7, balance: 0.5 }));
     expect(FakeAudio.placed).toBe(1);
     expect(FakeAudio.gains.map(({ gain, channelCount }) => [gain.value, channelCount])).toEqual([[1, 1], [expect.closeTo(0.29), undefined], [0.7, undefined], [1, undefined]]);
     sounds.play("click", null);
     expect(FakeAudio.placed).toBe(1);
+    sounds.dispose();
+  });
+
+  it("goes on being heard from where the walker is while it plays, and then lets go", async () => {
+    globalThis.fetch = answer(10) as unknown as typeof fetch;
+    let here = { volume: 1, balance: 0 };
+    const hears = jest.fn(() => here);
+    const sounds = new WalkSounds();
+    sounds.play("https://example.com/a.mp3", hears);
+    await settled(() => FakeAudio.started.length === 1);
+    sounds.follow();
+    expect(FakeAudio.told).toEqual([]);
+    // They walk away from it, with it on their right.
+    here = { volume: 0.2, balance: 1 };
+    sounds.follow();
+    sounds.follow();
+    expect(FakeAudio.told).toEqual([0, 0.2]);
+    // It lasts one second. After that nobody asks how it is heard.
+    FakeAudio.now = 1.1;
+    here = { volume: 1, balance: 0 };
+    sounds.follow();
+    hears.mockClear();
+    sounds.follow();
+    expect(FakeAudio.told).toHaveLength(2);
+    expect(hears).not.toHaveBeenCalled();
     sounds.dispose();
   });
 

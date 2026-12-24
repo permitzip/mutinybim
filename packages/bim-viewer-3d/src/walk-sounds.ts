@@ -27,6 +27,9 @@ const MAX_AT_ONCE = 8;
 const MAX_FETCHED = 16;
 const MAX_BYTES = 5_000_000;
 const MAX_SECONDS = 30;
+/** How quickly each ear follows the walker, and a change too small to hear. */
+const FOLLOW_SECONDS = 0.03;
+const SAME = 0.002;
 
 /**
  * The sounds of one play. The built-in ones are made here; one at an address
@@ -39,15 +42,17 @@ export class WalkSounds {
   private readonly fetched = new Map<string, Promise<AudioBuffer | null>>();
   private readonly stop = new AbortController();
   private playing = 0;
+  /** What is playing at a place, by the node its sound goes into, until it ends. */
+  private readonly places = new Map<AudioNode, { readonly ears: readonly GainNode[]; readonly hears: () => Heard; told: Heard; until: number }>();
 
-  /** `heard` is how it reaches the walker from its place. Null: it has none, and plays as it is. */
-  play(sound: string, heard: Heard | null): void {
-    if ((heard && heard.volume <= 0.01) || this.playing >= MAX_AT_ONCE || typeof AudioContext === "undefined" || this.stop.signal.aborted) return;
+  /** `hears` says how it reaches the walker from its place now. Null: it has none, and plays as it is. */
+  play(sound: string, hears: (() => Heard) | null): void {
+    if ((hears && hears().volume <= 0.01) || this.playing >= MAX_AT_ONCE || typeof AudioContext === "undefined" || this.stop.signal.aborted) return;
     const context = (this.context ??= new AudioContext());
     // A page may keep sound off until someone clicks; starting a game is a click.
     void context.resume().catch(() => {});
-    const out = heard ? this.placed(context, heard) : context.destination;
     if (Object.hasOwn(NOTES, sound)) {
+      const out = hears ? this.placed(context, hears) : context.destination;
       for (const n of NOTES[sound as keyof typeof NOTES]) this.ring(context, n, out);
       return;
     }
@@ -56,13 +61,30 @@ export class WalkSounds {
       if (!buffer || this.stop.signal.aborted || this.playing >= MAX_AT_ONCE) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
-      this.start(context, source, context.currentTime, Math.min(buffer.duration, MAX_SECONDS), 0.6, out);
+      this.start(context, source, context.currentTime, Math.min(buffer.duration, MAX_SECONDS), 0.6, hears ? this.placed(context, hears) : context.destination);
     });
+  }
+
+  /** The walker moved or turned: what still plays at a place is heard from where they are now. */
+  follow(): void {
+    const now = this.context?.currentTime ?? 0;
+    for (const [out, place] of this.places) {
+      if (now > place.until) {
+        this.places.delete(out);
+        continue;
+      }
+      const heard = place.hears();
+      if (Math.abs(heard.volume - place.told.volume) < SAME && Math.abs(heard.balance - place.told.balance) < SAME) continue;
+      place.told = heard;
+      const { left, right } = earsOf(heard);
+      [left, right].forEach((level, side) => place.ears[side]?.gain.setTargetAtTime(level, now, FOLLOW_SECONDS));
+    }
   }
 
   dispose(): void {
     this.stop.abort();
     this.fetched.clear();
+    this.places.clear();
     void this.context?.close().catch(() => {});
     this.context = null;
   }
@@ -82,6 +104,8 @@ export class WalkSounds {
     gain.gain.setValueAtTime(level, from + seconds * 0.7);
     gain.gain.linearRampToValueAtTime(0, from + seconds);
     source.connect(gain).connect(out);
+    const place = this.places.get(out);
+    if (place) place.until = Math.max(place.until, from + seconds);
     this.playing++;
     source.onended = () => { this.playing--; };
     source.start(from);
@@ -89,18 +113,21 @@ export class WalkSounds {
   }
 
   /** Sound sent here comes from its place: made one channel, then as loud in each ear as it is heard there. */
-  private placed(context: AudioContext, heard: Heard): AudioNode {
-    const { left, right } = earsOf(heard);
+  private placed(context: AudioContext, hears: () => Heard): AudioNode {
+    const told = hears();
+    const { left, right } = earsOf(told);
     const all = context.createGain();
     all.channelCount = 1;
     all.channelCountMode = "explicit";
     const both = context.createChannelMerger(2);
-    [left, right].forEach((level, side) => {
+    const ears = [left, right].map((level, side) => {
       const ear = context.createGain();
       ear.gain.value = level;
       all.connect(ear).connect(both, 0, side);
+      return ear;
     });
     both.connect(context.destination);
+    this.places.set(all, { ears, hears, told, until: 0 });
     return all;
   }
 

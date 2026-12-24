@@ -300,7 +300,7 @@ it("hears the game's sounds from where they are, and less far in a place that sa
     ...game, rules: [bell], hearing: { faintFromMm: 60_000 },
     bindings: { ...game.bindings, places: { ...game.bindings.places, east: at(12_000, -12_000), hall: { ...at(0, 0), sizeMm: { x: 6000, y: 6000 }, hearing: { fullWithinMm: 1000, faintFromMm: 8000 } } } },
   });
-  const from = (sound: string) => played.mock.calls.filter(([name]) => name === sound).at(-1)?.[1];
+  const from = (sound: string) => played.mock.calls.filter(([name]) => name === sound).at(-1)?.[1]?.();
   const feet = () => { const pose = walk.pose(); if (!pose) throw new Error("not walking"); return pose; };
   expect(run.hearing(feet())).toBeUndefined();
   run.begin(null);
@@ -308,7 +308,7 @@ it("hears the game's sounds from where they are, and less far in a place that sa
   // Looking north, the bell is 12 m to the right.
   expect(from("bell")?.volume).toBeGreaterThan(0.5);
   expect(from("bell")?.balance).toBeGreaterThan(0.6);
-  expect(from("chime")).toBeNull();
+  expect(played.mock.calls.find(([name]) => name === "chime")?.[1]).toBeNull();
   expect(run.hearing(feet())).toEqual({ faintFromMm: 60_000 });
   stand([0, 1.65, 0], [0, 1.65, -5]);
   tick(1);
@@ -399,7 +399,7 @@ it("is one round for two people in one walk: the same NPCs, things and score, an
 
 it("lets each person in a round hear it from where they stand, on their own page, whichever page plays it", () => {
   const heard = new Map<WalkSounds, Heard | null>();
-  const played = jest.spyOn(WalkSounds.prototype, "play").mockImplementation(function (this: WalkSounds, _sound, how) { heard.set(this, how); });
+  const played = jest.spyOn(WalkSounds.prototype, "play").mockImplementation(function (this: WalkSounds, _sound, hears) { heard.set(this, hears && hears()); });
   const saved: WalkGame = {
     ...game, hearing: { faintFromMm: 60_000 },
     rules: [{ id: "bell", when: [{ kind: "timer", seconds: 1, every: true }], do: [{ kind: "sound", sound: "bell", place: "east" }] }],

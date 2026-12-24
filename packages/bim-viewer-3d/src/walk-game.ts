@@ -331,6 +331,7 @@ export class WalkGameRun {
     this.draft(play);
     for (const effect of effects) this.draw(effect);
     this.sit(play);
+    this.sounds?.follow();
     const talking = this.said.length > 0 || this.signs.length > 0;
     if (this.hush(dt, camera)) this.shownSecond = -1;
     for (const [id, body] of this.npcs) this.pace(play, id, body, camera, dt);
@@ -505,9 +506,11 @@ export class WalkGameRun {
       case "say":
         this.speak(effect);
         return;
-      case "sound":
-        this.sounds?.play(effect.sound, effect.at ? this.reaches(effect.at) : null);
+      case "sound": {
+        const { at } = effect;
+        this.sounds?.play(effect.sound, at ? () => this.reaches(at) : null);
         return;
+      }
       case "move":
         if (effect.role === this.seat) this.stand(effect.at, effect.turnDeg === undefined ? null : yawOf(effect.turnDeg));
         return;
