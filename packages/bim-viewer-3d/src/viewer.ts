@@ -1068,6 +1068,7 @@ export class ModelViewer3D {
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
       if (this.marks.step(this.perspective)) this.renderDirty = true;
       if (this.walkLighting?.step(delta)) this.renderDirty = true;
+      if (this.lightingController?.openEyes(delta)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
       this.controls.update(delta);
@@ -2416,6 +2417,7 @@ export class ModelViewer3D {
     if (wasRealistic !== nowRealistic && this.lastAuthored) {
       this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
     } else this.syncCropCaps();
+    this.syncRoomLamps();
     this.syncExposure();
     this.syncRealisticPipeline();
   }
@@ -3708,6 +3710,16 @@ export class ModelViewer3D {
     this.renderDirty = true;
   }
 
+  /** Where a picture is meant to look real, or is dark enough to depend on its lamps. A plain 3D view keeps its even light. */
+  private lampsLightRooms(): boolean {
+    return this.gameWalkOn || this.visualStyle === "realistic" || this.litBy().darkness > 0;
+  }
+
+  /** After a change of what `lampsLightRooms` goes by. Lights the scene again only when the answer changed. */
+  private syncRoomLamps(): void {
+    if (this.lightingController && (this.lightingController.getConfig().lightsRooms ?? false) !== this.lampsLightRooms()) this.applyCurrentAtmosphereLighting();
+  }
+
   /** A view's own exposure counts where the picture is meant to look real. A plain 3D view keeps its even light. */
   private ownExposure(): number {
     return this.gameWalkOn || this.visualStyle === "realistic" ? this.litBy().exposureOffset : 0;
@@ -3741,7 +3753,8 @@ export class ModelViewer3D {
       : SCENE_LIGHTING_PRESETS[lit.preset];
 
     this.exposed = this.ownExposure();
-    const effectiveCfg = exposedBy(moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit), this.exposed);
+    const seen = exposedBy(moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit), this.exposed);
+    const effectiveCfg = { ...seen, lightsRooms: this.lampsLightRooms() };
     const shadowsEnabled = lit.useSolarTime
       ? effectiveCfg.sunShadows
       : lit.preset !== "no_shadows";
@@ -4398,7 +4411,9 @@ export class ModelViewer3D {
     this.gameRun?.dispose();
     this.gameRun = null;
     this.marks.clear();
+    this.lightingController?.setWalking(false);
     this.walkLighting?.stop();
+    this.syncRoomLamps();
     this.syncExposure();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
@@ -4469,6 +4484,8 @@ export class ModelViewer3D {
           for (const listener of this.gameFlightListeners) listener(active);
         },
       );
+      this.syncRoomLamps();
+      this.lightingController?.setWalking(true);
       this.syncExposure();
       this.walkLighting?.start();
       this.renderDirty = true;
