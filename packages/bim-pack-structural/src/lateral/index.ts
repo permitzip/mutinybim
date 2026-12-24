@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 export { alongOf, areaCentroid, bandArea, clipBand, extentAlong, fullHeightPieces, otherDirection, perpOf, perpRange, shapeArea, type DiaphragmShape, type LateralDirection, type WallPiece } from "./lateral-geometry";
-export { collectorAlong, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSpan, type EngineFinding, type PointLoad, type StoryCaseInput, type StoryCaseResult, type StoryLine } from "./lateral-engine";
+export { collectorAlong, diaphragmMoment, OUTER_SLACK_MM, solveStoryCase, type DiaphragmSpan, type EngineFinding, type PointLoad, type StoryCaseInput, type StoryCaseResult, type StoryLine } from "./lateral-engine";
 export { LB_N, PLF_N_PER_MM, PSF_N_PER_MM2, segmentOverturning, type Overturning, type OverturningInput } from "./lateral-demand";
 export {
   isLateralSystem, LATERAL_KEYS, LATERAL_SOURCE_MAX, LATERAL_SYSTEM_CATEGORY, LATERAL_SYSTEM_CLASS, LATERAL_TEXT_MAX, lateralReviewValues, lateralSettingValues, lateralSystemParameters, readLateralSettings,

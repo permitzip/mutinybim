@@ -39,11 +39,13 @@ describe("lateral engine", () => {
     const past = solveStoryCase({ diaphragmId: "F", shape: rect(40, 36), distribution: "flexible", lines, stated: null, accidentalMoment: 0, points: [{ dir: "x", position: 34 * FT, force: 1200, from: "line U above" }] });
     expect(past.unresolved).toEqual([expect.objectContaining({ force: 1200, why: expect.stringContaining("cantilevered diaphragm") })]);
     expect(past.lineForces.get("B")).toBe(0);
-    // Area past the outer line goes to it, reported: 6 ft of 36 ft past B.
+    // Area past the outer line is an overhang of the end span, reported: 6 ft of 36 ft past B.
     const cant = solveStoryCase({ diaphragmId: "F", shape: rect(40, 36), distribution: "flexible", lines, stated: { dir: "x", force: 3600 }, accidentalMoment: 0, points: [] });
-    // q = 3600 / 1440 = 2.5 psf. Past B: 240 ft² = 600 lb to B. Span: 1200 ft² = 3000 lb, half each. A 1500, B 2100.
-    expect(cant.lineForces.get("A")).toBeCloseTo(1500, 6);
-    expect(cant.lineForces.get("B")).toBeCloseTo(2100, 6);
+    // q = 3600 / 1440 = 2.5 psf. Span: 1200 ft² = 3000 lb at 15 ft; past B: 240 ft² = 600 lb at 33 ft. About A:
+    // B = (3000·15 + 600·33) / 30 = 2160, A = 3600 − 2160 = 1440. (Giving the 600 lb to B alone, A 1500 and B 2100,
+    // balances the force but leaves 600·3 = 1800 lb·ft unheld.)
+    expect(cant.lineForces.get("A")).toBeCloseTo(1440, 6);
+    expect(cant.lineForces.get("B")).toBeCloseTo(2160, 6);
     expect(cant.findings).toEqual([expect.objectContaining({ code: "diaphragm-cantilever" })]);
   });
 

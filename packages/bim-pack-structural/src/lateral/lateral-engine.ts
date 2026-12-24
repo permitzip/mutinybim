@@ -11,9 +11,12 @@ import { bandArea, extentAlong, perpOf, perpRange, shapeArea, type DiaphragmShap
  *
  * - flexible: in each direction, a chain of simple spans between that
  *   direction's lines. A load between two lines goes to them by the lever rule;
- *   area beyond the outer line goes all to it (a cantilever, reported). A
- *   concentrated load beyond the outer line is refused: a cantilevered
- *   diaphragm carrying a line from above is not handled.
+ *   area beyond an outer line is an overhang of the end span (reported): by the
+ *   same rule, the outer line takes its force and its moment, and the next line
+ *   in is relieved, so the moment is zero at the free edge. A concentrated load
+ *   beyond the outer line is refused: a cantilevered diaphragm carrying a line
+ *   from above is not handled. With one line in a direction, load that is not
+ *   centred on it is refused: a flexible diaphragm can't hold that moment.
  * - rigid: the diaphragm moves as one body (two translations and a rotation)
  *   on the lines of both directions, each as a spring whose stiffness is given
  *   (the reader passes the line's counted full-height length: an assumption the
@@ -111,6 +114,8 @@ const SAME_LINE_MM = 50;
 const SLICES = 48;
 /** A station this far either side of a kink or a change of depth reads each side of it. */
 const STATION_STEP_MM = 0.5;
+/** N·mm in a lb·ft, for messages. */
+const LBFT_NMM = 4.4482216152605 * 304.8;
 
 interface Support { readonly position: number; readonly lines: readonly StoryLine[] }
 
@@ -162,6 +167,7 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
     applied.moment += moment0(p.dir, p.force, p.position, p.dir === "x" ? whole.cy : whole.cx);
   }
   let rigidity: StoryCaseResult["rigidity"] = null;
+  const refused = new Set<LateralDirection>();
 
   if (input.distribution === "flexible") {
     if (input.accidentalMoment !== 0) findings.push({ code: "torsion-flexible", severity: "info", ids: [input.diaphragmId], message: `Diaphragm ${input.diaphragmId} is flexible: accidental torsion does not apply to it and is not added.` });
@@ -181,23 +187,20 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
       const [lo, hi] = perpRange(input.shape, dir);
       const first = sup[0] as Support;
       const last = sup[sup.length - 1] as Support;
+      // Every load as it acts: the uniform force band by band (each at its centroid), and the points where they land.
+      const loads: { readonly f: number; readonly at: number }[] = [];
       if (uniform !== 0) {
         const before = bandArea(input.shape, dir, lo - 1, first.position);
         const after = bandArea(input.shape, dir, last.position, hi + 1);
-        give(first, uniform * before.area);
-        give(last, uniform * after.area);
+        if (before.area > 0) loads.push({ f: uniform * before.area, at: before.at });
+        if (after.area > 0) loads.push({ f: uniform * after.area, at: after.at });
         // An edge within OUTER_SLACK_MM of its line (the wall's own half-thickness, a rim) is the line's edge, not a cantilever.
         for (const [what, a, s, reach] of [["before", before.area, first, first.position - lo], ["past", after.area, last, hi - last.position]] as const) {
-          if (reach > OUTER_SLACK_MM && a > 0.005 * whole.area) findings.push({ code: "diaphragm-cantilever", severity: "warning", ids: [input.diaphragmId, ...s.lines.map((l) => l.id)], message: `Diaphragm ${input.diaphragmId} reaches ${Math.round(a / 92903)} ft² ${what} line ${s.lines.map((l) => l.id).join("/")} in ${dir}: that area's force is given to the line, as a cantilever. The cantilevered diaphragm itself is not checked.` });
+          if (reach > OUTER_SLACK_MM && a > 0.005 * whole.area) findings.push({ code: "diaphragm-cantilever", severity: "warning", ids: [input.diaphragmId, ...s.lines.map((l) => l.id)], message: `Diaphragm ${input.diaphragmId} reaches ${Math.round(a / 92903)} ft² ${what} line ${s.lines.map((l) => l.id).join("/")} in ${dir}: that area is carried as an overhang of the end span, so the line takes its force and its moment and the next line in is relieved. The cantilevered diaphragm itself is not checked.` });
         }
         for (let i = 0; i + 1 < sup.length; i++) {
-          const a = sup[i] as Support;
-          const b = sup[i + 1] as Support;
-          const band = bandArea(input.shape, dir, a.position, b.position);
-          const f = uniform * band.area;
-          const w = (band.at - a.position) / (b.position - a.position);
-          give(a, f * (1 - w));
-          give(b, f * w);
+          const band = bandArea(input.shape, dir, (sup[i] as Support).position, (sup[i + 1] as Support).position);
+          if (band.area > 0) loads.push({ f: uniform * band.area, at: band.at });
         }
       }
       for (const p of pts) {
@@ -205,14 +208,31 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
           unresolved.push({ dir, force: p.force, why: `${p.from} lands on diaphragm ${input.diaphragmId} beyond its outer line in ${dir}: a cantilevered diaphragm carrying a line above is not handled` });
           continue;
         }
-        if (p.position <= first.position) { give(first, p.force); continue; }
-        if (p.position >= last.position) { give(last, p.force); continue; }
-        const i = sup.findIndex((s, k) => k + 1 < sup.length && p.position >= s.position && p.position <= (sup[k + 1] as Support).position);
+        loads.push({ f: p.force, at: p.position });
+      }
+      if (sup.length === 1) {
+        // One line takes the force, but nothing in this direction holds the moment of load that is off it.
+        const net = loads.reduce((t, l) => t + l.f, 0);
+        const turn = loads.reduce((t, l) => t + l.f * (l.at - first.position), 0);
+        const scale = loads.reduce((t, l) => t + Math.abs(l.f), 0) * Math.max(hi - lo, 1);
+        if (Math.abs(turn) > 1e-3 * scale) {
+          unresolved.push({ dir, force: net, why: `diaphragm ${input.diaphragmId} is flexible and only line ${first.lines.map((l) => l.id).join("/")} holds it in ${dir}: its load is not centred on that line, and as a flexible diaphragm nothing in ${dir} holds the moment that leaves (${Math.round(Math.abs(turn) / LBFT_NMM)} lb·ft). Add a second line in ${dir}, or make the diaphragm rigid` });
+          refused.add(dir);
+          continue;
+        }
+        give(first, net);
+        continue;
+      }
+      for (const l of loads) {
+        // Between two lines, the lever rule. Past an outer line, the end span with its overhang: the same rule carried
+        // on (w outside 0..1), so the outer line takes the load and its moment and the next line in is pulled back.
+        const k = sup.findIndex((_, j) => j + 1 < sup.length && l.at <= (sup[j + 1] as Support).position);
+        const i = k < 0 ? sup.length - 2 : k;
         const a = sup[i] as Support;
         const b = sup[i + 1] as Support;
-        const w = (p.position - a.position) / (b.position - a.position);
-        give(a, p.force * (1 - w));
-        give(b, p.force * w);
+        const w = (l.at - a.position) / (b.position - a.position);
+        give(a, l.f * (1 - w));
+        give(b, l.f * w);
       }
     }
   } else {
@@ -264,19 +284,10 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
       unitShear.set(l.id, depth > 0 ? Math.abs(forces.get(l.id) ?? 0) / depth : 0);
     }
     const sup = supportsOf(input.lines, dir);
-    if (!sup.length) continue;
-    const uniform = input.stated?.dir === dir ? q : 0;
+    if (!sup.length || refused.has(dir)) continue;
     const pts = input.points.filter((p) => p.dir === dir);
     const [lo, hi] = perpRange(input.shape, dir);
-    const reactions = sup.map((s) => ({ at: s.position, f: s.lines.reduce((t, l) => t + (forces.get(l.id) ?? 0), 0) }));
-    // The moment at s of everything below it: loads in, reactions out.
-    const momentAt = (s: number) => {
-      const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
-      let m = uniform * below.area * (s - below.at);
-      for (const p of pts) if (p.position < s) m += p.force * (s - p.position);
-      for (const r of reactions) if (r.at < s) m -= r.f * (s - r.at);
-      return m;
-    };
+    const momentAt = diaphragmMoment(input, forces, dir);
     const depthAt = (s: number) => extentAlong(input.shape, dir, s).reduce((t, [a, b]) => t + (b - a), 0);
     // Where the chord force can peak: at a support or a point load (the moment's kinks), either side of a change in
     // the diaphragm's depth (an outline or hole vertex), and where the shear is zero (found by sampling, then refined).
@@ -329,6 +340,30 @@ export function solveStoryCase(input: StoryCaseInput): StoryCaseResult {
     resisted.moment += moment0(l.dir, f, l.position, l.dir === "x" ? whole.cy : whole.cx);
   }
   return { lineForces: forces, unitShear, extents, spans, unresolved, applied, resisted, rigidity, findings };
+}
+
+/**
+ * The diaphragm's moment diagram in one direction, as a beam across that direction's lines: at s, the moment of
+ * everything below s (the stated force over the area there, the point loads it takes, less the lines' forces), N·mm.
+ * With the line forces of a balanced solve it is zero at both free edges and at each outer line with nothing past it.
+ */
+export function diaphragmMoment(input: StoryCaseInput, lineForces: ReadonlyMap<string, number>, dir: LateralDirection): (s: number) => number {
+  const whole = shapeArea(input.shape);
+  const uniform = input.stated?.dir === dir && whole.area > 0 ? input.stated.force / whole.area : 0;
+  const sup = supportsOf(input.lines, dir);
+  const [lo] = perpRange(input.shape, dir);
+  const first = sup[0]?.position ?? 0;
+  const last = sup[sup.length - 1]?.position ?? 0;
+  // Only the points the solve takes: one beyond an outer line's slack is refused, and reaches no line.
+  const pts = input.points.filter((p) => p.dir === dir && p.position >= first - OUTER_SLACK_MM && p.position <= last + OUTER_SLACK_MM);
+  const reactions = sup.map((x) => ({ at: x.position, f: x.lines.reduce((t, l) => t + (lineForces.get(l.id) ?? 0), 0) }));
+  return (s: number) => {
+    const below = uniform !== 0 ? bandArea(input.shape, dir, lo - 1, s) : { area: 0, at: s };
+    let m = uniform * below.area * (s - below.at);
+    for (const p of pts) if (p.position < s) m += p.force * (s - p.position);
+    for (const r of reactions) if (r.at < s) m -= r.f * (s - r.at);
+    return m;
+  };
 }
 
 /**
