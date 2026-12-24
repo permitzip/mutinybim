@@ -88,6 +88,12 @@ export function lateralReportSections(read: LateralSystemRead, units: UnitSystem
   ];
 }
 
+/** The report is long: a sheet can place it as two blocks, the walls (method to chord paths) and the reactions (collectors to findings). */
+function shownSections<S extends { readonly title: string }>(all: readonly S[], show: unknown): readonly S[] {
+  const cut = all.findIndex((s) => s.title.startsWith("Collectors"));
+  return show === "walls" ? all.slice(0, cut) : show === "reactions" ? all.slice(cut) : all;
+}
+
 export function lateralSheetSpec(model: ModelState, request: CalcSheetBuildRequest): CalcSheetSpec | { readonly refused: string } {
   const el = request.subjectId ? model.elements[request.subjectId] : undefined;
   if (!el || !isLateralSystem(el)) return { refused: "Pick a lateral system for this block." };
@@ -109,7 +115,7 @@ export function lateralSheetSpec(model: ModelState, request: CalcSheetBuildReque
       { section: "Stated forces and capacities", note: "Story forces, eccentricities, allowable unit shears, aspect limits, hold-down and anchorage allowables and factors are the engineer's, each with its source. None is computed or looked up; no load combination is formed." },
       { section: "Needs licensed review", note: "A layout of lateral demands, not a design. A licensed structural engineer checks every force, capacity, connection and detail before this is relied on; not for construction." },
     ],
-    sections: [
+    sections: shownSections([
       { title: "Method", headers: ["Step", "How"], rows: [
         ["Segments", "Full-height pieces of each listed wall between its openings (segmented method); a piece steeper than its type's stated aspect limit, or with none of it under the diaphragm it holds up, is not counted; one partly past the diaphragm's edge is counted whole and reported. Perforated walls and force transfer around openings are not used."],
         ["Diaphragms", "Flexible: simple spans between each direction's lines, by the lever rule on the net plan area; area past an outer line is an overhang of its end span (that line takes its force and moment, the next line in is relieved, zero moment at the free edge); one line in a direction holds only load centred on it. Rigid: one body on line springs as stiff as their counted length, with torsion from the load's offset and any stated accidental eccentricity, both ways."],
@@ -118,7 +124,7 @@ export function lateralSheetSpec(model: ModelState, request: CalcSheetBuildReque
         ["Collectors", "The line's force comes in evenly over the diaphragm along it and goes out over its segments; the greatest difference is the collector force (times the stated factor)."],
       ] },
       ...lateralReportSections(read, units),
-    ],
+    ], request.options?.show),
     result: { key: "segments", label: "Counted shear wall segments (a lateral layout, not a design)" },
   };
 }

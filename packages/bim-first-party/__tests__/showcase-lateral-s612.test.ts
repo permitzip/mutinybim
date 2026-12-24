@@ -8,7 +8,7 @@
  */
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
-import { buildViewScene, commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { buildSheetBaseScene, buildViewScene, commandSchema, executeCommand, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { LATERAL_KEYS, lateralReviewValues, lateralSheetSpec, lateralSystemOf, readLateralSettings, lateralSettingValues } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
@@ -210,6 +210,12 @@ describe("Showcase S-612: lateral load path", () => {
     const proof = sheetProof(model, LATERAL_SHOWCASE_SHEET, { projectName: "Showcase" });
     expect(proof.findings.filter((f) => f.kind === "collision").map((f) => f.message)).toEqual([]);
     expect(proof.counts).toMatchObject({ collision: 0, unit_leak: 0, note_overhang: 0, viewport_overlap: 0, viewport_overhang: 0 });
+    // The proof doesn't measure a calculation block's height: nothing may run past the paper (ARCH D, 610 mm high) or into the next block.
+    const ys: number[] = [];
+    const walk = (v: unknown): void => { if (Array.isArray(v)) v.forEach(walk); else if (v && typeof v === "object") { const o = v as Record<string, unknown>; if (typeof o.x === "number" && typeof o.y === "number") ys.push(o.y); Object.values(o).forEach(walk); } };
+    withModelStatePacks(model, () => walk(buildSheetBaseScene(model, LATERAL_SHOWCASE_SHEET, { projectName: "Showcase" }).primitives));
+    expect(ys.length).toBeGreaterThan(500);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(610);
     const metric = run(model, { type: "set_model_unit_system", unitSystem: "metric", expected: "imperial" } as Command);
     const p = sheetProof(metric, LATERAL_SHOWCASE_SHEET, { projectName: "Showcase" });
     expect(p.findings.filter((f) => f.kind === "unit_leak" && f.source === "generated").map((f) => f.message)).toEqual([]);

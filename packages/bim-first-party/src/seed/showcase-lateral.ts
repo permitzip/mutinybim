@@ -161,17 +161,21 @@ export function showcaseLateralSheet(): readonly Command[] {
     { type: "place_viewport", viewportId: "vp-s612-3d", sheetId: LATERAL_SHOWCASE_SHEET, viewId: ids.threeD, center: { x: 140, y: 440 } },
     {
       type: "add_field_block", itemId: "calc-s612-schedule", sheetId: LATERAL_SHOWCASE_SHEET, at: { x: 268, y: 24 }, textSize: 1.4,
-      block: { template: "Lateral system schedule", subjectId: ids.system, title: "LATERAL LOAD PATH: SHEAR WALLS, HOLD-DOWNS AND FOOTING REACTIONS (NOT A DESIGN)", calc: { template: LATERAL_SHEET_ID } },
+      block: { template: "Lateral system schedule", subjectId: ids.system, title: "LATERAL LOAD PATH: SHEAR WALLS, HOLD-DOWNS AND CHORDS (NOT A DESIGN)", calc: { template: LATERAL_SHEET_ID, options: { show: "walls" } } },
+    },
+    {
+      type: "add_field_block", itemId: "calc-s612-reactions", sheetId: LATERAL_SHOWCASE_SHEET, at: { x: 426, y: 24 }, textSize: 1.4,
+      block: { template: "Lateral system schedule", subjectId: ids.system, title: "LATERAL LOAD PATH: FOOTING REACTIONS, EQUILIBRIUM AND CAPACITY (NOT A DESIGN)", calc: { template: LATERAL_SHEET_ID, options: { show: "reactions" } } },
     },
     {
       type: "create_text_note", itemId: "note-s612-basis", ownerId: LATERAL_SHOWCASE_SHEET, at: { x: 585, y: 30 }, width: 190, textSize: 2.1,
       paragraphs: [
         { runs: [{ text: "LATERAL LOAD PATH WORKED OUT FROM THE MODEL", bold: true }] },
         { runs: [{ text: "1. THE SYSTEM STORES ONLY THE ENGINEER'S SHEAR WALL LINES, THEIR WALLS AND TYPES, EACH DIAPHRAGM'S STORY FORCES AND THE ALLOWABLES, EACH WITH ITS SOURCE. NO WIND OR SEISMIC FORCE, COEFFICIENT, CAPACITY OR CONNECTOR IS COMPUTED OR LOOKED UP; NO LOAD COMBINATION IS FORMED." }] },
-        { runs: [{ text: "2. SEGMENTS ARE THE FULL-HEIGHT PIECES BETWEEN OPENINGS; ONE STEEPER THAN ITS TYPE'S STATED ASPECT LIMIT IS NOT COUNTED. A FLEXIBLE DIAPHRAGM SPANS BETWEEN LINES BY THE LEVER RULE; A RIGID ONE SHARES BY LENGTH WITH TORSION, BOTH WAYS." }] },
-        { runs: [{ text: "3. OVERTURNING T = (V·h − f·w·b²/2)/(b − 2e). CHORDS STACK DOWN ONTO SEGMENT ENDS BELOW; ONE THAT LANDS MID-WALL NEEDS A POST AND TIE; ONE OVER NOTHING, OR A SHEAR WITH NO FOOTING, IS AN ERROR." }] },
+        { runs: [{ text: "2. SEGMENTS ARE THE FULL-HEIGHT PIECES BETWEEN OPENINGS; ONE STEEPER THAN ITS TYPE'S STATED ASPECT LIMIT IS NOT COUNTED, NOR IS ONE CLEAR OF THE DIAPHRAGM IT HOLDS UP. A FLEXIBLE DIAPHRAGM SPANS BETWEEN LINES BY THE LEVER RULE; A RIGID ONE SHARES BY LENGTH WITH TORSION, BOTH WAYS." }] },
+        { runs: [{ text: "3. EACH SEGMENT'S CHORDS SHARE ITS FACTORED DEAD LOAD; OVERTURNING ADDS V·h/(b − 2e) TO ONE AND TAKES IT OFF THE OTHER. EACH DEAD LOAD IS COUNTED ONCE, IN THE HIGHEST SEGMENT IT PASSES THROUGH. CHORDS STACK DOWN ONTO SEGMENT ENDS BELOW; ONE THAT LANDS MID-WALL NEEDS A POST AND TIE; ONE OVER NOTHING, OR A SHEAR WITH NO FOOTING, IS AN ERROR." }] },
         { runs: [{ text: "4. CAPACITIES ARE COMPARED ONLY WHERE STATED, UNDER A CONFIRMED ASCE 7 CODE OF RECORD. A REVIEW GOES STALE WHEN THE GEOMETRY, FORCES OR CAPACITIES CHANGE." }] },
-        { runs: [{ text: "SYNTHETIC FORCES AND CAPACITIES. NEEDS LICENSED REVIEW; NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "SYNTHETIC FORCES AND CAPACITIES. NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];
