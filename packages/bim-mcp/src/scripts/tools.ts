@@ -1132,7 +1132,8 @@ async function scriptInputFor(helpers: ScriptToolHelpers, extra: unknown, args: 
     // Parts the script names from the host's library ride in the slice, so the sealed runner can place them (the open server holds none of its own).
     const patterns = script.reads.partTypes ?? [];
     const library = patterns.length > 0 ? libraryPartTypesFor(await (await helpers.library(extra)).partTypes(), patterns) : {};
-    const includePrivateNotes = (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
+    // A shared-only script asks for less: the host never builds its slice with private notes, whoever runs it.
+    const includePrivateNotes = script.reads.sharedOnly !== true && (await helpers.includePrivateNotes?.(extra, args.project_id, head.modelId)) === true;
     const branchesAvailable = typeof session.branchesAvailable === "function" && session.branchesAvailable();
     const branchRef = branchesAvailable ? (session.branch?.() ?? null) : null;
     const liveBranches = branchesAvailable ? await listSessionBranches(session) : [];

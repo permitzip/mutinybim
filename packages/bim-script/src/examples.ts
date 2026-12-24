@@ -577,6 +577,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["sheets", "audience", "issue", "preflight", "workbook", "privacy"],
   },
   {
+    name: "shared-only-draft",
+    title: "Draft from the shared view only",
+    builds: "A report-only draft for an outside reader: each decision's public note, and a count of the private notes it could not see. Showcase G-925 shows it for RPZ-1.",
+    topics: ["sharedOnly", "shared view", "private notes", "outside reader", "owner", "permit reviewer", "draft", "privacy"],
+  },
+  {
     name: "typed-detail-lengths",
     title: "Typed detail lengths",
     builds: "Two full-scale lines match the 150 mm and 204 mm checks on Showcase G-024.",

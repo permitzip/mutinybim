@@ -4924,10 +4924,10 @@ export default defineScript({
   },
   {
     name: "documents.audienceWithheld",
-    summary: "Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds. Counts only, never the text. Omit the party for an outside audience (owner, permit reviewer). Hosts apply the same rule to shared copies, live traffic, issued snapshots, exports and forks.",
+    summary: "Before sharing, issuing or exporting, counts the private notes a reader would not see: every legacy `privateNote` and every other firm's `privateNotes`, across all record kinds. Counts only, never the text. Omit the party for an outside audience (owner, permit reviewer). Hosts apply the same rule to shared copies, live traffic, issued snapshots, exports and forks. To draft from that outside view, declare `reads: { sharedOnly: true }`: the host then leaves every private note out of what the script reads, even for someone allowed to see them.",
     signature: "audienceWithheld(ctx: ScriptContext, readerPartyId?: string | null): { readonly records: number; readonly notes: number }",
-    example: layout(`    const outside = documents.audienceWithheld(ctx);\n    const gc = documents.audienceWithheld(ctx, "firm:gc");\n    ctx.report("Notes an outside reader would not see", outside.notes);\n    ctx.report("Notes the contractor would not see", gc.notes);`, '{ kinds: ["determination", "question", "submittal", "rule"] }'),
-    topics: ["privacy", "private notes", "audience", "share", "issue", "export", "fork", "multi-firm", "preflight"],
+    example: kitExampleSource("shared-only-draft"),
+    topics: ["privacy", "private notes", "audience", "share", "issue", "export", "fork", "multi-firm", "preflight", "shared-only", "sharedOnly", "drafting", "outside reader"],
   },
   {
     name: "documents.impactedSheets",

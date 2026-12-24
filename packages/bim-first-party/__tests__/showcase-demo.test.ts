@@ -1294,6 +1294,7 @@ describe("createShowcaseDemoModel", () => {
       "G-921",
       "G-922",
       "G-923",
+      "G-925",
       "M-101",
       "M-152",
       "M-201",
@@ -1723,6 +1724,10 @@ describe("createShowcaseDemoModel", () => {
         const text = sceneToSvg(scene).replace(/\u00a0/g, " ");
         expect(text).toContain("NAME IN THE FILE");
         expect(text).toContain("Floor:Concrete 200:9000");
+      } else if (sh.number === "G-925") {
+        // A frame and one note quoting what a shared-only script reads: no drawn views.
+        expect(scene.primitives.length).toBeGreaterThan(5);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DRAFT FROM THE SHARED VIEW ONLY");
       } else if (sh.number === "G-923") {
         // One table of what the advice for a linked element with no properties says, file by file, plus the note: no drawn views.
         expect(scene.primitives.length).toBeGreaterThan(50);
