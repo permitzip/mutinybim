@@ -3,6 +3,20 @@ import type { AgentSession } from "@permitzip/bim-sync";
 import { failure } from "./answers";
 import { resolveAreaLevel } from "./level-ref";
 
+/**
+ * A `level` no level can be named, so only what belongs to the whole model loads: its settings, levels, types and
+ * questions. Name it to ask the server something by message (its branches, its copies, a branch's start) or to check
+ * who may read. A whole model is written, sent and parsed again for every session, which took about half of the memory
+ * and time of each call on a branch.
+ */
+export const NO_AREA = "(no level)";
+
+/** The same model and branch, opened with `NO_AREA` whatever area the call named. */
+export function withoutElements<T extends { readonly level?: string; readonly zone?: string }>(args: T): Omit<T, "level" | "zone"> & { readonly level: string } {
+  const { level: _level, zone: _zone, ...model } = args;
+  return { ...model, level: NO_AREA };
+}
+
 /** The areas an agent loads: one level (and one zone of it), or the whole model. */
 export function interestOf(level: string | undefined, zone: string | undefined): Interest | undefined {
   return level ? { areas: [{ level, ...(zone ? { zone } : {}) }] } : undefined;
