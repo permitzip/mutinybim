@@ -24,6 +24,8 @@ Contract version: **1.25.0**
 | `kernel.catalog_entry` | 1 | Catalog record types |
 | `kernel.change_significance` | 1 | Change kinds |
 | `kernel.chart_kind` | 1 | Sheet chart kinds |
+| `kernel.chart_source` | 1 | Chart data sources |
+| `kernel.chart_space` | 1 | Chart coordinate spaces |
 | `kernel.class` | 1 | Element classes |
 | `kernel.class_plan_graphics` | 1 | Plan graphics by class |
 | `kernel.class_solids` | 1 | Bodies by class |
@@ -218,13 +220,29 @@ Contract version: **1.25.0**
 - `type CatalogEntryTypeRow`
 - `type CellBox`
 - `CHART_KIND_POINT`
+- `CHART_SOURCE_POINT`
+- `CHART_SPACE_POINT`
 - `type ChartAxis`
+- `type ChartChannel`
+- `type ChartColumn`
 - `type ChartData`
+- `type ChartFrame`
+- `type ChartGridLine`
 - `chartKind`
 - `type ChartKind`
 - `chartKinds`
 - `type ChartMarker`
+- `type ChartReads`
+- `type ChartRefusal`
+- `type ChartRows`
 - `type ChartSeries`
+- `type ChartSource`
+- `type ChartSourceChoice`
+- `type ChartSourceResult`
+- `type ChartSpace`
+- `type ChartSpaceAxis`
+- `type ChartSpaceContext`
+- `type ChartStatus`
 - `checkDesignLimit`
 - `type CheckingContext`
 - `CHECKPOINT_ALG`
@@ -315,6 +333,8 @@ Contract version: **1.25.0**
 - `deepestOverlap`
 - `DEFAULT_INTAKE_THRESHOLD`
 - `defineCalc`
+- `defineChartSource`
+- `defineChartSpace`
 - `defineExtensionPoint`
 - `definePack`
 - `DERIVED_ZONE_RULE_POINT`

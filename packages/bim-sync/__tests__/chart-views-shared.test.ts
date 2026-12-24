@@ -5,7 +5,7 @@
  * another person's page, a view-only person can read it but not change it,
  * and someone whose access was removed can do neither.
  */
-import { emptyModel, evaluateChart, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, asRevision, evaluateChart, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { InMemoryCommitStore, Sequencer, SyncClient, SyncHub, type CommitOutcome } from "../src";
 
 const person = (name: string): Actor => ({ id: `user-${name.toLowerCase()}`, name, kind: "human" });
@@ -40,7 +40,7 @@ function drawn(model: ModelState | null) {
 
 describe("charts on a shared model", () => {
   it("draws alike for everyone, and only people who can edit can change one", async () => {
-    const sequencer = await Sequencer.start(new InMemoryCommitStore(emptyModel()));
+    const sequencer = await Sequencer.start(new InMemoryCommitStore({ modelId: "charts", revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS }));
     const hub = new SyncHub(sequencer, {});
     const editor = join(hub, person("Avery"));
     const reader = join(hub, person("Riley"), false);

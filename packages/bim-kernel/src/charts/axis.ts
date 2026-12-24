@@ -14,7 +14,7 @@ export interface ChartAxisScale {
   readonly min: number;
   readonly max: number;
   readonly ticks: readonly ChartTick[];
-  /** With its unit: "Supply air (CFM)". */
+  /** With its unit: "Area (sq ft)". */
   readonly label: string;
   /** The quantity it measures. Absent for a category axis. */
   readonly kind?: Kind;

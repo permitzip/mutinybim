@@ -7,7 +7,7 @@
  */
 import '@testing-library/jest-dom'
 import { render, screen } from '@testing-library/react'
-import { commandSchema, emptyModel, executeCommand, withUpgradePolicy, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
+import { DEFAULT_SETTINGS, asRevision, commandSchema, executeCommand, withUpgradePolicy, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
 import { EditorHostProvider } from '../src/host'
 import { createLocalEditorHost } from '../src/host/local'
 import { TooltipProvider } from '../src/ui/tooltip'
@@ -33,7 +33,7 @@ function chartModel(): ModelState {
     const result = withUpgradePolicy(() => true, () => executeCommand(model, commandSchema.parse(command)))
     if (!result.ok) throw new Error(result.error.message)
     return result.model
-  }, emptyModel())
+  }, { modelId: 'charts', revision: asRevision(0), elements: {}, connections: [], settings: DEFAULT_SETTINGS })
 }
 
 describe('a chart view in the editor', () => {
@@ -60,6 +60,6 @@ describe('a chart view in the editor', () => {
     expect(doubleClickOpensView(view)).toBe(true)
     const active = placeSurfaceNow({ openKind: 'view', view, showDrawing: true, sheetLabel: null })
     expect(active.canPlace).toBe(false)
-    expect(catalogTarget({ open: { kind: 'view', id: 'chart' }, active, views: [view, plan], tabs: [], recentPlanIds: [], frames: [] }).item).toEqual({ kind: 'view', id: 'plan' })
+    expect(catalogTarget({ open: { kind: 'view', id: 'chart' }, active, views: [view, plan], tabs: [{ kind: 'view', id: 'plan' }], recentPlanIds: [], frames: [] }).item).toEqual({ kind: 'view', id: 'plan' })
   })
 })
