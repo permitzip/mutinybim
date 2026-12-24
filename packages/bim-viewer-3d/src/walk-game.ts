@@ -15,7 +15,9 @@ import {
 import { kernelToScene, MM, sceneToKernel } from "./coords";
 import type { Wardrobe } from "./walk-avatars";
 import { WalkBeacon } from "./walk-beacon";
-import { dropMeshes, type WalkPartUse, type WalkPlay, type WalkPlayHost, type WalkPrompt } from "./walk-play";
+import { CarriedPart } from "./walk-carried";
+import type { Held } from "./walk-grip";
+import { type WalkPartUse, type WalkPlay, type WalkPlayHost, type WalkPrompt } from "./walk-play";
 import { WalkSign } from "./walk-sign";
 import { WalkSounds } from "./walk-sounds";
 import { avatar, type WalkPose } from "./walk-together";
@@ -26,8 +28,6 @@ type Place = { readonly x: number; readonly y: number; readonly z: number };
 const AIM_M = 0.4;
 /** Looking down at least this far sets down what a walker carries. */
 const LOOKING_DOWN_RAD = -0.45;
-/** A person's things ride this far below their eyes, so they see what they hold and where they go. */
-const HELD_BELOW_EYES_M = 0.3;
 /** Where an NPC holds a thing. */
 const NPC_HOLDS_AT_M = 1.05;
 const NPC_EYE_M = DEFAULT_WALKER_BODY.eyeHeightMm * MM;
@@ -85,80 +85,6 @@ export interface WalkGameControls {
 const yawTo = (heading: { readonly x: number; readonly y: number }) => Math.atan2(-heading.x, heading.y);
 const yawOf = (turnDeg: number) => THREE.MathUtils.degToRad(turnDeg - 90);
 
-/** A part people carry, drawn away from where the model has it. */
-class Carried {
-  readonly group = new THREE.Group();
-  private readonly meshes: THREE.Mesh[];
-  private restore: readonly (() => void)[] | null = null;
-  private pickedYaw = 0;
-  readonly center = new THREE.Vector3();
-  readonly size = new THREE.Vector3();
-
-  constructor(private readonly host: WalkPlayHost, private readonly partId: string) {
-    const part = host.part(partId)?.part;
-    this.meshes = part ? host.solids(part).map((solid) => host.mesh(solid)) : [];
-    const box = new THREE.Box3();
-    for (const mesh of this.meshes) {
-      mesh.castShadow = false;
-      mesh.raycast = () => {};
-      mesh.updateMatrixWorld(true);
-      box.expandByObject(mesh);
-    }
-    if (box.isEmpty()) return;
-    box.getCenter(this.center);
-    box.getSize(this.size);
-    // Its own origin is the middle of its base, which is what stands on a table or rides in a hand.
-    for (const mesh of this.meshes) {
-      mesh.position.x -= this.center.x;
-      mesh.position.y -= box.min.y;
-      mesh.position.z -= this.center.z;
-      this.group.add(mesh);
-    }
-  }
-
-  drawn(): boolean {
-    return this.meshes.length > 0;
-  }
-
-  away(): boolean {
-    return this.restore !== null;
-  }
-
-  lift(root: THREE.Object3D, yaw: number): void {
-    this.pickedYaw = yaw - this.group.rotation.y;
-    if (this.restore) return;
-    this.restore = this.host.hide(this.partId);
-    root.add(this.group);
-    this.host.settled();
-  }
-
-  put(x: number, y: number, z: number, yaw?: number): void {
-    this.group.position.set(x, y, z);
-    if (yaw !== undefined) this.group.rotation.y = yaw - this.pickedYaw;
-    this.center.set(x, y + this.size.y / 2, z);
-  }
-
-  /** Stand where another drawing of the same part stood, after the model was drawn again. */
-  follow(before: Carried, root: THREE.Object3D): void {
-    this.pickedYaw = before.pickedYaw;
-    this.restore = this.host.hide(this.partId);
-    this.group.position.copy(before.group.position);
-    this.group.rotation.copy(before.group.rotation);
-    this.center.copy(before.center);
-    root.add(this.group);
-  }
-
-  dispose(restoreStill: boolean): void {
-    if (restoreStill && this.restore) {
-      for (const back of this.restore) back();
-      this.host.settled();
-    }
-    this.restore = null;
-    this.group.removeFromParent();
-    dropMeshes(this.meshes);
-  }
-}
-
 /**
  * A saved game played on this screen. The rules are the kernel's
  * `WalkGamePlay`; this feeds it where the walker stands and what they use, and
@@ -173,7 +99,7 @@ export class WalkGameRun {
   private role: string | null = null;
   private readonly npcs = new Map<string, ReturnType<typeof avatar>>();
   private readonly beacons: WalkBeacon[] = [];
-  private readonly carried = new Map<string, Carried>();
+  private readonly carried = new Map<string, CarriedPart>();
   private readonly feet = new Map<string, Place>();
   private readonly spare = new THREE.Vector3();
   private readonly toItem = new THREE.Vector3();
@@ -315,6 +241,13 @@ export class WalkGameRun {
     return (play.carriedBy(role) ? play.putDown(role) : play.pickUp(role)) ? { prompt, state: 0, local: true } : null;
   }
 
+  /** What the walker's hands hold of what they carry, brought along to where they stand now. Null with nothing in them. */
+  holding(pose: WalkPose | null): Held | null {
+    const { play, role } = this;
+    const carried = play && role !== null ? play.carriedBy(role) : null;
+    return carried && pose && this.thing(carried.partId).carry(pose);
+  }
+
   /** Whether someone carried this part off, so it is not where the model has it. */
   moved(id: string): boolean {
     return this.carried.get(id)?.away() ?? false;
@@ -324,7 +257,7 @@ export class WalkGameRun {
   redraw(): void {
     for (const [id, before] of this.carried) {
       const away = before.away();
-      const next = away ? new Carried(this.drawing, id) : null;
+      const next = away ? new CarriedPart(this.drawing, id) : null;
       if (next?.drawn()) {
         next.follow(before, this.group);
         this.carried.set(id, next);
@@ -440,9 +373,9 @@ export class WalkGameRun {
     }
   }
 
-  private thing(partId: string): Carried {
+  private thing(partId: string): CarriedPart {
     let thing = this.carried.get(partId);
-    if (!thing) this.carried.set(partId, (thing = new Carried(this.drawing, partId)));
+    if (!thing) this.carried.set(partId, (thing = new CarriedPart(this.drawing, partId)));
     return thing;
   }
 
@@ -463,24 +396,18 @@ export class WalkGameRun {
     body.step(dt, camera);
   }
 
-  /** What people hold goes with them. */
+  /** What NPCs hold goes with them. The walker's goes with their hands. */
   private hold(play: WalkGamePlay): void {
-    for (const { id } of this.game.roles) {
-      const partId = id === this.role ? play.carriedBy(id)?.partId : play.npc(id)?.carrying;
+    for (const [id, { root }] of this.npcs) {
+      const partId = play.npc(id)?.carrying;
       if (!partId) continue;
       const thing = this.thing(partId);
       const ahead = .5 + Math.max(thing.size.x, thing.size.z) / 2;
-      const body = this.npcs.get(id)?.root;
-      const { pose } = this;
-      if (body) {
-        const { x, y, z } = body.position;
-        const yaw = body.rotation.y;
-        thing.put(x - Math.sin(yaw) * ahead, y + NPC_HOLDS_AT_M, z - Math.cos(yaw) * ahead, yaw);
-      } else if (id === this.role && pose) {
-        const y = Math.max(pose.y + .3, pose.y + pose.eyeHeight - HELD_BELOW_EYES_M - thing.size.y);
-        thing.put(pose.x - Math.sin(pose.yaw) * ahead, y, pose.z - Math.cos(pose.yaw) * ahead, pose.yaw);
-      }
+      const { x, y, z } = root.position;
+      const yaw = root.rotation.y;
+      thing.put(x - Math.sin(yaw) * ahead, y + NPC_HOLDS_AT_M, z - Math.cos(yaw) * ahead, yaw);
     }
+    this.holding(this.pose);
   }
 
   /** A marker on each thing the walker can do now: on the thing to fetch until they have it, then on where it goes. */

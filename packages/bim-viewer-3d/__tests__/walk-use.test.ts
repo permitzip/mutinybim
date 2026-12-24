@@ -30,12 +30,17 @@ it("takes a wide door from anywhere in front of it, and leaves parts to their ow
   expect(findWalkTarget([{ ...fixture, kind: "part" }], camera, () => true)).toBeUndefined();
 });
 
+const plainDoor = (scene: THREE.Scene) => {
+  const door = new WalkDoor(scene, { operation: "ROLLINGUP", along: { x: 1, y: 0 }, sweeps: [] }, [], () => new THREE.MeshBasicMaterial());
+  return { step: (fraction: number) => door.step(fraction) };
+};
+
 it("opens and closes with E, restores the original when leaving and never relays another walker's action", () => {
   const scene = new THREE.Scene();
   const use = new WalkUse(scene, camera, document.createElement("canvas"), () => true, jest.fn());
   const restore = jest.fn();
   const open = jest.fn(() => ({
-    door: new WalkDoor(scene, { operation: "ROLLINGUP", along: { x: 1, y: 0 }, sweeps: [] }, [], () => new THREE.MeshBasicMaterial()),
+    door: plainDoor(scene),
     restore,
   }));
   let drawn = 0;
@@ -93,7 +98,7 @@ it("shows the use key clear of a reading, and asks for no more drawings to keep 
 });
 
 it("a thermostat key changes only the targeted display and ignores focused controls", () => {
-  const show = jest.spyOn(WalkThermostat.prototype, "show").mockImplementation(() => {});
+  const show = jest.spyOn(WalkThermostat.prototype, "show").mockImplementation(() => true);
   const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, jest.fn());
   const target = { ...fixture, kind: "thermostat" as const, point: new THREE.Vector3(0, 1.6, -1) };
   const input = document.body.appendChild(document.createElement("input"));
@@ -119,7 +124,7 @@ it("uses the part the walker faces before a door beside it, reaches for it, and 
   const report = jest.fn();
   const open = jest.fn(() => null);
   const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, report, parts);
-  const reach = jest.spyOn(use.hands, "reach");
+  const take = jest.spyOn(use.hands, "take");
   const key = () => window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
   try {
     use.setTargets([{ ...fixture, open }]);
@@ -127,7 +132,8 @@ it("uses the part the walker faces before a door beside it, reaches for it, and 
     expect(report).toHaveBeenLastCalledWith("Open · Panel door", true);
     key();
     expect(open).not.toHaveBeenCalled();
-    expect(reach).toHaveBeenCalledWith("press", prompt.at);
+    expect(take).toHaveBeenCalledTimes(1);
+    expect(take.mock.calls[0]?.[0]).toMatchObject({ grip: { kind: "press" }, frame: { position: prompt.at } });
     expect(use.pending).toEqual({ kind: "part", id: "panel", use: "door", value: 1, seq: 1 });
     facing = null;
     key();
@@ -141,16 +147,16 @@ it("tells other walkers when a part is used, but not when someone gets on one, a
   const canvas = document.createElement("canvas");
   const at = new THREE.Vector3(0, 1.3, -1.4);
   let driving: string | null = null;
-  const used = jest.fn(() => ({ prompt: { partId: "truck", interactionId: "seat", name: "Truck", action: "Drive", at }, state: 1, local: true, rode: true } as const));
+  const used = jest.fn(() => ({ prompt: { partId: "truck", interactionId: "seat", name: "Truck", action: "Drive", at }, state: 1, local: true } as const));
   const use = new WalkUse(new THREE.Scene(), camera, canvas, () => true, jest.fn(), { facing: () => null, use: used, receive: () => false, driving: () => driving });
   Object.defineProperty(document, "pointerLockElement", { value: canvas, configurable: true });
-  const reach = jest.spyOn(use.hands, "reach");
+  const take = jest.spyOn(use.hands, "take");
   const click = () => canvas.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true }));
   try {
     click();
     expect(used).toHaveBeenCalledTimes(1);
     expect(use.pending).toBeUndefined();
-    expect(reach).not.toHaveBeenCalled();
+    expect(take).not.toHaveBeenCalled();
     driving = "Truck";
     click();
     expect(used).toHaveBeenCalledTimes(1);
@@ -176,16 +182,16 @@ it("marks a part to drive until someone drives it off", () => {
   } finally { use.dispose(); }
 });
 
-it("reaches for something it carries, and keeps that to itself", () => {
+it("leaves what it picks up to the hands that carry it, and keeps that to itself", () => {
   const at = new THREE.Vector3(0, 1.1, -1);
   const use = new WalkUse(new THREE.Scene(), camera, document.createElement("canvas"), () => true, jest.fn(), {
     facing: () => null, receive: () => false,
     use: () => ({ prompt: { partId: "plate", interactionId: "carry", name: "Plate", action: "Pick up", at }, state: 0, local: true }),
   });
-  const reach = jest.spyOn(use.hands, "reach");
+  const take = jest.spyOn(use.hands, "take");
   try {
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
-    expect(reach).toHaveBeenCalledWith("press", at);
+    expect(take).not.toHaveBeenCalled();
     expect(use.pending).toBeUndefined();
   } finally { use.dispose(); }
 });
@@ -220,7 +226,7 @@ it("accepts a peer near one edge and delays closing on a walker in the other hal
   const use = new WalkUse(scene, eye, document.createElement("canvas"), () => true, jest.fn());
   const restore = jest.fn();
   const open = jest.fn(() => ({
-    door: new WalkDoor(scene, { operation: "ROLLINGUP", along: { x: 1, y: 0 }, sweeps: [] }, [], () => new THREE.MeshBasicMaterial()),
+    door: plainDoor(scene),
     restore,
   }));
   const tick = () => { for (let i = 0; i < 12; i++) use.step(.1); };
@@ -246,7 +252,7 @@ it("accepts a peer near one edge and delays closing on a walker in the other hal
 });
 
 it("keeps a door and a thermostat a game has locked shut under the hand, and says why when the key is pressed", () => {
-  const show = jest.spyOn(WalkThermostat.prototype, "show").mockImplementation(() => {});
+  const show = jest.spyOn(WalkThermostat.prototype, "show").mockImplementation(() => false);
   let shut = true;
   const tried: string[] = [];
   const parts = { facing: () => null, use: () => null, receive: () => false, locked: (id: string, useId: string, now: boolean) => { if (now && shut) tried.push(`${id} ${useId}`); return shut; } };
@@ -279,7 +285,7 @@ it("shuts a door again when a game starts over, and the same key opens it afterw
   const scene = new THREE.Scene();
   const use = new WalkUse(scene, camera, document.createElement("canvas"), () => true, jest.fn(), { get play() { return play; }, facing: () => null, use: () => null, receive: () => false });
   const restore = jest.fn();
-  const open = jest.fn(() => ({ door: new WalkDoor(scene, { operation: "ROLLINGUP", along: { x: 1, y: 0 }, sweeps: [] }, [], () => new THREE.MeshBasicMaterial()), restore }));
+  const open = jest.fn(() => ({ door: plainDoor(scene), restore }));
   const key = () => { window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" })); for (const id of play.step(1).moved) use.move(id, play.valuesOf(id)); for (let i = 0; i < 12; i++) use.step(.1); };
   try {
     use.setTargets([{ ...fixture, use: door, open }]);

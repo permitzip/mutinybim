@@ -363,15 +363,16 @@ export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<s
 /**
  * `partBodyPoses` for a part posed again and again: its solids and joints are
  * read once, so each pose costs its bodies and no sketch or solid. The values
- * may differ only in what moves joints (`modelShapeParams` names the rest).
+ * may differ only in what moves joints (`modelShapeParams` names the rest):
+ * `fixed` is a placed part's own values, for a type whose shape they change.
  * Null for a part with no bodies and joints; a pose is null where the part
  * can't stand.
  */
-export function partPoser(def: PartTypeDefinition, detail: DetailLevel = "fine"): ((values: Readonly<Record<string, ParamValue>>) => readonly ResolvedBody[] | null) | null {
+export function partPoser(def: PartTypeDefinition, detail: DetailLevel = "fine", fixed: Readonly<Record<string, ParamValue>> = {}): ((values: Readonly<Record<string, ParamValue>>) => readonly ResolvedBody[] | null) | null {
   const model = def.model;
   if (!model || !isPartModel3(model)) return null;
   const options = { detail };
-  const prepared = preparePartModel3(model, (d) => resolveDim(def, {}, d), options);
+  const prepared = preparePartModel3(model, (d) => resolveDim(def, fixed, d), options);
   return (values) => {
     const posed = posePreparedPartModel3(prepared, (d) => resolveDim(def, values, d), options, false);
     return posed.issues.length > 0 ? null : (posed.bodies ?? null);

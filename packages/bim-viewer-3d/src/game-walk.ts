@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { DEFAULT_WALKER_BODY, walkerBody, type WalkerAbility, type WalkerBody, type WalkProfile } from "@permitzip/bim-kernel";
 import { ColliderSpatialIndex, interactionHit } from "./collider-index";
+import { firstKeptHit } from "./crop-box";
 import { isInstancedMesh } from "./scene-objects";
-import { clearAhead, findHold, findLedge, holds, type Climbable, type Climber, type Hold } from "./walk-climb";
+import type { OnRungs } from "./walk-rungs";
+import { clearAhead, findHold, findLedge, holds, rungsBeside, type Climbable, type Climber, type Hold } from "./walk-climb";
 import { WALK_SPEED_WHEEL_LOG_STEP } from "./walk";
 import { GAME_WALK_ACTIONS, isTyping, walkKeyOf, type WalkKey } from "./walk-keys";
 import { wheelMagnification, WheelSourceTracker, WHEEL_STREAM_GAP_MS } from "./wheel-zoom";
@@ -453,6 +455,9 @@ function movementKeyFromCode(code: string): WalkKey | null {
   }
 }
 
+/** How much of a line of sight is tested at once. */
+const LOOK_STRETCH_M = 16;
+
 /**
  * First-person game-style architectural walkthrough controller.
  *
@@ -620,17 +625,31 @@ export class GameWalkController {
 
   /** Test a nearby handle or control against the same visible geometry as movement. */
   reachHit(target: THREE.Vector3): THREE.Intersection | undefined {
-    if (!this.camera || !this.getColliders) return;
+    if (!this.camera) return;
+    const direction = target.clone().sub(this.camera.position);
+    const distance = direction.length();
+    return distance > 3 ? undefined : this.firstHit(direction, distance);
+  }
+
+  /** The nearest surface this way from the eye, against the same visible geometry as movement. Looks at the stretches of building along the way, nearest first, never the whole of it. */
+  firstHit(direction: THREE.Vector3, distance: number, view?: { readonly near: number; readonly planes: readonly THREE.Plane[] }): THREE.Intersection | undefined {
+    if (!this.camera || !this.getColliders || !distance) return;
     if (this.collidersDirty) {
       this.spatialIndex.rebuild(this.getColliders());
       this.collidersDirty = false;
     }
-    const origin = this.camera.position;
-    const direction = target.clone().sub(origin);
-    const distance = direction.length();
-    if (!distance || distance > 3) return;
-    const ray = new THREE.Raycaster(origin, direction.normalize(), 0, distance);
-    return interactionHit(ray.intersectObjects(this.spatialIndex.query(origin.x, origin.z, distance), false)[0]);
+    const ray = new THREE.Raycaster(this.camera.position, direction.clone().normalize());
+    const middle = new THREE.Vector3();
+    // Pointing follows the visible view. A hand still meets a wall hidden by a section cut.
+    for (let from = view?.near ?? 0; from < distance; from = ray.far) {
+      ray.near = from;
+      ray.far = Math.min(distance, from + LOOK_STRETCH_M);
+      ray.ray.at((from + ray.far) / 2, middle);
+      const hits = ray.intersectObjects(this.spatialIndex.query(middle.x, middle.z, (ray.far - from) / 2), false);
+      const hit = view?.planes.length ? firstKeptHit(hits, view.planes) : hits[0];
+      if (hit) return interactionHit(hit);
+    }
+    return undefined;
   }
 
   /** Changes each time the collider index is built. */
@@ -683,6 +702,14 @@ export class GameWalkController {
   /** On a ladder, or on the way up onto a ledge. */
   isClimbing(): boolean {
     return this.climb !== null;
+  }
+
+  /** The run of rungs a climber is on, for their hands. Null off one. */
+  onRungs(): OnRungs | null {
+    const { climb, camera } = this;
+    if (!climb || !("hold" in climb) || !climb.hold.rungs || !camera) return null;
+    const { hold, dir } = climb;
+    return { dir, footY: this.footY, rungs: (side) => rungsBeside(this.spatialIndex, this.climber(camera.position, dir), hold, side) };
   }
 
   /** Sit down in something that moves: the keys steer it (`steering`), and `carry` puts the eyes where its seat goes. */

@@ -82,7 +82,8 @@ const meetingEventSchema = z.discriminatedUnion("kind", [
     /** Absent where this server has voice turned off. Everything else in the meeting works the same. */
     voiceKey: meetingKeySchema.optional() }),
   z.object({ kind: z.literal("key"), voiceKey: meetingKeySchema }),
-  z.object({ kind: z.literal("person"), person: personSchema }),
+  /** Someone new, or changed. `was` is their connection on the tab they moved from. */
+  z.object({ kind: z.literal("person"), person: personSchema, was: member.optional() }),
   z.object({ kind: z.literal("gone"), id: member }),
   z.object({ kind: z.literal("host"), id: member }),
   z.object({ kind: z.literal("signal"), from: member, data: meetingSignalSchema }),

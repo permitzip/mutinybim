@@ -62,11 +62,11 @@ it("sends no more than one message holds", () => {
 describe("someone at the wheel", () => {
   const at = (value: 0 | 1, xMm: number): WalkState => ({ id: "truck", use: "drive", value, drive: { pose: { xMm, yMm: 0, headingDeg: 0 }, floor: { backMm: 0, frontMm: 0 } } });
 
-  function cab() {
+  function cab(standing = false) {
     let said: WalkState | undefined;
     let eyes: THREE.Vector3 | null = null;
     const left = jest.fn();
-    const driving: SharedDriving = { said: () => said, left, seatOf: () => eyes && { eyes, topM: 2.1 } };
+    const driving: SharedDriving = { said: () => said, left, seatOf: () => eyes && { eyes, topM: 2.1, standing } };
     const controller = new GameWalkController();
     controller.start(camera, null, () => []);
     const sent: (WalkPose | null)[] = [];
@@ -134,6 +134,27 @@ describe("someone at the wheel", () => {
     step(10_000);
     expect(left).toHaveBeenCalledWith("ben");
     done();
+  });
+
+  it("is drawn on their feet at the controls of something driven standing", () => {
+    const glove = (standing: boolean) => {
+      const { together, sent, sit, step, scene, done } = cab(standing);
+      step(0);
+      const pose = sent[0];
+      if (!pose) throw new Error("no pose");
+      together.receive("ben", { id: "ben", name: "Ben", pose: { ...pose, x: 3, z: 0 } }, 0);
+      sit(new THREE.Vector3(4, 4, 0));
+      for (let i = 0; i < 120; i++) step(20 + i, 1 / 60);
+      const root = scene.getObjectByName("Walk together");
+      const hand = scene.getObjectByName("Right glove");
+      if (!root || !hand) throw new Error("no figure");
+      scene.updateMatrixWorld(true);
+      expect(root.position.y).toBeCloseTo(4 - pose.eyeHeight);
+      const ahead = root.position.z - hand.getWorldPosition(new THREE.Vector3()).z;
+      done();
+      return ahead;
+    };
+    expect(glove(true)).toBeLessThan(glove(false) - 0.2);
   });
 });
 

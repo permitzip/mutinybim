@@ -88,6 +88,29 @@ test('joins with relay access, connects to everyone else, and starts muted witho
   expect(mesh().people).toEqual(['c'])
 })
 
+test('says who came or went for a few seconds, and nothing when someone only changes or moves to another tab', async () => {
+  const { room } = await joined()
+  const passing = () => room.snapshot()?.passing
+  room.receive(entered('b'))
+  expect(passing()).toBeNull()
+  room.receive({ kind: 'person', person: person('a', { muted: false }) })
+  room.receive({ kind: 'person', person: person('a-phone'), was: 'a' })
+  room.receive({ kind: 'gone', id: 'a' })
+  expect(passing()).toBeNull()
+  expect(room.snapshot()?.people.map((p) => p.id)).toEqual(['a-phone', 'b'])
+  room.receive({ kind: 'muted' })
+  const { name } = person('c')
+  room.receive({ kind: 'person', person: person('c') })
+  expect(passing()).toBe(`${name} joined.`)
+  jest.advanceTimersByTime(4000)
+  room.receive({ kind: 'gone', id: 'c' })
+  expect(passing()).toBe(`${name} left.`)
+  jest.advanceTimersByTime(4000)
+  expect(passing()).toBe(`${name} left.`)
+  jest.advanceTimersByTime(1500)
+  expect(room.snapshot()).toMatchObject({ passing: null, notice: expect.stringContaining('host muted you') })
+})
+
 test('tells the others about the microphone and talking once per change, and mutes when the host says so', async () => {
   const { room, sent, mesh } = await joined()
   room.receive(entered('b'))
