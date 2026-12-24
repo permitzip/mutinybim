@@ -174,7 +174,7 @@ it.each([
     for (let i = 1; i <= 240; i++) {
       // The viewer turns the camera and steps the others before it draws, so nothing has read where it points.
       if (i === 240) eye.rotation.y = Math.PI;
-      them.target = { ...pose, x: -walked(i / 60), ...(crouches && i > 120 ? { stance: "crouch", eyeHeight: 1.15 } : {}) };
+      them.target = { ...pose, x: -walked(i / 60), ...(crouches && i > 120 ? { stance: "crouch" as const, eyeHeight: 1.15 } : {}) };
       them.step(1 / 60, eye);
     }
     them.root.updateMatrixWorld(true);
