@@ -419,7 +419,7 @@ export interface ClassScheduleSpec {
    * False: combine matching/grouped rows into one row with a count column (default true). With `groups`,
    * one row per group; without, elements whose shown cells all match. On such a row a total column (see
    * `totals`, or a column with `total: true`) shows its members' aggregate (sum, or max/min by the field's
-   * rule); any other column shows the members' shared value, or `<varies>` when they differ.
+   * rule); any other column shows the members' shared value, or `<varies>` when they print differently.
    */
   readonly itemize?: boolean;
   /** False omits the automatic Count on combined rows. Explicit count fields are always kept. */
