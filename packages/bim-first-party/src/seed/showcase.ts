@@ -305,6 +305,7 @@ import { POST_ON_BEAM_GROUP, showcasePostOnBeam } from "./showcase-post-on-beam"
 import { EXCLUDE_ANCHORAGE, showcaseAnchorage, showcaseAnchorageSheet } from "./showcase-anchorage";
 import { showcaseStructuralAnnotationMembers, showcaseStructuralAnnotationSheet } from "./showcase-structural-annotation";
 import { EXCLUDE_PAD_STUDIES, showcasePadFootingDesign, showcasePadFootingMembers, showcasePadFootingSheet } from "./showcase-pad-footing";
+import { showcaseShadedOrder, showcaseShadedOrderSheet } from "./showcase-shaded-order";
 import { PARTS_ON_SIDE_SYSTEM, showcasePartsOnSide, showcasePartsOnSideSheet } from "./showcase-parts-on-side";
 import { showcaseRailingPieces, showcaseRailingPiecesSheet } from "./showcase-railing-pieces";
 import { showcaseTypeEditReach, showcaseTypeEditReachSheet } from "./showcase-type-edit-reach";
@@ -8644,6 +8645,9 @@ function buildShowcase(modelId: string): ModelState {
   // TR-1, a transition between two rectangles of different proportions, has four flat sides.
   m = runCmds(m, showcasePartsOnSide());
   m = runCmds(m, showcasePartsOnSideSheet(m));
+  // G-920: shaded 3D views fill their faces in the right order.
+  m = runCmds(m, showcaseShadedOrder());
+  m = runCmds(m, showcaseShadedOrderSheet(m));
   // G-910: a stair railing and a balcony railing as an IFC railing of several solids comes in, each piece exact.
   m = runCmds(m, showcaseRailingPieces());
   m = runCmds(m, showcaseRailingPiecesSheet(m));
