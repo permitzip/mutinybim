@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
+import type { AskPlace } from '@permitzip/bim-sync/meetings'
 import type { ModelSession } from '../model-session'
 import type { MeetRoom, Relay } from './room'
 
@@ -7,7 +8,7 @@ type Target = { readonly kind: 'come' | 'follow'; readonly id: string }
 
 export interface MeetInput {
   /** The open model's connection, kept through a dropped line and a change of branch. */
-  readonly session: Pick<ModelSession, 'watchMeeting' | 'meet' | 'servesMeetings' | 'shareWalk' | 'followWalker' | 'comeToWalker' | 'hearWalker'> | null
+  readonly session: Pick<ModelSession, 'watchMeeting' | 'meet' | 'servesMeetings' | 'shareWalk' | 'followWalker' | 'comeToWalker' | 'hearWalker' | 'mayAsk' | 'askPlace'> | null
   /** Each branch has its own meeting. */
   readonly branch: string | null
   /** The line is up, to the branch shown. */
@@ -38,6 +39,8 @@ export interface Meet {
   readonly join: () => void
   readonly follow: (id: string) => void
   readonly stopFollowing: () => void
+  /** Where this person stands and looks, to go with what they ask their assistant. Null when they can't ask here. */
+  readonly askPlace: (() => AskPlace | undefined) | null
 }
 
 /** This person's slot in the meeting, in the order people joined. */
@@ -202,6 +205,8 @@ export function useMeet({ session, branch, online, denied, walking, goWalk, rela
 
   const follow = useCallback((id: string) => goTo({ kind: 'follow', id }), [goTo])
   const inside = you ? room : null
-  return useMemo(() => ({ available, people, joining, room: inside, walking, following, join, follow, stopFollowing }),
-    [available, people, joining, inside, walking, following, join, follow, stopFollowing])
+  const mayAsk = available && (session?.mayAsk() ?? false)
+  const askPlace = useMemo(() => (mayAsk && session ? () => session.askPlace() : null), [mayAsk, session])
+  return useMemo(() => ({ available, people, joining, room: inside, walking, following, join, follow, stopFollowing, askPlace }),
+    [available, people, joining, inside, walking, following, join, follow, stopFollowing, askPlace])
 }

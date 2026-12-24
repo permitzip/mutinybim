@@ -1,17 +1,18 @@
 'use client'
 
-import { Eye, EyeOff, Link2, LogOut, MessageSquare, Mic, MicOff, Send, UserX, Users, X } from 'lucide-react'
+import { Bot, Eye, EyeOff, Link2, LogOut, MessageSquare, Mic, MicOff, Send, UserX, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { WALK_LETTERS } from '@permitzip/bim-kernel/walk-keys'
 import { ToggleGroup, ToggleGroupItem } from '@permitzip/bim-ui'
-import { MEETING_CHAT_CHARS } from '@permitzip/bim-sync/meetings'
+import { MEETING_CHAT_CHARS, type AskPlace } from '@permitzip/bim-sync/meetings'
 import { Button } from '../../ui/button'
 import { cn } from '../../ui/cn'
 import { Input } from '../../ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { typingInField } from '../input/typing-in-field'
 import { useWalkControlsHidden } from '../walk-controls-hidden'
+import { AskBox, AskLines, listenPrompt, type AssistantTarget } from './Asks'
 import type { MeetRoom, RoomState } from './room'
 import type { Meet } from './use-meet'
 
@@ -20,40 +21,62 @@ interface Props {
   readonly room: MeetRoom
   /** This project's address that joins on open. */
   readonly link: () => string
+  readonly assistant: AssistantTarget
+  readonly open: boolean
+  readonly onOpen: () => void
   readonly onClose: () => void
 }
 
-/** People, voice and chat. Small, beside the walk, and gone with the other walk controls when H hides them. */
-export default function MeetPanel({ meet, room, link, onClose }: Props) {
+/**
+ * People, voice and chat. Small, beside the walk, and gone with the other walk controls when H hides them.
+ * It stays for the whole meeting: closed, it shows nothing, and the walk's meeting keys still work.
+ */
+export default function MeetPanel({ meet, room, link, assistant, open, onOpen, onClose }: Props) {
   const state = useSyncExternalStore(room.subscribe, room.snapshot, () => null)
   const hidden = useWalkControlsHidden() && meet.walking
   const [chatOpen, setChatOpen] = useState(false)
   const [read, setRead] = useState(0)
   const chatInput = useRef<HTMLInputElement | null>(null)
+  const [asking, setAsking] = useState<{ readonly place: AskPlace | undefined } | null>(null)
+  const askInput = useRef<HTMLInputElement | null>(null)
+  // What someone was about to ask goes with the panel. They may stand elsewhere when they open it again.
+  if (!open && asking) setAsking(null)
 
   const openChat = useCallback(() => {
     // Typing needs the pointer back from the walk.
     if (document.pointerLockElement) document.exitPointerLock()
+    onOpen()
     setChatOpen(true)
     requestAnimationFrame(() => chatInput.current?.focus())
-  }, [])
+  }, [onOpen])
 
-  // The walk keeps M and Enter for this. Outside a walk they belong to the editor.
+  const { askPlace } = meet
+  const openAsk = useCallback(() => {
+    if (!askPlace) return
+    if (document.pointerLockElement) document.exitPointerLock()
+    // Now, while they look at what they mean. They may turn away as they type.
+    setAsking({ place: askPlace() })
+    onOpen()
+    requestAnimationFrame(() => askInput.current?.focus())
+  }, [askPlace, onOpen])
+
+  // The walk keeps M, Enter and / for this. Outside a walk they belong to the editor.
   useEffect(() => {
     if (!meet.walking) return
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || typingInField(e.target)) return
       if (e.code === `Key${WALK_LETTERS.microphone}`) void room.toggleMic()
       else if (e.code === 'Enter' && !hidden && !(e.target instanceof HTMLElement && e.target.closest('button, a[href]'))) openChat()
+      else if (e.key === '/' && !hidden && askPlace) openAsk()
       else return
       e.preventDefault()
       e.stopImmediatePropagation()
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [meet.walking, room, hidden, openChat])
+  }, [meet.walking, room, hidden, openChat, openAsk, askPlace])
 
-  if (!state || hidden) return null
+  if (!state || hidden || !open) return null
   const last = state.chat.at(-1)?.id ?? 0
   const seen = chatOpen ? last : read
   const unread = state.chat.filter((line) => line.id > seen && line.from !== state.you).length
@@ -116,6 +139,13 @@ export default function MeetPanel({ meet, room, link, onClose }: Props) {
         }}><Link2 /></IconButton>
         <IconButton label="Leave the meeting" onClick={() => room.leave()} testId="meet-leave"><LogOut /></IconButton>
       </div>
+      {askPlace && (
+        <Button size="sm" variant="outline" className="h-7 text-xs" aria-expanded={asking !== null} onClick={() => (asking ? setAsking(null) : openAsk())}>
+          <Bot data-icon="inline-start" />Ask your assistant{meet.walking && <kbd className="opacity-70">/</kbd>}
+        </Button>
+      )}
+      {asking && askPlace && <AskBox room={room} place={asking.place} input={askInput} onClose={() => setAsking(null)} />}
+      <AskLines state={state} room={room} prompt={() => listenPrompt(assistant)} />
       {state.noVoice === null && <VoiceDistance fading={state.fading} choose={(on) => room.fadeVoices(on)} />}
       {hosting && others.length > 0 && (
         <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!meet.walking} title={meet.walking ? undefined : 'Walk first, so they have somewhere to come'} data-testid="meet-gather"

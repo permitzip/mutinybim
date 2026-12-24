@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { MeetingAct, MeetingEvent, MeetingServerMessage } from '@permitzip/bim-sync/meetings'
@@ -5,13 +6,13 @@ import { TooltipProvider } from '../src/ui/tooltip'
 import { WalkControls } from '../src/editor/WalkControls'
 import { MeetButton } from '../src/editor/meet/MeetButton'
 import MeetPanel from '../src/editor/meet/MeetPanel'
-import type { MeetRoom, RoomState } from '../src/editor/meet/room'
+import { MeetRoom, type RoomState } from '../src/editor/meet/room'
 import { useMeet, type Meet, type MeetInput } from '../src/editor/meet/use-meet'
 
 jest.mock('sonner', () => ({ toast: Object.assign(jest.fn(), { error: jest.fn() }) }))
 
 /** The editor around the meeting: a model connection, and Walk a frame after it is asked for. */
-function rig(first: Partial<MeetInput> = {}) {
+function rig(first: Partial<MeetInput> = {}, mayAsk = true) {
   const sent: MeetingAct[] = []
   const calls: string[] = []
   const followEnds: Array<(why: 'moved' | 'lost' | 'over') => void> = []
@@ -29,6 +30,8 @@ function rig(first: Partial<MeetInput> = {}) {
     followWalker: (id, ended) => { calls.push(`follow ${id}`); followEnds.push(ended); return () => { calls.push('stop') } },
     comeToWalker: (id, place) => { calls.push(`come ${id} at ${place}`) },
     hearWalker: () => null,
+    mayAsk: () => mayAsk,
+    askPlace: () => ({ at: { x: 1000, y: 2000, z: 0 }, facing: ['wall-1'] }),
   }
   const input: MeetInput = {
     session, branch: null, online: true, denied: false, walking: false, joinOnOpen: false, onJoined: () => calls.push('joined'),
@@ -36,10 +39,11 @@ function rig(first: Partial<MeetInput> = {}) {
   }
   function Editor(props: MeetInput) {
     const meet = useMeet(props)
+    const [open, setOpen] = useState(true)
     return (
       <TooltipProvider>
-        <MeetButton meet={meet} panelOpen onTogglePanel={() => undefined} />
-        {meet.room && <MeetPanel meet={meet} room={meet.room} link={() => 'https://bim.example/m/clinic?meet=1'} onClose={() => undefined} />}
+        <MeetButton meet={meet} panelOpen={open} onTogglePanel={() => setOpen(!open)} />
+        {meet.room && <MeetPanel meet={meet} room={meet.room} link={() => 'https://bim.example/m/clinic?meet=1'} assistant={{ projectId: 'local', modelId: 'clinic~roof' }} open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} />}
         {props.walking && <WalkControls flying={false} onPoint={() => {}} />}
       </TooltipProvider>
     )
@@ -70,6 +74,37 @@ async function inMeeting(you: string, host: string, ...names: string[]) {
 }
 
 beforeEach(() => localStorage.clear())
+
+const hidePanel = () => fireEvent.click(screen.getByLabelText('Hide this panel. You stay in the meeting'))
+
+test('with the panel closed, M still turns the microphone on and off, and Enter opens the chat', async () => {
+  const mic = jest.spyOn(MeetRoom.prototype, 'toggleMic').mockResolvedValue()
+  try {
+    const r = await inMeeting('blake', 'avery', 'avery', 'blake')
+    hidePanel()
+    expect(screen.queryByTestId('meet-panel')).toBeNull()
+    fireEvent.keyDown(document.body, { code: 'KeyM' })
+    expect(mic).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('meet-panel')).toBeNull()
+    // H puts away what Enter and / would open. The microphone key is about nothing on screen.
+    fireEvent.keyDown(document.body, { code: 'KeyH' })
+    fireEvent.keyDown(document.body, { code: 'Enter' })
+    fireEvent.keyDown(document.body, { key: '/', code: 'Slash' })
+    fireEvent.keyDown(document.body, { code: 'KeyM' })
+    expect(mic).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(document.body, { code: 'KeyH' })
+    expect(screen.queryByTestId('meet-panel')).toBeNull()
+    fireEvent.keyDown(document.body, { code: 'Enter' })
+    await waitFor(() => expect(screen.getByLabelText('Message everyone in the meeting')).toHaveFocus())
+    hidePanel()
+    // Outside a walk the letters are the editor's.
+    r.set({ walking: false })
+    fireEvent.keyDown(document.body, { code: 'KeyM' })
+    expect(mic).toHaveBeenCalledTimes(2)
+  } finally {
+    mic.mockRestore()
+  }
+})
 
 test('everyone with the project open sees that a meeting is on, and joining puts them in Walk beside the host', async () => {
   const r = rig()
@@ -186,7 +221,7 @@ test('asks how people are heard in plain words, with everyone at full volume cho
   const chosen: boolean[] = []
   let now: RoomState = {
     you: 'blake', host: 'avery', startedAt: 1, people: people('avery', 'blake'), canEnd: false, muted: true, noVoice: null,
-    fading: false, chat: [], soundBlocked: false, failed: [], notice: null, passing: null,
+    fading: false, chat: [], asks: [], unheard: null, soundBlocked: false, failed: [], notice: null, passing: null,
   }
   const listeners = new Set<() => void>()
   const room = {
@@ -194,8 +229,8 @@ test('asks how people are heard in plain words, with everyone at full volume cho
     snapshot: () => now,
     fadeVoices: (fading: boolean) => { chosen.push(fading); now = { ...now, fading }; for (const listen of listeners) listen() },
   } as unknown as MeetRoom
-  const meet: Meet = { available: true, people: 2, joining: false, room, walking: true, following: null, join: jest.fn(), follow: jest.fn(), stopFollowing: jest.fn() }
-  render(<TooltipProvider><MeetPanel meet={meet} room={room} link={() => ''} onClose={() => undefined} /></TooltipProvider>)
+  const meet: Meet = { available: true, people: 2, joining: false, room, walking: true, following: null, join: jest.fn(), follow: jest.fn(), stopFollowing: jest.fn(), askPlace: null }
+  render(<TooltipProvider><MeetPanel meet={meet} room={room} link={() => ''} assistant={{ projectId: 'local', modelId: 'clinic' }} open onOpen={() => undefined} onClose={() => undefined} /></TooltipProvider>)
   const choice = screen.getByRole('radiogroup', { name: 'How you hear people' })
   const full = within(choice).getByRole('radio', { name: 'Everyone at full volume' })
   const fade = within(choice).getByRole('radio', { name: 'Voices fade with distance' })
@@ -216,4 +251,120 @@ test('says how people are heard only where there is voice', async () => {
   // This meeting has no voice key, so nobody is heard at all.
   expect(screen.getByTestId('meet-no-voice')).toBeInTheDocument()
   expect(screen.queryByRole('radiogroup', { name: 'How you hear people' })).toBeNull()
+})
+
+describe('asking your own assistant for a change', () => {
+  const asks = (...list: Extract<MeetingEvent, { kind: 'asks' }>['asks']): MeetingEvent => ({ kind: 'asks', asks: list })
+
+  test('/ asks from where they stand, says who hears it, and gives the keys back to the walk', async () => {
+    const r = await inMeeting('a', 'a', 'a', 'b')
+    fireEvent.keyDown(window, { key: '/', code: 'Slash' })
+    const box = await screen.findByLabelText('Ask your assistant for a change')
+    expect(screen.getByTestId('meet-ask')).toHaveTextContent('Everyone signed in here sees what you ask. Nothing changes until you approve it.')
+    fireEvent.change(box, { target: { value: '  put a door here ' } })
+    fireEvent.submit(screen.getByTestId('meet-ask'))
+    expect(r.sent.at(-1)).toEqual({ kind: 'ask', text: 'put a door here', place: { at: { x: 1000, y: 2000, z: 0 }, facing: ['wall-1'] } })
+    expect(screen.queryByTestId('meet-ask')).toBeNull()
+  })
+
+  test('shows how each request is going, as text, and only its person can take it back', async () => {
+    const r = await inMeeting('a', 'a', 'a', 'b')
+    r.event(asks({ id: '1', from: 'a', state: 'working', text: '<img src=x>' }, { id: '2', from: 'b', state: 'ready', text: 'a slide', change: 'Add a slide' }))
+    const list = screen.getByTestId('meet-asks')
+    expect(list).toHaveTextContent('Your assistant is working on it.“<img src=x>”')
+    expect(list.querySelector('img')).toBeNull()
+    expect(list).toHaveTextContent('b has a change to approve: Add a slide.')
+    expect(within(list).getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(screen.getByLabelText('Take this request back'))
+    expect(r.sent.at(-1)).toEqual({ kind: 'withdraw' })
+    // What a guest's page is sent: that it is going on, and no words.
+    r.event(asks({ id: '2', from: 'b', state: 'working' }))
+    expect(screen.getByTestId('meet-asks')).toHaveTextContent("b's assistant is working on a change.")
+    r.event(asks())
+    expect(screen.queryByTestId('meet-asks')).toBeNull()
+  })
+
+  test('says when no assistant is listening, with the words that start one', async () => {
+    const r = await inMeeting('a', 'a', 'a')
+    const writeText = jest.fn(() => Promise.resolve())
+    Object.assign(navigator, { clipboard: { writeText } })
+    jest.useFakeTimers()
+    try {
+      r.event(asks({ id: '1', from: 'a', state: 'waiting', text: 'a door' }))
+      act(() => { jest.advanceTimersByTime(19_000) })
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Waiting for your assistant…')
+      act(() => { jest.advanceTimersByTime(2000) })
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent("Your assistant isn't listening.")
+      fireEvent.click(screen.getByText('Copy a message that starts it'))
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/model_id "clinic~roof" and wait_for_requests: true[\s\S]*only after I approve/))
+      r.event(asks({ id: '1', from: 'a', state: 'working', text: 'a door' }))
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Your assistant is working on it.')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test('/ opens a closed panel to ask in, and what was being asked goes when the panel does', async () => {
+    await inMeeting('a', 'a', 'a')
+    hidePanel()
+    fireEvent.keyDown(document.body, { key: '/', code: 'Slash' })
+    await waitFor(() => expect(screen.getByLabelText('Ask your assistant for a change')).toHaveFocus())
+    hidePanel()
+    fireEvent.click(screen.getByTestId('meet-in'))
+    expect(screen.getByTestId('meet-panel')).toBeInTheDocument()
+    expect(screen.queryByTestId('meet-ask')).toBeNull()
+  })
+
+  test('the time an assistant has belongs to the request, not to the panel', async () => {
+    const r = await inMeeting('a', 'a', 'a')
+    const waiting = (id: string) => r.event(asks({ id, from: 'a', state: 'waiting', text: 'a door' }))
+    const pass = (ms: number) => act(() => { jest.advanceTimersByTime(ms) })
+    const alone = "Your assistant isn't listening."
+    jest.useFakeTimers()
+    try {
+      waiting('1')
+      pass(19_000)
+      hidePanel()
+      pass(500)
+      fireEvent.click(screen.getByTestId('meet-in'))
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Waiting for your assistant…')
+      pass(600)
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent(alone)
+      hidePanel()
+      fireEvent.click(screen.getByTestId('meet-in'))
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent(alone)
+      // A new request has 20 seconds of its own.
+      waiting('2')
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Waiting for your assistant…')
+      pass(19_000)
+      waiting('3')
+      pass(19_000)
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Waiting for your assistant…')
+      r.event(asks({ id: '3', from: 'a', state: 'working', text: 'a door' }))
+      pass(60_000)
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent('Your assistant is working on it.')
+      waiting('4')
+      pass(19_000)
+      // The same list again, for somebody else's news, gives it no more time.
+      waiting('4')
+      pass(1500)
+      expect(screen.getByTestId('meet-asks')).toHaveTextContent(alone)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("isn't offered to someone who can only look", async () => {
+    const r = rig({}, false)
+    fireEvent.click(screen.getByTestId('meet'))
+    await waitFor(() => expect(r.sent).toHaveLength(1))
+    r.event(state('a', 'a', 'a'))
+    r.set({ walking: true })
+    fireEvent.keyDown(window, { key: '/', code: 'Slash' })
+    expect(screen.queryByText('Ask your assistant')).toBeNull()
+    expect(screen.queryByTestId('meet-ask')).toBeNull()
+    hidePanel()
+    fireEvent.keyDown(window, { key: '/', code: 'Slash' })
+    expect(screen.queryByTestId('meet-panel')).toBeNull()
+  })
 })
