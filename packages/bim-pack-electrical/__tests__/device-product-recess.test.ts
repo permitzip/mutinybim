@@ -11,6 +11,7 @@ import {
   builtinPartTypes,
   DEFAULT_SETTINGS,
   executeCommand,
+  partTypeDefinitionSchema,
   wallRecessOf,
   withUpgradePolicy,
   type Command,
@@ -19,6 +20,8 @@ import {
 } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { deviceProducts, earlierDeviceProducts } from "../src/library/device-products";
+/** `builtin:duplex-receptacle-leviton-5362-sw@1` as published before it gained a wall pocket, captured from that code. */
+import pinnedV1 from "./fixtures/duplex-receptacle-leviton-5362-sw-v1.json";
 
 const IN = 25.4;
 
@@ -112,5 +115,53 @@ describe("manufacturer device wall pockets", () => {
     }
     expect(model.elements[id + "@1"]).toBeDefined();
     expect(model.elements[id + "@2"]).toBeDefined();
+  });
+
+  it("keeps a pinned @1 as published while @2 sits flush beside it, and a solid past the @2 pocket still clashes", () => {
+    const v1Id = "builtin:duplex-receptacle-leviton-5362-sw@1";
+    const v2Id = "builtin:duplex-receptacle-leviton-5362-sw@2";
+    const testId = "test:duplex-past-its-pocket";
+    const published = partTypeDefinitionSchema.parse(pinnedV1);
+    const v2 = builtinPartType(v2Id)!.definition;
+    expect(builtinPartType(v1Id)!.definition).toEqual(published);
+    expect(wallRecessOf(published)).toBeNull();
+    expect(wallRecessOf(v2)).toEqual({ widthMm: 33.3, heightMm: 103.2, depthMm: 21.1, offsetMm: 60 });
+    const { depthMm, offsetMm } = wallRecessOf(v2)!;
+    // Modified geometry takes its own type id: a pinned id never changes definition.
+    const past: PartTypeDefinition = { ...v2, geometry: [...v2.geometry, { kind: "box", center: [0, -(depthMm + IN) / 2, offsetMm], size: [10, depthMm + IN, 10] }] };
+
+    let model: ModelState = { modelId: "m", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
+    model = apply(model, { type: "create_level", levelId: "l1", name: "Level 1", elevationMm: 0 });
+    model = apply(model, {
+      type: "create_element", elementId: "wall", kind: "wall", levelId: "l1",
+      size: { thicknessMm: 120, heightMm: 3000 }, placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 0, y: 4000 } },
+    });
+    const place = (partId: string, typeId: string, partType: PartTypeDefinition, stationMm: number) => {
+      model = apply(model, {
+        type: "place_part", partId, typeId, partType, levelId: "l1", position: { x: 0, y: stationMm }, offsetMm: 500, mark: partId,
+        host: { kind: "wall_face", elementId: "wall", stationMm, side: 1, faceOffsetMm: 0 },
+      });
+    };
+    const clashing = () => {
+      const engine = new LintEngine();
+      engine.build(model, []);
+      const hits = engine.check({ config: { ...DEFAULT_LINT_CONFIG, ruleset: "issue" } })
+        .filter((f) => f.rule === "clash-hard" && f.elementIds.includes(asElementId("wall")));
+      return ["old", "flush", "past"].filter((id) => hits.some((f) => f.elementIds.includes(asElementId(id))));
+    };
+    const stored = (id: string) => (model.elements[id] as { definition?: PartTypeDefinition } | undefined)?.definition;
+
+    place("old", v1Id, published, 500);
+    place("flush", v2Id, v2, 1500);
+    expect(stored(v1Id)).toEqual(published);
+    expect(stored(v2Id)).toEqual(v2);
+    expect(stored(v1Id)).not.toEqual(stored(v2Id));
+    // The pocketless body still reports, as it always did; the pocketed one does not.
+    expect(clashing()).toEqual(["old"]);
+
+    place("past", testId, past, 2500);
+    expect(clashing()).toEqual(["old", "past"]);
+    expect(stored(v1Id)).toEqual(published);
+    expect(wallRecessOf(stored(v1Id)!)).toBeNull();
   });
 });
