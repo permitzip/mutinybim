@@ -16,7 +16,7 @@ import { z } from "zod";
 import { buildShowcaseTemplate, adoptShowcaseTemplate, type ShowcaseTemplate } from "@permitzip/bim-first-party/seed";
 
 const FORMAT = "mutinybim-web/starter-template@1";
-const PACKAGES = fileURLToPath(new URL("../../../packages", import.meta.url));
+const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 
 interface TemplateHeader {
   readonly format: typeof FORMAT;
@@ -45,18 +45,20 @@ const modelEnvelope = z.looseObject({
 
 const sha384 = (data: string | Uint8Array) => `sha384:${createHash("sha384").update(data).digest("hex")}`;
 
-/** One digest over every package source file, by path and content: the code a starter is built by. */
-export function sourcesDigest(root = PACKAGES): string {
+/** One digest over the lock file and every package source file, by path and content: the code and libraries a starter is built by. */
+export function sourcesDigest(root = REPO): string {
   const hash = createHash("sha384");
+  const addFile = (file: string) => { hash.update(path.relative(root, file)).update("\0").update(sha384(readFileSync(file))).update("\0"); };
   const add = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (entry.name === "node_modules" || entry.name === "__tests__") continue;
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) add(file);
-      else if (entry.isFile()) hash.update(path.relative(root, file)).update("\0").update(sha384(readFileSync(file))).update("\0");
+      else if (entry.isFile()) addFile(file);
     }
   };
-  add(root);
+  addFile(path.join(root, "package-lock.json"));
+  add(path.join(root, "packages"));
   return `sha384:${hash.digest("hex")}`;
 }
 

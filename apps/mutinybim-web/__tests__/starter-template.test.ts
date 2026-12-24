@@ -79,22 +79,26 @@ test("a model without records, or one that names an id, is never stored", () => 
   expect(() => writeStarterTemplate(file, kept({ ...model("x"), modelId: "m" }))).toThrow("names a model id");
 });
 
-test("the sources digest follows a file's text and place, and not the tests", () => {
+test("the sources digest follows a file's text and place and the libraries, and not the tests", () => {
   const put = (name: string, text: string) => { mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); writeFileSync(path.join(dir, name), text); };
-  put("a/src/one.ts", "1");
+  put("package-lock.json", "1");
+  put("packages/a/src/one.ts", "1");
   const first = sourcesDigest(dir);
-  put("a/__tests__/one.test.ts", "t");
-  put("a/node_modules/x/index.js", "n");
+  put("packages/a/__tests__/one.test.ts", "t");
+  put("packages/a/node_modules/x/index.js", "n");
   expect(sourcesDigest(dir)).toBe(first);
-  put("a/src/one.ts", "2");
-  const second = sourcesDigest(dir);
-  put("a/src/one.ts", "1");
-  put("b/src/one.ts", "1");
-  expect(new Set([first, second, sourcesDigest(dir)]).size).toBe(3);
+  put("packages/a/src/one.ts", "2");
+  const changed = sourcesDigest(dir);
+  put("packages/a/src/one.ts", "1");
+  put("package-lock.json", "2");
+  const libraries = sourcesDigest(dir);
+  put("package-lock.json", "1");
+  put("packages/b/src/one.ts", "1");
+  expect(new Set([first, changed, libraries, sourcesDigest(dir)]).size).toBe(4);
 });
 
 test("the image builds the starter where its server reads it, after the packages it is built from", () => {
   const docker = readFileSync(path.resolve(__dirname, "../Dockerfile"), "utf8");
-  const at = ["COPY packages ./packages", "ENV MUTINYBIM_WEB_STARTER_TEMPLATE=/app/starter-template", "RUN node --import tsx apps/mutinybim-web/src/build-starter-template.ts"].map((line) => docker.indexOf(line));
+  const at = ["COPY package.json package-lock.json ./", "COPY packages ./packages", "ENV MUTINYBIM_WEB_STARTER_TEMPLATE=/app/starter-template", "RUN node --import tsx apps/mutinybim-web/src/build-starter-template.ts"].map((line) => docker.indexOf(line));
   expect(at.every((n, i) => n > (i ? at[i - 1]! : 0))).toBe(true);
 });
