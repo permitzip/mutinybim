@@ -257,6 +257,14 @@ describe("readers that keep still", () => {
     expect(top(def, 90)).toBeGreaterThan(690);
   });
 
+  it("give clash few corners, however finely they are drawn", () => {
+    const round = (at: number, radius: number): Ring => ({ at: { x: at, y: 0, z: 0 }, radius });
+    const def = bars(skinOf([tube({ around: 48, rings: [round(-300, 60), round(-200, 160), round(0, 200), round(200, 160), round(300, 60)] })]));
+    const read = partConvexPieces(def, {}, "fine").pieces.map((p) => p.positions.length / 3);
+    expect(Math.max(...read)).toBeGreaterThan(50);
+    expect(Math.max(...read)).toBeLessThanOrEqual(134);
+  });
+
   it("draw one in a part that doesn't move", () => {
     const { model, ...rest } = bars(skinOf([tube()]));
     const { bodies, joints, closures, ...still } = model as PartModel3;

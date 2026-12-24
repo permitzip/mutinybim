@@ -127,6 +127,31 @@ describe("g15-convex-pieces", () => {
     expect(Math.min(...all)).toBeCloseTo(-250);
   });
 
+  it("thins a smooth piece only when asked, inside itself and with exact bounds", () => {
+    const turned = (across: number): Loop => Array.from({ length: 48 }, (_, i) => [across * Math.cos((i * Math.PI) / 24), across * Math.sin((i * Math.PI) / 24)]);
+    // A ball of 100 mm, of slices.
+    const ball = program(...Array.from({ length: 24 }, (_, k) => {
+      const z = (n: number) => -100 * Math.cos((n * Math.PI) / 24);
+      return extrude(`s${k}`, [turned(100 * Math.sin(((k + 0.5) * Math.PI) / 24))], z(k), z(k + 1));
+    }));
+    const [whole, thin] = [undefined, 128].map((mostCorners) => engine.convexPieces(ball, { mostCorners }).pieces[0]!.positions);
+    const corners = (p: Float32Array) => Array.from({ length: p.length / 3 }, (_, i) => Array.from(p.subarray(i * 3, i * 3 + 3)));
+    expect(corners(whole!).length).toBeGreaterThan(400);
+    expect(corners(thin!).length).toBeLessThanOrEqual(134);
+    const known = new Set(corners(whole!).map(String));
+    expect(corners(thin!).filter((c) => !known.has(String(c)))).toEqual([]);
+    for (const k of [0, 1, 2]) for (const most of [Math.min, Math.max]) expect(most(...corners(thin!).map((c) => c[k]!))).toBe(most(...corners(whole!).map((c) => c[k]!)));
+    // Any way you look at it, it reaches within 3% as far.
+    for (let i = 0; i < 40; i++) {
+      const [a, b] = [i * 2.4, Math.acos(1 - (2 * i + 1) / 40)];
+      const reach = (p: Float32Array) => Math.max(...corners(p).map(([x, y, z]) => x! * Math.sin(b) * Math.cos(a) + y! * Math.sin(b) * Math.sin(a) + z! * Math.cos(b)));
+      expect(reach(thin!)).toBeGreaterThan(reach(whole!) * 0.97);
+    }
+    // A plain part has few corners, so it stays as it is.
+    const box = program(extrude("box", [rect(500, 500)], 0, 500));
+    expect(engine.convexPieces(box, { mostCorners: 128 })).toEqual(engine.convexPieces(box));
+  });
+
   it("caches pieces per key like meshes", () => {
     const cache = new MeshCache(engine);
     const p = () => program(extrude("box", [rect(500, 500)], 0, 500));

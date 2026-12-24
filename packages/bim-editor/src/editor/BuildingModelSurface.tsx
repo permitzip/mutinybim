@@ -530,6 +530,10 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
         massing: next.siteLayers.massing,
         scatter: next.siteLayers.scatter,
       },
+      darkness: next.mood?.darkness ?? 0,
+      fog: next.mood?.fog ?? null,
+      flicker: next.mood?.flicker ?? 0,
+      flashlight: next.mood?.flashlight ?? null,
     })
   }, [viewer])
   const [activeScalarHeatmap, setActiveScalarHeatmap] = useState<Parameters<ModelViewer3D['setScalarHeatmap']>[0]>(null)

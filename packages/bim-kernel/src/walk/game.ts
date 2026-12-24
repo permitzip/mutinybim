@@ -1,6 +1,7 @@
 import { WALK_STATE_MAX_BYTES, WALK_STATE_MAX_ENTRIES, walkStateSize } from "./round";
 import { z } from "zod";
 import { isRegistryIdShape } from "../ids";
+import { walkHearingSchema, type WalkHearing } from "./hearing";
 import { walkLabelSchema, walkPointSchema, walkRadiusSchema } from "./place";
 import {
   isKnownWord, WALK_GAME_MAX_SECONDS, walkDoSchema, walkIfSchema, walkNameSchema, WALK_SCORE, WALK_TIMER_MIN_SECONDS, walkWhenSchema, walkWordFields,
@@ -63,6 +64,8 @@ export interface WalkPlace {
   readonly sizeMm?: { readonly x: number; readonly y: number };
   /** Which way a person put here faces and a rectangle turns, counterclockwise from east (or from the part's own). */
   readonly turnDeg?: number;
+  /** How far voices and sounds carry to someone standing here, in place of the game's. Where two such places overlap, the smaller one's holds. */
+  readonly hearing?: WalkHearing;
 }
 
 /** A line NPCs walk along, measured like a place. */
@@ -211,6 +214,8 @@ export interface WalkGame {
   readonly ordered?: boolean;
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
+  /** How far voices in a meeting and the game's own sounds carry. */
+  readonly hearing?: WalkHearing;
   readonly bindings: WalkBindings;
   readonly counters?: readonly WalkCounter[];
   /** Each person has a score of their own. Default: one score for everybody. */
@@ -241,6 +246,7 @@ const placeSchema: z.ZodType<WalkPlace> = z.looseObject({
   radiusMm: walkRadiusSchema.optional(),
   sizeMm: z.looseObject({ x: side, y: side }).optional(),
   turnDeg: z.number().finite().min(-360).max(360).optional(),
+  hearing: walkHearingSchema.optional(),
 });
 
 const table = <T>(value: z.ZodType<T>, max = WALK_GAME_MAX_BINDINGS) =>
@@ -299,6 +305,7 @@ const walkGameShape: z.ZodType<WalkGame> = z.looseObject({
   timeLimitSeconds: seconds.optional(),
   ordered: z.boolean().optional(),
   pointsPerSecondLeft: z.number().int().min(0).max(1000).optional(),
+  hearing: walkHearingSchema.optional(),
   bindings: bindingsSchema,
   scoreEach: z.boolean().optional(),
   counters: z.array(z.looseObject({ id: name, label: walkLabelSchema.optional(), start: z.number().finite().min(-1_000_000).max(1_000_000).optional(), each: z.boolean().optional() })).max(32).readonly().optional(),

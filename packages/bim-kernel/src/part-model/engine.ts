@@ -1,4 +1,4 @@
-import type { ConvexPieces, Vec3Tuple, Mat4Tuple, SolidProgram, SolidStep, TriangleMesh } from "@permitzip/bim-geometry";
+import type { ConvexPieceOptions, ConvexPieces, Vec3Tuple, Mat4Tuple, SolidProgram, SolidStep, TriangleMesh } from "@permitzip/bim-geometry";
 import { canonicalJson } from "../canonical";
 import { modelShapeParams, paramValue, resolveDim, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
@@ -356,8 +356,11 @@ function skinProgram(id: string, positions: Float32Array, indices: Uint32Array):
   return { steps: [{ id, operation: "join", op: { kind: "mesh", positions, indices } }], circularSegments: DEFAULT_CIRCULAR_SEGMENTS };
 }
 
-function solidPieces(program: SolidProgram, key: string): ConvexPieces["pieces"] {
-  return provider && program.steps.length > 0 ? provider.pieces(key, () => program).pieces : [];
+/** Corners of each piece of a skin that clash reads. */
+const SKIN_CORNERS = 128;
+
+function solidPieces(program: SolidProgram, key: string, options?: ConvexPieceOptions): ConvexPieces["pieces"] {
+  return provider && program.steps.length > 0 ? provider.pieces(key, () => program, options).pieces : [];
 }
 
 /** One rigid piece of a part, as triangles where the part's joints now put it (the part's local frame, millimetres). */
@@ -455,8 +458,8 @@ export function partConvexPieces(def: PartTypeDefinition, values: Readonly<Recor
     for (const piece of body.pieces.pieces) pieces.push({ positions: movedPositions(piece.positions, place), indices: piece.indices });
   }
   if (!isPartModel3(model)) pieces.push(...solidPieces(programOf(def, model, values, detail), `${key}|solids`));
-  // A skin bends, so its pieces are those of the shape it has here.
-  for (const { id, positions, parts } of posedSkins(def, model, values, detail)) pieces.push(...solidPieces(skinProgram(id, positions, joinedIndices(parts)), `${key}|skin:${id}`));
+  // A skin bends, so its pieces are those of the shape it has here. It is smooth all over, so clash reads fewer corners of it.
+  for (const { id, positions, parts } of posedSkins(def, model, values, detail)) pieces.push(...solidPieces(skinProgram(id, positions, joinedIndices(parts)), `${key}|skin:${id}`, { mostCorners: SKIN_CORNERS }));
   return remember(posedPieces, key, { pieces, cellMm });
 }
 
