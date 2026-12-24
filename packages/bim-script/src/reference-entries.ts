@@ -3869,7 +3869,7 @@ export default defineScript({
     name: "markups.sheetsWithMarkups",
     summary: "Lists every sheet in the drawing set that carries review markups matching status (default \"open\"), with counts, paper bounds, and overlapped viewports.",
     signature: "sheetsWithMarkups(ctx: ScriptContext, opts?: { status?: MarkupStatus | \"all\" }): readonly MarkedSheetSummary[]",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 120, y: 120 }, { x: 260, y: 120 }], color: "#dc2626" });\n    ctx.report("Marked sheets", markups.sheetsWithMarkups(ctx));`),
+    example: layout(`    ctx.report("Marked sheets", markups.sheetsWithMarkups(ctx));`, '{ kinds: ["sheet", "viewport", "view"] }'),
     topics: ["markups", "redlines", "sheets with markups", "review", "marker"],
   },
   {
@@ -3890,7 +3890,7 @@ export default defineScript({
     name: "markups.renderAllMarkedSheets",
     summary: "Finds every sheet with open review markups and queues full-sheet + zoomed-crop PNG images in one call (up to 6 images), returning the sheet summary.",
     signature: "renderAllMarkedSheets(ctx: ScriptContext, opts?: RenderAllMarkedSheetsOptions): { readonly sheets: readonly MarkedSheetSummary[]; readonly queuedRenders: readonly ScriptRenderRequest[] }",
-    example: layout(`    const sh = documents.sheet(ctx, { number: "M-101", name: "Mechanical Plan" });\n    markups.add(ctx, sh, { points: [{ x: 140, y: 150 }, { x: 280, y: 150 }] });\n    const res = markups.renderAllMarkedSheets(ctx);\n    ctx.report("Marked sheets", res.sheets);`),
+    example: layout(`    const { sheets } = markups.renderAllMarkedSheets(ctx);\n    ctx.report("Marked sheets", sheets);`, '{ kinds: ["sheet", "viewport", "view"] }'),
     topics: ["markups", "redlines", "all marked sheets", "grab markups", "render images", "revision"],
   },
   {
