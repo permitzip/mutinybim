@@ -255,6 +255,8 @@ export {
   inlineTextLinePrimitives,
   hatchPolygonPrimitives,
   USABLE_SOURCE_POINT,
+  PLAY_VALUES_POINT,
+  type PlayValuesRow,
   type UsableSourceRow,
   type Usable,
   type UseAim,

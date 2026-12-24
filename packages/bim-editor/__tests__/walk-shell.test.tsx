@@ -1,0 +1,126 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import type { ModelViewer3D } from '@permitzip/bim-viewer-3d'
+import { TooltipProvider } from '../src/ui/tooltip'
+import { useWalk, type WalkInput, type WalkView } from '../src/editor/walk/use-walk'
+import { WalkShell } from '../src/editor/walk/WalkShell'
+
+// Radix watches sizes; jsdom has no way to.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+type Hint = (text: string, usable: boolean) => void
+
+function viewerWith() {
+  const listeners = new Set<(on: boolean) => void>()
+  let on = false
+  let hint: Hint = () => undefined
+  let reached: (n: number) => void = () => undefined
+  const set = (next: boolean) => {
+    if (on === next) return
+    on = next
+    for (const listen of listeners) listen(next)
+  }
+  const viewer = {
+    gameWalking: () => on,
+    onGameWalkChange: (listen: (on: boolean) => void) => { listeners.add(listen); return () => listeners.delete(listen) },
+    onGameFlightChange: () => () => undefined,
+    walking: () => false,
+    setWalk: jest.fn(),
+    setGameWalk: jest.fn(set),
+    enterWalk: jest.fn(() => set(true)),
+    setGameWalkProfile: jest.fn(),
+    startWalkUse: jest.fn((report: Hint) => { hint = report; return () => undefined }),
+    startWalkCourse: jest.fn((_course: unknown, report: (n: number) => void) => { reached = report; return () => undefined }),
+    pointInWalk: jest.fn(() => true),
+    walkSpeed: () => 1,
+    setWalkSpeed: jest.fn(),
+    onWalkSpeedChange: () => () => undefined,
+    avatarChoices: () => [],
+    wearAvatar: jest.fn(),
+  }
+  return { viewer, as3d: viewer as unknown as ModelViewer3D, set, say: (text: string) => hint(text, true), reach: (n: number) => reached(n) }
+}
+
+const VIEW = { id: 'v1', props: { walkProfile: { eyeHeightMm: 1200 }, walkCourse: { checkpoints: [{ x: 0, y: 0, z: 0, label: 'Lobby' }] } } } as unknown as WalkView
+const me = { id: 'ana', name: 'Ana' }
+const nothing = () => undefined
+
+function Page({ viewer, shown = true, alone, ...rest }: { viewer: ModelViewer3D; shown?: boolean; alone?: boolean } & Partial<WalkInput>) {
+  const walk = useWalk({ viewer, me, view: VIEW, ready: true, showModel: nothing, session: null, branch: null, online: true, denied: false, joinOnOpen: false, onJoined: nothing, ...rest })
+  return <TooltipProvider><WalkShell walk={walk} shown={shown} units="imperial" link={() => ''} {...(alone ? { alone } : {})} /></TooltipProvider>
+}
+
+test('a walk shows what you can use, the course and the keys, and Esc ends it', () => {
+  const { viewer, as3d, set, say, reach } = viewerWith()
+  render(<Page viewer={as3d} />)
+  expect(viewer.setGameWalkProfile).toHaveBeenCalledWith(VIEW.props?.walkProfile)
+  expect(screen.queryByTestId('walk-controls-hud')).toBeNull()
+  act(() => set(true))
+  expect(viewer.startWalkUse).toHaveBeenCalledWith(expect.any(Function), 'ana')
+  act(() => say('Open door'))
+  expect(screen.getByTestId('walk-use-hint')).toHaveTextContent('Open door')
+  expect(screen.getByTestId('walk-course-progress')).toHaveTextContent('0 / 1Lobby')
+  act(() => reach(1))
+  expect(screen.getByTestId('walk-course-progress')).toHaveTextContent('Course complete')
+  const editor = jest.fn()
+  window.addEventListener('keydown', editor)
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  window.removeEventListener('keydown', editor)
+  expect(viewer.setGameWalk).toHaveBeenLastCalledWith(false)
+  expect(editor).not.toHaveBeenCalled()
+  expect(screen.queryByTestId('walk-controls-hud')).toBeNull()
+})
+
+test('the game saved on the view is played from the shell, so a guest plays it too', () => {
+  const { viewer, as3d } = viewerWith()
+  const begin = jest.fn()
+  const startWalkGame = jest.fn(() => ({ missing: [], begin, end: nothing, dispose: nothing }))
+  Object.assign(viewer, { startWalkGame })
+  const walkGame = { version: 1, title: 'Lights out', bindings: {}, roles: [{ id: 'guard', name: 'Guard', start: 'hall' }] }
+  render(<Page viewer={as3d} alone view={{ ...VIEW, props: { ...VIEW.props, walkGame } } as unknown as WalkView} />)
+  expect(screen.queryByTestId('walk-game-roles')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
+  expect(startWalkGame).toHaveBeenCalledWith(walkGame, expect.any(Function))
+  fireEvent.click(screen.getByRole('button', { name: 'Play Guard' }))
+  expect(begin).toHaveBeenCalledWith('guard')
+})
+
+test('nothing is drawn while a drawing covers the model', () => {
+  const { as3d, set, viewer } = viewerWith()
+  render(<Page viewer={as3d} shown={false} />)
+  act(() => set(true))
+  expect(screen.queryByTestId('walk-controls-hud')).toBeNull()
+  expect(viewer.startWalkUse).not.toHaveBeenCalled()
+})
+
+test('a page that is only a walk brings its own tools and way back in', () => {
+  const { as3d, viewer } = viewerWith()
+  render(<Page viewer={as3d} alone />)
+  expect(screen.queryByTestId('orientation-walk-speed')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Walk' }))
+  expect(viewer.enterWalk).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('orientation-walk-speed')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Avatar' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Walk' })).toBeNull()
+})
+
+test('on a touch screen each button is a walk key, held for as long as the finger is on it', () => {
+  const { viewer, as3d, set } = viewerWith()
+  render(<Page viewer={as3d} />)
+  act(() => set(true))
+  const keys: string[] = []
+  const hear = (e: KeyboardEvent) => { keys.push(`${e.type} ${e.code}`) }
+  window.addEventListener('keydown', hear)
+  window.addEventListener('keyup', hear)
+  const forward = screen.getByRole('button', { name: 'Forward' })
+  fireEvent.pointerDown(forward)
+  fireEvent.lostPointerCapture(forward)
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'Use' }))
+  window.removeEventListener('keydown', hear)
+  window.removeEventListener('keyup', hear)
+  expect(keys).toEqual(['keydown KeyW', 'keyup KeyW', 'keydown KeyE'])
+  expect(viewer.setGameWalk).not.toHaveBeenCalled()
+})

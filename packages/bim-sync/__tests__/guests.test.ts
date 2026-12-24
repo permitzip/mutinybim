@@ -1,0 +1,453 @@
+/** @jest-environment node */
+/**
+ * What somebody with only a link can reach on a model's hub. They are not
+ * signed in, so every message type, theirs and ours, is refused until this
+ * file and guests/protocol.ts say otherwise.
+ */
+import { gunzipSync } from "node:zlib";
+import { asElementId, type Actor, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { GUEST_MAY_DO, GUEST_MAY_SEND, GUEST_OUT, KNOWN_CLIENT_TYPES, MEETING_MAX_GUESTS, MEETINGS_FEATURE, clientMessageSchema, meetingActSchema, serverProtocol, type GuestServerMessage, type MeetingAct, type PlayCopyText, type ServerMessage, type SyncHub } from "../src";
+import { GuestClient } from "../src/guests/client";
+import { PlayCopies } from "../src/guests/play-copies";
+import { avery, jordan, settle, startHost } from "./support/b8-branch-host";
+
+type Heard = GuestServerMessage | ServerMessage;
+const protocol = { ...serverProtocol(), features: [...serverProtocol().features, MEETINGS_FEATURE] };
+const pose = (more: object = {}) => ({ x: 1, y: 0, z: 2, yaw: 0, pitch: 0, eyeHeight: 1.6, ...more });
+const walking = (actor: Actor, more: object = {}) => ({ type: "presence", presence: { actor, activity: { kind: "idle", walk: pose(more) } } });
+const idle = (actor: Actor) => ({ type: "presence", presence: { actor, activity: { kind: "idle" } } });
+
+function connect(hub: SyncHub, id: string) {
+  const heard: Heard[] = [];
+  /** What their line holds that they haven't taken yet. */
+  const slow = { bytes: 0 };
+  const conn = { id, send: (data: string) => { heard.push(JSON.parse(data) as Heard); }, waitingBytes: () => slow.bytes };
+  return {
+    id, conn, heard, slow,
+    say: async (message: unknown) => { await hub.handle(conn, JSON.stringify(message)); await settle(); },
+    of: <T extends Heard["type"]>(type: T) => heard.filter((m): m is Extract<Heard, { type: T }> => m.type === type),
+    forget: () => { heard.length = 0; },
+  };
+}
+
+async function member(hub: SyncHub, actor: Actor, id: string, name = actor.name) {
+  const one = connect(hub, id);
+  hub.join(one.conn, { actorId: actor.id, displayName: name, canWrite: true, canManage: true });
+  await one.say({ type: "hello", actor, lastRevision: -1, protocol });
+  return one;
+}
+
+const claimed: Actor = { id: avery.id, name: "Avery", kind: "human" };
+async function guest(hub: SyncHub, id: string, name = "Sam") {
+  const one = connect(hub, id);
+  hub.join(one.conn, { actorId: `guest:${id}`, displayName: name, canWrite: false, guest: true });
+  await one.say({ type: "hello", actor: claimed, lastRevision: -1, protocol });
+  await building();
+  return one;
+}
+/** The copy is made and packed off to the side. */
+const building = async () => { for (let i = 0; i < 40; i += 1) await new Promise((r) => setTimeout(r, 5)); };
+
+function copyOf(one: ReturnType<typeof connect>): PlayCopyText {
+  const pieces = one.of("play_copy");
+  expect(pieces.length).toBeGreaterThan(0);
+  return JSON.parse(gunzipSync(Buffer.concat(pieces.map((p) => Buffer.from(p.data, "base64")))).toString()) as PlayCopyText;
+}
+
+async function start() {
+  const host = await startHost();
+  const hub = host.main.hub;
+  const a = await member(hub, avery, "a");
+  return { host, hub, a, head: () => host.main.store.head() };
+}
+
+test("a guest may send four kinds of message, and every other kind there is does nothing", async () => {
+  const { hub, a, head } = await start();
+  const g = await guest(hub, "g");
+  expect([...GUEST_MAY_SEND].sort()).toEqual(["heartbeat", "hello", "meeting", "presence"]);
+  const before = await head();
+  const refused = [...KNOWN_CLIENT_TYPES].filter((type) => !(GUEST_MAY_SEND as readonly string[]).includes(type));
+  expect(refused.length).toBeGreaterThan(20);
+  const edit: Command = { type: "delete_elements", ids: [asElementId(Object.keys(before.elements)[0] ?? "")], policy: "cascade" };
+  // Well-formed where the shape is short enough to write here: it is the gate that must refuse them, not a typo.
+  const real: Record<string, object> = {
+    command: { request: { command: edit, actor: claimed, baseRevision: before.revision, idempotencyKey: "guest-edit-1" } },
+    sync: { fromRevision: 0 },
+    interest: { interest: { areas: [{ level: "*" }] } },
+    schedule_open: { subscriptionId: "s1", target: { viewId: "v1" }, window: { from: 0, to: 10 } },
+    undo_history: { requestId: "r1", revision: 1 },
+    state_at: { requestId: "r2", model: "main", revision: 0, ids: [] },
+    read_save_receipt: { idempotencyKey: "guest-1", commandDigest: "0".repeat(16) },
+  };
+  for (const type of refused) {
+    g.forget();
+    a.forget();
+    // The gate counts messages too, so a guest who tries them all at once is cut short. Not what this is about.
+    await g.say({ type, ...real[type] });
+    expect([type, g.heard.map((m) => m.type)]).toEqual([type, ["error"]]);
+    expect(a.heard).toEqual([]);
+  }
+  expect(clientMessageSchema.safeParse({ type: "command", ...real.command }).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ type: "sync", ...real.sync }).success).toBe(true);
+  expect(await head()).toBe(before);
+});
+
+test("in the meeting a guest can talk, and only members run it", async () => {
+  const { hub, a } = await start();
+  await a.say({ type: "meeting", act: { kind: "join", start: true } });
+  const g = await guest(hub, "g");
+  await g.say({ type: "meeting", act: { kind: "join", start: false } });
+  const acts = meetingActSchema.options.map((option) => option.shape.kind.value);
+  const hosts = acts.filter((kind) => !(GUEST_MAY_DO as readonly string[]).includes(kind));
+  expect(hosts.sort()).toEqual(["end", "gather", "mute", "remove"]);
+  for (const kind of hosts) {
+    g.forget();
+    a.forget();
+    await g.say({ type: "meeting", act: { kind, id: "a" } });
+    expect(g.heard.map((m) => m.type)).toEqual(["error"]);
+    expect(a.heard).toEqual([]);
+  }
+  expect(hub.meetingPeople()).toBe(2);
+});
+
+test("only a walk goes in a guest's position, under the name and id the server gave them, and never into the model", async () => {
+  const { hub, a, host, head } = await start();
+  const submit = jest.spyOn(host.main.sequencer, "submit");
+  await a.say(walking(avery));
+  const g = await guest(hub, "g");
+  a.forget();
+  const before = await head();
+  await g.say({ type: "presence", presence: { actor: claimed, activity: { kind: "working", note: "Selling this building" } } });
+  await g.say({ type: "presence", presence: { actor: claimed, activity: { kind: "editing_note", itemId: "x", ownerId: "y", ttlMs: 1000 } } });
+  expect(a.heard).toEqual([]);
+  const states = Array.from({ length: 200 }, (_, i) => ({ id: `d${i}`, use: "door", value: 1 }));
+  await g.say(walking(claimed, { action: { id: "d1", use: "door", value: 1, seq: 1, reached: states }, states }));
+  const [told] = a.of("presence");
+  expect(told).toMatchObject({ connectionId: "g", guest: true, presence: { actor: { id: "guest:g", name: "Sam", kind: "human" } } });
+  const activity = told?.presence.activity;
+  if (activity?.kind !== "idle") throw new Error("not a walk");
+  expect(activity.walk?.action).toEqual({ id: "d1", use: "door", value: 1, seq: 1 });
+  expect(activity.walk?.states).toHaveLength(64);
+  expect(submit).not.toHaveBeenCalled();
+  expect(await head()).toBe(before);
+  // They got off: members see them gone, and hear it once.
+  a.forget();
+  await g.say(idle(claimed));
+  await g.say(idle(claimed));
+  expect(a.heard).toEqual([{ type: "left", connectionId: "g" }]);
+});
+
+test("a guest sees people in the walk and the meeting, never who is only looking, an account's id or an email address", async () => {
+  const { hub, a } = await start();
+  const b = await member(hub, jordan, "b", "jordan@example.com");
+  const g = await guest(hub, "g");
+  g.forget();
+  await a.say({ type: "presence", presence: { actor: avery, activity: { kind: "working", note: "Private client meeting" } } });
+  await b.say(idle(jordan));
+  expect(g.heard).toEqual([]);
+  await b.say(walking(jordan));
+  // Not walking themselves, so nobody's position either.
+  expect(g.heard).toEqual([]);
+  await g.say(walking(claimed));
+  await b.say(walking({ ...jordan, name: "jordan@example.com" }));
+  expect(g.of("presence").map((m) => m.presence.actor)).toEqual([{ id: "b", kind: "human", name: "jordan" }]);
+  await b.say(idle(jordan));
+  expect(g.of("left")).toEqual([{ type: "left", connectionId: "b" }]);
+  await b.say({ type: "meeting", act: { kind: "join", start: true } });
+  await g.say({ type: "meeting", act: { kind: "join", start: false } });
+  await a.say({ type: "meeting", act: { kind: "join", start: false } });
+  const said = JSON.stringify(g.heard);
+  for (const secret of [avery.id, jordan.id, "example.com"]) expect(said).not.toContain(secret);
+  // The room's key is what lets them hear and be heard.
+  const state = g.of("meeting").map((m) => m.event).find((e) => e.kind === "state");
+  expect(state).toMatchObject({ canEnd: false, voiceKey: { epoch: 1 }, people: [{ id: "b", name: "jordan", actorId: "b" }, { id: "g", name: "Sam", guest: true }] });
+});
+
+test("nothing else the hub tells everyone reaches a guest, whatever members do", async () => {
+  const { hub, a, head } = await start();
+  const g = await guest(hub, "g");
+  await a.say({ type: "command", request: { command: { type: "create_level", levelId: "loft", name: "Loft", elevationMm: 9000 }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: "member-edit-0" } });
+  const level = (await head()).elements.loft;
+  await building();
+  g.forget();
+  a.forget();
+  if (!level) throw new Error("no level");
+  await a.say({ type: "command", request: { command: { type: "update_level", levelId: level.id, name: "Vault behind the bar" }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: "member-edit-1" } });
+  expect(a.of("outcome")[0]?.outcome).toMatchObject({ status: "committed" });
+  await building();
+  // The level's name is nothing to them, so not even that something happened.
+  expect(g.heard).toEqual([]);
+});
+
+test("a guest gets the building once, then what changes in it", async () => {
+  const { hub, a, head } = await start();
+  const g = await guest(hub, "g");
+  const { model } = copyOf(g);
+  const full = await head();
+  expect(model.modelId).toBe("play");
+  expect(model.connections).toEqual([]);
+  const terminal = Object.values(full.elements).find((el) => el.kind === "terminal");
+  if (!terminal) throw new Error("no terminal");
+  expect(model.elements[terminal.id]).toMatchObject({ kind: "terminal" });
+  g.forget();
+  await a.say({ type: "command", request: { command: { type: "delete_elements", ids: [terminal.id], policy: "cascade" }, actor: avery, baseRevision: full.revision, idempotencyKey: "member-edit-2" } });
+  expect(JSON.stringify(a.of("outcome")[0]?.outcome)).toContain('"status":"committed"');
+  await building();
+  expect(g.of("play_change").flatMap((m) => m.removed)).toContain(terminal.id);
+  // Someone who comes in now gets the copy as it was made and the same change after it.
+  const late = await guest(hub, "late");
+  expect(late.of("play_change")).toEqual(g.of("play_change"));
+  expect(late.of("play_copy")).toHaveLength(1);
+});
+
+test("32 people coming in at once make one copy", async () => {
+  const { hub, host } = await start();
+  const reads = jest.spyOn(host.main.sequencer, "head");
+  let zips = 0;
+  const Zip = globalThis.CompressionStream;
+  globalThis.CompressionStream = class extends Zip {
+    constructor(format: CompressionFormat) {
+      super(format);
+      zips += 1;
+    }
+  };
+  const all = Array.from({ length: 32 }, (_, i) => {
+    const one = connect(hub, `g${i}`);
+    hub.join(one.conn, { actorId: `guest:${i}`, displayName: "Sam", canWrite: false, guest: true });
+    void one.say({ type: "hello", actor: claimed, lastRevision: -1, protocol });
+    return one;
+  });
+  try { await building(); } finally { globalThis.CompressionStream = Zip; }
+  for (const one of all) expect(one.of("play_copy")).toEqual(all[0]?.of("play_copy"));
+  expect(copyOf(all[31] ?? connect(hub, "none")).model.modelId).toBe("play");
+  expect(reads).toHaveBeenCalledTimes(1);
+  expect(zips).toBe(1);
+});
+
+test("guests never fill the team's meeting, hear only what is said while they are in it, and stay out once removed", async () => {
+  const removed: string[] = [];
+  const host = await startHost();
+  const { hub } = host.main;
+  expect(await hub.openToGuests({ startViewId: null, removed: (id) => { removed.push(id); }, closed: () => {}, endsInMs: () => 60_000 })).toEqual({ kinds: {}, fileParts: 0, pictures: 0, sounds: 0 });
+  const a = await member(hub, avery, "a");
+  const say = (one: ReturnType<typeof connect>, act: MeetingAct) => one.say({ type: "meeting", act });
+  await say(a, { kind: "join", start: true });
+  await say(a, { kind: "chat", text: "Before anyone came" });
+  const guests = [];
+  for (let i = 0; i <= MEETING_MAX_GUESTS; i += 1) {
+    const g = await guest(hub, `g${i}`);
+    await say(g, { kind: "join", start: false });
+    guests.push(g);
+  }
+  expect(hub.meetingPeople()).toBe(MEETING_MAX_GUESTS + 1);
+  const [first, second] = guests;
+  const last = guests.at(-1);
+  if (!first || !second || !last) throw new Error("no guests");
+  expect(last.of("meeting").at(-1)?.event).toMatchObject({ kind: "refused", act: "join", message: expect.stringMatching(/6 places for guests are taken/) });
+  expect(JSON.stringify(guests.map((g) => g.heard))).not.toContain("Before anyone came");
+  expect(hub.inMeeting("g0")).toBe(true);
+  expect(hub.inMeeting(last.id)).toBe(false);
+  // A member still gets in, and a guest's freed place goes to whoever asks.
+  const b = await member(hub, jordan, "b");
+  await say(b, { kind: "join", start: false });
+  expect(hub.inMeeting("b")).toBe(true);
+  await say(a, { kind: "remove", id: "g0" });
+  expect(removed).toEqual(["g0"]);
+  await say(last, { kind: "join", start: false });
+  expect(hub.inMeeting(last.id)).toBe(true);
+  const epochs = second.of("meeting").flatMap((m) => (m.event.kind === "key" ? [m.event.voiceKey.epoch] : []));
+  expect(epochs).toEqual([2]);
+  hub.closeToGuests("ended");
+  expect(hub.meetingPeople()).toBe(2);
+  expect(second.heard.at(-1)).toEqual({ type: "denied", reason: GUEST_OUT.ended });
+  second.forget();
+  await second.say({ type: "heartbeat", lastRevision: 0 });
+  await say(a, { kind: "chat", text: "Now we are alone" });
+  expect(second.heard.map((m) => m.type)).not.toContain("meeting");
+  expect(JSON.stringify(second.heard)).not.toContain("alone");
+});
+
+test("a guest's page has the building, every change and everyone in it, and keeps what didn't change through a dropped line", async () => {
+  const { hub, a, head } = await start();
+  const models: { model: ModelState; start: string | null }[] = [];
+  const heard: string[] = [];
+  const walkers = new Set<string>();
+  const inMeeting = new Set<string>();
+  let conn: ReturnType<typeof lineTo> | undefined;
+  const page = new GuestClient((text) => { void conn?.say(text); return conn !== undefined; }, {
+    onWelcome: (me) => heard.push(`in as ${me.name}`),
+    onModel: (model, start) => models.push({ model, start }),
+    onPresence: (id, presence) => { walkers.add(id); heard.push(presence ? `${presence.actor.name} walks` : `${id} left`); },
+    onMeeting: (message) => {
+      if (message.type !== "meeting" || message.event.kind !== "state") return;
+      for (const { id } of message.event.people) inMeeting.add(id);
+      heard.push(`meeting of ${message.event.people.length}`);
+    },
+    onProblem: (message) => heard.push(message),
+    onOut: (reason) => heard.push(reason),
+  });
+  function lineTo(id: string) {
+    const line = { id, send: (data: string) => page.receive(data) };
+    hub.join(line, { actorId: "guest:sam", displayName: "Sam", canWrite: false, guest: true });
+    return { line, say: (text: string) => hub.handle(line, text) };
+  }
+  conn = lineTo("one");
+  page.connected();
+  await building();
+  expect(heard).toEqual(["in as Sam"]);
+  const [first] = models;
+  if (!first) throw new Error("no building");
+  expect(Object.keys(first.model.elements).length).toBeGreaterThan(5);
+  const gone = Object.values(first.model.elements).find((el) => el.kind === "terminal");
+  if (!gone) throw new Error("no terminal");
+  await a.say({ type: "command", request: { command: { type: "delete_elements", ids: [gone.id], policy: "cascade" }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: "member-edit-3" } });
+  await building();
+  const changed = models.at(-1)?.model;
+  expect(changed?.elements[gone.id]).toBeUndefined();
+  expect(first.model.elements[gone.id]).toBeDefined();
+  await a.say({ type: "meeting", act: { kind: "join", start: true } });
+  page.publishPresence({ kind: "idle", walk: pose() });
+  expect(page.meet({ kind: "join", start: false })).toBe(true);
+  await a.say(walking(avery));
+  await settle();
+  expect(heard.slice(1)).toEqual(["meeting of 2", "Avery walks"]);
+  // The same id in both, or a voice couldn't come from where its person stands.
+  expect([...walkers].filter((id) => inMeeting.has(id))).toHaveLength(1);
+  // The line drops. The next one sends it all again, and only what differs is new.
+  await hub.leave(conn.line);
+  page.disconnected();
+  conn = lineTo("two");
+  page.connected();
+  await building();
+  const back = models.at(-1)?.model;
+  // Once, with the change in it: what was deleted never comes back for a moment.
+  expect(models).toHaveLength(3);
+  expect(Object.values(back?.elements ?? {}).every((el) => changed?.elements[el.id] === el)).toBe(true);
+  hub.closeToGuests("ended");
+  expect(heard.at(-1)).toBe(GUEST_OUT.ended);
+  expect(page.meet({ kind: "leave" })).toBe(false);
+});
+
+test("somebody put out stays out: nothing more on that line is read, as a guest or as a member", async () => {
+  // This host lets anyone in as a member who isn't told apart, which is what must not happen to them.
+  const host = await startHost();
+  const { hub } = host.main;
+  const a = await member(hub, avery, "a");
+  const g = await guest(hub, "g");
+  await g.say(walking(claimed));
+  hub.putOut("g", "removed");
+  expect(g.heard.at(-1)).toEqual({ type: "denied", reason: GUEST_OUT.removed });
+  g.forget();
+  a.forget();
+  const submit = jest.spyOn(host.main.sequencer, "submit");
+  const head = await host.main.store.head();
+  await g.say({ type: "hello", actor: claimed, lastRevision: -1, protocol });
+  await g.say({ type: "command", request: { command: { type: "create_level", levelId: "loft", name: "Loft", elevationMm: 9000 }, actor: claimed, baseRevision: head.revision, idempotencyKey: "put-out-1" } });
+  await g.say(walking(claimed));
+  await g.say({ type: "meeting", act: { kind: "join", start: true } });
+  // Its line closing says nothing either: everyone heard they left.
+  await hub.leave(g.conn);
+  await settle();
+  expect([g.heard, a.heard]).toEqual([[], []]);
+  expect(submit).not.toHaveBeenCalled();
+  expect(hub.connectionCount()).toBe(1);
+});
+
+test("a guest whose line falls behind gets the building afresh once it catches up, never a part of what changed", async () => {
+  const { hub, a, head } = await start();
+  const g = await guest(hub, "g");
+  g.forget();
+  const taken = Object.values((await head()).elements).filter((el) => el.kind === "terminal");
+  const remove = async (id: string, key: string) => {
+    await a.say({ type: "command", request: { command: { type: "delete_elements", ids: [asElementId(id)], policy: "cascade" }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: key } });
+    await building();
+  };
+  const [first, second] = taken;
+  if (!first || !second) throw new Error("two terminals, please");
+  g.slow.bytes = 8 * 1024 * 1024;
+  await remove(first.id, "behind-1");
+  await g.say({ type: "heartbeat", lastRevision: 0 });
+  await building();
+  expect(g.heard.map((m) => m.type)).toEqual(["head"]);
+  g.slow.bytes = 0;
+  await remove(second.id, "behind-2");
+  // Still not told of one change without the other.
+  expect(g.of("play_change")).toEqual([]);
+  await g.say({ type: "heartbeat", lastRevision: 0 });
+  await building();
+  const last = new Set(Object.keys(copyOf(g).model.elements));
+  for (const change of g.of("play_change")) for (const id of change.removed) last.delete(id);
+  expect([last.has(first.id), last.has(second.id)]).toEqual([false, false]);
+  expect(last.size).toBeGreaterThan(5);
+});
+
+test("guests hear how long the link has left as they come in, and again when it is kept open", async () => {
+  const { hub } = await startHost().then((host) => host.main);
+  let left = 60_000;
+  await hub.openToGuests({ startViewId: null, removed: () => {}, closed: () => {}, endsInMs: () => left });
+  expect(hub.membersHere()).toBe(false);
+  await member(hub, avery, "a");
+  expect(hub.membersHere()).toBe(true);
+  const g = await guest(hub, "g");
+  left = 7_200_000;
+  hub.guestsKept();
+  expect(g.of("guest_link").map((m) => m.endsInMs)).toEqual([60_000, 7_200_000]);
+});
+
+test("nothing is worked out for guests while nobody may come in", async () => {
+  const { hub, a, head, host } = await start();
+  const reads = jest.spyOn(host.main.sequencer, "head");
+  const edit = async (key: string) => {
+    await a.say({ type: "command", request: { command: { type: "create_level", levelId: key, name: key, elevationMm: 9000 + 100 * Number(key.at(-1)) }, actor: avery, baseRevision: (await head()).revision, idempotencyKey: `edit-${key}` } });
+    expect(a.of("outcome").at(-1)?.outcome).toMatchObject({ status: "committed" });
+    reads.mockClear();
+    await building();
+    return reads.mock.calls.length;
+  };
+  expect(await edit("loft-1")).toBe(0);
+  await hub.openToGuests({ startViewId: null, removed: () => {}, closed: () => {}, endsInMs: () => 0 });
+  expect(await edit("loft-2")).toBeGreaterThan(0);
+  hub.closeToGuests("ended");
+  expect(await edit("loft-3")).toBe(0);
+});
+
+test("edits while the copy is being packed, and one that can't be followed, still leave a guest with the building as it is", async () => {
+  const { host } = await start();
+  const read = await host.main.store.head();
+  const level: Extract<ModelState["elements"][string], { kind: "level" }> = { id: asElementId("attic"), kind: "level", name: "Attic", elevationMm: 9000, version: 1, authoredRev: {} };
+  let model: ModelState = { ...read, elements: { ...read.elements, [level.id]: level } };
+  const put = (next: object) => { model = { ...model, revision: (model.revision + 1) as ModelState["revision"], elements: { ...model.elements, [level.id]: { ...level, ...next } } }; };
+  const told: string[] = [];
+  let replaced = 0;
+  const copies = new PlayCopies({ head: () => Promise.resolve(model), changed: (text) => told.push(text), replaced: () => { replaced += 1; } });
+  /** What someone who comes in now ends up with. */
+  const levelNow = async (): Promise<unknown> => {
+    const { pieces, since } = await copies.current();
+    const bytes = pieces.map((text) => Buffer.from((JSON.parse(text) as { data: string }).data, "base64"));
+    const { elements } = (JSON.parse(gunzipSync(Buffer.concat(bytes)).toString()) as PlayCopyText).model as { elements: Record<string, unknown> };
+    for (const text of since) for (const el of (JSON.parse(text) as { put: { id: string }[] }).put) elements[el.id] = el;
+    return elements[level.id];
+  };
+  await copies.open(null);
+
+  const packing = levelNow();
+  put({ elevationMm: 9211 });
+  copies.edited([level.id], 0);
+  await packing;
+  await building();
+  expect(await levelNow()).toMatchObject({ elevationMm: 9211 });
+  expect(told).toHaveLength(1);
+  expect(replaced).toBe(0);
+
+  const quiet = jest.spyOn(console, "error").mockImplementation(() => {});
+  let fails = 1;
+  put({});
+  Object.defineProperty(model.elements[level.id]!, "elevationMm", { enumerable: true, get() { if (fails-- > 0) throw new Error("not this time"); return 9222; } });
+  copies.edited([level.id], 0);
+  await building();
+  expect(replaced).toBe(1);
+  expect(await levelNow()).toMatchObject({ elevationMm: 9222 });
+  expect(quiet).toHaveBeenCalledTimes(1);
+  quiet.mockRestore();
+  copies.close();
+});

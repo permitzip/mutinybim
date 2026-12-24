@@ -1,5 +1,6 @@
 import {
   addedInterest,
+  branchAcceptsEdits,
   changesetInInterest,
   elementCount,
   elementKindTable,
@@ -23,11 +24,14 @@ import {
   type Interest,
   type ModelState,
   type PartTypeDefinition,
+  type PlayLeftOut,
   timedWork,
 } from "@permitzip/bim-kernel";
 import { activePackSet, modelPackSet, modelStatePackSet, withPackSet, type PackSet } from "@permitzip/bim-kernel/packs";
 import { agentOnBehalfOf } from "./agent-principal";
 import { Budget } from "./budget";
+import { GuestRoom } from "./guests/room";
+import type { GuestLink, GuestOut } from "./guests/protocol";
 import { MEETINGS_FEATURE, MeetingRoom, type MeetingActor } from "./meetings";
 import { messageErrorReply, readClientMessage, type ClientMessage, type Presence, type ServerMessage, type SessionReport } from "./protocol";
 import { peerHas, peerProtocol, PROTOCOL_FEATURES, serverProtocol, type Protocol } from "./protocol-version";
@@ -114,6 +118,12 @@ export interface ConnectionPrincipal {
   /** The person's name from the host's own account record. Shown in meetings, where a claimed name could pass for somebody else. */
   readonly displayName?: string;
   readonly canWrite: boolean;
+  /**
+   * Let in by the owner's link, without an account: `actorId` is an id the host made up for them and
+   * `displayName` what they typed. They get the walk, the meeting and the building to walk in, and
+   * nothing else on this hub (guests/protocol.ts).
+   */
+  readonly guest?: true;
   /**
    * Holds the model manager role: may change records only a manager may (a
    * catalog row marked `managedOnly`, such as the firm's and the project's
@@ -242,12 +252,23 @@ export class SyncHub {
     send: (id, message) => {
       const conn = this.connections.get(id);
       if (conn && this.principals.has(id)) this.sendTo(conn, message);
+      else this.guests.pass(id, message);
     },
-    announce: (message) => this.broadcast(message, undefined, new Set(this.meetingReaders())),
-    behind: (id) => (this.connections.get(id)?.waitingBytes?.() ?? 0) > MEETING_BEHIND_BYTES,
+    announce: (message) => {
+      this.broadcast(message, undefined, new Set(this.meetingReaders()));
+      for (const id of this.guests.ids()) this.guests.pass(id, message);
+    },
+    behind: (id) => ((this.connections.get(id) ?? this.guests.connection(id))?.waitingBytes?.() ?? 0) > MEETING_BEHIND_BYTES,
+    removed: (id) => {
+      if (this.guests.has(id)) this.link?.removed(id);
+    },
     now: () => Date.now(),
     voice: () => this.options.meetingVoice !== false,
   });
+  private readonly guests: GuestRoom;
+  private link: GuestLink | null = null;
+  /** Every connection that ever came in as a guest. Put out, it is still one: it never becomes a member's. */
+  private readonly guestLines = new WeakSet<HubConnection>();
   /** Who each connection said it is in its hello (names on cell holds). */
   private readonly actors = new Map<string, Actor>();
   /** Schedule messages waiting behind a connection's held changesets (one revision on screen). */
@@ -279,10 +300,25 @@ export class SyncHub {
       ...(options.lineages ? options.lineages.features() : []),
     ];
     this.protocol = served.length > 0 ? { ...base, features: [...new Set([...base.features, ...served])] } : base;
+    this.guests = new GuestRoom({
+      protocol: this.protocol,
+      head: () => sequencer.head(),
+      walk: (id, presence) => this.walk(id, presence),
+      meet: (id, act) => {
+        const actor = this.meetsAs(id);
+        if (actor) this.meeting.handle(id, actor, act);
+      },
+      meetingStatus: () => this.meeting.status(),
+      endsInMs: () => this.link?.endsInMs() ?? 0,
+      bytesOut: (length) => { this.metrics.bytesOut += length; },
+    });
     // A record upgrade that writes a gated shape runs only while this server and every connected peer read it.
     sequencer.setUpgradePolicy((feature) => this.everyoneReads(feature));
     // A branch closed or merged (here or, through the host, on another machine): every page that reads it hears once, in place.
-    options.branches?.onStateChange((branch) => this.announceBranchState(branch));
+    options.branches?.onStateChange((branch) => {
+      this.announceBranchState(branch);
+      if (!branchAcceptsEdits(branch.state)) this.link?.closed();
+    });
     this.schedules = options.schedules
       ? new ScheduleSubscriptions(options.schedules, (subscriber, revision, message) => this.deliverSchedule(subscriber, revision, message), {
           loadHead: () => sequencer.head(),
@@ -308,6 +344,7 @@ export class SyncHub {
       }
       // Schedules are evaluated here, on the server: a lost client broadcast (drill) does not skip them.
       this.schedules?.onCommit(changeset);
+      this.guests.copies.edited([...changeset.elements.map((el) => el.id), ...(changeset.removedIds ?? [])]);
       if (this.dropNext > 0) {
         // Fault injection for the R6 drill: the broadcast is lost; nothing else follows.
         this.dropNext -= 1;
@@ -339,6 +376,10 @@ export class SyncHub {
    * passes the principal here, and the hello is not authorized a second time.
    */
   join(conn: HubConnection, principal?: ConnectionPrincipal): void {
+    if (principal?.guest) {
+      this.guestLines.add(conn);
+      return this.guests.join(conn, principal);
+    }
     this.connections.set(conn.id, conn);
     if (principal) {
       this.principals.set(conn.id, principal);
@@ -346,6 +387,46 @@ export class SyncHub {
     } else if (!this.options.authorize) {
       this.principals.set(conn.id, { actorId: "*", canWrite: true });
     }
+  }
+
+  /**
+   * The owner opened a link on this model: make the building guests get, and say what stays out of it.
+   * Kept, and following the edits, until `closeToGuests`.
+   */
+  openToGuests(link: GuestLink): Promise<PlayLeftOut> {
+    this.link = link;
+    return this.guests.open(link.startViewId);
+  }
+
+  /** The link is over: everyone it let in is out of the walk and the meeting, and their copy goes. */
+  closeToGuests(why: GuestOut): void {
+    this.link = null;
+    for (const id of [...this.guests.ids()]) this.putOut(id, why);
+    this.guests.copies.close();
+  }
+
+  /** One guest is out of the walk and the meeting. The host closes their connection. */
+  putOut(connectionId: string, why: GuestOut): void {
+    if (!this.guests.has(connectionId)) return;
+    this.meeting.gone(connectionId, "removed");
+    this.stopWalking(connectionId);
+    this.pointing.delete(connectionId);
+    this.guests.putOut(connectionId, why);
+  }
+
+  /** The link lasts longer than its guests were told. */
+  guestsKept(): void {
+    this.guests.kept();
+  }
+
+  /** Whether someone who works on this model has it open, so guests aren't left to themselves. */
+  membersHere(): boolean {
+    return this.connections.size > 0;
+  }
+
+  /** Whether this connection has a place in the meeting now. */
+  inMeeting(connectionId: string): boolean {
+    return this.meeting.has(connectionId);
   }
 
   principalOf(connectionId: string): ConnectionPrincipal | null {
@@ -404,11 +485,18 @@ export class SyncHub {
   }
 
   leave(conn: HubConnection): void {
+    if (this.guestLines.has(conn)) {
+      if (!this.guests.has(conn.id)) return;
+      this.meeting.gone(conn.id);
+      this.stopWalking(conn.id);
+      this.pointing.delete(conn.id);
+      this.guests.leave(conn.id);
+      return;
+    }
     this.connections.delete(conn.id);
     this.principals.delete(conn.id);
-    this.walkers.delete(conn.id);
+    this.stopWalking(conn.id);
     this.pointing.delete(conn.id);
-    this.drivers.leave(conn.id);
     this.presence.delete(conn.id);
     this.interests.delete(conn.id);
     this.peers.delete(conn.id);
@@ -422,6 +510,39 @@ export class SyncHub {
     this.meeting.gone(conn.id);
     this.actors.delete(conn.id);
     this.broadcast({ type: "left", connectionId: conn.id });
+  }
+
+  /** Out of the walk. Guests hear only of people in it, so to them this person is gone. Members hear that of a guest. */
+  private stopWalking(id: string): void {
+    this.drivers.leave(id);
+    if (!this.walkers.delete(id)) return;
+    const left = { type: "left" as const, connectionId: id };
+    if (this.guests.has(id)) this.broadcast(left);
+    for (const to of this.guests.ids()) if (to !== id) this.guests.pass(to, left);
+  }
+
+  /** Where someone in the walk is, and what they do there. Everyone walking hears it; nobody else does, and nothing is written to the model. */
+  private walk(id: string, presence: Presence): void {
+    const { activity, actor } = presence;
+    if (activity.kind !== "idle" || !activity.walk) return this.stopWalking(id);
+    const guest = this.guests.has(id);
+    if (actor.kind !== "human") return;
+    // A hub serves one model copy. Never replay a stale location in the
+    // welcome roster or send positions to ordinary editors and scripts.
+    if (!this.walkers.has(id)) {
+      if (!guest) {
+        const idle: Presence = { actor, activity: { kind: "idle" } };
+        this.presence.set(id, idle);
+        this.broadcast({ type: "presence", presence: idle, connectionId: id }, id);
+      }
+      this.walkers.add(id);
+    }
+    const { states, ...walk } = activity.walk;
+    const told = states && this.drivers.admit(id, states);
+    const passed: Presence = told ? { actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
+    const message = { type: "presence" as const, presence: this.pointsWithin(id, passed), connectionId: id, ...(guest ? { guest: true as const } : {}) };
+    this.broadcast(message, id, this.walkers);
+    for (const to of this.guests.ids()) if (to !== id && this.walkers.has(to)) this.guests.pass(to, message);
   }
 
   /** The same presence, without the spot it points at when this person points too often. Their walk goes on. */
@@ -442,7 +563,7 @@ export class SyncHub {
   }
 
   connectionCount(): number {
-    return this.connections.size;
+    return this.connections.size + this.guests.size;
   }
 
   /** How many people are in a meeting on this copy (0: none on). */
@@ -452,6 +573,8 @@ export class SyncHub {
 
   /** Meetings are for people: a script or an agent on the same model hears nothing about them. */
   private meetsAs(connectionId: string): MeetingActor | null {
+    const guest = this.guests.actorOf(connectionId);
+    if (guest) return { actorId: guest.id, name: guest.name, verified: false, manages: false, guest: true };
     const principal = this.principals.get(connectionId);
     const said = this.actors.get(connectionId);
     if (!principal || !said || (effectiveActorKind(principal) ?? said.kind) !== "human") return null;
@@ -469,6 +592,13 @@ export class SyncHub {
   }
 
   async handle(conn: HubConnection, raw: string): Promise<void> {
+    if (this.guestLines.has(conn)) {
+      await this.guests.handle(conn, raw).catch((err: unknown) => {
+        console.error("[bim-sync] a guest's request failed", { id: conn.id, err });
+        this.guests.unavailable(conn.id);
+      });
+      return;
+    }
     try {
       await this.dispatch(conn, raw);
     } catch (err) {
@@ -752,24 +882,8 @@ export class SyncHub {
             return;
           }
         }
-        if (presence.activity.kind === "idle" && presence.activity.walk) {
-          if (presence.actor.kind !== "human") return;
-          // A hub serves one model copy. Never replay a stale location in the
-          // welcome roster or send positions to ordinary editors and scripts.
-          if (!this.walkers.has(conn.id)) {
-            const idle: Presence = { actor: presence.actor, activity: { kind: "idle" } };
-            this.presence.set(conn.id, idle);
-            this.broadcast({ type: "presence", presence: idle, connectionId: conn.id }, conn.id);
-            this.walkers.add(conn.id);
-          }
-          const { states, ...walk } = presence.activity.walk;
-          const told = states && this.drivers.admit(conn.id, states);
-          const passed: Presence = told ? { actor: presence.actor, activity: { kind: "idle", walk: told.length > 0 ? { ...walk, states: told } : walk } } : presence;
-          this.broadcast({ type: "presence", presence: this.pointsWithin(conn.id, passed), connectionId: conn.id }, conn.id, this.walkers);
-          return;
-        }
-        this.walkers.delete(conn.id);
-        this.drivers.leave(conn.id);
+        this.walk(conn.id, presence);
+        if (presence.activity.kind === "idle" && presence.activity.walk) return;
         this.presence.set(conn.id, presence);
         this.broadcast({ type: "presence", presence, connectionId: conn.id }, conn.id);
         return;
@@ -955,6 +1069,7 @@ export class SyncHub {
     this.observedHead = head.revision;
     this.durable = this.sequencer.durableRevision(head.revision);
     this.schedules?.reset();
+    this.guests.copies.restart();
     for (const conn of this.connections.values()) {
       if (!this.principals.has(conn.id)) continue;
       await this.sendWelcome(conn, started);
