@@ -469,6 +469,17 @@ export interface EditorSiteContextPort {
   ): Promise<EditorDataAnswer>
 }
 
+/**
+ * Which build of its page the host serves, for a tab left open across a
+ * deploy. Leave it out when another part of the app already tells the person.
+ */
+export interface EditorPageBuildPort {
+  /** The build this tab is running, or null when the page doesn't know. Opaque: only ever compared. */
+  running(): string | null
+  /** The build a reload would load now. Body: `{ build }`; 404 from a server that doesn't say. */
+  read(options: EditorRequestOptions): Promise<EditorDataAnswer>
+}
+
 /** Everything the editor asks of a host's server. Every port is optional. */
 export interface EditorDataHost {
   /** Explicit showcase fixture switch. Absent on real projects, including external models. */
@@ -488,6 +499,10 @@ export interface EditorDataHost {
   readonly drawingSets?: EditorDrawingSetsPort
   /** Save an explicitly selected render to the current model's shared files. */
   readonly saveRender?: (file: File, signal: AbortSignal) => Promise<void>
+  /** Short-lived relay access for voice in a meeting on this model. Absent: browsers connect directly where they can. */
+  readonly meetingRelay?: (signal: AbortSignal) => Promise<{ readonly iceServers: RTCIceServer[]; readonly expiresAt: number }>
+  /** A fresh worker running `@permitzip/bim-meetings/voice-worker`, which encrypts meeting voice. Absent: meetings here have no voice. */
+  readonly meetingVoiceWorker?: () => Worker
   readonly sheetImages?: EditorSheetImagesPort
   readonly linkedModels?: EditorLinkedModelsPort
   readonly layoutPrefs?: EditorLayoutPrefsPort
@@ -512,4 +527,5 @@ export interface EditorDataHost {
   readonly viewBackgrounds?: EditorViewBackgroundsPort
   readonly references?: EditorReferencesPort
   readonly copies?: EditorCopiesPort
+  readonly pageBuild?: EditorPageBuildPort
 }

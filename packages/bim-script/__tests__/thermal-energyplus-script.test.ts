@@ -161,7 +161,8 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
       fetchImpl: async (_url, init) => {
         ids.push(new Headers(init?.headers).get("x-weather-id"));
         sent.push(JSON.parse(String(init?.body)));
-        return workerReply({ engineVersion: "26.1.0", summaryJson: { spaces: [] } });
+        // This worker finds a file for every weather id, so each annual run gets one.
+        return workerReply({ engineVersion: "26.1.0", summaryJson: { spaces: [] }, runMode: "weather_file" });
       },
     });
     const simulate = (options: Record<string, unknown>) => handler.execute({
@@ -197,7 +198,7 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
     expect(sent).toHaveLength(4);
   });
 
-  it("never reports a design-day run as the annual run that was requested", async () => {
+  it("fails an annual run without a confirmed weather file and leaves an unknown station unsubstituted", async () => {
     const base = buildSampleOfficeModel();
     const id = asElementId(SITE_ID);
     const simulate = async (climateZone: string, options: Record<string, unknown>, reportsMode = true) => {
@@ -219,11 +220,15 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
       });
     };
 
-    const unknownId = await simulate("5A", { annual: true, weatherId: "my-project.epw" });
-    expect(unknownId).toMatchObject({ status: "failed", error: expect.stringMatching(/design days only.*"my-project\.epw".*epwText/) });
-    expect(unknownId.writebackCommands).toBeUndefined();
-    const unknownZone = await simulate("0A", { annual: true });
-    expect(unknownZone).toMatchObject({ status: "failed", error: expect.stringMatching(/design days only.*climate zone/) });
+    // The mock sizes on design days only when no weather file was sent, so these also show that none was substituted.
+    for (const unknown of [
+      await simulate("5A", { annual: true, weatherId: "my-project.epw" }),
+      await simulate("0A", { annual: true }),
+    ]) {
+      expect(unknown).toMatchObject({ status: "failed", error: expect.stringMatching(/weather-file run.*design-day sizing/) });
+      expect(unknown.summary?.syntheticWeatherRef).toBeUndefined();
+      expect(unknown.writebackCommands).toBeUndefined();
+    }
 
     expect(await simulate("5A", { annual: true })).toMatchObject({ status: "completed", summary: { annual: true } });
     expect(await simulate("4A - Mixed Humid", { annual: true })).toMatchObject({
@@ -231,10 +236,12 @@ describe("thermal.compileEpJson weather diagnostics (#1422)", () => {
     });
     expect(await simulate("5A", { weatherId: "my-project.epw", designDayOnly: true })).toMatchObject({ status: "completed" });
 
-    // A worker that resolves ids itself, or an older one, may not say which mode it ran.
-    const unstated = await simulate("5A", { annual: true, weatherId: "my-project.epw" }, false);
-    expect(unstated.status).toBe("completed");
-    expect(unstated.warnings?.[0]).toMatch(/did not report whether/);
+    // A worker that does not say which mode it ran fails too, with or without a weather file.
+    for (const options of [{ annual: true }, { annual: true, weatherId: "my-project.epw" }]) {
+      const unstated = await simulate("5A", options, false);
+      expect(unstated).toMatchObject({ status: "failed", error: expect.stringMatching(/no run mode/) });
+      expect(unstated.writebackCommands).toBeUndefined();
+    }
   });
 
   it.each([
@@ -487,6 +494,39 @@ describe("Script-first EnergyPlus 26.1 runner and epJSON export (#852)", () => {
         scriptHash: "test-invalid-run-period",
       }),
     ).rejects.toThrow(ScriptRunError);
+  });
+
+  it("does not report or save a design-day response as a weather-file simulation", async () => {
+    const model = buildSampleOfficeModel();
+    const modes: unknown[] = [];
+    let runMode: string | undefined = "design_day";
+    const handler = createEnergyPlusAnalysisHandler({
+      workerUrl: "https://thermal-worker.example.test",
+      fetchImpl: async (_url, init) => {
+        modes.push(JSON.parse(String(init?.body)).options.designDayOnly);
+        return { ok: true, json: async () => ({ status: "succeeded", runMode, summaryJson: { spaces: [] } }) } as Response;
+      },
+    });
+    const run = (options: Record<string, boolean | string>) => handler.execute({
+      extra: {}, projectId: "demo", model, dryRun: false,
+      request: { engine: ENERGYPLUS_NATIVE_ENGINE, options, writeback: true },
+    });
+    const annual = await run({ annual: true });
+    expect(annual.status).toBe("failed");
+    expect(annual.error).toMatch(/weather.file.*design.day/i);
+    expect(annual.writebackCommands).toBeUndefined();
+
+    const conflict = await run({ annual: true, designDayOnly: true });
+    expect(conflict.status).toBe("failed");
+    expect(conflict.error).toMatch(/designDayOnly/);
+    const sizing = await run({ epwText: "weather data", designDayOnly: true });
+    expect(sizing.status).toBe("completed");
+    runMode = undefined;
+    expect((await run({ annual: true })).error).toMatch(/no run mode/);
+    runMode = "weather_file";
+    expect((await run({ designDayOnly: true })).status).toBe("failed");
+    expect((await run({ annual: true })).status).toBe("completed");
+    expect(modes).toEqual([false, true, false, true, false]);
   });
 
   it("createAnalysisRunner dispatches to mocked EnergyPlus worker with Bearer auth and emits energyplus_native writeback commands", async () => {
