@@ -56,7 +56,7 @@ function differences(full: ReadonlyMap<string, string>, own: ReadonlyMap<string,
 }
 
 /** The Civil add-on says what a walk needs of its kinds in a change of its own. Until then guests don't see them. */
-const civil = (of: ModelState): string[] => elementValues(of.elements).filter((el) => (el.kind as string).startsWith("civil.")).map((el) => el.id);
+const civil = (of: ModelState) => elementValues(of.elements).filter((el) => (el.kind as string).startsWith("civil.")).map((el) => el.id);
 
 test("a guest's copy draws exactly what the model does, but for files they can't fetch", () => {
   const full = drawn(modelSolids(model));

@@ -1277,6 +1277,32 @@ describe("a seat that moves, and wheels that turn", () => {
     expect(ben.play.step(0.02, ben.walk, ben.camera)).toBe(false);
   });
 
+  it("turns a hand with the wheel its grip is on, and keeps the other with the seat", () => {
+    // It steers about (625, 750), 30 degrees at most.
+    const [r, z] = [165, 1180];
+    const on = { kind: "bar" as const, at: [625 - r, 750, z] as [number, number, number], out: [0, 0, 1] as [number, number, number], along: [0, 1, 0] as [number, number, number] };
+    const type = truck({ ...WHEELS, grips: { left: { ...on, body: "fork" }, right: on } });
+    expect(partTypeIssues(type)).toEqual([]);
+    const here = yard([], { type });
+    here.use();
+    here.tick(0.6);
+    const held = here.play.holding();
+    const straight = heldAt(here, 0).seen;
+    const gone = (hand: 0 | 1) => heldAt(here, hand).seen.distanceTo(straight);
+    expect(gone(1)).toBeLessThan(1e-6);
+    here.tick(1.5, "W", "A");
+    expect(wheel(here).steer).toBe(30);
+    // To the left: its far left comes back toward the driver.
+    expect(gone(0)).toBeCloseTo(2 * (r / 1000) * Math.sin(Math.PI / 12), 3);
+    expect(heldAt(here, 0).seen.z).toBeGreaterThan(straight.z + 0.05);
+    expect(gone(1)).toBeLessThan(0.001);
+    here.redraw();
+    expect(gone(0)).toBeCloseTo(2 * (r / 1000) * Math.sin(Math.PI / 12), 3);
+    here.tick(1.5, "Space");
+    expect(gone(0)).toBeLessThan(0.001);
+    expect(here.play.holding()).toBe(held);
+  });
+
   it("stays at the wheel while others build, and still stops for a person in front of the forks", () => {
     const people: THREE.Vector3[] = [];
     const here = yard([], { drive: { ...WHEELS, grips: { left: side(-150), right: side(150) } }, people });

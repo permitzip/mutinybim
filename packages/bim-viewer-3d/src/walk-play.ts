@@ -682,8 +682,8 @@ export class WalkPlay implements SharedDriving {
     const next = stepDriveFollowers(drive, followers, values, move);
     if (!next || !rig.pose({ ...values, ...next })) return false;
     this.play.put(id, next);
-    // A cab can be on the piece that steers.
-    if (drive.seatBody !== undefined) driven.sit(rig);
+    // A hand can be on the wheel that steers, and a cab on the piece it steers.
+    driven.sit(rig);
     return true;
   }
 
