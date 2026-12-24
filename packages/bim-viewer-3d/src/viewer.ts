@@ -1538,6 +1538,7 @@ export class ModelViewer3D {
     const preview = this.positionPreview;
     const previousView = this.lastAuthored?.view;
     const travelGhostSelection = this.travelGhostSelection;
+    this.gameWalk?.modelChanging();
     this.clearTravelGhost();
     this.clearPositionPreview(false);
     this.walkUse?.setTargets([]);
@@ -1568,7 +1569,6 @@ export class ModelViewer3D {
       this.siteContextRenderer.sync(view);
     }
     this.surfaceDecalRenderer?.sync(siteOf(view).visualContext?.decals);
-    this.gameWalk?.invalidateColliders();
     this.renderDirty = true;
     this.nativeEntries = [];
     this.nativeEntriesByElement.clear();

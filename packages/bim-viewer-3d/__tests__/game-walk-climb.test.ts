@@ -141,6 +141,28 @@ describe("ladders", () => {
     } finally { walk.stop(); }
   });
 
+  it("lets go of one that is taken away, and holds on to one that stays", () => {
+    const scene = tower();
+    const { walk, run, foot } = rig(scene);
+    try {
+      press("KeyW");
+      run(1.8);
+      release("KeyW");
+      run(0.2);
+      expect(walk.isClimbing()).toBe(true);
+      const up = foot();
+      expect(up).toBeGreaterThan(0.5);
+      walk.modelChanging();
+      run(1);
+      expect(foot()).toBe(up);
+      walk.modelChanging();
+      scene.length = 0;
+      run(1.5);
+      expect(walk.isClimbing()).toBe(false);
+      expect(foot()).toBeCloseTo(0, 3);
+    } finally { walk.stop(); }
+  });
+
   it("goes up and down one the same way at any frame rate", () => {
     const trip = (fps: number) => {
       const { camera, walk, run, foot } = rig([...tower()]);

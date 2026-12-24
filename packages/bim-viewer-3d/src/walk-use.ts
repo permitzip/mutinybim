@@ -171,6 +171,7 @@ export class WalkUse {
     this.elapsed = 1;
     // Drawn again after an edit: what was open still is.
     if (targets.length > 0) for (const id of this.play.usedIds()) if (!this.play.atHome(id)) this.move(id, this.play.valuesOf(id));
+    this.hands.redrawn();
   }
 
   /** Everything stands where the model has it again, because its play started over: give the drawings back. */
