@@ -66,6 +66,7 @@ export * from "./kit-drafting";
 export * from "./kit-structural-drafting";
 export * from "./kit-workcells";
 export type { StraightSliderAttachment, SavedSliderStatus } from "@permitzip/bim-kernel";
+export { inTurns, type Steps } from "@permitzip/bim-lint";
 export * from "./kit-checks";
 export type { CompareRegistersSpec, RegisterCell, RegisterComparison, RegisterDifference, RegisterRow, RegisterSide } from "@permitzip/bim-kernel";
 export * from "./landed";
