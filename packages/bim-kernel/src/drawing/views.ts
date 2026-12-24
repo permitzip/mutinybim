@@ -131,7 +131,7 @@ import { renderFieldBlock } from "../blocks/render";
 import type { PartInstance } from "../types";
 import type { Ceiling } from "../ceilings/types";
 import { ceilingForm, ceilingGrid, ceilingHeightText, ceilingSlope, isOpenToStructure, TILE_2FT_MM, TILE_4FT_MM } from "../ceilings";
-import { openingSillMm } from "../hosting/rows";
+import { openingDirection, openingSillMm } from "../hosting/rows";
 
 /**
  * Drawing views and sheets from the model's view, sheet, viewport and drawing
@@ -1313,13 +1313,13 @@ function drawPlan(
         break;
       }
       case "opening": {
-        const half = el.width / 2;
         if (openingTagsShown && !taggedHere.has(el.id)) {
           const from = p.prims.length;
           textIn(p, el.position, el.mark, 2, "middle", tone);
           for (let i = from; i < p.prims.length; i++) openingMarks.push(i);
         }
-        lineIn(p, add(el.position, { x: -half, y: 0 }), add(el.position, { x: half, y: 0 }), "thin", tone);
+        const jamb = scale(openingDirection(el, model.elements), el.width / 2);
+        lineIn(p, sub(el.position, jamb), add(el.position, jamb), "thin", tone);
         break;
       }
       case "room": {
@@ -2899,15 +2899,16 @@ function drawCutShape(p: Painter, polyIn: readonly Vec2[], s: ElementSolid, tone
   if (outline) polygonIn(p, poly, display.pen(s.category, "cut", s.role === "architecture" ? "heavy" : "wide", s.owner), tone);
 }
 
-/** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). */
+/** Level datum lines across a section with Revit circular target heads in the right margin (supports per-view drag extensions). A level the view hides draws nothing. */
 function drawLevelLines(model: ModelState, view: ViewElement, p: Painter, floor: number): Primitive[] {
   const heads: Primitive[] = [];
   const startLen = p.prims.length;
   const units = unitSystemOf(model);
-  const levels = modelLevels(model).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
+  const all = modelLevels(model);
+  const levels = all.filter((l) => !hidden(model, view, l)).map((l) => ({ name: l.name, elevationMm: l.elevationMm }));
+  // The view's own floor stands in only where the model has no level for it, never for a level the view hides.
   const own = view.props?.level;
-  if (own && !levels.some((l) => Math.abs(l.elevationMm - floor) < 5)) levels.push({ name: own, elevationMm: floor });
-  if (levels.length === 0) levels.push({ name: own ?? "LEVEL", elevationMm: floor });
+  if (own ? !all.some((l) => Math.abs(l.elevationMm - floor) < 5) : all.length === 0) levels.push({ name: own ?? "LEVEL", elevationMm: floor });
   const leftExt = (view.props?.levelLeftExtMm ?? 0) * p.scale;
   const rightExt = (view.props?.levelRightExtMm ?? 0) * p.scale;
   const xL = p.min.x - leftExt;
