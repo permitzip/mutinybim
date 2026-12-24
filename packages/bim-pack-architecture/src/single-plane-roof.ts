@@ -12,6 +12,7 @@ export function singlePlaneRoof(elements: ModelState["elements"], el: BimElement
   if (!roof || !kindRowOf(el.kind)?.solid || !(roof.thicknessMm > 0) || roof.form === "gable" || roof.form === "hip") return null;
   // The tolerant renderer ignores unrecognised fields. A verifier must not flatten them.
   if ((roof.form === "shed" && !roof.slope?.rise) || (roof.form === "flat" && roof.slope?.rise)
+    || ("zones" in el && el.zones !== undefined)
     || ("form" in el && el.form !== undefined && !roof.form)
     || ("slope" in el && el.slope !== undefined && !roof.slope)
     || ("baseOffsetMm" in el && el.baseOffsetMm !== undefined && !Number.isFinite(el.baseOffsetMm))) return null;

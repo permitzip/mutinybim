@@ -78,6 +78,15 @@ describe("continuous surface split advisory", () => {
     expect(check(state, { partial: true })).toEqual([]);
   });
 
+  it("leaves roofs that fall in slope zones unchecked", () => {
+    // Two planes fall to one valley. Their matching outer edges are not one continuous plane.
+    const zoned = (id: string, x: number) => roof(id, x, 0, { values: { ...metal, ...Object.fromEntries([[0, 270], [1000, 90]].map(([y = 0, directionDeg], i) =>
+      [`architecture.slope_zone_${i + 1}`, JSON.stringify({ outline: [[x, y], [x + 3000, y], [x + 3000, y + 1000], [x, y + 1000]], rise: 0.02, directionDeg })])) } });
+    const state = model(zoned("a", 0), zoned("b", 3000));
+    expect(state.elements.a).toMatchObject({ zones: [{ rise: 0.02 }, { rise: 0.02 }] });
+    expect(check(state)).toEqual([]);
+  });
+
   it("keeps a verified interior opening but does not infer a seam through an ambiguous cut", () => {
     const state = model(roof("a", 0), roof("b", 3000));
     const opening = [{ x: 2000, y: 500 }, { x: 2500, y: 500 }, { x: 2500, y: 1500 }, { x: 2000, y: 1500 }];
