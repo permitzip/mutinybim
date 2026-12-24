@@ -71,6 +71,23 @@ export const SCRIPT_CHILD_BUNDLE = {
   supported: { "dynamic-import": false },
 } as const;
 
+/** One ASCII escape per UTF-16 unit. In a pattern `\°` means `°`, so a backslash already there starts the escape. */
+function escaped(text: string): string {
+  return text.replace(/(\\*)([^\0-\x7f])/g, (_all, slashes: string, c: string) => `${slashes.slice(slashes.length % 2)}\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/**
+ * The same program in ASCII. V8 keeps a program's text for as long as it runs,
+ * at two bytes a character if even one isn't Latin-1: a few hundred symbols in
+ * comments and patterns made the child's 23 MB of text take 47 MB of the
+ * 128 MB a discovery query gets. esbuild escapes strings but leaves comments,
+ * patterns and tagged templates. `String.raw` would keep an escape as typed,
+ * so there the character goes in as a value.
+ */
+export function asciiSource(code: string): string {
+  return escaped(code.replace(/String\.raw`(?:[^`\\]|\\[^])*`/g, (raw) => raw.replace(/\\*[^\0-\x7f]+/g, (text) => `\${${JSON.stringify(text)}}`)));
+}
+
 /**
  * Loads each listed module once, in a throwaway process (never the script
  * child), and checks its `addOnPack`: an add-on, not first-party, its id not
@@ -135,6 +152,7 @@ export async function buildScriptRunner(outDir: string, repoRoot = process.cwd()
     banner: { js: "(function(exports, require, module, __filename, __dirname) {" },
     footer: { js: "})" },
   });
+  writeFileSync(child + ".bundle", asciiSource(readFileSync(child + ".bundle", "utf8")));
   // Same flags and empty environment as a real run. Only the builder writes files.
   const { stdout: cache } = await promisify(execFile)(process.execPath, [...childNodeArgs(SCRIPT_RUNNER_CAPS, child), "--warm-cache"], {
     env: childEnv(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024,
