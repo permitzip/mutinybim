@@ -14,7 +14,7 @@ import { FragmentsModels, type FragmentsModel } from "@thatopen/fragments";
 import { asElementId, cameraPoseHeightMm, type BimElement, DEFAULT_SITE, elementEntries, elementsOfKind, isIdentityMaterialUvTransform, MATERIAL_ID_KEY, recordsOfKinds, partBaseMm, partClearances, partFloorMm, partSweep, placeClearance, resolveElementMaterialUvTransform, resolveElementPlanarReflection, siteOf, type Aabb3, type CameraPath, type CropBox3d, type CropFace, type Flythrough, type DisplayContext, type ElementId, type ModelState, type ParamValue, type PartInstance, type PartTypeElement, type PlacedClearance, type Point3, type RouteJoin, type SampledCameraPose, type StillRenderSpec, type View3dCamera, type ViewAtmosphere, findLevelByName, walkStart, normalizeLevelName, samePoint } from "@permitzip/bim-kernel";
 import { atmosphereStateFromView, atmosphereWithLook, viewAtmosphereFromState } from "./view-atmosphere-sync";
 import { reflectSkyLight } from "./ambient-reflection";
-import { moodLight } from "./walk-light";
+import { exposedBy, moodLight } from "./walk-light";
 import { WalkLighting, type WalkLightState } from "./walk-lighting";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
@@ -428,6 +428,7 @@ export class ModelViewer3D {
   private readonly orthoView: THREE.OrthographicCamera;
   private sunLight: THREE.DirectionalLight | null = null;
   private lightingController: SceneLightingController | null = null;
+  private exposed = 0;
   private readonly lightEmitterRoot = new THREE.Group();
   private readonly lightFocusScratch = new THREE.Vector3();
   private shadowsEnabled = true;
@@ -2390,6 +2391,7 @@ export class ModelViewer3D {
     if (wasRealistic !== nowRealistic && this.lastAuthored) {
       this.setAuthored(this.lastAuthored.accepted, this.lastAuthored.view);
     } else this.syncCropCaps();
+    this.syncExposure();
     this.syncRealisticPipeline();
   }
 
@@ -3662,6 +3664,16 @@ export class ModelViewer3D {
     this.renderDirty = true;
   }
 
+  /** A view's own exposure counts where the picture is meant to look real. A plain 3D view keeps its even light. */
+  private ownExposure(): number {
+    return this.gameWalkOn || this.visualStyle === "realistic" ? this.litBy().exposureOffset : 0;
+  }
+
+  /** After a change of what `ownExposure` goes by. */
+  private syncExposure(): void {
+    if (this.lightingController && this.ownExposure() !== this.exposed) this.applyCurrentAtmosphereLighting();
+  }
+
   private applyCurrentAtmosphereLighting() {
     if (!this.lightingController) return null;
     const lit = this.litBy();
@@ -3684,7 +3696,8 @@ export class ModelViewer3D {
         ).config
       : SCENE_LIGHTING_PRESETS[lit.preset];
 
-    const effectiveCfg = moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit);
+    this.exposed = this.ownExposure();
+    const effectiveCfg = exposedBy(moodLight(applyInteriorEnclosureLighting(baseCfg, this.lastCameraEnclosure), lit), this.exposed);
     const shadowsEnabled = lit.useSolarTime
       ? effectiveCfg.sunShadows
       : lit.preset !== "no_shadows";
@@ -4284,6 +4297,7 @@ export class ModelViewer3D {
     this.gameRun = null;
     this.marks.clear();
     this.walkLighting?.stop();
+    this.syncExposure();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.walkPlay.stop();
@@ -4352,6 +4366,7 @@ export class ModelViewer3D {
           for (const listener of this.gameFlightListeners) listener(active);
         },
       );
+      this.syncExposure();
       this.walkLighting?.start();
       this.renderDirty = true;
       for (const listener of this.gameWalkListeners) listener(true);
