@@ -78,15 +78,16 @@ import { matchCamera, orthoZoomFor, type Projection, type ViewCamera } from "./p
 import { makeCameraControls, pinOrbitPoint, zoomFloorFor, type PointZoomControls, type ZoomAnchorQuery } from "./navigation";
 import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
-import { WalkPlay } from "./walk-play";
+import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
-import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
+import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { RungHands } from "./walk-rungs";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { WalkCourseRun } from "./walk-course";
+import { WalkGameRun, type WalkGameControls, type WalkGameView } from "./walk-game";
 import { walkerAccent } from "./walk-colors";
 import { WalkMarks } from "./walk-marks";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
@@ -480,13 +481,13 @@ export class ModelViewer3D {
   private readonly useListeners = new Set<(event: UseEvent) => void>();
   private readonly walkDoorColliders = new THREE.Group();
   private courseRun: WalkCourseRun | null = null;
+  private gameRun: WalkGameRun | null = null;
 
   private pendingTeleport: { readonly eye: THREE.Vector3; readonly target: THREE.Vector3 } | null = null;
   private releaseGameWalkMode: (() => void) | null = null;
   private readonly gameFlightListeners = new Set<(active: boolean) => void>();
   private readonly gameWalkListeners = new Set<(active: boolean) => void>();
-  /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
-  private readonly walkPlay = new WalkPlay({
+  private readonly walkPlayHost: WalkPlayHost = {
     part: (id) => {
       const elements = this.lastAuthored?.view.elements;
       const part = elements?.[id];
@@ -533,7 +534,9 @@ export class ModelViewer3D {
       this.syncCropCaps();
       this.invalidateShadows();
     },
-  });
+  };
+  /** Doors, breakers, buttons and trampolines while walking (walk-play.ts). Session only: it never edits the model. */
+  private readonly walkPlay = new WalkPlay(this.walkPlayHost);
   /** Avatars drawn from the model's own part types (walk-avatars.ts). Session only: wearing one places nothing. */
   private readonly avatars = new WalkAvatars({
     definition: (id) => {
@@ -998,6 +1001,7 @@ export class ModelViewer3D {
       if (this.walkUse?.step(delta)) this.renderDirty = true;
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
+      if (this.gameRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
       if (this.marks.step(this.perspective)) this.renderDirty = true;
     } else {
@@ -1050,6 +1054,7 @@ export class ModelViewer3D {
     this.walkUse?.show(true);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
+    if (this.gameRun) this.gameRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
     let handled = false;
     if (realisticFrame && this.activeBackend && this.realisticStyle) {
@@ -1071,6 +1076,7 @@ export class ModelViewer3D {
     this.walkUse?.show(false);
     if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = false;
     if (this.courseRun) this.courseRun.group.visible = false;
+    if (this.gameRun) this.gameRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
     if (this.cropToolShown) {
       // The outline sits exactly on the clipping planes; draw it in its own pass with clipping off.
@@ -1643,6 +1649,7 @@ export class ModelViewer3D {
       this.setPositionPreview(preview.part.id, preview.pose);
     }
     if (this.gameWalkOn) this.walkPlay.redraw(this.gameWalk);
+    this.gameRun?.redraw();
     // Only the work that changed since the last draw lifts the cut. The whole model's box did, so any
     // edit (or a redraw for a selection) lifted the Top-down plan's cut above the roof, and the roof
     // covered the plan. The first draw changes nothing: the plan sets its own cut as it opens.
@@ -3841,18 +3848,20 @@ export class ModelViewer3D {
   startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
+    const { walkPlay } = this;
     const rungs = new RungHands();
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
       return !hit || id === t.id || (!!id && (!!t.owns?.(this.solidsById.get(id) ?? []) || this.rideOn(t.id, id) !== null));
     }, report, {
-      play: this.walkPlay.play,
-      facing: () => this.walkPlay.current(),
-      use: (delta) => this.walkPlay.use(this.gameWalk, this.perspective, delta),
+      get play() { return walkPlay.play; },
+      facing: () => this.gameRun?.facing() ?? (this.gameRun ? this.gameRun.prompted(this.walkPlay.current()) : this.walkPlay.current()),
+      use: (delta) => (delta ? null : this.gameRun?.use()) ?? this.walkPlay.use(this.gameWalk, this.perspective, delta),
       driving: () => this.walkPlay.driving(),
-      holding: () => this.walkPlay.holding() ?? rungs.holding(this.gameWalk.onRungs()),
-      driven: (id) => this.walkPlay.drove(id),
+      moved: (id) => this.walkPlay.drove(id) || (this.gameRun?.moved(id) ?? false),
+      locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
+      holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? rungs.holding(this.gameWalk.onRungs()),
       receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
     }, actorId);
     this.walkUse = use;
@@ -3988,6 +3997,44 @@ export class ModelViewer3D {
     };
   }
 
+  /** Offer the open view's game on this walk. `report` hears each play's progress, and null when it is left. */
+  startWalkGame(game: WalkGame, report: (view: WalkGameView | null) => void): WalkGameControls | undefined {
+    if (!this.gameWalkOn) return;
+    this.gameRun?.dispose();
+    const run = new WalkGameRun({
+      scene: this.scene,
+      drawing: this.walkPlayHost,
+      parts: this.walkPlay,
+      wardrobe: this.avatars.wardrobe,
+      elements: () => this.lastAuthored?.view.elements ?? {},
+      hear: (listener) => this.onWalkUse(listener),
+      resetParts: () => {
+        this.walkPlay.restart(this.gameWalk);
+        this.walkUse?.startOver();
+      },
+      stand: (feet, yaw) => this.gameWalk.standAt(feet, yaw),
+      dress: (typeId) => {
+        this.avatars.dress(typeId);
+        this.dressWalker();
+      },
+    }, game, report);
+    this.gameRun = run;
+    const redraw = <T extends unknown[]>(act: (...given: T) => void) => (...given: T) => {
+      if (this.gameRun !== run) return;
+      act(...given);
+      this.renderDirty = true;
+    };
+    return {
+      missing: run.missing(),
+      begin: redraw((role: string | null) => run.begin(role)),
+      end: redraw(() => run.end()),
+      dispose: redraw(() => {
+        run.dispose();
+        this.gameRun = null;
+      }),
+    };
+  }
+
   /** Attach a single live connection for the current first-person walk. */
   shareWalk(publish: (pose: WalkPose | null) => void, count: (n: number) => void) {
     this.endSharedWalk();
@@ -4044,11 +4091,16 @@ export class ModelViewer3D {
   /** Wear a part type (null: the default person) on this walk and the next. Others see it from the next moment; `preview` also stands it in front of the wearer for a few seconds, under this name. */
   wearAvatar(typeId: string | null, preview?: string): void {
     this.avatars.wear(typeId);
-    this.walkUse?.hands.wear(this.avatars.hands());
+    this.dressWalker();
     if (!this.gameWalkOn) return;
-    if (!this.walkEyesSet) this.avatars.fitEyes(this.gameWalk);
     if (preview !== undefined) this.avatars.tryOn(this.gameWalk, preview);
     this.renderDirty = true;
+  }
+
+  /** Show the walker what they now wear: their hands, and the height they see from. */
+  private dressWalker(): void {
+    this.walkUse?.hands.wear(this.avatars.hands());
+    if (this.gameWalkOn && !this.walkEyesSet) this.avatars.fitEyes(this.gameWalk);
   }
 
   updateWalker(connection: string, person: Walker | null) {
@@ -4083,6 +4135,8 @@ export class ModelViewer3D {
     this.courseRun?.dispose();
     this.courseRun = null;
     this.avatars.stop();
+    this.gameRun?.dispose();
+    this.gameRun = null;
     this.marks.clear();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;

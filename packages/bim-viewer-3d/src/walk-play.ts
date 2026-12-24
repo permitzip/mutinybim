@@ -85,7 +85,7 @@ export interface WalkPartUse {
   readonly state: number;
   /** What the walker's hand does. */
   readonly hold?: HandHold | null;
-  /** Getting on or off something they drive: seen in this walk alone. */
+  /** Getting on or off something they drive, or picking up something they carry: seen in this walk alone. */
   readonly local?: boolean;
 }
 
@@ -146,6 +146,25 @@ export interface WalkPlayHost {
   settled(): void;
 }
 
+/** Take a part's own bodies out of the scene for good. */
+export function dropMeshes(meshes: readonly THREE.Mesh[]): void {
+  for (const mesh of meshes) {
+    mesh.removeFromParent();
+    mesh.traverse((o) => {
+      if (isMesh(o) || isLineSegments(o)) o.geometry.dispose();
+    });
+  }
+}
+
+/** The part's own frame (millimetres, Z up) to the frame its meshes are in (metres, Y up), mounted. */
+export function mounted(part: PartInstance, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const [x, y, z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const).map((axis) => {
+    const [ax, ay, az] = mountPoint(part.mount, axis);
+    return new THREE.Vector3(ax, az, -ay).multiplyScalar(MM);
+  });
+  return x && y && z ? out.makeBasis(x, y, z) : out;
+}
+
 /** A box moved and turned by a matrix. three's own `OBB.applyMatrix4` leaves its middle unturned. */
 function turnedBox(box: THREE.Box3, by: THREE.Matrix4): OBB {
   const turned = new OBB().fromBox3(box).applyMatrix4(by);
@@ -183,12 +202,7 @@ class Rig {
       if (body) body.push(mesh);
       else this.bodies.set(solid.bodyId, [mesh]);
     }
-    // The part's own frame (millimetres, Z up) to the frame its meshes are in (metres, Y up), mounted.
-    const [x, y, z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as const).map((axis) => {
-      const [ax, ay, az] = mountPoint(part.mount, axis);
-      return new THREE.Vector3(ax, az, -ay).multiplyScalar(MM);
-    });
-    if (x && y && z) this.place.makeBasis(x, y, z);
+    mounted(part, this.place);
     this.unplace = this.place.clone().invert();
   }
 
@@ -367,12 +381,7 @@ class Rig {
   dispose(restoreStill: boolean): void {
     if (restoreStill) for (const back of this.restore ?? []) back();
     this.restore = null;
-    for (const mesh of this.meshes) {
-      mesh.removeFromParent();
-      mesh.traverse((o) => {
-        if (isMesh(o) || isLineSegments(o)) o.geometry.dispose();
-      });
-    }
+    dropMeshes(this.meshes);
   }
 }
 
@@ -386,6 +395,8 @@ class Rig {
  */
 export class WalkPlay implements SharedDriving {
   readonly root = new THREE.Group();
+  /** Whether this walker may use something by hand now. Null: always. */
+  allows: ((id: string, useId: string) => boolean) | null = null;
   play: PartPlay;
   private readonly rigs = new Map<string, Rig>();
   private readonly ray = new THREE.Raycaster();
@@ -446,7 +457,7 @@ export class WalkPlay implements SharedDriving {
     const prompt = this.prompt;
     if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
     const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
-    if (!prompt || !use || (delta && !use.level)) return null;
+    if (!prompt || !use || (delta && !use.level) || this.allows?.(prompt.partId, prompt.interactionId) === false) return null;
     const { level } = use;
     const at = this.play.valueOf(prompt.partId, use);
     const hold = (level ?? use.states) ? this.hold(prompt, use, at, delta || 1, camera.position) : null;
@@ -884,6 +895,20 @@ export class WalkPlay implements SharedDriving {
     for (const id of this.play.usedIds()) this.draw(id);
     walker.setMovers(this.movers());
     this.sinceAim = Infinity;
+  }
+
+  /** Put every part back and go on walking. */
+  restart(walker: GameWalkController): void {
+    const { ride } = this;
+    // What they drive goes back too, so they get off it first.
+    if (ride && !this.getOff(ride, walker)) {
+      walker.stepOff(ride.driven.middle(this.middle));
+      this.endRide(walker);
+    }
+    this.stop();
+    walker.setMovers([]);
+    walker.invalidateColliders();
+    this.host.settled();
   }
 
   stop(): void {

@@ -1,4 +1,4 @@
-# MutinyBIM pack contract, version 1.28.0
+# MutinyBIM pack contract, version 1.29.0
 
 **Internal, versioned, enforced. Not a public promise** until MutinyBIM is
 open-sourced (product decision, Oct 29 2026). Pack authors import `@permitzip/bim-pack`
@@ -65,6 +65,7 @@ Agent tool names can't hold dots: they are `<pack>_<verb>` (`struct_size_beam`).
 | `kernel.facet` | `FACET_POINT` | `FacetDef` | Its words may not repeat a built-in facet's. |
 | `kernel.symbol` | `SYMBOL_POINT` | `SymbolDef` | |
 | `kernel.component_form` | `COMPONENT_FORM_POINT` | `ComponentFormDef` (`id` of a symbol row, `options: ComponentOptionDef[]`, `size?(options, given)`, `draw(options, size)` → `{ prims, labels? }`) | 1.14.0: a parametric detail component. A placement stores only the options set (`ComponentPlacement.options`, at most 16; a length in mm), checked by `add_drawing_item` / `update_drawing_item` with a refusal in words. The symbol row stays its default form: a reader without the pack, or a form that throws, draws that row. Storing options needs the `drafting:component_options` protocol feature. |
+| `kernel.walk_word` | `WALK_WORD_POINT` | `WalkWordRow` (`id` as `<pack>.<name>`, `use` and one function: `when` → `happens(word, event, now)`, `if` → `holds(word, now, event)`, `do` → `does(word, now, event)` returning the kernel's own `WalkDo` actions, eight at most) | 1.29.0: a word for the rules of a walk game. A row reads what the play knows and answers with yes, no or actions a rule already has, so it can't reach the model or the scene. A function that throws counts as no. A reader without the pack keeps the word and never fires it. |
 | `kernel.agent_tool` | `AGENT_TOOL_POINT` | `AgentToolDescriptor` | Data only: name, title, description, JSON Schema input, `read` or `write`, and the kernel command or read it maps to. The host may expose it within its tool budget. |
 | `lint.rule` | `LINT_RULE_POINT` | `RuleDef` | `pack` must be the pack's id; pack rules run in the default and issue checks. An element rule's `reads` (element kinds) re-runs it on every element it lints when an edit changes one of those kinds. |
 | `calc.calc` | `CALC_POINT` | `RegisteredCalc` (build with `defineCalc`) | `domain` is open (use the pack id). A value's `unit` is a calc unit or any bim-units code (`lbf`, `cfs`); a unit neither knows fails the run in words. |
@@ -1241,6 +1242,9 @@ own words. Every name is trade-neutral.
   says which parts are put on an element, and a mover may call the optional `riders` in place of `take`
   to get what goes along piece by piece (`WalkRider`: `mesh`, `ride`). A readout's optional `key` says where the
   use key shows so it doesn't cover the value. `viewer.walk_mover` and `kernel.usable_source` stay v1.
+- 1.29.0 (Dec 24 2026), additive: `kernel.walk_word` (`WALK_WORD_POINT`) adds words to the rules of
+  a walk game: something to wait for, something that must hold, or something to do. A model that
+  uses one opens anywhere; without the add-on the rule stays quiet.
 - 1.28.0 (Dec 24 2026), **breaking for `viewer.walk_mover` only**, now version 2, because a mover says what
   a hand holds and not only where it goes. Gone: `WalkMover.reach`, `WalkMoverMotion.handle` and
   `WalkReadout.button`. In their place, `WalkMoverMotion.hold(eye, seconds)` gives the grip and the object
@@ -1264,6 +1268,7 @@ own words. Every name is trade-neutral.
 - 1.13.0: round 15.
 - 1.14.0: IFC occurrence subtypes and synthetic-object placement.
 - 1.18.0: joints and IFC pieces of an assembled part.
+- 1.29.0: an add-on's own words for the rules of a walk game.
 - 1.28.0: what a hand holds while people walk.
 - 1.27.1: parts that go along when something else moves.
 - 1.27.0: things people use in a walk, from any add-on.

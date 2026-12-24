@@ -45,6 +45,18 @@ function jamb(v: string, tag: string): Command[] {
     line(id("sill"), v, [-60, 200], [260, 200]),
     line(id("trim"), v, [200, 560], [260, 560]),
     line(id("rod"), v, [0, 640], [-40, 640], "thin"),
+    // Show the same frame and insulated glazing behind both sets of leaders.
+    // The head and sill flashings turn down and up respectively on the exterior and interior.
+    line(id("head-drip"), v, [-60, 1000], [-60, 975]),
+    line(id("sill-upstand"), v, [260, 200], [260, 230]),
+    line(id("head-exterior"), v, [40, 1000], [40, 940]),
+    line(id("head-interior"), v, [160, 1000], [160, 940]),
+    line(id("head-stop"), v, [40, 940], [160, 940]),
+    line(id("sill-exterior"), v, [40, 200], [40, 260]),
+    line(id("sill-interior"), v, [160, 200], [160, 260]),
+    line(id("sill-stop"), v, [40, 260], [160, 260]),
+    line(id("outer-pane"), v, [90, 260], [90, 940], "thin"),
+    line(id("inner-pane"), v, [110, 260], [110, 940], "thin"),
     // The heap: every note dropped at nearly the same spot, overlapping.
     routed(note("head"), v, [520, 760], "HEAD FLASHING, LAP OVER WRB", id("head"), "end", [260, 1000]),
     routed(note("sill"), v, [530, 730], "SILL PAN FLASHING, END DAMS", id("sill"), "end", [260, 200]),

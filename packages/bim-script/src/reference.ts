@@ -4968,6 +4968,311 @@ export interface StraightSliderAttachment {
   to: StraightSlider["to"];
   parked: string;
 }
+/** A saved game as data, every part and place by the game's own name for it. */
+export interface WalkGame {
+  readonly version: 1;
+  readonly title: string;
+  /** What each name stands for in this model. Null: still to be filled in. The rest of the game says nothing about the model. */
+  readonly bindings: {
+    readonly levels?: Readonly<Record<string, string | null>>;
+    readonly parts?: Readonly<Record<string, string | null>>;
+    readonly places?: Readonly<Record<string, { readonly level?: string; readonly part?: string; readonly x: number; readonly y: number; readonly z?: number; readonly radiusMm?: number; readonly sizeMm?: { readonly x: number; readonly y: number }; readonly turnDeg?: number } | null>>;
+    readonly aisles?: readonly { readonly level?: string; readonly part?: string; readonly points: readonly { readonly x: number; readonly y: number; readonly z?: number }[] }[];
+  };
+  readonly roles: readonly { readonly id: string; readonly name: string; readonly start: string }[];
+}
+/** A name in the game's \`parts\`, a placed part, or a placed element's id. */
+export type GamePart = string | PlacedPart;
+/** A place on a floor, and how much of it counts as there. */
+export interface GamePlace {
+  readonly x: Measure;
+  readonly y: Measure;
+  /** Above the floor. */
+  readonly z?: Measure;
+  /** Default: the game's level. */
+  readonly level?: string;
+  /** Measure from this part instead, turning with it. */
+  readonly part?: GamePart;
+  /** How near counts as there. Default 800 mm. */
+  readonly radius?: Measure;
+  /** A rectangle about the point instead of a circle. */
+  readonly size?: { readonly x: Measure; readonly y: Measure };
+  /** The way a person put here faces and a rectangle turns, counterclockwise from east. */
+  readonly turnDeg?: number;
+}
+/** A name in the game's \`places\`, or a place. */
+export type GameAt = string | GamePlace;
+/** An add-on's own kind, \`<pack>.<name>\`, with its own fields. */
+export interface GameAddedWord {
+  readonly kind: \`\${string}.\${string}\`;
+  readonly [field: string]: unknown;
+}
+/** What sets a rule off. A role left out: anyone. */
+export type GameWhen =
+  | { readonly kind: "begin" }
+  /** Someone used a part by hand. \`state\`: only when that left it there. */
+  | { readonly kind: "used"; readonly part: GamePart; readonly interaction?: string; readonly state?: string; readonly role?: string }
+  /** A part went to a state, whatever sent it there. */
+  | { readonly kind: "state"; readonly part: GamePart; readonly interaction: string; readonly state: string }
+  /** A dial (a thermostat, a dimmer) was turned to a value in the range, whatever turned it. */
+  | { readonly kind: "reading"; readonly part: GamePart; readonly interaction: string; readonly atLeast?: number; readonly atMost?: number }
+  | { readonly kind: "enter"; readonly place: GameAt; readonly role?: string }
+  | { readonly kind: "leave"; readonly place: GameAt; readonly role?: string }
+  /** This long after the start. \`every\`: and again each time that long has passed. */
+  | { readonly kind: "timer"; readonly seconds: number; readonly every?: boolean }
+  /** A counter came into the range. \`score\` is one. */
+  | { readonly kind: "counter"; readonly counter: string; readonly atLeast?: number; readonly atMost?: number }
+  | { readonly kind: "pick"; readonly part: GamePart; readonly role?: string }
+  | { readonly kind: "drop"; readonly part: GamePart; readonly role?: string; readonly place?: GameAt }
+  | { readonly kind: "done"; readonly objective: string }
+  | GameAddedWord;
+/** What must hold. \`not\` turns it round. A role left out: whoever set the rule off, or anyone when nobody did. */
+export type GameIf =
+  | { readonly kind: "counter"; readonly counter: string; readonly atLeast?: number; readonly atMost?: number; readonly not?: boolean }
+  | { readonly kind: "state"; readonly part: GamePart; readonly interaction: string; readonly state: string; readonly not?: boolean }
+  | { readonly kind: "reading"; readonly part: GamePart; readonly interaction: string; readonly atLeast?: number; readonly atMost?: number; readonly not?: boolean }
+  | { readonly kind: "holds"; readonly part: GamePart; readonly role?: string; readonly not?: boolean }
+  /** This role set the rule off. */
+  | { readonly kind: "role"; readonly role: string; readonly not?: boolean }
+  | { readonly kind: "inside"; readonly place: GameAt; readonly role?: string; readonly not?: boolean }
+  | { readonly kind: "done"; readonly objective: string; readonly not?: boolean }
+  | GameAddedWord;
+/** What happens. */
+export type GameDo =
+  /** Send a part to a state, or turn a dial \`to\` a value. Neither: on to its next. */
+  | { readonly kind: "set"; readonly part: GamePart; readonly interaction: string; readonly state?: string; readonly to?: number }
+  /** Add to a counter, or set it. \`score\` is one. */
+  | { readonly kind: "count"; readonly counter: string; readonly by?: number; readonly to?: number }
+  /** Words on the screen, or standing at a place. */
+  | { readonly kind: "say"; readonly text: string; readonly seconds?: number; readonly place?: GameAt }
+  /** chime, bell, click, buzzer, alarm, cheer, or the https address of a sound. */
+  | { readonly kind: "sound"; readonly sound: string; readonly place?: GameAt }
+  /** Put someone somewhere else at once. A role left out: whoever set the rule off. */
+  | { readonly kind: "move"; readonly place: GameAt; readonly role?: string }
+  /** End the game. Lost, unless \`won\`. */
+  | { readonly kind: "end"; readonly won?: boolean }
+  | GameAddedWord;
+/** What an NPC does with no objective to work on, one after another and then again: a way to move, or anything a rule can do. Not a part type's \`behaviors\` (PartBuilder.behavior): those say what the part itself is made for, in any walk. */
+export type GameActivity =
+  | { readonly kind: "patrol"; readonly places: readonly GameAt[] }
+  /** Without \`seconds\`, for good. \`near\`: default 1.5 m. */
+  | { readonly kind: "follow"; readonly role: string; readonly near?: Measure; readonly seconds?: number }
+  /** Walk ahead through someone's objectives, as far as the first they haven't done. */
+  | { readonly kind: "lead"; readonly role: string }
+  | { readonly kind: "wait"; readonly seconds: number }
+  /** Go to a part and use it by hand, as far as its locks allow. */
+  | { readonly kind: "use"; readonly part: GamePart; readonly interaction: string; readonly state?: string }
+  /** Go to an item and pick it up. */
+  | { readonly kind: "pick"; readonly part: GamePart }
+  /** Set down what they carry, here or at a place. */
+  | { readonly kind: "drop"; readonly place?: GameAt }
+  | GameDo;
+export interface GameRoleSpec {
+  /** What the rest of the game calls it: letters, digits, \`-\` and \`_\`. */
+  readonly id: string;
+  readonly name: string;
+  /** Where they begin. A person who takes the role is put there. */
+  readonly start: GameAt;
+  /** The part type they are drawn as: the id of one with an avatar, the model's own or a built-in. */
+  readonly avatar?: string;
+  /** How far its NPC walks in a second. Default 1.4 m. */
+  readonly speedPerSecond?: Measure;
+  /** Never played by a person. */
+  readonly npc?: boolean;
+  readonly does?: readonly GameActivity[];
+}
+export interface GameItemSpec {
+  readonly part: GamePart;
+  /** What people read. Default: the part's mark. */
+  readonly name?: string;
+  /** Where people stand to pick it up. Default: at the part. */
+  readonly at?: GameAt;
+}
+export interface GameStepSpec {
+  readonly id: string;
+  /** What to do, as the player reads it. */
+  readonly label: string;
+  readonly role: string;
+  readonly points?: number;
+  /** Objectives, any role's, to finish first. Each must be earlier in the list. */
+  readonly after?: readonly string[];
+  /** Done later than this after it opened, it counts as late. */
+  readonly withinSeconds?: number;
+  /** What being late costs. */
+  readonly latePoints?: number;
+}
+export type GameObjectiveSpec =
+  | (GameStepSpec & { readonly kind: "reach"; readonly at: GameAt })
+  | (GameStepSpec & {
+      readonly kind: "use";
+      readonly part: GamePart;
+      /** One of the part's interactions, by id. */
+      readonly interaction: string;
+      /** The state to leave it in, by name. Default: any use counts. */
+      readonly state?: string;
+      /** Where a person stands to use it. Default: at the part. */
+      readonly at?: GameAt;
+    })
+  | (GameStepSpec & {
+      readonly kind: "bring";
+      /** One of the game's items. */
+      readonly part: GamePart;
+      readonly at: GameAt;
+      /** Set down this far above the floor there. */
+      readonly height?: Measure;
+    })
+  | (GameStepSpec & { readonly kind: "stay"; readonly at: GameAt; readonly seconds: number })
+  /** Done when one of these happens and all of \`if\` hold. Only a person can do it. */
+  | (GameStepSpec & { readonly kind: "event"; readonly when: GameWhen | readonly GameWhen[]; readonly if?: readonly GameIf[]; readonly at?: GameAt });
+/** Costs points each time it happens. What an NPC does never counts. */
+export interface GamePenaltySpec {
+  readonly id: string;
+  readonly label: string;
+  readonly points: number;
+  readonly role?: string;
+  readonly when: GameWhen | readonly GameWhen[];
+  readonly if?: readonly GameIf[];
+}
+/** A part that can be used by hand only while all of \`if\` hold. Rules still move it. */
+export interface GameLockSpec {
+  readonly part: GamePart;
+  /** Default: anything the part does. */
+  readonly interaction?: string;
+  readonly if: readonly GameIf[];
+  /** What someone it refuses reads. Default: Locked. */
+  readonly say?: string;
+}
+export interface GameCounterSpec {
+  readonly id: string;
+  /** Shown while playing. Default: kept quiet. */
+  readonly label?: string;
+  readonly start?: number;
+}
+/** When any of \`when\` happens and all of \`if\` hold, do each of \`do\` in order. */
+export interface GameRuleSpec {
+  /** Default: rule-1, rule-2, … */
+  readonly id?: string;
+  readonly when: GameWhen | readonly GameWhen[];
+  readonly if?: readonly GameIf[];
+  readonly do: GameDo | readonly GameDo[];
+  /** Wait this long first. \`if\` is read when the wait is over. */
+  readonly afterSeconds?: number;
+  /** Only this many times in a play. */
+  readonly times?: number;
+}
+export interface GameSpec {
+  /** The 3D view that holds the game. Saving to a view that exists replaces its game and keeps its camera. */
+  readonly id?: string;
+  /** The view's name. */
+  readonly name: string;
+  /** What players read. Default: the view's name. */
+  readonly title?: string;
+  readonly intro?: string;
+  /** The level places are on when they don't say. */
+  readonly level: string;
+  /** Names for parts, to use anywhere the game says a part, and to fill in again in another project. */
+  readonly parts?: Readonly<Record<string, string | PlacedPart>>;
+  /** Names for places. */
+  readonly places?: Readonly<Record<string, GamePlace>>;
+  readonly timeLimitSeconds?: number;
+  /** Each role's objectives open one at a time, in list order. */
+  readonly ordered?: boolean;
+  /** Added for every whole second left on the clock when it is won. */
+  readonly pointsPerSecondLeft?: number;
+  readonly counters?: readonly GameCounterSpec[];
+  readonly roles: readonly GameRoleSpec[];
+  readonly items?: readonly GameItemSpec[];
+  /** When all are done the game is won. */
+  readonly objectives?: readonly GameObjectiveSpec[];
+  readonly penalties?: readonly GamePenaltySpec[];
+  readonly locks?: readonly GameLockSpec[];
+  readonly rules?: readonly GameRuleSpec[];
+  /** Lines NPCs walk along, joined where they meet or cross. Default: straight from place to place, through anything between. */
+  readonly aisles?: readonly (readonly GamePlace[])[];
+}
+/** \`games.reuse\`: a game from anywhere, with its names filled in for this model. */
+export interface GameReuseSpec {
+  readonly id?: string;
+  readonly name: string;
+  /** What \`games.data\` returned. */
+  readonly game: WalkGame;
+  /** A level for each of the game's level names. */
+  readonly levels?: Readonly<Record<string, string>>;
+  readonly parts?: Readonly<Record<string, string | PlacedPart>>;
+  readonly places?: Readonly<Record<string, GamePlace>>;
+}
+export interface GameInfo {
+  /** The 3D view's id. */
+  readonly id: string;
+  readonly name: string;
+  readonly title: string;
+  readonly timeLimitSeconds?: number;
+  readonly roles: readonly { readonly id: string; readonly name: string }[];
+  readonly objectives: readonly { readonly id: string; readonly label: string; readonly role: string; readonly kind: string }[];
+  readonly rules: readonly string[];
+  /** The game's names with nothing behind them, in this model or in what the script reads. What needs them never happens. */
+  readonly missing: readonly string[];
+}
+export interface WalkGameObjectiveStatus {
+  readonly id: string;
+  readonly role: string;
+  readonly label: string;
+  /** waiting: something before it isn't done. */
+  readonly state: "waiting" | "open" | "done";
+  readonly late: boolean;
+  /** How much of a \`stay\` is done, 0 to 1. */
+  readonly progress: number;
+  readonly openedAtSeconds: number | null;
+  readonly doneAtSeconds: number | null;
+  /** Why it can't be done as things stand, in words: a door that has no such state, a lock, a name with nothing behind it. */
+  readonly stuck?: string;
+}
+export interface WalkGameRoleReport {
+  readonly id: string;
+  readonly name: string;
+  readonly npc: boolean;
+  readonly walkedMm: number;
+  readonly walkingSeconds: number;
+  /** Time spent in a \`stay\`. */
+  readonly workingSeconds: number;
+  /** Time with no objective open. */
+  readonly waitingSeconds: number;
+  readonly done: number;
+  readonly objectives: number;
+}
+export interface WalkGameStatus {
+  readonly title: string;
+  readonly phase: "playing" | "complete" | "lost" | "time_up";
+  readonly score: number;
+  readonly elapsedSeconds: number;
+  /** Null without a time limit. */
+  readonly secondsLeft: number | null;
+  readonly objectives: readonly WalkGameObjectiveStatus[];
+  readonly roles: readonly WalkGameRoleReport[];
+  readonly penalties: readonly { readonly id: string; readonly label: string; readonly points: number; readonly times: number }[];
+  /** What each person carries, by role. */
+  readonly carrying: Readonly<Record<string, string>>;
+  readonly counters: readonly { readonly id: string; readonly label?: string; readonly value: number }[];
+  /** stopped: it kept setting itself off, so it was switched off for the rest of the play. */
+  readonly rules: readonly { readonly id: string; readonly fired: number; readonly stopped: boolean }[];
+  /** The game's names with nothing behind them in this model. */
+  readonly missing: readonly string[];
+}
+interface WalkGamePoint { readonly x: number; readonly y: number; readonly z: number }
+export type WalkGameLogEntry = { readonly atSeconds: number } & (
+  | { readonly type: "state"; readonly partId: string; readonly interaction: string; readonly state: string }
+  | { readonly type: "pick"; readonly role: string; readonly partId: string }
+  | { readonly type: "drop"; readonly role: string; readonly partId: string; readonly at: WalkGamePoint }
+  | { readonly type: "done"; readonly role: string; readonly objectiveId: string; readonly points: number; readonly late: boolean }
+  | { readonly type: "penalty"; readonly role: string | null; readonly penaltyId: string; readonly points: number }
+  | { readonly type: "say"; readonly text: string; readonly seconds: number; readonly at?: WalkGamePoint; readonly role?: string }
+  | { readonly type: "sound"; readonly sound: string; readonly at?: WalkGamePoint }
+  | { readonly type: "move"; readonly role: string; readonly at: WalkGamePoint; readonly turnDeg?: number }
+  | { readonly type: "finished"; readonly phase: "complete" | "lost" | "time_up" });
+export interface WalkGameSimulation extends WalkGameStatus {
+  /** What happened, in order. The first 500. */
+  readonly log: readonly WalkGameLogEntry[];
+}
 export interface SliderPlacement { readonly position: { readonly x: number; readonly y: number }; readonly offsetMm: number; readonly rotationDeg: number; }
 export type SavedSliderProblem = SliderProblem | { readonly reason: "invalid-attachment" | "cyclic-relation" | "nested-relation" | "occupied-parent-frame"; readonly partId: string };
 export type SavedSliderStatus =

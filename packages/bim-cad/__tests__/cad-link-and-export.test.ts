@@ -541,6 +541,14 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
         offCampus.push(wall.id);
       }
     }
+    // G-443's walk game is played in a shell north of the plan.
+    const gameWalls = Object.values(showcase.elements).filter((el) => el.kind === "wall" && el.groupId === "group-g443-walk-game");
+    expect(gameWalls).toHaveLength(1);
+    for (const wall of gameWalls) {
+      if (wall.kind !== "wall") throw new Error("Missing G-443 wall");
+      expect(Math.min(wall.start.y, wall.end.y) - wall.thickness / 2).toBeGreaterThan(extents.max.y + searchRadiusMm);
+      offCampus.push(wall.id);
+    }
     // G-912's imported IFC partition is west of the plan. Verify the full
     // wall clears the search area before expecting this exact ID to miss.
     const partition = showcase.elements["imp.showcase-ifc.2kEpT0dQX3x8vUa1Lr5wQe"];
