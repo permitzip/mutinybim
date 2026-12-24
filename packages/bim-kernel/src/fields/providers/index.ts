@@ -78,6 +78,11 @@ export function fieldProviderRegistryBuilder(opts: RegistryOptions = { units: BI
   return b;
 }
 
+/** The `use.*` settings on parts and on the classes add-ons let people use. Add them after every class: an add-on names its own. */
+export function addUseFields(b: RegistryBuilder, set: PackSet): void {
+  b.addProvider(useFieldProvider([...PART_CLASSES, ...set.items(USABLE_SOURCE_POINT).flatMap((row) => row.classes ?? [])]));
+}
+
 /**
  * The kernel registry with every field provider of the set in force, unit-checked, plus that
  * set's classes and parameters (what `withPackParameters` joins). Built once per set, in one
@@ -88,8 +93,7 @@ export function fieldProviderRegistry(): Registry {
   return set.memo("kernel.field_provider#registry", () => {
     const b = fieldProviderRegistryBuilder();
     addPackClassesAndParameters(b, builtinRegistry(), set);
-    // After every class is in: an add-on names its own classes here.
-    b.addProvider(useFieldProvider([...PART_CLASSES, ...set.items(USABLE_SOURCE_POINT).flatMap((row) => row.classes ?? [])]));
+    addUseFields(b, set);
     return b.build();
   });
 }

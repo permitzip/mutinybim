@@ -1914,6 +1914,22 @@ describe("createShowcaseDemoModel", () => {
         expect(plainSvg).toContain("A-151");
         expect(plainSvg).toContain("M-152");
       }
+      if (sh.number === "G-026") {
+        const plainSvg = svg.replace(/\u00a0/g, " ");
+        for (const text of [
+          "SPECIFICATION REFERENCE CENSUS",
+          "087100",
+          "099100",
+          "section:0:code",
+          "missing",
+          "not_assessed",
+          "R1 (stale)",
+          "R2 (partial)",
+          "(complete)",
+        ]) {
+          expect(plainSvg).toContain(text);
+        }
+      }
       if (sh.number === "G-710") {
         const plainSvg = svg.replace(/\u00a0/g, " ");
         expect(plainSvg).toContain("survey: read-only");
