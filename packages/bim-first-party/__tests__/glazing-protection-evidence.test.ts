@@ -158,6 +158,7 @@ function addPartRecord(
   xMm: number,
   yMm: number,
   opts: {
+    readonly levelId?: string;
     readonly typeId?: string;
     readonly offsetMm?: number;
     readonly recordKind?: string | null;
@@ -187,7 +188,7 @@ function addPartRecord(
         typeId === HEAD_TYPE_ID ? "authored-point" : "marker",
         typeId === HEAD_TYPE_ID ? "synthetic.glazing-evidence-head" : "synthetic.glazing-evidence-marker",
       ),
-    levelId: "L1",
+    levelId: opts.levelId ?? "L1",
     discipline: "fire_sprinkler",
     position: { x: xMm, y: yMm },
     offsetMm: opts.offsetMm ?? HEAD_OFFSET_MM,
@@ -306,7 +307,7 @@ function assessGlazingEvidence(
   // parts carrying matching metadata never qualify as head evidence.
   const candidates = Object.values(model.elements)
     .filter((el) => {
-      if (el.kind !== "part" || el.typeId !== HEAD_TYPE_ID) return false;
+      if (el.kind !== "part" || el.typeId !== HEAD_TYPE_ID || el.levelId !== levelId) return false;
       const linked = nonEmpty(el.values.synthetic_glazing_id);
       return linked === null || linked === glazingId;
     })
@@ -469,6 +470,19 @@ describe("#2399 synthetic glazing-protection evidence completeness", () => {
       { side: "east", acceptedPointIds: ["head-e-1", "head-e-2"], wrongSidePointIds: [], offFacePointIds: [], offSegmentPointIds: [], uncoveredGapsMm: [], missingFields: [] },
       { side: "west", acceptedPointIds: ["head-w-1", "head-w-2"], wrongSidePointIds: [], offFacePointIds: [], offSegmentPointIds: [], uncoveredGapsMm: [], missingFields: [] },
     ]);
+  });
+
+  it("does not count matching head positions on another level", () => {
+    const m = baseFixture();
+    addWindowPipe(m, "win-pipe-w", -250);
+    addWindowPipe(m, "win-pipe-e", 250);
+    for (const x of [-250, 250]) for (const y of [1000, 3000]) {
+      addPartRecord(m, `other-${x}-${y}`, x, y, { levelId: "L2" });
+    }
+    expect(validateModel(m.head)).toEqual([]);
+    const report = assessGlazingEvidence(m.head, GLAZING_ID, SYNTHETIC_REQUIREMENT);
+    expect(report).toMatchObject({ status: "Not assessed", acceptedPoints: [] });
+    expect(report.missingFields).toContain("authored_head_points");
   });
 
   it("identifies a missing point and responds to the supplied fixture interval", () => {
