@@ -1354,6 +1354,7 @@ describe("createShowcaseDemoModel", () => {
       "P-112",
       "P-113",
       "P-114",
+      "P-116",
       "P-501",
       "Q-001",
       "Q-005",
@@ -1835,6 +1836,10 @@ describe("createShowcaseDemoModel", () => {
         expect(labels.filter((label) => label === `20'-0"`)).toHaveLength(2);
         expect(labels).toEqual(expect.arrayContaining(["MV-C1", "MV-C2", "MV-C3", "MV-C4", "GRAND TOTAL", `40'-0"`]));
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s532-basis")).toBe(true);
+      } else if (sh.number === "P-116") {
+        // Three short mains and their note: a sparse sheet on purpose.
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-p116-open-ends")).toBe(true);
+        expect(scene.primitives.length).toBeGreaterThan(50);
       } else if (sh.number === "A-204") {
         // Four walls in plan, what stands in them, and what the check says.
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
