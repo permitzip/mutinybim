@@ -28,7 +28,7 @@ function libraryHosting(typeId: string, definition: PartTypeDefinition): PartHos
  * saved as it is.
  *
  * Something that draws, shapes or moves a saved model reads the saved copy instead (`wallRecessOf`, the kernel's own moves,
- * a circuit's home run), so that a library update never changes an old model by itself.
+ * an add-on's drawn annotation), so that a library update never changes an old model by itself.
  */
 export function partHosting(typeId: string, definition: PartTypeDefinition): PartHosting | undefined {
   const stated = knownHostingMode(definition.hosting);
