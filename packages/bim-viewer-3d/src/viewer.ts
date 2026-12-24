@@ -2733,7 +2733,7 @@ export class ModelViewer3D {
   private shadeAllInstances(shaded: boolean): void {
     this.instancesShaded = shaded;
     for (const { object, solids, breadths } of this.nativeEntries) {
-      if (object instanceof THREE.InstancedMesh) shadeInstances(object, breadths ?? [], shaded && castsShadow(solids[0]?.group), shaded);
+      if (isInstancedMesh(object)) shadeInstances(object, breadths ?? [], shaded && castsShadow(solids[0]?.group), shaded);
     }
     this.invalidateShadows();
   }
