@@ -33,6 +33,8 @@ const SIMULATED_STEP_SECONDS = 0.1;
 const MAX_LOG = 500;
 /** Seconds too short to walk or wait in, left by adding decimals up. */
 const NO_TIME = 1e-9;
+/** Closer than this is there. Any more takes longer than `NO_TIME`, at any speed someone walks. */
+const SLIVER_MM = 1e-3;
 /** An NPC is told of again once it is this far from where the last word on it puts it, or turned this much. */
 const ASTRAY_MM = 250;
 const TURNED_DEG = 20;
@@ -1548,8 +1550,8 @@ export class WalkGamePlay {
       doing.route = this.route(from, target, short);
       doing.next = 0;
     }
-    // A route often begins where they stand. That is no reason to call it walked.
-    while (doing.next < doing.route.length && walkDistanceMm(from, doing.route[doing.next] ?? from) === 0) doing.next++;
+    // A route often begins where they stand, and rounding can leave a sliver before a corner. Neither is a step, nor the end of the walk.
+    while (doing.next < doing.route.length && walkDistanceMm(from, doing.route[doing.next] ?? from) <= SLIVER_MM) doing.next++;
     const to = doing.route[doing.next];
     if (to) return this.stride(role, from, to, left, () => doing.next++);
     doing.route = null;
