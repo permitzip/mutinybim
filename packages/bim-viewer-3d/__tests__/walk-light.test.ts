@@ -83,6 +83,15 @@ describe("mood", () => {
     expect(touched(1000)).toBeLessThanOrEqual(touched(100) + FLICKER_GROUPS);
   });
 
+  it("overrides spot shadows only when the play asks", () => {
+    const own = { ...DEFAULT_ATMOSPHERE_STATE, interiorSpotShadows: true };
+    const off = atmosphereWithLook(own, { interiorSpotShadows: false });
+    expect(off.interiorSpotShadows).toBe(false);
+    expect(atmosphereWithLook(off, { darkness: 1 }).interiorSpotShadows).toBe(false);
+    expect(atmosphereWithLook(off, { interiorSpotShadows: true }).interiorSpotShadows).toBe(true);
+    expect(own.interiorSpotShadows).toBe(true);
+  });
+
   it("lays a play's look over the view's and keeps the rest", () => {
     const own = { ...DEFAULT_ATMOSPHERE_STATE, preset: "evening" as const, emitterDimmer: 0.5, fog: { visibilityMm: 9000, color: "#445566" } };
     const lit = atmosphereWithLook(own, { darkness: 0.8, fog: { visibilityMm: 3000 } });
@@ -126,6 +135,24 @@ describe("flashes", () => {
       expect(most).toBeLessThanOrEqual(3);
     });
   }
+
+  it("does not resume an unfinished dip in the next steady walk", () => {
+    const dips: number[] = [];
+    const lighting = new WalkLighting(new THREE.Scene(), {
+      mood: () => ({ flicker: 1, flashlight: null }),
+      relight: () => {},
+      lamps: (levels) => { if (levels.some((l) => l < 1)) dips.push(Math.min(...levels)); },
+    });
+    lighting.start();
+    for (let i = 0; i < 120 && !dips.length; i++) lighting.step(1 / 60);
+    expect(dips).toHaveLength(1);
+    lighting.stop();
+    lighting.setSteady(true);
+    lighting.start();
+    for (let i = 0; i < 60; i++) lighting.step(1 / 60);
+    expect(dips).toHaveLength(1);
+    lighting.dispose();
+  });
 
   it("stop for a gentle game, where the light still changes, once a second", () => {
     const looks: unknown[] = [];

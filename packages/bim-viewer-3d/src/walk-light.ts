@@ -61,6 +61,13 @@ export class LightBeat {
   private since = LIGHT_BEAT_S;
   private seed = 1;
 
+  /** End a walk at full light without shortening the interval between changes. */
+  resetLamps(): void {
+    this.levels.fill(1);
+    this.from.fill(1);
+    this.to.fill(1);
+  }
+
   /**
    * Move on by `dt` seconds. `flicker`: how far lamps dip, 0 to hold them
    * steady. `waiting`: a change of the light is asked for; `change` says it may

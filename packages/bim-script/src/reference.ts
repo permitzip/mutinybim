@@ -9667,6 +9667,13 @@ export interface ViewAtmosphere {
   readonly emitterDimmer?: number; readonly emitterColorTempK?: number | null;
   readonly interiorSpotShadows?: boolean;
   readonly siteContext?: ViewSiteContextVisibility;
+  readonly darkness?: number;
+  readonly fog?: { readonly visibilityMm: number; readonly color?: string } | null;
+  readonly flicker?: number;
+  readonly flashlight?: {
+    readonly on?: boolean; readonly beamDeg?: number; readonly reachMm?: number;
+    readonly brightness?: number; readonly color?: string;
+  } | null;
 }
 export interface RenderingRealisticViewSpec {
   readonly id?: string; readonly name: string;

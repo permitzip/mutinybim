@@ -64,7 +64,7 @@ export class WalkLighting {
     if (typeof window !== "undefined") window.removeEventListener("keydown", this.key);
     this.wantsLook = null;
     this.wantsLight = null;
-    this.beat.levels.fill(1);
+    this.beat.resetLamps();
     this.host.lamps(this.beat.levels);
     this.host.relight(null);
     this.follow();
