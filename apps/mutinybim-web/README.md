@@ -200,6 +200,10 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_SCRIPT_URL` | none (scripts run in this machine's box) | A [script machine](#script-machine) for sealed scripts, such as `http://mutinybim-scripts.flycast`. Used only with `MUTINYBIM_WEB_SCRIPTS=sealed`. |
 | `MUTINYBIM_WEB_SCRIPT_SECRET` | none | The secret this app and its script machine share: 32+ random characters, set as a secret on both. With only one of the two set, every script is refused in words that say which is missing; the server still starts. |
 | `MUTINYBIM_WEB_SCRIPT_FALLBACK` | `refuse` | `local` runs the script in this machine's box when the script machine can't be reached; `refuse` says so in words instead. |
+| `MUTINYBIM_WEB_MEETING_VOICE` | `on` | `off` removes voice from [meetings](#meetings). Everything else in them stays. |
+| `MUTINYBIM_WEB_ICE_SERVERS` | `[]` | JSON list of STUN servers that help [meeting](#meetings) browsers find each other. |
+| `MUTINYBIM_WEB_TURN_URLS`, `MUTINYBIM_WEB_TURN_SHARED_SECRET` | none | Your own coturn relay for [meetings](#meetings): its addresses, comma separated, and its `static-auth-secret` (a secret). |
+| `MUTINYBIM_WEB_CF_TURN_API_ORIGIN`, `MUTINYBIM_WEB_CF_TURN_KEY_ID`, `MUTINYBIM_WEB_CF_TURN_API_TOKEN`, `MUTINYBIM_WEB_CF_TURN_TTL_SECONDS` | none | Cloudflare Realtime TURN for [meetings](#meetings) instead of your own relay. The token is a secret. The last one defaults to 7,200 seconds, which is also the most. |
 | `MUTINYBIM_BUILD` | none | The commit the image was built from (a Docker build argument). The app and its render and script machines refuse to work across different builds. |
 
 ### Supabase Auth & Google sign-in
@@ -562,6 +566,18 @@ Acceptance uses one of their model slots. If their account is full, they
 can free a slot and accept the same offer before it expires. The model ID,
 history and other people's shares stay with the model. Removing the
 recipient's share ends the offer.
+
+## Meetings
+
+**Meet** in a project starts a meeting there, or joins the one that is on, and puts you in Walk with everyone else. `/meet` lists the projects you can open, with live meetings first. **Copy link** in the meeting gives the project's own address with `meet=1`, which joins on open.
+
+- **Who can come in.** Whoever can open the model, checked by the same sign-in and access rules. The link grants nothing: someone without access gets the usual page saying so. A view-only person can join. Taking someone's access away closes their connection, which takes them out of the meeting.
+- **Who hosts.** The person who started it. If they leave, whoever has been in longest hosts until they come back. The host can mute someone, take someone out until the meeting ends, bring everyone to where they stand, and end it. The model's owner can also end it.
+- **What is kept.** Nothing. The people list, chat and hosting live in memory with the open model and are gone when the last person leaves. Voice and chat are never recorded, and a late arrival sees no earlier chat.
+- **How voice travels.** Voice goes straight between browsers (WebRTC), so a meeting holds eight people. Browsers in a call can see each other's network addresses. Chat and connection details pass through this server.
+- **How voice is protected.** Every audio frame is encrypted with a key this server gives only to the people in the meeting, and changes when someone leaves ([details and limits](../../docs/CRYPTOGRAPHY.md#exception-project-meeting-voice)). It needs a browser that supports this (Chrome or Edge 141, Firefox 117, Safari 15.4 or newer) and HTTPS. In others there is no voice, and everything else works. `MUTINYBIM_WEB_MEETING_VOICE=off` turns voice off for everyone.
+
+Browsers on the same network, or on open ones, connect with nothing set. Some offices and phone networks block direct calls. Set a relay (TURN) for those, with one of the two groups in [Settings](#settings). `POST /api/models/<id>/meeting/ice` gives a signed-in person with access to that model relay access that lasts at most two hours, and at most 20 times in ten minutes. The permanent secret stays on the server. If a setting is wrong the app still starts, the log says which one, and meetings go on without a relay. The [standalone meeting room](../mutiny-meetings/README.md#configure-connections) reads the same settings under `MEETINGS_`, and its guide shows how to get each one.
 
 ## Stored files
 

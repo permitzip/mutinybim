@@ -44,6 +44,7 @@ import {
   type PartConnector,
   AVATAR_BEHAVIOR,
   DRIVE_BEHAVIOR,
+  RIDES_BEHAVIOR,
   type PartBehavior,
   type ModelState,
   type PartDrive,
@@ -55,6 +56,7 @@ import {
   type InteractionState,
   type InteractionTrigger,
   type PartInteraction,
+  type PartRide,
   type AvatarMotionKind,
   type PartAvatar,
   type PartPosition,
@@ -1098,8 +1100,10 @@ export interface PartInteractionSpec {
 export interface PartDriveSpec {
   /** What they get on, as the prompt names it: "Forklift". */
   readonly name: string;
-  /** The top of the seat, in the part's own frame. */
-  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length };
+  /** The top of the seat, in the part's own frame as drawn (every joint at 0). `body` is the moving body it is on, by id: the driver goes up with a platform and round with a cab. */
+  readonly seat: { readonly x?: Length; readonly y?: Length; readonly z: Length; readonly body?: string };
+  /** They stand to drive it, and `seat` is where their feet are. Default: they sit. */
+  readonly standing?: boolean;
   /** Which way is forward, degrees counterclockwise from the part's x axis. Default 90, along its y axis. */
   readonly forwardDeg?: number;
   /** How far it goes in a second at full speed. */
@@ -1123,6 +1127,10 @@ export interface PartDriveSpec {
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
   }[];
+  /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. The driver sees exactly the ground covered; anyone watching sees an estimate, worked out from where the part was and is. */
+  readonly rolled?: string;
+  /** An angle parameter it sets to how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
+  readonly steered?: string;
 }
 
 function fixedMm(value: Length, what: string): number {
@@ -1178,6 +1186,7 @@ export class PartBuilder {
   private readonly positions: PartPosition[] = [];
   private interactions: PartInteraction[] | undefined;
   private readonly behaviors = new Map<string, PartBehavior>();
+  private readonly rideLines: PartRide[] = [];
   private readonly datumFrames: NonNullable<PartTypeDefinition["datumFrames"]> = [];
   private envelope: { readonly length: Dim; readonly width: Dim; readonly height: Dim; readonly x: Dim; readonly y: Dim; readonly base: Dim } | null = null;
   private counter = 0;
@@ -1222,6 +1231,17 @@ export class PartBuilder {
   }
 
   /**
+   * How the part goes along when what it is put on moves in a walk: a hinge
+   * up with its door, a track not. Call it once for each body or drawn
+   * feature that needs saying, and once with no `body` for all the rest.
+   * What nobody says is told from where it sits.
+   */
+  rides(spec: PartRide): this {
+    this.rideLines.push(spec);
+    return this.behavior({ kind: RIDES_BEHAVIOR.kind, bodies: [...this.rideLines] });
+  }
+
+  /**
    * A person can get on and drive the part while walking through the model:
    * E gets on and off, W A S D drives, Space brakes, and `controls` move its
    * joints with other keys. It needs a `mechanism`. Each body meets the
@@ -1233,6 +1253,7 @@ export class PartBuilder {
     const drive: PartDrive = {
       ...stored,
       seat: { x: fixedMm(seat.x ?? 0, "Seat x"), y: fixedMm(seat.y ?? 0, "Seat y"), z: fixedMm(seat.z, "Seat height") },
+      ...(seat.body !== undefined ? { seatBody: seat.body } : {}),
       topSpeedMmPerSec: fixedMm(topSpeed, "Top speed"),
       accelerationMmPerSec2: fixedMm(acceleration, "Acceleration"),
       ...(controls ? {

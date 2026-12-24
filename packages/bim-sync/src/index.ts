@@ -15,6 +15,7 @@ export * from "./authorization";
 export * from "./session-meter";
 export * from "./sync-url";
 export * from "./note-locks";
+export * from "./meetings";
 export * from "./schedules";
 export * from "./branches";
 export * from "./merge";
