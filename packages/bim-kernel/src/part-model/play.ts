@@ -1,6 +1,7 @@
 import { modelShapeParams, paramValue, type PartTypeDefinition } from "../parts";
 import type { ParamValue } from "../types";
 import type { Usable } from "../use/usable";
+import { partPoser } from "./engine";
 import { DEFAULT_INTERACTION_SECONDS, interactionAction, interactionStateIndex, partInteractions, type InteractionLevel, type PartInteraction } from "./interactions";
 import { isPartModel3 } from "./schema-3";
 
@@ -50,8 +51,10 @@ export interface UseEvent {
   readonly value: number;
   /** That state's name. */
   readonly state?: string;
-  /** Why: the person here used it, someone else in the walk did, a signal reached it, or it went back by itself. */
-  readonly cause: "used" | "peer" | "signal" | "returned";
+  /** Why: the person here used it, someone else in the walk did, a game's rule or NPC sent it, a signal reached it, or it went back by itself. */
+  readonly cause: "used" | "peer" | "sent" | "signal" | "returned";
+  /** It already stood there, so nothing moved: two people opened one door at once. */
+  readonly still?: true;
 }
 
 /** Where one use stands: the same three facts an event carries. */
@@ -84,6 +87,15 @@ interface Played {
 
 /** Interactions waiting on each signal value. */
 type Listeners = Map<string, { readonly id: string; readonly interaction: Usable }[]>;
+
+const posers = new WeakMap<PartTypeDefinition, ReturnType<typeof partPoser>>();
+
+/** Whether the part's joints reach a state's values. One past a joint's limit is drawn nowhere, so it can't be sent there. */
+function stands(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>>): boolean {
+  let pose = posers.get(def);
+  if (pose === undefined) posers.set(def, (pose = partPoser(def)));
+  return pose === null || pose(values) !== null;
+}
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -227,6 +239,51 @@ export class PartPlay {
     return lead;
   }
 
+  /** The state a use is in or on its way to, by name; null between states and when it has none. */
+  stateOf(id: string, useId: string): string | null {
+    const use = this.usable(id, useId);
+    return use?.states?.[this.stateIndex(id, use)]?.name ?? null;
+  }
+
+  /** The value a level is turned to; null for anything else. */
+  readingOf(id: string, useId: string): number | null {
+    const use = this.usable(id, useId);
+    return use?.level ? this.valueOf(id, use) : null;
+  }
+
+  /**
+   * Send something to a state by name or a level to a value, or on to its next
+   * when neither is given, for whatever moves things by rule. Null when it is
+   * there or on its way, otherwise why it can't be, in words. `byHand`: as a
+   * person would, so what only a signal works stays shut.
+   */
+  send(id: string, useId: string, to?: string | number, byHand = false): string | null {
+    const part = this.find(id);
+    if (!part) return "the model no longer has it";
+    const use = usesOf(part).find((u) => u.id === useId);
+    if (!use) return `it has no "${useId}" that can be used while walking`;
+    if (byHand && use.trigger === "signal") return `${use.name} can't be used by hand`;
+    const { states, level } = use;
+    let goes: number | undefined;
+    if (level) {
+      if (typeof to === "string") return `${use.name} turns from ${level.min} to ${level.max}, so it has no state "${to}"`;
+      if (to !== undefined) goes = levelValue(level, to);
+    } else if (states) {
+      const now = this.stateIndex(id, use);
+      goes = to === undefined ? (now + 1) % states.length : states.findIndex((s) => s.name === to);
+      const next = states[goes];
+      if (!next) return `${use.name} has no state "${to ?? ""}"`;
+      if (goes === now) return null;
+      if (part.definition && !stands(part.definition, { ...this.valuesOf(id), ...next.values })) return `${use.name} can't reach "${next.name}": a joint would pass its limit`;
+    } else if (to !== undefined) return `${use.name} has no states`;
+    return this.use(id, useId, goes, "sent") ? null : `${use.name} moves nothing`;
+  }
+
+  private usable(id: string, useId: string): Usable | undefined {
+    const part = this.find(id);
+    return part ? usesOf(part).find((u) => u.id === useId) : undefined;
+  }
+
   /**
    * Move an interaction to its next state (or to state `to`), and whatever its
    * signal reaches. A level goes up a step, or to the value nearest `to`.
@@ -238,11 +295,12 @@ export class PartPlay {
    * (`reachedBy`). A signal can say "next", which means something else to
    * whoever already heard where things stand, so what they say stands.
    */
-  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" = "used", reached?: readonly UseState[], lead = 0): boolean {
+  use(id: string, interactionId: string, to?: number, cause: "used" | "peer" | "sent" = "used", reached?: readonly UseState[], lead = 0): boolean {
     const part = this.find(id);
     const interaction = part && usesOf(part).find((i) => i.id === interactionId);
     if (!interaction || (to !== undefined && !Number.isFinite(to))) return false;
     let next = -1;
+    const before = this.valueOf(id, interaction);
     if (interaction.level) {
       next = to === undefined ? useStep(interaction, this.valueOf(id, interaction)) : levelValue(interaction.level, to);
       this.turn(id, part, interaction, interaction.level, next, lead);
@@ -252,7 +310,7 @@ export class PartPlay {
     }
     const moved = Boolean(interaction.level ?? interaction.states);
     const signal = this.sentBy(part, interaction);
-    if (moved || signal) this.tell(id, interaction, interaction.level ? next : Math.max(0, next), cause);
+    if (moved || signal || interaction.bounceMm !== undefined) this.tell(id, interaction, interaction.level ? next : Math.max(0, next), cause, moved && next === before);
     if (signal) {
       // A button that springs back says "next", so one press opens a gate and another shuts it. A switch that stays says which state.
       const latched = interaction.states !== undefined && next >= 0 && interaction.returnAfterSeconds === undefined;
@@ -266,7 +324,7 @@ export class PartPlay {
         const told = said !== undefined && heard.interaction.states?.[said] !== undefined;
         const goes = told ? said : latched ? Math.min(next, states - 1) : (was + 1) % states;
         this.move(heard.id, other, heard.interaction, goes, lead);
-        if (!told || goes !== was) this.tell(heard.id, heard.interaction, goes, "signal");
+        if (!told || goes !== was) this.tell(heard.id, heard.interaction, goes, "signal", goes === was);
       }
     }
     return moved || Boolean(signal);
@@ -390,10 +448,10 @@ export class PartPlay {
     }
   }
 
-  private tell(element: string, use: Usable, value: number, cause: UseEvent["cause"]): void {
+  private tell(element: string, use: Usable, value: number, cause: UseEvent["cause"], still = false): void {
     if (!this.heard) return;
     const state = use.states?.[value]?.name;
-    this.heard({ element, use: use.id, value, ...(state !== undefined ? { state } : {}), cause });
+    this.heard({ element, use: use.id, value, ...(state !== undefined ? { state } : {}), cause, ...(still ? { still } : {}) });
   }
 
   private playedOf(id: string, part: PlayablePart): Played {

@@ -831,6 +831,15 @@ export class GameWalkController {
     this.bindEvents(onLens);
   }
 
+  /** Put the walker's feet here at once, facing `yaw` (null: as they are) and looking level. */
+  standAt(feet: { readonly x: number; readonly y: number; readonly z: number }, yaw: number | null): void {
+    if (!this.active || !this.camera) return;
+    this.camera.position.set(feet.x, feet.y + this.config.eyeHeightM, feet.z);
+    this.camera.quaternion.setFromEuler(new THREE.Euler(0, yaw ?? this.yaw, 0, "YXZ"));
+    this.camera.updateMatrixWorld();
+    this.resetFromCamera();
+  }
+
   /** Adopt a new pose without releasing pointer lock or restarting the walk session. */
   resetFromCamera(): void {
     const { camera, getColliders } = this;

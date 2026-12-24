@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { SHOWCASE_PAINTED_TRAMPOLINE } from "../../bim-first-party/src/seed/showcase-painted-trampoline.recorded";
 import { MeshCache } from "@permitzip/bim-geometry";
 import {
-  asRevision, DEFAULT_SETTINGS, executeCommand, MATERIAL_POINT, materialRowProblems, partInteractions, partMaterial, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type MaterialDef, type ModelState, type PartTypeDefinition,
+  asRevision, DEFAULT_SETTINGS, executeCommand, MATERIAL_POINT, materialRowProblems, partInteractions, partMaterial, partMesh, partTypeIssues, setPartMeshProvider, withUpgradePolicy, type Command, type MaterialDef, type ModelState, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { partTypeItemSchema } from "@permitzip/bim-library";
 import { SERVER_FEATURES } from "@permitzip/bim-sync";
@@ -66,6 +66,28 @@ it("is a sound part to step on, and the Showcase draws the same one", () => {
   expect(JSON.parse(JSON.stringify(SHOWCASE_PAINTED_TRAMPOLINE))).toEqual(JSON.parse(JSON.stringify(definition)));
   // What everyone who opens the model downloads for all its paintings.
   expect(JSON.stringify(definition.materials).length).toBeLessThan(8_000);
+});
+
+it("is light enough to print and to walk among, and lighter where its springs' turns aren't wanted", () => {
+  const definition = typeIn(made, "example.gym-trampoline");
+  const fine = partMesh(definition).triangleCount;
+  expect(fine).toBeLessThan(60_000);
+  expect(partMesh(definition, {}, "medium").triangleCount).toBeLessThan(fine / 1.5);
+});
+
+it("gives a turned shape and a bend sides for their size, as it does a circle", () => {
+  const turned = (radius: number) => {
+    const b = parts.part("Rod", { type: `R${radius}`, category: "generic" });
+    b.revolve(parts.polygon([[0, 0], [radius, 0], [radius, 100], [0, 100]].map(([x, y]) => [units.mm(x ?? 0), units.mm(y ?? 0)] as const)), { on: "front", axis: [[units.mm(0), units.mm(0)], [units.mm(0), units.mm(100)]] });
+    const { positions, triangleCount } = partMesh(b.build());
+    return { reach: positions.reduce((most, _, i) => (i % 3 ? most : Math.max(most, Math.hypot(positions[i] ?? 0, positions[i + 1] ?? 0))), 0), sides: triangleCount / 4 };
+  };
+  // Two rings of points: a side is two triangles, and each end is a fan about its centre.
+  expect([turned(0.4).sides, turned(3).sides, turned(11).sides]).toEqual([16, 16, 16]);
+  expect(turned(60).sides).toBeGreaterThan(16);
+  expect(turned(60).sides).toBeLessThan(48);
+  expect(turned(3000).sides).toBe(48);
+  expect(turned(11).reach).toBeCloseTo(11, 3);
 });
 
 it("repaints one finish of a type and leaves the rest, and the type it came from, alone", () => {

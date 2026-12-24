@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveFloor, type DriveInput, type DrivePose, type DriveState, type PartDrive, type PartGrip } from "@permitzip/bim-kernel";
+import { OBB } from "three/examples/jsm/math/OBB.js";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driveSeat, driveSeatMove, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartGrip, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 import type { HandHold, Held } from "./walk-grip";
 import { handGrip, METRES } from "./walk-hold";
 
@@ -16,22 +17,51 @@ const FOLLOW_RATE = 16;
 /** Further off than this it is put there, as a walker is. A fast part may cover more between two messages. */
 const JUMP_M = 4;
 const JUMP_SECONDS = 0.25;
-/** The room a person standing in its way needs, round and up. */
-const PERSON_M = { radius: 0.25, from: 0.15, to: 1.7 } as const;
+/** The room a person standing in its way needs, round and up. It starts at their feet: forks can be 50 mm off the floor. */
+const PERSON_M = { radius: 0.25, from: 0.02, to: 1.7 } as const;
+/** Whoever is in the way is looked for at least this often along any move: less than a person is wide, so none is skipped. */
+const SWEEP_M = 0.2;
+/** A move longer than this many looks is cut short there. */
+const MAX_LOOKS = 64;
+const PERSON = new OBB();
+type Point = { readonly x: number; readonly y: number; readonly z: number };
+/** Whether a body is where the person with these feet stands, or in the `under` metres below them. */
+function touchesPerson(body: OBB, { x, y, z }: Point, under = 0): boolean {
+  const { radius, from, to } = PERSON_M;
+  PERSON.center.set(x, y + (to + from - under) / 2, z);
+  PERSON.halfSize.set(radius, (to - from + under) / 2, radius);
+  return body.intersectsOBB(PERSON);
+}
+/** The furthest any point of a body goes between two places, or a little more. */
+function movedM(from: OBB, to: OBB): number {
+  const [a, b] = [from.rotation.elements, to.rotation.elements];
+  const turned = [from.halfSize.x, from.halfSize.y, from.halfSize.z].map((half, k) => half * Math.hypot(...[0, 1, 2].map((n) => (b[3 * k + n] ?? 0) - (a[3 * k + n] ?? 0))));
+  return from.center.distanceTo(to.center) + turned.reduce((sum, by) => sum + by, 0);
+}
+/** The furthest any of its bodies goes. */
+const furthestM = (from: readonly OBB[], to: readonly OBB[]) => to.reduce((most, body, i) => { const was = from[i]; return was ? Math.max(most, movedM(was, body)) : most; }, 0);
+/** How far out from the middle of the part its bodies come. */
+const reachOf = (bodies: readonly OBB[]) => bodies.reduce((far, { center, halfSize }) => Math.max(far, Math.hypot(center.x, center.z) + halfSize.length()), 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = new THREE.Raycaster();
 const FROM = new THREE.Vector3();
 const TO = new THREE.Vector3();
 const ALONG = new THREE.Vector3();
 const TO_LOCAL = new THREE.Matrix4();
+const ALONG_SEAT = new THREE.Matrix4();
 const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
 
 /** A driven part's bodies as the scene has them where the part was placed. */
 export interface DrivenBodies {
+  readonly definition: PartTypeDefinition;
+  /** The bodies where they are posed now, in the part's own frame. */
+  readonly posed: readonly Pick<ResolvedBody, "id" | "transform">[];
   /** The part's own frame, millimetres, to the scene. Null when nothing of it is drawn. */
   readonly partToScene: THREE.Matrix4 | null;
   /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
+  /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
+  solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
 }
 
 /**
@@ -44,18 +74,28 @@ export interface DrivenBodies {
  */
 export class DrivenPart {
   state: DriveState = DRIVE_START;
+  /** What its driver's last step covered. */
+  travel: DriveTravel = { rolledMm: 0, seconds: 0 };
   /** Takes the part's drawing from where it was placed to where it is. */
   readonly carry = new THREE.Matrix4();
   /** What each of the driver's hands holds. The same for as long as it is driven, so a redraw of the model doesn't make them let go. */
   readonly hands: Held;
-  /** The part's own axes where it is now, in metres: what the hands go along with. */
-  private readonly whole = new THREE.Object3D();
+  /** The part's own axes, in metres, carried along by the body the seat is on: what the hands go along with. */
+  private readonly atSeat = new THREE.Object3D();
   private readonly placed = new THREE.Matrix4();
   private readonly frame = new THREE.Matrix4();
   private readonly unframe = new THREE.Matrix4();
   private readonly here = new THREE.Matrix4();
   private readonly eyeAt = new THREE.Vector3();
+  /** How far the seat has turned with the body it is on, counterclockwise. */
+  private seatYaw = 0;
+  /** What the drive sets by itself as it goes: wheels that turn and steer. */
+  readonly followers: DriveFollowers | null;
   private boxes: THREE.Box3[] = [];
+  /** The same bodies as people meet them: a boom that has swung round is no wider than it is. */
+  private solid: readonly OBB[] = [];
+  /** The last place it was found to fit on this frame's way. */
+  private last: DrivePose = DRIVE_START;
   private readonly outline = new THREE.Box3();
   private back = -0.5;
   private front = 0.5;
@@ -69,15 +109,16 @@ export class DrivenPart {
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
 
-  private constructor(readonly id: string, readonly drive: PartDrive) {
-    this.whole.matrixAutoUpdate = false;
-    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, METRES), frame: this.whole, seconds: Infinity } : null);
+  private constructor(readonly id: string, readonly drive: PartDrive, definition: PartTypeDefinition) {
+    this.followers = driveFollowers(definition, drive);
+    this.atSeat.matrixAutoUpdate = false;
+    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, METRES), frame: this.atSeat, seconds: Infinity } : null);
     this.hands = [hold(drive.grips?.left), hold(drive.grips?.right)];
   }
 
   /** Null for a part that isn't drawn, or doesn't stand upright. */
   static of(id: string, drive: PartDrive, bodies: DrivenBodies): DrivenPart | null {
-    const part = new DrivenPart(id, drive);
+    const part = new DrivenPart(id, drive, bodies.definition);
     return part.fit(bodies) ? part : null;
   }
 
@@ -89,13 +130,12 @@ export class DrivenPart {
     const origin = new THREE.Vector3().applyMatrix4(partToScene);
     const up = new THREE.Vector3(0, 0, 1000).applyMatrix4(partToScene).sub(origin);
     if (up.y < 0.99) return false;
-    this.placed.copy(partToScene).scale(IN_METRES);
     const ahead = new THREE.Vector3(Math.cos(forward) * 1000, Math.sin(forward) * 1000, 0).applyMatrix4(partToScene).sub(origin).setY(0).normalize();
     this.frame.makeBasis(ahead, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(ahead, THREE.Object3D.DEFAULT_UP)).setPosition(origin);
     this.unframe.copy(this.frame).invert();
-    const { x, y, z } = this.drive.seat;
-    this.eyeAt.set(x, y, z + DRIVER_EYE_MM).applyMatrix4(partToScene).applyMatrix4(this.unframe);
+    this.sit(bodies);
     this.boxes = bodies.boxes(this.unframe).filter((box) => !box.isEmpty());
+    this.solid = bodies.solid(this.unframe) ?? [];
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
     if (all.isEmpty()) return false;
@@ -104,6 +144,26 @@ export class DrivenPart {
     this.front = all.min.x + 0.6 * length;
     this.place(this.state);
     return true;
+  }
+
+  /** Put the driver where their seat is with the bodies as they are posed now. */
+  sit({ partToScene, posed }: DrivenBodies): void {
+    if (!partToScene) return;
+    const { drive } = this;
+    const forward = THREE.MathUtils.degToRad(drive.forwardDeg ?? DEFAULT_DRIVE_FORWARD_DEG);
+    const { x, y, z } = driveSeat(drive, posed);
+    const ahead = driveSeat({ ...drive, seat: { ...drive.seat, x: drive.seat.x + Math.cos(forward) * 1000, y: drive.seat.y + Math.sin(forward) * 1000 } }, posed);
+    const turned = Math.atan2(ahead.y - y, ahead.x - x) - forward;
+    // Nothing turns it unless a joint does: no rounding for a seat that stands still.
+    this.seatYaw = drive.seatBody === undefined || Math.hypot(ahead.x - x, ahead.y - y) < 1 ? 0 : Math.atan2(Math.sin(turned), Math.cos(turned));
+    this.eyeAt.set(x, y, z + driverEyeMm(drive)).applyMatrix4(partToScene).applyMatrix4(this.unframe);
+    this.placed.copy(partToScene).multiply(ALONG_SEAT.fromArray(driveSeatMove(drive, posed))).scale(IN_METRES);
+    this.placeHands();
+  }
+
+  private placeHands(): void {
+    this.atSeat.matrix.multiplyMatrices(this.carry, this.placed);
+    this.atSeat.matrixWorldNeedsUpdate = true;
   }
 
   /** Take stock of what is around it before the first move. */
@@ -132,10 +192,10 @@ export class DrivenPart {
     return TO.set(0, this.outline.max.y, 0).applyMatrix4(this.here).y;
   }
 
-  /** The way it faces, as a camera's yaw. */
+  /** The way the driver's seat faces, as a camera's yaw. */
   yaw(): number {
     const [x = 0, , z = 0] = this.here.elements;
-    return Math.atan2(-x, -z);
+    return Math.atan2(-x, -z) + this.seatYaw;
   }
 
   /** Its middle at floor level, in the scene. */
@@ -163,10 +223,12 @@ export class DrivenPart {
   /** Move for one frame. True when it went anywhere or is still settling on the floor. `near` reads what is around its middle. */
   step(input: DriveInput, seconds: number, near: (radius: number) => THREE.Object3D[]): boolean {
     const before = this.state;
+    this.travel = { rolledMm: 0, seconds };
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
       const around = near(this.reach());
-      this.state = stepDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around));
+      this.last = before;
+      ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
       if (this.state !== before) this.settleFloor(this.state, around);
     }
     const settling = this.level(1 - Math.exp(-seconds * LEVEL_RATE));
@@ -220,19 +282,88 @@ export class DrivenPart {
     if (!this.floating && !this.floorUnder(pose, near)) return false;
     const clear = this.clearAt(pose, near);
     if (clear) this.wedged = false;
-    return (clear || this.wedged) && !this.people.some((feet) => this.meetsPerson(pose, feet) && !this.meetsPerson(this.state, feet));
+    if (!(clear || this.wedged) || this.runsInto(pose)) return false;
+    this.last = pose;
+    return true;
   }
 
-  /** Whether one of its bodies at `pose` is where this person stands. */
-  private meetsPerson(pose: DrivePose, feet: THREE.Vector3): boolean {
-    const at = TO.copy(feet).applyMatrix4(this.unframe);
+  /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */
+  private runsInto(pose: DrivePose): boolean {
+    if (this.people.length === 0) return false;
+    const { last } = this;
+    const [x, y, turn] = [pose.xMm - last.xMm, pose.yMm - last.yMm, driveHeading(pose.headingDeg - last.headingDeg)];
+    const looks = Math.ceil((Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.solid)) / SWEEP_M);
+    for (let i = 1; i < looks; i++) {
+      const share = i / looks;
+      if (this.meetsAnyone(this.solid, { xMm: last.xMm + x * share, yMm: last.yMm + y * share, headingDeg: last.headingDeg + turn * share })) return true;
+    }
+    return this.meetsAnyone(this.solid, pose);
+  }
+
+  /**
+   * How much of a control's step, 0 to 1, its bodies can go before one comes
+   * to touch someone. `values` says how the part is posed that far along.
+   */
+  clearOfPeople(bodies: DrivenBodies, degrees: number, values: (share: number) => PartInstance["values"]): number {
+    if (!this.people.length) return 1;
+    // Most often nobody is near, and one look says so: a step this small strays less from the straight line than it goes.
+    if (degrees <= 45) {
+      const end = bodies.solid(this.unframe, values(1));
+      if (!end) return 0;
+      const far = Math.max(reachOf(this.solid), reachOf(end)) + furthestM(this.solid, end) + 1;
+      if (!this.people.some((feet) => { const { x, z } = this.fromPose(this.state, this.local(feet)); return Math.hypot(x, z) < far; })) return 1;
+    }
+    // An offset pivot can swing well beyond both endpoints. A full turn can
+    // also end where it began, so split by the commanded angle before measuring travel.
+    const spans = Math.max(4, Math.ceil(degrees / 45));
+    let before = this.solid;
+    let budget = MAX_LOOKS;
+    for (let i = 0; i < spans; i++) {
+      if (!budget) return i / spans;
+      const end = bodies.solid(this.unframe, values((i + 1) / spans));
+      if (!end) return i / spans;
+      const most = furthestM(before, end);
+      // At 45 degrees the arc is less than 1.027 times its chord.
+      const looks = Math.max(1, Math.ceil(most * (degrees ? 1.027 : 1) / SWEEP_M));
+      for (let j = 1; j <= looks; j++) {
+        const safe = (i + (j - 1) / looks) / spans;
+        if (!budget) return safe;
+        budget--;
+        const there = j === looks ? end : bodies.solid(this.unframe, values((i + j / looks) / spans));
+        if (!there || this.meetsAnyone(there, this.state)) return safe;
+      }
+      before = end;
+    }
+    return 1;
+  }
+
+  /**
+   * The one rule for people: none of its bodies may come to touch someone.
+   * One that already does may move on, or off them, and one that comes up
+   * under someone's feet lifts them. `solid` and `pose` are where it would be.
+   */
+  private meetsAnyone(solid: readonly OBB[], pose: DrivePose): boolean {
+    return this.people.some((feet) => {
+      const local = this.local(feet);
+      const now = this.fromPose(this.state, local);
+      const then = this.fromPose(pose, local);
+      return solid.some((body, i) => {
+        const was = this.solid[i];
+        return was !== undefined && touchesPerson(body, then) && !touchesPerson(was, now, STEP_M);
+      });
+    });
+  }
+
+  private local(feet: THREE.Vector3): THREE.Vector3 {
+    return TO.copy(feet).applyMatrix4(this.unframe);
+  }
+
+  /** A point of its frame as the part has it at `pose`, up from the floor under it there. */
+  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): Point {
     const turn = THREE.MathUtils.degToRad(pose.headingDeg);
-    const [dx, dz] = [at.x - pose.xMm * MM, at.z + pose.yMm * MM];
+    const [dx, dz] = [atX - pose.xMm * MM, atZ + pose.yMm * MM];
     const x = dx * Math.cos(turn) - dz * Math.sin(turn);
-    const z = dx * Math.sin(turn) + dz * Math.cos(turn);
-    const y = at.y - this.heightAt(this.floor, x);
-    const { radius, from, to } = PERSON_M;
-    return this.boxes.some(({ min, max }) => x > min.x - radius && x < max.x + radius && z > min.z - radius && z < max.z + radius && y + from < max.y && y + to > min.y);
+    return { x, y: y - this.heightAt(this.floor, x), z: dx * Math.sin(turn) + dz * Math.cos(turn) };
   }
 
   /** A point in its frame, at `pose` and `up` above the floor there, in the scene. */
@@ -300,7 +431,6 @@ export class DrivenPart {
     this.here.makeRotationFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(pose.headingDeg), pitch, "YXZ"))
       .setPosition(pose.xMm * MM, this.heightAt(this.drawn, 0), -pose.yMm * MM).premultiply(this.frame);
     this.carry.multiplyMatrices(this.here, this.unframe);
-    this.whole.matrix.multiplyMatrices(this.carry, this.placed);
-    this.whole.matrixWorldNeedsUpdate = true;
+    this.placeHands();
   }
 }

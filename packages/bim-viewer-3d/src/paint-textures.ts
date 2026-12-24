@@ -118,7 +118,12 @@ export class PaintTextures {
       const entry = this.entries.get(key) ?? this.make(key, layer, painting, base, tile, toNormal);
       if (!entry) continue;
       entry.users++;
-      owner.addEventListener("dispose", () => this.release(key, entry));
+      // A material may be disposed more than once. It lets go of this once.
+      const letGo = () => {
+        owner.removeEventListener("dispose", letGo);
+        this.release(key, entry);
+      };
+      owner.addEventListener("dispose", letGo);
       maps[layer] = entry.texture;
     }
     return maps;

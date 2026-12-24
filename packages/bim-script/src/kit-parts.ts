@@ -1104,7 +1104,7 @@ export interface PartInteractionSpec {
   readonly id: string;
   /** What the person uses, as the prompt names it: "Panel door". */
   readonly name: string;
-  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. */
+  /** `use`: they face it and press E. `stand`: their feet come down on it. `signal`: a part with the same link value was used. `climb`: they walk into it and climb it. `carry`: they carry the part in a game, and `grip` says how a hand holds it: one for one hand, two for both. */
   readonly trigger: InteractionTrigger;
   /** The one body this is about. Absent: any of the part. */
   readonly body?: string;
@@ -1186,7 +1186,7 @@ export interface PartDriveSpec {
     /** The key that raises it and the key that lowers it. Default: R and F, then T and G, U and J. A walk needs W, A, S, D, E, Q, C and H. */
     readonly keys?: readonly [DriveKey, DriveKey];
   }[];
-  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame. */
+  /** What each of the driver's hands holds while they drive: the sides of a wheel, a pair of levers. Fixed sizes, in the part's own frame as drawn. They go with the body the seat is on. */
   readonly grips?: { readonly left?: PartGripSpec; readonly right?: PartGripSpec };
   /** A length parameter it sets to how far it has rolled, round and round between that parameter's min and max: make them whole turns apart, as min 0 and max 2 × π × the radius. A wheel's joint is then the formula rolled / radius * 57.2958. The driver sees exactly the ground covered; anyone watching sees an estimate, worked out from where the part was and is. */
   readonly rolled?: string;

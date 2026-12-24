@@ -32,6 +32,10 @@ describe("what a part type lets people do in a walk", () => {
     expect(partTypeProtocolFeatures(door([{ id: "door", name: "Door", trigger: "use", states }]))).not.toContain(PARTS_INTERACTION_GRIPS_FEATURE);
     const why = (def: PartTypeDefinition) => partTypeIssues(def).map((i) => i.message).join("\n");
     expect(why(held({}, "stand"))).toMatch(/isn't used by hand/);
+    // Carrying it moves nothing, so a grip is all it says, and it has to.
+    const carried = (more: object) => door([{ id: "carry", name: "Handle", trigger: "carry", ...more }] as unknown as PartTypeDefinition["interactions"]);
+    expect(partTypeIssues(carried({ grip }))).toEqual([]);
+    expect(why(carried({}))).toMatch(/where a hand holds it/);
     expect(why(held({ kind: "hook", free: undefined }))).toMatch(/free side/);
     expect(why(held({ at: [0, 0, { param: "nowhere" }] }))).toMatch(/nowhere/);
     // A kind this version doesn't know is still kept; a direction that is none is not.
@@ -218,4 +222,23 @@ describe("PartPlay", () => {
 it("throws a person to the height it says", () => {
   const speed = bounceSpeedMps(2400);
   expect((speed * speed) / (2 * 9.80665)).toBeCloseTo(2.4);
+});
+
+it("goes to a state by name, says why when it can't, and tells of every change whatever caused it", () => {
+  const button = door([{ id: "press", name: "Button", trigger: "use", states, seconds: 0, returnAfterSeconds: 1, signal: "link" }]);
+  const gate = door([{ id: "gate", name: "Gate", trigger: "signal", states: [...states, { name: "Beyond", values: { fold_q: 9 } }], seconds: 0, signal: "link" }]);
+  const values = { link: "A" };
+  const parts: Record<string, PlayablePart> = { button: { definition: button, values }, gate: { definition: gate, values } };
+  const told: string[] = [];
+  const play = new PartPlay((id) => parts[id] ?? null, () => Object.keys(parts), ({ element, use, state, cause }) => told.push(`${element} ${use} ${state} ${cause}`));
+  expect(play.stateOf("button", "press")).toBe("Flat");
+  expect(play.send("button", "press", "Folded")).toBeNull();
+  // Already there: nothing changes, and nobody is told.
+  expect(play.send("button", "press", "Folded")).toBeNull();
+  for (let i = 0; i < 30; i++) play.step(0.1);
+  expect(told).toEqual(expect.arrayContaining(["button press Folded sent", "gate gate Folded signal", "button press Flat returned"]));
+  expect(told.filter((t) => t.startsWith("button press Folded"))).toHaveLength(1);
+  expect([play.send("shed", "press"), play.send("button", "knob"), play.send("button", "press", "Ajar"), play.send("gate", "gate", "Beyond")]).toEqual([
+    "the model no longer has it", 'it has no "knob" that can be used while walking', 'Button has no state "Ajar"', expect.stringMatching(/can't reach "Beyond": a joint would pass its limit/),
+  ]);
 });

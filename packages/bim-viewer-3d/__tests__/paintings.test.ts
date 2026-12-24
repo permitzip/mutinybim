@@ -193,6 +193,25 @@ describe("paintings as textures", () => {
   const photo = (contentHash: string): MaterialDef => ({ ...flag, textures: { paint: { color: { ...square, marks: [...square.marks, { kind: "picture", picture: { fileId: "f", contentHash }, x: 0, y: 0, width: 9, height: 9 }] } } } });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+  it("lets a material go once, however often it is disposed, so the others keep what they share", () => {
+    const paintings = new PaintTextures(undefined, jest.fn(), jest.fn());
+    const [first, second] = [build(paintings, flag), build(paintings, flag)];
+    const shared = second.map;
+    const gone = jest.fn();
+    shared?.addEventListener("dispose", gone);
+    first.dispose();
+    first.dispose();
+    expect(gone).not.toHaveBeenCalled();
+    expect(paintings.pixels).toBeGreaterThan(0);
+    const third = build(paintings, flag);
+    expect(third.map).toBe(shared);
+    second.dispose();
+    third.dispose();
+    third.dispose();
+    expect(gone).toHaveBeenCalledTimes(1);
+    expect(paintings.pixels).toBe(0);
+  });
+
   it("asks for a picture once, says once why it can't be had, and shows the other marks", async () => {
     const read = jest.fn(async () => { throw new Error("You don't have access to this file"); });
     const problem = jest.fn();
