@@ -101,6 +101,11 @@ const spotOf = (hold: HandHold | null) => {
   return { x, y, z };
 };
 
+/** A ledge can move under the same hands. Use the same 2 mm tolerance as for the body. */
+function moved(a: WalkClimb["hands"][number], b: WalkClimb["hands"][number]): boolean {
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > 0.002 : a !== b;
+}
+
 /** Someone else in the walk, in what they wear. Local forward is -Z, just like the walk camera. A frame costs one matrix per body of it. */
 export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
   const color = walkerAccent(person.id);
@@ -225,7 +230,7 @@ export class WalkTogether {
   private point?: WalkPoint;
   private readonly lastPointed = new Map<string, number>();
   private lastDrive: string | undefined;
-  private lastHeld: Held | null = null;
+  private lastClimb: WalkClimb | null = null;
   private toldHeld = -Infinity;
 
   /** Said of a round before this walker had a place. */
@@ -338,13 +343,19 @@ export class WalkTogether {
       const states = drive && (drove || drive.value === 1) ? [drive] : [];
       const greeting = p && this.greet ? this.readStates?.().filter((s) => !states.some((told) => told.id === s.id && told.use === s.use)) ?? [] : [];
       const held = p ? this.readClimb?.() ?? null : null;
-      const climbs = held !== this.lastHeld || (held !== null && (this.greet || now - this.toldHeld >= TELL_CLIMB_MS));
+      const climb: WalkClimb | null = held && { hands: [spotOf(held[0]), spotOf(held[1])] };
+      const last = this.lastClimb;
+      const climbs = climb && last
+        ? this.greet || now - this.toldHeld >= TELL_CLIMB_MS || moved(climb.hands[0], last.hands[0]) || moved(climb.hands[1], last.hands[1])
+        : climb !== last;
       const told = [...states, ...greeting].slice(0, MAX_WALK_STATES);
       if (p) {
         this.greet = false;
         this.lastDrive = driveNow;
-        this.lastHeld = held;
-        if (climbs) this.toldHeld = now;
+        if (climbs) {
+          this.lastClimb = climb;
+          this.toldHeld = now;
+        }
       }
       const { point } = this;
       if (p && (action || drove || climbs || point || greeting.length > 0 || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
@@ -353,7 +364,7 @@ export class WalkTogether {
         this.last = p;
         if (action) this.lastSentSeq = action.seq;
         this.point = undefined;
-        this.publish(action || told.length > 0 || point || climbs ? { ...p, ...(climbs ? { climb: held && { hands: [spotOf(held[0]), spotOf(held[1])] } } : {}), ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}) } : p);
+        this.publish(action || told.length > 0 || point || climbs ? { ...p, ...(climbs ? { climb } : {}), ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}) } : p);
         for (const round of this.unsaid.splice(0)) this.say(round);
       }
     }

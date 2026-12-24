@@ -156,6 +156,43 @@ it("sends a climber's holds as a hand moves on and once a second, never with eve
   walk.stop();
 });
 
+it("shows a peer the same hands riding a moving deck at the pose rate, then goes quiet", () => {
+  const walk = new GameWalkController();
+  const eyes = new THREE.PerspectiveCamera();
+  eyes.position.set(0, 1.65, 0);
+  walk.start(eyes, null, () => []);
+  const peer = watcher();
+  const frame = new THREE.Object3D();
+  frame.position.set(0, 1.5, -AHEAD_M);
+  const hand = (x: number): HandHold => ({ grip: { kind: "push", at: new THREE.Vector3(x, 0, 0), out: new THREE.Vector3(0, 1, 0), along: new THREE.Vector3(1, 0, 0), radius: 0 }, frame, seconds: Infinity });
+  const held: Held = [hand(-0.13), hand(0.13)];
+  let now = 0;
+  const sent: number[] = [];
+  const share = new WalkTogether(new THREE.Scene(), (p) => {
+    if (!p) return;
+    peer.say(p);
+    if (p.climb) sent.push(now);
+  }, jest.fn(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => held);
+  try {
+    // Keep the same pair of holds throughout. Only their shared frame rises.
+    for (let i = 0; i < 60; i++) {
+      now = i * 1000 / 60;
+      frame.position.y = 1.5 + Math.min(now, 400) * 0.0005;
+      share.step(walk, camera, 1 / 60, now);
+      peer.run(1 / 60);
+    }
+    for (const [name, x] of [["Left glove", -0.13], ["Right glove", 0.13]] as const) {
+      expect(middle(peer.body, name).distanceTo(new THREE.Vector3(x, 1.7, -AHEAD_M))).toBeLessThan(0.05);
+    }
+    expect(sent.length).toBeGreaterThan(2);
+    for (let i = 1; i < sent.length; i++) expect(sent[i]! - sent[i - 1]!).toBeGreaterThanOrEqual(1000 / 12);
+    expect(sent.at(-1)).toBeLessThan(500);
+  } finally {
+    share.dispose();
+    walk.stop();
+  }
+});
+
 it("reads holds from the wire, and drops ones it can't read without losing the pose", () => {
   const read = (climb: unknown) => presenceSchema.parse({ actor: { id: "a", kind: "human", name: "Avery" }, activity: { kind: "idle", walk: { ...base, climb } } }).activity;
   const hands = [spot(0, 1), null];
