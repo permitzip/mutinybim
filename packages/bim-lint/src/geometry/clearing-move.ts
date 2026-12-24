@@ -123,7 +123,7 @@ export class PairLimits {
 
   of(a: Convex, b: Convex): readonly Limit[] {
     let row = this.#known.get(a);
-    if (!row) this.#known.set(a, row = new Map());
+    if (!row) this.#known.set(a, row = new Map<Convex, readonly Limit[]>());
     let limits = row.get(b);
     if (!limits) row.set(b, limits = limitsOf(a, b, this.furthest));
     return limits;
