@@ -27,6 +27,9 @@ const rect = (xFt: number, yFt: number, wFt: number, dFt: number): Vec2[] => [pt
  * 800 cfm of the art zone's supply can return: 10.8% of RTU-S1's 7,400 cfm,
  * over the 10% limit. At 900 cfm the fan leaves 600 cfm (8.1%).
  *
+ * With the three rooms in one zone, the art room is still judged by its own
+ * diffuser and exhaust: two grilles ducted to EF-S2 take 900 cfm of its 1,500.
+ *
  * The rooms are drawn in a copy of the model that is never saved. Every
  * whole-building check reads every room (lighting levels, the envelope, loads),
  * and three bare rooms would fail the campus's own. The sheet prints what the
@@ -153,6 +156,23 @@ export function schoolOneZoneStudy(asDrawn: ModelState, run: SeedRunner, outdoor
   ]);
 }
 
+const collar = (id: string, label: string, flowDirection: "in" | "out", z: number, more: Partial<PartConnector> = {}): PartConnector => ({ id, label, domain: "duct", systemKind: "exhaust_air", position: [0, 0, z], direction: [0, 0, z > 0 ? 1 : -1], shape: "round", diameter: 304.8, flowDirection, ...more });
+const roofFanType = statedAirflowType("Roof exhaust fan · ducted", [600, 600, 450], [airflow("exhaust_cfm", "Exhaust airflow")], "mechanical_equipment", [collar("inlet", "Inlet", "in", 0), collar("discharge", "Open discharge", "out", 450, { openAsDesigned: true })]);
+const grilleType = statedAirflowType("Exhaust grille · neck", [600, 600, 200], [airflow("airflow", "Airflow")], "air_terminal", [collar("neck", "Neck", "out", 200, { flow: { param: "airflow" } })]);
+
+/** The one-zone study with the art room's fan on the roof, ducted to two grilles in the room. */
+export function schoolDuctedExhaustStudy(asDrawn: ModelState, run: SeedRunner): ModelState {
+  const grille = (n: number, xFt: number): Command => ({ type: "place_part", partId: `m306-eg-s${n}`, typeId: "showcase:school-ventilation-exhaust-grille@1", partType: grilleType, levelId, position: pt(xFt, 18), offsetMm: 2743, mark: `EG-S${n}`, values: { airflow: 450 } });
+  return run(schoolOneZoneStudy(asDrawn, run, 3000), [
+    { type: "delete_elements", ids: [fanId], policy: "refuse" },
+    { type: "place_part", partId: "m306-ef-s2", typeId: "showcase:school-ventilation-roof-fan@1", partType: roofFanType, levelId, position: pt(48, 18), offsetMm: 4267, mark: "EF-S2", values: { exhaust_cfm: 900 } },
+    grille(1, 58),
+    grille(2, 70),
+    { type: "route_run", idPrefix: "m306-ea", levelId, domain: "duct", size: { shape: "round", diameter: 304.8 }, elevationMm: 3600, system: { id: "m306-exhaust", kind: "exhaust_air", name: "Art room exhaust" }, from: { kind: "part", partId: "m306-ef-s2", connectorId: "inlet" }, points: [pt(48, 18), pt(70, 18)], to: { kind: "part", partId: "m306-eg-s2", connectorId: "neck" } },
+    { type: "connect_into", from: [{ elementId: "m306-eg-s1", port: "neck" }], into: "m306-ea-s2", idPrefix: "m306-eg-tap" },
+  ]);
+}
+
 const duct = (id: string, label: string, systemKind: string, flowDirection: "in" | "out", more: Partial<PartConnector> = {}): PartConnector => ({ id, label, domain: "duct", systemKind, position: [0, 0, 0], direction: [0, 0, 1], shape: "round", diameter: 12 * 25.4, flowDirection, ...more });
 const [unit2Id, link2Id] = ["m306-rtu-s2", "m306-rtu-s2-air"] as const;
 const ducted = {
@@ -237,6 +257,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
   const before = multiZone(asDrawn);
   const sharedGym = multiZone(schoolSharedGymStudy(asDrawn, run));
   const after = multiZone(fanRaised);
+  const ducted = multiZone(schoolDuctedExhaustStudy(asDrawn, run)).recirculation?.steps[0]?.detail ?? "";
   const note = (key: string, y: number, title: string, lines: readonly string[]): Command => ({
     type: "create_text_note",
     itemId: `note-m306-${key}`,
@@ -261,6 +282,7 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
     note("recirculation", 166, "RECIRCULATION FROM THE ART ROOM", [
       `With EF-S1 at 700 cfm, the exhaust the use requires: ${recirculationLine(before)}`,
       `With EF-S1 raised to 900 cfm: ${recirculationLine(after)}`,
+      `With the three rooms in one zone and a roof fan ducted to two grilles in the art room: ${ducted}`,
       `RTU-S1 outdoor air: ${cfm(before.unitOutdoorAirCfm)} against a required intake of ${cfm(before.votCfm)} (${before.unitComparison}).`,
     ]),
     note("firm-uses", 206, "LOADS WHEN THE USE COMES FROM A FIRM'S OWN CODE TABLE", [

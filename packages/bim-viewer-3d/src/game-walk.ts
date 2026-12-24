@@ -492,6 +492,8 @@ export class GameWalkController {
   private yaw = 0;
   private pitch = 0;
   private lookDirty = false;
+  /** Placed by `adopt` this frame, so gravity and the floor wait for the next one. */
+  private carried = false;
   private readonly edge = new THREE.Vector2();
   private footY = 0;
   private supportY = 0;
@@ -533,6 +535,77 @@ export class GameWalkController {
   /** See from another height, as someone wearing an avatar does. The eyes ease there; clearances and steps stay the walk's own. */
   setEyeHeight(eyeHeightM: number, crouchEyeHeightM: number): void {
     this.config = { ...this.config, eyeHeightM, crouchEyeHeightM };
+  }
+
+  /** This person is moving themselves: a direction, jump or fly key is down. */
+  isSteering(): boolean {
+    return this.heldKeys.size > 0 || this.spaceHeld;
+  }
+
+  /** Stand exactly where someone else stands, seeing what they see. Walking goes on from there once nobody calls this for a frame. */
+  adopt(pose: NonNullable<ReturnType<GameWalkController["pose"]>>): void {
+    const { camera } = this;
+    if (!this.active || !camera) return;
+    this.edge.set(0, 0);
+    this.resetAir();
+    this.crouched = pose.stance === "crouch";
+    this.velocity.set(0, 0, 0);
+    this.yaw = pose.yaw;
+    this.pitch = THREE.MathUtils.clamp(pose.pitch, -MAX_PITCH_RAD, MAX_PITCH_RAD);
+    this.lookDirty = true;
+    this.currentEyeHeight = pose.eyeHeight;
+    this.footY = pose.y;
+    this.supportY = pose.y;
+    this.hasSupport = true;
+    this.groundSettled = false;
+    this.carried = true;
+    camera.position.set(pose.x, pose.y + pose.eyeHeight, pose.z);
+    camera.updateMatrixWorld();
+  }
+
+  /** After `adopt`: whoever was left in the air falls to the floor under them. */
+  letDown(): void {
+    const { camera } = this;
+    if (!this.active || !camera || this.airborne) return;
+    if (this.verticalHit(camera.position, this.footY, -(this.config.maxStepUpM + RAY_EPS))) return;
+    this.takeoff.set(camera.position.x, this.footY, camera.position.z);
+    this.airborne = true;
+    this.verticalSpeed = 0;
+  }
+
+  /** Walk straight to a point in short steps. False, and stopped short, when a wall, a step too high or the edge of a floor is in the way. */
+  walkTo(x: number, z: number): boolean {
+    const { camera, getColliders } = this;
+    if (!this.active || !camera || !getColliders) return false;
+    const colliders = getColliders();
+    if (this.collidersDirty) {
+      this.spatialIndex.rebuild(colliders);
+      this.collidersDirty = false;
+    }
+    const far = Math.hypot(x - camera.position.x, z - camera.position.z);
+    const steps = Math.ceil(far / TREAD_SAMPLE_M);
+    const delta = new THREE.Vector3(x - camera.position.x, 0, z - camera.position.z).divideScalar(Math.max(1, steps));
+    const resolveHorizontal = this.config.resolveHorizontal ?? resolveHorizontalSlide;
+    for (let i = 0; i < steps; i++) {
+      const by = resolveHorizontal(camera.position, delta, colliders, this.config.collisionRadiusM, this.spatialIndex, this.supportY);
+      if (Math.hypot(by.x - delta.x, by.z - delta.z) > 1e-3) return false;
+      this.supportProbe.copy(camera.position).add(delta);
+      const floor = resolveGroundHeight(this.supportProbe, this.supportY, colliders, this.config.maxStepUpM, this.spatialIndex);
+      if (floor === null || Math.abs(floor - this.supportY) > this.config.maxStepUpM) return false;
+      this.supportY = floor;
+      this.footY = floor;
+      camera.position.set(this.supportProbe.x, floor + this.currentEyeHeight, this.supportProbe.z);
+    }
+    camera.updateMatrixWorld();
+    return true;
+  }
+
+  /** Look level toward a point. */
+  face(x: number, z: number): void {
+    if (!this.camera) return;
+    this.yaw = Math.atan2(this.camera.position.x - x, this.camera.position.z - z);
+    this.pitch = 0;
+    this.lookDirty = true;
   }
 
   /** Test a nearby handle or control against the same visible geometry as movement. */
@@ -981,6 +1054,11 @@ export class GameWalkController {
       camera.quaternion.setFromEuler(this.scratchEuler);
       this.lookDirty = false;
       moved = true;
+    }
+    if (this.carried) {
+      this.carried = false;
+      camera.updateMatrixWorld();
+      return true;
     }
 
     if (!this.riding) {

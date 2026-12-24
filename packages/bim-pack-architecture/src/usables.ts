@@ -1,5 +1,5 @@
 import type { UsableSourceRow } from "@permitzip/bim-pack/runtime";
-import { hostLineOf } from "@permitzip/bim-kernel";
+import { hostLineOf, isOpeningAccessory, levelOf, ridesOf } from "@permitzip/bim-kernel";
 import { doorLeafSweeps, resolveDoorOperation } from "./graphics";
 
 /**
@@ -15,12 +15,35 @@ const SWING_SECONDS = 0.52;
 const CLEAR_MM = 720;
 /** A door wider than this is used from anywhere along it. */
 const WIDE_MM = 1600;
+/** How far off the wall a part put on a door can be inserted: the door's own hardware, and nothing across the room. */
+const ON_WALL_MM = 600;
 
 export const ARCHITECTURE_USABLES: UsableSourceRow = {
   id: "architecture.doors",
   label: "Doors",
   kinds: ["opening"],
   classes: ["arch.door"],
+  /**
+   * A part made for an opening, or whose type says how it goes along, that is
+   * put on the door's own wall at the door. Told from its type and where it is
+   * put, so a part mounted there with neither stays where it is.
+   */
+  carries(door, part, elements) {
+    if (door.kind !== "opening" || door.openingType !== "door") return false;
+    const type = elements[part.typeId];
+    if (type?.kind !== "part_type" || !(ridesOf(type.definition) || isOpeningAccessory(type.definition))) return false;
+    const host = elements[door.hostId];
+    const wall = host && hostLineOf(host, elements);
+    if (!wall) return false;
+    // The same place on another floor is another door's.
+    if (part.host?.kind === "wall_face" ? part.host.elementId !== door.hostId : part.levelId !== levelOf(elements, door)?.id) return false;
+    const dx = wall.end.x - wall.start.x;
+    const dy = wall.end.y - wall.start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const px = part.position.x - door.position.x;
+    const py = part.position.y - door.position.y;
+    return Math.abs(px * dx + py * dy) / length <= door.width / 2 && Math.abs(py * dx - px * dy) / length <= ON_WALL_MM;
+  },
   ofElement(door, elements) {
     if (door.kind !== "opening" || door.openingType !== "door") return [];
     const host = elements[door.hostId];

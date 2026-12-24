@@ -10,6 +10,7 @@ import { MeshCache } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import { GameWalkController } from "../src/game-walk";
 import { DEFAULT_ELEVATIONS, elementSolids, partBodySolids, type Solid } from "../src/native-geometry";
+import type { WalkRider } from "../src/walk-mover-point";
 import { WalkPlay } from "../src/walk-play";
 
 beforeAll(async () => {
@@ -77,7 +78,7 @@ function block(size: readonly [number, number, number], at: readonly [number, nu
 type Key = "W" | "A" | "S" | "D" | "R" | "F" | "Space";
 
 /** The truck at the origin, its front toward -z, and a person at its left side facing it. */
-function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number } = {}) {
+function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[] } = {}) {
   // One walk has the keys at a time.
   stopAll();
   let model: ModelState = { modelId: "walk-drive", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -111,6 +112,7 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
     mesh: ({ solid }) => meshOf(solid),
     hide: (id) => still.children.filter((o) => o.visible && o.userData.elementId === id).map((o) => { o.visible = false; return () => { o.visible = true; }; }),
     settled,
+    ...(place.riders ? { riders: (id) => (id === "truck" ? place.riders?.() ?? [] : []) } : {}),
   });
   const camera = new THREE.PerspectiveCamera();
   camera.position.set(-1.8, 1.65, 0.3);
@@ -137,6 +139,48 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
 }
 
 describe("driving a part while walking", () => {
+  it("drives off with a sign on its mast and a box fixed to its body, before the forks have moved", () => {
+    const names = ["sign", "box"] as const;
+    // Over the plate, 1.6 m ahead of its middle, and over the body, 1.2 m up.
+    const riders = (): WalkRider[] => [
+      { mesh: Object.assign(block([0.4, 0.3, 0.02], [0, 0.4, -1.6]), { name: "sign" }), ride: { piece: "forks" } },
+      { mesh: Object.assign(block([0.2, 0.2, 0.2], [0, 1.2, 0.5]), { name: "box" }), ride: null },
+    ];
+    const { play, tick, use, redraw } = yard([], { riders });
+    const at = () => {
+      play.root.updateMatrixWorld(true);
+      return names.map((name) => play.root.children.find((o) => o.name === name)?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(NaN));
+    };
+    use();
+    const [sign, box] = at();
+    tick(1, "W");
+    const went = at().map((now, i) => now.z - ((i === 0 ? sign : box)?.z ?? 0));
+    expect(went[0]).toBeLessThan(-1);
+    expect(went[1]).toBeCloseTo(went[0] ?? 0);
+    tick(1);
+    const parked = at();
+    redraw();
+    for (const [i, now] of at().entries()) expect(now.distanceTo(parked[i] ?? now)).toBeLessThan(1e-3);
+    // The forks lift the sign from where the truck is, and not the box.
+    tick(0.5, "R");
+    const [lifted, still] = at();
+    expect((lifted?.y ?? 0) - (parked[0]?.y ?? 0)).toBeGreaterThan(0.4);
+    expect(still?.y).toBeCloseTo(parked[1]?.y ?? 0);
+  });
+
+  it("runs into things with what it carries, from the first move", () => {
+    // A board on the forks that sticks out 1 m past the plate, and a wall across the way.
+    const riders = (): WalkRider[] => [{ mesh: block([0.8, 0.3, 1], [0, 0.4, -2.5]), ride: { piece: "forks" } }];
+    const stops = (extra: Parameters<typeof yard>[1]) => {
+      const { play, camera, tick, use } = yard([block([4, 2, 0.2], [0, 1, -5.1])], extra);
+      use();
+      tick(3, "W");
+      expect(play.driving()).toBe("Truck");
+      return camera.position.z;
+    };
+    expect(stops({ riders }) - stops({})).toBeCloseTo(1, 0);
+  });
+
   it("is a part type the model accepts", () => expect(partTypeIssues(truck())).toEqual([]));
 
   it("gets on, drives off with the person in the seat, and leaves the model alone", () => {

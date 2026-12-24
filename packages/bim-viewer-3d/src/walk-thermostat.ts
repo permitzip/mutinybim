@@ -100,6 +100,11 @@ export class WalkThermostat {
     return this.group.localToWorld(new THREE.Vector3((delta < 0 ? -1 : 1) * BUTTON_OFFSET / WIDTH, 0, 0));
   }
 
+  /** World-space spot just over the panel, for the use key. */
+  key(): THREE.Vector3 {
+    return this.group.localToWorld(new THREE.Vector3(0, HEIGHT / WIDTH / 2 + .07, 0));
+  }
+
   aim(camera: THREE.PerspectiveCamera): number {
     // Both keys share a depth and height. Their midpoint is the panel centre.
     const right = this.offset.set(1, 0, 0).applyQuaternion(camera.quaternion);
