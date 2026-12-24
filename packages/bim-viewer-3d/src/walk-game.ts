@@ -331,10 +331,11 @@ export class WalkGameRun {
       return was;
     }
     this.draft(play);
-    for (const effect of effects) if (effect.type !== "sound") this.draw(effect);
+    const heard = ({ type }: WalkGameEffect) => type === "sound" || type === "say";
+    for (const effect of effects) if (!heard(effect)) this.draw(effect);
     this.sit(play);
-    // Heard from where the walker is once this moment has moved them. Another page's sounds come before its moves.
-    for (const effect of effects) if (effect.type === "sound") this.draw(effect);
+    // Heard from where the walker is once this moment has moved them. Another page's words and sounds come before its moves.
+    for (const effect of effects) if (heard(effect)) this.draw(effect);
     this.sounds?.follow();
     const talking = this.said.length > 0 || this.signs.length > 0;
     if (this.hush(dt, camera)) this.shownSecond = -1;

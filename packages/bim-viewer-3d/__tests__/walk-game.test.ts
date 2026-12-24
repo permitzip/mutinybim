@@ -456,14 +456,14 @@ const loudHall: WalkGame["bindings"] = {
 it.each([
   ["out of the hall", "inside", "outside", "bell-out", true],
   ["into the hall", "outside", "inside", "bell-in", false],
-])("hears a sound made as a rule moves them %s from where they end up, on either page", (_way, from, to, bell, hears) => {
+])("hears a sound and words from a rule that moves them %s from where they end up, on either page", (_way, from, to, bell, hears) => {
   const heard = new Map<WalkSounds, Heard | null>();
   const played = jest.spyOn(WalkSounds.prototype, "play").mockImplementation(function (this: WalkSounds, sound, how) { if (sound === "bell") heard.set(this, how && how()); });
   const { enter, tick, over } = oneWalk({
     ...game, hearing: { faintFromMm: 60_000 }, bindings: loudHall,
     rules: [
       { id: "ready", when: [{ kind: "timer", seconds: 2 }], do: [{ kind: "move", role: "chef", place: from }, { kind: "move", role: "server", place: from }] },
-      { id: "go", when: [{ kind: "timer", seconds: 4 }], do: [{ kind: "move", role: "chef", place: to }, { kind: "move", role: "server", place: to }, { kind: "sound", sound: "bell", place: bell }] },
+      { id: "go", when: [{ kind: "timer", seconds: 4 }], do: [{ kind: "move", role: "chef", place: to }, { kind: "move", role: "server", place: to }, { kind: "sound", sound: "bell", place: bell }, { kind: "say", text: "Mind the door", place: "server-start" }] },
     ],
   });
   const a = enter("a", [0, 1.65, 9], [0, 1.65, 0]);
@@ -473,6 +473,8 @@ it.each([
   expect([a.last(), b.last()]).toMatchObject([{ role: "chef", others: 1 }, { role: "server", others: 1 }]);
   const volumes = [...heard.values()].map((how) => how?.volume ?? NaN);
   expect(volumes).toHaveLength(2);
+  // The words are near enough to read from inside the hall, not from outside.
+  expect([a, b].map((page) => page.last().said.map(({ text }) => text))).toEqual(hears ? [[], []] : [["Mind the door"], ["Mind the door"]]);
   for (const volume of volumes) if (hears) expect(volume).toBeGreaterThan(0.5); else expect(volume).toBe(0);
   over();
   played.mockRestore();
