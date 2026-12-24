@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkRoundMessage, type WalkState } from "@permitzip/bim-sync";
-import { heardFrom, TALKING_RANGE, type Heard, type Point3 } from "@permitzip/bim-kernel";
+import { heardFrom, type Heard, type HearingRange, type Point3, type SoundListener } from "@permitzip/bim-kernel";
 import { MM, sceneToKernel } from "./coords";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
@@ -178,6 +178,8 @@ export function avatar(person: Walker, now: number, wardrobe?: Wardrobe) {
 }
 
 const headOf = (pose: WalkPose): Point3 => ({ ...sceneToKernel(pose), z: (pose.y + pose.eyeHeight) / MM });
+/** A walker as someone who listens, in the model. */
+export const listenerOf = (pose: WalkPose): SoundListener => ({ at: headOf(pose), facing: { x: -Math.sin(pose.yaw), y: Math.cos(pose.yaw) } });
 
 /** Session-only objects live outside all authored/pick/collision roots. */
 export class WalkTogether {
@@ -277,10 +279,10 @@ export class WalkTogether {
   }
 
   /** How this walker (`you`) hears someone else talk. Null when either isn't walking here. */
-  hear(connection: string, you: WalkPose | null): Heard | null {
+  hear(connection: string, you: WalkPose | null, range: HearingRange): Heard | null {
     const them = this.poseOf(connection);
     if (!you || !them) return null;
-    return heardFrom({ at: headOf(you), facing: { x: -Math.sin(you.yaw), y: Math.cos(you.yaw) } }, headOf(them), TALKING_RANGE);
+    return heardFrom(listenerOf(you), headOf(them), range);
   }
 
   step(controller: GameWalkController, camera: THREE.Camera, dt: number, now = performance.now()) {
