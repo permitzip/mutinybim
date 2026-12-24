@@ -331,7 +331,7 @@ export { createCommandSchemas, CREATE_COMMAND_TYPES, isCreateCommand, type Creat
 export { wallEndAttachmentContact, lineJoinsOf, joinsChangeNothing, joinLinesNear, JOIN_TOLERANCE_MM, type LineJoins, type WallEndAttachmentContact } from "./joins/solve";
 export { WALL_JOIN_ROW, JOIN_PRIORITY_KEY } from "./joins/rows";
 export { lineJoinPlanGraphics } from "./joins/plan";
-export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock } from "./hosting/voids";
+export { openingBottomOffsetMm, hostVoidsOf, planHostHoles, voidAreaM2, hostSolidBlocks, hostElevation, planGapsOf, PLAN_CUT_HEIGHT_MM, type HostBlock, type HostElevation } from "./hosting/voids";
 export { framedBlocksOf, framedLayoutOf, type FramedBlocks, type FramedLayout, type FramedPiece, type FramedSettings, type FramedSpan } from "./hosting/framed-layout";
 export { OPENING_CUT_KEYS, OPENING_VOID_ROW, OPENING_SHAPE_KEY, OPENING_SILL_KEY, hostLineOf, openingCutOf, openingCutValuesProblem, openingHoleProblem, openingHoleSpan, openingSillMm, openingSillProblem, type OpeningCut, type OpeningCutSide } from "./hosting/rows";
 export { type KindCreateFace, type KindCreateInput, type KindCreateValueDef, KIND_CREATE_PLACEMENTS, kindCreateValueMax } from "./registry/kind-row-faces";
@@ -445,6 +445,7 @@ export {
 } from "./placement/outline-union";
 export { areaConvexPieces, clipConvexHalfPlane, convexIntersectionArea, isConvexRing, signedPolygonArea, subtractPlanPrisms, type PlanPrism, type PlanPoint } from "./placement/area-pieces";
 export { joinPlanPieces, wholePlates } from "./placement/join-pieces";
+export { coverFace, type CoveredFace } from "./drawing/cap-triangles";
 export { areaRingsProblem, roundBore } from "./placement/area-holes";
 export { planAreaCoverage, type PlanAreaCoverage } from "./placement/plan-coverage";
 // Saved 3D view lighting, solar time, HDRI, exposure, and site-context atmosphere state.
