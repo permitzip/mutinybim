@@ -146,6 +146,23 @@ describe("PartPlay", () => {
     }
   });
 
+  it("keeps a level moving under quick presses, once a hand has reached it", () => {
+    const level = { param: "tilt", min: 0, max: 100, step: 1, start: 0 };
+    const part = { definition: door([{ id: "tilt", name: "Tilt", trigger: "use", seconds: 0.2, level }]), values: {} };
+    const play = new PartPlay((id) => (id === "a" ? part : null), () => ["a"]);
+    const seen: number[] = [];
+    // Pressed again every tenth of a second, and a hand takes 0.16 s to get there.
+    for (let i = 1; i <= 10; i++) {
+      play.use("a", "tilt", i, "used", undefined, 0.16);
+      play.step(0.1);
+      seen.push(Number(play.valuesOf("a").tilt ?? 0));
+    }
+    expect(seen[0]).toBe(0);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThan(seen[i - 1] ?? 0);
+    play.step(0.3);
+    expect(play.valuesOf("a").tilt).toBe(10);
+  });
+
   it("links parts by the value of their signal parameter", () => {
     const button = door([{ id: "press", name: "Button", trigger: "use", signal: "link", states, returnAfterSeconds: 0 }]);
     const lever = door([{ id: "lever", name: "Lever", trigger: "use", signal: "link", states }]);

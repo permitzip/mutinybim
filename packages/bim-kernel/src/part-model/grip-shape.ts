@@ -37,8 +37,6 @@ const MAX_RADIUS = 26;
 const HANDLE = 800;
 /** Anything smaller than this all round is worked with a finger or pinched. */
 const SMALL = 140;
-/** Half a fingertip. */
-const TIP = 7.5;
 /** A leaf taller than this is a person's height: its hardware is where hands work it, between these heights off its foot. */
 const TALL = 1500;
 const LOW = 700;
@@ -212,7 +210,8 @@ export function gripFromShape({ pieces, travel, eye, facing: faced }: GripShape)
     const square = moved(near, way, -dot(near, way));
     const front = length(square) > 0.3 ? scaled(square, 1 / length(square)) : out;
     const depth = extent(front);
-    const at = moved(moved(centre, way, -(extent(way) / 2 + TIP)), front, depth / 2 - Math.min(depth * 0.7, 12));
+    // The side it leaves, near its front: a fingertip is 15 mm thick and must not go into what is behind.
+    const at = moved(moved(centre, way, -extent(way) / 2), front, depth / 2 - Math.min(depth / 2, 8));
     return { kind: "flick", at, out: front, along: way, free: scaled(way, -1) };
   }
 

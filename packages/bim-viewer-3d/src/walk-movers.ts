@@ -70,10 +70,12 @@ const DOOR: BuiltinMover = {
       return fits;
     };
   },
-  start({ elementId, scene, colliders, how, solids, material, take }) {
+  start({ elementId, scene, colliders, how, solids, material, take, riders }) {
     const read = doorHow.parse(how);
     const opening = openingOf(read, solids);
-    const fittings = take({ x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 }, (other) => fitsOpening(opening, other));
+    const near = { x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 };
+    const fits = (other: readonly Solid[]) => fitsOpening(opening, other);
+    const fittings = riders?.(near, fits) ?? take(near, fits).map((mesh) => ({ mesh, putOn: false, ride: null }));
     const door = new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
     const { smoothstep } = THREE.MathUtils;
     let turned = 0;
@@ -102,29 +104,44 @@ export function plainUse(moverId: string): Usable | undefined {
   return BUILTIN.get(moverId)?.plain;
 }
 
-/** The mover with this id: one of the viewer's, or an add-on's. */
+/** One of the viewer's own movers, whatever add-ons are in force. */
+export function builtinMover(id: string): WalkMover | undefined {
+  return BUILTIN.get(id);
+}
+
+/** The mover with this id: one of the viewer's, or an add-on's. Ask with the model's add-ons in force, and keep the answer. */
 export function walkMover(id: string): WalkMover | undefined {
   const set = activePackSet();
   return BUILTIN.get(id) ?? set.memo("viewer.walk_mover#by_id", () => new Map(set.items(WALK_MOVER_POINT).map((m) => [m.id, m]))).get(id);
 }
 
-const checked = new WeakMap<object, string | null>();
+const checked = new WeakMap<object, { readonly mover: WalkMover; readonly why: string | null }>();
 
-/** Why this can't be moved here, in words; null when it can. Worked out once for each `how`. */
-export function moverProblem(use: Usable): string | null {
+/** Why this can't be moved here, in words; null when it can. Worked out once for each `how` and mover. */
+export function moverProblem(use: Usable, mover: WalkMover | undefined): string | null {
   if (use.mover === undefined) return null;
   const known = use.how && checked.get(use.how);
-  if (known !== undefined) return known;
-  let mover: WalkMover | undefined;
+  if (known && known.mover === mover) return known.why;
   let why: string | null;
   try {
-    mover = walkMover(use.mover);
     why = mover ? (mover.problem?.(use.how) ?? null) : `nothing here draws "${use.mover}"`;
-  } catch (err) {
-    // Written for another version of this point: the message names both.
-    why = err instanceof PackSetError ? err.message : `"${use.mover}" failed on it`;
+  } catch {
+    why = `"${use.mover}" failed on it`;
   }
   // A missing mover may arrive with an add-on, so that answer isn't kept.
-  if (use.how && mover) checked.set(use.how, why);
+  if (use.how && mover) checked.set(use.how, { mover, why });
   return why;
+}
+
+/** What draws a use here, or why nothing can. Ask with the model's add-ons in force. */
+export function moverFor(use: Usable): { readonly mover?: WalkMover; readonly why: string | null } {
+  if (use.mover === undefined) return { why: null };
+  try {
+    const mover = walkMover(use.mover);
+    const why = moverProblem(use, mover);
+    return mover && why === null ? { mover, why } : { why };
+  } catch (err) {
+    // Written for another version of this point: the message names both.
+    return { why: err instanceof PackSetError ? err.message : `"${use.mover}" failed on it` };
+  }
 }

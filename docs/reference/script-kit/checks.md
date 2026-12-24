@@ -94,7 +94,7 @@ export default defineScript({
 
 ## checks.move
 
-Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any positive gap, however small, reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.
+Check the whole straight translation of one placed part, built of boxes or upright convex solids, in its local axes. A plain opening in a wall is a way through; a door or window fills its hole. Contact includes touching, with no clearance margin: any gap wider than coordinate rounding (under a nanometre within 100 km of the origin) reads clear (basis.toleranceMm is 0). Reports witnessed intervals, a proven prefix with its limiting obstacles, and the revision. Uses authored parametric bodies, not 3D-only visual assets. Requires a complete host geometry inventory; an outer bound never witnesses contact.
 
 ```ts
 move(ctx: ScriptContext, spec: { partId: string; kind: 'slide'; localAxis: readonly [number,number,number]; from: Measure; to: Measure }): Promise<MoveAnswer>

@@ -10,7 +10,7 @@ import { ColliderSpatialIndex, resolveHorizontalSlide } from "../src/game-walk";
 
 installFirstPartyAddOns();
 
-function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional = false, fittings: readonly THREE.Mesh[] = []) {
+function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional = false, fittings: readonly THREE.Mesh[] = [], putOn = false) {
   const m = twoLevels("walk-door");
   m.ok({ type: "create_element", elementId: "w", kind: "wall", levelId: "L1", size: { thicknessMm: 200, heightMm: 3000 },
     placement: { kind: "line", start: { x: 0, y: 0 }, end: { x: 6000, y: 0 } } });
@@ -28,7 +28,7 @@ function fixture(operation: string, glazed = false, side: 1 | -1 = 1, sectional 
   const glass = new THREE.MeshBasicMaterial();
   const collisions = new THREE.Group();
   const walk = new WalkDoor(scene, { operation, sectional, sweeps, along: { x: 1, y: 0 } }, solids,
-    s => s.group === "glazing" ? glass : metal, fittings, { root: collisions, id: "d" });
+    s => s.group === "glazing" ? glass : metal, fittings.map((mesh) => ({ mesh, putOn, ride: null })), { root: collisions, id: "d" });
   const hit = (x: number, y = 1.4) => {
     scene.updateMatrixWorld(true);
     return new THREE.Raycaster(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1), 0, 1.2)
@@ -230,10 +230,10 @@ it("pushes a bare face that goes away, takes one that comes by its free edge, an
 
 it("leaves a box on the wall beside the leaf where it is, and swings a lever that stands off it", () => {
   const face = fixture("SINGLE_SWING_LEFT").walk.handle(new THREE.Vector3(3, 1.65, 1)).z - 0.065;
-  const at = (gap: number) => {
+  const at = (gap: number, putOn = false) => {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.34, 0.03));
     box.position.set(3, 1.05, face + gap + 0.015);
-    const { walk } = fixture("SINGLE_SWING_LEFT", false, 1, false, [box]);
+    const { walk } = fixture("SINGLE_SWING_LEFT", false, 1, false, [box], putOn);
     const middle = (): THREE.Vector3 => {
       const found = walk.group.getObjectsByProperty("isMesh", true).find((o) => o instanceof THREE.Mesh && o.material === box.material);
       if (!found) throw new Error("the box is drawn with the door");
@@ -248,4 +248,6 @@ it("leaves a box on the wall beside the leaf where it is, and swings a lever tha
   };
   expect(at(0.045)).toBeGreaterThan(0.3);
   expect(at(0.09)).toBe(0);
+  // Drawn off the wall's face, and its type says it is the door's.
+  expect(at(0.09, true)).toBeGreaterThan(0.3);
 });

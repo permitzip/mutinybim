@@ -1,11 +1,11 @@
-import { slideContactInterval } from "./slide-contact";
+import { slideContactInterval, slideRoundoff } from "./slide-contact";
 import type { MoveLink } from "./linked-bounds";
 import {
   copyPoint, copyVector, typicalOf, virtualCopyId, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
   partBaseMm, partToWorld, runOuterSize, sha256HexOf, wallBodyProfile, type BimElement, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
-import { aabbOfPoints, aabbOverlap, boxConvex, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
+import { aabbOfPoints, aabbOverlap, boxConvex, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOuter, moveWallAroundOpenings, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
 import { moveParkedModeledPart } from "./move-parked-part";
 import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuctOuter } from "./move-run-envelope";
@@ -316,6 +316,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   // A swept AABB only excludes distant convex pairs. It cannot suppress
   // unknown records or turn an enclosing box into a contact.
   const swept = aabbOfPoints(start.flatMap(c => [...c.points, ...translate(c, delta, length).points]));
+  const slack = slideRoundoff(start, length);
   const contacts:MoveAnswer["contacts"]=[], unresolved:string[]=[];
   const unresolvedEvidence:MoveUncertainty[]=[];
   for(const [id,o] of obstacleBodies) {
@@ -329,7 +330,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     const spans:[number,number][]=[];
     for (const b of o.pieces) {
       const box = aabbOfPoints(b.points);
-      if (!aabbOverlap(box, swept)) continue;
+      if (!aabbOverlap(growAabb(box, Math.max(slack, slideRoundoff([b], length))), swept)) continue;
       for (const a of start) {
         const span = slideContactInterval(a, b, delta, length);
         if (span) spans.push(span);

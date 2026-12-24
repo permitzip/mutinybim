@@ -120,13 +120,27 @@ test("a hand turns with a knob", () => {
   expect(new THREE.Quaternion().setFromRotationMatrix(bone(1, PALM)).angleTo(before)).toBeGreaterThan(0.4);
 });
 
-test("fingertips meet a button, a switch and a plate at the point touched", () => {
-  for (const kind of ["press", "flick", "push"] as const) {
+test("a fingertip meets a button and a palm a plate at the point touched", () => {
+  for (const kind of ["press", "push"] as const) {
     const { hands, camera, palm, step } = rig();
     const touched = hold(kind, v(0.1, 1.3, -0.5));
     hands.take(touched, camera);
     step(0.3);
     expect(palm(1, touched).distanceTo(heldAt(touched))).toBeLessThan(0.004);
+  }
+});
+
+test.each([1, -1])("the side of a fingertip is on the switch it pushes over, whichever way the arm comes (%i)", (way) => {
+  for (const x of [-0.3, 0, 0.3]) {
+    const { hands, camera, step, bone } = rig();
+    const touched = hold("flick", v(x, 1.3, -0.5), { along: v(way, 0, 0) });
+    hands.take(touched, camera);
+    step(0.3);
+    // The nearest fingertip's round end, by its middle.
+    const tips = [-1, 1].map((side) => v(0, FINGERS[0].bones[2], 0).applyMatrix4(bone(side, fingerBone(0) + 2)).sub(heldAt(touched)));
+    const [tip] = tips.sort((a, b) => a.length() - b.length());
+    expect(tip?.x).toBeCloseTo(-way * FINGERS[0].radii[3], 3);
+    expect(Math.hypot(tip?.y ?? NaN, tip?.z ?? NaN)).toBeLessThan(0.001);
   }
 });
 

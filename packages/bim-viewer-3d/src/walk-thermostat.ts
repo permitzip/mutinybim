@@ -60,8 +60,8 @@ export class WalkThermostat {
   private lastMark?: string;
   private lastDegrees?: number;
   private lastPressed = 0;
-  /** The key a finger is on: -1, 1 or 0 for neither, and how long until it goes down and comes up. */
-  private key = 0;
+  /** Which key a finger is on: -1, 1 or 0 for neither, and how long until it goes down and comes up. */
+  private finger = 0;
   private downIn = 0;
   private upIn = 0;
 
@@ -90,7 +90,9 @@ export class WalkThermostat {
       }
     }
     const stale = mark !== this.lastMark || degreesF !== this.lastDegrees || this.pressed() !== this.lastPressed;
+    let redrawn = false;
     if (this.context && this.material.map && stale) {
+      redrawn = true;
       this.lastPressed = this.pressed();
       drawFace(this.context, mark, degreesF, this.lastPressed);
       this.material.map.needsUpdate = true;
@@ -104,29 +106,34 @@ export class WalkThermostat {
     const forward = this.offset.set(0, 0, -1).applyQuaternion(camera.quaternion);
     const depth = this.group.position.dot(forward) - camera.position.dot(forward);
     this.group.visible = depth > camera.near && this.context !== null;
-    if (!this.group.visible) return stale;
+    if (!this.group.visible) return redrawn;
     const span = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2);
     this.group.scale.setScalar(Math.min(.65, span * Math.min(.43, camera.aspect * .68)));
-    return stale;
+    return redrawn;
   }
 
   /** Press a key: where the finger goes, and the key goes down under it. */
   press(delta: number, seconds: number): HandHold {
-    this.key = delta < 0 ? -1 : 1;
+    this.finger = delta < 0 ? -1 : 1;
     this.downIn = CONTACT_SECONDS;
     this.upIn = seconds;
     // The panel is a metre wide in its own frame and faces along Z.
-    const grip = { kind: "press", at: [this.key * BUTTON_OFFSET / WIDTH, 0, 0], out: [0, 0, 1], along: [1, 0, 0], free: [this.key, 0, 0] } satisfies PartGrip;
+    const grip = { kind: "press", at: [this.finger * BUTTON_OFFSET / WIDTH, 0, 0], out: [0, 0, 1], along: [1, 0, 0], free: [this.finger, 0, 0] } satisfies PartGrip;
     return { grip: handGrip(grip, new THREE.Matrix4()), frame: this.group, seconds };
   }
 
   private pressed(): number {
-    return this.downIn <= 0 && this.upIn > 0 ? this.key : 0;
+    return this.downIn <= 0 && this.upIn > 0 ? this.finger : 0;
   }
 
   step(seconds: number) {
     this.downIn -= seconds;
     this.upIn -= seconds;
+  }
+
+  /** World-space spot just over the panel, for the use key. */
+  key(): THREE.Vector3 {
+    return this.group.localToWorld(new THREE.Vector3(0, HEIGHT / WIDTH / 2 + .07, 0));
   }
 
   aim(camera: THREE.PerspectiveCamera): number {

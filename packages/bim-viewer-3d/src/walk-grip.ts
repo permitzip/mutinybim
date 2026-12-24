@@ -26,7 +26,7 @@ export interface HandGrip {
   readonly at: THREE.Vector3;
   /** Out of its face, toward the person. */
   readonly out: THREE.Vector3;
-  /** The way a bar or an edge runs. A knob's marks where its turn starts. */
+  /** The way a bar or an edge runs, or the way a flick pushes. A knob's marks where its turn starts. */
   readonly along: THREE.Vector3;
   /** Half its thickness (m). */
   readonly radius: number;
@@ -206,6 +206,8 @@ export interface Grasp {
   readonly closed: HandPose;
   /** The point of the hand that goes on the grip's `at`, in the right hand's frame. */
   readonly centre: THREE.Vector3;
+  /** How far short of `at` it stops, against the way the grip runs: a finger beside something is touching it with its side. */
+  readonly beside: number;
 }
 
 const BAR_Y = 0.0815;
@@ -233,7 +235,7 @@ function shape(kind: HandShapeKind, r: number): Grasp {
       const bar = { a: new THREE.Vector3(-0.2, centre.y, centre.z), b: new THREE.Vector3(0.2, centre.y, centre.z), radius: r };
       const reach = r + THUMB.radii[3];
       placeThumb(closed, new THREE.Vector3(-0.046, centre.y - 0.4 * reach, centre.z - 0.92 * reach), [bar, ...fingerSolids(closed, [0, 1])]);
-      return { open: OPEN_POSE, closed, centre };
+      return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "hook": {
       // The edge comes in at the fingers' roots, and they fold down behind what it is the edge of.
@@ -245,14 +247,14 @@ function shape(kind: HandShapeKind, r: number): Grasp {
         closed.set([degToRad(2 - 1.5 * i), 0, Math.PI / 2 + Math.asin(clamp(gap / (second + third), -0.2, 0.75)), degToRad(4)], 4 * i);
       });
       placeThumb(closed, new THREE.Vector3(-0.024, centre.y - r - THUMB.radii[3], centre.z - 0.03), []);
-      return { open: OPEN_POSE, closed, centre };
+      return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "lift": {
       const centre = new THREE.Vector3(0, 0.1, -(r + 0.0112));
       const closed = LIFT_POSE.slice();
       const top = { a: new THREE.Vector3(-0.2, centre.y + r, centre.z), b: new THREE.Vector3(0.2, centre.y + r, centre.z), radius: r };
       placeThumb(closed, new THREE.Vector3(-0.045, centre.y + 0.012, centre.z - r - THUMB.radii[3]), [top]);
-      return { open: OPEN_POSE, closed, centre };
+      return { open: OPEN_POSE, closed, centre, beside: 0 };
     }
     case "knob": {
       const centre = new THREE.Vector3(-0.004, 0.128, -(r + 0.022));
@@ -260,7 +262,7 @@ function shape(kind: HandShapeKind, r: number): Grasp {
       const closed = CUP_POSE.slice();
       [-32, 8, 48, 88].forEach((angle, i) => { placeFinger(i, closed, rim(angle, FINGERS[i]?.radii[3] ?? 0)); });
       placeThumb(closed, rim(-118, THUMB.radii[3]), []);
-      return { open: CUP_POSE, closed, centre };
+      return { open: CUP_POSE, closed, centre, beside: 0 };
     }
     case "press":
     case "flick": {
@@ -268,12 +270,15 @@ function shape(kind: HandShapeKind, r: number): Grasp {
       placeThumb(closed, new THREE.Vector3(-0.04, 0.096, -0.031), fingerSolids(closed, [0, 1]));
       const [index] = FINGERS;
       fingerFrames(index, closed, 0, frames);
-      return { open: closed, closed, centre: new THREE.Vector3(0, index.bones[2] + index.radii[3], 0).applyMatrix4(frames[2]) };
+      // A press meets it with the end of the finger, and a flick with the side of the round tip.
+      const tip = index.radii[3];
+      const beside = kind === "flick" ? tip : 0;
+      return { open: closed, closed, centre: new THREE.Vector3(0, index.bones[2] + tip - beside, 0).applyMatrix4(frames[2]), beside };
     }
     case "push":
-      return { open: OPEN_POSE, closed: FLAT_POSE, centre: new THREE.Vector3(0, 0.064, -0.0145) };
+      return { open: OPEN_POSE, closed: FLAT_POSE, centre: new THREE.Vector3(0, 0.064, -0.0145), beside: 0 };
     case "carry":
-      return { open: OPEN_POSE, closed: FLAT_POSE, centre: new THREE.Vector3(0, 0.075, -0.0145) };
+      return { open: OPEN_POSE, closed: FLAT_POSE, centre: new THREE.Vector3(0, 0.075, -0.0145), beside: 0 };
   }
 }
 

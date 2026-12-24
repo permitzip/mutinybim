@@ -41,7 +41,7 @@ export const partGripSchema = z.looseObject({
   at: z.tuple([dimSchema, dimSchema, dimSchema]),
   /** Out of its face, toward the person: [0, 1, 0]. */
   out: direction,
-  /** The way a bar or an edge runs. Absent: level. */
+  /** The way a bar or an edge runs, or the way a flick pushes. Absent: level. */
   along: direction.optional(),
   /** From what it hangs on toward its free side, so the nearer hand takes it. An edge needs it: fingers go round that side. */
   free: direction.optional(),

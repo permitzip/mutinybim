@@ -26,8 +26,7 @@ describe("a grip worked out from a shape and the way it goes", () => {
 
   it.each([-1, 1])("flicks a small handle over from the side it leaves (%i)", (way) => {
     const grip = found([box([0, 0, 1500], [70, 18, 36])], slide(way * 28, 0, 0));
-    expect(grip).toMatchObject({ kind: "flick", at: [expect.closeTo(-way * 42.5), expect.any(Number), expect.closeTo(1500)] });
-    expect(grip.at[1]).toBeGreaterThan(-9);
+    expect(grip).toMatchObject({ kind: "flick", at: [expect.closeTo(-way * 35), expect.closeTo(1), expect.closeTo(1500)], along: [way, 0, 0].map((n) => expect.closeTo(n)) });
   });
 
   it("pinches a round thing that turns, and closes on a long one", () => {

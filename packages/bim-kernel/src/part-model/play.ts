@@ -178,6 +178,17 @@ export class PartPlay {
     return played ? { ...played.part.values, ...played.changed } : (this.find(id)?.values ?? {});
   }
 
+  /** Where one value is, or is on its way to. */
+  goalOf(id: string, name: string): ParamValue | undefined {
+    return this.played.get(id)?.tweens.get(name)?.to ?? this.valuesOf(id)[name];
+  }
+
+  /** Whether anyone moved or set this value here, so an older account of it doesn't count. */
+  worked(id: string, name: string): boolean {
+    const played = this.played.get(id);
+    return played !== undefined && (played.tweens.has(name) || Object.hasOwn(played.changed, name));
+  }
+
   /** Parts that no longer stand as the model has them. */
   usedIds(): string[] {
     return [...this.played.keys()];
@@ -293,8 +304,7 @@ export class PartPlay {
     const use = part && usesOf(part).find((u) => u.id === useId);
     if (!use) return false;
     // Each use by itself: one thing can have a door and a row of switches.
-    const played = this.played.get(element);
-    if (played && namesOf(use).some((name) => played.tweens.has(name) || Object.hasOwn(played.changed, name))) return false;
+    if (namesOf(use).some((name) => this.worked(element, name))) return false;
     if (use.level) this.turn(element, part, use, use.level, levelValue(use.level, value));
     else if (use.states?.[value]) this.move(element, part, use, value, 0, true);
     else return false;
@@ -393,7 +403,10 @@ export class PartPlay {
   }
 
   private turn(id: string, part: PlayablePart, use: Usable, level: InteractionLevel, to: number, lead = 0): void {
-    this.set(this.playedOf(id, part), use, level.param, to, use.seconds ?? 0, lead, undefined);
+    const played = this.playedOf(id, part);
+    // A hand already on it turns it on from there, so quick presses keep it moving.
+    const left = played.tweens.get(level.param)?.wait ?? lead;
+    this.set(played, use, level.param, to, use.seconds ?? 0, Math.min(lead, Math.max(0, left)), undefined);
     this.touch(id);
   }
 

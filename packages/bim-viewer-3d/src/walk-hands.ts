@@ -193,7 +193,7 @@ class Hand {
     seat(goalTurn, this.shape, now, forearm, up, side);
     centre.copy(grasp.centre);
     centre.x *= side;
-    goal.copy(now.at).sub(centre.applyQuaternion(goalTurn));
+    goal.copy(now.at).addScaledVector(now.along, -grasp.beside).sub(centre.applyQuaternion(goalTurn));
     if (goal.lengthSq() > REACH_M * REACH_M) goal.setLength(REACH_M);
     if (this.reduced) return;
     const off = 1 - smoothstep(this.elapsed, contact * 0.35, contact * 1.1) + smoothstep(left, 0, release * 0.45);
