@@ -1336,7 +1336,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     try {
       await handleMcp(req, res, family, call);
     } catch (err) {
-      if (res.headersSent || !(err instanceof Error) || err.name !== "TimeoutError") throw err;
+      const late = typeof err === "object" && err !== null && "name" in err && err.name === "TimeoutError";
+      if (res.headersSent || !late) throw err;
       // The sign-in is checked before the body is read.
       if (req.method === "POST" && !req.readableEnded) call.body = await readRaw(req, BODY_LIMIT).then((raw) => JSON.parse(raw ?? "null") as unknown).catch(() => undefined);
       const id = toolCallId(call.body);
