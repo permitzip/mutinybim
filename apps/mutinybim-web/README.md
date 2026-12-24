@@ -120,8 +120,11 @@ by address and the person signs in; there is no key to paste.
   the same grant and read the original result. Access is checked again.
   This applies to the native Web assistant, not CLI grants or linked servers.
   The running app retains up to 256 pending-call results for up to 24 hours.
-  A restart clears this memory. Check the model before retrying after a
-  restart, a new sign-in or a long delay.
+  A restart clears this memory. The same call then finds its save in the
+  model's last 300 revisions and answers with the revision and what changed,
+  without the first answer's clash check. An apply that also wrote files or
+  ran an analysis isn't found this way. Check the model before retrying one
+  of those, or after a new sign-in or a long delay.
 - **Its name.** The assistant's changes, and the editor's list of who is
   here, carry the name it registered with ("Claude", "ChatGPT"), marked as an
   agent.
@@ -1008,9 +1011,31 @@ ending at that timestamp with failed health checks and request timeouts.
 - `elapsedMs` is the whole interval between ticks. `delayMs` is the excess over one second.
 - `cpuMs` is process CPU time across threads for the interval. It can exceed elapsed time.
 - `rssMiB` and `heapUsedMiB` are resident memory and used JavaScript heap at recovery.
+  `heapBeforeMiB` is the heap at the tick before it.
+- `work` lists the timed pieces of work that ran in the interval, longest first: loading
+  or indexing a model, one rule of a check, a script's edits. Each has its own time, without
+  the pieces inside it, and the number of records when that is known.
+- `unnamedMs` is the part of the interval no timed piece accounts for. Waiting counts here too.
+- `memory` is the time spent freeing memory. A full collection counts from the start of its
+  marking, and other work can run in between. It can fall inside any piece, so don't add it to them.
+- `doing` lists the requests, model messages and tools under way or just answered, newest
+  first, each with its age. Being on the list doesn't prove that one held the loop.
+
+The warning holds no ids, names, addresses or anything else a person typed. Tools, messages
+and methods are named only when the code lists them, and `other` stands for the rest.
+
+A script preview or apply that takes over five seconds, not counting a person's approval,
+writes `[bim-mcp] a slow script call` when it ends, even if the loop was never late:
+
+- `stages` is where its time went: reading the model and linked models, waiting for a script
+  turn, handing the script to the script machine and waiting for its answer, waiting for
+  another clash check, checking, approval, saving, and comparing the save with its preview.
+  Each has its own time, without the stages inside it. Two stages can run at once.
+- `scriptMs` is what the script itself took. It is part of the stages that wait for it.
+- `unnamedMs` is time in none of the stages.
 
 Check machine CPU and memory charts alongside those readings. A delayed tick alone
-cannot identify a slow request or prove memory exhaustion. A process that never
+cannot prove which request was slow, or that memory ran out. A process that never
 resumes cannot write this warning. Check machine exits and proxy errors too.
 
 ### Sheet and view pictures, and PDFs

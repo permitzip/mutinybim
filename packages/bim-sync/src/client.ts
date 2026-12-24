@@ -23,6 +23,7 @@ import {
   type Interest,
   type ModelState,
   pointReadsPending,
+  timedWork,
 } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { PointReadsBuilder } from "./point-reads-idle";
@@ -188,6 +189,15 @@ const MERGE_SERVER_TYPES: readonly MergeServerMessage["type"][] = ["merge_previe
 const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][] = ["quantity_delta_result", "quantity_delta_refused"];
 
 const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
+
+/** What an older server can pass on. It refuses a whole message over an action it can't read, and the walker would vanish. */
+function withoutNewWalkUses(activity: Presence["activity"]): Presence["activity"] {
+  if (activity.kind !== "idle" || !activity.walk) return activity;
+  const { states: _states, action, ...walk } = activity.walk;
+  if (action?.kind === undefined) return { ...activity, walk };
+  const { reached: _reached, ...said } = action;
+  return { ...activity, walk: { ...walk, action: said } };
+}
 
 /** Every answer that carries the requestId of the request it answers. */
 type RequestAnswer = BranchServerMessage | MergeServerMessage | QuantityDeltaServerMessage | LineageServerMessage;
@@ -586,7 +596,7 @@ export class SyncClient implements SyncAdapter {
     // A fragment envelope may only carry a welcome. Never dispatch another envelope recursively.
     let whole: unknown;
     try {
-      whole = JSON.parse(transfer.chunks.join(""));
+      whole = timedWork("parse a whole model", undefined, () => JSON.parse(transfer.chunks.join("")) as unknown);
     } catch (err) {
       console.error("[bim-sync] the model transfer could not be read", err);
       return null;
@@ -597,6 +607,10 @@ export class SyncClient implements SyncAdapter {
   }
 
   receive(raw: string): void {
+    timedWork("read a model server message", undefined, () => this.take(raw));
+  }
+
+  private take(raw: string): void {
     const msg = this.readFrame(raw);
     if (!msg) return;
     switch (msg.type) {
@@ -1072,7 +1086,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   publishPresence(activity: Presence["activity"]): void {
-    this.send({ type: "presence", presence: { actor: this.actor, activity } });
+    this.send({ type: "presence", presence: { actor: this.actor, activity: peerHas(this.serverProtocol, PROTOCOL_FEATURES.walkUses) ? activity : withoutNewWalkUses(activity) } });
   }
 
   dispose(): void {
