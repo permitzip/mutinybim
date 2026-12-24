@@ -12,7 +12,7 @@ export const POWERED_ROOM = {
   panel: "showcase-power-panel", wallSwitch: "showcase-power-switch", thermostat: "showcase-power-thermostat", door: "showcase-power-door", flag: "showcase-power-flag", fan: "showcase-power-fan",
   lights: ["showcase-power-light-1", "showcase-power-light-2", "showcase-power-light-3", "showcase-power-light-4"], nightLight: "showcase-power-light-5",
 } as const;
-const origin = { x: 60_000, y: 440_000 };
+const origin = { x: 60_000, y: 442_000 };
 const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
 
 const STEEL = "architecture.charcoal_metal";
@@ -49,7 +49,7 @@ function part({ family, typeName, category, connectors, params = [], type, solid
     typeName, category, typeParams: [], typeValues: {}, ...type, instanceParams: [...params], connectors, geometry: [], symbol: [],
     tagFields: ["mark"], source: { kind: "builtin", libraryVersion: "powered-room-1" }, ...(interactions ? { interactions } : {}),
     model: {
-      schema: 3, id: typeName.toLowerCase().replaceAll(/[^a-z0-9]+/g, "_"), referencePlanes: [], ...pieces(solids), symbols: [], planDisplay: "model", types: [],
+      schema: 3, id: `power_${typeName.toLowerCase().replaceAll(/[^a-z0-9]+/g, "_")}`, referencePlanes: [], ...pieces(solids), symbols: [], planDisplay: "model", types: [],
       bodies: movers.map(({ id, name, solids: own }) => ({ id, name, features: own.map((s) => `${s}_solid`) })),
       joints: movers.map(({ id, name, joint }) => ({ ...joint, id: `${id}_joint`, name: `${name} travel`, parent: "ground", child: id })),
       closures: [],
