@@ -400,7 +400,7 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const [chart] = ctx.model.ofKind("view").filter((v) => v.viewType === "chart");
-    if (!chart) throw new Error("No chart in this model.");
+    if (!chart) return ctx.report("charts", "This model has no chart to edit.");
     charts.update(ctx, chart.id, { data: charts.table({ columns: [{ id: "size", label: "Size" }, { id: "count", label: "Count" }], rows: [["6 in", 12], ["8 in", 5]] }), layers: [{ mark: "bar", fields: { x: "size", y: "count" } }] });
   },
 });

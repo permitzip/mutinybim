@@ -407,7 +407,7 @@ describe("chart views on a sheet", () => {
         const source = model.elements.unplaced;
         const w2 = model.elements.w2;
         const axis = { label: "Units", min: 0, max: 1, step: 1 };
-        return { title: `${source?.kind === "view" ? source.name : "Missing"} ${w2?.kind === "wall" ? w2.placement.end.x : 0}`, x: axis, y: axis, series: [], markers: [] };
+        return { title: `${source?.kind === "view" ? source.name : "Missing"} ${w2 ? "with" : "without"} W2`, x: axis, y: axis, series: [], markers: [] };
       },
     };
     const pack = definePack({ id: "acme", version: "1.0.0", kernel: "^1.0.0", name: "Acme" }, [contribute(CHART_KIND_POINT, [figure])]);
