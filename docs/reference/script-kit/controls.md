@@ -112,7 +112,7 @@ Wire devices to a controller with one control link; returns the link's id. The c
 link(ctx: ScriptContext, spec: ControlLinkSpec): string
 ```
 
-Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, control link, control wiring, occupancy sensor, thermostat, room temperature sensor, control zone, relay, controller, signal line, interlock wiring
+Topics: controls, control point, points list, BAS, BMS, DDC, sequence of operations, mechanical, control link, control wiring, occupancy sensor, thermostat, room temperature sensor, control zone, room that runs a rooftop unit, relay, controller, signal line, interlock wiring
 
 <details><summary>Example script</summary>
 
