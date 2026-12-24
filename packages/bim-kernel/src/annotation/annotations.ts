@@ -1124,9 +1124,9 @@ function paintDimension(ctx: AnnotationDrawContext, item: DrawingItem): Dimensio
         grey: 1,
       });
       ctx.prims.push({ kind: "line", a: p1, b: { x: p1.x + (right ? width : -width), y: p1.y }, pen: "thin" });
-      const anchor = right ? "start" : "end";
-      const rows = labels.map((label, i) => ({ kind: "text" as const, at: { x: p1.x, y: p1.y - 0.8 - i * (style.textSizeMm + 1.2) }, text: label, size: style.textSizeMm, anchor, ...(spec.mask ? { mask: true } : {}) }));
-      parts.push(...rows.map((row) => ({ text: textBox(item.id, row.at, row.text, row.size, anchor), line: [p0, p1] })));
+      const anchor: "start" | "end" = right ? "start" : "end";
+      const rows = labels.map((label, i): Extract<Primitive, { kind: "text" }> => ({ kind: "text", at: { x: p1.x, y: p1.y - 0.8 - i * (style.textSizeMm + 1.2) }, text: label, size: style.textSizeMm, anchor, ...(spec.mask ? { mask: true } : {}) }));
+      for (const row of rows) parts.push({ text: textBox(item.id, row.at, row.text, row.size, anchor), line: [p0, p1] });
       // Text with a background reaches lower than it does higher, so the top line goes first and stays off the one below.
       ctx.prims.push(...(spec.mask ? rows.reverse() : rows));
       break;
