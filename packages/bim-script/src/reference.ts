@@ -1781,8 +1781,14 @@ export interface CoolingCapacityRow {
   readonly totalBtuh: number; readonly sensibleBtuh: number; readonly compressorKw?: number;
 }
 /** A reheat mode's table: evaporator and reheat coil together. \`indoorFanW\` as on the stage, for a net table. */
-export interface CoolingModeTableSpec { readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>> }
-export interface CoolingCapacityStageSpec extends CoolingModeTableSpec {
+export interface CoolingModeTableSpec {
+  readonly rows: readonly CoolingCapacityRow[]; readonly indoorFanW?: number | Readonly<Record<number, number>>;
+  /** Work out blank cells that can exist, and keep them as estimates. */
+  readonly extrapolateMissing?: boolean;
+  /** For a table printed at one entering dry bulb: the maker's bypass factor at each airflow. */
+  readonly dryBulbCorrection?: { readonly tableDryBulbF: number; readonly bypassFactors: Readonly<Record<number, number>> };
+}
+export interface CoolingCapacityStageSpec extends Omit<CoolingModeTableSpec, "dryBulbCorrection"> {
   /** Supply airflow while this stage runs. */
   readonly airflowCfm: number;
   readonly subcooling?: CoolingModeTableSpec;
@@ -1795,6 +1801,16 @@ export interface CoolingCapacityTableSpec {
   /** Lowest stage first. */
   readonly stages: readonly CoolingCapacityStageSpec[];
 }
+type CoolingCell = { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number };
+/** One table's cells by where they come from. \`extrapolated\` lists every estimate. */
+export interface CoolingTableCoverage {
+  readonly stage: number; readonly mode: "cooling" | "subcooling" | "hot_gas_reheat";
+  readonly published: number; readonly impossible: number; readonly corrected: number; readonly heldAtTotal: number;
+  readonly correction?: { readonly tableDryBulbF: number; readonly bypassFactors: readonly { readonly airflowCfm: number; readonly factor: number }[] };
+  readonly extrapolated: readonly CoolingCell[];
+  readonly repeatedAirflows: readonly (readonly [number, number])[];
+}
+export interface CoolingTableReport { readonly tables: readonly CoolingTableCoverage[]; readonly notes: readonly string[] }
 /** A part's air pressure drop on its type: inches of water at the airflow it is rated at, or a loss coefficient C. The manufacturer's or the engineer's value. */
 export interface AirPressureDrop { readonly inWc?: number; readonly atCfm?: number; readonly lossCoefficient?: number }
 export type TitleSignatureField = "engineer_name" | "checked_by" | "seal_statement";
@@ -8071,6 +8087,8 @@ export interface HvacCoolingTableRow {
     /** The fit's error over every published point. In a reheat mode the sensible error is a percent of the published total. */
     readonly residual: { readonly points: number; readonly totalMaxPct: number; readonly totalMeanPct: number; readonly sensibleMaxPct: number; readonly sensibleMeanPct: number; readonly worstAt: { readonly airflowCfm: number; readonly ewbF: number; readonly edbF: number; readonly odbF: number } };
   }[];
+  /** Present when some of a table isn't printed by the maker, or two airflows repeat. */
+  readonly coverage?: readonly CoolingTableCoverage[];
   /** \`limits\` says what EnergyPlus's reheat coil leaves out, or why the modes are not simulated. */
   readonly dehumidification?: { readonly modes: readonly ("subcooling" | "hot_gas_reheat")[]; readonly simulated: boolean; readonly setpointRhPct: number | null; readonly setpointFrom: string; readonly limits: readonly string[] };
 }

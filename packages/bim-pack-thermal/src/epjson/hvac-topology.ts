@@ -59,10 +59,14 @@ import {
 } from "./hvac-product-data";
 import {
   DEHUMIDIFICATION_MODES,
+  coolingModeTables,
+  coolingTableCoverage,
+  coolingTableNotes,
   fitCoolingStage,
   readCoolingCapacityTables,
   topCoolingStage,
   type CoilFitStage,
+  type CoolingTableCoverage,
   type CoolingCapacityTables,
   type DehumidificationMode,
 } from "./cooling-capacity-table";
@@ -227,6 +231,8 @@ export interface HvacCoolingTableSummary {
   readonly basis: "gross" | "net";
   /** Normal cooling, then each dehumidification mode published for the stage. */
   readonly stages: readonly Omit<CoilFitStage, "curves">[];
+  /** How much of each table is the maker's own. Present when some of a table isn't printed by the maker, or two airflows repeat. */
+  readonly coverage?: readonly CoolingTableCoverage[];
   /** Present when the part type publishes subcooling or hot gas reheat capacity. */
   readonly dehumidification?: HvacDehumidificationSummary;
 }
@@ -1853,6 +1859,8 @@ export function compileHvacTopologyToEpJson(
     const stagePlan = stageFits.length > 0 ? planCoolingStages(operation, stageFits, dehumidification?.simulated === true) : undefined;
     const simulatedStages = stagePlan?.stages ?? [];
     const topFit = stageFits[stageFits.length - 1];
+    const modeTables = operation.tables ? coolingModeTables(operation.tables) : [];
+    for (const note of modeTables.flatMap(coolingTableNotes)) warnings.push(`${rp.part.mark || rp.part.id} ${note}.`);
     const table = operation.tables && topFit && stagePlan ? { tables: operation.tables, top: topFit, plan: stagePlan } : undefined;
     const oaFlow = plannedOutdoorAirflow(operation);
     const sizing = dxSizing(rp, {
@@ -2357,6 +2365,7 @@ export function compileHvacTopologyToEpJson(
               source: table.tables.source,
               basis: topCoolingStage(table.tables).basis,
               stages: [...stageFits, ...(modeFits as CoilFitStage[])].map(({ curves: _curves, ...fit }) => fit),
+              ...(modeTables.some((t) => t.cells) ? { coverage: modeTables.map(coolingTableCoverage) } : {}),
               ...(dehumidification ? { dehumidification } : {}),
             },
           }
