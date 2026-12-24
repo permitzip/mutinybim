@@ -2928,7 +2928,7 @@ export default defineScript({
 
 ## documents.keynote
 
-Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views.
+Gives elements (parts, ducts, pipes, walls, spaces) a keynote by its key ("P1", "M1"); pair with `documents.keynoteTag` on a view and `documents.keynoteList` on the sheet so the sheet lists only keys present on its placed views. A section or elevation counts what it draws: an element wholly behind others is left off the list, unless a keynote tag on that view points to it.
 
 ```ts
 keynote(ctx: ScriptContext, elementIds: readonly string[], key: string): void

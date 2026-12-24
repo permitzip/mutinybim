@@ -1,10 +1,16 @@
+import { categoryLook } from "../categories/resolve";
+import { activeCategoryRegistry, draftingCategoryId, type CategoryRegistry } from "../categories/registry";
 import { elementInCrop } from "../drawing/element-in-crop";
+import { coveredInSection } from "../drawing/section-covered";
 import { visibleViewLevelElements } from "../drawing/view-visibility";
 import { resolveViewElement } from "../documents";
+import { activePackSet } from "../packs/scope";
+import type { PackSet } from "../packs/set";
 import { documentIndex } from "../commands/views";
 import { readonlyElementValues, isLiveElement, recordsOfKinds } from "../store";
 import { asRevision, DEFAULT_SETTINGS, type BimElement, type ElementId, type ModelState, type Sheet, type ViewElement } from "../types";
-import type { TagSpec } from "./annotations";
+import { tagPrintsField, type TagSpec } from "./annotations";
+import { categoryOf } from "./detailing";
 import type { RenderedBlock } from "../blocks/types";
 import type { KeynoteBadgeShape, SheetTableGraphics } from "../drawing/table-graphics";
 
@@ -93,25 +99,76 @@ export function keynoteTagFilter(model: ModelState, view: ViewElement): (tag: Ta
   };
 }
 
+/** The elements whose keynote a tag placed in the view prints, while the view shows placed tags. */
+function taggedWithKeynote(model: ModelState, view: ViewElement): ReadonlySet<string> {
+  const tagged = new Set<string>();
+  if (!categoryLook(view, "explicit_tags").visible) return tagged;
+  for (const item of documentIndex(model).itemsByOwner.get(view.id) ?? []) {
+    if (item.shape !== "tag" || !item.tag || !tagPrintsField(model, item.tag, KEYNOTE_FIELD)) continue;
+    if (categoryLook(view, draftingCategoryId(categoryOf(item))).visible) tagged.add(item.tag.elementId);
+  }
+  return tagged;
+}
+
+/** Per model revision: each sheet's keys, so its other lists, its text and its proof don't work them out again. */
+const sheetKeys = new WeakMap<object, Map<string, SheetKeys>>();
+interface SheetKeys {
+  readonly packs: PackSet;
+  readonly categories: CategoryRegistry;
+  readonly connections: ModelState["connections"] | undefined;
+  readonly keys: readonly string[];
+}
+
 /**
  * The keys that appear on a sheet: carried by elements its placed plans and
  * sections show (level, crop and per-view visibility). One per key, in natural
  * order.
+ *
+ * A section or elevation leaves off an element wholly behind others, unless a
+ * tag there prints its key: the tag stays, so the list has to explain it. Only
+ * a key nothing else on the sheet shows is worked out this way.
  */
 export function sheetKeynoteKeys(model: Pick<ModelState, "elements"> & Partial<ModelState>, sheet: Sheet): string[] {
+  const packs = activePackSet();
+  const categories = activeCategoryRegistry();
+  let bySheet = sheetKeys.get(model.elements);
+  if (!bySheet) sheetKeys.set(model.elements, (bySheet = new Map<string, SheetKeys>()));
+  const hit = bySheet.get(sheet.id);
+  if (hit && hit.packs === packs && hit.categories === categories && hit.connections === model.connections) return [...hit.keys];
+  const keys = keysShownOn(model, sheet);
+  bySheet.set(sheet.id, { packs, categories, connections: model.connections, keys });
+  return [...keys];
+}
+
+function keysShownOn(model: Pick<ModelState, "elements"> & Partial<ModelState>, sheet: Sheet): string[] {
   const keys = new Set<string>();
   const carriers = keynoteCarriers(model.elements);
   if (!carriers.size) return [];
   const state: ModelState = { modelId: "", revision: asRevision(0), connections: [], settings: DEFAULT_SETTINGS, ...model };
+  const maybeCovered: { readonly view: ViewElement; readonly els: readonly BimElement[] }[] = [];
+  const show = (el: BimElement) => {
+    const key = keynoteOf(el);
+    if (key) keys.add(key);
+  };
   for (const vp of documentIndex(state).viewportsBySheet.get(sheet.id) ?? []) {
     const raw = state.elements[vp.viewId];
     if (raw?.kind !== "view" || raw.deleted) continue;
     if (!["floor_plan", "ceiling_plan", "section", "elevation"].includes(raw.viewType)) continue;
     const view = resolveViewElement(state.elements, raw);
-    for (const el of visibleCarriers(state, view, carriers)) {
-      const key = keynoteOf(el);
-      if (key) keys.add(key);
+    const els = visibleCarriers(state, view, carriers);
+    if (view.viewType === "floor_plan" || view.viewType === "ceiling_plan") {
+      els.forEach(show);
+      continue;
     }
+    const tagged = taggedWithKeynote(state, view);
+    els.filter((el) => tagged.has(el.id)).forEach(show);
+    maybeCovered.push({ view, els });
+  }
+  const open = (el: BimElement) => !keys.has(keynoteOf(el) ?? "");
+  for (const { view, els } of maybeCovered) {
+    const rest = els.filter(open);
+    const covered = coveredInSection(state, view, rest);
+    for (const el of rest) if (open(el) && !covered(el)) show(el);
   }
   return [...keys].sort(compareKeynoteKeys);
 }
