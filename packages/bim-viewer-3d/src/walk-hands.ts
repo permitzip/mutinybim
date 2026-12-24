@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { graspFor, POSE_SIZE, REST_POSE, seat, shapeFor, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
+import { graspFor, POSE_SIZE, REST_POSE, seat, shapeFor, slant, slantedPose, type Grasp, type GripNow, type HandHold, type Held, type HandPose, type HandShapeKind } from "./walk-grip";
 import { walkerAccent } from "./walk-colors";
-import { avatarColors, gloveColors, HandMesh, type HandBones, type HandColors } from "./walk-hand-rig";
+import { avatarColors, gloveColors, HandMesh, MAX_WRIST_BEND, relaxedForearm, type HandBones, type HandColors } from "./walk-hand-rig";
 
 const { smoothstep, lerp, clamp } = THREE.MathUtils;
 
@@ -51,6 +51,10 @@ class Hand {
   private readonly pose: HandPose = REST_POSE.slice();
   /** 0 at rest, 1 on what it holds. */
   private reach = 0;
+  /** How far off square it lies across that, from -1 to 1. */
+  private lean = 0;
+  /** The hand closed at the most of that slant. */
+  private slanted: HandPose | null = null;
   /** Where what it holds was before the eye when it was last posed. */
   private readonly posedAt = new THREE.Vector3();
   private readonly posedOut = new THREE.Vector3();
@@ -156,7 +160,7 @@ class Hand {
     this.turn.copy(back ? this.fromTurn : restTurn).slerp(goalTurn, reach);
     for (let i = 0; i < POSE_SIZE; i++) {
       const start = (back ? this.fromPose[i] : REST_POSE[i]) ?? 0;
-      const held = grasp && this.hold ? lerp(grasp.open[i] ?? 0, grasp.closed[i] ?? 0, closed) : start;
+      const held = grasp && this.hold ? lerp(grasp.open[i] ?? 0, this.closedAt(grasp, i), closed) : start;
       this.pose[i] = lerp(start, held, Math.min(1, reach * 1.25));
     }
     this.reach = back ? lerp(this.fromReach, 1, reach) : reach;
@@ -195,13 +199,30 @@ class Hand {
     return distance > Math.max(LET_GO_M, this.near + FOLLOW_M) || turnedAway(-0.25);
   }
 
+  /** A joint of the closed hand, for the slant it has now. */
+  private closedAt({ closed }: Grasp, i: number): number {
+    const square = closed[i] ?? 0;
+    return this.slanted ? lerp(square, this.slanted[i] ?? 0, Math.abs(this.lean)) : square;
+  }
+
+  /** The wrist's place, for the hand as it is turned to have its grasp on the grip. */
+  private wrist(grasp: Grasp, side: 1 | -1): void {
+    centre.copy(grasp.centre);
+    centre.x *= side;
+    goal.copy(now.at).addScaledVector(now.along, -grasp.beside).sub(centre.applyQuaternion(goalTurn));
+  }
+
   /** Where the wrist goes to hold it, with the hand a little off it while the fingers are open. */
   private aim({ grip }: HandHold, grasp: Grasp, side: 1 | -1, left: number, contact: number, release: number): void {
     this.toward();
     seat(goalTurn, this.shape, now, forearm, up, side);
-    centre.copy(grasp.centre);
-    centre.x *= side;
-    goal.copy(now.at).addScaledVector(now.along, -grasp.beside).sub(centre.applyQuaternion(goalTurn));
+    this.wrist(grasp, side);
+    // Only a wrist's place says where its elbow hangs, and a slant hardly moves it.
+    relaxedForearm(forearm, goal, shoulder, side);
+    // Poses are the right hand's, and the left is its mirror.
+    this.lean = side * slant(goalTurn, this.shape, forearm, MAX_WRIST_BEND);
+    this.slanted = this.lean === 0 ? null : slantedPose(this.shape, grip.radius, this.lean);
+    if (this.slanted) this.wrist(grasp, side);
     if (goal.lengthSq() > REACH_M * REACH_M) goal.setLength(REACH_M);
     if (this.reduced) return;
     const off = 1 - smoothstep(this.elapsed, contact * 0.35, contact * 1.1) + smoothstep(left, 0, release * 0.45);

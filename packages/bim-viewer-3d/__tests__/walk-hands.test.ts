@@ -1,7 +1,7 @@
 /** @mutinybim-bare-kernel Local first-person overlay geometry. */
 import * as THREE from "three";
 import { fingerFrames, graspFor, REST_POSE, thumbFrames, type GripKind, type HandGrip, type HandHold, type HandPose } from "../src/walk-grip";
-import { BONES, fingerBone, FINGERS, FOREARM, HAND_ZONES, handShape, PALM, THUMB, UPPER_ARM, type HandZone } from "../src/walk-hand-shape";
+import { BONES, fingerBone, FINGERS, FOREARM, FOREARM_M, HAND_ZONES, handShape, PALM, THUMB, UPPER_ARM, UPPER_ARM_M, type HandZone } from "../src/walk-hand-shape";
 import { HandBones } from "../src/walk-hand-rig";
 import { CONTACT_SECONDS, WalkHands } from "../src/walk-hands";
 
@@ -198,6 +198,90 @@ test.each([false, true])("hands stay on a wheel, cost nothing while it stays put
   camera.rotation.y = 0;
   step(1.5, keep);
   expect([on(-1, left), on(1, right)]).toEqual([true, true]);
+});
+
+/** One sleeve before the eye: how near it comes, the share of the view it covers, and how far its elbow is above its wrist. */
+function sleeve({ camera, bone }: ReturnType<typeof rig>, side: number) {
+  const seen = (index: number) => camera.matrixWorldInverse.clone().multiply(bone(side, index));
+  const start = (m: THREE.Matrix4) => new THREE.Vector3().setFromMatrixPosition(m);
+  const back = (m: THREE.Matrix4, length: number) => v(0, -length, 0).applyMatrix4(m);
+  const [fore, upper] = [seen(FOREARM), seen(UPPER_ARM)];
+  const [wrist, elbow, shoulder] = [start(fore), start(upper), back(upper, UPPER_ARM_M)];
+  const balls = Array.from({ length: 41 }, (_, i) => {
+    const t = i / 20;
+    return t <= 1 ? { at: wrist.clone().lerp(elbow, t), r: THREE.MathUtils.lerp(0.037, 0.047, t) } : { at: elbow.clone().lerp(shoulder, t - 1), r: THREE.MathUtils.lerp(0.047, 0.052, t - 1) };
+  });
+  const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  let covered = 0;
+  const [wide, high] = [64, 40];
+  for (let i = 0; i < wide; i++) for (let j = 0; j < high; j++) {
+    const ray = v((2 * (i + 0.5) / wide - 1) * half * camera.aspect, (2 * (j + 0.5) / high - 1) * half, -1).normalize();
+    if (balls.some(({ at, r }) => at.dot(ray) > 0 && at.lengthSq() - at.dot(ray) ** 2 < r * r)) covered++;
+  }
+  const world = (p: THREE.Vector3) => p.clone().applyMatrix4(camera.matrixWorld);
+  expect(elbow.distanceTo(back(fore, FOREARM_M))).toBeLessThan(1e-6);
+  return { near: Math.min(...balls.map(({ at, r }) => at.length() - r)), share: covered / wide / high, elbowUp: world(elbow).y - world(wrist).y };
+}
+
+test("a driver's sleeves stay low while the wheel they hold goes round, and their fingers stay closed on it", () => {
+  const here = rig();
+  const { hands, camera, palm, step, bone } = here;
+  camera.rotation.x = -0.62;
+  camera.updateMatrixWorld();
+  // A wheel lying flat, half a metre down and half a metre ahead, held at ten and two.
+  const middle = v(0, EYE - 0.53, -0.57);
+  const wheel = new THREE.Object3D();
+  wheel.position.copy(middle);
+  const [left, right] = ([-1, 1] as const).map((side): HandHold => ({
+    grip: { kind: "bar", at: v(side * 0.107, 0, -0.107), out: v(0, 0.89, 0.45).normalize(), along: v(0.71, 0, side * 0.71).normalize(), radius: 0.014 }, frame: wheel, seconds: Infinity,
+  }));
+  if (!left || !right) throw new Error("two sides");
+  const keep = () => hands.keep([left, right], camera);
+  step(1, keep);
+  /** How far a finger's bones are from the straight line the rim runs in where it is held. */
+  const fingerGap = (side: number, { grip }: HandHold, finger: 0 | 1 | 2 | 3) => {
+    const along = grip.along.clone().transformDirection(wheel.matrixWorld);
+    const { bones, radii } = FINGERS[finger];
+    return Math.min(...bones.flatMap((length, b) => [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const p = v(0, length * t, 0).applyMatrix4(bone(side, fingerBone(finger) + b)).sub(heldAt({ grip, frame: wheel, seconds: 0 }));
+      return p.addScaledVector(along, -p.dot(along)).length() - grip.radius - THREE.MathUtils.lerp(radii[b] ?? 0, radii[b + 1] ?? 0, t);
+    })));
+  };
+  const turned = new Map<number, THREE.Quaternion>();
+  // Round to the left as far as it goes, back past straight, and as far to the right.
+  for (const deg of Array.from({ length: 73 }, (_, i) => (i <= 24 ? 2.5 * i : 60 - 2.5 * (i - 24)))) {
+    wheel.rotation.y = THREE.MathUtils.degToRad(deg);
+    step(0.02, keep);
+    for (const [side, held] of [[-1, left], [1, right]] as const) {
+      const { near, share, elbowUp } = sleeve(here, side);
+      expect(near).toBeGreaterThan(0.25);
+      expect(share).toBeLessThan(0.1);
+      expect(elbowUp).toBeLessThan(0.15);
+      expect(palm(side, held).distanceTo(heldAt(held))).toBeLessThan(0.004);
+      for (const finger of [0, 1, 2, 3] as const) expect(Math.abs(fingerGap(side, held, finger))).toBeLessThan(0.003);
+      const now = new THREE.Quaternion().setFromRotationMatrix(bone(side, PALM));
+      // It never flips over.
+      expect(now.angleTo(turned.get(side) ?? now)).toBeLessThan(0.25);
+      turned.set(side, now);
+    }
+  }
+});
+
+test.each([
+  ["a rung", "bar", v(0.17, 1.3, -0.5), v(1, 0, 0), v(0, 0, 1), 0],
+  ["a rung overhead", "bar", v(0.17, 1.9, -0.5), v(1, 0, 0), v(0, 0, 1), 0.3],
+  ["a rung low down", "bar", v(0.17, 1, -0.5), v(1, 0, 0), v(0, 0, 1), -0.6],
+  ["a ladder's rail", "bar", v(0.24, 1.35, -0.45), v(0, 1, 0), v(0, 0, 1), 0],
+  ["a door's lever", "lever", v(0.1, 1.01, -0.6), v(1, 0, 0), v(0, 0, 1), -0.5],
+  ["an upright handle", "bar", v(0.15, 1.1, -0.55), v(0, 1, 0), v(0, 0, 1), -0.4],
+] as const)("a hand lies square across %s, where the wrist can make it", (_, kind, at, along, out, pitch) => {
+  const { hands, camera, step, bone } = rig();
+  camera.rotation.x = pitch;
+  camera.updateMatrixWorld();
+  const held = hold(kind, at, { along, out }, Infinity);
+  step(1, () => hands.keep([null, held], camera));
+  const across = new THREE.Vector3().setFromMatrixColumn(bone(1, PALM), 0).normalize();
+  expect(Math.abs(across.dot(along))).toBeCloseTo(1, 6);
 });
 
 test("hands go back to rest and then cost nothing", () => {
