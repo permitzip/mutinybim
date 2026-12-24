@@ -151,7 +151,7 @@ const one = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(-1, n)) : 
  */
 export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput, seconds: number, fits: (pose: DrivePose) => boolean): DriveState {
   if (!(seconds > 0)) return state;
-  const dt = Math.min(seconds, MAX_STEP_SECONDS);
+  const elapsed = Math.min(seconds, MAX_STEP_SECONDS);
   const throttle = one(input.throttle);
   const top = drive.topSpeedMmPerSec;
   const wanted = input.brake ? 0 : throttle > 0 ? throttle * top : drive.reverses === false ? 0 : throttle * top * REVERSE_SPEED;
@@ -160,7 +160,12 @@ export function stepDrive(drive: PartDrive, state: DriveState, input: DriveInput
   // Brake to a stop before going the other way.
   const goal = braking ? 0 : wanted;
   const rate = drive.accelerationMmPerSec2 * (braking ? BRAKE : throttle === 0 ? COAST : 1);
-  let speed = toward(was, goal, rate * dt);
+  // On a slow frame, shorten the step instead of spreading the collision
+  // samples farther apart. Acceleration cannot overshoot either endpoint.
+  const endSpeed = toward(was, goal, rate * elapsed);
+  const fastest = Math.max(Math.abs(was), Math.abs(endSpeed));
+  const dt = fastest * elapsed > MAX_TESTS * TEST_MM ? (MAX_TESTS * TEST_MM) / fastest : elapsed;
+  let speed = dt === elapsed ? endSpeed : toward(was, goal, rate * dt);
   const grip = drive.turnsInPlace ? (speed < 0 ? -1 : 1) : one(speed / (top * FULL_LOCK_SPEED));
   const turn = one(input.steer) * drive.turnDegPerSec * grip * dt;
   const tests = Math.min(MAX_TESTS, Math.max(1, Math.ceil(Math.max((Math.abs(speed) * dt) / TEST_MM, Math.abs(turn) / TEST_DEG))));

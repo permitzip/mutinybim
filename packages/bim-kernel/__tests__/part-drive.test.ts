@@ -100,6 +100,16 @@ describe("driving", () => {
     expect(drive({ throttle: 0, steer: 1 }, 1, { how: { ...cart, turnsInPlace: true } })).toMatchObject({ xMm: 0, yMm: 0, headingDeg: expect.closeTo(90) as number });
   });
 
+  it("cannot skip a 100 mm post at the fastest allowed speed", () => {
+    const fast = { ...cart, topSpeedMmPerSec: 60_000 };
+    const from = { ...DRIVE_START, speedMmPerSec: fast.topSpeedMmPerSec };
+    const hit = stepDrive(fast, from, { throttle: 1, steer: 0 }, 0.1, ({ xMm }) => xMm < 90 || xMm > 190);
+    expect(hit.xMm).toBe(0);
+    expect(hit.speedMmPerSec).toBe(0);
+    expect(stepDrive(fast, from, { throttle: 1, steer: 0 }, 0.1, anywhere).xMm).toBeCloseTo(2400);
+    expect(stepDrive(fast, from, { throttle: 1, steer: 0 }, 1 / 60, anywhere).xMm).toBeCloseTo(1000);
+  });
+
   it("stops at what is in the way, even at full speed on a slow page, and can turn away", () => {
     // A 100 mm post at 6 m, met by whatever stands at the pose.
     const wall = ({ xMm }: DrivePose) => xMm < 6000 || xMm > 6100;
