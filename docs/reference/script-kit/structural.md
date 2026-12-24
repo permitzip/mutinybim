@@ -742,8 +742,8 @@ Topics: structural, wood, wall framing, stud, studs, top plate, bottom plate, he
  *
  * Nothing here sizes a member or checks strength. The sizes are the
  * engineer's; the header inputs below still need loads, design values and
- * deflection limits before struct.wood_beam can check them, and a licensed
- * engineer must review any result.
+ * deflection limits before struct.wood_beam can check them. Compare the
+ * header spans and sizes with the framing plans before using those inputs.
  *
  * Run it: `npm run example -- wood-wall-framing`.
  */
@@ -821,8 +821,8 @@ Topics: structural, wood, wall framing, cut list, lumber list, members, header, 
  *
  * Nothing here sizes a member or checks strength. The sizes are the
  * engineer's; the header inputs below still need loads, design values and
- * deflection limits before struct.wood_beam can check them, and a licensed
- * engineer must review any result.
+ * deflection limits before struct.wood_beam can check them. Compare the
+ * header spans and sizes with the framing plans before using those inputs.
  *
  * Run it: `npm run example -- wood-wall-framing`.
  */
@@ -900,8 +900,8 @@ Topics: structural, wood, wall framing, save, parts, commit, freeze, stale
  *
  * Nothing here sizes a member or checks strength. The sizes are the
  * engineer's; the header inputs below still need loads, design values and
- * deflection limits before struct.wood_beam can check them, and a licensed
- * engineer must review any result.
+ * deflection limits before struct.wood_beam can check them. Compare the
+ * header spans and sizes with the framing plans before using those inputs.
  *
  * Run it: `npm run example -- wood-wall-framing`.
  */
@@ -979,8 +979,8 @@ Topics: structural, wood, wall framing, unsave, derived, parts
  *
  * Nothing here sizes a member or checks strength. The sizes are the
  * engineer's; the header inputs below still need loads, design values and
- * deflection limits before struct.wood_beam can check them, and a licensed
- * engineer must review any result.
+ * deflection limits before struct.wood_beam can check them. Compare the
+ * header spans and sizes with the framing plans before using those inputs.
  *
  * Run it: `npm run example -- wood-wall-framing`.
  */
