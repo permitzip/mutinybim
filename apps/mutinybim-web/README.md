@@ -132,6 +132,11 @@ by address and the person signs in; there is no key to paste.
   database. After a restart an assistant carries on in the same session
   (the same agent run, the families it turned on), and a change approved
   after the restart still lands.
+- **Many sessions.** A person's assistants keep ten sessions open. A new one
+  closes the longest unused, which carries on when it is next used. A session
+  with a call running, or a question open in the chat, isn't closed to make
+  room, so more can be open while they work, up to 30. The next one is then
+  told to wait. Signing an assistant out closes its sessions at once.
 
 ### The sealed script box
 
