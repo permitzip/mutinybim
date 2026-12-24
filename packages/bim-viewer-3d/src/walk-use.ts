@@ -329,7 +329,10 @@ export class WalkUse {
 
   private showReadout(t: WalkTarget, readout: WalkReadout) {
     const use = useOf(t);
-    if (use) readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
+    if (!use) return;
+    readout.show(this.camera, t.point, t.mark, this.play.valueOf(t.id, use));
+    const clear = readout.key?.();
+    if (clear) this.markers.clearOf(clear);
   }
 
   show(visible: boolean) {

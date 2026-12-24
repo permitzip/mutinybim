@@ -4802,6 +4802,16 @@ export interface UseChange {
   readonly hears?: string | null;
 }
 
+/** How a placed part goes along with something else that moves. null puts back what its type or its place says. */
+export interface RideChange {
+  /** What it moves with, in place of the thing it is put on. */
+  readonly on?: UseTarget | null;
+  /** The moving piece all of it goes with: "leaf", "leaf_2", "section_1" from the floor on a door, or a body's id on a part. */
+  readonly piece?: string | null;
+  /** True: it never goes along with anything. */
+  readonly stays?: boolean | null;
+}
+
 export interface UseStep {
   readonly element: UseTarget;
   /** Which of its uses. Needed only when it has several. */

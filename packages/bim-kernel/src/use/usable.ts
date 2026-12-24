@@ -6,8 +6,8 @@ import type { PartInteraction } from "../part-model/interactions";
 import { driveOf, DRIVE_USE_ID } from "../part-model/drive";
 import { playInteractions } from "../part-model/play";
 import type { PartTypeDefinition } from "../parts";
-import { asElementId, type BimElement, type ModelState, type Vec2 } from "../types";
-import { withUseSettings } from "./settings";
+import { asElementId, type BimElement, type ModelState, type PartInstance, type Vec2 } from "../types";
+import { rideSettings, withUseSettings } from "./settings";
 
 /**
  * What a person can use while walking through a model, whatever it is and
@@ -59,6 +59,12 @@ export interface UsableSourceRow {
    * makes it depend on the whole model.
    */
   ofElement?(el: BimElement, elements: Elements): readonly Usable[];
+  /**
+   * Whether this placed part is put on `carrier`, one of this row's kinds, so
+   * it goes along when that moves (ride.ts). Asked about parts near the
+   * carrier when it starts to move, never about the whole model.
+   */
+  carries?(carrier: BimElement, part: PartInstance, elements: Elements): boolean;
 }
 
 /** Things people use while walking (v1). A part type's own interactions come first. */
@@ -142,6 +148,8 @@ export function usableKinds(): ReadonlySet<string> {
 interface Entry {
   readonly el: BimElement;
   readonly uses: readonly Usable[];
+  /** What it says it goes along with (`use.rides_on`). */
+  readonly on?: string;
   readonly unchangedIn: UnchangedIn;
 }
 
@@ -154,6 +162,7 @@ export class UsableIndex {
   private entries = new Map<string, Entry>();
   private elements: Elements | null = null;
   private rows: readonly UsableSourceRow[] = [];
+  private riders: Map<string, readonly string[]> | null = null;
   private types = new WeakMap<BimElement, readonly Usable[]>();
   /** How many elements the last `read` had to ask about. */
   asked = 0;
@@ -175,26 +184,37 @@ export class UsableIndex {
       }
     }
     this.entries = next;
+    this.riders = null;
     this.elements = elements;
   }
 
   private ask(el: BimElement, elements: Elements): Entry {
     this.asked++;
-    const { result: uses, unchangedIn } = withElementReads(elements, (read) => {
+    const { result, unchangedIn } = withElementReads(elements, (read) => {
       const given = givenUses(el, read, this.rows, (type) => {
         if (!type) return NONE;
         let known = this.types.get(type);
         if (!known) this.types.set(type, (known = typeUses(type, this.rows)));
         return known;
       });
-      return withUseSettings(given, el, read);
+      const on = el.kind === "part" ? rideSettings(el, read).on : undefined;
+      return { uses: withUseSettings(given, el, read), ...(on !== undefined ? { on } : {}) };
     });
-    return { el, uses, unchangedIn };
+    return { el, ...result, unchangedIn };
   }
 
   /** What people can do with this element: the same list until something it depends on changes. */
   usesOf(id: string): readonly Usable[] {
     return this.entries.get(id)?.uses ?? NONE;
+  }
+
+  /** Parts that name this element as what they go along with, wherever they are. */
+  ridersOf(id: string): readonly string[] {
+    if (!this.riders) {
+      this.riders = new Map();
+      for (const [rider, { on }] of this.entries) if (on !== undefined) this.riders.set(on, [...(this.riders.get(on) ?? []), rider]);
+    }
+    return this.riders.get(id) ?? [];
   }
 
   /** Every element with something to use. */

@@ -71,10 +71,12 @@ const DOOR: BuiltinMover = {
       return fits;
     };
   },
-  start({ elementId, scene, colliders, how, solids, material, take }) {
+  start({ elementId, scene, colliders, how, solids, material, take, riders }) {
     const read = doorHow.parse(how);
     const opening = openingOf(read, solids);
-    const fittings = take({ x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 }, (other) => fitsOpening(opening, other));
+    const near = { x: opening.foot.x, z: opening.foot.z, reach: opening.width / 2 + 0.3 };
+    const fits = (other: readonly Solid[]) => fitsOpening(opening, other);
+    const fittings = riders?.(near, fits) ?? take(near, fits).map((mesh) => ({ mesh, ride: null }));
     return new WalkDoor(scene, read, solids, material, fittings, { root: colliders, id: elementId });
   },
 };
