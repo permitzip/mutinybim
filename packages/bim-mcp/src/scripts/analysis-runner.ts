@@ -5,6 +5,7 @@ import {
   HttpThermalSolver,
   planThermalLoadWriteback,
   thermalLoadBasisOf,
+  StagedUnitRefusal,
   stagedUnitCommands,
   unitAirStatesCommands,
   ventilationCommands,
@@ -428,8 +429,18 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
       const writebackPlan = planThermalLoadWriteback(model, solved);
       const ranAt = new Date().toISOString();
       // The saved air states go last: they are stamped with the inputs as the batch leaves them.
-      const writebackCommands = [...writebackPlan.commands, ...unitAirStatesCommands(model, solved, { ranAt }), ...ventilationCommands(model, solved, { ranAt }), ...stagedUnitCommands(model, solved, { ranAt })];
       const wantsWriteback = request.writeback === true;
+      let writebackCommands: Command[] = [];
+      let saveProblem: string | undefined;
+      try {
+        writebackCommands = [...writebackPlan.commands, ...unitAirStatesCommands(model, solved, { ranAt }), ...ventilationCommands(model, solved, { ranAt }), ...stagedUnitCommands(model, solved, { ranAt })];
+      } catch (error) {
+        if (!(error instanceof StagedUnitRefusal)) throw error;
+        saveProblem = error.problems.join(" ");
+        if (wantsWriteback) {
+          return { engine: ENERGYPLUS_NATIVE_ENGINE, ...(request.label ? { label: request.label } : {}), status: "failed", error: saveProblem };
+        }
+      }
 
       const summary: Record<string, unknown> = {
         calculationMethod: ENERGYPLUS_NATIVE_ENGINE,
@@ -494,6 +505,7 @@ export function createEnergyPlusAnalysisHandler(config: EnergyPlusAnalysisHandle
         ...(solved.stagedUnits ? { stagedUnits: { ...solved.stagedUnits, units: solved.stagedUnits.units.map(({ hours: _hours, ...unit }) => unit) } } : {}),
         writebackRequested: wantsWriteback,
         proposedWritebackCommandCount: writebackCommands.length,
+        ...(saveProblem ? { writebackError: saveProblem } : {}),
         writebackSkipped: writebackPlan.skipped,
       };
 

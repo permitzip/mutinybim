@@ -1858,7 +1858,7 @@ export function compileModelToEpJson(model: ModelState, opts: EpJsonCompileOptio
     : undefined;
   for (const [note, rooms] of assumedPeople) warnings.push(`People in ${rooms.join(", ")}: ${note}`);
   if (ventilation) warnings.push(...ventilation.warnings);
-  const staged = opts.stagedUnits
+  const staged = opts.stagedUnits !== undefined
     ? applyStagedUnits({
         doc: ventilation?.doc ?? docWithoutVentilation,
         model,

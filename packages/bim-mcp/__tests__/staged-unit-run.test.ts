@@ -110,7 +110,9 @@ describe("A unit run in whole stages", () => {
 
   it("refuses what it can't simulate, in words", () => {
     expect(refusal(model, { stagedUnits: [] })).toEqual(["stagedUnits is a list of the units to run in whole stages, by mark or id."]);
-    expect(refusal(model, { stagedUnits: "RTU-S1" as unknown as readonly string[] })).toEqual(["stagedUnits is a list of the units to run in whole stages, by mark or id."]);
+    for (const invalid of ["RTU-S1", false, 0, null, ""]) {
+      expect(refusal(model, { stagedUnits: invalid as unknown as readonly string[] })).toEqual(["stagedUnits is a list of the units to run in whole stages, by mark or id."]);
+    }
     expect(refusal(model, { stagedUnits: ["RTU-9"] })).toEqual(["RTU-9 isn't a unit in this simulation."]);
     expect(refusal(model, { hvacMode: "ideal_loads" })).toEqual([expect.stringMatching(/ideal-loads/)]);
     expect(refusal(model, { timestepsPerHour: 6 })).toEqual([expect.stringMatching(/60 timesteps an hour/)]);
@@ -224,6 +226,28 @@ describe("A unit run in whole stages", () => {
     // The zone the EnergyPlus control reads is the one the results follow.
     expect(Object.values((compile(twins).epJson as unknown as Doc)["EnergyManagementSystem:Sensor"] ?? {}).find((s) => s.output_variable_or_output_meter_name === "Zone Mean Air Temperature")).toMatchObject({ output_variable_or_output_meter_index_key_name: unit!.controlZoneName });
     expect(readStagedUnitsResult({ ...stagedUnits!, units: [{ ...unit!, controlZoneName: "gone" }] }, fakeRun(stagedUnits!))).toMatchObject({ units: [], notes: [expect.stringMatching(/reports nothing for 101 Office/)] });
+  });
+
+  it("refuses to save a room under a day or hour key or an id the record cannot hold", () => {
+    const { stagedUnits, watchedElementIds } = compile();
+    const run = readStagedUnitsResult(stagedUnits, fakeRun(stagedUnits!))!;
+    const day = dayOf(run.units, "SUMMER");
+    const save = (id: string) => {
+      const rooms = [{ ...day.rooms[0]!, spaceId: asElementId(id) }, ...day.rooms.slice(1)];
+      const result = { ...run, units: [{ ...day, rooms }] };
+      return stagedUnitCommands(model, { status: "succeeded", engineVersion: "26.1.0", watchedElementIds, stagedUnits: result }, { ranAt: "2026-01-01T00:00:00.000Z" });
+    };
+    for (const id of ["day", "hour_1", "hour_00", "x".repeat(81), " day "]) {
+      expect(() => save(id)).toThrow(`Cannot save staged results for room id "${id}"`);
+    }
+    const id = "x".repeat(80);
+    const [command] = save(id);
+    const next = withUpgradePolicy(() => true, () => executeCommand(model, command!));
+    if (!next.ok) throw new Error(JSON.stringify(next));
+    const [saved] = savedStagedRun(next.model, day.equipmentId).days;
+    expect(saved!.rooms[id]).toMatchObject({ temperature_least: 23, temperature_most: 24 });
+    expect(saved!.hours).toHaveLength(24);
+    expect(saved!.values.stage_1_starts).toBe(2);
   });
 
   it("reports hours by mode, starts, times, rooms, outdoor air and table edges, and saves them", () => {

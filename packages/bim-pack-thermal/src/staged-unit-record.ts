@@ -15,6 +15,7 @@ import {
   type ModelState,
 } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
+import { StagedUnitRefusal } from "./epjson/staged-unit-export";
 import { chartAxis, dayNames, hourKey, keyHour, SUMMARY_KEY, unique } from "./saved-days";
 import { stagedModeLabel, type StagedUnitResult } from "./solver/staged-unit-readback";
 import type { ThermalSolveResult } from "./solver/types";
@@ -52,7 +53,12 @@ function valuesOf(u: StagedUnitResult, mode: string): readonly AnalysisValue[] {
     ...(u.coilPeak ? [day("coil_peak_total", u.coilPeak.totalW, "W"), day("coil_peak_sensible", u.coilPeak.sensibleW, "W")] : []),
     day("coil_energy_total", u.coilEnergyWh.total, "Wh"), day("coil_energy_sensible", u.coilEnergyWh.sensible, "Wh"),
     ...u.rooms.flatMap((r) => {
-      const room = (quantity: string, value: number, unit: string): AnalysisValue => v(String(r.spaceId), quantity, value, unit);
+      const key = String(r.spaceId);
+      // The result schema trims keys and limits them to 80 characters. Readback reserves day and hour keys.
+      if (!key || key.trim() !== key || key.length > 80 || key === SUMMARY_KEY || keyHour(key) !== null) {
+        throw new StagedUnitRefusal([`Cannot save staged results for room id "${key}". Use 1 to 80 characters without leading or trailing spaces. The day and hour keys (day, hour_1 and other numbered hours) are reserved.`]);
+      }
+      const room = (quantity: string, value: number, unit: string): AnalysisValue => v(key, quantity, value, unit);
       return [
         room("temperature_least", r.temperatureC.least, "degC"), room("temperature_most", r.temperatureC.most, "degC"),
         room("relative_humidity_least", r.relativeHumidityPct.least, "%"), room("relative_humidity_most", r.relativeHumidityPct.most, "%"),
