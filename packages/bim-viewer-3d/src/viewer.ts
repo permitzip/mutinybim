@@ -51,7 +51,7 @@ import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partPlace, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { layingKey } from "./paint-uvs";
@@ -85,7 +85,7 @@ import { WalkPlay, type WalkPlayHost } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
-import { RungHands } from "./walk-rungs";
+import { ClimbingHands } from "./walk-climbing";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
@@ -528,6 +528,13 @@ export class ModelViewer3D {
       return ride ? this.takeRider(asElementId(rider), ride, restore) : [];
     }),
     solids: (part) => (this.lastAuthored ? partBodySolids(part, this.elevations, this.lastAuthored.view) : []),
+    placed: (part) => {
+      if (!this.lastAuthored) return null;
+      const at = new THREE.Object3D();
+      placeSolid(at, partPlace(part, this.elevations, this.lastAuthored.view));
+      at.updateMatrix();
+      return at.matrix;
+    },
     mesh: ({ solid }) => {
       const geometry = this.surface(solid);
       ensureBoxUVs(geometry);
@@ -3885,7 +3892,7 @@ export class ModelViewer3D {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
     const { walkPlay } = this;
-    const rungs = new RungHands();
+    const climbing = new ClimbingHands();
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
@@ -3897,7 +3904,7 @@ export class ModelViewer3D {
       driving: () => this.walkPlay.driving(),
       moved: (id) => this.walkPlay.drove(id) || (this.gameRun?.moved(id) ?? false),
       locked: (id, useId, tried) => this.gameRun?.locked(id, useId, tried) ?? false,
-      holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? rungs.holding(this.gameWalk.onRungs()),
+      holding: () => this.walkPlay.holding() ?? this.gameRun?.holding(this.gameWalk.pose()) ?? climbing.holding(this.gameWalk),
       receive: (id, interactionId, state, eye, reached, connection) => this.walkPlay.receive(id, interactionId, state, eye, reached, connection),
     }, actorId);
     this.walkUse = use;
