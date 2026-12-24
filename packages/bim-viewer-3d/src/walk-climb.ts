@@ -129,7 +129,7 @@ const TOWARD = new THREE.Vector3();
  * things are hit, so a body in the middle of a thick wall touches nothing:
  * there, more is entered on the way in to them than on the way out.
  */
-function crowded(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM }: Pick<Standing, "eyeHeightM" | "stepM">, reachM = 0.2): boolean {
+function crowded(near: THREE.Object3D[], { x, y, z }: THREE.Vector3, { eyeHeightM, stepM, radiusM: reachM }: Standing): boolean {
   const low = Math.min(stepM + 0.1, eyeHeightM);
   const met = (px: number, up: number, pz: number, dx: number, dz: number, far: number) => new Set(cast(near, px, y + up, pz, TOWARD.set(dx, 0, dz), far).map((hit) => Math.round(hit.distance * 1000))).size;
   const inside = (up: number, dx: number, dz: number) => met(x + dx * NEAR_M, up, z + dz * NEAR_M, -dx, -dz, NEAR_M) > met(x, up, z, dx, dz, NEAR_M);
@@ -165,7 +165,7 @@ export function roomNear(index: ColliderSpatialIndex, body: Standing): THREE.Vec
   if (standsFree(index, body)) return null;
   const { foot, stepM, eyeHeightM, radiusM } = body;
   const near = index.query(foot.x, foot.z, NEAR_M);
-  const free = (at: THREE.Vector3 | null) => (at && !crowded(near, at, body, radiusM) ? at : null);
+  const free = (at: THREE.Vector3 | null) => (at && !crowded(near, at, body) ? at : null);
   const aside = (reach: number) => {
     for (let n = 0; n < 12; n++) {
       const turn = (n * Math.PI) / 6;

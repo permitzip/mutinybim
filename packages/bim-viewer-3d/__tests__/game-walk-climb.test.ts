@@ -9,6 +9,28 @@ function block(width: number, height: number, depth: number, x: number, base: nu
   return mesh;
 }
 
+describe("clearance after a wall is added", () => {
+  it.each([
+    { radius: 0.32, gap: 0.25 },
+    { radius: 0.1, gap: 0.15 },
+  ])("uses a $radius m radius with $gap m of room", ({ radius, gap }) => {
+    const camera = new THREE.PerspectiveCamera(60);
+    camera.position.set(0, 1.65, 0);
+    const walk = new GameWalkController({ collisionRadiusM: radius });
+    const scene = [block(10, 0.2, 10, 0, -0.2, 0)];
+    walk.start(camera, null, () => scene);
+    try {
+      walk.step(1 / 60);
+      walk.modelChanging();
+      scene.push(block(6, 2.7, 0.3, 0, 0, -gap - 0.15));
+      walk.step(1 / 60);
+      const { x, z } = camera.position;
+      expect(z + gap).toBeGreaterThanOrEqual(radius);
+      if (gap > radius) expect(Math.hypot(x, z)).toBe(0);
+    } finally { walk.stop(); }
+  });
+});
+
 /** Two rails and round rungs up to `top`, with its rungs at z. */
 function ladder(top: number, z: number, pitch = 0.3) {
   const parts: THREE.Mesh[] = [-0.22, 0.22].map((x) => block(0.02, top + 1, 0.06, x, 0, z));
