@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { LocalScriptRunner } from "@permitzip/bim-script-runner/local";
 import { createApp, type App } from "../src/app";
@@ -244,3 +245,40 @@ test("ending an assistant's access closes a session at once, with a call running
   expect((await post(`/connect/assistants/${grant}/delete`, {}, sam.cookie)).ok).toBe(true);
   expect(await Promise.race([body, later(5_000)])).not.toMatch(/nothing yet|previewed/);
 }, 120_000);
+
+test("a call that starts while another session is closed to make room keeps its own", async () => {
+  await start();
+  const sam = await person();
+  // Twelve worked at once, so the next start closes the three unused for longest.
+  holding = true;
+  const open: { readonly client: Client; readonly answer: Promise<Body> }[] = [];
+  for (let i = 0; i < 12; i++) {
+    const client = await connect(sam.access);
+    open.push({ client, answer: sam.preview(client) });
+    await until("the script starts", () => held.length === i + 1);
+  }
+  for (const one of held.splice(0)) one.go();
+  for (const { answer } of open) expect(await answer).toMatchObject({ status: "previewed" });
+
+  const closing = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const close = jest.spyOn(WebStandardStreamableHTTPServerTransport.prototype, "close").mockImplementationOnce(async () => {
+    closing.resolve();
+    await goOn.promise;
+  });
+  try {
+    const next = connect(sam.access);
+    await closing.promise;
+    const second = open[1];
+    if (!second) throw new Error("no second session");
+    const answer = sam.preview(second.client);
+    await until("the script starts", () => held.length === 1);
+    goOn.resolve();
+    await next;
+    held[0]?.go();
+    expect(await Promise.race([answer, later(15_000)])).toMatchObject({ status: "previewed" });
+  } finally {
+    goOn.resolve();
+    close.mockRestore();
+  }
+}, 240_000);

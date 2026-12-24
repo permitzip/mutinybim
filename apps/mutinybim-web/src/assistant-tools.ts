@@ -1294,12 +1294,18 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
     return transport;
   }
 
-  /** Makes room for one more open session of this person (the oldest open ones close; they stay restorable). */
+  /** Makes room for one more open session of this person: the longest unused close, and stay restorable. False when too many are working. */
   async function roomFor(userId: string): Promise<boolean> {
     const mine = [...sessions.entries()].filter(([, s]) => s.userId === userId).sort((a, b) => a[1].lastSeen - b[1].lastSeen);
-    const unused = mine.filter(([, s]) => !work.busy(s.server)).slice(0, Math.max(0, mine.length - SESSIONS_PER_PERSON + 1));
-    for (const [id] of unused) await closeSession(id);
-    return mine.length - unused.length < BUSY_SESSIONS_PER_PERSON;
+    let open = mine.length;
+    for (const [id, s] of mine) {
+      if (open < SESSIONS_PER_PERSON) break;
+      // Asked for each one just before it closes: a call can start on it while another closes.
+      if (work.busy(s.server)) continue;
+      await closeSession(id);
+      open -= 1;
+    }
+    return open < BUSY_SESSIONS_PER_PERSON;
   }
 
   /**
