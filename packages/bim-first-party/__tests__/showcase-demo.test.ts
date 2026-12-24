@@ -1250,6 +1250,7 @@ describe("createShowcaseDemoModel", () => {
       "G-442",
       "G-443",
       "G-444",
+      "G-446",
       "G-700",
       "G-704",
       "G-705",
@@ -1501,6 +1502,14 @@ describe("createShowcaseDemoModel", () => {
         for (const mark of ["TRUCK-1", "RACK-1", "RACK-6", "LOAD-1", "DECK-1", "LADDER-1"]) expect(svg).toContain(mark);
         const type = model.elements["showcase-drive-truck-type"];
         expect(type?.kind === "part_type" ? driveOf(type.definition)?.controls?.map((c) => c.param) : null).toEqual(["lift", "tilt"]);
+      } else if (sh.number === "G-446") {
+        // The yard, in 3D and in plan. The lift's driver stands on its deck and holds its controls, and its wheels turn and steer.
+        const svg = sceneToSvg(scene);
+        for (const mark of ["LIFT-1", "LIFT-2", "MEZZ-1", "CALL-1", "DOCK-1"]) expect(svg).toContain(mark);
+        const type = model.elements["showcase-vehicle-lift-type"];
+        const drive = type?.kind === "part_type" ? driveOf(type.definition) : null;
+        expect(drive?.controls?.map((c) => c.param)).toEqual(["raise", "extend"]);
+        expect(drive).toMatchObject({ rolled: "rolled", steered: "steer", seatBody: "deck", standing: true, grips: { left: { kind: "bar" }, right: { kind: "bar" } } });
       } else if (sh.number === "A-1076") {
         const voids = hostVoidsOf(model.elements, "showcase-sill-wall");
         const verticalExtents = (id: string) => {

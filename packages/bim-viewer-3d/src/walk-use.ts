@@ -48,7 +48,7 @@ export interface WalkParts {
   moved?(id: string): boolean;
   /** Whether a game keeps this from their hand now. `tried`: they pressed the key, so say why. */
   locked?(id: string, useId: string, tried: boolean): boolean;
-  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[]): boolean;
+  receive(id: string, interactionId: string, state: number, eye: THREE.Vector3, reached?: readonly UseState[], connection?: string): boolean;
   /** What each hand holds on to for now: a wheel, two rungs. */
   holding?(): Held | null;
 }
@@ -246,7 +246,7 @@ export class WalkUse {
     return (use && motion?.door.hold?.(this.camera.position, holdSeconds(use, HAND_LEAD_SECONDS))) ?? null;
   }
 
-  receive(action: WalkInteraction, pose: WalkPose) {
+  receive(action: WalkInteraction, pose: WalkPose, connection?: string) {
     const eye = new THREE.Vector3(pose.x, pose.y + pose.eyeHeight, pose.z);
     const t = this.targets.get(action.id);
     const use = t && useOf(t);
@@ -254,7 +254,7 @@ export class WalkUse {
     const id = action.use ?? action.kind;
     const reached = action.reached?.map(({ id: element, use: reachedUse, value }) => ({ element, use: reachedUse, value }));
     if (!t || !use?.aim || t.kind === OWN_JOINTS) {
-      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached);
+      if (action.use !== undefined) this.parts?.receive(action.id, action.use, action.value, eye, reached, connection);
       return;
     }
     if (use.id !== id || !byHand(t) || t.problem || !t.visible()) return;
@@ -318,12 +318,11 @@ export class WalkUse {
     return true;
   }
 
-  /** Whether the walker is within this many millimetres; undefined for a thing that isn't aimed at from here. */
-  near(id: string, mm: number): boolean | undefined {
+  /** Whether any of these eyes is within this many millimetres; undefined for a thing that isn't aimed at from here. */
+  near(id: string, mm: number, eyes: readonly THREE.Vector3[] = [this.camera.position]): boolean | undefined {
     const t = this.targets.get(id);
     if (!t || !useOf(t)?.aim) return undefined;
-    const eye = this.camera.position;
-    return nearestWalkPoint(t, eye, this.nearest).distanceTo(eye) < mm / 1000;
+    return eyes.some((eye) => nearestWalkPoint(t, eye, this.nearest).distanceTo(eye) < mm / 1000);
   }
 
   /** Advance one frame. True when something drawn changed. */

@@ -6,6 +6,7 @@ import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
 import type { Figure } from "./walk-figure";
+import type { WalkPerson } from "./walk-play";
 import { PersonFigure } from "./walk-person";
 
 export type { WalkInteraction };
@@ -323,9 +324,9 @@ export class WalkTogether {
     return hadPeers;
   }
 
-  /** Feet of the others, where they are drawn. */
-  people(): THREE.Vector3[] {
-    return [...this.peers.values()].map(({ root }) => root.position);
+  /** The others, where they are drawn. */
+  people(): WalkPerson[] {
+    return [...this.peers].map(([connection, { root }]) => ({ connection, feet: root.position }));
   }
 
   dispose() {
