@@ -275,6 +275,7 @@ import { runCreateSimilar, useCreateSimilar } from './create-similar'
 import { ToolReadinessNotice } from './ToolReadinessNotice'
 import { typingInField } from './input/typing-in-field'
 import { WalkControls } from './WalkControls'
+import { WalkGameHud } from './WalkGameHud'
 import { NewVersionNotice, reloadWaitReason } from './page-build/NewVersionNotice'
 import { toolBlocker } from './tool-readiness'
 import { escapeLeavesField, leftFieldHint } from './escape-step'
@@ -5511,6 +5512,7 @@ export function BuildingModelSurface({ projectId, projectName, projectNumber, us
               <strong className="truncate">{course.checkpoints[reached]?.label ?? 'Course complete'}</strong>
             </div>
           )}
+          {gameWalking && viewer && live3dOpen && openView?.viewType === 'three_d' && openView.props?.walkGame && <WalkGameHud viewer={viewer} game={openView.props.walkGame} units={unitSystem} />}
           {gameWalking && !showDrawing && !planOpen && (
             <div
               className="pointer-events-none absolute bottom-3 left-1/2 z-20 flex w-max max-w-[62%] -translate-x-1/2 flex-wrap justify-center gap-x-3 gap-y-1 text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"

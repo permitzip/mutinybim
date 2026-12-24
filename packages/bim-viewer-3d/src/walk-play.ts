@@ -57,8 +57,10 @@ export interface WalkPrompt {
 export interface WalkPartUse {
   readonly prompt: WalkPrompt;
   readonly state: number;
-  /** Getting on or off something they drive: seen in this walk alone. */
-  readonly local?: boolean;
+  /** Seen in this walk alone: nobody else in it is told. */
+  readonly local?: true;
+  /** They got on or off something they drive, so there is nothing for a hand to reach. */
+  readonly rode?: true;
 }
 
 interface Ride {
@@ -98,6 +100,16 @@ export interface WalkPlayHost {
   hide(id: string): readonly (() => void)[];
   /** A part came to rest somewhere new, or its drawing was swapped. */
   settled(): void;
+}
+
+/** Take a part's own bodies out of the scene for good. */
+export function dropMeshes(meshes: readonly THREE.Mesh[]): void {
+  for (const mesh of meshes) {
+    mesh.removeFromParent();
+    mesh.traverse((o) => {
+      if (isMesh(o) || isLineSegments(o)) o.geometry.dispose();
+    });
+  }
 }
 
 /** A used part drawn as separate bodies, so moving one is a matrix and no new geometry. */
@@ -221,12 +233,7 @@ class Rig {
   dispose(restoreStill: boolean): void {
     if (restoreStill) for (const back of this.restore ?? []) back();
     this.restore = null;
-    for (const mesh of this.meshes) {
-      mesh.removeFromParent();
-      mesh.traverse((o) => {
-        if (isMesh(o) || isLineSegments(o)) o.geometry.dispose();
-      });
-    }
+    dropMeshes(this.meshes);
   }
 }
 
@@ -240,6 +247,8 @@ class Rig {
  */
 export class WalkPlay {
   readonly root = new THREE.Group();
+  /** Whether this walker may use something by hand now. Null: always. */
+  allows: ((id: string, useId: string) => boolean) | null = null;
   play: PartPlay;
   private readonly rigs = new Map<string, Rig>();
   private readonly ray = new THREE.Raycaster();
@@ -288,13 +297,13 @@ export class WalkPlay {
   /** Use what the walker faces. Null when they face nothing they can use. */
   use(walker: GameWalkController, camera: THREE.Camera, delta = 0): WalkPartUse | null {
     const { ride } = this;
-    if (ride) return delta || !this.getOff(ride, walker) || !this.prompt ? null : { prompt: this.prompt, state: 0, local: true };
+    if (ride) return delta || !this.getOff(ride, walker) || !this.prompt ? null : { prompt: this.prompt, state: 0, local: true, rode: true };
     // The walker may have turned since the last look.
     this.aim(walker, camera);
     const prompt = this.prompt;
-    if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
+    if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true, rode: true };
     const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
-    if (!prompt || !use || (delta && !use.level)) return null;
+    if (!prompt || !use || (delta && !use.level) || this.allows?.(prompt.partId, prompt.interactionId) === false) return null;
     const to = use.level && this.play.valueOf(prompt.partId, use) + (delta || 1) * use.level.step;
     if (!this.play.use(prompt.partId, prompt.interactionId, to)) return null;
     this.sinceAim = Infinity;
@@ -491,6 +500,20 @@ export class WalkPlay {
     for (const id of this.play.usedIds()) this.draw(id);
     walker.setMovers(this.movers());
     this.sinceAim = Infinity;
+  }
+
+  /** Put every part back and go on walking. */
+  restart(walker: GameWalkController): void {
+    const { ride } = this;
+    // What they drive goes back too, so they get off it first.
+    if (ride && !this.getOff(ride, walker)) {
+      walker.stepOff(ride.driven.middle(this.middle));
+      this.endRide(walker);
+    }
+    this.stop();
+    walker.setMovers([]);
+    walker.invalidateColliders();
+    this.host.settled();
   }
 
   stop(): void {
