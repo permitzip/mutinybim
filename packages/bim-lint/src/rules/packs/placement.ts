@@ -310,7 +310,9 @@ export const placementRules: readonly RuleDef[] = [
     title: "A device made for a ceiling, or an air terminal, that is above the ceiling or has no ceiling, slab or roof at its height",
     scope: "element",
     kinds: ["part"],
-    reads: ["ceiling", "slab"],
+    // A ceiling has no body, and phases say which ceilings and slabs stand beside the device. An edit to anything else it
+    // reads (its type, plane or level, a slab or roof over it) already puts the device in the edit's own scope.
+    reads: ["ceiling", "organization"],
     notChecked: {
       skips: (model, el) => {
         if (el.kind !== "part" || el.planned !== undefined || onWall(el)) return false;
@@ -321,11 +323,13 @@ export const placementRules: readonly RuleDef[] = [
     },
     available: (ctx) => (ctx.hasNativeCeilings || ctx.linked.some((m) => m.elements.some((e) => e.kind === "covering")) ? null : "No ceilings in this model or its linked models to host terminals"),
     run: (ctx, el) => {
-      const p = placed(ctx, el);
-      if (!p || onWall(p.part)) return;
-      const { category, hosting } = p.type.definition;
+      const type = el.kind === "part" && !onWall(el) ? ctx.model.elements[el.typeId] : undefined;
+      if (type?.kind !== "part_type") return;
+      const { category, hosting } = type.definition;
       // An air terminal goes in a ceiling unless its type says otherwise. Anything else is checked only when its type says "ceiling".
       if (hosting !== "ceiling" && (category !== "air_terminal" || hosting === "wall_face" || hosting === "floor")) return;
+      const p = placed(ctx, el);
+      if (!p) return;
       const body = ctx.body(el.id);
       if (!body) return;
       const reach = 150;

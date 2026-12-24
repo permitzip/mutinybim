@@ -86,17 +86,69 @@ it("leaves alone a device whose type says something else, and counts one whose t
   expect(engineFor(m.head).availability(config()).find((r) => r.rule === "no-host")?.notChecked?.count).toBe(2);
 });
 
-it("checks a device again when only the ceiling or the deck changes", () => {
-  const m = new Rooms();
-  m.device("on-ceiling", 1000, 2560);
-  m.device("on-open-deck", 7000, 3960);
-  expect(m.found()).toEqual({});
-  const after = (command: Command) => {
-    const before = m.head;
-    const engine = engineFor(before);
-    const changedIds = m.edit(command);
-    return lintEdit(engine, { before, after: m.head, changedIds, options, budgetMs: Infinity }).new.filter((f) => f.rule === "no-host").flatMap((f) => f.ids);
-  };
-  expect(after({ type: "edit_ceiling", ceilingId: "board", heightMm: 2200 })).toEqual(["on-ceiling"]);
-  expect(after({ type: "delete_elements", ids: ["deck"], policy: "disconnect" })).toEqual(["on-open-deck"]);
+/** The new no-host findings one edit reports, as the editor and a script preview see them. */
+function newAfter(m: Rooms, command: Command): string[] {
+  const before = m.head;
+  const engine = engineFor(before);
+  const changedIds = m.edit(command);
+  const block = lintEdit(engine, { before, after: m.head, changedIds, options, budgetMs: Infinity });
+  expect(block.status).toBe("ok");
+  return block.new.filter((f) => f.rule === "no-host").flatMap((f) => f.ids);
+}
+
+describe("checks a device again when only something it reads changes", () => {
+  it("a ceiling, or the slab over it", () => {
+    const m = new Rooms();
+    m.device("on-ceiling", 1000, 2560);
+    m.device("on-open-deck", 7000, 3960);
+    expect(m.found()).toEqual({});
+    expect(newAfter(m, { type: "edit_ceiling", ceilingId: "board", heightMm: 2200 })).toEqual(["on-ceiling"]);
+    expect(newAfter(m, { type: "delete_elements", ids: ["deck"], policy: "disconnect" })).toEqual(["on-open-deck"]);
+  });
+
+  it("its type, once someone says it mounts on a ceiling", () => {
+    const m = new Rooms();
+    m.device("blank", 2000, 1500, SAYS_NOTHING);
+    expect(m.found()).toEqual({});
+    expect(newAfter(m, { type: "save_part_types", label: "Mounts on a ceiling", types: [{ typeId: "test:electrical_device-blank", definition: SENSOR }] })).toEqual(["blank"]);
+  });
+
+  it("a roof over it", () => {
+    const m = new Rooms();
+    const roof = (thicknessMm: number): Command => ({
+      type: "create_element", kind: "architecture.roof", elementId: "roof", levelId: "lvl-deck", size: { thicknessMm }, values: { "architecture.roof_form": "flat" },
+      placement: { kind: "area", outline: rectangle(13000, 0, 6000, 4000) },
+    });
+    m.edit(roof(200));
+    m.device("under-roof", 16000, 4160);
+    expect(m.found()).toEqual({});
+    expect(newAfter(m, { type: "delete_elements", ids: ["roof"], policy: "disconnect" })).toEqual(["under-roof"]);
+  });
+
+  it("the mounting plane it hangs at, or the level the deck is on", () => {
+    const m = new Rooms();
+    m.edit({ type: "create_mounting_plane", planeId: "plane", levelId: "lvl-1", name: "Grid", heightMm: 2560, corner1: { x: 0, y: 0 }, corner2: { x: 6000, y: 4000 } });
+    m.device("on-open-deck", 7000, 3960);
+    m.edit({ type: "place_part", partId: "hung", typeId: "test:electrical_device-ceiling", levelId: "lvl-1", position: { x: 1000, y: 2000 }, planeId: "plane", mark: "hung" });
+    expect(m.found()).toEqual({});
+    expect(newAfter(m, { type: "set_mounting_plane", planeId: "plane", heightMm: 1500 })).toEqual(["hung"]);
+    expect(newAfter(m, { type: "update_level", levelId: "lvl-deck", elevationMm: 5200 })).toEqual(["on-open-deck"]);
+  });
+
+  it("its own level", () => {
+    const m = new Rooms();
+    m.device("on-open-deck", 7000, 3960);
+    expect(newAfter(m, { type: "update_level", levelId: "lvl-1", elevationMm: -1000 })).toEqual(["on-open-deck"]);
+  });
+
+  it("the order of the phases it and the deck are in", () => {
+    const m = new Rooms();
+    m.device("on-open-deck", 7000, 3960);
+    for (const phaseId of ["p-1", "p-2", "p-3"]) m.edit({ type: "create_phase", phaseId, name: phaseId });
+    m.edit({ type: "set_element_phases", ids: ["on-open-deck"], phaseCreated: "p-2" });
+    m.edit({ type: "set_element_phases", ids: ["deck"], phaseCreated: "p-1", phaseDemolished: "p-3" });
+    expect(m.found()).toEqual({});
+    // Now the deck is gone before the device goes in.
+    expect(newAfter(m, { type: "update_phase", phaseId: "p-2", after: "p-3" })).toEqual(["on-open-deck"]);
+  });
 });
