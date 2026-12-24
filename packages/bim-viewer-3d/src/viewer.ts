@@ -50,7 +50,7 @@ import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from 
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
-import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
+import { DEFAULT_ELEVATIONS, elementSolids, modelSolids, partBodySolids, partFeatureSolids, partTypeMeshes, routeJoinSolids, type ElevationRules, type RenderGroup, type Solid } from "./native-geometry";
 import { DrawMeshes } from "./draw-meshes";
 import { batchMeshSolids, batchOwnerAt, type MeshBatch } from "./mesh-batches";
 import { applyCeilingGridUVs, applyMaterialUvTransform, buildStudioEnvironment, cleanEdgesGeometry, disposeEnvironmentTexture, ensureBoxUVs, inflateAlongNormals, proceduralPatternsOverLimit } from "./procedural-textures";
@@ -79,13 +79,14 @@ import { cameraRouteGuide } from "./camera-route-guide";
 import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPEED_WHEEL_LOG_STEP, WalkMotion } from "./walk";
 import { WalkPlay } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
-import { UsableIndex, type Usable, type UseEvent, type WalkCourse, type WalkProfile } from "@permitzip/bim-kernel";
+import { withModelPacks } from "@permitzip/bim-kernel/packs";
+import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkProfile } from "@permitzip/bim-kernel";
 import { WalkUse, walkTargets } from "./walk-use";
-import { walkMover } from "./walk-movers";
-import type { WalkMoverMotion } from "./walk-mover-point";
+import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { WalkCourseRun } from "./walk-course";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
+import { WalkCompany, type FollowEnd } from "./walk-company";
 import { walkKeyOf } from "./walk-keys";
 import { NORMAL_REFERENCE_TONE, baseMaterials, overlayMaterial, referenceMayWinPick, sameReferenceTone, setReferencePlanFaces, toneMaterial, type ReferenceTone } from "./reference-tone";
 import { NO_REPLACED, replacedGlobalIds, replacedItems, sameReplaced, type ReplacedBySource } from "./reference-replaced";
@@ -461,6 +462,7 @@ export class ModelViewer3D {
   private gameWalk = new GameWalkController();
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
+  private readonly company = new WalkCompany();
   private walkUse?: WalkUse;
   /** What people can use in the model drawn now, kept across edits. */
   private readonly usables = new UsableIndex();
@@ -499,6 +501,10 @@ export class ModelViewer3D {
       const owner = interactionHit(hit);
       return owner ? this.hitElementId(owner) : null;
     },
+    riders: (id, restore) => this.usablesNow().ridersOf(id).flatMap((rider) => {
+      const ride = this.rideOn(id, rider);
+      return ride ? this.takeRider(asElementId(rider), ride, restore) : [];
+    }),
     solids: (part) => (this.lastAuthored ? partBodySolids(part, this.elevations, this.lastAuthored.view) : []),
     mesh: ({ solid }) => {
       const geometry = solidGeometry(solid);
@@ -972,6 +978,7 @@ export class ModelViewer3D {
     if (this.assetCapsDirty) this.syncCropCaps();
     const delta = this.nextFrameDelta();
     if (this.gameWalkOn) {
+      if (this.company.step(this.gameWalk, this.together, delta)) this.renderDirty = true;
       if (this.gameWalk.step(delta)) this.renderDirty = true;
       if (this.walkPlay.step(delta, this.gameWalk, this.perspective)) this.renderDirty = true;
       if (this.walkUse?.step(delta)) this.renderDirty = true;
@@ -3799,8 +3806,14 @@ export class ModelViewer3D {
     return () => this.walkSpeedListeners.delete(listener);
   }
 
+  /** Ask something about the model with its own add-ons in force, so one it doesn't use has no say. Null before there is a model. */
+  private inModel<R>(ask: (model: ModelState) => R): R | null {
+    const model = this.lastAuthored?.view;
+    return model ? withModelPacks(model.modelId, () => ask(model)) : null;
+  }
+
   private usablesNow(): UsableIndex {
-    if (this.lastAuthored) this.usables.read(this.lastAuthored.view.elements);
+    this.inModel(({ elements }) => { this.usables.read(elements); });
     return this.usables;
   }
 
@@ -3816,7 +3829,7 @@ export class ModelViewer3D {
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
-      return !hit || id === t.id || (!!id && !!t.owns?.(this.solidsById.get(id) ?? []));
+      return !hit || id === t.id || (!!id && (!!t.owns?.(this.solidsById.get(id) ?? []) || this.rideOn(t.id, id) !== null));
     }, report, {
       play: this.walkPlay.play,
       facing: () => this.walkPlay.current(),
@@ -3839,7 +3852,7 @@ export class ModelViewer3D {
     const view = this.lastAuthored?.view;
     if (!view || !this.walkUse) return;
     const usables = this.usablesNow();
-    this.walkUse.setTargets(walkTargets(usables.ids(), {
+    this.walkUse.setTargets(withModelPacks(view.modelId, () => walkTargets(usables.ids(), {
       usesOf: (id) => usables.usesOf(id),
       markOf: (id) => {
         const el = view.elements[id];
@@ -3848,24 +3861,24 @@ export class ModelViewer3D {
       solids: (id) => this.solidsById.get(id),
       shown: (id) => this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
         this.instanceSlotsByElement.get(id)?.some(e => e.object.visible) || false,
-      open: (id, use, solids) => this.takeOverDrawing(id, use, solids),
-    }));
+      open: (id, use, solids, mover) => this.takeOverDrawing(id, use, solids, mover),
+    })));
   }
 
   /** Hide an element's still drawing and have its mover draw it, until `restore`. */
-  private takeOverDrawing(id: ElementId, use: Usable, solids: readonly Solid[]): { door: WalkMoverMotion; restore: () => void } | null {
-    const mover = use.mover === undefined ? undefined : walkMover(use.mover);
-    const restore = mover?.start ? this.hidePartForPreview(id) : [];
-    if (!mover?.start || restore.length === 0) return null;
+  private takeOverDrawing(id: ElementId, use: Usable, solids: readonly Solid[], mover: WalkMover): { door: WalkMoverMotion; restore: () => void } | null {
+    const restore = mover.start ? this.hidePartForPreview(id) : [];
+    if (restore.length === 0) return null;
     const giveBack = () => { for (const show of restore) show(); };
     const material = (solid: Solid) => this.material(solid.group, solid.tint, solid.materialId);
-    let motion: WalkMoverMotion | null;
+    let motion: WalkMoverMotion | null | undefined;
     try {
-      motion = mover.start({
+      motion = this.inModel(() => mover.start?.({
         elementId: id, scene: this.scene, colliders: this.walkDoorColliders, how: use.how, solids, material,
         meshes: () => solids.map((solid) => this.solidMesh(solid, material(solid))),
-        take: (near, fits) => this.takeDrawnNear(id, near, fits, restore),
-      });
+        take: (near, fits) => this.takeDrawnNear(id, near, fits, restore, false).map(({ mesh }) => mesh),
+        riders: (near, fits) => this.takeDrawnNear(id, near, fits, restore, true),
+      }));
     } catch (err) {
       giveBack();
       throw err;
@@ -3897,24 +3910,51 @@ export class ModelViewer3D {
     return mesh;
   }
 
-  /** What other elements draw near a point that `fits` (a door's frame and hardware), hidden where it is and handed over to move. */
-  private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[]): THREE.Mesh[] {
-    const ids = new Set<string>();
+  private rideOn(carrierId: string, id: string): Ride | null {
+    return this.inModel(({ elements }) => rideOn(elements, carrierId, id));
+  }
+
+  /** What a part draws that goes along with something else, piece by piece. Empty when it stays, or is already away from where the model has it. */
+  private takeRider(id: ElementId, ride: Ride, restore: (() => void)[]): WalkRider[] {
+    const model = this.lastAuthored?.view;
+    const part = model?.elements[id];
+    if (!model || part?.kind !== "part") return [];
+    const shown = this.hidePartForPreview(id);
+    if (shown.length === 0) return [];
+    restore.push(...shown);
+    const features = partFeatureSolids(part, this.elevations, model);
+    const drawn = features.length > 0 ? features : (this.solidsById.get(id) ?? []).map((solid) => ({ bodyId: GROUND_BODY, feature: undefined, solid }));
+    return drawn.map(({ bodyId, feature, solid }) => {
+      const mesh = this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId));
+      mesh.userData.elementId = id;
+      return { mesh, ride: ride.of(bodyId, feature) };
+    });
+  }
+
+  /** What other elements draw that goes along with this one, or sits near a point and `fits` (a door's frame and hardware), hidden where it is and handed over to move. Without `byPiece` only what `fits`, whole. */
+  private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[], byPiece: boolean): WalkRider[] {
+    const elements = this.lastAuthored?.view.elements ?? {};
+    const ids = new Set<string>(byPiece ? this.usablesNow().ridersOf(ownId) : []);
     for (const target of this.gameWalk.collidersNear(near.x, near.z, near.reach)) {
       const { object, instanceId } = colliderSource(target);
       const id: unknown = instanceId === undefined ? object.userData.elementId : isInstancedMesh(object) ? this.instanceLookup.get(object)?.[instanceId] : null;
       if (typeof id === "string" && id !== ownId) ids.add(id);
     }
-    const meshes: THREE.Mesh[] = [];
+    const riders: WalkRider[] = [];
     for (const id of ids) {
+      const ride = byPiece ? this.rideOn(ownId, id) : null;
+      if (ride) {
+        riders.push(...this.takeRider(asElementId(id), ride, restore));
+        continue;
+      }
       const solids = this.solidsById.get(id) ?? [];
-      if (!fits(solids)) continue;
+      if (!fits(solids) || staysPut(elements, id)) continue;
       const shown = this.hidePartForPreview(asElementId(id));
       if (shown.length === 0) continue;
       restore.push(...shown);
-      for (const solid of solids) meshes.push(this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)));
+      for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)), ride: null });
     }
-    return meshes;
+    return riders;
   }
 
   /** Follow the open view's checkpoints independently of any shared walk. */
@@ -3969,7 +4009,18 @@ export class ModelViewer3D {
     this.renderDirty = true;
   }
 
+  /** See what another walker sees, until the returned `stop`, a movement key, or they stop walking (`ended`). Null when nobody is walking here. */
+  followWalker(connection: string, ended: (why: FollowEnd) => void): (() => void) | null {
+    return this.together ? this.company.follow(connection, ended) : null;
+  }
+
+  /** Stand near another walker once their position arrives. Each person's own `place` (1, 2, 3…) keeps them out of each other. */
+  comeToWalker(connection: string, place: number): void {
+    if (this.together) this.company.come(connection, place);
+  }
+
   private endSharedWalk() {
+    this.company.end();
     if (this.walkUse) this.walkUse.pending = undefined;
     this.together?.dispose();
     this.together = null;
@@ -5415,7 +5466,7 @@ export const READS: ReadonlySet<string> = new Set([
   "requestRedraw", "tick", "nextFrameDelta", "stepWalk", "toneNewReferenceMaterials", "size", "camera", "camera3d", "stats",
   "hasReference", "referenceShown", "referenceToneOf", "categoryItems", "referenceProperties", "hiddenElementCount", "hasTravelGhost",
   "authoredScreenBoxes", "elementScreenBox", "getVisualStyle", "getRenderStyle", "progressiveStudio", "renderProgress", "exportGlb",
-  "hitElementId", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
+  "hitElementId", "inModel", "usablesNow", "rideOn", "batchOf", "planSymbolCount", "cadUnderlaySegmentCount", "getMode", "getProjection", "getFovDeg", "getOrthoHeightMm",
   "getRenderQuality", "getLightingPreset", "getAtmosphere", "getCameraEnclosure", "levelElevationMm", "canvasPointOf", "workRectMm",
   "onAtmosphereChange", "onCameraChange", "onCameraSettled", "onCameraModeChange", "onWalkChange", "onWalkSpeedChange", "onGameWalkChange",
   "onGameFlightChange", "avatarChoices", "onPassThroughChange", "onSurfaceHit", "cameraMode", "walking", "walkSpeed", "gameWalking", "isCameraAerial",

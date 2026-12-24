@@ -828,9 +828,9 @@ export interface AirDistributionSpec {
 }
 
 export interface VentilationRecirculationCheck {
-  /** `not_applicable`: the air stays among such rooms, or the unit supplies outdoor air only. */
-  readonly status: "not_applicable" | "within" | "over";
-  /** One entry per limit: the rooms it covers, the supply to their zones, the exhaust their use requires, the exhaust counted (only exhaust modeled in a zone that holds nothing but such rooms, each zone capped at its own supply; required exhaust is a target, not a credit), and the share of the unit's supply that can be their air. */
+  /** `not_applicable`: the air stays among such rooms, or the unit supplies outdoor air only. `unknown`: what is stated is within the limit, but the model doesn't state all of such a room's supply air. */
+  readonly status: "not_applicable" | "within" | "over" | "unknown";
+  /** One entry per limit: the rooms it covers, this unit's supply to them (to their whole zone when its rooms can't be told apart), the exhaust their use requires, the exhaust counted (drawn for the room alone and capped at its supply; required exhaust is a target, not a credit), and the share of the unit's supply that can be their air. */
   readonly groups: readonly { readonly maxSupplyFraction: number; readonly spaceIds: readonly string[]; readonly suppliedCfm: number; readonly requiredExhaustCfm: number; readonly exhaustCfm: number; readonly returnedCfm: number; readonly share: number; readonly within: boolean }[];
 }
 
@@ -2598,7 +2598,7 @@ export const mechanical = {
     const zoningNotes = Array.isArray(detailRec?.zoningNotes) ? detailRec.zoningNotes.filter((n): n is string => typeof n === "string") : [];
     const recirc = asRecord(detailRec?.recirculation);
     const recirculation: VentilationRecirculationCheck | null =
-      recirc && (recirc.status === "not_applicable" || recirc.status === "within" || recirc.status === "over") && Array.isArray(recirc.groups)
+      recirc && (recirc.status === "not_applicable" || recirc.status === "within" || recirc.status === "over" || recirc.status === "unknown") && Array.isArray(recirc.groups)
         ? { status: recirc.status, groups: recirc.groups as VentilationRecirculationCheck["groups"] }
         : null;
     const diversity = asRecord(detailRec?.occupantDiversity);
