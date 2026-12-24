@@ -1198,7 +1198,7 @@
   },
   "packages/bim-kernel/src/drawing/inline-picture.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 17
+      "count": 2
     }
   },
   "packages/bim-kernel/src/drawing/issue-variants.ts": {
