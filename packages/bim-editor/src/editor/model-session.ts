@@ -765,6 +765,8 @@ export class ModelSession {
     /** Where the host says a missing service can be connected, for that plain message. */
     private readonly capabilities?: EditorHostCapabilities | null,
     private readonly visualAssetDecoderConfig?: VisualAssetDecoderConfig,
+    /** Reads a picture file of the project, for what is painted on its parts. */
+    private readonly readPicture?: (fileId: string, signal: AbortSignal) => Promise<Uint8Array>,
   ) {}
 
   /** Why linked models can't be shown here, in words a person can act on. */
@@ -886,11 +888,17 @@ export class ModelSession {
   }
 
   private createViewer(viewerModule: ViewerModule): ModelViewer3D {
+    const { readPicture } = this
     const viewer = new viewerModule.ModelViewer3D(this.container, {
       workerUrl: '/api/building-model/fragments-worker',
       visualAssetDecoderConfig: this.visualAssetDecoderConfig,
       onStats: (stats) => this.events.onStats(stats),
       colors: this.viewerColors,
+      ...(readPicture ? { pictures: ({ fileId }, signal) => readPicture(fileId, signal) } : {}),
+      onPictureProblem: ({ fileId }, why) => {
+        console.error('[model-session] a painted picture failed to load', { fileId, why })
+        this.events.onActivity(`A picture painted in this model can't be shown (${why}), so the color under it shows instead.`)
+      },
     })
     if (this.waitingForContent || this.canvasCovered) viewer.setPaused(true)
     return viewer

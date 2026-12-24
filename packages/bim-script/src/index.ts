@@ -46,6 +46,7 @@ export * from "./runner";
 export * from "./conformance";
 export * from "./schemas";
 export * from "./kit-parts";
+export type { MaterialSpec } from "./kit-material-spec";
 export * from "./kit-acoustics";
 export * from "./kit-anchorage";
 export * from "./kit-routes";
