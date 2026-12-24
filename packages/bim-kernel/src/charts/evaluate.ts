@@ -124,7 +124,7 @@ interface LayerRows {
 
 /** Match a layer's fields to one of the space's ways of saying where a point is. */
 function readLayer(layer: ChartLayer, space: ChartSpace, rows: ChartRows): LayerRows {
-  const name = layer.label ?? layer.id;
+  const name = layerName(layer);
   if (!isMark(layer.mark)) refuse(`${name} is drawn as "${layer.mark}", which this version doesn't know. Update to draw it`);
   const position = space.positions.find((set) => set.every((ch) => layer.fields[ch.id] !== undefined));
   if (!position) refuse(`${name} needs ${space.positions.map((set) => set.map((ch) => ch.label.toLowerCase()).join(" and ")).join(", or ")}`);
@@ -162,6 +162,10 @@ const extra = (l: LayerRows, row: number) => {
   const elementId = l.rows.elementIds?.[row] ?? null;
   return { ...(label ? { label } : {}), ...(elementId ? { elementId } : {}) };
 };
+
+/** What a message calls a layer or reference line nobody named. */
+const layerName = (l: ChartLayer) => l.label ?? `The ${l.mark}`;
+const referenceName = (r: ChartReference) => r.label ?? "A reference line";
 
 const seriesLabel = (l: LayerRows, key: string | null, fallback: string) => (key === null ? (l.layer.label ?? fallback) : l.layer.label ? `${l.layer.label}, ${key}` : key);
 
@@ -288,7 +292,7 @@ function rawSeries(l: LayerRows, base: string, value: string, categories: Readon
     for (const [at, group] of groups) {
       if (group.length > 1 && !layer.aggregate) {
         const where = categories ? [...categories.keys()][at] : textAt(baseColumn, group[0] ?? 0);
-        refuse(`${layer.label ?? layer.id} has ${group.length} rows at ${where}. Say how to combine them (sum, mean, min, max or count), or split them with a series field`);
+        refuse(`${layerName(layer)} has ${group.length} rows at ${where}. Say how to combine them (sum, mean, min, max or count), or split them with a series field`);
       }
       const how = layer.aggregate ?? "sum";
       const read = (c: ChartColumn) => {
@@ -338,13 +342,13 @@ function referenceValue(r: ChartReference, kindOfAxis: Kind, sources: ReadonlyMa
   if ("value" in r.at) return setValue(r.axis, kindOfAxis, r.at.value, r.at.unit);
   const { source, field, aggregate } = r.at;
   const column = sources.get(source)?.columns.find((c) => c.id === field);
-  if (!column) refuse(`${r.label ?? r.id} reads the column "${field}", which its source no longer has`);
+  if (!column) refuse(`${referenceName(r)} reads the column "${field}", which its source no longer has`);
   const kind = kindOf(column);
-  if (kind === null) refuse(`${r.label ?? r.id} reads ${column.label}, which is text`);
+  if (kind === null) refuse(`${referenceName(r)} reads ${column.label}, which is text`);
   checkAggregate(kind, aggregate, column);
-  if (aggregate !== "count" && kind !== kindOfAxis) refuse(`${r.label ?? r.id} is a ${KINDS[kind].label.toLowerCase()}, and the ${r.axis} axis isn't`);
+  if (aggregate !== "count" && kind !== kindOfAxis) refuse(`${referenceName(r)} is a ${KINDS[kind].label.toLowerCase()}, and the ${r.axis} axis isn't`);
   const values = column.values.type === "quantity" ? [...column.values.values].filter((n) => !Number.isNaN(n)) : [];
-  if (values.length === 0) refuse(`${r.label ?? r.id} reads ${column.label}, which has no values`);
+  if (values.length === 0) refuse(`${referenceName(r)} reads ${column.label}, which has no values`);
   return combine(values, aggregate);
 }
 
@@ -464,7 +468,7 @@ function drawFitted(def: ChartDefinition, layers: readonly LayerRows[], sources:
     const slot = s.l.mark !== "bar" ? undefined : s.l.layer.stacked ? (pile ??= slots++) : slots++;
     return { layerId: s.l.layer.id, mark: s.l.mark, label: s.label, ...(s.l.layer.style ? { style: s.l.layer.style } : {}), points: placed, ...(slot === undefined ? {} : { slot }) };
   });
-  for (const r of references) if (outside(r.axis === "x" ? (lying ? valueAxis : baseAxis) : lying ? baseAxis : valueAxis, r.at)) notes.push(`${r.label ?? "A reference line"} is off the chart`);
+  for (const r of references) if (outside(r.axis === "x" ? (lying ? valueAxis : baseAxis) : lying ? baseAxis : valueAxis, r.at)) notes.push(`${referenceName(r)} is off the chart`);
   return { x: lying ? valueAxis : baseAxis, y: lying ? baseAxis : valueAxis, series, references, barsLieDown: lying, barSlots: slots };
 }
 
@@ -477,8 +481,8 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
   const series: ChartSeriesDrawn[] = [];
   for (const l of layers) {
     const { mark, layer } = l;
-    if (mark !== "line" && mark !== "scatter") refuse(`${space.label} takes line and scatter marks, and ${layer.label ?? layer.id} is drawn as ${mark}`);
-    if (layer.aggregate || layer.stacked) refuse(`${layer.label ?? layer.id}: points on ${space.label.toLowerCase()} can't be combined or stacked`);
+    if (mark !== "line" && mark !== "scatter") refuse(`${space.label} takes line and scatter marks, and ${layerName(layer)} is drawn as ${mark}`);
+    if (layer.aggregate || layer.stacked) refuse(`${layerName(layer)}: points on ${space.label.toLowerCase()} can't be combined or stacked`);
     const byX = (layer.order ?? space.lineOrder ?? "x") === "x";
     for (const [key, rows] of split(l)) {
       const points: (ChartPoint | null)[] = [];
@@ -507,7 +511,7 @@ function drawPlaced(def: ChartDefinition, space: ChartSpace, frame: ChartFrame &
   const references = (def.references ?? []).map((r) => ({ axis: r.axis, at: referenceValue(r, frame.axes[r.axis].kind, sources), ...(r.label ? { label: r.label } : {}), ...(r.style ? { style: r.style } : {}) }));
   for (const r of references) {
     const axis = r.axis === "x" ? x : y;
-    if (r.at < axis.min || r.at > axis.max) notes.push(`${r.label ?? "A reference line"} is off the chart`);
+    if (r.at < axis.min || r.at > axis.max) notes.push(`${referenceName(r)} is off the chart`);
   }
   return { x, y: { ...y, ...(frame.axes.y.side ? { side: frame.axes.y.side } : {}) }, series, references, barsLieDown: false, barSlots: 0 };
 }
@@ -537,7 +541,7 @@ function evaluate(model: ModelState, def: ChartDefinition): ChartResult {
     // Read every source first: the chart must redraw when any of them comes right.
     if (refused !== null) refuse(refused);
     const layers = def.layers.map((layer) => {
-      const rows = sources.get(layer.source) ?? refuse(`${layer.label ?? layer.id} reads "${layer.source}", which isn't one of this chart's sources`);
+      const rows = sources.get(layer.source) ?? refuse(`${layerName(layer)} reads "${layer.source}", which isn't one of this chart's sources`);
       const l = readLayer(layer, space, rows);
       if (layer.aggregate !== "count") return l;
       const channel = def.axes?.y?.scale === "category" ? "x" : "y";

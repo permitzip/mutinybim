@@ -199,7 +199,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   const pitch = c.x.scale === "category" ? (x1 - x0) / Math.max(1, c.x.ticks.length) : Infinity;
   const longest = Math.max(...c.x.ticks.map((t) => wide(t.label, TICK)), 0);
   const upright = longest > pitch - 1;
-  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK * LINE;
+  const xRoom = upright ? Math.min(longest, size.y * 0.3) + 1 : TICK * LINE + 0.8;
   const y1 = foot - xRoom;
   const y0 = top;
   if (x1 - x0 < 15 || y1 - y0 < 12) return refusal("There is no room for the plot at this size. Make the chart larger.", min, size);
@@ -280,7 +280,7 @@ export function drawChart(result: ChartResult, min: Vec2, size: Vec2): Primitive
   c.x.ticks.forEach((t, i) => {
     if (!xShown.has(i)) return;
     if (upright) out.push({ kind: "text", at: { x: sx(t.at) + TICK / 2, y: y1 + 1 }, text: fitTextToWidth(t.label, TICK, xRoom - 1), size: TICK, anchor: "end", rotate: -90 });
-    else out.push({ kind: "text", at: { x: sx(t.at), y: y1 + TICK + 1 }, text: t.label, size: TICK, anchor: "middle" });
+    else out.push({ kind: "text", at: { x: sx(t.at), y: y1 + TICK + 1.6 }, text: t.label, size: TICK, anchor: "middle" });
   });
   c.y.ticks.forEach((t, i) => {
     if (yShown.has(i)) out.push({ kind: "text", at: { x: onRight ? x1 + 1 : x0 - 1, y: syOf(t.at) + TICK / 2 }, text: fitTextToWidth(t.label, TICK, yWide), size: TICK, anchor: onRight ? "start" : "end" });
@@ -385,7 +385,11 @@ function label(out: Primitive[], taken: Box[], text: string, at: Vec2, lo: Vec2,
   const box = boxes.find((b) => !taken.some((t) => touching(b, t))) ?? (force ? boxes[0] : undefined);
   if (!box) return false;
   taken.push(box);
-  out.push({ kind: "text", at: { x: box.x0 + 0.4, y: box.y1 - 0.5 }, text, size, anchor: "start", mask: true, ...(force ? { bold: true } : {}) });
+  // Its own white ground: a text mask is sized by letter count, too narrow for capitals over a hatch.
+  out.push(
+    { kind: "fill", points: [{ x: box.x0, y: box.y0 }, { x: box.x1, y: box.y0 }, { x: box.x1, y: box.y1 }, { x: box.x0, y: box.y1 }], grey: 1 },
+    { kind: "text", at: { x: box.x0 + 0.4, y: box.y1 - 0.5 }, text, size, anchor: "start", ...(force ? { bold: true } : {}) },
+  );
   return true;
 }
 
