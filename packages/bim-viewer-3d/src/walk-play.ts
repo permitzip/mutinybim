@@ -14,6 +14,7 @@ import {
   interactionAction,
   INTERACTION_REACH_MM,
   mountPoint,
+  partPieces,
   partPoser,
   PartPlay,
   playInteractions,
@@ -41,7 +42,7 @@ import type { PartBodySolid } from "./native-geometry";
 import type { HandHold, Held } from "./walk-grip";
 import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
-import { findRoom, roomAt } from "./walk-climb";
+import { findRoom, roomAt, type ClimbedPart } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
 import { clearOfPeople, turnedBox } from "./walk-people";
 import { isTyping } from "./walk-keys";
@@ -156,6 +157,8 @@ export interface WalkPlayHost {
   /** The part body by body, each as it was drawn. Empty when it can't be drawn that way. */
   solids(part: PartInstance): readonly PartBodySolid[];
   mesh(solid: PartBodySolid): THREE.Mesh;
+  /** Where the part's own axes were placed, metres and Y up. Asked for one drawn as a single piece, which has no `solids`. */
+  placed?(part: PartInstance): THREE.Matrix4 | null;
   /** What other parts draw that goes along with this one, taken from where they are drawn until `restore`. */
   riders?(id: string, restore: (() => void)[]): readonly WalkRider[];
   /** Hide the part's still drawing. Returns what brings it back; empty when nothing of it is showing. */
@@ -192,6 +195,9 @@ class Rig {
   private readonly place = new THREE.Matrix4();
   private readonly unplace: THREE.Matrix4;
   private readonly bodies = new Map<string, THREE.Mesh[]>();
+  /** Stands where the part does, for one with no bodies: all of it is the one piece that stays put. */
+  private readonly still = new THREE.Object3D();
+  private readonly placed: THREE.Matrix4 | null;
   /** Where each mesh is before anything carries the whole part. */
   private readonly uncarried = new Map<THREE.Mesh, THREE.Matrix4>();
   private carried: THREE.Matrix4 | null = null;
@@ -216,6 +222,9 @@ class Rig {
       if (body) body.push(mesh);
       else this.bodies.set(solid.bodyId, [mesh]);
     }
+    const placed: unknown = this.meshes[0]?.userData.placed ?? host.placed?.(part);
+    this.placed = placed instanceof THREE.Matrix4 ? placed : null;
+    if (this.placed) this.still.applyMatrix4(this.placed);
     mounted(part, this.place);
     this.unplace = this.place.clone().invert();
   }
@@ -267,8 +276,22 @@ class Rig {
 
   /** The part's own frame, millimetres, to the scene where it was placed. */
   get partToScene(): THREE.Matrix4 | null {
-    const placed: unknown = this.meshes[0]?.userData.placed;
-    return placed instanceof THREE.Matrix4 ? new THREE.Matrix4().multiplyMatrices(placed, this.place) : null;
+    return this.placed && new THREE.Matrix4().multiplyMatrices(this.placed, this.place);
+  }
+
+  /** The box round all of it where it now is, in the scene. */
+  bounds(): THREE.Box3 {
+    const box = new THREE.Box3();
+    for (const mesh of this.meshes) {
+      mesh.updateMatrixWorld(true);
+      box.expandByObject(mesh);
+    }
+    const toScene = this.meshes.length === 0 && this.partToScene;
+    if (!toScene) return box;
+    for (const { drawnBounds } of partPieces(this.definition, this.part.values)) {
+      for (const { min, max } of drawnBounds) box.union(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)).applyMatrix4(toScene));
+    }
+    return box;
   }
 
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[] {
@@ -310,8 +333,8 @@ class Rig {
    */
   clearOf(feet: readonly THREE.Vector3[], values: (share: number) => PartInstance["values"], past = false): number {
     if (feet.length === 0) return 1;
-    const placed: unknown = this.meshes[0]?.userData.placed;
-    if (!(placed instanceof THREE.Matrix4)) return 1;
+    const { placed } = this;
+    if (!placed) return 1;
     // Someone may have driven it away, and its bodies are posed where it was placed.
     const toPart = placed.clone().invert();
     const toHere = this.carried ? toPart.clone().multiply(this.carried.clone().invert()) : toPart;
@@ -365,7 +388,7 @@ class Rig {
       // It jams on the way there: there is nothing to follow.
       return null;
     }
-    const frame = found && this.bodies.get(found.body)?.[0];
+    const frame = found && (this.bodies.get(found.body)?.[0] ?? (this.meshes.length === 0 ? this.still : null));
     return found && frame ? { grip: handGrip(found.grip, this.place, (dim) => resolveDim(this.definition, now, dim)), frame, seconds } : null;
   }
 
@@ -922,10 +945,8 @@ export class WalkPlay implements SharedDriving {
 
   private near(id: string, eyes: readonly THREE.Vector3[], reach = REACH_M + 0.5): boolean {
     const box = this.host.bounds?.(id)?.clone() ?? new THREE.Box3();
-    for (const mesh of this.rig(id)?.meshes ?? []) {
-      mesh.updateMatrixWorld(true);
-      box.expandByObject(mesh);
-    }
+    const drawn = this.rig(id)?.bounds();
+    if (drawn && !drawn.isEmpty()) box.union(drawn);
     return !box.isEmpty() && eyes.some((eye) => box.distanceToPoint(eye) <= reach);
   }
 
@@ -1145,10 +1166,12 @@ export class WalkPlay implements SharedDriving {
     return this.ray.intersectObjects(walker.collidersNear(x, z, 0.1), false).some((hit) => this.host.partIdOf(hit) === id);
   }
 
-  /** Whether what was hit is made for climbing: a ladder, a net, a climbing wall. */
-  climbable(hit: THREE.Intersection, ray: THREE.Raycaster): boolean {
+  /** Whether what was hit is made for climbing: a net, a climbing wall. Its own grip says how hands hold it. */
+  climbable(hit: THREE.Intersection, ray: THREE.Raycaster): ClimbedPart | null {
     const id = this.host.partIdOf(hit);
-    return id !== null && this.found(id, hit, ray, "climb") !== null;
+    const climbed = id === null ? null : this.found(id, hit, ray, "climb");
+    if (id === null || !climbed) return null;
+    return climbed.grip ? { hold: (near) => this.rig(id)?.hold(climbed, this.play.valuesOf(id), { at: 0, turn: 1, eye: near, facing: near }, Infinity) ?? null } : {};
   }
 
   /** Feet coming down on something set off its `stand` interactions, once until they leave it. */

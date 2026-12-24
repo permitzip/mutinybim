@@ -251,6 +251,24 @@ function derive(base: Layer, from: Elements, to: Elements, changedIds: readonly 
 
 const cache = new WeakMap<Elements, Map<PackSet, Layer>>();
 
+/**
+ * A priority is first read when two lines compete. A revision already made
+ * from this one could have changed a record that priority reads, before we
+ * knew to invalidate it. Only answers known at carry time may be shared.
+ */
+const shared = new WeakSet<Layer>();
+
+function forNewAnswers(layer: Layer, elements: Elements, set: PackSet): Layer {
+  if (!shared.has(layer)) return layer;
+  const next: Layer = {
+    parent: layer, lines: new Map(), cells: new Map(), depth: layer.depth + 1,
+    phases: layer.phases, stale: new Set(), looked: layer.looked, ...unsolved(),
+  };
+  const own = next.depth > MAX_DEPTH ? fold(next) : next;
+  cache.get(elements)?.set(set, own);
+  return own;
+}
+
 function indexFor(elements: Elements, set: PackSet): Layer {
   let held = cache.get(elements);
   const hit = held?.get(set);
@@ -274,6 +292,7 @@ registerRevisionCarry("kernel.line_join", (from, to, changedIds) => {
       target = new Map();
       cache.set(to, target);
     }
+    shared.add(layer);
     target.set(set, withPackSet(set, () => derive(layer, from, to, changedIds, tableIn(set))));
   }
 });
@@ -596,13 +615,14 @@ export function lineJoinsOf(elements: Elements, id: string, set: PackSet = activ
   if (table.size === 0) return null;
   const layer = indexFor(elements, set);
   const own = standing ? solvedIn(layer, standing) : null;
-  const solved = own ?? layer.solved;
   // The same lines stand in a phase for as long as no line is built or demolished in one that was new.
   const cached = lookupAnswer(layer, id, own && standing ? (l) => (l.phases === layer.phases ? (l.standing.get(standing.key) ?? undefined) : undefined) : (l) => l.solved);
   if (cached) return cached;
   const line = lookupLine(layer, id);
   if (!line) return null;
-  const ctx: Ctx = { elements, table, layer, standing: own ? standing : null };
+  const writable = forNewAnswers(layer, elements, set);
+  const solved = (standing && solvedIn(writable, standing)) ?? writable.solved;
+  const ctx: Ctx = { elements, table, layer: writable, standing: own ? standing : null };
   const me = frameOf(line);
   const s = solveEnd(ctx, me, "start");
   const e = solveEnd(ctx, me, "end");

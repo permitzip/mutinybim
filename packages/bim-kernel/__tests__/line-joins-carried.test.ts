@@ -4,7 +4,7 @@
  * each of many edits, and an edit is shown to solve the same few ends however
  * long the building is.
  */
-import { ELEMENT_KIND_POINT, lineJoinsOf, organizationOf, phaseStandingOf, type ModelState, type PhaseStanding } from "../src";
+import { ELEMENT_KIND_POINT, joinLinesNear, lineJoinsOf, organizationOf, phaseStandingOf, type ModelState, type PhaseStanding } from "../src";
 import { LINE_JOIN_POINT } from "../src/joins/point";
 import { contribute, definePack, PackSet, withPackSet } from "../src/packs";
 import { carryRevision } from "../src/revision-carry";
@@ -153,6 +153,29 @@ describe("a join that rests on another record", () => {
     m.ok(material("glass"));
     rejoined(before, m.head.elements);
   });
+
+  it.each([[true, false], [false, false], [true, true], [false, true]])(
+    "isolates a late priority read across revisions (old first: %s, distant edit: %s)",
+    (oldFirst, distant) => {
+      const m = crossing();
+      m.ok(material("glass"));
+      m.ok({ type: "create_element_type", typeId: "panel", name: "Panel", forKinds: ["wall"], values: { "material.id": "project.panel" } });
+      m.ok({ type: "set_element_type", elementIds: ["a", "a2"], typeId: "panel" });
+      const from = { ...m.head.elements };
+      if (distant) m.ok(wall("far", { x: 40_000, y: 0 }, { x: 50_000, y: 0 }));
+      const to = { ...m.head.elements, panel: { ...from.panel, values: {} } } as unknown as ModelState["elements"];
+      // The spatial query builds the lines but has no reason to compare priorities.
+      expect(joinLinesNear(from, "L1", { x: 5000, y: 0 })).toContain("a");
+      carryRevision(from, to, distant ? ["panel", "far"] : ["panel"]);
+      // The horizontal pair yields while glazed, then runs through at its full 300 mm width.
+      const before = joinsOf({ ...from });
+      const after = joinsOf({ ...to });
+      expect(before.b).not.toEqual(after.b);
+      if (oldFirst) expect(joinsOf(from)).toEqual(before);
+      expect(joinsOf(to)).toEqual(after);
+      expect(joinsOf(from)).toEqual(before);
+    },
+  );
 
   it("follows its type, changed or deleted", () => {
     const m = crossing();
