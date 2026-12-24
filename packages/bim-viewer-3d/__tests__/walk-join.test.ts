@@ -160,13 +160,13 @@ describe("someone at the wheel", () => {
 });
 
 it.each([
-  ["stopped after a walk", (s: number) => Math.min(s, 2) * 1.4, "stand"],
-  ["set off after standing", (s: number) => Math.max(0, s - 2) * 1.4, "stand"],
-  ["crouched", () => 0, "crouch"],
-] as const)("someone who %s out of sight is posed so in the first frame that shows them", (_, walked, stance) => {
+  ["stopped after a walk", (s: number) => Math.min(s, 2) * 1.4, false],
+  ["set off after standing", (s: number) => Math.max(0, s - 2) * 1.4, false],
+  ["crouched", () => 0, true],
+] as const)("someone who %s out of sight is posed so in the first frame that shows them", (_, walked, crouches) => {
   const drawn = (watched: boolean) => {
     const eye = new THREE.PerspectiveCamera(60, 1, 0.1, 200);
-    const pose: WalkPose = { x: 0, y: 0, z: 6, yaw: Math.PI / 2, pitch: 0, eyeHeight: 1.65, stance: "stand" };
+    const pose: WalkPose = { x: 0, y: 0, z: 6, yaw: Math.PI / 2, pitch: 0, eyeHeight: 1.65 };
     const them = avatar({ id: "ben", name: "Ben", pose }, 0);
     // Until its last frame the camera faces them, or the other way.
     if (watched) eye.rotation.y = Math.PI;
@@ -174,7 +174,7 @@ it.each([
     for (let i = 1; i <= 240; i++) {
       // The viewer turns the camera and steps the others before it draws, so nothing has read where it points.
       if (i === 240) eye.rotation.y = Math.PI;
-      them.target = { ...pose, x: -walked(i / 60), ...(i > 120 ? { stance, eyeHeight: stance === "crouch" ? 1.15 : 1.65 } : {}) };
+      them.target = { ...pose, x: -walked(i / 60), ...(crouches && i > 120 ? { stance: "crouch", eyeHeight: 1.15 } : {}) };
       them.step(1 / 60, eye);
     }
     them.root.updateMatrixWorld(true);
