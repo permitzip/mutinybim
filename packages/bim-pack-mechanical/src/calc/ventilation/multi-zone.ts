@@ -1103,7 +1103,8 @@ export function modelZonesOf(results: readonly MultiZoneZoneResult[], zones: rea
     const rows = results.filter((r) => idOf(r) === id);
     const sum = (of: (r: MultiZoneZoneResult) => number): number => rows.reduce((a, r) => a + of(r), 0);
     const voz = sum((r) => r.vozCfm);
-    return [{ zone, supplyCfm: sum((r) => r.primaryAirflowVpzCfm), ez: rows.length === 1 ? rows[0]!.ez : voz > 0 ? round6(sum((r) => r.vbzCfm) / voz) : 1 }];
+    const [only, ...others] = rows;
+    return [{ zone, supplyCfm: sum((r) => r.primaryAirflowVpzCfm), ez: only && others.length === 0 ? only.ez : voz > 0 ? round6(sum((r) => r.vbzCfm) / voz) : 1 }];
   });
 }
 
@@ -1238,7 +1239,8 @@ export function evaluateMultiZoneSystemFromModel(
     (a, b) => collator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
 
-  if (servedZones.length === 0) {
+  const [firstZone] = servedZones;
+  if (!firstZone) {
     return emptyErrorResult(
       unitMark,
       fallbackStandard,
@@ -1249,7 +1251,7 @@ export function evaluateMultiZoneSystemFromModel(
   }
 
   // Resolve standard from opts, else the ventilation reader's governing standard.
-  const firstZoneRead = reader.zone(elements, servedZones[0]!.id);
+  const firstZoneRead = reader.zone(elements, firstZone.id);
   const standard: VentilationStandardId = opts.standard ?? firstZoneRead?.governing.standard ?? fallbackStandard;
 
   const zoning = (joinSimilar: boolean): SystemZones => systemZonesOf({

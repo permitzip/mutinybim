@@ -184,7 +184,7 @@ export class VentilationEngine implements VentilationReader {
     const unit = zone?.kind === "zone" && zone.servedBy ? elements[zone.servedBy] : undefined;
     if (!unit) return null;
     let units = this.servingUnits.get(elements);
-    if (!units) this.servingUnits.set(elements, (units = new Map()));
+    if (!units) this.servingUnits.set(elements, (units = new Map<ElementId, ServingUnit>()));
     const kept = units.get(unit.id);
     if (kept) return kept;
     // The calculation reads rooms and zone totals here, never `zone`, which would ask for the unit again.
