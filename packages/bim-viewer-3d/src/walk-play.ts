@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { isLineSegments, isMesh } from "./scene-objects";
 import {
   bounceSpeedMps,
+  interactionGrip,
+  resolveDim,
   driveControlLimits,
   driveControls,
   driveHeading,
@@ -23,12 +25,15 @@ import {
   type PartDrive,
   type PartTypeDefinition,
   type Usable,
+  useStep,
   type UseEvent,
   type UseState,
 } from "@permitzip/bim-kernel";
 import type { WalkState } from "@permitzip/bim-sync";
 import type { GameWalkController } from "./game-walk";
 import type { PartBodySolid } from "./native-geometry";
+import type { HandHold, Held } from "./walk-grip";
+import { HAND_LEAD_SECONDS, handGrip, holdSeconds } from "./walk-hold";
 import type { WalkRider } from "./walk-mover-point";
 import { findRoom } from "./walk-climb";
 import { DrivenPart } from "./walk-drive";
@@ -73,6 +78,8 @@ export interface WalkPrompt {
 export interface WalkPartUse {
   readonly prompt: WalkPrompt;
   readonly state: number;
+  /** What the walker's hand does. */
+  readonly hold?: HandHold | null;
   /** Getting on or off something they drive: seen in this walk alone. */
   readonly local?: boolean;
 }
@@ -80,8 +87,8 @@ export interface WalkPartUse {
 interface Ride {
   readonly driven: DrivenPart;
   readonly controls: ReturnType<typeof driveControls>;
-  /** Keys held for the controls, by place on the keyboard. */
-  readonly held: Set<string>;
+  /** Keys down for the controls, by place on the keyboard. */
+  readonly keys: Set<string>;
   readonly from: THREE.Vector3;
   aboard: number;
   yaw: number;
@@ -243,6 +250,26 @@ class Rig {
     return this.restore !== null;
   }
 
+  /** How a hand takes hold of what an interaction moves, going on from `at`. The points are the scene's. */
+  hold(interaction: Usable, now: PartInstance["values"], reach: { at: number; turn: number; eye: THREE.Vector3; facing: THREE.Vector3 }, seconds: number): HandHold | null {
+    if (!this.pose(now)) return null;
+    const inPart = this.partToScene;
+    if (!inPart) return null;
+    // Someone may have driven it since it was placed.
+    if (this.carried) inPart.premultiply(this.carried);
+    inPart.invert();
+    const point = (p: THREE.Vector3) => p.clone().applyMatrix4(inPart).toArray();
+    let found: ReturnType<typeof interactionGrip>;
+    try {
+      found = interactionGrip(this.definition, now, interaction, { at: reach.at, turn: reach.turn, eye: point(reach.eye), facing: point(reach.facing) });
+    } catch {
+      // It jams on the way there: there is nothing to follow.
+      return null;
+    }
+    const frame = found && this.bodies.get(found.body)?.[0];
+    return found && frame ? { grip: handGrip(found.grip, this.place, (dim) => resolveDim(this.definition, now, dim)), frame, seconds } : null;
+  }
+
   /** Swap the part's still drawing for this one. False when the part isn't showing. */
   show(root: THREE.Object3D): boolean {
     if (this.restore) return true;
@@ -369,15 +396,30 @@ export class WalkPlay implements SharedDriving {
     if (prompt?.interactionId === DRIVE_USE_ID) return delta || !this.getOn(prompt.partId, walker, camera) ? null : { prompt, state: 1, local: true };
     const use = prompt && this.interaction(prompt.partId, prompt.interactionId);
     if (!prompt || !use || (delta && !use.level)) return null;
-    const to = use.level && this.play.valueOf(prompt.partId, use) + (delta || 1) * use.level.step;
-    if (!this.play.use(prompt.partId, prompt.interactionId, to)) return null;
+    const { level } = use;
+    const at = this.play.valueOf(prompt.partId, use);
+    const hold = (level ?? use.states) ? this.hold(prompt, use, at, delta || 1, camera.position) : null;
+    // The hand sets off at once, and what it moves goes as the fingers close on it.
+    if (!this.play.use(prompt.partId, prompt.interactionId, level && useStep(use, at, delta || 1), "used", undefined, HAND_LEAD_SECONDS)) return null;
     this.sinceAim = Infinity;
-    return { prompt, state: Math.max(use.level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)) };
+    return { prompt, state: Math.max(level ? -Infinity : 0, this.play.valueOf(prompt.partId, use)), hold };
+  }
+
+  private hold(prompt: WalkPrompt, use: Usable, at: number, turn: number, eye: THREE.Vector3): HandHold | null {
+    // What an add-on's mover draws, it says how to hold.
+    const rig = use.mover === undefined ? this.rig(prompt.partId) : null;
+    if (!rig) return null;
+    return rig.hold(use, this.play.valuesOf(prompt.partId), { at, turn, eye, facing: prompt.at }, holdSeconds(use, HAND_LEAD_SECONDS));
   }
 
   /** The name of what the walker is driving, null when they are on their feet. */
   driving(): string | null {
     return this.ride?.driven.drive.name ?? null;
+  }
+
+  /** What the hands of someone driving hold: null when they are on their feet. */
+  holding(): Held | null {
+    return this.ride?.driven.hands ?? null;
   }
 
   /** Whether they drove this part, so it is not where the model has it. */
@@ -542,10 +584,10 @@ export class WalkPlay implements SharedDriving {
     if (!shown) this.host.settled();
     // Whatever goes along with it is drawn now, and can run into things too.
     driven.fit(rig);
-    const held = new Set<string>();
-    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) held.add(e.code); };
-    const release = (e: KeyboardEvent) => { held.delete(e.code); };
-    const drop = () => held.clear();
+    const keys = new Set<string>();
+    const press = (e: KeyboardEvent) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) keys.add(e.code); };
+    const release = (e: KeyboardEvent) => { keys.delete(e.code); };
+    const drop = () => keys.clear();
     const page = typeof window === "undefined" ? null : window;
     page?.addEventListener("keydown", press);
     page?.addEventListener("keyup", release);
@@ -559,7 +601,7 @@ export class WalkPlay implements SharedDriving {
       this.peers.delete(id);
     }
     this.ride = {
-      driven, held, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), rolling: false,
+      driven, keys, controls: driveControls(drive), from: camera.position.clone(), aboard: 0, yaw: driven.yaw(), rolling: false,
       stop: () => {
         page?.removeEventListener("keydown", press);
         page?.removeEventListener("keyup", release);
@@ -618,14 +660,14 @@ export class WalkPlay implements SharedDriving {
 
   /** One frame at the wheel. True when anything moved. */
   private drive(ride: Ride, seconds: number, walker: GameWalkController): boolean {
-    const { driven, controls, held } = ride;
+    const { driven, controls, keys } = ride;
     const { id } = driven;
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
     let worked = false;
     for (const control of controls) {
-      const direction = Number(held.has(`Key${control.keys[0]}`)) - Number(held.has(`Key${control.keys[1]}`));
+      const direction = Number(keys.has(`Key${control.keys[0]}`)) - Number(keys.has(`Key${control.keys[1]}`));
       const definition = direction ? this.host.part(id)?.definition : undefined;
       const limits = definition && driveControlLimits(definition, control);
       if (!limits) continue;

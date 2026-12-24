@@ -82,6 +82,7 @@ import { WalkPlay } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
+import { RungHands } from "./walk-rungs";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
@@ -3840,6 +3841,7 @@ export class ModelViewer3D {
   startWalkUse(report: (message: string, usable: boolean) => void, actorId?: string) {
     if (!this.gameWalkOn) return;
     this.walkUse?.dispose();
+    const rungs = new RungHands();
     const use = new WalkUse(this.scene, this.perspective, this.renderer.domElement, (t, at) => {
       const hit = this.gameWalk.reachHit(at);
       const id = hit && this.hitElementId(hit);
@@ -3849,6 +3851,7 @@ export class ModelViewer3D {
       facing: () => this.walkPlay.current(),
       use: (delta) => this.walkPlay.use(this.gameWalk, this.perspective, delta),
       driving: () => this.walkPlay.driving(),
+      holding: () => this.walkPlay.holding() ?? rungs.holding(this.gameWalk.onRungs()),
       driven: (id) => this.walkPlay.drove(id),
       receive: (id, interactionId, state, eye, reached) => this.walkPlay.receive(id, interactionId, state, eye, reached),
     }, actorId);
@@ -3941,7 +3944,7 @@ export class ModelViewer3D {
     return drawn.map(({ bodyId, feature, solid }) => {
       const mesh = this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId));
       mesh.userData.elementId = id;
-      return { mesh, ride: ride.of(bodyId, feature) };
+      return { mesh, putOn: true, ride: ride.of(bodyId, feature) };
     });
   }
 
@@ -3966,7 +3969,7 @@ export class ModelViewer3D {
       const shown = this.hidePartForPreview(asElementId(id));
       if (shown.length === 0) continue;
       restore.push(...shown);
-      for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)), ride: null });
+      for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid.materialId)), putOn: false, ride: null });
     }
     return riders;
   }

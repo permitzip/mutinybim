@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveFloor, type DriveInput, type DrivePose, type DriveState, type PartDrive } from "@permitzip/bim-kernel";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, DRIVER_EYE_MM, easeDrive, stepDrive, type DriveFloor, type DriveInput, type DrivePose, type DriveState, type PartDrive, type PartGrip } from "@permitzip/bim-kernel";
+import type { HandHold, Held } from "./walk-grip";
+import { handGrip, METRES } from "./walk-hold";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -22,6 +24,7 @@ const FROM = new THREE.Vector3();
 const TO = new THREE.Vector3();
 const ALONG = new THREE.Vector3();
 const TO_LOCAL = new THREE.Matrix4();
+const IN_METRES = new THREE.Vector3(1 / MM, 1 / MM, 1 / MM);
 
 /** A driven part's bodies as the scene has them where the part was placed. */
 export interface DrivenBodies {
@@ -43,6 +46,11 @@ export class DrivenPart {
   state: DriveState = DRIVE_START;
   /** Takes the part's drawing from where it was placed to where it is. */
   readonly carry = new THREE.Matrix4();
+  /** What each of the driver's hands holds. The same for as long as it is driven, so a redraw of the model doesn't make them let go. */
+  readonly hands: Held;
+  /** The part's own axes where it is now, in metres: what the hands go along with. */
+  private readonly whole = new THREE.Object3D();
+  private readonly placed = new THREE.Matrix4();
   private readonly frame = new THREE.Matrix4();
   private readonly unframe = new THREE.Matrix4();
   private readonly here = new THREE.Matrix4();
@@ -61,7 +69,11 @@ export class DrivenPart {
   /** Feet of the other walkers, in the scene. It stops short of a person, so nobody ends up inside it. */
   people: readonly THREE.Vector3[] = [];
 
-  private constructor(readonly id: string, readonly drive: PartDrive) {}
+  private constructor(readonly id: string, readonly drive: PartDrive) {
+    this.whole.matrixAutoUpdate = false;
+    const hold = (grip: PartGrip | undefined): HandHold | null => (grip ? { grip: handGrip(grip, METRES), frame: this.whole, seconds: Infinity } : null);
+    this.hands = [hold(drive.grips?.left), hold(drive.grips?.right)];
+  }
 
   /** Null for a part that isn't drawn, or doesn't stand upright. */
   static of(id: string, drive: PartDrive, bodies: DrivenBodies): DrivenPart | null {
@@ -77,6 +89,7 @@ export class DrivenPart {
     const origin = new THREE.Vector3().applyMatrix4(partToScene);
     const up = new THREE.Vector3(0, 0, 1000).applyMatrix4(partToScene).sub(origin);
     if (up.y < 0.99) return false;
+    this.placed.copy(partToScene).scale(IN_METRES);
     const ahead = new THREE.Vector3(Math.cos(forward) * 1000, Math.sin(forward) * 1000, 0).applyMatrix4(partToScene).sub(origin).setY(0).normalize();
     this.frame.makeBasis(ahead, new THREE.Vector3(0, 1, 0), new THREE.Vector3().crossVectors(ahead, THREE.Object3D.DEFAULT_UP)).setPosition(origin);
     this.unframe.copy(this.frame).invert();
@@ -287,5 +300,7 @@ export class DrivenPart {
     this.here.makeRotationFromEuler(new THREE.Euler(0, THREE.MathUtils.degToRad(pose.headingDeg), pitch, "YXZ"))
       .setPosition(pose.xMm * MM, this.heightAt(this.drawn, 0), -pose.yMm * MM).premultiply(this.frame);
     this.carry.multiplyMatrices(this.here, this.unframe);
+    this.whole.matrix.multiplyMatrices(this.carry, this.placed);
+    this.whole.matrixWorldNeedsUpdate = true;
   }
 }

@@ -4,6 +4,7 @@ import type { PartIssue, PartTypeDefinition } from "../parts";
 import { DEFAULT_WALKER_BODY } from "../walk/body";
 import { FREE_WALK_PAIRS, type FreeWalkPair } from "../walk/keys";
 import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "./behaviors";
+import { partGripSchema } from "./grips";
 import { applyMat4 } from "./mat4";
 import type { ResolvedBody } from "./resolve-common";
 import { GROUND_BODY, isPartModel3 } from "./schema-3";
@@ -42,6 +43,9 @@ export const driveControlSchema = z.looseObject({
 });
 export type DriveControl = z.infer<typeof driveControlSchema>;
 
+/** A grip in fixed sizes, since what a driver holds stays where it is on the part. */
+const drivenGrip = partGripSchema.extend({ at: z.tuple([mm, mm, mm]), thicknessMm: z.number().positive().max(200).optional() });
+
 export const partDriveSchema = z.looseObject({
   /** What a person gets on, as the prompt names it. */
   name,
@@ -62,6 +66,8 @@ export const partDriveSchema = z.looseObject({
   /** False: it only goes forward. Absent: it reverses, at half its top speed. */
   reverses: z.boolean().optional(),
   controls: z.array(driveControlSchema).max(MAX_DRIVE_CONTROLS).optional(),
+  /** What each of the driver's hands holds, in the part's own frame: the sides of a wheel, a pair of levers. Absent: nothing. */
+  grips: z.looseObject({ left: drivenGrip.optional(), right: drivenGrip.optional() }).optional(),
   /** The length parameter that says how far it has rolled, backward down. It goes round between that parameter's min and max, so whole turns apart they look the same. */
   rolled: z.string().regex(PARAM_NAME).optional(),
   /** The angle parameter that says how far it is steered: its max at full left, 0 straight ahead, its min at full right. */
