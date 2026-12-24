@@ -838,7 +838,7 @@ export default defineScript({
   },
   {
     name: "ctx.edit",
-    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields.",
+    summary: "One kernel command, applied at once to the script's working copy (later steps see it). Every command a person or the agent can send is accepted; bim_script_reference({ command }) shows a command's fields. In `set_element_placement`, `holes` replaces the whole list, so a script that sends only its own hole closes the others: add one with building.roofOpening or building.floorOpening.",
     signature: "edit(command: EditCommand): void",
     example: layout(`    ctx.edit({ type: "create_level", levelId: "L9", name: "Level 9", elevationMm: 32000 });`),
     topics: ["edit", "command", "change the model", "any command", "verify saved edit", "post-apply verification", "readback"],
@@ -1882,14 +1882,14 @@ export default defineScript({
   },
   {
     name: "building.roofType",
-    summary: "Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes, zones and openings. Clearing the type keeps the thickness.",
+    summary: "Make a shared roof assembly (an `element_type` for `architecture.roof`) and return its id. Pass it as `typeId` to building.roof, or to building.setType to retype a roof: the roof takes the type's thickness and inherits its values, and keeps its slopes and openings. Clearing the type keeps the thickness.",
     signature: "roofType(ctx: ScriptContext, spec: RoofTypeSpec): string",
-    example: layout(`    const typeId = building.roofType(ctx, { name: "R1", thickness: units.mm(200), values: { "architecture.assembly_name": "R1 deck" } });\n    ctx.report("Roof type", { typeId });`),
+    example: kitExampleSource("roof-opening"),
     topics: ["roof type", "roof assembly", "typed roofs", "roof types", "retype a roof", "architecture"],
   },
   {
     name: "building.roof",
-    summary: "A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Roofs of any form accept `holes`, one ring of plan points per opening strictly inside the outline; ridges, zone edges and faces stop at them. Pass `typeId` from building.roofType. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `\"half_round\"` section.",
+    summary: "A flat, single-slope shed, two-slope gable, or four-slope hip roof (`architecture.roof`) returns its id. Any form accepts `holes`, one ring of plan points per opening strictly inside the outline. Cut a roof already drawn with `building.roofOpening`. Pass `typeId` from `building.roofType`. `zones` makes a roof that falls to its drains: zones that tile the outline, each with its own `slopeRise` and `slopeDirectionDeg` from its low corner. Neighbouring planes must meet at the same height along shared edges. See the roof-drains example. Read the net plan area with `building.planArea`. Recreate the roof to change form, slope, zones or base offset. Roof materials include `architecture.clay_barrel_tile` (half-round clay courses in 3D, running along plan y; set `material.uv_rotation_deg` 90 for a roof sloping east-west), `architecture.asphalt_shingle` and `architecture.standing_seam_metal`; a ridge cap is a `building.sweep` with a `\"half_round\"` section.",
     signature: "roof(ctx: ScriptContext, spec: Omit<ChainSpec, \"closed\" | \"topLevel\" | \"topOffset\" | \"top\" | \"base\"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: \"flat\" | \"shed\" | \"gable\" | \"hip\"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number }[] }): string",
     example: layout(`    building.roof(ctx, { level: "L2", form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], thickness: units.in(8), material: "architecture.asphalt_shingle" });`),
     topics: ["roof", "roof openings", "roof holes", "roof type", "gable", "hip", "shed", "slope", "slope zones", "drain", "low slope", "metal roof", "tile roof", "barrel tile", "clay tile", "mission tile", "spanish tile", "architecture", "material"],
@@ -2382,7 +2382,7 @@ export default defineScript({
   },
   {
     name: "building.setType",
-    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening, or a roof with a building.roofType) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
+    summary: "Give elements a type (a custom type in the model or a starter type an add-on ships), or clear it with null. Any typed element (wall, slab, beam, column, component, opening, or a roof with a `building.roofType`) takes its new type's name and stated drawn size: e.g. a 4 7/8 in partition retyped to the 8 in CMU becomes 7 5/8 in (194 mm).",
     signature: "setType(ctx: ScriptContext, elementIds: string | readonly string[], typeId: string | null): void",
     example: layout(`    const wall = building.wall(ctx, { level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) }, typeId: "architecture.type.interior_partition" });\n    building.setType(ctx, wall, "architecture.type.exterior_cmu_8");\n    const after = ctx.model.get(wall);\n    ctx.report("Retyped wall", { thicknessMm: after.kind === "wall" ? after.thickness : null });`),
     topics: ["type", "wall type", "roof type", "retype", "swap", "thickness", "cmu", "partition", "architecture"],
@@ -2500,7 +2500,14 @@ export default defineScript({
     example: layout(`const p = (x: number, y: number) => ({ x: units.ft(x), y: units.ft(y) });
     const floor = building.floor(ctx, { level: "L1", points: [p(0,0), p(10,0), p(10,10), p(0,10)], thickness: units.in(8) });
     building.floorOpening(ctx, { floor, center: p(3,4), diameter: units.in(4) });`),
-    topics: ["opening", "sleeve", "penetration", "floor opening", "slab hole", "core drill", "riser", "pipe through floor", "floor penetration", "cut slab"],
+    topics: ["set_element_placement", "holes", "opening", "sleeve", "penetration", "floor opening", "slab hole", "core drill", "riser", "pipe through floor", "floor penetration", "cut slab"],
+  },
+  {
+    name: "building.roofOpening",
+    summary: "Cut a through-hole in an existing roof (flat, shed, gable or hip) for a duct, curb, hatch or skylight. The sides are plumb and the size is level, as a curb is measured, not along the slope: give a center in plan and either a clear diameter or axis-aligned width and depth. It may cross a ridge. Preserves the slope and prior cuts and returns the roof id. The roof and the deck slab under it are separate: cut the slab with `building.floorOpening`. A move carries the openings. To move or close one, send `set_element_placement` with the roof's outline and the `holes` to keep. The clash check reports a run, or a curb that starts below the roof, where no opening clears it.",
+    signature: "roofOpening(ctx: ScriptContext, spec: RoofOpeningSpec): string",
+    example: kitExampleSource("roof-opening"),
+    topics: ["set_element_placement", "holes", "roof opening", "roof penetration", "duct through roof", "pipe through roof", "vent through roof", "roof curb", "skylight opening", "roof hatch", "cut roof", "gable opening", "hip opening"],
   },
   {
     name: "building.opening",

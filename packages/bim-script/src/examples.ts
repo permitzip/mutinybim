@@ -2024,9 +2024,9 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
   },
   {
     name: "roof-opening",
-    title: "Typed roof with a courtyard opening",
-    builds: "Cuts a rectangular hole out of a sloping roof and changes its assembly from R1 to R2 while keeping the opening.",
-    topics: ["roof opening", "roof holes", "roof type", "assembly", "courtyard", "retype a roof", "architecture"],
+    title: "Typed roof with a courtyard and a curb opening",
+    builds: "Draws a sloping roof with a courtyard through it, cuts an opening for a rooftop curb with building.roofOpening, and changes the roof's assembly from R1 to R2. Both openings stay.",
+    topics: ["roof opening", "roof holes", "roof penetration", "duct through roof", "pipe through roof", "curb through roof", "skylight", "roof hatch", "gable roof", "sloped roof", "cut roof", "roof type", "assembly", "courtyard", "retype a roof", "architecture", "building.roofOpening", "building.roofType", "building.setType"],
   },
   {
     name: "roof-drains",
