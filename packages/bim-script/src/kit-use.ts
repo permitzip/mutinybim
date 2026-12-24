@@ -1,4 +1,4 @@
-import { DRIVE_USE_ID, levelValue, PartPlay, UsableIndex, usablesOf, type Command, type InteractionLevel, type ModelState, type ParamValue, type Usable, type UseEvent } from "@permitzip/bim-kernel";
+import { DRIVE_USE_ID, elementsOfKind, levelValue, PartPlay, rideOn, UsableIndex, usablesOf, type Command, type InteractionLevel, type ModelState, type ParamValue, type Usable, type UseEvent } from "@permitzip/bim-kernel";
 import { ScriptRunError, type ScriptContext } from "./context";
 import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { onCompleteWorking } from "./working";
@@ -59,6 +59,17 @@ export interface UseOutcome {
   readonly changed: readonly { readonly element: string; readonly use: string; readonly value: number; readonly state?: string }[];
 }
 
+/** How a placed part goes along with something else that moves. null puts back what its type or its place says. */
+export interface RideChange {
+  /** What it moves with, in place of the thing it is put on. */
+  readonly on?: UseTarget | null;
+  /** The moving piece all of it goes with: "leaf", "leaf_2", "section_1" from the floor on a door, or a body's id on a part. */
+  readonly piece?: string | null;
+  /** True: it never goes along with anything. */
+  readonly stays?: boolean | null;
+}
+
+const RIDE_OPTIONS = knownOptionKeys<RideChange>({ on: true, piece: true, stays: true });
 const CHANGE = { byHand: "use.by_hand", name: "use.name", seconds: "use.seconds", returnAfterSeconds: "use.return_after_seconds", sends: "use.sends", hears: "use.hears" } as const satisfies Record<keyof UseChange, string>;
 const CHANGE_OPTIONS = knownOptionKeys<UseChange>({ byHand: true, name: true, seconds: true, returnAfterSeconds: true, sends: true, hears: true });
 const STEP_OPTIONS = knownOptionKeys<UseStep>({ element: true, use: true, to: true, wait: true });
@@ -126,6 +137,32 @@ export const use = {
     if (Object.keys(values).length === 0) throw new ScriptRunError(`${caller}: name something to change, such as { returnAfterSeconds: 5 }.`);
     const command: Command = { type: "set_element_values", elementIds: [idOf(target)], values };
     ctx.edit(command);
+  },
+
+  /**
+   * Make a placed part go along when something else moves, or stop it: the hardware on a door, a sign on a gate.
+   * Every part of a type is told with `PartBuilder.rides`; this is for the one that differs.
+   */
+  ride(ctx: ScriptContext, part: UseTarget, change: RideChange): void {
+    const caller = "use.ride";
+    assertKnownOptions(change, RIDE_OPTIONS, caller);
+    const { on, piece, stays } = change;
+    if (on === undefined && piece === undefined && stays === undefined) throw new ScriptRunError(`${caller}: say what it goes along with, such as { on: door }, or { stays: true }.`);
+    if (stays === true && (on || piece)) throw new ScriptRunError(`${caller}: it goes along with something or it stays, not both.`);
+    const values: Record<string, ParamValue | null> = {
+      ...(on !== undefined ? { "use.rides_on": on === null ? null : idOf(on) } : {}),
+      ...(piece !== undefined ? { "use.rides_piece": piece } : {}),
+      ...(stays !== undefined ? { "use.rides": stays === true ? false : null } : {}),
+    };
+    ctx.edit({ type: "set_element_values", elementIds: [idOf(part)], values });
+  },
+
+  /** The parts that go along when this moves, by what their types, their own settings and the add-ons say. */
+  riders(ctx: ScriptContext, element: UseTarget): readonly { readonly element: string; readonly mark: string }[] {
+    return onCompleteWorking(ctx, "use.riders", (model) => {
+      const id = known(model, element, "use.riders");
+      return elementsOfKind(model.elements, "part").filter((part) => rideOn(model.elements, id, part.id) !== null).map((part) => ({ element: part.id, mark: markOf(model, part.id) }));
+    });
   },
 
   /** Use things in order, the way people walking would, and read what happened. It never edits the model. */
