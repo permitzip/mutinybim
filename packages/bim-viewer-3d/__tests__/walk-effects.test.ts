@@ -12,6 +12,7 @@ import { WalkLeases } from "../../bim-sync/src/walk-leases";
 import { Building, loadType } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 import { SceneLightingController, type SceneLightEmitter } from "../src/scene-lighting";
 import { WalkEffects } from "../src/walk-effects";
+import { FLICKER_GROUPS } from "../src/walk-light";
 import { WalkUse, walkTargets, type WalkTarget } from "../src/walk-use";
 import type { Solid } from "../src/native-geometry";
 
@@ -291,6 +292,9 @@ describe("lights that follow", () => {
     const all = new Set(["plain", "battery"]);
     lights.setEmitterStates(() => "off", all, true, "standard");
     expect([spots().length, total()]).toEqual([count, 0]);
+    // A flicker brings a lamp back to its own level, so one switched off must not count as a lamp.
+    lights.setLampLevels(new Float32Array(FLICKER_GROUPS).fill(1));
+    expect(total()).toBe(0);
     lights.setEmitterStates(() => "lost", all, true, "standard");
     expect(spots().length).toBe(count);
     expect(total()).toBeGreaterThan(0);
