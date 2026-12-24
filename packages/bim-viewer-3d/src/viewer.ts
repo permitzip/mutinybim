@@ -47,7 +47,7 @@ import type { PhysicalSkyController, SunCsmController } from "./realistic-pipeli
 import { tieOffset, tieStepPx } from "./depth-ties";
 import { updateDeviceGpuProfile, type DeviceResourceBudgets } from "./device-profile";
 import { PlanFootprintGrid } from "./plan-near-miss";
-import { kernelToScene, MM, sceneToKernel, type Mat4Rows, type Vec3Tuple } from "./coords";
+import { kernelToScene, MM, sceneToKernel, sceneToPoint, type Mat4Rows, type Vec3Tuple } from "./coords";
 import { placeReference } from "./reference-placement";
 import { robustCore } from "./framing";
 import { solidsTopMm } from "./live-view";
@@ -81,11 +81,13 @@ import { releaseWalkOnBlur, WALK_SPEED_SCALE_MAX, WALK_SPEED_SCALE_MIN, WALK_SPE
 import { WalkPlay } from "./walk-play";
 import { colliderSource, interactionHit } from "./collider-index";
 import { withModelPacks } from "@permitzip/bim-kernel/packs";
-import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkProfile } from "@permitzip/bim-kernel";
+import { GROUND_BODY, rideOn, staysPut, UsableIndex, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkMark, type WalkProfile } from "@permitzip/bim-kernel";
 import { WalkUse, walkTargets } from "./walk-use";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
 import { WalkAvatars, type AvatarChoice } from "./walk-avatars";
 import { WalkCourseRun } from "./walk-course";
+import { walkerAccent } from "./walk-colors";
+import { WalkMarks } from "./walk-marks";
 import { WalkTogether, type Walker, type WalkPose } from "./walk-together";
 import { WalkCompany, type FollowEnd } from "./walk-company";
 import { walkKeyOf } from "./walk-keys";
@@ -233,6 +235,9 @@ const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
 /** A crop that starts at a floor keeps that floor: it is tested this far above. */
 const CROP_FLOOR_M = 0.1;
+/** How far away a spot can be pointed at. */
+const POINT_REACH_M = 200;
+const POINT_AGAIN_MS = 1000;
 
 /** A device symbol: a filled circle with two short bars (the plan mark for a receptacle or box). */
 function markerTexture(fill: string, outline: string): THREE.CanvasTexture {
@@ -464,6 +469,10 @@ export class ModelViewer3D {
   private gameWalkOn = false;
   private together: WalkTogether | null = null;
   private readonly company = new WalkCompany();
+  /** Spots shown for a few seconds (walk-marks.ts). Session only. */
+  private readonly marks = new WalkMarks();
+  private pointed = 0;
+  private pointedAt = -Infinity;
   private walkUse?: WalkUse;
   /** What people can use in the model drawn now, kept across edits. */
   private readonly usables = new UsableIndex();
@@ -841,7 +850,7 @@ export class ModelViewer3D {
     // The scene and the model's drawings stay where they are put, so a frame doesn't work out thousands of places again.
     this.scene.matrixAutoUpdate = this.nativeRoot.matrixAutoUpdate = false;
     this.visualAssetRoot.name = "visual-asset-root";
-    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
+    this.scene.add(this.referenceRoot, this.nativeRoot, this.visualAssetRoot, this.siteContextRenderer.group, this.surfaceDecalRenderer.group, this.planarReflectionController.group, this.markerRoot, this.ghostRoot, this.positionPreviewRoot, this.walkPlay.root, this.avatars.group, this.marks.group, this.travelGhostRoot, this.redlineBeforeRoot, this.redlineAfterRoot, this.groupRoot, this.highlightRoot, this.xrayRoot, this.joinRoot, this.planSymbolRoot, this.cadUnderlayRoot, this.scalarHeatmapRoot, this.lightEmitterRoot, this.selectedRoot, this.referencePickRoot, this.originAxes, this.origin);
 
     const { width, height } = this.size();
     this.perspective = new THREE.PerspectiveCamera(45, width / height, 0.15, 3000);
@@ -989,6 +998,7 @@ export class ModelViewer3D {
       if (this.avatars.step(delta, this.perspective)) this.renderDirty = true;
       if (this.courseRun?.step(this.gameWalk.pose(), this.perspective, delta)) this.renderDirty = true;
       if (this.together?.step(this.gameWalk, this.perspective, delta)) this.renderDirty = true;
+      if (this.marks.step(this.perspective)) this.renderDirty = true;
     } else {
       this.stepWalk(delta);
       this.controls.update(delta);
@@ -1037,7 +1047,7 @@ export class ModelViewer3D {
     }
     // Only the interactive frame sees people. Still captures and exports share this scene.
     this.walkUse?.show(true);
-    if (this.gameWalkOn) this.avatars.group.visible = true;
+    if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = true;
     if (this.courseRun) this.courseRun.group.visible = true;
     if (this.together) this.together.group.visible = true;
     let handled = false;
@@ -1058,7 +1068,7 @@ export class ModelViewer3D {
       this.renderer.render(this.scene, cam);
     }
     this.walkUse?.show(false);
-    if (this.gameWalkOn) this.avatars.group.visible = false;
+    if (this.gameWalkOn) this.avatars.group.visible = this.marks.group.visible = false;
     if (this.courseRun) this.courseRun.group.visible = false;
     if (this.together) this.together.group.visible = false;
     if (this.cropToolShown) {
@@ -3987,9 +3997,40 @@ export class ModelViewer3D {
         this.walkUse?.join(states);
         this.walkPlay.hear(states, from);
       },
-      this.walkPlay);
+      this.walkPlay,
+      (connection, person, at) => this.marks.place(connection, { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id)));
     this.together = walk;
     return () => { if (this.together === walk) this.endSharedWalk(); };
+  }
+
+  /**
+   * Show a spot on this screen for a few seconds, with a pointer to it while it
+   * is out of view. For a game's rule or an add-on: nobody else needs to be in
+   * the walk, and nothing is saved. A mark under the same `key` takes the last
+   * one's place. Returns a way to take it down early; undefined outside a walk.
+   */
+  markWalk(mark: WalkMark, key = mark.label): (() => void) | undefined {
+    if (!this.gameWalkOn) return;
+    const remove = this.marks.place(`mark:${key}`, mark, walkerAccent(key));
+    this.renderDirty = true;
+    return () => { remove(); this.renderDirty = true; };
+  }
+
+  /** "Look at this": mark the spot in the middle of the view, here and for everyone in the walk. False when nothing is near enough there. */
+  pointInWalk(person: { readonly id: string; readonly name: string }): boolean {
+    const now = performance.now();
+    // As often as the server passes it on, so nobody points at something others don't see.
+    if (!this.gameWalkOn || now - this.pointedAt < POINT_AGAIN_MS) return true;
+    const at = this.gameWalk.firstHit(this.perspective.getWorldDirection(new THREE.Vector3()), POINT_REACH_M, {
+      near: this.perspective.near,
+      planes: this.renderer.clippingPlanes,
+    })?.point;
+    if (!at) return false;
+    this.pointedAt = now;
+    this.marks.place("you", { at: sceneToPoint(at), label: person.name }, walkerAccent(person.id));
+    this.together?.pointAt({ x: at.x, y: at.y, z: at.z, seq: this.pointed++ });
+    this.renderDirty = true;
+    return true;
   }
 
   /** The part types a person can wear while walking: the model's own and the built-in ones. */
@@ -4039,6 +4080,7 @@ export class ModelViewer3D {
     this.courseRun?.dispose();
     this.courseRun = null;
     this.avatars.stop();
+    this.marks.clear();
     this.endSharedWalk();
     this.releaseGameWalkMode = null;
     this.walkPlay.stop();

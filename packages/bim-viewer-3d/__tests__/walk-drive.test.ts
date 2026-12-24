@@ -84,7 +84,7 @@ function block(size: readonly [number, number, number], at: readonly [number, nu
 type Key = "W" | "A" | "S" | "D" | "R" | "F" | "Space";
 
 /** The truck at the origin, its front toward -z, and a person at its left side facing it. */
-function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; /** Drive this in place of the truck. */ readonly type?: PartTypeDefinition; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; readonly people?: readonly THREE.Vector3[]; readonly uses?: readonly Usable[]; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[] } = {}) {
+function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: PartDrive; /** Drive this in place of the truck. */ readonly type?: PartTypeDefinition; /** The walker's eyes at the start. */ readonly at?: readonly [number, number, number]; readonly mount?: "on_side"; readonly floor?: readonly [number, number]; /** This many more of them, far away. */ readonly parked?: number; readonly people?: readonly THREE.Vector3[]; readonly uses?: readonly Usable[]; /** What other parts draw that goes along with it. */ readonly riders?: () => WalkRider[] } = {}) {
   // One walk has the keys at a time.
   stopAll();
   let model: ModelState = { modelId: "walk-drive", revision: 0 as ModelState["revision"], elements: {}, connections: [], settings: DEFAULT_SETTINGS };
@@ -123,7 +123,7 @@ function yard(obstacles: readonly THREE.Mesh[] = [], place: { readonly drive?: P
     ...(place.riders ? { riders: (id) => (id === "truck" ? place.riders?.() ?? [] : []) } : {}),
   });
   const camera = new THREE.PerspectiveCamera();
-  camera.position.set(-1.8, 1.65, 0.3);
+  camera.position.set(...(place.at ?? [-1.8, 1.65, 0.3] as const));
   camera.lookAt(0, 0.7, 0.3);
   const walk = new GameWalkController();
   walk.start(camera, null, () => [still, ...world]);
@@ -610,8 +610,7 @@ describe("a part someone else in the walk drives", () => {
 
   it("stops forks lowered almost to the floor short of a person's feet, and its body short of someone standing over them", () => {
     // 50 to 95 mm up, as a forklift's are. They reach from 1 m to 2 m ahead of its middle.
-    const plain = truck();
-    const low: PartTypeDefinition = { ...plain, ...(plain.model ? { model: { ...plain.model, features: plain.model.features.map((f) => (f.id === "plate_s" ? { ...f, start: 50, end: 95 } : f)) } } : {}) };
+    const low = plated({ from: 50, to: 95 });
     expect(partTypeIssues(low)).toEqual([]);
     const ahead = yard([], { type: low, people: [new THREE.Vector3(0, 0, -5)] });
     ahead.use();
@@ -627,6 +626,148 @@ describe("a part someone else in the walk drives", () => {
     expect(over.where().min.z).toBeLessThan(-2.1);
     over.tick(1.5, "S");
     expect(over.where().min.z).toBeGreaterThan(-1);
+  });
+});
+
+/** The truck with its plate at another height, or swinging round the truck's middle, and its one control as fast and as far as asked. */
+function plated({ from, to, most = 1500, perSecond = 1000, swings = false }: { readonly from: number; readonly to: number; readonly most?: number; readonly perSecond?: number; readonly swings?: boolean }): PartTypeDefinition {
+  const plain = truck({ ...HOW, controls: [{ name: "Forks", param: "lift", perSecond }] });
+  const { model } = plain;
+  if (!model || !("joints" in model)) throw new Error("the truck should have joints");
+  return {
+    ...plain,
+    instanceParams: plain.instanceParams.map((p) => (p.name !== "lift" ? p : swings ? { name: "lift", label: "Swung left", kind: "angle", min: 0, max: most, default: 0 } : { ...p, max: most })),
+    model: {
+      ...model,
+      features: model.features.map((f) => (f.id === "plate_s" && f.kind === "extrude" ? { ...f, start: from, end: to } : f)),
+      joints: model.joints.map((j) => (swings && j.id === "mast" ? { kind: "revolute", id: "mast", name: "Swing", parent: "ground", child: "forks", axis: { at: { x: 0, y: 0, z: 0 }, along: "z" }, value: { param: "lift" } } : j)),
+    },
+  };
+}
+
+describe("people under and beside what a driver works", () => {
+  const liftOf = ({ play }: { readonly play: WalkPlay }) => Number(play.play.valuesOf("truck").lift ?? 0);
+  /** Someone aboard with the control worked as far as it goes, and then a person there. */
+  const worked = (type: PartTypeDefinition, person: readonly [number, number, number]) => {
+    expect(partTypeIssues(type)).toEqual([]);
+    const people: THREE.Vector3[] = [];
+    const here = yard([], { type, people });
+    here.use();
+    here.tick(0.5);
+    here.tick(3, "R");
+    people.push(new THREE.Vector3(...person));
+    return { ...here, people };
+  };
+
+  it("stops raised forks above someone who stands under them, with the truck still, and brings them down once they step away", () => {
+    const { tick, people, play, where } = worked(plated({ from: 500, to: 600 }), [0, 0, -1.5]);
+    const at = where().min.z;
+    expect(liftOf({ play })).toBe(1500);
+    tick(3, "F");
+    // 500 mm up when they are down, and the person is 1.7 m tall.
+    expect(liftOf({ play })).toBeGreaterThanOrEqual(1200);
+    expect(liftOf({ play })).toBeLessThan(1230);
+    expect(where().min.z).toBeCloseTo(at);
+    people.length = 0;
+    tick(3, "F");
+    expect(liftOf({ play })).toBe(0);
+  });
+
+  it("doesn't skip over someone in one long step", () => {
+    // They stand 700 mm up, so forks down at 500 mm are below them and up at 2.5 m above. One frame goes all the way.
+    const { tick, play } = worked(plated({ from: 500, to: 600, most: 2000, perSecond: 100_000 }), [0, 0.7, -1.5]);
+    expect(liftOf({ play })).toBe(2000);
+    tick(0.02, "F");
+    expect(liftOf({ play })).toBeGreaterThanOrEqual(1900);
+    tick(1, "F");
+    expect(liftOf({ play })).toBeGreaterThanOrEqual(1900);
+  });
+
+  it("can raise forks that are already against someone", () => {
+    const here = yard([], { people: [new THREE.Vector3(0, 0, -1.5)] });
+    here.use();
+    here.tick(0.5);
+    here.tick(3, "R");
+    expect(liftOf(here)).toBe(1500);
+  });
+
+  it("works its forks past someone beside them", () => {
+    // The plate is 400 mm either side and a person 250 mm.
+    const { tick, play } = worked(plated({ from: 500, to: 600 }), [0.67, 0, -1.5]);
+    tick(3, "F");
+    expect(liftOf({ play })).toBe(0);
+  });
+
+  describe("a boom that swings round", () => {
+    const boom = (perSecond: number) => plated({ from: 500, to: 600, most: 90, perSecond, swings: true });
+    /** From straight ahead to the left. */
+    const swung = (perSecond: number, person: readonly [number, number, number]) => {
+      const here = yard([], { type: boom(perSecond), people: [new THREE.Vector3(...person)] });
+      here.use();
+      here.tick(0.5);
+      here.tick(3, "R");
+      return liftOf(here);
+    };
+
+    it.each([["slowly", 45], ["in one long step", 100_000]])("stops at someone in its way, swinging %s", (_, perSecond) => {
+      const stopped = swung(perSecond, [-1.06, 0, -1.06]);
+      expect(stopped).toBeGreaterThan(1);
+      expect(stopped).toBeLessThan(25);
+    });
+
+    it("goes by someone behind it, or just out of its reach", () => {
+      expect(swung(45, [1.06, 0, -1.06])).toBe(90);
+      // A box drawn round it square to the truck would reach them halfway.
+      expect(swung(45, [-1.75, 0, -1.75])).toBe(90);
+    });
+  });
+
+  it("goes up with someone standing on it", () => {
+    const here = yard([], { people: [new THREE.Vector3(0, 0.25, -1.5)] });
+    here.use();
+    here.tick(0.5);
+    here.tick(1, "R");
+    expect(liftOf(here)).toBeGreaterThan(900);
+  });
+
+  it("carries a walker who stands on what someone else raises", () => {
+    const ana = yard();
+    ana.use();
+    ana.tick(0.5);
+    const said = [wire([ana.play.said()])];
+    for (let i = 0; i < 12; i++) { ana.tick(0.08, "R"); said.push(wire([ana.play.said()])); }
+    const raised = liftOf(ana) / 1000;
+    expect(raised).toBeGreaterThan(0.9);
+    const cat = yard([], { at: [0, 0.25 + 1.65, -1.5] });
+    expect(cat.camera.position.y).toBeCloseTo(0.25 + 1.65, 2);
+    for (const states of said) { cat.play.hear(states, { connection: "ana", name: "Ana" }); cat.tick(0.08); }
+    cat.tick(1);
+    expect(cat.camera.position.y).toBeCloseTo(0.25 + raised + 1.65, 1);
+  });
+
+  it("finds someone at the end of a long boom however fast the truck turns", () => {
+    const long = plated({ from: 1000, to: 1100 });
+    const { model } = long;
+    if (!model || !("joints" in model)) throw new Error("the truck should have joints");
+    // 100 mm wide and out to 14 m, so a frame's turn moves its end further than a person is wide.
+    const reach = { plate_a: { u: -50, v: 1000 }, plate_b: { u: 50, v: 1000 }, plate_c: { u: 50, v: 14_000 }, plate_d: { u: -50, v: 14_000 } };
+    const type: PartTypeDefinition = {
+      ...long, behaviors: [{ kind: "drive", ...HOW, turnDegPerSec: 360, turnsInPlace: true }],
+      model: { ...model, sketches: model.sketches.map((sketch) => (sketch.id !== "plate" ? sketch : {
+        ...sketch, points: sketch.points.map((point) => ({ ...point, ...reach[point.id as keyof typeof reach] })),
+        constraints: [{ kind: "fix", point: "plate_a", ...reach.plate_a }, { kind: "fix", point: "plate_c", ...reach.plate_c }],
+      })) },
+    };
+    expect(partTypeIssues(type)).toEqual([]);
+    for (const deg of [40, 41, 42, 43]) {
+      const turn = THREE.MathUtils.degToRad(deg);
+      const here = yard([], { type, people: [new THREE.Vector3(-13.8 * Math.sin(turn), 0, -13.8 * Math.cos(turn))] });
+      here.use();
+      here.tick(0.5);
+      here.tick(1, "A");
+      expect(here.play.said()?.drive?.pose.headingDeg).toBeGreaterThan(20);
+      expect(here.play.said()?.drive?.pose.headingDeg).toBeLessThan(deg);
+    }
   });
 });
 

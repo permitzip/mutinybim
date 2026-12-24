@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driverEyeMm, driveSeat, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
+import { OBB } from "three/examples/jsm/math/OBB.js";
+import { DEFAULT_DRIVE_FORWARD_DEG, DRIVE_START, driveFollowers, driveHeading, driverEyeMm, driveSeat, easeDrive, travelDrive, type DriveFloor, type DriveFollowers, type DriveInput, type DrivePose, type DriveState, type DriveTravel, type PartDrive, type PartInstance, type PartTypeDefinition, type ResolvedBody } from "@permitzip/bim-kernel";
 
 const MM = 0.001;
 /** A driven part rolls up or down this much at once: a threshold, a ramp's start. More is a kerb or an edge. */
@@ -16,10 +17,27 @@ const JUMP_M = 4;
 const JUMP_SECONDS = 0.25;
 /** The room a person standing in its way needs, round and up. It starts at their feet: forks can be 50 mm off the floor. */
 const PERSON_M = { radius: 0.25, from: 0.02, to: 1.7 } as const;
-function touchesPerson({ min, max }: THREE.Box3, { x, y, z }: { readonly x: number; readonly y: number; readonly z: number }): boolean {
+/** Whoever is in the way is looked for at least this often along any move: less than a person is wide, so none is skipped. */
+const SWEEP_M = 0.2;
+/** A move longer than this many looks is cut short there. */
+const MAX_LOOKS = 64;
+const PERSON = new OBB();
+type Point = { readonly x: number; readonly y: number; readonly z: number };
+/** Whether a body is where the person with these feet stands, or in the `under` metres below them. */
+function touchesPerson(body: OBB, { x, y, z }: Point, under = 0): boolean {
   const { radius, from, to } = PERSON_M;
-  return x > min.x - radius && x < max.x + radius && z > min.z - radius && z < max.z + radius && y + from < max.y && y + to > min.y;
+  PERSON.center.set(x, y + (to + from - under) / 2, z);
+  PERSON.halfSize.set(radius, (to - from + under) / 2, radius);
+  return body.intersectsOBB(PERSON);
 }
+/** The furthest any point of a body goes between two places, or a little more. */
+function movedM(from: OBB, to: OBB): number {
+  const [a, b] = [from.rotation.elements, to.rotation.elements];
+  const turned = [from.halfSize.x, from.halfSize.y, from.halfSize.z].map((half, k) => half * Math.hypot(...[0, 1, 2].map((n) => (b[3 * k + n] ?? 0) - (a[3 * k + n] ?? 0))));
+  return from.center.distanceTo(to.center) + turned.reduce((sum, by) => sum + by, 0);
+}
+/** How far out from the middle of the part its bodies come. */
+const reachOf = (bodies: readonly OBB[]) => bodies.reduce((far, { center, halfSize }) => Math.max(far, Math.hypot(center.x, center.z) + halfSize.length()), 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 const RAY = new THREE.Raycaster();
 const FROM = new THREE.Vector3();
@@ -36,6 +54,8 @@ export interface DrivenBodies {
   readonly partToScene: THREE.Matrix4 | null;
   /** One box for each body as it is posed now, in scene axes turned by `sceneToFrame`. */
   boxes(sceneToFrame: THREE.Matrix4): THREE.Box3[];
+  /** Each body as a box that turns with it, as it is posed now or as `values` would pose it: always the same bodies in the same order. Null when they can't. */
+  solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null;
 }
 
 /**
@@ -61,6 +81,10 @@ export class DrivenPart {
   /** What the drive sets by itself as it goes: wheels that turn and steer. */
   readonly followers: DriveFollowers | null;
   private boxes: THREE.Box3[] = [];
+  /** The same bodies as people meet them: a boom that has swung round is no wider than it is. */
+  private solid: readonly OBB[] = [];
+  /** The last place it was found to fit on this frame's way. */
+  private last: DrivePose = DRIVE_START;
   private readonly outline = new THREE.Box3();
   private back = -0.5;
   private front = 0.5;
@@ -97,6 +121,7 @@ export class DrivenPart {
     this.unframe.copy(this.frame).invert();
     this.sit(bodies);
     this.boxes = bodies.boxes(this.unframe).filter((box) => !box.isEmpty());
+    this.solid = bodies.solid(this.unframe) ?? [];
     const all = this.outline.makeEmpty();
     for (const box of this.boxes) all.union(box);
     if (all.isEmpty()) return false;
@@ -181,6 +206,7 @@ export class DrivenPart {
     const idle = before.speedMmPerSec === 0 && input.throttle === 0 && input.steer === 0;
     if (!idle) {
       const around = near(this.reach());
+      this.last = before;
       ({ state: this.state, travel: this.travel } = travelDrive(this.drive, before, input, seconds, (pose) => this.fits(pose, around)));
       if (this.state !== before) this.settleFloor(this.state, around);
     }
@@ -235,19 +261,73 @@ export class DrivenPart {
     if (!this.floating && !this.floorUnder(pose, near)) return false;
     const clear = this.clearAt(pose, near);
     if (clear) this.wedged = false;
-    return (clear || this.wedged) && !this.people.some((feet) => this.meetsPerson(pose, feet));
+    if (!(clear || this.wedged) || this.runsInto(pose)) return false;
+    this.last = pose;
+    return true;
   }
 
-  /** Whether going to `pose` runs one of its bodies into this person. A body that is already where they stand may move on, or off them. */
-  private meetsPerson(pose: DrivePose, feet: THREE.Vector3): boolean {
-    const local = TO.copy(feet).applyMatrix4(this.unframe);
-    const then = this.fromPose(pose, local);
-    const now = this.fromPose(this.state, local);
-    return this.boxes.some((box) => touchesPerson(box, then) && !touchesPerson(box, now));
+  /** Whether anyone is in the way from the last place it fitted to `pose`. The end of a long boom goes far in a small turn. */
+  private runsInto(pose: DrivePose): boolean {
+    if (this.people.length === 0) return false;
+    const { last } = this;
+    const [x, y, turn] = [pose.xMm - last.xMm, pose.yMm - last.yMm, driveHeading(pose.headingDeg - last.headingDeg)];
+    const looks = Math.ceil((Math.hypot(x, y) * MM + THREE.MathUtils.degToRad(Math.abs(turn)) * reachOf(this.solid)) / SWEEP_M);
+    for (let i = 1; i < looks; i++) {
+      const share = i / looks;
+      if (this.meetsAnyone(this.solid, { xMm: last.xMm + x * share, yMm: last.yMm + y * share, headingDeg: last.headingDeg + turn * share })) return true;
+    }
+    return this.meetsAnyone(this.solid, pose);
+  }
+
+  /**
+   * How much of a control's step, 0 to 1, its bodies can go before one comes
+   * to touch someone. `values` says how the part is posed that far along.
+   */
+  clearOfPeople(bodies: DrivenBodies, values: (share: number) => PartInstance["values"]): number {
+    const end = this.people.length > 0 ? bodies.solid(this.unframe, values(1)) : null;
+    if (!end) return 1;
+    const far = Math.max(reachOf(this.solid), reachOf(end)) + 1;
+    if (!this.people.some((feet) => { const { x, z } = this.fromPose(this.state, this.local(feet)); return Math.hypot(x, z) < far; })) return 1;
+    // Joints can move a body unevenly through a step, so its longest quarter says how closely to look.
+    const quarters = [0.25, 0.5, 0.75].map((share) => bodies.solid(this.unframe, values(share))).concat([end]);
+    let most = 0;
+    let before = this.solid;
+    for (const quarter of quarters) {
+      if (!quarter) continue;
+      quarter.forEach((body, i) => { const was = before[i]; if (was) most = Math.max(most, movedM(was, body)); });
+      before = quarter;
+    }
+    const looks = 4 * Math.max(1, Math.ceil(most / SWEEP_M));
+    for (let i = 1; i <= Math.min(looks, MAX_LOOKS); i++) {
+      const there = looks === 4 ? quarters[i - 1] : bodies.solid(this.unframe, values(i / looks));
+      if (there && this.meetsAnyone(there, this.state)) return (i - 1) / looks;
+    }
+    return Math.min(1, MAX_LOOKS / looks);
+  }
+
+  /**
+   * The one rule for people: none of its bodies may come to touch someone.
+   * One that already does may move on, or off them, and one that comes up
+   * under someone's feet lifts them. `solid` and `pose` are where it would be.
+   */
+  private meetsAnyone(solid: readonly OBB[], pose: DrivePose): boolean {
+    return this.people.some((feet) => {
+      const local = this.local(feet);
+      const now = this.fromPose(this.state, local);
+      const then = this.fromPose(pose, local);
+      return solid.some((body, i) => {
+        const was = this.solid[i];
+        return was !== undefined && touchesPerson(body, then) && !touchesPerson(was, now, STEP_M);
+      });
+    });
+  }
+
+  private local(feet: THREE.Vector3): THREE.Vector3 {
+    return TO.copy(feet).applyMatrix4(this.unframe);
   }
 
   /** A point of its frame as the part has it at `pose`, up from the floor under it there. */
-  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): { readonly x: number; readonly y: number; readonly z: number } {
+  private fromPose(pose: DrivePose, { x: atX, y, z: atZ }: THREE.Vector3): Point {
     const turn = THREE.MathUtils.degToRad(pose.headingDeg);
     const [dx, dz] = [atX - pose.xMm * MM, atZ + pose.yMm * MM];
     const x = dx * Math.cos(turn) - dz * Math.sin(turn);

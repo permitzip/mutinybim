@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { OBB } from "three/examples/jsm/math/OBB.js";
 import { isLineSegments, isMesh } from "./scene-objects";
 import {
   bounceSpeedMps,
@@ -138,6 +139,13 @@ export interface WalkPlayHost {
   settled(): void;
 }
 
+/** A box moved and turned by a matrix. three's own `OBB.applyMatrix4` leaves its middle unturned. */
+function turnedBox(box: THREE.Box3, by: THREE.Matrix4): OBB {
+  const turned = new OBB().fromBox3(box).applyMatrix4(by);
+  box.getCenter(turned.center).applyMatrix4(by);
+  return turned;
+}
+
 /** A used part drawn as separate bodies, so moving one is a matrix and no new geometry. */
 class Rig {
   readonly meshes: THREE.Mesh[] = [];
@@ -188,19 +196,28 @@ class Rig {
     for (const body of poses) {
       const meshes = this.bodies.get(body.id);
       if (!meshes) continue;
-      const moved = new THREE.Matrix4().fromArray(body.transform).premultiply(this.place).multiply(this.unplace);
+      const moved = this.moveOf(body);
       for (const mesh of meshes) {
-        const placed: unknown = mesh.userData.placed;
-        const frame: unknown = mesh.userData.carriedBy;
-        // What another part draws has a frame of its own, so the move is taken out to the scene first.
-        if (placed instanceof THREE.Matrix4 && frame instanceof THREE.Matrix4) mesh.matrix.copy(frame).multiply(moved).multiply(frame.clone().invert()).multiply(placed);
-        else if (placed instanceof THREE.Matrix4) mesh.matrix.multiplyMatrices(placed, moved);
+        this.drawnAt(mesh, moved, mesh.matrix);
         this.uncarried.set(mesh, mesh.matrix.clone());
         if (this.carried) mesh.matrix.premultiply(this.carried);
         mesh.updateMatrixWorld(true);
       }
     }
     return true;
+  }
+
+  private moveOf({ transform }: ResolvedBody): THREE.Matrix4 {
+    return new THREE.Matrix4().fromArray(transform).premultiply(this.place).multiply(this.unplace);
+  }
+
+  /** Where a mesh of a body that has moved so goes, before anything carries the whole part. */
+  private drawnAt(mesh: THREE.Mesh, moved: THREE.Matrix4, into: THREE.Matrix4): THREE.Matrix4 {
+    const placed: unknown = mesh.userData.placed;
+    const frame: unknown = mesh.userData.carriedBy;
+    // What another part draws has a frame of its own, so the move is taken out to the scene first.
+    if (placed instanceof THREE.Matrix4 && frame instanceof THREE.Matrix4) return into.copy(frame).multiply(moved).multiply(frame.clone().invert()).multiply(placed);
+    return placed instanceof THREE.Matrix4 ? into.multiplyMatrices(placed, moved) : into;
   }
 
   /** Move the whole part from where it was placed. Its bodies keep their pose. */
@@ -227,6 +244,28 @@ class Rig {
       const { boundingBox } = mesh.geometry;
       return uncarried && boundingBox ? box.union(boundingBox.clone().applyMatrix4(to.multiplyMatrices(sceneToFrame, uncarried))) : box;
     }, new THREE.Box3()));
+  }
+
+  solid(sceneToFrame: THREE.Matrix4, values?: PartInstance["values"]): readonly OBB[] | null {
+    const poses = values ? this.poser?.(values) : this.posed;
+    if (!poses) return null;
+    return poses.flatMap((body) => {
+      const moved = this.moveOf(body);
+      const [own, riders] = [new THREE.Box3(), new Array<OBB>()];
+      let at: THREE.Matrix4 | null = null;
+      for (const mesh of this.bodies.get(body.id) ?? []) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        const { boundingBox } = mesh.geometry;
+        if (!boundingBox || boundingBox.isEmpty()) continue;
+        const where = this.drawnAt(mesh, moved, new THREE.Matrix4()).premultiply(sceneToFrame);
+        if (mesh.userData.carriedBy !== undefined) riders.push(turnedBox(boundingBox, where));
+        else {
+          own.union(boundingBox);
+          at = where;
+        }
+      }
+      return at ? [turnedBox(own, at), ...riders] : riders;
+    });
   }
 
   /** A shadow is drawn again only when something settles, so what is rolling has none. */
@@ -539,15 +578,19 @@ export class WalkPlay implements SharedDriving {
    * with its wheels straight, so steering beside a wall can't wedge it there.
    */
   private fit(driven: DrivenPart, rig: Rig): boolean {
-    const { rolled, steered } = driven.followers ?? {};
-    const straight = { ...(rolled ? { [rolled.param]: rolled.start } : {}), ...(steered ? { [steered.param]: 0 } : {}) };
     const { values } = rig;
+    const straight = this.straight(driven);
     const turned = Object.entries(straight).some(([param, at]) => values[param] !== undefined && values[param] !== at);
     if (!turned || !rig.pose({ ...values, ...straight })) return driven.fit(rig);
     const fits = driven.fit(rig);
     rig.pose(values);
     driven.sit(rig);
     return fits;
+  }
+
+  private straight({ followers }: DrivenPart): Record<string, number> {
+    const { rolled, steered } = followers ?? {};
+    return { ...(rolled ? { [rolled.param]: rolled.start } : {}), ...(steered ? { [steered.param]: 0 } : {}) };
   }
 
   private followControls(id: string, peer: PeerDrive, rig: Rig, seconds: number): boolean {
@@ -680,6 +723,8 @@ export class WalkPlay implements SharedDriving {
     const rig = this.rig(id);
     if (!rig) return false;
     const near = (radius: number) => this.around(driven, walker, radius);
+    driven.people = this.host.people?.() ?? [];
+    const straight = this.straight(driven);
     let worked = false;
     for (const control of controls) {
       const direction = Number(held.has(`Key${control.keys[0]}`)) - Number(held.has(`Key${control.keys[1]}`));
@@ -688,7 +733,10 @@ export class WalkPlay implements SharedDriving {
       if (!limits) continue;
       const values = this.play.valuesOf(id);
       const value = this.controlAt(id, control.param, limits);
-      const next = stepDriveControl(control, value, direction, seconds, limits);
+      const whole = stepDriveControl(control, value, direction, seconds, limits);
+      if (whole === value) continue;
+      const share = driven.clearOfPeople(rig, (part) => ({ ...values, ...straight, [control.param]: value + (whole - value) * part }));
+      const next = share === 1 ? whole : value + (whole - value) * share;
       // Something is in its way, or its joints won't go there: it stays.
       if (next === value || !rig.pose({ ...values, [control.param]: next })) continue;
       this.fit(driven, rig);
@@ -700,7 +748,6 @@ export class WalkPlay implements SharedDriving {
         this.fit(driven, rig);
       }
     }
-    driven.people = this.host.people?.() ?? [];
     const { throttle, steer, brake } = walker.steering();
     const moved = driven.step({ throttle, steer, brake }, seconds, near);
     if (moved) rig.carry(driven.carry);
