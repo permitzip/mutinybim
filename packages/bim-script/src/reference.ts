@@ -1735,7 +1735,7 @@ export interface UnitAirStatesSummary {
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
-  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number;
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
   readonly economizer?: boolean; readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
 }
@@ -6846,6 +6846,7 @@ export interface VentilationMultiZoneResult {
   readonly occupantDiversity: { readonly value: number; readonly stored: number; readonly reason: string; readonly used: boolean } | null;
   readonly supplyCases: { readonly cooling: VentilationSupplyCase; readonly heating: VentilationSupplyCase; readonly governing: "cooling" | "heating" } | null;
   readonly unitComparison: string;
+  readonly heatingOutdoorAir: { readonly outdoorAirCfm: number; readonly requiredCfm: number | null; readonly comparison: string; readonly marginCfm: number | null } | null;
   readonly zoningNotes: readonly string[];
   readonly conflicts: readonly string[];
   readonly recirculation: VentilationRecirculationCheck | null;

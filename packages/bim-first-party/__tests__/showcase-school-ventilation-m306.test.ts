@@ -86,6 +86,10 @@ describe("Showcase M-306 school ventilation by space use", () => {
     expect(sheet).toContain("CASE TOTAL VOZ CFM VOZ BY STANDARD UNIT UNIT OUTDOOR AIR CFM UNIT NEEDS CFM RESULT");
     expect(sheet).toContain("2,310 cfm of outdoor air 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,310 2,306 enough");
     expect(sheet).toContain("2,200 cfm of outdoor air 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,200 2,306 SHORT");
+    // Warm supply air at Ez 0.8 in the gym needs more, and gets a verdict once RTU-S1 states an outdoor airflow for heating.
+    expect(sheet).toContain("Ez 0.8 in the gym, heating airflow not stated 2,718 IMC 2,718 / 62.1 2,718 RTU-S1 2,310 2,306 (2,370 with warm supply air) not compared");
+    expect(sheet).toContain("The same, 2,400 cfm for heating 2,718 IMC 2,718 / 62.1 2,718 RTU-S1 2,310 (2,400 with warm supply air) 2,306 (2,370 with warm supply air) enough");
+    expect(sheet).toContain("The same, 2,350 cfm for heating 2,718 IMC 2,718 / 62.1 2,718 RTU-S1 2,310 (2,350 with warm supply air) 2,306 (2,370 with warm supply air) SHORT");
     expect(sheet).toContain("2,310 cfm, no airflow stated in the gym 2,318 IMC 2,318 / 62.1 2,318 RTU-S1 2,310 — not compared");
     expect(sheet).toContain("the supply airflow of S103 GYM isn't stated");
   });

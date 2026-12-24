@@ -74,7 +74,7 @@ const statedAirflowType = (typeName: string, size: [number, number, number], par
     tagFields: ["mark"],
     source: { kind: "builtin", libraryVersion: "showcase" },
   });
-const unitType = statedAirflowType("Rooftop unit · stated airflows", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow")], "mechanical_equipment");
+const unitType = statedAirflowType("Rooftop unit · stated airflows", [2400, 1500, 1200], [airflow("supply_cfm", "Supply airflow"), airflow("outdoor_cfm", "Outdoor airflow"), airflow("heating_outdoor_cfm", "Outdoor airflow, heating")], "mechanical_equipment");
 const diffuserType = statedAirflowType("Supply diffuser · stated airflow", [600, 600, 200], [airflow("supply_cfm", "Supply airflow")], "air_terminal");
 const fanType = statedAirflowType("Exhaust fan · stated airflow", [600, 600, 450], [airflow("exhaust_cfm", "Exhaust airflow")]);
 
@@ -149,6 +149,14 @@ export function schoolOneZoneStudy(asDrawn: ModelState, run: SeedRunner, outdoor
   ]);
 }
 
+/** The one-zone study with warm supply air counted in the gym, and the outdoor airflow RTU-S1 states for heating. Null: none. */
+export function schoolWarmSupplyStudy(asDrawn: ModelState, run: SeedRunner, heatingCfm: number | null): ModelState {
+  return run(schoolOneZoneStudy(asDrawn, run, 2310), [
+    { type: "set_element_values", elementIds: [spaces.gym], values: { [EZ_COOLING_KEY]: 1, [EZ_COOLING_REASON_KEY]: "Ceiling supply of cool air", [EZ_HEATING_KEY]: 0.8, [EZ_HEATING_REASON_KEY]: "Ceiling supply of warm air, ceiling return" } },
+    ...(heatingCfm === null ? [] : [{ type: "set_parameters", id: unitId, scope: "instance", values: { heating_outdoor_cfm: heatingCfm } } satisfies Command]),
+  ]);
+}
+
 const cfm = (value: number | null | undefined): string => (value === null || value === undefined ? "—" : `${Math.round(value).toLocaleString("en-US")} cfm`);
 const multiZone = (model: ModelState): MultiZoneVentilationResult => evaluateMultiZoneSystemFromModel(model.elements, unitId as ElementId, { standard: "imc" });
 
@@ -203,6 +211,10 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
   const oneZone = ([["2,310 cfm of outdoor air", 2310, 5000], ["2,200 cfm of outdoor air", 2200, 5000], ["2,310 cfm, no airflow stated in the gym", 2310, 0]] as const).map(([label, outdoor, gym]) => ({
     label,
     lines: ventilationTableLines(ventilationTableOf(schoolOneZoneStudy(asDrawn, run, outdoor, gym).elements, { kind: "zone", zoneId: ONE_ZONE as ElementId })),
+  }));
+  const warmSupply = ([["Ez 0.8 in the gym, heating airflow not stated", null], ["The same, 2,400 cfm for heating", 2400], ["The same, 2,350 cfm for heating", 2350]] as const).map(([label, heating]) => ({
+    label,
+    lines: ventilationTableLines(ventilationTableOf(schoolWarmSupplyStudy(asDrawn, run, heating).elements, { kind: "zone", zoneId: ONE_ZONE as ElementId })),
   }));
   const zoneHeads = oneZone[0]?.lines.find((line) => line.startsWith("Zone | ")) ?? "";
   const rates = tables[0]?.find((line) => line.startsWith("Rates: ")) ?? "";
@@ -259,12 +271,12 @@ export function showcaseSchoolVentilationSheet(model: ModelState, run: SeedRunne
       `RTU-S1 outdoor air: ${cfm(enteredSystem.unitOutdoorAirCfm)} against a required intake of ${cfm(enteredSystem.votCfm)} (${enteredSystem.unitComparison}).`,
     ]),
     note("one-zone", 404, "ONE ZONE, THREE ROOMS", [
-      "The same three rooms in one model zone, each with a supply diffuser. Their uses differ, so each is a ventilation zone of its own, and RTU-S1 is compared with what the multi-zone calculation says its system needs, not with the sum of the rooms. With D = 0.8 that is a little less than the sum. A unit below it is SHORT, and one whose rooms don't all state their airflow isn't compared unless it is below the least they can need.",
+      "The same three rooms in one model zone, each with a supply diffuser. Their uses differ, so each is a ventilation zone of its own, and RTU-S1 is compared with what the multi-zone calculation says its system needs, not with the sum of the rooms. With D = 0.8 that is a little less than the sum. A unit below it is SHORT, and one whose rooms don't all state their airflow isn't compared unless it is below the least they can need. With warm supply air counted at Ez 0.8 in the gym, the need in heating is larger, and it is compared with the outdoor airflow RTU-S1 states for heating.",
     ]),
     showcaseTable(sheetId, "note-m306-one-zone-table", 3.2, 45, 426, 680, "RTU-S1 AGAINST WHAT ITS SYSTEM NEEDS", [
       zoneHeads.replace(/^Zone/, "Case"),
-      ...oneZone.map(({ label, lines }) => (lines.find((line) => line.startsWith("School · One zone | ")) ?? "").replace(/^School · One zone/, label)),
+      ...[...oneZone, ...warmSupply].map(({ label, lines }) => (lines.find((line) => line.startsWith("School · One zone | ")) ?? "").replace(/^School · One zone/, label)),
     ]),
-    note("one-zone-why", 467, "HOW THE NEED WAS FOUND", oneZone.filter((_, i) => i !== 1).map(({ label, lines }) => `${label}: ${lines.find((line) => line.startsWith("RTU-S1 serves ")) ?? ""}`)),
+    note("one-zone-why", 487, "HOW THE NEED WAS FOUND", oneZone.filter((_, i) => i !== 1).map(({ label, lines }) => `${label}: ${lines.find((line) => line.startsWith("RTU-S1 serves ")) ?? ""}`)),
   ];
 }
