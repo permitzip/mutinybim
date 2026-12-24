@@ -329,7 +329,7 @@ export interface RealisticViewSpec {
   readonly localTimeHours?: number;
   /** Optional calendar day of year `[1, 366]` (Jan 1 = 1, Jun 21 = 172). Persisted on `view.props.atmosphere`. */
   readonly dayOfYear?: number;
-  /** Optional additive exposure offset `[-4, 4]`. Persisted on `view.props.atmosphere`. */
+  /** Optional: added to the exposure, `[-4, 4]`, more is brighter. For realistic views and walks. Persisted on `view.props.atmosphere`. */
   readonly exposureOffset?: number;
   /** Optional full saved view atmosphere (lighting, solar date/time, HDRI, exposure, emitter overrides, site context). Overrides individual shorthand options when both are supplied. */
   readonly atmosphere?: ViewAtmosphere;

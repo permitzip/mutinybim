@@ -328,6 +328,7 @@ const PART_TEXTS = {
   "interactions[].grip": "kind",
   "interactions[].level": "unit",
   "interactions[].states[]": "action name values{}",
+  "interactions[].turns": "off",
   "materials[]": "category color id name planCutFill",
   ...Object.fromEntries(["color", "relief", "roughness", "glow"].flatMap((layer) => ["marks[]", "marks[].marks[]"].flatMap((marks) => {
     const at = `materials[].textures.paint.${layer}.${marks}`;

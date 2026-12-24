@@ -1,9 +1,9 @@
-import { asElementId, playCopy, viewAtmosphereSchema, type ModelState, type ViewAtmosphere } from "../src";
+import { asElementId, DEFAULT_SETTINGS, playCopy, viewAtmosphereSchema, type ModelState, type ViewAtmosphere } from "../src";
 
 const HALL = asElementId("hall");
 const forGuests = (atmosphere: object) => {
   const view = { id: HALL, kind: "view", version: 1, authoredRev: {}, partition: { level: "*", zone: "Z1", discipline: "general" }, name: "The hall at night", viewType: "three_d", cropMin: { x: 0, y: 0 }, cropMax: { x: 9000, y: 9000 }, props: { atmosphere } };
-  const own = playCopy({ modelId: "m", revision: 1, connections: [], elements: { [HALL]: view } } as unknown as ModelState, HALL).model.elements[HALL];
+  const own = playCopy({ modelId: "m", revision: 1, connections: [], settings: DEFAULT_SETTINGS, elements: { [HALL]: view } } as unknown as ModelState, HALL).model.elements[HALL];
   return own?.kind === "view" ? own.props?.atmosphere : undefined;
 };
 const MOOD: ViewAtmosphere = { lightingPreset: "night", darkness: 0.9, fog: { visibilityMm: 9000, color: "#8a93a0" }, flicker: 0.4, flashlight: { on: true, beamDeg: 30, reachMm: 12_000, brightness: 2, color: "#ffeedd" } };
