@@ -13,7 +13,8 @@
  * scissor lift 72 x 32 in, and a 6 x 8 ft leveler with a 16 in lip on a 48 in
  * dock.
  *
- * Every part stands on z = 0, the lift and the dock facing +x. Run it:
+ * The yard goes 5 m east of the floors already beside it. Every part stands on
+ * z = 0, the lift and the dock facing +x. Run it:
  * `npm run example -- site-vehicles`. Then press W in 3D, walk up to the lift
  * and press E. W A S D drives; R F raise it and T G roll its deck out. E gets
  * off: on the mezzanine when you are level with it, else on the platform.
@@ -389,13 +390,16 @@ function dock(): PartBuilder {
 export default defineScript({
   kind: "layout",
   notes: { publicNote: "Placed a scissor lift to drive, a mezzanine it reaches, two buttons that call it and a loading dock with a leveler." },
-  reads: { levels: true },
+  reads: { levels: true, kinds: ["slab"] },
   parameters: {},
   run(ctx) {
     const types = { lift: scissorLift(), mezzanine: mezzanine(), button: callButton(), dock: dock() };
     ctx.edit({ type: "save_part_types", types: Object.entries(types).map(([name, part]) => ({ typeId: `example.site-${name}`, definition: part.build() })) });
     const level = building.level(ctx, { name: "Yard", elevation: mm(0) });
-    const at = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
+    // East of the floors already here, so the yard never lands in a building. In an empty model it starts at the origin.
+    const beside = ctx.model.ofKind("slab").filter(({ outline }) => outline.some(({ y }) => y > 0) && outline.some(({ y }) => y < 12000));
+    const east = Math.max(0, ...beside.flatMap(({ outline }) => outline.map(({ x }) => x + 5000)));
+    const at = (x: number, y: number) => ({ x: mm(east + x), y: mm(y) });
     building.floor(ctx, { level, points: [at(0, 0), at(16000, 0), at(16000, 12000), at(0, 12000)], thickness: mm(150) });
     const place = (type: keyof typeof types, mark: string, x: number, y: number, more: { readonly values?: Record<string, string>; readonly height?: ReturnType<typeof mm> } = {}) =>
       equipment.place(ctx, { level, type: `example.site-${type}`, mark, at: at(x, y), ...more });

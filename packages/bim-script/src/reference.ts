@@ -5079,6 +5079,8 @@ export interface GameRoleSpec {
   readonly speedPerSecond?: Measure;
   /** Never played by a person. */
   readonly npc?: boolean;
+  /** How many people can play it at once, up to 32. They share its objectives. Default 1. */
+  readonly many?: number;
   readonly does?: readonly GameActivity[];
 }
 export interface GameItemSpec {
@@ -5087,6 +5089,8 @@ export interface GameItemSpec {
   readonly name?: string;
   /** Where people stand to pick it up. Default: at the part. */
   readonly at?: GameAt;
+  /** While one person carries it, everyone counts as holding it. */
+  readonly team?: boolean;
 }
 export interface GameStepSpec {
   readonly id: string;
@@ -5147,6 +5151,8 @@ export interface GameCounterSpec {
   /** Shown while playing. Default: kept quiet. */
   readonly label?: string;
   readonly start?: number;
+  /** Each person has their own. Default: one for everybody. */
+  readonly each?: boolean;
 }
 /** When any of \`when\` happens and all of \`if\` hold, do each of \`do\` in order. */
 export interface GameRuleSpec {
@@ -5180,6 +5186,8 @@ export interface GameSpec {
   /** Added for every whole second left on the clock when it is won. */
   readonly pointsPerSecondLeft?: number;
   readonly counters?: readonly GameCounterSpec[];
+  /** Each person has a score of their own. Default: one score for everybody. */
+  readonly scoreEach?: boolean;
   readonly roles: readonly GameRoleSpec[];
   readonly items?: readonly GameItemSpec[];
   /** When all are done the game is won. */
@@ -5250,8 +5258,10 @@ export interface WalkGameStatus {
   readonly objectives: readonly WalkGameObjectiveStatus[];
   readonly roles: readonly WalkGameRoleReport[];
   readonly penalties: readonly { readonly id: string; readonly label: string; readonly points: number; readonly times: number }[];
-  /** What each person carries, by role. */
+  /** What each person carries, by role. One of several in a role goes by the role and a number. */
   readonly carrying: Readonly<Record<string, string>>;
+  /** Each person's own score and counters, for a game that keeps them apart. \`score\` and \`counters\` are then everyone's together. */
+  readonly each?: Readonly<Record<string, Readonly<Record<string, number>>>>;
   readonly counters: readonly { readonly id: string; readonly label?: string; readonly value: number }[];
   /** stopped: it kept setting itself off, so it was switched off for the rest of the play. */
   readonly rules: readonly { readonly id: string; readonly fired: number; readonly stopped: boolean }[];
