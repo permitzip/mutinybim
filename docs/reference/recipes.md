@@ -898,6 +898,19 @@ Route every seat, room or point on a level to the nearest exit door for a body o
 
 Uses: `building.pathOfTravel`, `building.furniture`, `documents.planView`, `drafting.chain`, `documents.sheet`, `documents.place`
 
+## A chart on a sheet
+
+Task: chart
+
+A graph drawn from the model that redraws when its rows change.
+
+1. Make or find the schedule that lists the numbers (documents.schedule).
+2. charts.create with data: charts.schedule(id), and a layer naming the columns for x, y and series. Rows that share a place need an aggregate.
+3. documents.place it on a sheet, then read what it prints with charts.values.
+4. Numbers the model doesn't hold go in charts.table; the chart then prints TYPED VALUES.
+
+Uses: `documents.schedule`, `charts.create`, `charts.schedule`, `charts.table`, `charts.values`, `documents.sheet`, `documents.place`
+
 ## Line-of-sight study
 
 Task: line of sight

@@ -1236,6 +1236,7 @@ describe("createShowcaseDemoModel", () => {
       "G-029",
       "G-030",
       "G-031",
+      "G-032",
       "G-057",
       "G-058",
       "G-059",
@@ -1313,6 +1314,7 @@ describe("createShowcaseDemoModel", () => {
       "M-314",
       "M-315",
       "M-316",
+      "M-317",
       "M-401",
       "M-402",
       "M-403",
@@ -1777,6 +1779,10 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const mark of ["SA-1", "SA-2", "SA-3", "SA-4"]) expect(printed).toContain(mark);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-m316-ceilings")).toBe(true);
+      } else if (sh.number === "M-317") {
+        // One live drawing: six capacity tables, and what in them isn't the maker's own.
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("STAGE 2  /  HOT GAS REHEAT");
       } else if (sh.number === "M-406") {
         // A fan, a fabric duct with every outlet drawn, and its schedule. The duct appears in both.
         const labels = scene.primitives.flatMap((p) => p.kind === "text" ? [p.text.replace(/\u00a0/g, " ")] : []);

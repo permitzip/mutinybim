@@ -25,7 +25,7 @@ export function viewCrop(view: Pick<ViewElement, "cropMin" | "cropMax">): Rect {
 
 export function cropIsOn(view: Pick<ViewElement, "viewType" | "props">): boolean {
   // A schedule is always as big as its rows; a profile view follows its station/elevation bounds; a live diagram as big as what it draws (a stored crop never clips it).
-  return view.viewType !== "schedule" && view.viewType !== "profile" && !view.props?.diagram && view.props?.cropView !== false;
+  return view.viewType !== "schedule" && view.viewType !== "profile" && view.viewType !== "chart" && !view.props?.diagram && view.props?.cropView !== false;
 }
 
 /** Plan extent of everything on a level (all levels when none; same-floor model levels count), with a margin; null when there is nothing. */
