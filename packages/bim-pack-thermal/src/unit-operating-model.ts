@@ -3,6 +3,7 @@ import { asElementId, orderedPartSections, paramValue, type BimElement, type Ele
 import { measure, type Measure, type Quantity } from "@permitzip/bim-units";
 import {
   coolingCapacityAt,
+  coolingTableNotes,
   coolingCapacityCurveKey,
   coolingStageAirflowParam,
   DEHUMIDIFICATION_MODES,
@@ -54,6 +55,8 @@ export type UnitModeCapacity =
       readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null };
       /** Gross total capacity at 80/67 °F entering and 95 °F outdoors, when the table covers it. */
       readonly atRating: Measure | null;
+      /** What this table holds beyond the maker's published cells, in words. Left out when it is all published. */
+      readonly notes?: readonly string[];
     }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
@@ -203,6 +206,7 @@ export function readUnitOperation(input: UnitOperationInput): UnitOperation {
       basis: t.basis,
       curves: { total: key("total_capacity"), sensible: key("sensible_capacity"), power: t.power ? key("compressor_power") : null, fan: t.fan ? key("fan_power") : null },
       atRating: at.ok ? measure("thermal_power", at.grossTotalBtuh, "Btu/h") : null,
+      ...(t.cells ? { notes: coolingTableNotes(t) } : {}),
     };
   };
 
