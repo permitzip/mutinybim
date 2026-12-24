@@ -229,6 +229,8 @@ const INSTANCE_THRESHOLD = 4000;
 /** Marker size as a fraction of the view's height (sizeAttenuation off). */
 const MARKER_SCREEN_SIZE = 0.028;
 const MARKER_PICK_SLACK_M = 0.5;
+/** A crop that starts at a floor keeps that floor: it is tested this far above. */
+const CROP_FLOOR_M = 0.1;
 
 /** A device symbol: a filled circle with two short bars (the plan mark for a receptacle or box). */
 function markerTexture(fill: string, outline: string): THREE.CanvasTexture {
@@ -4051,8 +4053,16 @@ export class ModelViewer3D {
   isCameraAerial(): boolean {
     if (this.mode !== "3d") return true;
     if (this.projection === "orthographic") return true;
-    const box = this.authoredBox();
     const cam = this.perspective.position;
+    const planes = this.renderer.clippingPlanes;
+    const overFloor = () => {
+      const down = new THREE.Raycaster(cam, new THREE.Vector3(0, -1, 0), 0, 2.6);
+      return down.intersectObjects([this.nativeRoot, this.referenceRoot], true)
+        .some(({ object, point }) => shownInScene(object) && !object.userData.nonPickable && keptByPlanes(planes, point));
+    };
+    // How high a cropped view's lowest floor is says nothing about the building's, so look for the floor itself.
+    if (planes.length > 0) return !overFloor();
+    const box = this.authoredBox();
     if (box.isEmpty()) return cam.y > 4.2;
     const margin = 6;
     if (
@@ -4065,8 +4075,7 @@ export class ModelViewer3D {
     }
     if (cam.y - box.min.y <= 4.2) return false;
     // Higher up: an upper floor is still a floor to stand on.
-    const down = new THREE.Raycaster(cam, new THREE.Vector3(0, -1, 0), 0, 2.6);
-    return down.intersectObjects([this.nativeRoot, this.referenceRoot], true).every(({ object }) => !shownInScene(object) || object.userData.nonPickable);
+    return !overFloor();
   }
 
   /**
@@ -4082,9 +4091,12 @@ export class ModelViewer3D {
     const whole = box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length();
     const zoomedIn = this.camera().position.distanceTo(target) < whole / 2;
     const elements = this.lastAuthored?.view.elements;
+    const planes = this.renderer.clippingPlanes;
+    const v = new THREE.Vector3();
     const start = elements && walkStart(elements, {
       place,
       shown: (id) => this.solidsById.has(id) && !this.hiddenElements.has(id),
+      ...(planes.length > 0 ? { drawnAt: ({ x, y }, floorMm) => keptByPlanes(planes, v.set(x * MM, floorMm * MM + CROP_FLOOR_M, -y * MM)) } : {}),
       ...(zoomedIn ? { near: { x: target.x / MM, y: -target.z / MM } } : {}),
     });
     if (start) {

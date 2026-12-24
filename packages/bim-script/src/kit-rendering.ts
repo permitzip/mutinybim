@@ -1173,7 +1173,7 @@ function walkProfileOf(spec: WalkerBodySpec, eyeHeightMm: number): WalkProfile {
     return value === undefined ? undefined : mm(value, `${path} ${key}`);
   };
   const said = {
-    eyeHeightMm, bandsMm: bands?.map((h) => mm(h, "rendering.walkthroughPreset probe")), maxStepMm: length("maxStep"),
+    eyeHeightMm, bandsMm: spec.bands?.map((h) => mm(h, "rendering.walkthroughPreset probe")), maxStepMm: length("maxStep"),
     ledgeMm: length("ledge"), radiusMm: length("radius"), crouchEyeHeightMm: length("crouchEyeHeight"),
     walkMmPerSec: length("walkSpeed"), sprintMmPerSec: length("sprintSpeed"), crouchMmPerSec: length("crouchSpeed"),
     ladderMmPerSec: length("ladderSpeed"), jumpMmPerSec: length("jumpSpeed"), gravityMmPerSec2: length("gravity"), abilities,

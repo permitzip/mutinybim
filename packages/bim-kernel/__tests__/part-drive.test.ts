@@ -39,8 +39,8 @@ describe("a drive on a part type", () => {
   it.each([
     ["a control the part doesn't have", driven({ ...cart, controls: [{ name: "Boom", param: "boom", perSecond: 1 }] }), /Boom moves boom/],
     ["a control that redraws a body", driven({ ...cart, controls: [{ name: "Width", param: "leaf_width", perSecond: 1 }] }), /Width/],
-    ["a key that walks", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["W", "S"] }] }), /key W, which a walk needs for something else; use R, F/],
-    ["the key that hides the walk's list of keys", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["Y", "H"] }] }), /key H, which a walk needs/],
+    ["a key that walks", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["W", "S"] }] }), /can't have the key W; a walk leaves R, F/],
+    ["the key that hides the walk's list of keys", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["Y", "H"] }] }), /can't have the key H/],
     ["more controls than pairs of keys", driven({ ...cart, controls: ["RT", "FG", "UI", "JK", "OZ", "LX", "VN"].map((k) => ({ name: "Leaves", param: "fold_q", perSecond: 1, keys: [...k] })).concat({ name: "Leaves", param: "fold_q", perSecond: 1 } as never) }), /more controls than there are pairs/],
     ["a key used twice", driven({ ...cart, controls: [{ name: "Leaves", param: "fold_q", perSecond: 1, keys: ["R", "R"] }] }), /already does something else/],
     ["an interaction over the whole part", driven(cart, { interactions: [{ id: "a", name: "Door", trigger: "use", states: [{ name: "Shut", values: { fold_q: 0 } }, { name: "Open", values: { fold_q: 1 } }] }] }), /can't be got on/],

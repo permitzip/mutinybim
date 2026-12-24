@@ -67,7 +67,7 @@ export function driveControls(drive: PartDrive): (DriveControl & { readonly keys
   const free = FREE_WALK_PAIRS.filter((pair) => !pair.some((key) => taken.has(key)));
   return controls.flatMap((control) => {
     const keys = ownKeys(control) ?? free.shift();
-    return keys ? [{ ...control, keys }] : [];
+    return keys ? [{ ...control, keys: [keys[0], keys[1]] }] : [];
   });
 }
 
@@ -83,7 +83,7 @@ function driveIssues(drive: PartDrive, { definition, moves, redraws, standsAt }:
   for (const { name: control, param, keys: own } of drive.controls ?? []) {
     const field = `controls.${param}`;
     for (const key of own ?? []) {
-      if (!DRIVE_KEYS.includes(key)) issues.push({ field, message: `${control} uses the key ${key}, which a walk needs for something else; use ${DRIVE_KEYS.join(", ")}` });
+      if (!DRIVE_KEYS.includes(key)) issues.push({ field, message: `${control} can't have the key ${key}; a walk leaves ${DRIVE_KEYS.join(", ")} free` });
       if (keys.has(key)) issues.push({ field, message: `${control} uses the key ${key}, which already does something else` });
       keys.add(key);
     }
