@@ -220,6 +220,37 @@ describe("where a branch and Main last agreed after a landing (#963)", () => {
       expect(merged(eid, base, [landed(undefined, onMain)], saved)).toEqual(recorded);
     });
 
+    it("excludes an old exact match from before another record in the landing existed", () => {
+      const stale = el("n", { length: 6 });
+      const added = el("y");
+      const branch = [
+        same(11, { elements: [stale] }),
+        same(12, { elements: [el("n", { length: 5 }), added] }),
+        same(13, { removedIds: [id("n")] }),
+      ];
+      const main = (source?: number) => [landed(source, { elements: [stale, added], before: { n: null, y: null } })];
+      const recorded = merged("n", {}, main(12), branch);
+      expect(recorded).toMatchObject({ writes: [], conflicts: [{ elementId: "n", kind: "deleted_on_branch" }] });
+      expect(merged("n", {}, main(), branch)).toEqual(recorded);
+    });
+
+    it("asks before discarding a rollback when two versions explain different parts of a landing", () => {
+      const base = { x: x("1", { length: 5 }) };
+      const branch = [same(11, { elements: [x("2", { length: 5 })] }), same(12, { elements: [x("1", { length: 6 })] })];
+      // Main recomputed the length. The earlier version explains the mark, the later one the length.
+      const main = (source?: number) => [landed(source, { elements: [x("2", { length: 6 })], before: base })];
+      expect(merged("x", base, main(11), branch)).toMatchObject({ writes: [{ elementId: "x", record: { mark: "1", length: 6 } }], conflicts: [] });
+      expect(merged("x", base, main(12), branch)).toMatchObject({ writes: [], conflicts: [] });
+      expect(merged("x", base, main(), branch)).toMatchObject({ writes: [], alreadyOnMain: [], conflicts: [{ elementId: "x", kind: "both_modified" }] });
+    });
+
+    it("keeps a rollback when equally good candidates give the same agreement", () => {
+      const base = { x: x("1", { length: 5 }) };
+      const branch = [same(11, { elements: [x("2", { length: 5 })] }), same(12, { elements: [x("2", { length: 4 })] }), same(13, { elements: [base.x] })];
+      const main = [landed(undefined, { elements: [x("2", { length: 6 })], before: base })];
+      expect(merged("x", base, main, branch)).toMatchObject({ writes: [{ elementId: "x", record: { mark: "1", length: 6 } }], conflicts: [] });
+    });
+
     it("deleting a view that landed, after hiding something in it on the way", () => {
       const view = (name: string, props: Rec) => el("v", { kind: "view", name, viewType: "floor_plan", props });
       const branch = [same(11, { elements: [view("B", {})] }), same(12, { elements: [view("B", { hiddenElementIds: ["h"] })] }), cs(13, { removedIds: [id("v")] })];

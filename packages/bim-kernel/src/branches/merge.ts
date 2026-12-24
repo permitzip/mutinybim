@@ -32,7 +32,7 @@ import type { ElementCoverage } from "../responsibility/types";
 import { danglingReferenceConflicts, mergeElementName, resolvedJointConflicts } from "./merge-refs";
 export { mergeElementName } from "./merge-refs";
 import { identifyMergeConflicts } from "./merge-conflict-summary";
-import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
+import { boundedConflict, hasMergeResolutionValue, MODEL_SETTINGS_MERGE_ID, type ConnectionChanges, type ElementAt, type MergeBase, type MergeConflict, type MergeConflictKind, type MergeFieldConflict, type MergePart, type MergeResolution, type MergeSideNames, type MergeWrite, type SettingsMergeResult, type ThreeWayMerge } from "./merge-types";
 
 const IGNORED_MERGE_KEYS = new Set(["version", "authoredRev"]);
 
@@ -375,27 +375,30 @@ function valuesByPath(el: BimElement | null): ReadonlyMap<string, string> {
 }
 
 /**
- * The version of a record a landing came from, out of those the branch held up
- * to then (oldest first): the very record that landed, else the one with the
- * most of what the landing changed on Main (`before` to `main`), and the
- * newest of equals.
+ * Where the two sides agreed at an older landing. Prefer the exact record,
+ * else compare the versions explaining the most changes on Main. If equally
+ * supported versions imply different bases, a rollback can look unchanged.
+ * Return undefined for that ambiguity. Null means they agreed on a deletion.
  */
-export function landedVersion(versions: readonly (BimElement | null)[], before: BimElement | null, main: BimElement | null): BimElement | null {
-  let source = versions.at(-1) ?? null;
-  if (versions.length < 2) return source;
+export function landedAgreement(versions: readonly (BimElement | null)[], prior: BimElement | null, before: BimElement | null | undefined, main: BimElement | null): BimElement | null | undefined {
   const landed = content(main);
   const same = versions.findLast((version) => content(version) === landed);
   if (same !== undefined) return same;
-  const was = valuesByPath(before), now = valuesByPath(main);
+  const was = valuesByPath(before === undefined ? prior : before), now = valuesByPath(main);
   const changed = [...new Set([...was.keys(), ...now.keys()])].filter((path) => was.get(path) !== now.get(path));
-  let most = -1;
-  for (let i = versions.length - 1; i >= 0 && most < changed.length; i -= 1) {
-    const version = versions[i] ?? null;
+  // No matching change means no evidence to move the base.
+  let most = 0;
+  let agreement: BimElement | null | undefined = prior;
+  for (const version of versions) {
     const held = valuesByPath(version);
     const matching = changed.filter((path) => held.get(path) === now.get(path)).length;
-    if (matching > most) [source, most] = [version, matching];
+    if (!matching || matching < most) continue;
+    const next = agreedRecord(prior, main, version, before === null);
+    if (matching > most) agreement = next;
+    else if (agreement !== undefined && !sameMergeContent(agreement, next)) agreement = undefined;
+    most = matching;
   }
-  return source;
+  return agreement;
 }
 
 /** Branch-to-branch words: name both branches and settle with resolutions, then preview again. */
@@ -727,7 +730,7 @@ function duplicateViewportWords(
  * also catch collisions with pre-fork Main schedules.
  */
 export function threeWayMerge(
-  base: ElementAt,
+  base: MergeBase,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],
@@ -775,6 +778,16 @@ export function threeWayMerge(
     seen.add(id);
     const theirs = branch(id);
     const baseEl = base(id);
+    if (base.uncertainLandings?.has(id)) {
+      const ours = main(id);
+      if (sameMergeContent(ours, theirs)) alreadyOnMain.push(id);
+      else conflicts.push({
+        elementId: id,
+        kind: !theirs ? "deleted_on_branch" : !ours ? "deleted_on_main" : "both_modified",
+        words: `${mergeElementName(theirs ?? ours, id)} has more than one possible base after an older merge. Choose which version to keep before merging again.`,
+      });
+      continue;
+    }
     if (content(baseEl) === content(theirs)) {
       // Branch edited and later reverted this element back to its base state:
       // net no-op on the branch, so keep Main's state without conflict.
@@ -925,7 +938,7 @@ export function threeWayMerge(
  * Any conflict not covered by `resolutions` remains in `conflicts`.
  */
 export function resolveThreeWayMerge(
-  base: ElementAt,
+  base: MergeBase,
   main: ElementAt,
   branch: ElementAt,
   changedOnBranch: readonly ElementId[],

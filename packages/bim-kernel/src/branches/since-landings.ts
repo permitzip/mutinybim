@@ -21,8 +21,8 @@ import type { Changeset } from "../changeset";
 import { connectionChangesSinceFork, netConnectionChanges } from "../lineages/acts";
 import { undoneRevisions } from "../part-commands";
 import type { BimElement, Connection, ElementId, ModelSettings } from "../types";
-import { agreedRecord, agreedSettings, changedSettingsKeys, landedVersion, sameMergeContent } from "./merge";
-import type { ConnectionChanges, ElementAt } from "./merge-types";
+import { agreedRecord, agreedSettings, changedSettingsKeys, landedAgreement, sameMergeContent } from "./merge";
+import type { ConnectionChanges, ElementAt, MergeBase } from "./merge-types";
 
 export interface SinceLandingsInput {
   /** The branch as the landings name it. */
@@ -39,8 +39,8 @@ export interface SinceLandingsInput {
 }
 
 export interface SinceLandings {
-  /** Records where the two sides last agreed. */
-  readonly base: ElementAt;
+  /** Records where the two sides last agreed, including any uncertain older landings. */
+  readonly base: MergeBase;
   readonly settings: ModelSettings;
   /** What each side made and cut since they last agreed. */
   readonly connections: { readonly branch: ConnectionChanges; readonly main: ConnectionChanges };
@@ -75,7 +75,7 @@ function sourceOfLanding(landing: Changeset, branchChanges: readonly Changeset[]
 }
 
 /** The branch's records for the ids its landings touched: at a revision, and every version up to it. */
-function branchRecords(input: SinceLandingsInput, landings: readonly Changeset[], branchChanges: readonly Changeset[]): { readonly changed: ReadonlySet<ElementId>; readonly at: (id: ElementId, revision: number) => BimElement | null; readonly upTo: (id: ElementId, revision: number) => readonly (BimElement | null)[] } {
+function branchRecords(input: SinceLandingsInput, landings: readonly Changeset[], branchChanges: readonly Changeset[]): { readonly changed: ReadonlySet<ElementId>; readonly at: (id: ElementId, revision: number) => BimElement | null; readonly createdAt: (id: ElementId) => number | undefined; readonly upTo: (id: ElementId, revision: number, from: number) => readonly (BimElement | null)[] } {
   const landed = new Set<ElementId>(landings.flatMap((cs) => [...cs.elements.map((el) => el.id), ...(cs.removedIds ?? [])]));
   const versions = new Map<ElementId, { readonly revision: number; readonly record: BimElement | null }[]>();
   const add = (id: ElementId, revision: number, record: BimElement | null) => {
@@ -94,7 +94,12 @@ function branchRecords(input: SinceLandingsInput, landings: readonly Changeset[]
       const hit = versions.get(id)?.findLast((v) => v.revision <= revision);
       return hit ? hit.record : input.base(id);
     },
-    upTo: (id, revision) => [input.base(id), ...(versions.get(id) ?? []).filter((v) => v.revision <= revision).map((v) => v.record)],
+    createdAt: (id) => input.base(id) ? undefined : versions.get(id)?.find(v => v.record !== null)?.revision,
+    upTo: (id, revision, from) => {
+      const entries = versions.get(id) ?? [];
+      const first = entries.findLast(v => v.revision <= from);
+      return [first ? first.record : input.base(id), ...entries.filter(v => v.revision > from && v.revision <= revision).map(v => v.record)];
+    },
   };
 }
 
@@ -137,7 +142,7 @@ function sharedConnections(input: SinceLandingsInput, landings: readonly Changes
   return added.size + removed.size > 0 ? { added: [...added.values()], removed: [...removed.values()] } : null;
 }
 
-/** The branch's settings a landing came from, out of those it held up to then: picked as `landedVersion` picks a record's. */
+/** The branch's settings a landing came from, out of those it held up to then: preferring the latest of those matching the most changed keys. */
 function landedSettings(before: ModelSettings, main: ModelSettings, versions: readonly [ModelSettings, ...ModelSettings[]], recorded: boolean): ModelSettings {
   const [first, ...later] = versions;
   if (recorded) return later.at(-1) ?? first;
@@ -158,6 +163,7 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   const settingsUpTo = (revision: number): [ModelSettings, ...ModelSettings[]] => [input.baseSettings, ...branchChanges.flatMap((cs) => (cs.revision <= revision && cs.settings !== undefined ? [cs.settings] : []))];
 
   const undone = undoneRevisions(input.targetChanges);
+  const uncertainLandings = new Set<ElementId>();
   const agreed = new Map<ElementId, BimElement | null>();
   const landedAt = new Map<ElementId, number>();
   let settings = input.baseSettings;
@@ -165,16 +171,36 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   for (const cs of landings) {
     const after = new Map<ElementId, BimElement | null>((cs.removedIds ?? []).map((id) => [id, null]));
     for (const el of cs.elements) after.set(el.id, el);
+    // A snapshot cannot predate another record that this same landing created.
+    // Otherwise an older, accidentally identical value can hide a recomputation.
+    let earliest = input.baseRevision;
+    if (!sourceOf(cs).recorded) {
+      for (const el of cs.elements) {
+        if (cs.before?.[el.id] !== null) continue;
+        const created = branch.createdAt(el.id);
+        if (created !== undefined && created <= sourceOf(cs).revision) earliest = Math.max(earliest, created);
+      }
+    }
     for (const [id, onTarget] of after) {
       if (!branch.changed.has(id)) continue;
       const prior = agreed.has(id) ? agreed.get(id) ?? null : input.base(id);
       const before = cs.before !== undefined && Object.hasOwn(cs.before, id) ? cs.before[id] : undefined;
       const { revision, recorded } = sourceOf(cs);
-      const source = recorded ? branch.at(id, revision) : landedVersion(branch.upTo(id, revision), before === undefined ? prior : before, onTarget);
-      const now = agreedRecord(prior, onTarget, source, before === null);
-      if (sameMergeContent(prior, now)) continue;
+      const now = recorded
+        ? agreedRecord(prior, onTarget, branch.at(id, revision), before === null)
+        : landedAgreement(branch.upTo(id, revision, earliest), prior, before, onTarget);
+      if (now === undefined) {
+        landedAt.set(id, cs.revision);
+        if (!undone.has(cs.revision)) uncertainLandings.add(id);
+        continue;
+      }
+      const settled = uncertainLandings.has(id) && sameMergeContent(now, onTarget);
+      if (!settled && sameMergeContent(prior, now)) continue;
       landedAt.set(id, cs.revision);
-      if (!undone.has(cs.revision)) agreed.set(id, now);
+      if (!undone.has(cs.revision)) {
+        if (settled) uncertainLandings.delete(id);
+        agreed.set(id, now);
+      }
     }
     if (cs.settings === undefined) continue;
     const onTarget = cs.settings;
@@ -186,7 +212,7 @@ export function sinceLandings(input: SinceLandingsInput): SinceLandings {
   }
   const shared = sharedConnections(input, landings.filter((cs) => !undone.has(cs.revision)), sourceOf);
   return {
-    base: (id) => (agreed.has(id) ? agreed.get(id) ?? null : input.base(id)),
+    base: Object.assign((id: ElementId) => agreed.has(id) ? agreed.get(id) ?? null : input.base(id), { uncertainLandings }),
     settings,
     connections: shared
       ? { branch: connectionChangesSinceFork(input.connections.branch, shared), main: connectionChangesSinceFork(input.connections.main, shared) }
