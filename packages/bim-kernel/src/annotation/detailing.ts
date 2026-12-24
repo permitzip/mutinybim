@@ -176,7 +176,11 @@ export function inkDrawingLines(prims: Primitive[], from: number, style: LineSty
   for (let i = from; i < prims.length; i++) {
     const p = prims[i];
     if (!p) continue;
-    if (p.kind === "line" || p.kind === "circle" || p.kind === "rect") prims[i] = { ...p, color };
+    // Sheet lines and rectangles are emitted directly. Preserve their tone as the model view does.
+    const tone = style?.tone;
+    const tint = tone && tone !== "ink" ? { tone } : {};
+    if (p.kind === "line") prims[i] = { ...tint, ...p, color, authoredInk: true };
+    else if (p.kind === "circle" || p.kind === "rect") prims[i] = { ...tint, ...p, color };
   }
 }
 export const regionFillSchema = z

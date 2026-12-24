@@ -546,6 +546,12 @@ const WALK_SETTINGS = [["walkCourse", VIEW_WALK_COURSE_FEATURE, "walk course"], 
 /** Shared by writes, document restore and collaborative undo. Preserve settings
  * when only an unrelated field changes, even with an older peer connected. */
 export function documentRestoreRefusal(restored: BimElement, current: BimElement | undefined): string | null {
+  if (restored.kind === "drawing_item" && !restored.deleted && restored.lineStyle?.colour) {
+    const previous = current?.kind === "drawing_item" && !current.deleted ? current.lineStyle?.colour : undefined;
+    if (restored.lineStyle.colour !== previous && !peersReadStoredFeature(DRAFTING_LINE_COLOUR_FEATURE)) {
+      return "Line colours can't be saved yet. The model server or another open page is an older version. Leave the colour off or update it first.";
+    }
+  }
   if (restored.kind === "sheet" && !restored.deleted && restored.props) {
     return titleBlockSettingsRefusal(restored.props, current?.kind === "sheet" && !current.deleted ? current.props : undefined);
   }
@@ -1725,7 +1731,7 @@ function checkViewport(sheet: Sheet, vp: Pick<Viewport, "center" | "size" | "id"
 }
 
 /** What a detailing shape needs besides its points: a known component for components and repeats, a thickness for batts. */
-function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill" | "lineStyle">, itemId: string, units: UnitSystem): void {
+function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "component" | "batt" | "fill">, itemId: string, units: UnitSystem): void {
   if (shape === "component" || shape === "repeat") {
     if (!fields.component) fail(`A ${shape === "repeat" ? "repeating detail" : "detail component"} needs a component.`, [itemId]);
     if (!detailComponent(fields.component.symbolId)) fail(`There is no detail component "${fields.component.symbolId}". List detail components first.`, [itemId], "element_not_found");
@@ -1737,9 +1743,6 @@ function checkDetail(shape: DrawingItem["shape"], fields: Pick<DrawingItem, "com
   }
   if (shape === "batt" && !fields.batt) fail("Insulation needs its thickness.", [itemId]);
   if (fields.fill && shape !== "region") fail("Only a region takes a fill.", [itemId]);
-  if (fields.lineStyle?.colour && !peerReads(DRAFTING_LINE_COLOUR_FEATURE)) {
-    fail("Line colours can't be saved yet: the model server this model is open on is an older version. Leave the colour off, or try again once it is updated.", [itemId]);
-  }
   if (fields.fill && regionFillNeedsCadStandards(fields.fill) && !peerReads(DRAFTING_CAD_STANDARDS_FEATURE)) {
     fail("Halftone/screened region hatches and extended hatch patterns can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [itemId]);
   }

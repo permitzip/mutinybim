@@ -3420,11 +3420,13 @@ function drawItemInModel(p: Painter, item: DrawingItem, a: Vec2, b: Vec2 | undef
       break;
     }
     case "line":
-      if (b) lineIn(p, a, b, item.lineStyle?.weight ?? "medium", item.lineStyle?.tone ?? "ink", item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined, undefined, item.lineStyle?.colour);
-      break;
     case "rect": {
+      if (!b) break;
       const from = p.prims.length;
-      if (b) polygonIn(p, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], item.lineStyle?.weight ?? "medium", item.lineStyle?.tone ?? "ink", item.lineStyle?.pattern ? PATTERN_DASH[item.lineStyle.pattern] : undefined);
+      const { weight = "medium", tone = "ink", pattern } = item.lineStyle ?? {};
+      const dash = pattern ? PATTERN_DASH[pattern] : undefined;
+      if (item.shape === "line") lineIn(p, a, b, weight, tone, dash);
+      else polygonIn(p, [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }], weight, tone, dash);
       inkDrawingLines(p.prims, from, item.lineStyle);
       break;
     }
