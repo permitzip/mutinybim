@@ -8,6 +8,8 @@ import { MeshCache, type TriangleMesh } from "@permitzip/bim-geometry";
 import { nodeManifoldEngine } from "../../bim-geometry/testing/node-manifold";
 import {
   GEOMETRY_PART_SKIN_1_FEATURE,
+  paintPart,
+  partBodyMaterials,
   partBodyMeshes,
   partConvexPieces,
   partDefinition,
@@ -218,6 +220,34 @@ describe("readers that keep still", () => {
     const drawn = new Map(partMaterialMeshes(def, { bend: 60 }).map((m) => [m.material, m.mesh.triangleCount]));
     expect(drawn.get("#ff0000")).toBeGreaterThan(0);
     expect(drawn.get("#101010")).toBeGreaterThan(drawn.get("#ff0000")!);
+  });
+
+  it("get each piece where it was drawn too, triangle for triangle, knowing how it unrolls, however far it bends", () => {
+    const def = bars(skinOf([tube({ materials: [{ material: "#ff0000", rings: [3, 4] }] })], { material: "#101010" }));
+    const laid = (bend: number) => partMaterialMeshes(def, { bend }).map(({ material, mesh, drawn }) => {
+      expect(drawn.reduce((n, d) => n + d.indices.length, 0)).toBe(mesh.indices.length);
+      const skins = drawn.flatMap(({ positions, unrolled }) => (unrolled ? [{ positions, ...unrolled }] : []));
+      for (const { positions, real, whole } of skins) expect([real.length, whole.length]).toEqual([positions.length / 3 * 2, positions.length / 3 * 2]);
+      return { material, skins };
+    });
+    expect(laid(0).filter((m) => m.skins.length > 0).map((m) => m.material).sort()).toEqual(["#101010", "#ff0000"]);
+    expect(laid(90)).toEqual(laid(0));
+    // The same in one finish, the bars' and the sleeve's together.
+    const [only] = partMaterialMeshes(paintPart(def, { id: "part.all", name: "All", color: "#ffffff" })!, { bend: 90 });
+    expect(only!.drawn.reduce((n, d) => n + d.indices.length, 0)).toBe(only!.mesh.indices.length);
+  });
+
+  it("find every material it names, and paint the one asked for wherever it is", () => {
+    const own = { id: "part.stripe", name: "Stripe", color: "#123456" } as const;
+    const def = bars(skinOf([tube({ material: "#00ff00", materials: [{ material: "#ff0000", rings: [3, 4] }] })], { material: "#101010" }));
+    const others = partBodyMaterials(def).filter((m) => m !== "#ff0000");
+    expect(others).toEqual(expect.arrayContaining(["#101010", "#00ff00"]));
+    const striped = paintPart(def, own, { replaces: "#ff0000" });
+    expect([...partBodyMaterials(striped!)].sort()).toEqual([...others, "part.stripe"].sort());
+    expect(partTypeIssues(striped!)).toEqual([]);
+    expect(partBodyMaterials(paintPart(def, own)!)).toEqual(["part.stripe"]);
+    // A name nothing brings with it is said, as on any solid.
+    expect(partTypeIssues({ ...striped!, materials: [] }).map((i) => i.message).join()).toMatch(/names part\.stripe/);
   });
 
   it("give clash its pieces where it now is", () => {

@@ -1198,7 +1198,7 @@
   },
   "packages/bim-kernel/src/drawing/inline-picture.ts": {
     "@typescript-eslint/no-non-null-assertion": {
-      "count": 17
+      "count": 2
     }
   },
   "packages/bim-kernel/src/drawing/issue-variants.ts": {
@@ -1567,11 +1567,6 @@
   "packages/bim-kernel/src/part-model/engine.ts": {
     "@typescript-eslint/no-non-null-assertion": {
       "count": 5
-    }
-  },
-  "packages/bim-kernel/src/part-model/mat4.ts": {
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "packages/bim-kernel/src/part-model/mesh-file.ts": {

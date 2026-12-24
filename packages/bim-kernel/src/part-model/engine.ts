@@ -112,6 +112,18 @@ export function partMesh(def: PartTypeDefinition, values: Readonly<Record<string
 export interface PartMaterialMesh {
   readonly material?: string;
   readonly mesh: TriangleMesh;
+  /**
+   * The bodies `mesh` joins, in order, each as drawn (every joint at 0) with
+   * its triangles in the same order. What is laid on a body, such as a
+   * picture, is laid here, so it stays put on the body however its joints move.
+   */
+  readonly drawn: readonly DrawnSurface[];
+}
+
+/** Triangles where they were drawn, for something to be laid on them. */
+export interface DrawnSurface extends Pick<TriangleMesh, "positions" | "indices"> {
+  /** How it unrolls, for one that knows: a u and a v for each point, at real size (1500 mm to one) and over the whole piece (0 to 1). */
+  readonly unrolled?: Readonly<Record<"real" | "whole", Float32Array>>;
 }
 
 /**
@@ -125,29 +137,39 @@ export interface PartMaterialMesh {
 export function partMaterialMeshes(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): PartMaterialMesh[] {
   const model = def.model;
   if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
+  const { finishes } = featureMaterials(model);
   const file = meshFileMesh(def, detail);
-  if (file) return [{ mesh: file }];
+  if (file) {
+    const own = finishes.values().next().value;
+    return [{ ...(own ? { material: own } : {}), mesh: file, drawn: [file] }];
+  }
   if (!provider) throw new PartGeometryUnavailableError();
 
-  const { finishes } = featureMaterials(model);
   // An unpainted solid uses the type finish. It must not inherit a named
   // finish from a different feature (especially an emissive lens).
   if (finishes.size <= 1) {
     const singleMat = finishes.values().next().value;
-    return [{ ...(singleMat ? { material: singleMat } : {}), mesh: partMesh(def, values, detail) }];
+    const mesh = partMesh(def, values, detail);
+    const drawn = !inPieces(model) ? [mesh] : [
+      ...finishMeshes(def, model, provider, values, detail).map((body) => body.mesh),
+      ...posedSkins(def, model, values, detail).flatMap((skin) => skin.parts.map((_, i) => skin.drawn(i))),
+    ];
+    return [{ ...(singleMat ? { material: singleMat } : {}), mesh, drawn }];
   }
 
-  const byFinish = new Map<string | undefined, TriangleMesh[]>();
+  const byFinish = new Map<string | undefined, { posed: TriangleMesh[]; drawn: DrawnSurface[] }>();
   const pieces = [
-    ...finishMeshes(def, model, provider, values, detail).map(({ material, mesh, transform }) => ({ material, mesh: movedMesh(mesh, transform) })),
-    ...posedSkins(def, model, values, detail).flatMap(({ positions, parts }) => parts.map(({ material, indices }) => ({ material, mesh: usedMesh(positions, indices) }))),
+    ...finishMeshes(def, model, provider, values, detail).map(({ material, mesh, transform }) => ({ material, posed: movedMesh(mesh, transform), mesh })),
+    ...posedSkins(def, model, values, detail).flatMap(({ positions, parts, drawn }) => parts.map(({ material, indices }, i) => ({ material, posed: usedMesh(positions, indices), mesh: drawn(i) }))),
   ];
-  for (const { material, mesh: posed } of pieces) {
+  for (const { material, posed, mesh } of pieces) {
     const group = byFinish.get(material);
-    if (group) group.push(posed);
-    else byFinish.set(material, [posed]);
+    if (group) {
+      group.posed.push(posed);
+      group.drawn.push(mesh);
+    } else byFinish.set(material, { posed: [posed], drawn: [mesh] });
   }
-  return Array.from(byFinish, ([material, meshes]) => ({ ...(material ? { material } : {}), mesh: joinedMesh(meshes) }));
+  return Array.from(byFinish, ([material, { posed, drawn }]) => ({ ...(material ? { material } : {}), mesh: joinedMesh(posed), drawn }));
 }
 
 /** One body of a part in one finish, as triangles where it was drawn (every joint at 0), in the part's local frame (millimetres). */
@@ -167,7 +189,7 @@ export function partDrawnMeshes(def: PartTypeDefinition, values: Readonly<Record
   if (!model) throw new PartModelError(`${def.typeName} has no model`, "model");
   if (!inPieces(model) || meshFileMesh(def, detail)) return [];
   if (!provider) throw new PartGeometryUnavailableError();
-  return finishMeshes(def, model, provider, values, detail).map(({ bodyId, material, mesh }) => ({ bodyId, ...(material ? { material } : {}), mesh }));
+  return finishMeshes(def, model, provider, values, detail).map(({ bodyId, material, mesh }) => ({ bodyId, ...(material ? { material } : {}), mesh, drawn: [mesh] }));
 }
 
 /** Every body's triangles by finish, as drawn, and where the body now is. */
@@ -213,6 +235,23 @@ interface PosedSkin {
   readonly name: string;
   readonly positions: Float32Array;
   readonly parts: SkinMesh["parts"];
+  /** One of its parts where it was drawn, triangle for triangle. */
+  drawn(part: number): DrawnSurface;
+}
+
+/** One part of a skin where it was drawn. Its points are worked out when something is laid on it: most skins have nothing laid on them. */
+class UnrolledSkin implements DrawnSurface {
+  constructor(private readonly mesh: SkinMesh, private readonly part: number) {}
+  get positions(): Float32Array {
+    return this.mesh.drawn().positions;
+  }
+  get indices(): Uint32Array {
+    return this.mesh.drawn().parts[this.part]?.indices ?? new Uint32Array();
+  }
+  get unrolled(): NonNullable<DrawnSurface["unrolled"]> {
+    const { uvs, pictureUvs } = this.mesh.drawn();
+    return { real: uvs, whole: pictureUvs };
+  }
 }
 
 /** The part's skins where its joints now put them, for readers that keep still: one pass over their vertices, kept like every posed result. */
@@ -225,7 +264,7 @@ function posedSkins(def: PartTypeDefinition, model: AnyPartModel, values: Readon
   const places = new Map(bodies.map((b) => [b.id, b.transform]));
   return remember(posedSurfaces, key, skins.filter((s) => s.shows).map((skin) => {
     const mesh = skin.mesh(detail);
-    return { id: skin.id, name: skin.name, parts: mesh.parts, positions: posedSkinPositions(mesh, skin.bodies.map((b) => places.get(b) ?? IDENTITY_MOVE)) };
+    return { id: skin.id, name: skin.name, parts: mesh.parts, positions: posedSkinPositions(mesh, skin.bodies.map((b) => places.get(b) ?? IDENTITY_MOVE)), drawn: (part) => new UnrolledSkin(mesh, part) };
   }), SKINS_KEPT);
 }
 
@@ -288,7 +327,7 @@ export function partFeatureMeshes(def: PartTypeDefinition, values: Readonly<Reco
       const mesh = provider?.get(`${key}|body:${id}|step:${i}`, () => ({ steps: [step, ...program.steps.slice(i + 1).filter((s) => s.operation !== "join")], circularSegments: program.circularSegments }));
       if (!mesh?.triangleCount) return;
       const material = forId(step.id);
-      out.push({ bodyId: id, feature: step.id, ...(material ? { material } : {}), mesh: movedMesh(mesh, transform) });
+      out.push({ bodyId: id, feature: step.id, ...(material ? { material } : {}), mesh: movedMesh(mesh, transform), drawn: [mesh] });
     });
   }
   return out;
@@ -461,6 +500,20 @@ export function partBodyPoses(def: PartTypeDefinition, values: Readonly<Record<s
   const model = def.model;
   if (!model || !isPartModel3(model)) return [];
   return posedBodies(def, model, values, detail);
+}
+
+/** A rigid piece of a part: where it is now, and the boxes of its solid features as drawn. */
+export type PartPiece = Pick<ResolvedBody, "id" | "transform" | "drawnBounds">;
+const stillPieces = new Map<string, readonly PartPiece[]>();
+
+/** Every rigid piece of a part: its bodies, or for one that doesn't move the whole of it as its fixed piece. No solid is built for it. */
+export function partPieces(def: PartTypeDefinition, values: Readonly<Record<string, ParamValue>> = {}, detail: DetailLevel = "fine"): readonly PartPiece[] {
+  const { model } = def;
+  if (!model) return [];
+  if (isPartModel3(model)) return posedBodies(def, model, values, detail);
+  const key = partMeshKey(def, values, detail);
+  return recent(stillPieces, key)
+    ?? remember(stillPieces, key, [{ id: GROUND_BODY, transform: IDENTITY_MOVE, drawnBounds: resolvePartModel(model, (d) => resolveDim(def, values, d), { detail }).featureBounds }]);
 }
 
 /**

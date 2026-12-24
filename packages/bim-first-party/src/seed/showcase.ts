@@ -201,6 +201,7 @@ import { showcaseSavedSliderSheet } from "./showcase-saved-slider";
 import { showcaseDrivablePartsSheet } from "./showcase-drivable-parts";
 import { EXCLUDE_PLAYABLE_PARTS, showcasePlayablePartsSheet } from "./showcase-playable-parts";
 import { showcaseAvatarsSheet } from "./showcase-avatars";
+import { showcasePaintedPartsSheet } from "./showcase-painted-trampoline";
 import { showcaseSiteVehiclesSheet } from "./showcase-site-vehicles";
 import { showcaseSkinsSheet } from "./showcase-skins";
 import { EXCLUDE_WALK_GAME, showcaseWalkGameSheet } from "./showcase-walk-game";
@@ -8527,6 +8528,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseWalkGameSheet());
   // G-444: a forklift people drive while walking, its forks and mast on keys of their own.
   m = runCmds(m, showcaseDrivablePartsSheet());
+  // G-445: a trampoline whose weave, stitching, badge, seams and rating plate a script drew, one with its pad lifted.
+  m = runCmds(m, showcasePaintedPartsSheet());
   // G-446: a scissor lift to drive or call, the mezzanine it reaches and a dock leveler.
   m = runCmds(m, showcaseSiteVehiclesSheet());
   // G-449: hoses that bend with an arm, and a fox to wear, each one surface that follows several bodies.

@@ -320,6 +320,29 @@ test("the sleeve bends at the elbow and never wrings, whichever way the hand is 
   }
 });
 
+test("a sleeve never comes so near the eye that the view cuts it open", () => {
+  const camera = new THREE.PerspectiveCamera(45, 1.6, 0.15);
+  camera.updateMatrixWorld();
+  const seen = new THREE.Frustum().setFromProjectionMatrix(new THREE.PerspectiveCamera(45, 1.6, 0.01).projectionMatrix);
+  for (const y of [-0.3, -0.1, 0, 0.1, 0.2, 0.3, 0.42]) for (const along of [v(0, 1, 0), v(1, 0, 0)]) {
+    const scene = new THREE.Scene();
+    const hands = new WalkHands(scene, undefined, () => false);
+    // As near as a climber hangs.
+    hands.take({ grip: { kind: "bar", at: v(along.x * 0.13, y, -0.37), out: v(0, 0, 1), along, radius: 0.022 }, frame: new THREE.Object3D(), seconds: 3 }, camera);
+    for (let i = 0; i < 30; i++) hands.step(camera, 0.02, false);
+    const mesh = scene.getObjectByProperty("type", "SkinnedMesh") as THREE.SkinnedMesh;
+    mesh.skeleton.update();
+    const point = v(0, 0, 0);
+    let nearest = Infinity;
+    for (let i = 0; i < mesh.geometry.getAttribute("position").count; i += 7) {
+      mesh.getVertexPosition(i, point);
+      if (seen.containsPoint(point)) nearest = Math.min(nearest, -point.z);
+    }
+    expect(nearest).toBeGreaterThan(0.15);
+    hands.dispose();
+  }
+});
+
 test("a hand goes no further than an arm does, and stops in line with what is further off", () => {
   const bones = (z: number) => {
     const { hands, camera, bone } = rig();

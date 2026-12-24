@@ -24,6 +24,9 @@ const LOOK = {
   glove: "#34393d", palm: "#8d9296", knuckle: "#c9591d", hat: "#f0efe9", steel: "#9a9da0", grip: "#1f2c3d",
 } as const;
 
+/** The shirt's cloth is painted, not one plain colour: `cloth` says how. */
+const SHIRT = "part.shirt";
+
 // ------------------------------------------------------------------ sums
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -403,7 +406,7 @@ function sleeve(): PartSkinPatch {
   const zs = [866, 868, 874, 900, 925, 930, 936, ...count(33, (i) => 948 + i * 14.2), 1420, 1440, 1456];
   const folds: Folds[] = [{ at: 1125, reach: 95, deep: 7, many: 17 }, { at: 985, reach: 50, deep: 5, many: 9, slant: 0.2 }, { at: 1340, reach: 80, deep: 5, many: 9, slant: 0.7 }];
   return {
-    material: LOOK.shirt, ends: "open",
+    material: SHIRT, ends: "open",
     rings: zs.map((z, r) => {
       const [x, y, a, b] = limb(z) as [number, number, number, number];
       const cuff = z <= 930;
@@ -493,7 +496,7 @@ function shirt(): PartSkinPatch[] {
   const n = 40;
   const zs = [1030, 1045, 1062, 1085, 1110, 1140, 1180, 1230, 1290, 1340, 1385, 1420, 1448, 1470, 1486, 1497];
   const body: PartSkinPatch = {
-    material: LOOK.shirt, ends: "open",
+    material: SHIRT, ends: "open",
     rings: zs.map((z) => ring(count(n, (i) => {
       const t = (i / n) * 2 * Math.PI;
       return trunkPoint(z, t, folded(z, t, [{ at: 1075, reach: 45, deep: 5, many: 10 }], 120) + (z < 1050 ? -2 : 2));
@@ -503,7 +506,7 @@ function shirt(): PartSkinPatch[] {
   const m = 21;
   const stand = [[1486, 65, 66, 0], [1502, 62, 63, 0], [1520, 60.5, 61.5, 0], [1527, 62.5, 63.5, 0], [1524, 67, 68, 1], [1510, 71, 73, 1], [1496, 76, 78, 1], [1488, 80, 82, 1], [1487, 78, 80, 1], [1494, 73, 75, 1]] as const;
   const collar: PartSkinPatch = {
-    sheet: true, material: LOOK.shirt,
+    sheet: true, material: SHIRT,
     rings: stand.map(([z, a, b, over], r) => ring(count(m, (i) => {
       const t = mix(0.24, 2 * Math.PI - 0.24, i / (m - 1));
       const front = Math.max(0, Math.cos(t));
@@ -716,9 +719,25 @@ function wear(b: PartBuilder): void {
   });
 }
 
+/** A woven check. Its lines only lighten and darken the shirt's own colour, so it goes with any. */
+function cloth(b: PartBuilder): void {
+  const line = (at: number, wide: number, fill: string, opacity: number) => [
+    { kind: "rect", x: at, y: 0, width: wide, height: 256, fill, opacity },
+    { kind: "rect", x: 0, y: at, width: 256, height: wide, fill, opacity },
+  ] as const;
+  b.material({
+    id: "shirt", name: "Checked cotton", color: LOOK.shirt, roughness: 0.92, tile: mm(64),
+    paint: {
+      color: { width: 256, height: 256, marks: [...line(20, 92, "#ffffff", 0.14), ...line(60, 12, "#0a0f18", 0.4), ...line(180, 8, "#f4e3bd", 0.5)] },
+      relief: { width: 256, height: 256, marks: [{ kind: "repeat", dx: 16, dy: 16, columns: 16, rows: 16, marks: [{ kind: "rect", x: 1, y: 1, width: 7, height: 6, radius: 3, fill: "#989898" }, { kind: "rect", x: 9, y: 9, width: 7, height: 6, radius: 3, fill: "#989898" }] }] },
+    },
+  });
+}
+
 function person() {
   const b = parts.part("Site worker avatar", { type: "Shirt, vest and hard hat", category: "generic", description: "A made-up person in work clothes, to wear while walking with others." });
   bones(b);
+  cloth(b);
   const both = (patches: readonly PartSkinPatch[]) => patches.flatMap((p) => [p, parts.mirrorSkin(p, OTHER)]);
   const chest = [{ body: "ribs", at: [mm(80), mm(0), mm(1330)], radius: [mm(120), mm(170), mm(150)], strength: 0.9 }] as const;
   b.skin({ id: "face", patches: [head()], smooth: 1 });
