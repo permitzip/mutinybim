@@ -32,7 +32,7 @@ describe("Showcase G-032 live charts", () => {
 
   it("follows the rooms", () => {
     const rooms = Object.values(model.elements).flatMap((e) => (e.kind === "space" ? [e.id] : []));
-    const gone = new Set(rooms.slice(0, rooms.length / 2));
+    const gone = new Set<string>(rooms.slice(0, rooms.length / 2));
     const fewer: ModelState = { ...model, elements: Object.fromEntries(Object.entries(model.elements).filter(([id]) => !gone.has(id))) };
     expect(totalAreaM2(fewer)).toBeLessThan(totalAreaM2(model));
   });
