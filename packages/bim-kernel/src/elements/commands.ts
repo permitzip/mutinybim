@@ -1028,6 +1028,11 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
       working[el.id] = next;
       touched.push(el.id);
     };
+    // Values set explicitly, one per key (`values.<key>`): a competing write to the same key conflicts, other keys merge.
+    const valueWrites: AuthoredWrite[] = [];
+    const authorValues = (id: string, changes: Readonly<Record<string, ParamValue | null>>): void => {
+      for (const [k, v] of Object.entries(changes)) valueWrites.push({ elementId: asElementId(id), field: `values.${k}`, value: v });
+    };
     if (command.type === "create_element_type") return createElementType(reader, working, command);
     if (isCreateCommand(command)) return executeCreateCommand(reader, working, command);
     if (isLineEndCommand(command)) return executeLineEndCommand(reader, working, command);
@@ -1284,6 +1289,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
               else values[k] = v;
             }
             write(el, { ...el, values });
+            authorValues(el.id, effValues);
             continue;
           }
           if (el.kind === "run_fitting") {
@@ -1312,6 +1318,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
             }
             const next = Object.keys(values).length === 0 ? without(raw as never, "values") : { ...raw, values };
             write(el as never, next as never);
+            authorValues(el.id, effValues);
             continue;
           }
           const base = current(el);
@@ -1354,6 +1361,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
           } else if (next.kind === "element_type" && sill !== undefined && next.values?.[OPENING_SILL_KEY] !== base.values?.[OPENING_SILL_KEY]) {
             changedSillTypes.add(next.id);
           }
+          authorValues(el.id, effValues);
         }
         // Choosing a section on a type chooses it for the members that take it from the type: it replaces their own
         // outlines too, as the same edit on a member does (undo brings them back).
@@ -1520,7 +1528,7 @@ export function executeElementCommand(model: ModelState, command: ElementCommand
         return withLockChange(touched, () => finish(reader, working, touched, [], () => [], { summary: [summary] }));
       }
     }
-    return finish(reader, working, touched, [], () => [], { summary: [summary] });
+    return finish(reader, working, touched, valueWrites, () => [], { summary: [summary] });
   });
 }
 
