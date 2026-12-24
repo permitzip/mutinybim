@@ -1,5 +1,6 @@
 import { keynoteTagFilter } from "../annotation/keynotes";
 import { ceilingInSection, slabSectionCuts } from "./section-cuts";
+import { drawsCentreline } from "./section-covered";
 import { organizationDisplay, organizationStanding, levelElements, viewFloor, ownFloor, otherLevelReach, elementHeightRange, STOREY_REACH_MM, planAutoTopLimit, leftOutOfDisciplineView, visibleViewLevelElements, planViewRangeExcludes, planHeightRangeExcludes, planCutLeavesOut, planCutHeightMm, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 export { leftOutOfDisciplineView, viewLevelElements, visibleViewLevelElements, planHeightRange, planViewRangeExcludes, planCutLeavesOut, planAutoTopLimitForLevels, planReachRange, otherLevelElementsInRange, planTagDrawn } from "./view-visibility";
 import { elevationText, lengthText, paperSizeText, unitSystemOf, type UnitSystem } from "../display-units";
@@ -2649,13 +2650,9 @@ function drawProjected(p: Painter, projected: readonly ProjectedSolid[], tones: 
   const solidOf = new Map<string, ElementSolid>(projected.map((x) => [x.solid.owner, x.solid]));
   const singleLine = (s: ElementSolid) => {
     // Only collapse to centrelines in 2D orthographic sections/elevations with visible edges and actual centerline geometry (never in shaded or 3D views, and never for portless/accessory parts without centerlines).
-    if (!schematic2d || !drawsEdges(style) || !s.centerline || s.centerline.length === 0) return false;
-    if (s.category !== "duct" && s.category !== "duct_fitting" && s.category !== "pipe") return false;
+    if (!schematic2d || !drawsEdges(style)) return false;
     const look = display.lookOf(s.owner, s.category);
-    const detail = look.detailLevel ?? display.detail;
-    const domain = s.category === "pipe" ? "pipe" : "duct";
-    if (look.singleLineBelowMm !== null) return look.singleLineBelowMm > 0 && (s.sizeMm ?? 0) < look.singleLineBelowMm;
-    return isSingleLineRun(domain, s.sizeMm !== undefined ? { shape: "round", diameter: s.sizeMm } : undefined, detail, null);
+    return drawsCentreline(s, look, look.detailLevel ?? display.detail);
   };
   const index = new FaceIndex();
   const faces: Face[] = [];
