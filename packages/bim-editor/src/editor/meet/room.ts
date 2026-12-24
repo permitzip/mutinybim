@@ -48,7 +48,11 @@ export interface RoomState {
   /** People whose voice couldn't connect, for the retry button. */
   readonly failed: readonly string[]
   readonly notice: string | null
+  /** Who just came or went. Gone after a few seconds. */
+  readonly passing: string | null
 }
+
+const PASSING_MS = 5000
 
 const OVER: Readonly<Record<string, string>> = {
   ended: 'The meeting ended.',
@@ -72,6 +76,7 @@ export class MeetRoom {
   private talking = false
   private sentFlags = ''
   private lines = 0
+  private passingTimer: ReturnType<typeof setTimeout> | undefined
   /** The microphone was on when the line dropped. */
   private speakAgain = false
 
@@ -131,11 +136,17 @@ export class MeetRoom {
     if (!state) return
     switch (event.kind) {
       case 'person': {
-        const known = state.people.some((p) => p.id === event.person.id)
-        return this.setPeople(known ? state.people.map((p) => (p.id === event.person.id ? event.person : p)) : [...state.people, event.person])
+        // Someone who moved to another tab takes their own place over: nobody came or went.
+        const place = state.people.findIndex((p) => p.id === event.person.id || p.id === event.was)
+        if (place < 0) this.pass(`${event.person.name} joined.`)
+        return this.setPeople(place < 0 ? [...state.people, event.person] : state.people.with(place, event.person))
       }
-      case 'gone':
-        return this.setPeople(state.people.filter((p) => p.id !== event.id))
+      case 'gone': {
+        const gone = state.people.find((p) => p.id === event.id)
+        if (!gone) return
+        this.pass(`${gone.name} left.`)
+        return this.setPeople(state.people.filter((p) => p !== gone))
+      }
       case 'host':
         return this.change({ host: event.id, notice: event.id === state.you ? 'You are the host now.' : null })
       case 'key':
@@ -168,7 +179,7 @@ export class MeetRoom {
     this.closeMesh()
     this.state = {
       you: event.you, host: event.host, startedAt: event.startedAt, people: event.people, canEnd: event.canEnd,
-      muted: true, noVoice: null, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null,
+      muted: true, noVoice: null, chat: previous?.chat ?? [], soundBlocked: false, failed: [], notice: null, passing: null,
     }
     this.sentFlags = JSON.stringify([true, false])
     const noVoice = this.startVoice(event)
@@ -199,6 +210,12 @@ export class MeetRoom {
       blocked: () => this.change({ soundBlocked: true }),
     }, this.certificate, lock, this.relay)
     return null
+  }
+
+  private pass(passing: string): void {
+    clearTimeout(this.passingTimer)
+    this.passingTimer = setTimeout(() => this.change({ passing: null }), PASSING_MS)
+    this.change({ passing })
   }
 
   private setPeople(people: readonly MeetingPerson[]): void {
@@ -293,6 +310,7 @@ export class MeetRoom {
     if (this.stopped.signal.aborted) return
     this.stopped.abort()
     clearTimeout(this.relayTimer)
+    clearTimeout(this.passingTimer)
     this.closeMesh()
     this.state = null
     this.port.over(message)
