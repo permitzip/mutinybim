@@ -189,6 +189,13 @@ const QUANTITY_DELTA_SERVER_TYPES: readonly QuantityDeltaServerMessage["type"][]
 
 const SERVER_TYPES = new Set<string>(["welcome", "welcome_part", "model_access", "changeset", "outcome", "save_receipt", "head", "advance", "area", "presence", "left", "error", "denied", "unsaved", "unavailable", "branch_state", ...SCHEDULE_SERVER_TYPES, ...BRANCH_SERVER_TYPES, ...MERGE_SERVER_TYPES, ...QUANTITY_DELTA_SERVER_TYPES, ...LINEAGE_SERVER_TYPES]);
 
+/** What an older server can pass on. It refuses a whole message over an action it can't read, and the walker would vanish. */
+function withoutNewWalkUses(activity: Presence["activity"]): Presence["activity"] {
+  if (activity.kind !== "idle" || !activity.walk) return activity;
+  const { states: _states, action, ...walk } = activity.walk;
+  return { ...activity, walk: action?.kind === undefined ? walk : { ...walk, action } };
+}
+
 /** Every answer that carries the requestId of the request it answers. */
 type RequestAnswer = BranchServerMessage | MergeServerMessage | QuantityDeltaServerMessage | LineageServerMessage;
 type RequestMessage = BranchClientMessage | MergeClientMessage | QuantityDeltaRequest | LineageClientMessage;
@@ -1072,7 +1079,7 @@ export class SyncClient implements SyncAdapter {
   }
 
   publishPresence(activity: Presence["activity"]): void {
-    this.send({ type: "presence", presence: { actor: this.actor, activity } });
+    this.send({ type: "presence", presence: { actor: this.actor, activity: peerHas(this.serverProtocol, PROTOCOL_FEATURES.walkUses) ? activity : withoutNewWalkUses(activity) } });
   }
 
   dispose(): void {

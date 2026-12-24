@@ -107,6 +107,7 @@ Contract version: **1.26.0**
 | `kernel.system_label` | 1 | System words |
 | `kernel.tag_field_alias` | 1 | Tag field aliases |
 | `kernel.tag_style_preset` | 1 | Tag style presets |
+| `kernel.usable_source` | 1 | Things people use while walking |
 | `kernel.value_basis` | 1 | Confidence rungs |
 | `kernel.view_graphics` | 1 | View graphics |
 | `kernel.visual_asset` | 1 | Visual assets |
@@ -935,6 +936,11 @@ Contract version: **1.26.0**
 - `TYPICALS_MIRROR_FEATURE`
 - `unbindModelPacks`
 - `type UnsignedKeyLogCheckpoint`
+- `type Usable`
+- `USABLE_SOURCE_POINT`
+- `type UsableSourceRow`
+- `type UseAim`
+- `type UseEvent`
 - `type ValidationState`
 - `type ValueBasis`
 - `VALUES_BASIS_FEATURE`
