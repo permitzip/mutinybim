@@ -28,7 +28,7 @@ export {
   type LinkedDoorPlanSymbolConfig,
   type LinkedDoorSymbolKind,
 } from "./linked-plan-display";
-export { ARCHITECTURE_CLASSES } from "./classes";
+export { ARCHITECTURE_CLASSES, ROOF_PART_CLASS_ID } from "./classes";
 export { isCurtainWall } from "./curtain-wall";
 export { mullionValues, type MullionSettings } from "./mullions";
 export { encodeGlazingDividers, readGlazingDividers, type GlazingDividers } from "./glazing-dividers";
