@@ -2,11 +2,12 @@ import { z } from "zod";
 import { lengthText, unitSystemOf } from "./display-units";
 import { round, roundVec, tiltedZ } from "./geometry";
 import { supportsPlacement } from "./materials/registry";
+import { partHosting } from "./library/part-hosting";
 import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
-import { knownHostingMode, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
+import { localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type PartTypeDefinition } from "./parts";
 import { placeClearance, resolveClearances, resolvePositionEnvelopes, type ClearanceFace, type PlacedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
 import { mountPoint } from "./part-mount";
@@ -543,10 +544,7 @@ export function resolveMovedWallFacePart(
   }
   if (opts.wallFaceAllowed && prev.host === undefined) {
     const typeEl = model.elements[prev.typeId];
-    // An ordinary move must not reinterpret a mounting saved by a newer version.
-    if (typeEl?.kind !== "part_type" ||
-        (typeEl.definition.hosting !== undefined && !knownHostingMode(typeEl.definition.hosting)) ||
-        !isWallFaceMountable(typeEl.definition)) {
+    if (typeEl?.kind !== "part_type" || !canAcquireWallHost(typeEl.id, typeEl.definition)) {
       return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
     }
     const snap = nearestWallFace(model, prev.levelId, candidatePos, search);
@@ -566,6 +564,22 @@ export function resolveMovedWallFacePart(
   return { position: candidatePos, rotationDeg: prev.rotationDeg, host: prev.host, changed: false };
 }
 
+/** Whether someone placing or dragging a part of this type should have it snap to a wall. A category's usual mounting doesn't settle it; the part's shape does. */
+export function snapsToWall(typeId: string, definition: PartTypeDefinition): boolean {
+  if (definition.hosting !== undefined) return isWallFaceMountable(definition);
+  const hosting = partHosting(typeId, definition);
+  return hosting && hosting.from !== "category" ? hosting.mode === "wall_face" : isWallFaceMountable(definition);
+}
+
+/** A move can acquire a host only if the saved copy already permits it. The library may rule out
+ * a misleading one-sided symbol, but never turn a typed move into a new snap. */
+function canAcquireWallHost(typeId: string, definition: PartTypeDefinition): boolean {
+  if (!isWallFaceMountable(definition)) return false;
+  if (definition.hosting !== undefined) return true;
+  const hosting = partHosting(typeId, definition);
+  return hosting?.from !== "library" || hosting.mode === "wall_face";
+}
+
 /**
  * Discipline-neutral check for whether a part type mounts flush onto a wall
  * finish face (local +Y pointing into the room), by its saved copy alone. Placing and
@@ -577,8 +591,7 @@ export function resolveMovedWallFacePart(
  */
 export function isWallFaceMountable(definition: PartTypeDefinition | null | undefined): boolean {
   if (!definition) return false;
-  const hosting = knownHostingMode(definition.hosting);
-  if (hosting) return hosting === "wall_face";
+  if (definition.hosting !== undefined) return definition.hosting === "wall_face";
   const mounting = definition.typeValues?.mounting;
   if (typeof mounting === "string") {
     const m = mounting.toLowerCase();

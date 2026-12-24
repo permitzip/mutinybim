@@ -1,7 +1,6 @@
 import { canonicalJson } from "../canonical";
 import { knownHostingMode, type PartCategory, type PartHostingMode, type PartTypeDefinition } from "../parts";
 import { mountPoint, type PartMount } from "../part-mount";
-import { isWallFaceMountable } from "../spatial";
 import { builtinPartType, isLibraryCopy } from "./builtin";
 
 /** What a part mounts on, and which source said so. */
@@ -39,8 +38,8 @@ function facesSideways({ connectors: [only, ...others] }: PartTypeDefinition, mo
  * Reading the library here means that model needs no rewrite. A value a newer version wrote reads as blank here and stays
  * saved as it is.
  *
- * Something that draws, shapes or moves a saved model reads the saved copy instead (`wallRecessOf`, the kernel's own moves,
- * an add-on's drawn annotation), so that a library update never changes an old model by itself.
+ * Drawing and shaping the model still use the saved copy. During a move, the library can rule out an inferred
+ * wall host, but it cannot attach a previously free part by itself.
  */
 export function partHosting(typeId: string, definition: PartTypeDefinition, mount?: PartMount): PartHosting | undefined {
   const stated = knownHostingMode(definition.hosting);
@@ -49,12 +48,6 @@ export function partHosting(typeId: string, definition: PartTypeDefinition, moun
   if (library) return { mode: library, from: "library" };
   const usual = CATEGORY_HOSTING[definition.category];
   return usual && !facesSideways(definition, mount) ? { mode: usual, from: "category" } : undefined;
-}
-
-/** Whether someone placing or dragging a part of this type should have it snap to a wall. A category's usual mounting doesn't settle it; the part's shape does. */
-export function snapsToWall(typeId: string, definition: PartTypeDefinition): boolean {
-  const hosting = partHosting(typeId, definition);
-  return hosting && hosting.from !== "category" ? hosting.mode === "wall_face" : isWallFaceMountable(definition);
 }
 
 /** Whether a sent definition is the model's saved library copy plus the hosting the library has since stated for it, and nothing else but which library version it came from. */

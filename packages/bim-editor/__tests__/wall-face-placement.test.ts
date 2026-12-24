@@ -234,6 +234,29 @@ describe("native wall opening snaps", () => {
     expect(far.model.elements.p0.host).toBeUndefined();
   });
 
+  it("keeps an old floor switchboard at the free drag position when the move is saved", () => {
+    const board = builtinPartType("builtin:switchboard-800-480-square-d-qed-2-800-a-combination@1")!;
+    const { hosting, ...old } = board.definition;
+    expect(hosting).toBe("floor");
+    expect(isWallFaceMountable(old)).toBe(true);
+    const setup: Command[] = [
+      { type: "create_level", levelId: "L1", name: "Level 1", elevationMm: 0 },
+      { type: "add_architecture", levelId: "L1", walls: [{ wallId: "w", start: { x: 0, y: 0 }, end: { x: 8000, y: 0 }, thicknessMm: 150, heightMm: 3000 }], openings: [], casework: [], rooms: [] },
+      { type: "place_part", partId: "p", typeId: board.id, partType: old, levelId: "L1", position: { x: 2000, y: 1500 } },
+    ];
+    const delta = { x: 100, y: -1200 };
+    const placed = runCmds(setup);
+    expect(nearestWallFace(placed, "L1", { x: 2100, y: 300 })?.wallId).toBe("w");
+    expect(dragWallFace(placed, ["p"], delta)).toBeNull();
+    const result = withUpgradePolicy(() => true, () => executeCommand(placed, { type: "move_elements", ids: ["p"], delta }));
+    if (!result.ok) throw new Error(result.error.message);
+    const moved = result.model.elements.p;
+    if (moved?.kind !== "part") throw new Error("missing switchboard");
+    expect(moved.position).toEqual({ x: 2100, y: 300 });
+    expect(moved.host).toBeUndefined();
+    expect(result.model.elements[board.id]).toEqual(placed.elements[board.id]);
+  });
+
   it("a person's drag puts an old wall box on the wall, as it does a new one", () => {
     // Saved before the library said "wall_face", and its shape alone doesn't say so.
     const box = builtinPartType("builtin:junction-box-4sq@1")!;

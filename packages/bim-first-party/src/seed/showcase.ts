@@ -69,7 +69,7 @@ import {
 import { openScheduleWithFallback } from "@permitzip/bim-kernel/schedules";
 import { measure, readDurationText } from "@permitzip/bim-units";
 import { PACK_READ_POINT, PackSet, WHOLE_MODEL_READ_SCOPE, isPackRefusal, withModelStatePacks, type Pack } from "@permitzip/bim-kernel/packs";
-import { requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
+import { partInventoryOf, requiredFixturesOf, densityLoads, noTablesForCode, pinSpaceUse, pinnedUseForCommand, recordedCodeOutsideNec } from "@permitzip/bim-calc";
 import { assignDataHallMepStageCommands, showcaseDataHall } from "./showcase-data-hall";
 import { activityMapShowcaseCommands } from "./activity-map-showcase";
 import { showcaseBudgetReview } from "./showcase-budget-review";
@@ -4082,6 +4082,32 @@ function buildShowcase(modelId: string): ModelState {
     { type: "create_sheet", sheetId: "sheet-a301", number: "A-301", name: "EXTERIOR ELEVATIONS — SOUTH & EAST", discipline: "architecture", group: "Architectural", sortOrder: 301 },
     { type: "place_viewport", viewportId: "vp-elev-south", sheetId: "sheet-a301", viewId: "view-elev-south", center: { x: 390, y: 185 } },
     { type: "place_viewport", viewportId: "vp-elev-east", sheetId: "sheet-a301", viewId: "view-elev-east", center: { x: 390, y: 430 } },
+    // A-301's own keynotes. The air devices inside carry M1 to M3 (M-101): both elevations reach them, and the walls hide them, so this list leaves them off.
+    ...([["w-l2-s-cedar", "A1", 38, 18.7], ["rail-l2-balcony", "A2", 26, 13.6], ["roof-west-shed", "A3", 27, 26.8]] as const).flatMap(([elementId, keynote, uFt, vFt]): Command[] => [
+      { type: "set_element_values", elementIds: [elementId], values: { keynote } },
+      { type: "add_drawing_item", itemId: `ktag-a301-${keynote.toLowerCase()}`, ownerId: "view-elev-south", shape: "tag", points: [pt(uFt * FT, vFt * FT)], tag: { elementId, template: "fields", fields: ["keynote"], leader: false } },
+    ]),
+    {
+      type: "add_field_block", itemId: "keynotes-a301", sheetId: "sheet-a301", at: { x: 560, y: 400 }, textSize: 2.3,
+      block: {
+        template: "ELEVATION KEYNOTES", title: "ELEVATION KEYNOTES",
+        table: {
+          kind: "keynotes", sheetId: "sheet-a301", graphics: { maxWidthMm: 165 },
+          table: {
+            id: "showcase:keynote_table:elevations", revision: 1, name: "Elevation Keynotes",
+            keynotes: [
+              { key: "A1", text: "Cedar siding over the balcony." },
+              { key: "A2", text: "Balcony guard; see the balcony railing details." },
+              { key: "A3", text: "Shed roof over the west wing; see the roof plan." },
+            ],
+          },
+        },
+      },
+    },
+    {
+      type: "create_text_note", itemId: "note-a301-keynotes", ownerId: "sheet-a301", at: { x: 560, y: 436 }, width: 165, textSize: 2.3,
+      paragraphs: [{ runs: [{ text: "The list prints the keys of what these elevations show. The air devices inside carry M1 to M3 on M-101. The walls hide them here, so their keys stay off." }] }],
+    },
 
     { type: "create_sheet", sheetId: "sheet-a302", number: "A-302", name: "EXTERIOR ELEVATIONS — NORTH & WEST", discipline: "architecture", group: "Architectural", sortOrder: 302 },
     { type: "place_viewport", viewportId: "vp-elev-north", sheetId: "sheet-a302", viewId: "view-elev-north", center: { x: 390, y: 185 } },
@@ -9472,6 +9498,9 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEnergyCodeEdits());
   m = runCmds(m, showcaseEnergyCodeSheet(m));
   // Read the finished campus so all placed fixtures participate, including later studies.
+  const inventory = partInventoryOf(m, { by: "mark", rows: [
+    { key: "L-1", quantity: 1, services: ["domestic_cold_water", "domestic_hot_water", "sanitary"] },
+  ] });
   const check = requiredFixturesOf(m, {
     occupantLoad: 20, occupantLoadSource: "Synthetic exercise G-001",
     table: { source: "Synthetic fixture table A", rows: [
@@ -9486,6 +9515,7 @@ function buildShowcase(modelId: string): ModelState {
       { runs: [{ text: "SHOWCASE EXERCISE / FIXTURE COUNTS", bold: true }] },
       { runs: [{ text: `${check.occupantLoadSource}, ${check.occupantLoad} occupants. ${check.tableSource}, row from ${check.row}. Campus at ${check.phaseId} — ${check.status}.` }] },
       ...check.groups.map(g => ({ runs: [{ text: `${g.group.toUpperCase()} (${g.designators.join(", ")}). ${g.required} required, ${g.modelled ?? "unknown"} modelled — ${g.status}.` }] })),
+      { runs: [{ text: `L-1 • One basin with cold, hot and waste ports — ${inventory.matches ? "matches" : "review"}. Run part-inventory to compare scheduled parts.` }] },
       { runs: [{ text: "For the shortfall case, run fixture-count-review on a new model. Verify the adopted table and fixture eligibility." }] },
     ],
   }]);

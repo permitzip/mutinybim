@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkState } from "@permitzip/bim-sync";
+import { MAX_WALK_STATES, WALKER_GONE_MS, type WalkInteraction, type WalkPoint, type WalkState } from "@permitzip/bim-sync";
 import { walkerAccent } from "./walk-colors";
 import type { GameWalkController } from "./game-walk";
 import type { Wardrobe } from "./walk-avatars";
@@ -11,13 +11,16 @@ export type WalkPose = Omit<NonNullable<ReturnType<GameWalkController["pose"]>>,
   readonly stance?: "crouch" | "air" | undefined;
   readonly action?: WalkInteraction | undefined;
   readonly states?: WalkState[] | undefined;
+  /** A spot this person points at, sent once. */
+  readonly point?: WalkPoint | undefined;
   /** The part type this person wears, by id (walk-avatars.ts). Absent, or not in this model: the default person. */
   readonly avatar?: string | undefined;
 };
 /** `picture` is a profile picture the host already holds, for the face of a person who wears no avatar. */
 export type Walker = { id: string; name: string; pose: WalkPose; picture?: CanvasImageSource | undefined };
 
-function nameTag(name: string, accent: THREE.Color) {
+/** A name on a dark plate, in its person's color. */
+export function nameTag(name: string, accent: THREE.Color) {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
@@ -164,6 +167,9 @@ export class WalkTogether {
   private sampled = -Infinity;
   /** Someone joined since the last pose: the next one says where everything used so far stands. */
   private greet = false;
+  /** The spot to send with the next pose. */
+  private point?: WalkPoint;
+  private readonly lastPointed = new Map<string, number>();
   private lastDrive: string | undefined;
 
   readonly group = new THREE.Group();
@@ -179,6 +185,7 @@ export class WalkTogether {
     private readStates?: () => readonly WalkState[],
     private receiveStates?: (states: readonly WalkState[], from: WalkSender) => void,
     private driving?: SharedDriving,
+    private receivePoint?: (connection: string, person: Walker, at: WalkPoint) => void,
   ) {
     this.group.visible = false;
     scene.add(this.group);
@@ -192,11 +199,12 @@ export class WalkTogether {
       this.peers.delete(connection);
       this.driving?.left(connection);
       this.lastReceivedSeq.delete(connection);
+      this.lastPointed.delete(connection);
       this.count(this.peers.size);
       return;
     }
     // Keep only the pose for interpolation. Never relay a peer's action to the next walker.
-    const { action, states, ...pose } = person.pose;
+    const { action, states, point, ...pose } = person.pose;
     if (peer) {
       peer.target = pose;
       peer.seen = now;
@@ -208,11 +216,20 @@ export class WalkTogether {
       this.greet = true;
     }
     if (states) this.receiveStates?.(states, { connection, name: person.name });
+    if (point && point.seq > (this.lastPointed.get(connection) ?? -1)) {
+      this.lastPointed.set(connection, point.seq);
+      this.receivePoint?.(connection, person, point);
+    }
     if (action && action.seq > (this.lastReceivedSeq.get(connection) ?? -1)) {
       this.lastReceivedSeq.set(connection, action.seq);
       this.peers.get(connection)?.reach(action.kind);
       this.receiveAction?.(action, pose);
     }
+  }
+
+  /** Show the others this spot. Goes with the next pose. */
+  pointAt(point: WalkPoint): void {
+    this.point = point;
   }
 
   /** Where someone last said they are. */
@@ -242,12 +259,14 @@ export class WalkTogether {
         this.greet = false;
         this.lastDrive = driveNow;
       }
-      if (p && (action || drove || greeting.length > 0 || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
+      const { point } = this;
+      if (p && (action || drove || point || greeting.length > 0 || !l || p.avatar !== l.avatar || p.stance !== l.stance || now - this.sent >= 1000 || Math.hypot(p.x-l.x, p.y-l.y, p.z-l.z, p.eyeHeight-l.eyeHeight) > .002 ||
           Math.abs(p.yaw-l.yaw) + Math.abs(p.pitch-l.pitch) > .002)) {
         this.sent = now;
         this.last = p;
         if (action) this.lastSentSeq = action.seq;
-        this.publish(action || told.length > 0 ? { ...p, ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}) } : p);
+        this.point = undefined;
+        this.publish(action || told.length > 0 || point ? { ...p, ...(action ? { action } : {}), ...(told.length > 0 ? { states: told } : {}), ...(point ? { point } : {}) } : p);
       }
     }
     const hadPeers = this.peers.size > 0;
@@ -270,6 +289,7 @@ export class WalkTogether {
     }
     this.peers.clear();
     this.lastReceivedSeq.clear();
+    this.lastPointed.clear();
     this.group.removeFromParent();
     this.publish(null);
   }

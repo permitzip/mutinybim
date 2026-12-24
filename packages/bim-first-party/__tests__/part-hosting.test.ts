@@ -96,11 +96,13 @@ describe("what a part mounts on", () => {
     expect(partHosting(TERMINAL.id, withDirection([1, 0, 0]))).toBeUndefined();
   });
 
-  it("reads a mounting this version doesn't know as blank", () => {
+  it("can report a library fallback without auto-snapping a mounting this version does not know", () => {
     expect(partHosting("firm:pendant", newer(TROFFER.definition))).toBeUndefined();
     expect(partHosting(TROFFER.id, newer(TROFFER.definition))).toEqual({ mode: "ceiling", from: "library" });
     const box = builtinPartType("builtin:duplex-receptacle@1")!;
-    expect(isWallFaceMountable(newer(box.definition))).toBe(isWallFaceMountable(old(box.definition)));
+    expect(isWallFaceMountable(newer(box.definition))).toBe(false);
+    expect(snapsToWall(box.id, newer(box.definition))).toBe(false);
+    expect(snapsToWall(box.id, old(box.definition))).toBe(true);
   });
 
   it("the library says ceiling only for lights that can't mount another way, and leaves the rest blank", () => {
