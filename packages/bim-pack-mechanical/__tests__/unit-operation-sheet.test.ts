@@ -33,6 +33,16 @@ describe("a control point's setpoint as a setting", () => {
     expect(reading("economizer.high_limit", "20", "°C")).toBe(68);
   });
 
+  it("refuses broken grouping with separate or embedded units and preserves valid numbers", () => {
+    for (const text of ["5,,5", "5,5", "55,"]) {
+      expect(reading("space.humidity_setpoint", text, "% RH")).toMatch(/can't be read/);
+      expect(reading("space.humidity_setpoint", text + "% RH")).toMatch(/can't be read/);
+    }
+    expect(reading("space.humidity_setpoint", "55.5", "% RH")).toBe(55.5);
+    expect(reading("cooling.stage_2_delay", "1,200", "s")).toBe(1200);
+    expect(reading("economizer.high_limit", "65")).toBe(65);
+  });
+
   it("says what is written when it isn't a value, and doesn't guess", () => {
     expect(reading("cooling.minimum_off", "soon")).toBe(`is "soon", which can't be read as a duration`);
     expect(reading("cooling.minimum_off", "5", "°F")).toMatch(/^is "5" °F, which can't be read as a duration$/);

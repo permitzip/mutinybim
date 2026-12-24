@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { asElementId, type BimElement } from "@permitzip/bim-kernel";
 import { controlProblem, unitControlDef, type SequenceControlSetting, type UnitControlDef } from "@permitzip/bim-pack-thermal";
-import { findUnit, KINDS, measure, parseMeasure, UnitError, type Measure } from "@permitzip/bim-units";
+import { findUnit, KINDS, parseMeasure, UnitError, type Measure } from "@permitzip/bim-units";
 import type { ControlPoint } from "../controls/points";
 import { unitFactsOf, unitPointsOf } from "./unit";
 
@@ -26,7 +26,7 @@ export function readSetpoint(point: Pick<ControlPoint, "setpoint" | "units">, se
     if (!NUMBER.test(text)) return parseMeasure(text, setting.kind);
     const units = withoutRh(point.units.trim());
     const unit = units === "" ? setting.unit : findUnit(units, setting.kind);
-    return unit === null ? refused : measure(setting.kind, Number(text.replace(/,/g, "")), unit);
+    return unit === null ? refused : parseMeasure(`${text} ${unit}`, setting.kind);
   } catch (e) {
     if (e instanceof UnitError) return refused;
     throw e;
