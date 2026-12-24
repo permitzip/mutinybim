@@ -28,8 +28,10 @@ import { referenceSurfaceContacts, type Command, type ModelState, type PartTypeD
  *   inside the panel's box and clear of the panel, so no clash is reported.
  *
  * Sheet G-909 holds a plan, a section across the L and the sleepers looking
- * along them (each shows its own cross-section) and a section along their
- * length.
+ * along them (each shows its own cross-section), a section along their
+ * length and a 3D view from the north-east. In 3D the L's upstand hides the
+ * foot behind it and HB-1's jamb hides the far end of its opening: a part
+ * hides its own far side, as two separate parts hide each other.
  * Synthetic, in its own group, shown only on G-909.
  */
 
@@ -47,6 +49,7 @@ export const PARTS_ON_SIDE_SHEET = "sheet-g909";
 export const PARTS_ON_SIDE_PLAN_VIEW = "view-g909-plan";
 export const PARTS_ON_SIDE_SECTION_VIEW = "view-g909-section";
 export const PARTS_ON_SIDE_LONG_SECTION_VIEW = "view-g909-long-section";
+export const PARTS_ON_SIDE_3D_VIEW = "view-g909-3d";
 /** The block with a pipe through its opening. */
 export const PARTS_ON_SIDE_HOLLOW = "g909-hollow";
 const PIPE = "g909-pipe";
@@ -259,7 +262,7 @@ function innerFaceCheck() {
   return `5. LU-1 INNER FACES ONLY. A 100 MM CUBE ON THE PIPE AXIS TOUCHES ${hits(0)} TRIANGLES. SHIFTED 150 MM TOWARD THE UPSTAND IT TOUCHES ${hits(150)}.`;
 }
 
-/** The plan, the section and sheet G-909. Run after `showcasePartsOnSide`. */
+/** The plan, the sections, the 3D view and sheet G-909. Run after `showcasePartsOnSide`. */
 export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] {
   const ids = Object.keys(model.elements).filter((id) => id.startsWith("g909-") && model.elements[id]?.kind !== "part_type" && model.elements[id]?.kind !== "mep_system");
   const show = { [PARTS_ON_SIDE_GROUP]: "show" as const };
@@ -302,10 +305,16 @@ export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] 
         section: { start: at(-500, -700), end: at(3500, -700), depthMm: 4500, direction: 1, referencingViewId: PARTS_ON_SIDE_PLAN_VIEW },
       },
     },
+    {
+      type: "create_3d_view", viewId: PARTS_ON_SIDE_3D_VIEW, name: "Parts from the north-east", lookFrom: "north_east", projection: "orthographic", showCropBox: false,
+      cropBox: { center: { ...at(2350, 1950), z: 550 }, halfSize: { x: 2650, y: 2450, z: 650 }, rotationDeg: 0 },
+    },
+    { type: "set_view_properties", viewId: PARTS_ON_SIDE_3D_VIEW, props: { scale: 32, discipline: "plumbing", groupDisplay: show } },
     { type: "create_sheet", sheetId: PARTS_ON_SIDE_SHEET, number: "G-909", name: "PARTS ON THEIR SIDE", discipline: "general", group: "Coordination", sortOrder: 909 },
     { type: "place_viewport", viewportId: "vp-g909-plan", sheetId: PARTS_ON_SIDE_SHEET, viewId: PARTS_ON_SIDE_PLAN_VIEW, center: { x: 220, y: 290 } },
     { type: "place_viewport", viewportId: "vp-g909-long-section", sheetId: PARTS_ON_SIDE_SHEET, viewId: PARTS_ON_SIDE_LONG_SECTION_VIEW, center: { x: 220, y: 110 } },
     { type: "place_viewport", viewportId: "vp-g909-section", sheetId: PARTS_ON_SIDE_SHEET, viewId: PARTS_ON_SIDE_SECTION_VIEW, center: { x: 580, y: 290 } },
+    { type: "place_viewport", viewportId: "vp-g909-3d", sheetId: PARTS_ON_SIDE_SHEET, viewId: PARTS_ON_SIDE_3D_VIEW, center: { x: 580, y: 450 }, titleOffsetMm: { x: 50, y: -15 } },
     {
       type: "create_text_note",
       itemId: "note-g909-basis",
@@ -322,8 +331,9 @@ export function showcasePartsOnSideSheet(model: ModelState): readonly Command[] 
         { runs: [{ text: innerFaceCheck() }] },
         { runs: [{ text: "6. TR-1 TAPERS FROM 800 x 100 TO 350 x 250 MM, 150 MM TO ONE SIDE. A LOFT OF TWO RECTANGLES IS JOINED CORNER TO CORNER: EACH OF ITS FOUR SIDES IS ONE FLAT FACE." }] },
         { runs: [{ text: "7. HB-1: THE PIPE RUNS THROUGH THE OPENING CUT IN THE BLOCK, CLEAR OF IT, SO NO CLASH IS REPORTED. SCRIPTS AND THE CLASH REPORT READ THE SAME SOLID." }] },
-        { runs: [{ text: "8. RP-1 SLOPES AND HAS A 230 MM HOLE. THE 150 MM PIPE RP-2 STANDS IN THE HOLE, INSIDE THE PANEL'S BOX, SO NO CLASH IS REPORTED. THE SAVED MODEL IS CHECKED AS THE SAME SHAPE AS A PREVIEW." }] },
-        { runs: [{ text: "9. SYNTHETIC DEMONSTRATION PARTS, NOT FOR CONSTRUCTION." }] },
+        { runs: [{ text: "8. IN 3D A PART HIDES ITS OWN FAR SIDE: LU-1'S UPSTAND HIDES THE FOOT BEHIND IT, AND HB-1'S JAMB HIDES THE FAR END OF ITS OPENING." }] },
+        { runs: [{ text: "9. RP-1 SLOPES AND HAS A 230 MM HOLE. THE 150 MM PIPE RP-2 STANDS IN THE HOLE, INSIDE THE PANEL'S BOX, SO NO CLASH IS REPORTED. THE SAVED MODEL IS CHECKED AS THE SAME SHAPE AS A PREVIEW." }] },
+        { runs: [{ text: "10. SYNTHETIC DEMONSTRATION PARTS, NOT FOR CONSTRUCTION." }] },
       ],
     },
   ];
